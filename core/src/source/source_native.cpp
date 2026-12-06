@@ -36,6 +36,9 @@ std::unique_ptr<IqSource> makeIcom(const DeviceInfo& d);
 // ---- mirics (SDRplay RSP1 / MSi2500 + MSi001: OnAir's own libusb driver, mirics_usb.cpp)
 void listMirics(std::vector<DeviceInfo>& out);
 std::unique_ptr<IqSource> makeMirics(const DeviceInfo& d);
+// ---- elad (FDM-DUO over its own USB interface, elad_usb.cpp)
+void listElad(std::vector<DeviceInfo>& out);
+std::unique_ptr<IqSource> makeElad(const DeviceInfo& d);
 // ---- spectran (Aaronia SPECTRAN V6 / V6 ECO through the RTSA API, source_spectran.cpp)
 void listSpectran(std::vector<DeviceInfo>& out);
 std::unique_ptr<IqSource> makeSpectran(const DeviceInfo& d);
@@ -77,6 +80,7 @@ std::vector<DeviceInfo> listNativeDevices(std::string& err) {
         native::listRsa(out);        // ---- rsa
         native::listSignalHound(out);   // ---- signalhound
         native::listMirics(out);     // ---- mirics
+        native::listElad(out);       // ---- elad
 #ifdef DECT2_HAVE_RFNM
         native::listRfnm(out);       // ---- rfnm
 #endif
@@ -152,6 +156,7 @@ std::unique_ptr<IqSource> makeNativeSource(const DeviceInfo& d) {
     if (d.board == "rsa") return native::makeRsa(d);             // ---- rsa
     if (d.board == "signalhound") return native::makeSignalHound(d);   // ---- signalhound
     if (d.board == "mirics") return native::makeMirics(d);       // ---- mirics
+    if (d.board == "elad") return native::makeElad(d);           // ---- elad
 #ifdef DECT2_HAVE_RFNM
     if (d.board == "rfnm") return native::makeRfnm(d);           // ---- rfnm
 #endif

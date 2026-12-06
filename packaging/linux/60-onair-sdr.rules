@@ -46,6 +46,8 @@ SUBSYSTEM=="usb", ATTR{idVendor}=="3923", ATTR{idProduct}=="7814", MODE="0660", 
 
 # SDRplay RSP1, RSP1A, RSP1B, RSP2, RSPduo, RSPdx, RSPdxR2 (every product of the SDRplay vendor id)
 SUBSYSTEM=="usb", ATTR{idVendor}=="1df7", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+# ELAD FDM-DUO I/Q interface (OnAir's own driver, elad_usb.cpp)
+SUBSYSTEM=="usb", ATTR{idVendor}=="1721", ATTR{idProduct}=="061a", MODE="0660", GROUP="plugdev", TAG+="uaccess"
 # TV sticks with the SDRplay RSP1's chips (Mirics MSi2500 + MSi001), driven by OnAir's own driver (libmirisdr's mirisdr.rules ids)
 SUBSYSTEM=="usb", ATTR{idVendor}=="2040", ATTR{idProduct}=="d300", MODE="0660", GROUP="plugdev", TAG+="uaccess"
 SUBSYSTEM=="usb", ATTR{idVendor}=="07ca", ATTR{idProduct}=="8591", MODE="0660", GROUP="plugdev", TAG+="uaccess"
