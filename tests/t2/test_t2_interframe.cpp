@@ -20,7 +20,7 @@
 using namespace dect2;
 static int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); fails++; } } while (0)
-struct Cfg { const char* name; int pI; int iJump; int wantPlp; double snr; int groups; int drop = -1; int blocks = 2; int mod = 2; bool overLimit = false; };   // snr <= 0: noiseless; drop: index of a T2 frame never fed
+struct Cfg { const char* name; int pI; int iJump; int wantPlp; double snr; int groups; int drop = -1; int blocks = 2; int mod = 2; bool overLimit = false; int start = 0; };   // snr <= 0: noiseless; drop: index of a T2 frame never fed; start: the first T2 frame fed (the frames before it are only generated, so FRAME_IDX is near the wrap when the receiver locks)
 static void run(const Cfg& c) {
     uint64_t nA = 0, nB = 0;
     auto srcA = [&nA](uint8_t* p) { memset(p, 0, 188); p[0] = 0x47; p[1] = 0x02; p[2] = 0x00; p[3] = 0x10 | (nA & 15); for (int k = 4; k < 188; k++) p[k] = (uint8_t)(nA * 7 + k); nA++; };
@@ -46,7 +46,7 @@ static void run(const Cfg& c) {
         gen.nextFrame(f);
         if (i % span == 0) sent[1][i + (c.pI - 1) * c.iJump] = gen.lastBbFrames(1);   // an interleaving frame is complete at its last piece
         sent[2][i] = gen.lastBbFrames(2);
-        if (i == c.drop) continue;   // this whole T2 frame is lost
+        if (i == c.drop || i < c.start) continue;   // this whole T2 frame is lost
         if (c.snr > 0) {
             double pw = 0; for (auto& v : f) pw += std::norm(v); pw /= f.size();
             const float sg = (float)std::sqrt(pw / std::pow(10.0, c.snr / 10) / 2);
@@ -93,13 +93,13 @@ static void run(const Cfg& c) {
         for (int g = 0; g < c.groups; g++) {
             const int start = g * span, end = start + (c.pI - 1) * c.iJump;
             bool lost = c.drop >= start && c.drop <= end && (c.drop - start) % c.iJump == 0;
-            if (!lost) ends.push_back(end);
+            if (!lost && start >= c.start) ends.push_back(end);
         }
         const int first = exact.empty() ? -1 : *exact.begin();
-        CHECK(first >= 0 && first <= span + (c.pI - 1) * c.iJump, "%s: no exact interleaving frame by the second group (first %d)", c.name, first);
+        CHECK(first >= 0 && first <= c.start + span + (c.pI - 1) * c.iJump, "%s: no exact interleaving frame by the second group (first %d)", c.name, first);
         int missing = 0, after = 0;
         for (int e : ends) if (first >= 0 && e >= first) { after++; if (!exact.count(e)) { missing++; printf("  missing frame %d\n", e); } }
-        CHECK(missing == 0 && after >= c.groups - 3, "%s: %d of %d interleaving frames after lock-in did not decode exactly", c.name, missing, after);
+        CHECK(missing == 0 && after >= c.groups - c.start / span - 3, "%s: %d of %d interleaving frames after lock-in did not decode exactly", c.name, missing, after);
         CHECK(bad == 0, "%s: %d wrong blocks", c.name, bad);
         if (c.drop >= 0) CHECK(!ends.empty() && exact.count(ends.back()), "%s: no recovery after the lost frame", c.name);
     } else {
@@ -124,7 +124,7 @@ int main() {
     run({"loss, P_I 4, I_JUMP 1", 4, 1, 1, 0, 6, 9});
     run({"loss, P_I 2, I_JUMP 2", 2, 2, 1, 0, 6, 12});
     // FRAME_IDX wraps at NUM_T2_FRAMES (240): decoding goes on across it (P_I 4 x I_JUMP 1 divides 240)
-    run({"wrap of FRAME_IDX, P_I 4", 4, 1, 1, 0, 62});
+    run({"wrap of FRAME_IDX, P_I 4", 4, 1, 1, 0, 62, -1, 2, 2, false, 208});
     // M_TI: 20 QPSK blocks of 32400 cells are one TI block of 648000 cells, more than 2^19 + 2^15
     run({"over M_TI", 4, 1, 1, 0, 2, -1, 20, 0, true});
     {
