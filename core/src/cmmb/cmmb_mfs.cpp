@@ -6,6 +6,7 @@
 #include <vector>
 
 namespace dect2::cmmb {
+int cmmbAacCoreSrIdx(int code);
 namespace {
 
 uint32_t crc32Mpeg2(const uint8_t* data, size_t n) {
@@ -93,6 +94,7 @@ struct SubHead {
     uint32_t startTime = 0;
     int vidLen = 0, audLen = 0, dataLen = 0;
     int vidAlgo = -1, audAlgo = -1;
+    int audSrCode = -1;   // sample-rate code of the first audio stream (-1 = not signalled)
 };
 SubHead parseSub(const uint8_t* sf, size_t n) {
     SubHead h;
@@ -156,7 +158,8 @@ SubHead parseSub(const uint8_t* sf, size_t n) {
                 takeBits(sf, bp, 2, lim);
             }
             if (sr) {
-                takeBits(sf, bp, 4, lim);
+                const int code = takeBits(sf, bp, 4, lim);
+                if (j == 0) h.audSrCode = code;
                 takeBits(sf, bp, 4, lim);
             }
             if (desc) takeBits(sf, bp, 24, lim);
@@ -265,9 +268,10 @@ bool parseAudioSection(const uint8_t* sec, size_t n, uint32_t startTime, std::ve
 }
 
 // ADTS header for one raw AAC/HE-AAC access unit (profile AAC-LC=1; srIdx 6 = 24 kHz HE-AAC core).
+// Signalled output rate code (0 8k, 1 22.05k, 2 24k, 3 32k, 4 44.1k, 5 48k) to the ADTS index of the HE-AAC core (half the output rate); anything else keeps the 24 kHz core of a 48 kHz stream.
 std::vector<uint8_t> adtsFrame(const uint8_t* au, size_t n, int srIdx, int channels) {
     std::vector<uint8_t> out;
-    if (!au || n < 1 || n > 8191) return out;
+    if (!au || n < 1 || n > 8184) return out;   // the 13 bit ADTS length holds n + 7
     const int full = (int)n + 7;
     out.resize(7 + n);
     out[0] = 0xFF;
@@ -284,7 +288,7 @@ std::vector<uint8_t> adtsFrame(const uint8_t* au, size_t n, int srIdx, int chann
 // Mode-2 audio RTP payload → one elementary-stream buffer for the TS.
 // HE-AAC/AAC (algo 1/2): first byte is an AU length-minus-1 prefix on this stream; rest is the AAC AU.
 // DRA (algo 0): GY/Z 234 Annex A 16-bit payload header, then DRA frames (0x7FFF…).
-std::vector<uint8_t> audioEsFromMode2(const uint8_t* pay, size_t n, int audAlgo) {
+std::vector<uint8_t> audioEsFromMode2(const uint8_t* pay, size_t n, int audAlgo, int srCode) {
     std::vector<uint8_t> out;
     if (!pay || n < 2) return out;
     if (audAlgo == 1 || audAlgo == 2) {
@@ -293,7 +297,7 @@ std::vector<uint8_t> audioEsFromMode2(const uint8_t* pay, size_t n, int audAlgo)
         if (pay[0] + 1 == (int)n) off = 1;
         if (off >= n) return out;
         // HE-AAC: GY/Z 234 — when the signalled rate is 48 kHz the core is 24 kHz (ADTS idx 6).
-        return adtsFrame(pay + off, n - off, 6, 2);
+        return adtsFrame(pay + off, n - off, cmmbAacCoreSrIdx(srCode), 2);
     }
     if (audAlgo == 0) {
         // Annex A: 2-byte DRA RTP payload header, then DRA frame(s)
@@ -362,6 +366,16 @@ std::vector<uint8_t> depacketizeH264(const std::vector<std::vector<uint8_t>>& rt
 }
 
 } // namespace
+
+int cmmbAacCoreSrIdx(int code) {
+    switch (code) {
+    case 2: return 9;    // 24 kHz out, 12 kHz core
+    case 3: return 8;    // 32 kHz out, 16 kHz core
+    case 4: return 7;    // 44.1 kHz out, 22.05 kHz core
+    default: return 6;   // 48 kHz out, 24 kHz core
+    }
+}
+std::vector<uint8_t> cmmbAdtsFrame(const uint8_t* au, size_t n, int srIdx, int channels) { return adtsFrame(au, n, srIdx, channels); }
 
 uint32_t mfsCrc32(const uint8_t* data, size_t n) { return crc32Mpeg2(data, n); }
 
@@ -589,7 +603,7 @@ bool MfsToTs::feedFrame(const uint8_t* mfs, size_t n) {
                     std::vector<std::vector<uint8_t>> rtp;
                     if (!muxPayloads(parts[ui].data(), parts[ui].size(), 1, rtp)) continue;
                     for (const auto& pay : rtp) {
-                        std::vector<uint8_t> es = audioEsFromMode2(pay.data(), pay.size(), sh.audAlgo);
+                        std::vector<uint8_t> es = audioEsFromMode2(pay.data(), pay.size(), sh.audAlgo, sh.audSrCode);
                         if (es.empty()) continue;
                         // DRA elementary stream must contain 0x7FFF sync; skip empty/non-sync scraps
                         if (stype == 0x14 && (es.size() < 6 || es[0] != 0x7F || es[1] != 0xFF)) continue;

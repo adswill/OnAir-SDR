@@ -47,6 +47,9 @@ private:
 };
 
 // Parse helpers shared with diagnostics (Annex A CRC).
+// ADTS wrapping of one raw AAC access unit (empty when it does not fit the 13 bit length) and the core rate index for a signalled sample-rate code.
+std::vector<uint8_t> cmmbAdtsFrame(const uint8_t* au, size_t n, int srIdx, int channels);
+int cmmbAacCoreSrIdx(int code);
 uint32_t mfsCrc32(const uint8_t* data, size_t n);
 bool mfsHeaderOk(const uint8_t* p, size_t n, int* mfId, int* headerBytes, int* payloadBytes);
 

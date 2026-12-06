@@ -3508,6 +3508,13 @@ if(DECT2_BUILD_TESTS)
   target_link_libraries(test_atsc3_sync PRIVATE dect2core)
   add_test(NAME atsc3_sync COMMAND test_atsc3_sync)
 
+  add_executable(test_u8fopen_sources tests/tv/test_u8fopen_sources.cpp)   # recording files must open through u8fopen (Windows UTF-8 paths)
+  add_test(NAME u8fopen_sources COMMAND test_u8fopen_sources ${ONAIR_ROOT})
+
+  add_executable(test_atsc3_aeat tests/atsc3/test_atsc3_aeat.cpp)
+  target_link_libraries(test_atsc3_aeat PRIVATE dect2core)
+  add_test(NAME atsc3_aeat COMMAND test_atsc3_aeat)
+
   add_executable(test_atsc3_stream tests/atsc3/test_atsc3_stream.cpp)
   target_link_libraries(test_atsc3_stream PRIVATE dect2core)
   add_test(NAME atsc3_stream COMMAND test_atsc3_stream ${ONAIR_ROOT}/tests/data/route_video.mp4 ${ONAIR_ROOT}/tests/data/route_audio.mp4)
