@@ -32,6 +32,7 @@ struct RtlApi {
     int (DECT2_CALL* set_tuner_gain)(rtlsdr_dev_t*, int) = nullptr;
     int (DECT2_CALL* set_agc_mode)(rtlsdr_dev_t*, int) = nullptr;
     int (DECT2_CALL* set_tuner_if_gain)(rtlsdr_dev_t*, int, int) = nullptr;   // optional (stage 1-6, tenths of a dB): the E4000's six IF stages only
+    int (DECT2_CALL* set_tuner_gain_ext)(rtlsdr_dev_t*, int, int, int) = nullptr;   // optional (keenerd and Blog forks; LNA, mixer, VGA index 0..15): the R820T family's three stages
     int (DECT2_CALL* reset_buffer)(rtlsdr_dev_t*) = nullptr;
     int (DECT2_CALL* read_async)(rtlsdr_dev_t*, cb_t, void*, uint32_t, uint32_t) = nullptr;
     int (DECT2_CALL* cancel_async)(rtlsdr_dev_t*) = nullptr;
@@ -102,6 +103,7 @@ struct RtlApi {
             lib.opt(get_tuner_type, "rtlsdr_get_tuner_type"); lib.opt(set_direct_sampling, "rtlsdr_set_direct_sampling"); lib.opt(set_bias_tee, "rtlsdr_set_bias_tee");
             lib.opt(set_freq_correction, "rtlsdr_set_freq_correction"); lib.opt(set_offset_tuning, "rtlsdr_set_offset_tuning");
             lib.opt(read_sync, "rtlsdr_read_sync"); lib.opt(set_tuner_if_gain, "rtlsdr_set_tuner_if_gain");
+            lib.opt(set_tuner_gain_ext, "rtlsdr_set_tuner_gain_ext");
             lib.opt(check_dongle_model, "rtlsdr_check_dongle_model");
             blogLib = check_dongle_model != nullptr;
         }
@@ -201,6 +203,20 @@ std::vector<RadioSetting> rtlSettings(int tuner, RtlModel m) {
             r.help = std::string("The E4000's IF amplifier stage ") + std::to_string(f.n) + " by hand (" + f.what + "). -1: left as it is (the default). "
                      "A stage set by hand is written on the next start or retune and stays until the radio is opened again.";
             r.minV = f.lo; r.maxV = f.hi; r.step = f.step; r.def = "-1";
+            v.push_back(r);
+        }
+    }
+    // #233: the R820T / R828D's LNA, mixer and VGA by hand (rtlsdr_set_tuner_gain_ext, index 0..15 each; the fork libraries have it). -1: the gain slider drives them.
+    if ((tuner == kR820T || tuner == kR828D) && rtl().set_tuner_gain_ext) {
+        struct St { const char* key; const char* label; const char* what; };
+        static const St kSt[] = {{"gain.lna", "Gain stage: LNA", "the first amplifier, after the antenna"}, {"gain.mixer", "Gain stage: mixer", "the mixer amplifier"},
+                                 {"gain.vga", "Gain stage: VGA (IF)", "the IF amplifier, last"}};
+        for (const St& f : kSt) {
+            RadioSetting r;
+            r.type = RadioSetting::Number; r.key = f.key; r.label = f.label; r.unit = "step";
+            r.help = std::string("The tuner's ") + f.what + ", 0 to 15 (more is more gain). -1: the gain slider sets it (the default). Set by hand, the three stages are written together "
+                     "(a stage left at -1 then sits at 8) and replace the slider's gain until all three are back at -1.";
+            r.minV = 0; r.maxV = 15; r.step = 1; r.def = "-1";
             v.push_back(r);
         }
     }
@@ -393,6 +409,13 @@ protected:
             int best = g[0];
             for (int v : g) if (std::abs(v - (int)std::lround(s.gainDb * 10)) < std::abs(best - (int)std::lround(s.gainDb * 10))) best = v;
             rtl().set_tuner_gain(dev_, best);
+        }
+        if ((tuner_ == kR820T || tuner_ == kR828D) && rtl().set_tuner_gain_ext) {   // the R82xx's three stages by hand (#233): all -1 = the slider's gain
+            const double l = radioNumber(s, "gain.lna", -1), m = radioNumber(s, "gain.mixer", -1), g = radioNumber(s, "gain.vga", -1);
+            if (l != -1 || m != -1 || g != -1) {
+                auto idx = [](double x) { return x < 0 ? 8 : (int)std::lround(std::min(15.0, x)); };
+                rtl().set_tuner_gain_ext(dev_, idx(l), idx(m), idx(g));
+            }
         }
         if (tuner_ == kE4000 && rtl().set_tuner_if_gain)   // the IF stages set by hand (#233), after the tuner gain; -1 = not touched
             for (int st = 1; st <= 6; st++) {
