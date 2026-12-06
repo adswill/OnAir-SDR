@@ -52,10 +52,6 @@ struct Receiver::Impl {
     bool open = false, wasOpen = false, acquiring = false;
     long long acqStart = 0, mfDelay = 0;
     double acqLen = 64, acqPw = 1e300, warmup = 0, peakDecay = 1;
-    // a carrier that never stops (cyclic framing, back-to-back frames): the noise floor stops creeping while frames decode, and a carrier
-    // that is already on at the start is taken as signal for a few cycles (the guess is dropped if no frame decodes)
-    long long goodN = -(1ll << 60), guessN = -1;
-    double holdN = 0, guessLen = 0;
     // timing
     std::deque<cf> buf;
     long long bufBase = 0, n1 = 0;   // absolute index of buf[0]; samples at fs1 so far
@@ -175,10 +171,6 @@ struct Receiver::Impl {
         peakDecay = 1.0 / (16 * sps);
         warmup = 4 * sps + (double)(rrc.size() + (size_t)mfLen);
         open = wasOpen = false;
-        goodN = -(1ll << 60);
-        guessN = -1;
-        holdN = std::max(2.0 * d.cycleSymbols, 1000.0) * sps;
-        guessLen = std::max(4.0 * d.cycleSymbols, 1500.0) * sps;
         buf.clear();
         bufBase = 0;
         n1 = 0;
@@ -326,16 +318,10 @@ struct Receiver::Impl {
         pwS += (std::norm(z) - pwS) * apwS;
         if ((double)n1 < warmup) noise = std::max(pwS, 1e-12);   // the filters fill first
         else {
-            const bool stream = d.cycleSymbols > 0 && d.squelchDb > 0;
-            if (stream && guessN < 0) { guessN = n1; noise = std::max(pwS / (thrLin * 1.5), 1e-12); }   // the carrier may be on already
-            else if (stream && guessN > 0 && (double)(n1 - guessN) > guessLen) {
-                guessN = 0;
-                if (goodN < 0) noise = std::max(pwS, 1e-12);   // nothing decoded: that was noise, not a carrier
-            }
             // the noise floor: falls quickly, follows the level slowly while nothing is there, creeps up under a signal that never stops
             if (pwS < noise) noise += (pwS - noise) * 4 * apwS;
             else if (pwS < noise * thrLin) noise += (pwS - noise) * apwS / 8;
-            else if ((double)(n1 - goodN) > holdN && !(guessN > 0 && goodN < guessN)) noise *= riseS;
+            else noise *= riseS;
             noise = std::max(noise, 1e-12);
             if (d.squelchDb <= 0) open = true;
             else if (pwS > noise * thrLin) { open = true; hangLeft = hangS; }
@@ -671,7 +657,6 @@ struct Receiver::Impl {
                 got.push_back(std::move(f));
                 cursor = std::max(hit.sym + 1, endS);
                 lastBad = -1000000;
-                goodN = n1;
                 if (d.cycleSymbols > 0) { lockSym = hit.sym + d.cycleSymbols; lockMiss = 0; }
             } else {
                 // a bad frame: shown only when asked, once per place, and only if no good frame starts at the same symbol
