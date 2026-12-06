@@ -7,6 +7,7 @@
 #include "dect2/engine/engine.h"
 #include "dect2/hfdig/hfdig_gen.h"
 #include "dect2/hfdig/hfdig_sstv.h"
+#include "dect2/common/diag.h"
 #include "dect2/hfdig/hfdig_tel.h"
 #include "dect2/engine/modes.h"
 #include "../../core/src/hfdig/hfdig_sstv_modes.h"
@@ -74,6 +75,17 @@ int main() {
         CHECK(t.mode == mi.name, "%s: mode '%s'", mi.name, t.mode.c_str());
         CHECK(e < 12, "%s: mean error %.2f", mi.name, e);
         CHECK(!t.history.empty() && t.history[0] == t.image, "%s: history", mi.name);
+    }
+    {   // a VIS header whose code is not in the table is logged, not dropped silently, and no picture starts
+        static std::string sLog;
+        sLog.clear();
+        dect2::diag::setTestSink([](dect2::diag::Level, const std::string& m) { sLog += m + "\n"; });
+        SynthConfig cfg;
+        cfg.modeOpt[1] = 0; cfg.modeOpt[3] = 127;
+        const HfdigSstvTelemetry t = run(cfg, 30, 4);
+        dect2::diag::setTestSink(nullptr);
+        CHECK(sLog.find("VIS 127 heard, mode not supported") != std::string::npos, "unsupported VIS logged: '%s'", sLog.c_str());
+        CHECK(t.picturesDone == 0 && t.visCode == -1, "unsupported VIS starts no picture");
     }
     {   // no VIS header: the mode comes from the line period
         const int idx[2] = {3, 2};
@@ -264,7 +276,19 @@ int main() {
     {   // the table index is the modeOpt / modes number documented in hfdig_sstv.h, and the pulse log takes the first entry with a matching line period
         const auto& tab = sstv::table();
         const char* want[] = {"Robot 36", "Robot 72", "Martin M1", "Martin M2", "Scottie S1", "Scottie S2", "Scottie DX", "PD50", "PD90", "PD120", "PD180", "Wraase SC2-180", "Robot 24 B&W", "Robot 36 B&W", "Robot 8 B&W", "Robot 12 B&W", "Robot 12", "Robot 24"};
-        CHECK(tab.size() >= 18, "table has %zu entries", tab.size());
+        CHECK(tab.size() >= 25, "table has %zu entries", tab.size());
+        {   // the modes added in 5.2: VIS code, size and line time (PD: 20 + 2.08 + 4 scans)
+            struct N { const char* name; int vis, w, h; double lineMs; } const nm[7] = {{"PD160", 98, 512, 400, 22.08 + 4 * 195.584}, {"PD240", 96, 640, 496, 22.08 + 4 * 244.48},
+                {"PD290", 94, 800, 616, 22.08 + 4 * 286.72}, {"Martin M3", 36, 320, 128, 446.446}, {"Martin M4", 32, 320, 128, 226.798},
+                {"Scottie S3", 52, 320, 128, 428.22}, {"Scottie S4", 48, 320, 128, 277.692}};
+            for (const N& n : nm) {
+                const sstv::Spec* sp = nullptr;
+                for (const sstv::Spec& s : tab) if (std::string(s.info.name) == n.name) sp = &s;
+                CHECK(sp != nullptr, "%s is in the table", n.name);
+                if (!sp) continue;
+                CHECK(sp->info.vis == n.vis && sp->info.width == n.w && sp->info.height == n.h && std::fabs(sp->info.lineMs - n.lineMs) < 0.01, "%s: vis %d %dx%d line %.3f", n.name, sp->info.vis, sp->info.width, sp->info.height, sp->info.lineMs);
+            }
+        }
         for (size_t k = 0; k < 18 && k < tab.size(); k++) CHECK(std::string(tab[k].info.name) == want[k], "table[%zu] is %s, want %s", k, tab[k].info.name, want[k]);
         for (const sstv::Spec& s : tab) if (std::fabs(s.info.lineMs - 100.0) < 1e-9) { CHECK(std::string(s.info.name) == "Robot 24 B&W", "first 100 ms mode is %s", s.info.name); break; }
     }

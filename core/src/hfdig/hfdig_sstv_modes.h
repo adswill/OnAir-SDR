@@ -83,6 +83,16 @@ inline std::vector<Spec> buildTable() {
     t.push_back({{4, "Robot 24", 160, 120, 200.0, 9.0}, Kind::Robot72, 0, 120,
                  {{12, 88, 160, kY}, {106, 44, 80, kRY}, {156, 44, 80, kBY}},
                  {{100, 4.5, 1500}, {104.5, 1.5, 1900}, {150, 4.5, 2300}, {154.5, 1.5, 1900}}});
+    // Added in 5.2, appended so the table indices above stay as they were. PD160, PD240, PD290 (Barber: PD line = 20 sync + 2.08 porch + 4 scans):
+    pd(98, "PD160", 512, 400, 195.584);
+    pd(96, "PD240", 640, 496, 244.480);
+    pd(94, "PD290", 800, 616, 286.720);
+    // Martin M3 (VIS 36) and M4 (VIS 32): the M1 and M2 line timings with 128 lines (Barber, MMSSTV)
+    t.push_back(t[2]); t.back().info.vis = 36; t.back().info.name = "Martin M3"; t.back().info.height = 128; t.back().totalLines = 128;
+    t.push_back(t[3]); t.back().info.vis = 32; t.back().info.name = "Martin M4"; t.back().info.height = 128; t.back().totalLines = 128;
+    // Scottie S3 (VIS 52) and S4 (VIS 48): the S1 and S2 line timings with 128 lines
+    t.push_back(t[4]); t.back().info.vis = 52; t.back().info.name = "Scottie S3"; t.back().info.height = 128; t.back().totalLines = 128;
+    t.push_back(t[5]); t.back().info.vis = 48; t.back().info.name = "Scottie S4"; t.back().info.height = 128; t.back().totalLines = 128;
     return t;
 }
 

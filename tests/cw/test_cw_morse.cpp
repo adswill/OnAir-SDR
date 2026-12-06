@@ -49,6 +49,24 @@ int main() {
     }
     CHECK(cw::encodeSymbol("+") == ".-.-." && cw::encodeSymbol("=") == "-...-", "AR / BT aliases");
     CHECK(cw::decodeSymbol("......---") == nullptr, "unknown code");
+    {   // ITU extension letters, prosigns and the national sets
+        struct X { const char* code; const char* text; } const lat[] = {{".-.-", "\xC3\xA4"}, {".--.-", "\xC3\xA1"}, {"..-..", "\xC3\xA9"}, {"--.--", "\xC3\xB1"},
+            {"---.", "\xC3\xB6"}, {"..--", "\xC3\xBC"}, {"----", "ch"}, {"-...-.-", "<BK>"}, {"-.-..-..", "<CL>"}, {"--...-", "\xC2\xA1"}};
+        for (const X& x : lat) CHECK(cw::decodeSymbol(x.code) && std::string(cw::decodeSymbol(x.code)) == x.text, "Latin extension %s", x.code);
+        CHECK(std::string(cw::decodeSymbol(".-.-", cw::Charset::Cyrillic)) == "\xD1\x8F" && std::string(cw::decodeSymbol("---.", cw::Charset::Cyrillic)) == "\xD1\x87", "Cyrillic ya, che");
+        CHECK(std::string(cw::decodeSymbol("---.", cw::Charset::Latin)) == "\xC3\xB6", "Latin keeps o-umlaut");
+        CHECK(std::string(cw::decodeSymbol("----", cw::Charset::Greek)) == "\xCF\x87" && std::string(cw::decodeSymbol(".--", cw::Charset::Greek)) == "\xCF\x89", "Greek chi, omega");
+        CHECK(std::string(cw::decodeSymbol(".-.-", cw::Charset::Wabun)) == "\xE3\x83\xAD" && std::string(cw::decodeSymbol("..", cw::Charset::Wabun)) == "\xE3\x82\x9B", "Wabun ro, dakuten");
+        CHECK(std::string(cw::decodeSymbol(".----", cw::Charset::Cyrillic)) == "1" && std::string(cw::decodeSymbol("...-.-", cw::Charset::Greek)) == "<SK>", "figures and prosigns stay");
+        // through the timing decoder: the same keying reads as a Latin letter or a Cyrillic one
+        for (int set = 0; set < 2; set++) {
+            cw::Timing tm; tm.charset = set ? cw::Charset::Cyrillic : cw::Charset::Latin;
+            std::vector<double> d;
+            for (const char* w : {".-.-", ".-.-", ".-.-"}) { for (const char* c = w; *c; c++) { d.push_back(*c == '.' ? 0.06 : 0.18); d.push_back(0.06); } d.back() = 0.18; }
+            const std::string got = decode(d, tm);
+            CHECK(got == (set ? "\xD1\x8F\xD1\x8F\xD1\x8F" : "\xC3\xA4\xC3\xA4\xC3\xA4"), "timing decode set %d: '%s'", set, got.c_str());
+        }
+    }
     // callsigns
     for (const char* c : {"LY2ABC", "K1ABC", "9A1AA", "DL1XYZ/P", "2E0ABC", "W1AW", "OH2/LY2ABC", "VK2ABC/MM"}) CHECK(cw::isCallsign(c), "callsign %s", c);
     for (const char* c : {"5NN", "TU", "CQ", "599", "TEST", "73", "QRZ?", "ABCDEFG", "K"}) CHECK(!cw::isCallsign(c), "not a callsign %s", c);
