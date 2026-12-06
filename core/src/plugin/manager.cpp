@@ -5,6 +5,7 @@
 #include "dect2/automation/engine.h"
 #include "dect2/automation/json_mini.h"
 #include "dect2/plugin/zip.h"
+#include "loader.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>

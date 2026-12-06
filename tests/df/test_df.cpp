@@ -68,8 +68,8 @@ int main() {
         remove((base + ".sigmf-meta").c_str()); remove((base + ".sigmf-data").c_str());
         Array a5 = Array::ula(5, LAM / 2, 90);
         CMat r3(3);
-        CHECK(estimate(r3, a5, LAM).bearings.empty(), "array larger than the covariance gives an empty result");
-        CHECK(estimate(CMat(0), a5, LAM).bearings.empty(), "empty covariance gives an empty result");
+        CHECK(estimate(r3, a5, LAM, Options()).bearings.empty(), "array larger than the covariance gives an empty result");
+        CHECK(estimate(CMat(0), a5, LAM, Options()).bearings.empty(), "empty covariance gives an empty result");
         CHECK(estimateCalibration(r3, a5, LAM, 0).empty(), "calibration with a mismatched array is empty");
     }
     // ---- eigen solver reconstructs a random Hermitian matrix
