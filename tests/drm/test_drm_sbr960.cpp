@@ -22,6 +22,14 @@ std::vector<uint8_t> frameWith(const std::vector<uint8_t>& bits, int len) {
     }
     return f;
 }
+
+void putH(std::vector<uint8_t>& v, int table, int value) {
+    uint32_t code = 0; int len = 0;
+    if (!sbr::huffCode(table, value, code, len)) { CHECK(false, "no code for %d in table %d", value, table); return; }
+    put(v, code, len);
+}
+// a frame holding exactly the SBR bits (reading order), padded with filler up to a byte
+std::vector<uint8_t> tight(const std::vector<uint8_t>& bits) { return frameWith(bits, (int)((bits.size() + 7) / 8)); }
 }
 
 int main() {
@@ -72,5 +80,116 @@ int main() {
     CHECK(t.low.front() == t.high.front() && t.low.back() == t.high.back(), "low table spans the high one");
     // invalid: stop below start for an unsupported rate
     CHECK(!sbr::makeTables(11025, h, t), "unsupported rate refused");
+
+    // ---- sbr_data ----
+    // known code words (table 4.A.80 of the standard): t_env 1.5 dB: 0 = 00, -1 = 01, +1 = 100
+    { uint32_t c; int l; CHECK(sbr::huffCode(0, 0, c, l) && c == 0 && l == 2, "t_env 0");
+      CHECK(sbr::huffCode(0, -1, c, l) && c == 1 && l == 2, "t_env -1");
+      CHECK(sbr::huffCode(0, 1, c, l) && c == 4 && l == 3, "t_env +1"); }
+    sbr::Header hd = h;                                      // amp_res 0, 24 kHz: nHigh 8, nLow 4, nNoise 2
+    sbr::Tables tb; CHECK(sbr::makeTables(24000, hd, tb) && tb.nHigh == 8 && tb.nLow == 4 && tb.nNoise == 2, "tables for data");
+
+    // single channel, FIXFIX with two envelopes on the high table
+    const int d1[2][7] = {{0, 1, -1, 2, 0, -3, 5}, {-2, 0, 0, 1, 1, -1, 3}};
+    const int dn1[2] = {1, -2};
+    std::vector<uint8_t> b1;
+    put(b1, 0, 1);                                           // bs_data_extra
+    put(b1, 0, 2); put(b1, 1, 2); put(b1, 1, 1);             // FIXFIX, 2 envelopes, high resolution
+    put(b1, 0, 1); put(b1, 0, 1); put(b1, 0, 1); put(b1, 0, 1);   // dtdf: env 0 1, noise 0 1 all frequency coded
+    put(b1, 1, 2); put(b1, 3, 2);                            // invf
+    const int start[2] = {20, 22};
+    for (int e = 0; e < 2; e++) { put(b1, start[e], 7); for (int j = 0; j < 7; j++) putH(b1, 1, d1[e][j]); }
+    const int nstart[2] = {10, 12};
+    for (int n = 0; n < 2; n++) { put(b1, nstart[n], 5); putH(b1, 5, dn1[n]); }
+    put(b1, 1, 1); put(b1, 0xA5, 8);                         // sinusoids on, pattern 10100101
+    put(b1, 0, 1);                                           // no extension
+    std::vector<uint8_t> f1 = tight(b1);
+    sbr::Data sd;
+    { sbr::ReverseBits r(f1.data(), (int)f1.size());
+      CHECK(sbr::parseData(r, tb, hd, false, sd), "single channel parses");
+      CHECK(r.pos() == b1.size(), "read %zu of %zu bits", r.pos(), b1.size()); }
+    const sbr::Channel& c0 = sd.ch[0];
+    CHECK(!sd.pair && !sd.coupling && c0.frameClass == sbr::FIXFIX && c0.numEnv == 2 && c0.numNoise == 2, "grid");
+    CHECK(c0.tEnv[0] == 0 && c0.tEnv[1] == 8 && c0.tEnv[2] == 15 && c0.tNoise[1] == 8 && c0.tNoise[2] == 15, "960 frame borders 0 8 15");
+    CHECK(c0.freqRes[1] == 1 && c0.freqRes[2] == 1 && c0.ampRes == 0, "freq_res and amp_res");
+    CHECK(c0.invf[0] == 1 && c0.invf[1] == 3, "invf");
+    bool envOk = true;
+    for (int e = 0; e < 2; e++) { int v = start[e]; envOk = envOk && c0.env[e + 1][0] == v;
+        for (int j = 0; j < 7; j++) { v += d1[e][j]; envOk = envOk && c0.env[e + 1][j + 1] == v; } }
+    CHECK(envOk, "envelope values");
+    CHECK(c0.noise[1][0] == 10 && c0.noise[1][1] == 11 && c0.noise[2][0] == 12 && c0.noise[2][1] == 10, "noise values");
+    CHECK(c0.addHarmonicFlag && c0.addHarmonic[0] == 1 && c0.addHarmonic[1] == 0 && c0.addHarmonic[2] == 1 && c0.addHarmonic[5] == 1 && c0.addHarmonic[7] == 1,
+          "sinusoids");
+    CHECK(!sd.ps.present, "no PS");
+    // the next frame: one envelope on the low table, delta coded along time from the previous (high) envelope: band j refers to high band 2j (0 for j 0)
+    const int prevEnv2[8] = {c0.env[2][0], c0.env[2][1], c0.env[2][2], c0.env[2][3], c0.env[2][4], c0.env[2][5], c0.env[2][6], c0.env[2][7]};
+    const int dt[4] = {1, -1, 0, 2}, dnt[2] = {2, -1};
+    std::vector<uint8_t> b2;
+    put(b2, 0, 1); put(b2, 0, 2); put(b2, 0, 2); put(b2, 0, 1);      // FIXFIX, 1 envelope, low resolution
+    put(b2, 1, 1); put(b2, 1, 1);                                    // dtdf: env time, noise time
+    put(b2, 0, 2); put(b2, 2, 2);
+    for (int j = 0; j < 4; j++) putH(b2, 0, dt[j]);
+    for (int j = 0; j < 2; j++) putH(b2, 8, dnt[j]);
+    put(b2, 0, 1); put(b2, 0, 1);
+    std::vector<uint8_t> f2 = tight(b2);
+    { sbr::ReverseBits r(f2.data(), (int)f2.size());
+      CHECK(sbr::parseData(r, tb, hd, false, sd), "second frame parses"); }
+    CHECK(sd.ch[0].numEnv == 1 && sd.ch[0].numNoise == 1 && sd.ch[0].tEnv[1] == 15 && sd.ch[0].freqRes[0] == 1 && sd.ch[0].freqRes[1] == 0, "second grid");
+    bool tOk = true;
+    for (int j = 0; j < 4; j++) tOk = tOk && sd.ch[0].env[1][j] == prevEnv2[j ? 2 * j : 0] + dt[j];
+    CHECK(tOk, "time-differential envelope across a resolution change");
+    CHECK(sd.ch[0].noise[1][0] == 12 + 2 && sd.ch[0].noise[1][1] == 10 - 1, "time-differential noise");
+
+    // truncation: every cut on a byte boundary short of the full stream fails without reading outside the frame
+    for (size_t k = 0; k < b1.size(); k += 8) {
+        std::vector<uint8_t> pre(b1.begin(), b1.begin() + (long)k);
+        std::vector<uint8_t> fr = tight(pre);
+        sbr::Data x; sbr::ReverseBits r(fr.data(), (int)fr.size());
+        CHECK(!sbr::parseData(r, tb, hd, false, x), "truncated to %zu bits must fail", k);
+    }
+    { sbr::Data x; sbr::ReverseBits r(nullptr, 0); CHECK(!sbr::parseData(r, tb, hd, false, x), "empty frame fails"); }
+    // an invalid grid: FIXFIX with 8 envelopes
+    { std::vector<uint8_t> b; put(b, 0, 1); put(b, 0, 2); put(b, 3, 2); put(b, 0, 60);
+      std::vector<uint8_t> fr = tight(b); sbr::Data x; sbr::ReverseBits r(fr.data(), (int)fr.size());
+      CHECK(!sbr::parseData(r, tb, hd, false, x), "8 envelopes refused"); }
+
+    // channel pair with coupling: one FIXFIX envelope on the low table; the second channel holds balance values (doubled)
+    {
+        const int dl[3] = {1, 1, -1}, bl[3] = {1, 0, -1};
+        std::vector<uint8_t> b;
+        put(b, 0, 1); put(b, 1, 1);                          // no extra data, coupling
+        put(b, 0, 2); put(b, 0, 2); put(b, 0, 1);            // FIXFIX, 1 envelope, low
+        put(b, 0, 1); put(b, 0, 1); put(b, 0, 1); put(b, 0, 1);   // dtdf of both channels
+        put(b, 0, 2); put(b, 2, 2);                          // invf (channel 0)
+        put(b, 30, 7); for (int j = 0; j < 3; j++) putH(b, 1, dl[j]);     // ch0 envelope
+        put(b, 8, 5); putH(b, 5, 0);                         // ch0 noise
+        put(b, 10, 6); for (int j = 0; j < 3; j++) putH(b, 3, bl[j]);     // ch1 balance envelope (amp_res 0: 6 bits, f_env_bal_1.5)
+        put(b, 4, 5); putH(b, 7, 1);                         // ch1 balance noise
+        put(b, 0, 1); put(b, 1, 1); put(b, 0x81, 8);         // sinusoids: none for ch0, 10000001 for ch1
+        put(b, 0, 1);
+        std::vector<uint8_t> f = tight(b);
+        sbr::Data pd; sbr::ReverseBits r(f.data(), (int)f.size());
+        CHECK(sbr::parseData(r, tb, hd, true, pd), "pair parses");
+        CHECK(r.pos() == b.size(), "pair read %zu of %zu", r.pos(), b.size());
+        CHECK(pd.pair && pd.coupling && pd.ch[0].numEnv == 1 && pd.ch[1].numEnv == 1 && pd.ch[1].tEnv[1] == 15 && pd.ch[1].freqRes[1] == 0, "shared grid");
+        CHECK(pd.ch[1].invf[0] == 0 && pd.ch[1].invf[1] == 2, "invf shared");
+        CHECK(pd.ch[0].env[1][0] == 30 && pd.ch[0].env[1][1] == 31 && pd.ch[0].env[1][2] == 32 && pd.ch[0].env[1][3] == 31, "ch0 levels");
+        CHECK(pd.ch[1].env[1][0] == 20 && pd.ch[1].env[1][1] == 22 && pd.ch[1].env[1][2] == 22 && pd.ch[1].env[1][3] == 20, "ch1 balance %d %d %d %d",
+              pd.ch[1].env[1][0], pd.ch[1].env[1][1], pd.ch[1].env[1][2], pd.ch[1].env[1][3]);
+        CHECK(pd.ch[0].noise[1][0] == 8 && pd.ch[0].noise[1][1] == 8 && pd.ch[1].noise[1][0] == 8 && pd.ch[1].noise[1][1] == 10, "pair noise");
+        CHECK(!pd.ch[0].addHarmonicFlag && pd.ch[1].addHarmonicFlag && pd.ch[1].addHarmonic[0] == 1 && pd.ch[1].addHarmonic[7] == 1 && pd.ch[1].addHarmonic[3] == 0, "pair sinusoids");
+        for (size_t k = 0; k < b.size(); k += 8) {
+            std::vector<uint8_t> pre(b.begin(), b.begin() + (long)k); std::vector<uint8_t> fr = tight(pre);
+            sbr::Data x; sbr::ReverseBits rr(fr.data(), (int)fr.size());
+            CHECK(!sbr::parseData(rr, tb, hd, true, x), "pair truncated to %zu bits must fail", k);
+        }
+    }
+    // an extension with the PS id reaches the stub
+    {
+        std::vector<uint8_t> b = b1; b.pop_back(); put(b, 1, 1); put(b, 2, 4);     // bs_extended_data, 2 bytes
+        put(b, 2, 2); put(b, 0x2AB, 14);
+        std::vector<uint8_t> f = tight(b); sbr::Data x; sbr::ReverseBits r(f.data(), (int)f.size());
+        CHECK(sbr::parseData(r, tb, hd, false, x) && x.ps.present && x.ps.bits.size() == 14, "PS payload handed over");
+    }
     return testSummary("drm_sbr960");
 }

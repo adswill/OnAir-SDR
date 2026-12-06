@@ -48,4 +48,55 @@ bool makeTables(int sbrRateHz, const Header& h, Tables& t);
 // The CRC-8 of the SBR part: it is the first byte read, and covers the following `dataBits` bits (the sbr_extension_data bits).
 bool crcOk(const uint8_t* frame, int lenBytes, size_t dataBits);
 
+// ---- sbr_data (step 2): grid, delta coding flags, inverse filtering, envelope and noise floor, sinusoids, extension (PS payload) ----
+constexpr int kMaxEnv = 5, kMaxBands = 64, kMaxNoise = 5;
+enum FrameClass { FIXFIX = 0, FIXVAR = 1, VARFIX = 2, VARVAR = 3 };
+
+// Huffman tables: the SBR tables are numbered 0 t_env_1.5dB, 1 f_env_1.5dB, 2 t_env_bal_1.5dB, 3 f_env_bal_1.5dB, 4 t_env_3dB, 5 f_env_3dB, 6 t_env_bal_3dB,
+// 7 f_env_bal_3dB, 8 t_noise_3dB, 9 t_noise_bal_3dB (t = along time, f = along frequency). The raw tables (drm_sbrtab.cpp) are {symbol, code length} pairs.
+extern const uint8_t kSbrHuffTab[][2];
+extern const int kSbrHuffCount[10], kSbrHuffOffset[10];
+extern const uint8_t kPsHuffTab[][2];
+extern const int kPsHuffCount[10], kPsHuffOffset[10];
+bool huffDecode(ReverseBits& in, int table, int& value);            // false: bits ran out or no code matches
+bool huffCode(int table, int value, uint32_t& code, int& len);      // the code word of a value (right aligned), for encoders and tests
+
+// One channel of an SBR frame. The values the next frame refers to (the last envelope, the last noise floor, the last grid border and inverse filter modes) stay
+// in the struct, so the same Data object must be passed from frame to frame; times are in pairs of QMF slots (0..kNumTimeSlots, multiply by kRate for slots).
+struct Channel {
+    int frameClass = FIXFIX, numEnv = 0, numNoise = 0;
+    int ampRes = 0;                              // 0: 1.5 dB steps, 1: 3 dB (forced 0 for a FIXFIX frame with one envelope)
+    int pointer = 0;                             // bs_pointer
+    int tEnv[kMaxEnv + 1] = {0};                 // envelope borders, tEnv[0..numEnv]
+    int tNoise[3] = {0};                         // noise floor borders, tNoise[0..numNoise]
+    int tEnvPrevEnd = 0;                         // last border of the previous frame
+    int freqRes[kMaxEnv + 1] = {0};              // [0] = resolution of the previous frame's last envelope; [1..numEnv]: 0 low table, 1 high table
+    int lA = -1, lAPrev = -1;                    // the envelope that starts a transient (-1 none); lAPrev: same for the previous frame (0 or -1)
+    int dfEnv[kMaxEnv] = {0}, dfNoise[2] = {0};  // 1: delta along time
+    int invf[kMaxNoise] = {0}, invfPrev[kMaxNoise] = {0};
+    int env[kMaxEnv + 1][kMaxBands] = {{0}};     // quantised envelope [0] = previous frame's last, [1..numEnv]; nLow or nHigh values per freqRes
+    int noise[3][kMaxNoise] = {{0}};             // [0] = previous frame's last, [1..numNoise]; nNoise values
+    bool addHarmonicFlag = false;
+    uint8_t addHarmonic[kMaxBands] = {0};        // sinusoid flag per high table band (nHigh)
+};
+
+struct PsData {                                  // the PS extension payload, kept raw until the parser exists
+    bool present = false;
+    std::vector<uint8_t> bits;                   // bs_extension_data bits in reading order, one per byte
+};
+
+struct Data {
+    bool pair = false, coupling = false;
+    Channel ch[2];
+    PsData ps;
+    void reset() { *this = Data(); }
+};
+
+// Parses an sbr_data of a single channel element (pair false) or channel pair element after the header was read. d carries the state from the previous frame.
+// false: the data is invalid or the bits ran out; d is reset then and the caller should wait for the next frame with a header.
+bool parseData(ReverseBits& in, const Tables& t, const Header& h, bool pair, Data& d);
+
+// Parses the PS payload of `bits` bits (stub: stores the bits). Returns the number of bits used.
+int psParse(ReverseBits& in, int bits, PsData& ps);
+
 }}} // namespace dect2::drm::sbr
