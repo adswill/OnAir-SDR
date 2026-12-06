@@ -24,7 +24,9 @@ struct TxPlp {
     int group = 1;
     int mod = 1, cod = 2;
     bool shortFrame = false, rot = false;
-    int ti = 0, blocks = 1;      // TI blocks; FEC blocks per T2 frame
+    int ti = 0, blocks = 1;      // TIME_IL_LENGTH (TI blocks N_TI, or P_I when tiType 1); FEC blocks per interleaving frame (PLP_NUM_BLOCKS)
+    int tiType = 0;              // TIME_IL_TYPE: 1 = one TI block spread over P_I = ti T2 frames (cl. 6.5.1)
+    int iJump = 1, firstFrame = 0;   // FRAME_INTERVAL and FIRST_FRAME_IDX: the PLP is in the frames where (FRAME_IDX - firstFrame) mod iJump = 0
     std::function<void(uint8_t*)> tsSource;
 };
 
@@ -97,6 +99,8 @@ private:
     std::vector<std::vector<uint8_t>> lastBb_;
     std::vector<cf32> tx2_;
     std::map<int, std::vector<std::vector<uint8_t>>> lastBbPlp_;
+    std::vector<int> plpStart_;                  // multi-PLP: PLP_START of each PLP in the frames it is in
+    std::map<int, std::vector<cf32>> tiCache_;   // per PLP id: the interleaved cells of the inter-frame interleaving frame being sent
     long addrCap_ = 0;        // cell addresses after L1 in a frame
     int n_, g_, k_, symbols_, nP2_;
     int s2sig_ = 0;   // the S2 field 1 that P1 and L1-pre signal (6 or 7 for 8K or 32K with GI 1/128, 19/256, 19/128)

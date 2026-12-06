@@ -285,6 +285,8 @@ struct T2Receiver::Impl {
     std::function<void(const PlpResult&)> plpCb;
     std::vector<std::vector<cf32>> p2Sym, p2G2;
     uint64_t frameCounter = 0;
+    struct TiAcc { std::vector<cf32> cells; std::vector<float> n0; int next = -1, blocks = 0; };
+    std::map<int, TiAcc> tiAcc;   // per PLP id: the pieces of an inter-frame interleaving frame collected so far
     bool plpValid = false;
     int plpId = 0, plpBlocks = 0, plpSkipped = 0, selectedPlpId = -1;
     PlpFec plpFec;

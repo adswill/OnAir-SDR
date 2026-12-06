@@ -3,6 +3,8 @@
 
 #include "t2rx_impl.h"
 #include "dect2/common/diag.h"
+#include "dect2/t2/t2profile.h"
+#include "dect2/t2/t2fec.h"
 
 namespace dect2 {
 
@@ -200,10 +202,16 @@ void T2Receiver::Impl::publish() {
             pi.id = c.id; pi.type = c.type; pi.payloadType = c.payloadType; pi.mod = c.mod; pi.cod = c.cod; pi.rotation = c.rotation;
             pi.fecType = c.fecType; pi.tiType = c.timeIlType; pi.tiLength = c.timeIlLength;
             pi.blocks = i < l1post.dyn.size() ? l1post.dyn[i].numBlocks : 0;
-            pi.supported = c.timeIlType == 0;
+            pi.supported = true;
+            if (c.timeIlType == 1 && i < l1post.dyn.size()) {
+                PlpFec pf; pf.shortFrame = c.fecType == 0; pf.rate = c.cod; pf.mod = c.mod; pf.rotation = c.rotation != 0;
+                const FecDims d = fecDims(pf);
+                if (d.ok && !t2TiMemoryFits((long)l1post.dyn[i].numBlocks * d.cellsPerBlock, layerLocked == 2)) {
+                    pi.supported = false;
+                    t.unsupported.push_back("PLP " + std::to_string(c.id) + " needs more time-interleaver memory than the standard allows (M_TI), so it is not decoded");
+                }
+            }
             t.plpList.push_back(pi);
-            char b[160];
-            if (c.timeIlType != 0) { DIAG_EVERY(447755, 30, "DVB-T2 PLP %d uses inter-frame time interleaving, which OnAir SDR does not implement, so that PLP cannot be decoded.", c.id); snprintf(b, sizeof b, "PLP %d uses inter-frame time interleaving (TIME_IL_TYPE 1), which is not implemented", c.id); t.unsupported.push_back(b); }
         }
     }
     if (l1preOk) {

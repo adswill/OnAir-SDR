@@ -3609,6 +3609,9 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_t2_plps tests/t2/test_t2_plps.cpp)   # common PLP, type 2 sub-slices, annex D merge
   target_link_libraries(test_t2_plps PRIVATE dect2core)
   add_test(NAME t2_plps COMMAND test_t2_plps)
+  add_executable(test_t2_interframe tests/t2/test_t2_interframe.cpp)   # TIME_IL_TYPE 1: P_I 2 and 4, I_JUMP 1 and 2
+  target_link_libraries(test_t2_interframe PRIVATE dect2core)
+  add_test(NAME t2_interframe COMMAND test_t2_interframe)
   add_executable(test_t2_p2gather tests/t2/test_t2_p2gather.cpp)   # P2 cell gather with impossible L1-post sizes (the iq_modes heap corruption)
   target_link_libraries(test_t2_p2gather PRIVATE dect2core)
   add_test(NAME t2_p2gather COMMAND test_t2_p2gather)
