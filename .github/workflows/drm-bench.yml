@@ -48,7 +48,7 @@ jobs:
           git worktree add "$RUNNER_TEMP/cmp" FETCH_HEAD
           cd "$RUNNER_TEMP/cmp"
           # an older ref may not have the target yet: take tool and target from this checkout
-          if ! grep -q 'add_executable(drmtool' CMakeLists.txt; then
+          if [ ! -f tools/drmtool.cpp ]; then
             cp "$GITHUB_WORKSPACE/tools/drmtool.cpp" tools/drmtool.cpp
             printf 'add_executable(drmtool tools/drmtool.cpp)\ntarget_link_libraries(drmtool PRIVATE dect2core)\n' >> CMakeLists.txt
           fi
