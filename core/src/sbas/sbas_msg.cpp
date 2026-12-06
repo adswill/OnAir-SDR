@@ -212,10 +212,11 @@ std::string Network::add(int prn, const uint8_t* b, double t) {
         for (int i = 0; i < 13; i++) {
             const int slot = 13 * blk + i;
             if (slot >= kMaxSlots) break;
-            setFast(g, slot, getSigned(b, 18 + 12 * i, 12) * 0.125, (int)getBits(b, 174 + 4 * i, 4), iodf, iodp, t);
+            // MT0 means "do not use this satellite": its values are for testing and never enter the table of usable corrections
+            if (type != 0) setFast(g, slot, getSigned(b, 18 + 12 * i, 12) * 0.125, (int)getBits(b, 174 + 4 * i, 4), iodf, iodp, t);
             n++;
         }
-        g.fastMessages++;
+        if (type != 0) g.fastMessages++;
         snprintf(s, sizeof s, "%s slots %d-%d, IODF %d, IODP %d", type == 0 ? "MT0 (test)" : "fast corrections", 13 * blk + 1, 13 * blk + n, iodf, iodp);
         txt = s;
         break;

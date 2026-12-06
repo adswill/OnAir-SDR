@@ -203,6 +203,15 @@ bool sgbDecode(const std::vector<uint8_t>& b, Beacon& o) {
     char t[64];
     snprintf(t, sizeof t, "TAC %d, serial %d", r.tac, r.serial);
     r.idText = t;
+    {   // the vessel or aircraft identity (bits 91-137): shown as a number where the layout is the plain one, the 44 bits in hex otherwise
+        const int vt = (int)field(b, 91, 3);
+        char v[96];
+        if (vt == 0) snprintf(v, sizeof v, ", no vessel identity");
+        else if (vt == 1) snprintf(v, sizeof v, ", vessel MMSI %09llu", (unsigned long long)field(b, 94, 30));
+        else if (vt == 3) snprintf(v, sizeof v, ", aircraft 24-bit address %06llX", (unsigned long long)field(b, 94, 24));
+        else snprintf(v, sizeof v, ", vessel identity type %d, %s", vt, bitsToHex(b, 94, 137).c_str());
+        r.idText += v;
+    }
     const uint64_t latBits = field(b, 44, 23), lonBits = field(b, 67, 24);
     const bool dflt = latBits == ((0x7Full << 15) | 0x3E0) && lonBits == ((0xFFull << 15) | 0x7C1F);   // "no position": 0 1111111 000001111100000 / 0 11111111 111110000011111
     if (!dflt) {
@@ -214,6 +223,15 @@ bool sgbDecode(const std::vector<uint8_t>& b, Beacon& o) {
         if (std::fabs(r.lat) > 90.0 || std::fabs(r.lon) > 180.0) r.hasPos = false;
     }
     r.rotId = (int)field(b, 155, 4);
+    if (r.rotId == 0) {   // rotating field 0 (G.008 objective requirements): 6 + 11 + 10 + 8 + 2 + 3 + 2 + 2 spare bits
+        const unsigned hrs = (unsigned)field(b, 159, 6), mins = (unsigned)field(b, 165, 11), alt = (unsigned)field(b, 176, 10);
+        char v[160];
+        snprintf(v, sizeof v, "; rotating field 0: %u h since activation, last position %u min old, altitude %s%d m, battery code %u, GNSS status %u",
+                 hrs, mins, alt == 1023 ? "n/a " : "", alt == 1023 ? 0 : (int)alt * 16 - 400, (unsigned)field(b, 196, 3), (unsigned)field(b, 199, 2));
+        r.idText += v;
+    } else {
+        r.idText += "; rotating field " + std::to_string(r.rotId) + ": " + bitsToHex(b, 159, 202);
+    }
     r.bch2Present = false;
     r.rawHex = bitsToHex(b, 1, kSgbMsgBits);
     o = r;
