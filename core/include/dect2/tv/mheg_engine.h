@@ -10,6 +10,7 @@
 // Supported v1 set: Application, Scene, Rectangle, Text, Bitmap, the Variable family, Link, resident programs (Rnd, GetEngineSupport), and the actions Activate,
 // Deactivate, SetVariable, Add, Subtract, Multiply, Divide, Modulo, Append, SetTimer, SetData, SetPosition, SetBoxSize, SetFillColour, SetLineColour, SetTextColour,
 // BringToFront, SendToBack, SendEvent, TransitionTo, Launch, Spawn, Quit, Run, Stop, Call, GetEngineSupport. Everything else is counted as unsupported and skipped.
+// Hotspot and PushButton: Up/Down/Left/Right move a highlight (HighlightOn/Off events), Select or a click raises IsSelected on the highlighted item.
 #pragma once
 #include <cstdint>
 #include <functional>
@@ -44,6 +45,8 @@ public:
     ~MhegEngine();
     bool start(const std::string& entry = "a", uint64_t nowMs = 0);   // load the Application and run its start-up; false when it is missing or damaged
     void key(int code);                       // a user input key code (MhegKeys); delivered at the next step()
+    void click(int x, int y);                 // a pointer click in scene coordinates: selects the topmost Hotspot/PushButton under it
+    void invalidateFiles();                   // forget the cached carousel files (call when the carousel received new data), so later reads see the new content
     void step(uint64_t nowMs);                // timers, then the event queue
     bool running() const;                     // false after Quit, a fatal error or a runaway stop
     std::string scene() const;                // group identifier of the current Scene ("" when none)

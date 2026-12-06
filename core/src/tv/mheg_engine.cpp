@@ -3,6 +3,7 @@
 
 #include "dect2/tv/mheg_engine.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
@@ -69,10 +70,12 @@ struct Group {
     std::vector<int> order, links;
     std::map<int, uint64_t> timers;
     int inputReg = 0;
+    int focus = 0;   // highlighted Hotspot/PushButton (object number), 0 none
 };
 struct Event { uint64_t gid = 0; int obj = 0, type = 0; int dk = 0; int64_t di = 0; std::string ds; };   // dk: 0 no data, 1 integer, 2 string, 3 boolean
 struct Res { Group* g = nullptr; Object* o = nullptr; };
-enum { evRunning = 4, evStopped = 5, evUserInput = 6, evTimer = 8 };
+enum { evRunning = 4, evStopped = 5, evUserInput = 6, evTimer = 8, evHighlightOn = 17, evHighlightOff = 18, evSelected = 21 };
+bool interactible(const Object& o) { return o.active && (o.tag == 26 || o.tag == 28); }   // Hotspot, PushButton
 
 } // namespace
 
@@ -83,6 +86,7 @@ struct MhegEngine::Impl {
     std::deque<Event> q;
     std::vector<std::unique_ptr<Group>> dead;   // replaced groups live until the event that replaced them is finished
     std::vector<int> keys;
+    std::vector<std::pair<int, int>> clicks;   // scene coordinates
     uint64_t now = 0, nextGid = 1;
     bool run = false;
     int actionsLeft = 0, eventsLeft = 0, transLeft = 0;
@@ -396,6 +400,41 @@ struct MhegEngine::Impl {
             }
         }
     }
+    // ---- Hotspot / PushButton: arrow keys move a highlight to the nearest item in that direction, Select raises IsSelected on it, a click selects the item under the pointer
+    void setFocus(Group& g, int num) {
+        if (g.focus == num) return;
+        if (g.focus) post(g, g.focus, evHighlightOff);
+        g.focus = num;
+        if (num) post(g, num, evHighlightOn);
+    }
+    void interact(Group& g, int key) {
+        std::vector<int> items;
+        for (int n : g.order) if (interactible(g.objs[n])) items.push_back(n);
+        if (items.empty()) { g.focus = 0; return; }
+        auto cur = g.objs.find(g.focus);
+        if (cur == g.objs.end() || !interactible(cur->second)) g.focus = 0;
+        if (key == MhegKeys::Select) { if (g.focus) post(g, g.focus, evSelected); return; }
+        if (key < MhegKeys::Up || key > MhegKeys::Right) return;
+        if (!g.focus) { setFocus(g, items[0]); return; }
+        const Object& c = g.objs[g.focus];
+        const double cx = c.x + c.w / 2.0, cy = c.y + c.h / 2.0;
+        int best = 0; double bd = 1e18;
+        for (int n : items) {
+            if (n == g.focus) continue;
+            const Object& o = g.objs[n];
+            const double dx = o.x + o.w / 2.0 - cx, dy = o.y + o.h / 2.0 - cy;
+            const bool ok = key == MhegKeys::Up ? dy < 0 && -dy >= std::abs(dx) / 2 : key == MhegKeys::Down ? dy > 0 && dy >= std::abs(dx) / 2 :
+                            key == MhegKeys::Left ? dx < 0 && -dx >= std::abs(dy) / 2 : dx > 0 && dx >= std::abs(dy) / 2;
+            const double d = dx * dx + dy * dy;
+            if (ok && d < bd) { bd = d; best = n; }
+        }
+        if (best) setFocus(g, best);
+    }
+    void click(Group& g, int x, int y) {
+        int hit = 0;
+        for (int n : g.order) { const Object& o = g.objs[n]; if (interactible(o) && x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h) hit = n; }   // topmost wins
+        if (hit) { setFocus(g, hit); post(g, hit, evSelected); }
+    }
     void step(uint64_t t) {
         now = t;
         actionsLeft = lim.actionsPerStep; eventsLeft = lim.eventsPerStep; transLeft = lim.transitionsPerStep;
@@ -407,8 +446,10 @@ struct MhegEngine::Impl {
             std::sort(due.begin(), due.end());
             for (int id : due) { g->timers.erase(id); post(*g, 0, evTimer, 1, id); }
         }
-        for (int k : keys) if (sc && sc->inputReg != 0) post(*sc, 0, evUserInput, 1, k);
+        for (int k : keys) { if (sc) interact(*sc, k); if (sc && sc->inputReg != 0) post(*sc, 0, evUserInput, 1, k); }
         keys.clear();
+        for (auto& c : clicks) if (sc) click(*sc, c.first, c.second);
+        clicks.clear();
         while (run && !q.empty()) {
             if (--eventsLeft < 0) { note("runaway: too many events in one step, application stopped"); run = false; break; }
             Event e = std::move(q.front());
@@ -426,7 +467,7 @@ MhegEngine::~MhegEngine() = default;
 
 bool MhegEngine::start(const std::string& entry, uint64_t nowMs) {
     Impl& s = *p_;
-    s.app.reset(); s.sc.reset(); s.q.clear(); s.keys.clear(); s.run = false; s.now = nowMs;
+    s.app.reset(); s.sc.reset(); s.q.clear(); s.keys.clear(); s.clicks.clear(); s.run = false; s.now = nowMs;
     auto g = s.loadGroup(normId(entry), false);
     if (!g) return false;
     s.app = std::move(g);
@@ -437,6 +478,8 @@ bool MhegEngine::start(const std::string& entry, uint64_t nowMs) {
     return true;
 }
 void MhegEngine::key(int code) { if (p_->run && p_->keys.size() < 64) p_->keys.push_back(code); }
+void MhegEngine::click(int x, int y) { if (p_->run && p_->clicks.size() < 16) p_->clicks.push_back({x, y}); }
+void MhegEngine::invalidateFiles() { p_->files.clear(); }
 void MhegEngine::step(uint64_t nowMs) { p_->step(nowMs); }
 bool MhegEngine::running() const { return p_->run; }
 std::string MhegEngine::scene() const { return p_->sc ? p_->sc->id : std::string(); }
@@ -463,10 +506,12 @@ MhegRender MhegEngine::render() const {
         int a, b;
         if (pair2(kid(*s.sc->objs.at(0).node, 52), a, b) && a > 0 && b > 0 && a <= 4096 && b <= 4096) { r.width = a; r.height = b; }
     }
+    if (s.sc && s.sc->focus) { auto f = s.sc->objs.find(s.sc->focus); if (f != s.sc->objs.end() && interactible(f->second)) { r.focus = f->first; r.focusX = f->second.x; r.focusY = f->second.y; r.focusW = f->second.w; r.focusH = f->second.h; } }
     for (Group* g : {s.app.get(), s.sc.get()}) {
         if (!g) continue;
         for (int n : g->order) {
             const Object& o = g->objs.at(n);
+            if (interactible(o)) r.interactive++;
             if (o.tag == 20) r.links++;
             if (o.tag >= 9 && o.tag <= 11) r.programs++;
             if (!o.active || (o.tag != 22 && o.tag != 25 && o.tag != 29)) continue;

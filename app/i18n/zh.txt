@@ -12582,3 +12582,6 @@ HF poor	短波较差
 The carrier stays on and the frames follow each other without a pause, for ever on the built-in test signal.	载波保持开启，帧与帧之间连续发送、没有停顿；在内置测试信号上会一直如此。
 Two-path Rayleigh fading as on HF (ITU-R F.1487), applied before the noise. Used by Generate and decode and by the built-in test signal.	短波双径瑞利衰落（ITU-R F.1487），在加噪声之前施加。用于“生成并解码”和内置测试信号。
 ELAD FDM-DUO: a short-wave transceiver whose USB I/Q port gives 192 kHz of spectrum. Receive only here; not yet tried on a real unit.	ELAD FDM-DUO：一台短波收发信机，其 USB I/Q 接口提供 192 kHz 的频谱。此处仅接收；尚未在实机上测试。
+Keys: R G Y B, arrows, Enter, Backspace, T. Buttons in the page can be clicked.	按键：R G Y B、方向键、回车、退格、T。页面中的按钮可以点击。
+Page text	页面文字
+no text on this page	此页面没有文字

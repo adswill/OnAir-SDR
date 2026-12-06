@@ -60,7 +60,9 @@ struct MhegDrawOp {
 struct MhegRender {
     int width = 720, height = 576;
     std::vector<MhegDrawOp> ops;
-    int links = 0, programs = 0;    // counted, never followed or run
+    int links = 0, programs = 0;    // counted, never followed or run (the interpreter in mheg_engine.h does follow them)
+    int interactive = 0;            // running Hotspots and PushButtons (set by the interpreter)
+    int focus = -1, focusX = 0, focusY = 0, focusW = 0, focusH = 0;   // the highlighted item of the interpreter (object number, -1 none) and its box
     std::vector<std::string> notes;
 };
 using MhegResolve = std::function<bool(const std::string& ref, std::vector<uint8_t>& out)>;
