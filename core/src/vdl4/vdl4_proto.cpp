@@ -184,7 +184,7 @@ bool vdl4CprDecodeLocal(int latCpr, int lonCpr, bool odd, double refLat, double 
 
 bool vdl4CprDecodeGlobal(int latE, int lonE, int latO, int lonO, bool oddLatest, double& lat, double& lon) {
     const double le = latE / kLatS, lo = latO / kLatS;
-    const double j = std::floor(15.0 * le - (15.0 - 1.0) * lo + 0.5);
+    const double j = std::floor(14.0 * le - 15.0 * lo + 0.5)   // 15 even zones, 14 odd zones;
     double ve = (360.0 / 15.0) * (mod(j, 15.0) + le);
     double vo = (360.0 / 14.0) * (mod(j, 14.0) + lo);
     if (ve >= 270.0) ve -= 360.0;

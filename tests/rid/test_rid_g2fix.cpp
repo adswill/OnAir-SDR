@@ -53,7 +53,7 @@ int main() {
     }
     // Wi-Fi NAN service discovery frame carrying one Location message
     {
-        rid::Message l; l.type = rid::Location; l.lat = 25.2; l.lon = 55.3; l.speed = 3.0; l.direction = 90;
+        rid::Message l; l.type = rid::Location; l.posValid = true; l.lat = 25.2; l.lon = 55.3; l.speed = 3.0; l.direction = 90;
         uint8_t msg[rid::kMsgSize]; rid::encodeMessage(l, msg);
         std::vector<uint8_t> f(24, 0); f[0] = 0xD0;
         const uint8_t hdr[] = {0x04, 0x09, 0x50, 0x6F, 0x9A, 0x13};
