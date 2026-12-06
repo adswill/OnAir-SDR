@@ -93,6 +93,24 @@ internal fun niceStep(span: Double, targetTicks: Int): Double {
     return p * (if (m < 1.5) 1.0 else if (m < 3.5) 2.0 else if (m < 7.5) 5.0 else 10.0)
 }
 
+/** The buttons drawn over the spectrum (#810). */
+internal enum class SpectrumControl { BW, ZOOM_OUT, ZOOM_IN, ZOOM_RESET, CENTRE, TOGGLE }
+
+/**
+ * Which buttons sit over the spectrum. Collapsed (the default) keeps only the bandwidth readout, the zoom reset while zoomed and the
+ * toggle, so the spectrum gets the room; pinch and double tap still zoom. Expanded is the old full row.
+ */
+internal fun spectrumControls(expanded: Boolean, bwHz: Double, zoomed: Boolean, hasCentre: Boolean): List<SpectrumControl> = buildList {
+    if (bwHz > 0) add(SpectrumControl.BW)
+    if (expanded) { add(SpectrumControl.ZOOM_OUT); add(SpectrumControl.ZOOM_IN) }
+    if (zoomed) add(SpectrumControl.ZOOM_RESET)
+    if (expanded && hasCentre) add(SpectrumControl.CENTRE)
+    add(SpectrumControl.TOGGLE)
+}
+
+/** The spectrum's share of the width in two panes, kept where both panes stay usable. */
+internal fun clampSplit(f: Float): Float = f.coerceIn(0.3f, 0.8f)
+
 internal fun bwText(hz: Double): String = if (hz >= 1e6) String.format(Locale.US, "%.1f MHz", hz / 1e6) else String.format(Locale.US, "%.0f kHz", hz / 1e3)
 
 /**
@@ -106,6 +124,7 @@ internal fun bwText(hz: Double): String = if (hz >= 1e6) String.format(Locale.US
  */
 @Composable
 fun SpectrumWaterfall(vm: ReceiverViewModel, centreTuning: Boolean, modifier: Modifier = Modifier, onToggleCentre: (() -> Unit)? = null) {
+    val ui = vm.ui.collectAsStateWithLifecycle()
     val frame = vm.frame.collectAsStateWithLifecycle()
     val version = vm.specVersion.collectAsStateWithLifecycle()
     val st = vm.state.collectAsStateWithLifecycle()
@@ -113,6 +132,7 @@ fun SpectrumWaterfall(vm: ReceiverViewModel, centreTuning: Boolean, modifier: Mo
     SpectrumWaterfallContent(
         frame = frame, version = version, state = st, settings = settings, waterfall = vm.waterfall, centreTuning = centreTuning,
         onTune = vm::tune, onToggleCentre = onToggleCentre, modifier = modifier,
+        controlsExpanded = ui.value.spectrumControls, onToggleControls = { vm.setSpectrumControls(!ui.value.spectrumControls) },
     )
 }
 
@@ -121,6 +141,7 @@ fun SpectrumWaterfall(vm: ReceiverViewModel, centreTuning: Boolean, modifier: Mo
 fun SpectrumWaterfallContent(
     frame: State<SpectrumFrame>, version: State<Long>, state: State<ReceiverState>, settings: State<Settings>, waterfall: Waterfall,
     centreTuning: Boolean, onTune: (Double) -> Unit, onToggleCentre: (() -> Unit)?, modifier: Modifier = Modifier,
+    controlsExpanded: Boolean = true, onToggleControls: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val measurer = rememberTextMeasurer()
@@ -190,14 +211,18 @@ fun SpectrumWaterfallContent(
             }
             Row(Modifier.align(Alignment.TopEnd).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 val bw = state.value.channelHz()
-                if (bw > 0) Chip("BW " + bwText(bw), color = p.plotText, minHeight = false)
-                OnAirIconButton(OnAirIcons.Minus, aZoomOut) { zoom = (zoom / 2f).coerceAtLeast(1f) }
-                OnAirIconButton(OnAirIcons.Plus, aZoomIn) { zoom = (zoom * 2f).coerceAtMost(64f) }
-                if (zoom > 1.01f) Chip(String.format(Locale.US, "x%.1f", zoom), color = p.plotText, minHeight = false, onClick = { zoom = 1f; anchor = Double.NaN })
-                if (onToggleCentre != null) Chip(
-                    stringResource(if (centreTuning) R.string.tuning_centre else R.string.tuning_normal),
-                    color = if (centreTuning) p.accent else p.plotText, selected = centreTuning, onClick = onToggleCentre,
-                )
+                val toggleDesc = stringResource(if (controlsExpanded) R.string.cd_spectrum_controls_hide else R.string.cd_spectrum_controls_show)
+                for (c in spectrumControls(controlsExpanded, bw, zoom > 1.01f, onToggleCentre != null)) when (c) {
+                    SpectrumControl.BW -> Chip("BW " + bwText(bw), color = p.plotText, minHeight = false)
+                    SpectrumControl.ZOOM_OUT -> OnAirIconButton(OnAirIcons.Minus, aZoomOut) { zoom = (zoom / 2f).coerceAtLeast(1f) }
+                    SpectrumControl.ZOOM_IN -> OnAirIconButton(OnAirIcons.Plus, aZoomIn) { zoom = (zoom * 2f).coerceAtMost(64f) }
+                    SpectrumControl.ZOOM_RESET -> Chip(String.format(Locale.US, "x%.1f", zoom), color = p.plotText, minHeight = false, onClick = { zoom = 1f; anchor = Double.NaN })
+                    SpectrumControl.CENTRE -> Chip(
+                        stringResource(if (centreTuning) R.string.tuning_centre else R.string.tuning_normal),
+                        color = if (centreTuning) p.accent else p.plotText, selected = centreTuning, onClick = onToggleCentre!!,
+                    )
+                    SpectrumControl.TOGGLE -> if (onToggleControls != null) OnAirIconButton(OnAirIcons.More, toggleDesc, framed = false) { onToggleControls() }
+                }
             }
         }
         Box(Modifier.weight(0.55f).fillMaxWidth()) {

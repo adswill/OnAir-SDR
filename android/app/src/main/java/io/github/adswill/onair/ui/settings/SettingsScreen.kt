@@ -162,6 +162,9 @@ fun SettingsContent(
         SettingItem(1, stringResource(R.string.tuning_centre_setting), "tuning centre center normal tap click") {
             SwitchRow(stringResource(R.string.tuning_centre_setting), ui.centreTuning, vm::setCentreTuning, help = stringResource(R.string.tuning_centre_help))
         },
+        SettingItem(1, stringResource(R.string.spectrum_controls_setting), "spectrum buttons zoom bandwidth bw plus minus centre hide show layout") {
+            SwitchRow(stringResource(R.string.spectrum_controls_setting), ui.spectrumControls, vm::setSpectrumControls, help = stringResource(R.string.spectrum_controls_help))
+        },
         SettingItem(1, stringResource(R.string.step), "step frequency raster") {
             val names = StepChoices.map { if (it == 0.0) stringResource(R.string.step_auto_plain) else stepText(it) }
             Dropdown(names, StepChoices.indexOfFirst { it == ui.stepHz }.coerceAtLeast(0), { vm.setStepHz(StepChoices[it]) }, label = stringResource(R.string.step))

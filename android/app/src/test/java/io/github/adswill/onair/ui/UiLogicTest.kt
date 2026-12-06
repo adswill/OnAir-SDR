@@ -146,3 +146,22 @@ class PrefsAndCreditsTest {
         assertEquals(listOf("ikkim", "Jacco de Jong / NL"), sup)
     }
 }
+
+class SpectrumControlsTest {
+    private val c = io.github.adswill.onair.ui.receiver.SpectrumControl
+    @Test fun collapsedKeepsOnlyReadoutAndToggle() {
+        assertEquals(listOf(c.BW, c.TOGGLE), io.github.adswill.onair.ui.receiver.spectrumControls(false, 200e3, false, true))
+        assertEquals(listOf(c.TOGGLE), io.github.adswill.onair.ui.receiver.spectrumControls(false, 0.0, false, true))
+    }
+    @Test fun collapsedStillOffersZoomReset() {
+        assertEquals(listOf(c.BW, c.ZOOM_RESET, c.TOGGLE), io.github.adswill.onair.ui.receiver.spectrumControls(false, 200e3, true, true))
+    }
+    @Test fun expandedIsTheFullRow() {
+        assertEquals(listOf(c.BW, c.ZOOM_OUT, c.ZOOM_IN, c.ZOOM_RESET, c.CENTRE, c.TOGGLE), io.github.adswill.onair.ui.receiver.spectrumControls(true, 200e3, true, true))
+    }
+    @Test fun splitStaysUsable() {
+        assertEquals(0.3f, io.github.adswill.onair.ui.receiver.clampSplit(0.05f), 0f)
+        assertEquals(0.8f, io.github.adswill.onair.ui.receiver.clampSplit(0.99f), 0f)
+        assertEquals(0.58f, io.github.adswill.onair.ui.receiver.clampSplit(0.58f), 0f)
+    }
+}
