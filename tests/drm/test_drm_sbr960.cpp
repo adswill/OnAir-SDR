@@ -190,12 +190,12 @@ int main() {
             CHECK(!sbr::parseData(rr, tb, hd, true, x), "pair truncated to %zu bits must fail", k);
         }
     }
-    // an extension with the PS id reaches the stub
+    // an extension with the PS id reaches the PS parser
     {
-        std::vector<uint8_t> b = b1; b.pop_back(); put(b, 1, 1); put(b, 2, 4);     // bs_extended_data, 2 bytes
-        put(b, 2, 2); put(b, 0x2AB, 14);
+        std::vector<uint8_t> b = b1; b.pop_back(); put(b, 1, 1); put(b, 1, 4);     // bs_extended_data, 1 byte
+        put(b, 2, 2); put(b, 0, 4); put(b, 3, 2);         // PS id, a PS payload without header and with no envelope (4 bits), 2 fill bits
         std::vector<uint8_t> f = tight(b); sbr::Data x; sbr::ReverseBits r(f.data(), (int)f.size());
-        CHECK(sbr::parseData(r, tb, hd, false, x) && x.ps.present && x.ps.bits.size() == 14, "PS payload handed over");
+        CHECK(sbr::parseData(r, tb, hd, false, x) && x.ps.present && !x.ps.start && x.ps.numEnv == 1 && x.ps.border[1] == 29, "PS payload handed over");
     }
     // QMF round trip: a 1 kHz tone at a 24 kHz core, 32 analysis bands into the low 32 of 64 synthesis bands, out at 48 kHz
     {
