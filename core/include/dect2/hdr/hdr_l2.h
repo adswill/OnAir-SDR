@@ -93,6 +93,10 @@ struct SisConfig {
     struct Dsd { int type, mime, access; };
     std::vector<Asd> audio;
     std::vector<Dsd> data;
+    std::vector<std::pair<int, int>> params;   // SIS parameter messages: index, 16-bit value
+    std::string alert;                         // emergency alert text (empty alertCategory1 = 0: none)
+    int alertCategory1 = 0, alertCategory2 = 0, alertFormat = 0;   // categories 1..12, 30; location format 0 SAME, 1 FIPS, 2 ZIP
+    std::vector<int> alertLocations;           // full-length locations of that format
 };
 // Makes the PIDS frames: every call gives the next 80-bit frame (in the frame bit order of the decoder, CRC included)
 class SisEncoder {

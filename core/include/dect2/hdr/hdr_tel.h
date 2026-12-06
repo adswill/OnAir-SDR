@@ -99,6 +99,17 @@ struct HdrTelemetry {
     std::string slogan;
     std::string message;
     std::string alert;           // emergency alert text
+    // emergency alert details (the control data in front of the alert text)
+    int alertCategory1 = -1, alertCategory2 = -1;   // 1..12 and 30 (hdrAlertCategoryName); -1: no alert or no control data
+    int alertLocationFormat = -1;                   // 0 SAME, 1 FIPS, 2 ZIP code
+    std::vector<int> alertLocations;                // the areas the alert is for, in the digits of that format
+    // equipment parameters of the SIS
+    bool haveLocalTime = false;
+    int tzOffsetMin = 0;                            // local time zone offset from UTC, minutes
+    bool dstRegional = false, dstLocal = false;     // daylight saving: the region observes it / it is in effect here
+    int dstSchedule = 0;
+    bool haveLeapSeconds = false;
+    int leapSecondsCurrent = 0, leapSecondsPending = 0;   // GPS-UTC offset in seconds, now and after the pending change
     std::string countryCode;
     int facilityId = -1;
     bool haveLocation = false;
@@ -117,7 +128,8 @@ struct HdrTelemetry {
 };
 
 const char* hdrProgramTypeName(int type);   // "Rock", "News", ... or "" for an unknown code
-const char* hdrDataTypeName(int type);      // data service types: "Traffic", "Weather", ... or ""
+const char* hdrDataTypeName(int type);
+const char* hdrAlertCategoryName(int category);   // "Weather", "Fire", ... or "" for an unknown code      // data service types: "Traffic", "Weather", ... or ""
 
 inline std::string hdrSummary(const HdrTelemetry& t) {
     char b[200];

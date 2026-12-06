@@ -76,6 +76,8 @@ int crc7(const char* a, int len) {
 }
 }
 
+int alertCrc7(const char* a, int len) { return crc7(a, len); }
+
 // ---------------------------------------------------------------- PIDS / SIS (nrsc5 pids.c)
 
 void L2Decoder::pushPids(const uint8_t* bits) {
@@ -247,7 +249,12 @@ void L2Decoder::sisDecode(const uint8_t* bits) {
             }
             break;
         }
-        default: break;     // parameter messages and reserved ones
+        case 7: {   // parameter message: leap seconds, local time, equipment versions (nrsc5 pids.c sis_decode_parameter)
+            const int idx = (int)getBits(b, o, 6), val = (int)getBits(b, o, 16);
+            if (idx < 16) S.param[idx] = val;
+            break;
+        }
+        default: break;     // reserved ones
         }
         off += sz;
     }
