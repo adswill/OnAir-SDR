@@ -123,8 +123,8 @@ static void testHandOff() {
     fake->reason.clear(); fake->failOpen = true;
     // the platform decoder refusing no longer ends the search (#516): the reason is kept and the other decoders are tried and named
     { AudioDecoder d; d.configure(a, false); CHECK(d.info().find("Fake codec: refused") != std::string::npos, "a refusal is shown: %s", d.info().c_str()); CHECK(d.info().find("libfdk-aac") != std::string::npos, "the other decoders were tried and named: %s", d.info().c_str()); }
-    // the 9.6 and 12 kHz xHE-AAC rates of the SDC table give a configuration
-    for (int rc : {0, 1}) { SdcAudio r; r.coding = 3; r.mode = 0; r.rateCode = rc; r.config = {0x20}; CHECK(r.rateHz() == (rc ? 12000 : 9600) && !xheAscFromSdc(r).empty(), "rate code %d is %d Hz", rc, r.rateHz()); }
+    // ES 201 980 V4.3.1: xHE-AAC rate codes 000 and 001 are reserved, so no configuration is built for them
+    for (int rc : {0, 1}) { SdcAudio r; r.coding = 3; r.mode = 0; r.rateCode = rc; r.config = {0x20}; CHECK(r.rateHz() == 0 && xheAscFromSdc(r).empty(), "reserved rate code %d gives %d Hz", rc, r.rateHz()); }
     usac_ext::setShared(nullptr);
 }
 

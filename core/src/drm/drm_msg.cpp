@@ -73,7 +73,7 @@ const char* occupancyName(bool modeE, int o) { return intern(drmp::occupancyName
 // ---------------------------------------------------------------- SDC
 
 int SdcAudio::rateHz() const {
-    if (coding == 3) { static const int r[8] = {9600, 12000, 16000, 19200, 24000, 32000, 38400, 48000}; return r[rateCode & 7]; }   // Table 52 of ETSI ES 201 980 (xHE-AAC audio sampling rate)
+    if (coding == 3) { static const int r[8] = {0, 0, 16000, 19200, 24000, 32000, 38400, 48000}; return r[rateCode & 7]; }   // ES 201 980 V4.3.1 SDC type 9: xHE-AAC codes 000 and 001 are reserved
     static const int r[8] = {0, 12000, 0, 24000, 0, 48000, 0, 0};
     return r[rateCode & 7];
 }
