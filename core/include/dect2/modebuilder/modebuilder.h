@@ -305,12 +305,19 @@ private:
 std::vector<Frame> decodeIq(const Definition& d, const std::vector<cf>& iq, double fs, double extraOffsetHz = 0, RxStats* stats = nullptr);
 
 // ---------------------------------------------------------------- generator
+// channel model of the test signal (#666): the HF profiles are the two-path, Rayleigh fading channels of ITU-R F.1487 (delay, Doppler spread)
+enum class Channel { None, Flat, HfGood, HfModerate, HfPoor };   // Flat: one Rayleigh path, 1 Hz spread; Good 0.5 ms / 0.1 Hz; Moderate 1 ms / 0.5 Hz; Poor 2 ms / 1 Hz
+const char* channelName(Channel c);
+// fades x in place (unit average power in = out); fs in Hz; deterministic for a given seed
+void applyChannel(std::vector<cf>& x, double fs, Channel c, uint32_t seed);
+
 struct GenOptions {
     double fs = 0;                 // 0: the definition's sample_rate
     double snrDb = 30;             // in the channel filter bandwidth; >= 200: no noise
     double cfoHz = 0;              // frequency error added to modulation.offset_hz
     double clockPpm = 0;           // transmitter symbol clock error
-    double gapSymbols = 60;        // silence between frames (and before the first)
+    double gapSymbols = 60;        // silence between frames (and before the first); 0: back to back, the carrier never drops (broadcast)
+    Channel channel = Channel::None;   // fading, applied before the noise
     double phase = 0.7;            // carrier phase at the start (radians)
     uint32_t seed = 1;
 };
@@ -323,6 +330,9 @@ std::vector<uint8_t> frameChips(const Definition& d, const std::vector<uint8_t>&
 std::vector<cf> generate(const Definition& d, const std::vector<std::vector<uint8_t>>& frames, const GenOptions& o);
 // the test signal of the built-in test source (#666): a few random frames at fs, noise free, to play over and over
 std::vector<cf> synthLoop(const Definition& d, double fs, int frames = 8, uint32_t seed = 1);
+// the same with the channel of the test signal: snrDb (in the channel bandwidth, >= 200 none), cfoHz, fading, and continuous = no gaps between frames
+struct SynthOptions { double snrDb = 200, cfoHz = 0; Channel channel = Channel::None; bool continuous = false; int frames = 8; uint32_t seed = 1; };
+std::vector<cf> synthLoop(const Definition& d, double fs, const SynthOptions& o);
 
 // ---------------------------------------------------------------- library
 struct Example { std::string file, text; };

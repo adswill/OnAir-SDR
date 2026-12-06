@@ -240,3 +240,7 @@ The definition is checked before it runs. Errors stop it, warnings do not:
   warning `unknown key "modulaton"`.
 * meaning: a field outside the longest frame, a CRC wider than the frame, a Hamming code name not in the list, FEC with an end flag,
   a sample rate under twice the filter bandwidth.
+
+## Channel and broadcast test signal (#666)
+
+Under Test signal, Advanced: a fading channel (flat Rayleigh, or the two-path HF profiles good / moderate / poor of ITU-R F.1487) applied before the noise, and a broadcast switch that sends the frames back to back with no gaps. Both apply to Generate and decode and to the built-in test signal of a custom mode, which now also follows the test source's SNR and frequency error settings.
