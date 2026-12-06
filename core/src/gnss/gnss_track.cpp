@@ -94,7 +94,8 @@ void GnssTracker::start(const GnssSignalSpec& sp, const uint8_t* chips, int prn_
     m2_ = m4_ = 0; cnInit_ = 0; cn0Db_ = cnSmooth_ = 0;
     lowCn0Epochs_ = lowLockEpochs_ = 0;
     std::memset(hist_, 0, sizeof hist_);
-    bitSync_ = frameSync_ = timeValid_ = false;
+    dropFrame("the channel was reset after the signal was lost");
+    bitSync_ = timeValid_ = false;
     bitHistTotal_ = 0; bitAcc_ = 0; bitCount_ = 0; bitsPushed_ = 0; bitsBase_ = 0;
     bits_.clear();
     framesOk_ = framesBad_ = 0; badInRow_ = 0; framesSinceSync_ = 0;
@@ -234,7 +235,7 @@ void GnssTracker::epoch(const GnssBand& band, int N, double startIdx) {
         // lock indicator: (I^2 - Q^2) / (I^2 + Q^2), averaged
         const double li = (I * I - Q * Q) / (I * I + Q * Q + 1e-12);
         lockIdx_ += (li - lockIdx_) * 0.01;
-        if (locked_epochs_ > 300 && lockIdx_ < 0.1) { lowLockEpochs_++; if (lowLockEpochs_ > 500) { phaseDrop_ = true; locked_ = false; pullEpochs_ = 0; fllErr_ = 1e3; lowLockEpochs_ = 0; bitSync_ = frameSync_ = false; std::memset(hist_, 0, sizeof hist_); bitHistTotal_ = 0; } }
+        if (locked_epochs_ > 300 && lockIdx_ < 0.1) { lowLockEpochs_++; if (lowLockEpochs_ > 500) { phaseDrop_ = true; locked_ = false; pullEpochs_ = 0; fllErr_ = 1e3; lowLockEpochs_ = 0; dropFrame("the phase lock stayed too weak for too long"); bitSync_ = false; std::memset(hist_, 0, sizeof hist_); bitHistTotal_ = 0; } }
         else lowLockEpochs_ = 0;
         if (cnInit_ >= 50 && locked_epochs_ > 1000) {
             if (cn0Db_ < 13.0) { if (++lowCn0Epochs_ > 5000) { lost_ = true; lostWhy_ = "signal faded (C/N0 under 13 dB for 5 s)"; } } else lowCn0Epochs_ = 0;
