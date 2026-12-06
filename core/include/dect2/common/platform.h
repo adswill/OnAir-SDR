@@ -102,6 +102,40 @@ inline void setThreadPriority(ThreadPriority p) {
 #endif
 }
 
+// How many FEC (LDPC) worker threads a decoder may start on a machine with big.LITTLE cores: the workers are held to the big cores
+// (setThreadPriority(Decode)), so more of them than those only queue behind each other while the little cores idle, and phones throttle
+// when every core runs flat out for a minute (issue #758). Uniform machines keep what the decoder asked for. 0 stays 0 (decode inline);
+// otherwise at least one, and at most three on a heterogeneous machine.
+inline int fecWorkerCap(int requested, int bigCores, bool hetero) {
+    if (requested < 1 || !hetero) return requested;
+    const int cap = bigCores < 1 ? 1 : (bigCores > 3 ? 3 : bigCores);
+    return requested < cap ? requested : cap;
+}
+// With fewer than two big cores (one prime core) pinning would squeeze every worker onto that core, so such machines keep the old
+// behaviour: no cap and no pinning.
+inline int fecBigCores() {
+#if defined(__linux__)
+    return coreSets().hetero ? CPU_COUNT(&coreSets().big) : 0;
+#else
+    return 0;
+#endif
+}
+inline int fecWorkers(int requested) {
+#if defined(__linux__)
+    if (coreSets().hetero && fecBigCores() < 2) return requested;
+    return fecWorkerCap(requested, fecBigCores(), coreSets().hetero);
+#else
+    return requested;
+#endif
+}
+// Called at the start of each FEC worker thread.
+inline void fecWorkerPriority() {
+#if defined(__linux__)
+    if (coreSets().hetero && fecBigCores() < 2) return;
+#endif
+    setThreadPriority(ThreadPriority::Decode);
+}
+
 // Builds made with DECT2_WIN_AVX2=ON are compiled for AVX2 throughout: false on a processor that cannot run them (the default build runs anywhere).
 inline bool cpuSupportsBuild() {
 #if defined(DECT2_REQUIRES_AVX2) && defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__))
