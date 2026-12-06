@@ -80,6 +80,10 @@ private:
 void unpack12(const uint8_t* in, int words, uint16_t* out);
 void pack12(const uint16_t* in, int words, uint8_t* out);
 
+// Most rows one picture may grow to (a long pass is ~16000 rows at 250 m; a time-code jump must not make more) and most pixels of one plane.
+constexpr int kXbMaxLines = 40000;
+constexpr size_t kXbMaxPixels = (size_t)64 << 20;
+
 // 16-bit picture of one channel; grows with the pass
 struct Plane {
     std::string name;
@@ -88,7 +92,7 @@ struct Plane {
     std::vector<uint16_t> px;
     void setRow(int y, const uint16_t* row);
     void setPixel(int y, int x, uint16_t v);
-    void ensure(int y);
+    bool ensure(int y);     // false (and nothing grown) when row y is past the row or pixel cap
 };
 
 // The channels and how they are published: the receiver thread writes, the screen and "save" read under the mutex.

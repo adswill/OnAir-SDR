@@ -198,13 +198,15 @@ void pack12(const uint16_t* w, int n, uint8_t* out) {
     }
 }
 
-void Plane::ensure(int y) {
-    if (y < lines) return;
+bool Plane::ensure(int y) {
+    if (y < 0 || width <= 0 || y >= kXbMaxLines || (size_t)(y + 1) * (size_t)width > kXbMaxPixels) return false;
+    if (y < lines) return true;
     lines = y + 1;
     px.resize((size_t)lines * (size_t)width, 0);
+    return true;
 }
-void Plane::setRow(int y, const uint16_t* row) { if (y < 0 || width <= 0) return; ensure(y); std::memcpy(&px[(size_t)y * width], row, (size_t)width * 2); }
-void Plane::setPixel(int y, int x, uint16_t v) { if (y < 0 || x < 0 || x >= width) return; ensure(y); px[(size_t)y * width + x] = v; }
+void Plane::setRow(int y, const uint16_t* row) { if (y < 0 || width <= 0 || !ensure(y)) return; std::memcpy(&px[(size_t)y * width], row, (size_t)width * 2); }
+void Plane::setPixel(int y, int x, uint16_t v) { if (y < 0 || x < 0 || x >= width || !ensure(y)) return; px[(size_t)y * width + x] = v; }
 
 int Store::add(const std::string& name, double um, int width) {
     Plane p; p.name = name; p.um = um; p.width = width;

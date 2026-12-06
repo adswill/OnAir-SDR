@@ -294,9 +294,13 @@ struct AvhrrDec {
         hrpt::Line l;
         if (!hrpt::decodeAvhrrPacket(p.data, l)) return;
         int y;
-        if (haveMs && l.ms >= lastMs && l.ms - lastMs < 3600000) { lines += std::max<int>(1, (int)((l.ms - lastMs + 83) / 167)); } else if (haveMs) lines++;
+        if (haveMs && l.ms >= lastMs && l.ms - lastMs < 3600000) {
+            const int step = std::max<int>(1, (int)((l.ms - lastMs + 83) / 167));
+            lines += step <= 50 ? step : 1;   // a longer gap is a jump in the time code, not that many lines of picture
+        } else if (haveMs) lines++;
         lastMs = l.ms; haveMs = true;
         y = lines;
+        if (y >= kXbMaxLines) return;
         std::vector<uint16_t> row(kHrptWidth);
         for (int c = 0; c < 5; c++) {
             for (int x = 0; x < kHrptWidth; x++) row[(size_t)x] = (uint16_t)(l.px[(size_t)c * kHrptWidth + x] << 6);

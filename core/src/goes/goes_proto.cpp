@@ -266,10 +266,14 @@ struct Assembler::Impl {
         if (j2k::findCodestream(j.data.data(), j.data.size(), off)) im = j2k::decode(j.data.data(), j.data.size());
         else if (h.compression == 0 && (h.bpp == 8 || h.bpp == 16) && h.columns > 0 && h.lines > 0) {
             const size_t bps = (size_t)h.bpp / 8;
-            im.width = h.columns; im.height = h.lines; im.precision = h.bpp; im.ok = j.data.size() >= (size_t)h.columns * h.lines * bps;
-            im.pix.assign((size_t)im.width * im.height, 0);
-            for (size_t i = 0; i < im.pix.size() && (i + 1) * bps <= j.data.size(); i++) im.pix[i] = bps == 2 ? (uint16_t)be16(j.data.data() + 2 * i) : j.data[i];
-            if (!im.ok) im.error = "short raw picture";
+            const uint64_t npx = (uint64_t)h.columns * (uint64_t)h.lines;
+            if (npx > (uint64_t)12000 * 12000) im.error = "raw picture too large";
+            else if (j.data.size() < npx * bps) im.error = "short raw picture";   // checked before anything is allocated
+            else {
+                im.width = h.columns; im.height = h.lines; im.precision = h.bpp; im.ok = true;
+                im.pix.assign((size_t)npx, 0);
+                for (size_t i = 0; i < im.pix.size(); i++) im.pix[i] = bps == 2 ? (uint16_t)be16(j.data.data() + 2 * i) : j.data[i];
+            }
         } else im.error = "the picture is not JPEG 2000 and not raw";
         std::lock_guard<std::mutex> lk(p.mu);
         if (im.pix.empty() || im.width <= 0) {
@@ -383,6 +387,7 @@ struct Assembler::Impl {
         rp.rsiBlocks = std::max(1, (h.columns + rp.blockSize - 1) / rp.blockSize);
         rp.preprocess = !h.hasRice || (h.riceFlags & ccsds::kSzNn) != 0;
         const int lines = std::max(1, h.hasRice ? h.riceLines : 1);
+        if ((uint64_t)rp.rsiBlocks * rp.blockSize * lines > ((uint64_t)1 << 24)) { f.errors = true; return; }   // a header that asks for more than any picture line
         std::vector<uint16_t> s((size_t)rp.rsiBlocks * rp.blockSize * lines);
         const size_t got = ccsds::riceDecode(d, n, rp, s.data(), s.size());
         const size_t per = (size_t)rp.rsiBlocks * rp.blockSize;
