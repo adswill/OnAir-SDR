@@ -194,6 +194,8 @@ private:
     uint64_t sync_ = 0; std::vector<uint8_t> bits_; bool run_ = false; int inv_ = 0, phase_ = 0, cfgC_ = -1, cfgD_ = -1, last_ = -1;
     // 5.0 (#733): NTC and ADC calibration words from config sub-frames 0 to 5 (floats), bit i set once sub-frame i has been seen
     float cal_[6] = {0, 0, 0, 0, 0, 0}; int calSeen_ = 0;
+    // 5.2 (#379): the date comes in config sub-frame 0xF (ddmmyy as decimal digits, get_cfg() in mp3h1mod.c); without it the time of day is put on today's date
+    int dateY_ = 0, dateM_ = 0, dateD_ = 0;
     double cfgT_ = 0, tPush_ = 0;
     // on air: the preamble 1001... and then AA BF 35 Manchester coded, MSB first (Manchester: 1 -> 10, 0 -> 01 or the inverse)
     void step(int s, float v, bool soft, std::vector<SondeFix>& out) {
@@ -234,6 +236,16 @@ private:
         if ((f[3] & 15) == 0xC) cfgC_ = (int)rd32le(f + (rd16le(f + 30) == 0xFFFF ? 41 : 44));
         if ((f[3] & 15) == 0xD) cfgD_ = (int)rd32le(f + (rd16le(f + 30) == 0xFFFF ? 41 : 44));
         if ((f[3] & 15) == 0xC || (f[3] & 15) == 0xD) cfgT_ = tPush_;
+        if ((f[3] & 15) == 0xF) {
+            uint32_t c = rd32le(f + (rd16le(f + 30) == 0xFFFF ? 41 : 44));
+            const int y = (int)(c % 100) + 2000; c /= 100; const int mo = (int)(c % 100); c /= 100; const int dd = (int)c;
+            if (mo >= 1 && mo <= 12 && dd >= 1 && dd <= 31) { dateY_ = y; dateM_ = mo; dateD_ = dd; }
+        }
+        if (dateY_ && o.hasTime) {
+            struct tm tmv; std::memset(&tmv, 0, sizeof tmv);
+            tmv.tm_year = dateY_ - 1900; tmv.tm_mon = dateM_ - 1; tmv.tm_mday = dateD_; tmv.tm_hour = f[4]; tmv.tm_min = f[5]; tmv.tm_sec = f[6];
+            o.unixTime = (double)timegm(&tmv);
+        }
         // 5.0 (#733): the T and RH words some sondes send are empty or out of range; the calibrated temperature comes from the raw ADC reading and the
         // NTC and ADC polynomials sent in config sub-frames 0 to 5 (get_ptu() in mp3h1mod.c, radiosonde_auto_rx, GPL-3.0, from zilog80's RS)
         const int ofs = rd16le(f + 30) == 0xFFFF ? -3 : 0;
@@ -618,6 +630,12 @@ std::vector<uint8_t> imetSymbols(const SondeTruth& t) {
     return s;
 }
 
+// the date word of sub-frame 0xF: day, month and two-digit year as decimal digits (dd mm yy)
+static uint32_t mrzDateWord(double unixTime) {
+    time_t tt = (time_t)unixTime; struct tm g; gmtime_r(&tt, &g);
+    return (uint32_t)(g.tm_mday * 10000 + (g.tm_mon + 1) * 100 + (g.tm_year + 1900) % 100);
+}
+
 std::vector<uint8_t> mrzFrameBytes(const SondeTruth& t, int sub, bool latLon) {
     uint8_t f[51];
     std::memset(f, 0, sizeof f);
@@ -631,7 +649,7 @@ std::vector<uint8_t> mrzFrameBytes(const SondeTruth& t, int sub, bool latLon) {
         f[23] = (uint8_t)t.sats;
         wr16le(f + 26, (uint32_t)(int16_t)std::lround(t.tempC * 100)); wr16le(f + 28, (uint32_t)(int16_t)std::lround(t.humidity * 100));
         f[30] = 0xFF; f[31] = 0xFF;
-        const uint32_t cfg = sub == 0xC ? 11223u : sub == 0xD ? 4455u : 0u;
+        const uint32_t cfg = sub == 0xC ? 11223u : sub == 0xD ? 4455u : sub == 0xF ? mrzDateWord(t.unixTime) : 0u;
         wr32le(f + 41, cfg);
         wr16le(f + 45, mrzCrc(f + 3, 42));
     } else {
@@ -641,7 +659,7 @@ std::vector<uint8_t> mrzFrameBytes(const SondeTruth& t, int sub, bool latLon) {
         wr16le(f + 20, 0u); wr16le(f + 22, 0u); wr16le(f + 24, 0u);
         f[26] = (uint8_t)t.sats;
         wr16le(f + 29, (uint32_t)(int16_t)std::lround(t.tempC * 100)); wr16le(f + 31, (uint32_t)(int16_t)std::lround(t.humidity * 100));
-        const uint32_t cfg = sub == 0xC ? 11223u : sub == 0xD ? 4455u : 0u;
+        const uint32_t cfg = sub == 0xC ? 11223u : sub == 0xD ? 4455u : sub == 0xF ? mrzDateWord(t.unixTime) : 0u;
         wr32le(f + 44, cfg);
         wr16le(f + 48, mrzCrc(f + 3, 45));
     }
