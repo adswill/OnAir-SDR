@@ -52,13 +52,16 @@ public:
     void resetLevel() { pw_ = 0; pn_ = 0; }
     // Optional channel filter on the 48 kHz output: keeps +-passHz around the middle, 0 = off (the default: the whole +-22 kHz stays).
     // Narrower than the usual 20 kHz channel it takes out the neighbouring stations; a constant delay of kChTaps / 2 samples. Not for the DRM+ lane.
-    void setChannelPass(double passHz);
+    // seamless: switched on in the middle of a running stream (the history is the stream's own last samples, the first kChTaps / 2 outputs are dropped
+    // so that the stream carries on without a jump in time); a change of the width in that state is not allowed, only on -> off.
+    void setChannelPass(double passHz, bool seamless = false);
     double channelPass() const { return chPass_; }
     static constexpr int kChTaps = 161;
 private:
     double chPass_ = 0;
     std::vector<float> chH_;
-    std::vector<cf32> chHist_, chTmp_;
+    std::vector<cf32> chHist_, chTmp_, rawTail_;   // rawTail_: the last kChTaps - 1 samples before the channel filter while it is off
+    size_t chSkip_ = 0;
     double inRate_ = 0, outRate_ = kOutRate;
     bool ready_ = false, pass_ = false;
     std::vector<DecimFir> stages_;

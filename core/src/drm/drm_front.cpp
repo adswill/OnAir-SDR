@@ -144,8 +144,8 @@ bool DrmFront::configure(double inRate, double outRate, double minIn) {
     return true;
 }
 
-void DrmFront::setChannelPass(double passHz) {
-    chPass_ = 0; chH_.clear(); chHist_.clear();
+void DrmFront::setChannelPass(double passHz, bool seamless) {
+    chPass_ = 0; chH_.clear(); chHist_.clear(); chSkip_ = 0;
     if (passHz <= 0 || outRate_ != kOutRate) return;
     // Blackman windowed sinc, cut-off in the middle of the transition (passHz + 1.5 kHz at -6 dB would leave a flat top to passHz)
     const double fc = (passHz + 1500.0) / outRate_;
@@ -160,11 +160,18 @@ void DrmFront::setChannelPass(double passHz) {
     }
     for (auto& h : chH_) h = (float)(h / sum);
     chHist_.assign((size_t)N - 1, cf32(0, 0));
+    if (seamless) {
+        // the history is what the stream carried just before, and the first M outputs (the filter's delay) are dropped
+        const size_t have = std::min(rawTail_.size(), chHist_.size());
+        std::copy(rawTail_.end() - (ptrdiff_t)have, rawTail_.end(), chHist_.end() - (ptrdiff_t)have);
+        chSkip_ = (size_t)M;
+    }
     chPass_ = passHz;
 }
 
 void DrmFront::reset() {
     if (!chHist_.empty()) std::fill(chHist_.begin(), chHist_.end(), cf32(0, 0));
+    rawTail_.clear();
     for (auto& s : stages_) s.reset();
     if (useRs_) rs_.reset();
     dc_ = cf32(0, 0);
@@ -206,6 +213,18 @@ void DrmFront::process(const cf32* in, size_t n, std::vector<cf32>& out) {
             out[start + i] = cf32(re, im);
         }
         std::copy(chTmp_.end() - (ptrdiff_t)(N - 1), chTmp_.end(), chHist_.begin());
+        if (chSkip_ > 0) {
+            const size_t k = std::min(chSkip_, m);
+            out.erase(out.begin() + (ptrdiff_t)start, out.begin() + (ptrdiff_t)(start + k));
+            chSkip_ -= k;
+        }
+    } else if (chPass_ <= 0 && out.size() > start) {   // off: keep the last samples for a seamless switch on
+        const size_t keep = (size_t)kChTaps - 1, m = out.size() - start;
+        if (m >= keep) rawTail_.assign(out.end() - (ptrdiff_t)keep, out.end());
+        else {
+            rawTail_.insert(rawTail_.end(), out.begin() + (ptrdiff_t)start, out.end());
+            if (rawTail_.size() > keep) rawTail_.erase(rawTail_.begin(), rawTail_.end() - (ptrdiff_t)keep);
+        }
     }
     // DC removal (the radio's DC spike) with a time constant of 0.3 s, and the level
     for (size_t i = start; i < out.size(); i++) {

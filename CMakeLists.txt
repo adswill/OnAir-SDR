@@ -4113,6 +4113,11 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_g2_fix2 tests/navaid_fix/test_g2_fix2.cpp)   # G2a/G2b audit fixes: D-ATIS and UAT table caps, FANET service position
   target_link_libraries(test_g2_fix2 PRIVATE dect2core)
   add_test(NAME g2_fix2 COMMAND test_g2_fix2)
+  if(TEST drm_robust)   # the fast case runs with the quick tier; --full (phase noise, neighbour, impulses, ITU channels, threshold lock) is the slow tier
+    add_test(NAME drm_robust_full COMMAND test_drm_robust --full)
+    add_custom_target(test_drm_robust_full DEPENDS test_drm_robust)   # the quick CI builds test_<name> for every test it runs
+    set_tests_properties(drm_robust_full PROPERTIES LABELS slow TIMEOUT 1800)
+  endif()
   if(TEST dtmb_counters)   # a regression of the position overflow can leave feed() stuck
     set_tests_properties(dtmb_counters PROPERTIES TIMEOUT 60)
   endif()
