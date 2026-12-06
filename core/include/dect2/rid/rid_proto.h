@@ -61,7 +61,7 @@ struct Message {
     int opIdType = 0;
 };
 
-bool decodeMessage(const uint8_t* m, Message& out);                       // 25 bytes; false for an unknown type
+bool decodeMessage(const uint8_t* m, Message& out, size_t n = kMsgSize);   // n bytes available (needs 25); false for an unknown type or n < 25
 // A message or a message pack (header 0xF?): the messages appended to out; returns how many, -1 malformed
 int decodeBlock(const uint8_t* p, size_t n, std::vector<Message>& out);
 void encodeMessage(const Message& m, uint8_t out[kMsgSize]);

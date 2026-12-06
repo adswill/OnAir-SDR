@@ -34,6 +34,9 @@ struct Vdl4Message {
     bool hasAlt = false;
     int altFt = 0;
     std::string posKind;
+    bool hasCpr = false;          // sync burst carried a CPR frame (position needs an even/odd pair)
+    int cprLat = 0, cprLon = 0;
+    bool cprOdd = false;
     // DLS / CMU-style clear user data (receive only, no decryption)
     bool hasUser = false;
     std::string userHex;
@@ -117,9 +120,9 @@ inline std::string vdl4Summary(const Vdl4Telemetry& t) {
         snprintf(b, sizeof b, "VDL4: listening to %d channel%s", inBand, inBand == 1 ? "" : "s");
         return b;
     }
-    snprintf(b, sizeof b, "VDL4: %s  %d of %d channels active  %llu frames  %llu bad  %zu aircraft  %zu ground stations",
+    snprintf(b, sizeof b, "VDL4: %s  %d of %d channels active  %llu frames  %llu bad  %zu aircraft",
              t.state == 2 ? "decoding" : "bursts", act, inBand, (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad,
-             t.aircraft.size(), t.stations.size());
+             t.aircraft.size());
     return b;
 }
 

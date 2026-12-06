@@ -263,7 +263,7 @@ struct RidReceiver::Impl {
             d.altGeo = (float)m.altGeo; d.altBaro = (float)m.altBaro; d.height = (float)m.height;
             d.speed = (float)m.speed; d.direction = (float)m.direction;
             d.vspeed = (float)m.vspeed; d.vspeedValid = m.vspeedValid;
-            d.horizAcc = m.horizAcc; d.vertAcc = m.vertAcc; d.speedAcc = m.speedAcc;
+            d.horizAcc = m.horizAcc; d.vertAcc = m.vertAcc; d.speedAcc = m.speedAcc; d.baroAcc = m.baroAcc; d.tsAcc = m.tsAcc;
             d.timestamp = m.timestamp;
             if (m.posValid) {
                 const bool moved = !d.hasPos || std::fabs(m.lat - d.lat) > 1e-6 || std::fabs(m.lon - d.lon) > 1e-6;
@@ -276,13 +276,20 @@ struct RidReceiver::Impl {
             break;
         case rid::Auth:
             d.authType = m.authType;
-            if (m.page == 0) d.authPages = m.lastPage + 1;
+            if (m.page == 0) {
+                d.authPages = m.lastPage + 1;
+                d.authLength = m.authLength; d.authTime = m.authTime;
+                d.authHex.clear();
+                char hb[4];
+                for (uint8_t b : m.authData) { snprintf(hb, sizeof hb, "%02X", b); d.authHex += hb; }
+            }
             break;
         case rid::SelfId: d.selfId = m.text; d.selfIdType = m.descType; break;
         case rid::System:
             if (m.opValid) { d.hasOperator = true; d.opLat = m.opLat; d.opLon = m.opLon; }
             d.opAlt = (float)m.opAlt; d.opLocType = m.opLocType; d.classType = m.classType;
             d.category = m.category; d.uaClass = m.uaClass; d.areaCount = m.areaCount; d.areaRadius = m.areaRadius; d.sysTime = m.sysTime;
+            d.areaCeiling = (float)m.areaCeiling; d.areaFloor = (float)m.areaFloor;
             break;
         case rid::OperatorId: d.operatorId = m.text; break;
         default: break;

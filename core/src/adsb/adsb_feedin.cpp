@@ -84,7 +84,7 @@ static bool num(const std::string& s, double& v) {
     if (s.empty()) return false;
     char* e = nullptr;
     v = strtod(s.c_str(), &e);
-    return e && !*e;
+    return e && !*e && std::isfinite(v) && std::fabs(v) <= 1e7;   // NaN / inf / huge would be UB in the (int) casts
 }
 
 bool sbsParseLine(const std::string& line, AdsbExtUpdate& u) {
@@ -93,6 +93,7 @@ bool sbsParseLine(const std::string& line, AdsbExtUpdate& u) {
     if (f.size() < 5) return false;
     const std::string& h = f[4];
     if (h.size() != 6) return false;
+    for (char c : h) if (!isxdigit((unsigned char)c)) return false;   // exactly 6 hex digits: no "0x12", sign or space
     char* e = nullptr;
     const unsigned long icao = strtoul(h.c_str(), &e, 16);
     if (!e || *e || icao == 0) return false;
