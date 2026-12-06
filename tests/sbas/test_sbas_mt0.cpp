@@ -4,10 +4,12 @@
 // SBAS message type 0 means "do not use this satellite" (audit G3-21): its values must not enter the table of fast corrections that the receiver may
 // use, while the same data in a type 2 message does.
 #include "dect2/sbas/sbas_msg.h"
+#include "dect2/gnss/gnss_msg.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
 
+using namespace dect2;
 using namespace dect2::sbas;
 
 static int fails = 0;
