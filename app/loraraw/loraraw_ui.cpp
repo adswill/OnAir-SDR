@@ -30,8 +30,10 @@ const Preset kPresets[] = {
     {"433 ISM (433.175)", 433.175}, {"433 ISM (433.920)", 433.92}, {"433 ISM (434.000)", 434.0},
 };
 const char* const kCr[] = {"4/5", "4/6", "4/7", "4/8"};
-const char* const kBwName[] = {"62.5 kHz", "125 kHz", "250 kHz", "500 kHz"};
-const int kBwKhz[] = {62, 125, 250, 500};
+const char* const kBwName[] = {"7.8 kHz", "10.4 kHz", "15.6 kHz", "20.8 kHz", "31.25 kHz", "41.7 kHz", "62.5 kHz", "125 kHz", "250 kHz", "500 kHz",
+                               "203 kHz (2.4 GHz)", "406 kHz (2.4 GHz)", "812 kHz (2.4 GHz)", "1625 kHz (2.4 GHz)"};
+const int kBwKhz[] = {8, 10, 15, 20, 31, 41, 62, 125, 250, 500, 203, 406, 812, 1625};
+const int kBwN = (int)(sizeof kBwKhz / sizeof kBwKhz[0]);
 
 struct State {
     bool loaded = false;
@@ -47,7 +49,7 @@ State S;
 
 void saveState() {
     auto& p = plat::prefs();
-    p.setB("lrAutoSf", S.cfg.autoSf); p.setI("lrSf", S.cfg.sf); p.setB("lrAutoBw", S.cfg.autoBw); p.setI("lrBw", S.cfg.bwKhz);
+    p.setB("lrAutoSf", S.cfg.autoSf); p.setI("lrSf", S.cfg.sf); p.setB("lrAutoBw", S.cfg.autoBw); p.setB("lrAutoNarrow", S.cfg.autoNarrow); p.setI("lrBw", S.cfg.bwKhz);
     p.setI("lrCr", S.cfg.cr); p.setB("lrCrc", S.cfg.crc); p.setB("lrImplicit", S.cfg.implicit); p.setI("lrLen", S.cfg.length);
     p.setI("lrSync", S.cfg.sync); p.setI("lrPre", S.cfg.preamble); p.setI("lrLdro", S.cfg.ldro);
     p.flush();
@@ -62,7 +64,7 @@ void loadState(App& a) {
     if (S.loaded) return;
     S.loaded = true;
     auto& p = plat::prefs();
-    S.cfg.autoSf = p.getB("lrAutoSf", true); S.cfg.sf = (int)p.getI("lrSf", 7); S.cfg.autoBw = p.getB("lrAutoBw", true); S.cfg.bwKhz = (int)p.getI("lrBw", 125);
+    S.cfg.autoSf = p.getB("lrAutoSf", true); S.cfg.sf = (int)p.getI("lrSf", 7); S.cfg.autoBw = p.getB("lrAutoBw", true); S.cfg.autoNarrow = p.getB("lrAutoNarrow", false); S.cfg.bwKhz = (int)p.getI("lrBw", 125);
     S.cfg.cr = (int)p.getI("lrCr", 5); S.cfg.crc = p.getB("lrCrc", true); S.cfg.implicit = p.getB("lrImplicit", false); S.cfg.length = (int)p.getI("lrLen", 16);
     S.cfg.sync = (int)p.getI("lrSync", 0x12); S.cfg.preamble = (int)p.getI("lrPre", 8); S.cfg.ldro = (int)p.getI("lrLdro", -1);
     S.cfg.sf = std::max(5, std::min(12, S.cfg.sf));
@@ -101,7 +103,7 @@ std::string settingText(const dect2::LoraRawSettings& c) {
     char b[200];
     char sf[24], bw[24], sync[24];
     if (c.autoSf) snprintf(sf, sizeof sf, "SF7-12 (auto)"); else snprintf(sf, sizeof sf, "SF%d", c.sf);
-    if (c.autoBw) snprintf(bw, sizeof bw, "125/250/500 kHz (auto)"); else snprintf(bw, sizeof bw, "%s", c.bwKhz == 62 ? "62.5 kHz" : (std::to_string(c.bwKhz) + " kHz").c_str());
+    if (c.autoBw) snprintf(bw, sizeof bw, c.autoNarrow ? "7.8 - 500 kHz (auto)" : "62.5 - 500 kHz (auto)"); else snprintf(bw, sizeof bw, "%.4g kHz", dect2::loraRawBwHz(c.bwKhz) / 1e3);
     if (c.sync < 0) snprintf(sync, sizeof sync, "any of 0x12 0x34 0x2B"); else snprintf(sync, sizeof sync, "0x%02X", c.sync);
     if (c.implicit) snprintf(b, sizeof b, "%s, %s, implicit header: %d bytes, CR 4/%d, %s, sync %s", sf, bw, c.length, c.cr, c.crc ? "CRC" : "no CRC", sync);
     else snprintf(b, sizeof b, "%s, %s, explicit header, sync %s", sf, bw, sync);
@@ -244,14 +246,19 @@ void settings(App& a, bool& retune) {
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("BW"); ImGui::SameLine(0, 5 * gUi);
     ch |= ImGui::Checkbox("Auto##lrbw", &S.cfg.autoBw);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Search 125, 250 and 500 kHz at once. Off: only the bandwidth chosen here.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Search 62.5, 125, 250 and 500 kHz at once. Off: only the bandwidth chosen here (7.8 kHz to 500 kHz, and the 2.4 GHz 203 / 406 / 812 / 1625 kHz set).");
+    if (S.cfg.autoBw) {
+        ImGui::SameLine(0, 5 * gUi);
+        ch |= ImGui::Checkbox("+ narrow##lrbwn", &S.cfg.autoNarrow);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Also search 7.8, 10.4, 15.6, 20.8, 31.25 and 41.7 kHz (more CPU).");
+    }
     if (!S.cfg.autoBw) {
         ImGui::SameLine(0, 5 * gUi);
-        ImGui::SetNextItemWidth(std::min(95 * gUi, ImGui::GetContentRegionAvail().x));
-        int cur = 1;
-        for (int i = 0; i < 4; i++) if (kBwKhz[i] == S.cfg.bwKhz) cur = i;
+        ImGui::SetNextItemWidth(std::min(150 * gUi, ImGui::GetContentRegionAvail().x));
+        int cur = 7;
+        for (int i = 0; i < kBwN; i++) if (kBwKhz[i] == S.cfg.bwKhz) cur = i;
         if (ImGui::BeginCombo("##lrbwv", kBwName[cur])) {
-            for (int i = 0; i < 4; i++) if (ImGui::Selectable(kBwName[i], i == cur)) { S.cfg.bwKhz = kBwKhz[i]; ch = true; }
+            for (int i = 0; i < kBwN; i++) if (ImGui::Selectable(kBwName[i], i == cur)) { S.cfg.bwKhz = kBwKhz[i]; ch = true; }
             ImGui::EndCombo();
         }
     }
@@ -345,7 +352,7 @@ void tab(App& a) {
     if (S.view == 0) { receiveNote(); framesView(a); }
     else if (S.view == 1) { bool rt = false; receiveNote(); ImGui::Spacing(); ImGui::PushID("lrtab"); settings(a, rt); ImGui::PopID(); ImGui::Spacing();
         ImGui::PushTextWrapPos(0);
-        ImGui::TextDisabled("Auto searches every spreading factor (SF7 - SF12) at every bandwidth (125, 250, 500 kHz) that fits the captured band, one demodulator each. "
+        ImGui::TextDisabled("Auto searches every spreading factor (SF7 - SF12) at every bandwidth (62.5, 125, 250, 500 kHz; 7.8 - 41.7 kHz with \"+ narrow\") that fits the captured band, one demodulator each. "
                             "Fixing one narrows the search and saves CPU. An explicit header carries the coding rate, length and CRC flag; an implicit header carries nothing, "
                             "so set them to what the link uses. Transmitters start at slightly different frequencies: the carrier offset of every frame is shown.");
         ImGui::PopTextWrapPos(); }
@@ -383,7 +390,11 @@ void receiver(App& a) {
     std::string sf;
     for (int i = 5; i <= 12; i++) if (t.perSf[i]) { char b[32]; snprintf(b, sizeof b, "%sSF%d: %llu", sf.empty() ? "" : ", ", i, (unsigned long long)t.perSf[i]); sf += b; }
     kvRow(a, "by SF", "%s", sf.empty() ? "-" : sf.c_str());
-    kvRow(a, "by bandwidth", "125 kHz %llu, 250 kHz %llu, 500 kHz %llu", (unsigned long long)t.perBw[0], (unsigned long long)t.perBw[1], (unsigned long long)t.perBw[2]);
+    {
+        std::string bs;
+        for (size_t i = 0; i < dect2::kLrBwCount; i++) if (t.perBw[i]) { char b[48]; snprintf(b, sizeof b, "%s%.4g kHz %llu", bs.empty() ? "" : ", ", dect2::loraRawBwHz(dect2::kLrBwCodes[i]) / 1e3, (unsigned long long)t.perBw[i]); bs += b; }
+        kvRow(a, "by bandwidth", "%s", bs.empty() ? "none yet" : bs.c_str());
+    }
     size_t n = 0;
     for (const auto& d : t.decoders) if (d.inBand) n++;
     kvRow(a, "demodulators", "%zu running (%zu listed)", n, t.decoders.size());

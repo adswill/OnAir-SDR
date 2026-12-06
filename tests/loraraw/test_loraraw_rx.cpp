@@ -92,7 +92,7 @@ int main(int argc, char** argv) {
         printf("  scene: %s, %zu in the log\n", loraRawSummary(t).c_str(), t.log.size());
         CHECK(t.blocksOk >= 8 && t.blocksBad == 0, "%llu good, %llu bad", (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad);
         struct W { const char* text; int sf; double bw; int cr; bool crc; };
-        const W want[] = {{"OnAir LoRa raw SF7 125k", 7, 125e3, 5, true}, {"cr4/6", 8, 125e3, 6, true}, {"OnAir raw SF9 250k", 9, 250e3, 5, true},
+        const W want[] = {{"OnAir SDR LoRa raw SF7 125k", 7, 125e3, 5, true}, {"cr4/6", 8, 125e3, 6, true}, {"OnAir SDR raw SF9 250k", 9, 250e3, 5, true},
                           {"no crc", 10, 500e3, 8, false}, {"SF7 500k cr4/7", 7, 500e3, 7, true}, {"\"t\":21.5", 11, 125e3, 5, true},
                           {"Hello from SF12", 12, 125e3, 5, true}, {"node=7 bat=3.71V", 9, 125e3, 5, true}, {"binary", 8, 250e3, 6, true}};
         for (const W& w : want) {
@@ -102,14 +102,14 @@ int main(int argc, char** argv) {
             CHECK(f->sf == w.sf && std::fabs(f->bwHz - w.bw) < 1 && f->cr == w.cr && f->hasCrc == w.crc && (f->crcOk || !w.crc), "'%s': SF%d %.0f 4/%d crc %d ok %d", w.text, f->sf, f->bwHz, f->cr - 4, f->hasCrc, f->crcOk);
             CHECK(!f->hex.empty() && f->hex.size() >= f->payload.size() * 3 - 1 && f->snrDb > 10 && f->levelDb < 0 && f->levelDb > -80, "'%s': hex %zu snr %.1f level %.1f", w.text, f->hex.size(), f->snrDb, f->levelDb);
         }
-        const LrFrame* f = findText(t, "OnAir LoRa raw SF7 125k");
+        const LrFrame* f = findText(t, "OnAir SDR LoRa raw SF7 125k");
         if (f) {
             CHECK(std::fabs(f->cfoHz - 1500) < 150, "carrier offset %.0f Hz (1500 sent)", f->cfoHz);
             CHECK(f->hex.substr(0, 8) == "4F 6E 41", "hex '%s'", f->hex.c_str());
         }
         f = findText(t, "Hello from SF12");
         CHECK(f && std::fabs(f->cfoHz + 900) < 150, "SF12 carrier offset %.0f Hz (-900 sent)", f ? f->cfoHz : 0);
-        CHECK(t.perSf[7] >= 2 && t.perSf[12] >= 1 && t.perBw[0] >= 1 && t.perBw[1] >= 1 && t.perBw[2] >= 1, "per SF / BW counters");
+        CHECK(t.perSf[7] >= 2 && t.perSf[12] >= 1 && t.perBw[loraRawBwIndex(125e3)] >= 1 && t.perBw[loraRawBwIndex(250e3)] >= 1 && t.perBw[loraRawBwIndex(500e3)] >= 1, "per SF / BW counters");
     }
     {   // noise: the 125 kHz frames at 0 dB SNR (SF7 needs about -7.5 dB, so it must still work), clock error 20 ppm, carrier offset 5 kHz
         LoraRawGenConfig c;
@@ -118,7 +118,7 @@ int main(int argc, char** argv) {
         const LoraRawTelemetry t = run(c, autoSet, scheduleSec(c.frames) + 0.2);
         printf("  0 dB, 20 ppm, +3.5 kHz: %llu good, %llu bad\n", (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad);
         CHECK(t.blocksOk >= 5, "only %llu frames decoded at 0 dB", (unsigned long long)t.blocksOk);
-        CHECK(findText(t, "Hello from SF12") && findText(t, "OnAir LoRa raw SF7 125k"), "SF12 / SF7 frames lost");
+        CHECK(findText(t, "Hello from SF12") && findText(t, "OnAir SDR LoRa raw SF7 125k"), "SF12 / SF7 frames lost");
     }
     {   // the channel off the centre of the capture (433.92 MHz LoRa, 300 kHz away from the dial), receiver told the offset
         LoraRawGenConfig c;
@@ -134,7 +134,7 @@ int main(int argc, char** argv) {
         LoraRawSettings s;
         s.autoSf = false; s.sf = 9; s.autoBw = false; s.bwKhz = 250;
         const LoraRawTelemetry t = run(c, s, scheduleSec(c.frames) + 0.2);
-        CHECK(findText(t, "OnAir raw SF9 250k") && !findText(t, "SF12") && !findText(t, "SF7 125k"), "fixed SF9 / 250 kHz: %zu frames", t.log.size());
+        CHECK(findText(t, "OnAir SDR raw SF9 250k") && !findText(t, "SF12") && !findText(t, "SF7 125k"), "fixed SF9 / 250 kHz: %zu frames", t.log.size());
         CHECK(t.blocksOk == 1, "%llu frames", (unsigned long long)t.blocksOk);
     }
     {   // implicit header: SF8, 250 kHz, 4/6, 12 bytes, CRC (agreed beforehand); with the wrong length nothing good comes out
