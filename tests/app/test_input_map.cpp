@@ -165,7 +165,7 @@ int main() {
         const int n = importText(f, txt, &bad);
         same = true;
         for (int i = 0; i < kActions; i++) same = same && f.bind[i] == e.bind[i] && f.alt[i] == e.alt[i];
-        check(same && bad.empty() && n == kActions + 4, "export / import round trip of every action");
+        check(same && bad.empty() && n == kActions + 5, "export / import round trip of every action");
         check(f.wheelFor(Area::Waterfall, C_Ctrl) == Wheel::Tune && f.stepHz == 12500 && f.wheelNotch == 3, "the wheel, step and notches round-trip");
         Settings g2;
         bad.clear();
@@ -189,6 +189,28 @@ int main() {
         // the editor's search
         check(actionMatches(d, (int)Action::CommandPalette, "palette") && actionMatches(d, (int)Action::CommandPalette, "ctrl+k") && !actionMatches(d, (int)Action::Mute, "palette"), "search by name and by key");
         check(actionMatches(d, (int)Action::HamCq, "ft8 cq"), "every word, group included");
+    }
+    // 5.2 (#806): the knob keys tune anywhere, with a step of their own
+    {
+        Settings k;
+        check(!k.bind[(int)Action::KnobUp].bound() && !k.bind[(int)Action::KnobDown].bound(), "the knob keys start unbound");
+        check(defs()[(int)Action::KnobUp].scope == Scope::Global && defs()[(int)Action::KnobDown].scope == Scope::Global, "the knob keys work wherever the mouse is");
+        check(knobStepSetting(k) == 0, "no knob step: the tuning step (the mode's own)");
+        k.stepHz = 5000;
+        check(knobStepSetting(k) == 5000, "no knob step of its own follows the tuning step");
+        k.knobStepHz = 100;
+        check(knobStepSetting(k) == 100 && k.stepHz == 5000, "the knob step is its own, the tuning step stays");
+        k.bind[(int)Action::KnobUp] = key(ImGuiKey_F13); k.bind[(int)Action::KnobDown] = key(ImGuiKey_F14);
+        check(!anyConflict(k) && !k.isDefault(), "knob keys on free keys do not conflict");
+        Settings r;
+        importText(r, exportText(k));
+        check(r.knobStepHz == 100 && r.bind[(int)Action::KnobUp] == key(ImGuiKey_F13) && r.bind[(int)Action::KnobDown] == key(ImGuiKey_F14), "knob keys and step survive export and import");
+        Settings l;
+        loadBindings(l, saveBindings(k));
+        check(l.bind[(int)Action::KnobUp] == key(ImGuiKey_F13), "knob keys round-trip in the saved text");
+        Settings bad;
+        importText(bad, "knobstep = 999999999999\n");
+        check(bad.knobStepHz == 0, "an absurd knob step is dropped");
     }
     printf(fails ? "%d FAILED\n" : "input_map: all passed\n", fails);
     return fails ? 1 : 0;

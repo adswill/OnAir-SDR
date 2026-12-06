@@ -43,6 +43,8 @@ enum class Action : uint8_t {
     TextBigger, TextSmaller, TextReset, RecordIq,
     TvPause, TvRecord,
     HamGuide, HamWizard, HamLog, HamClearDx, HamMap, HamCq, HamAnswer, HamSpots, HamAddLog, HamFindLog,
+    // 5.2 (#806): a tuning knob or two keys that tune wherever the mouse is, with a step of their own
+    KnobUp, KnobDown, KnobStepNext, KnobStepPrev,
     Count
 };
 constexpr int kActions = (int)Action::Count;
@@ -153,6 +155,11 @@ inline const Def* defs() {
         {Action::HamSpots, "hamspots", N_("Spots tab"), N_("FT8 / FT4 / WSPR"), key(ImGuiKey_F8), S::Ham},
         {Action::HamAddLog, "hamaddlog", N_("Add a contact to the log"), N_("FT8 / FT4 / WSPR"), key(ImGuiKey_L, M_Ctrl), S::Ham},
         {Action::HamFindLog, "hamfindlog", N_("Search the log"), N_("FT8 / FT4 / WSPR"), key(ImGuiKey_F, M_Ctrl), S::Ham},
+        // 5.2 (#806): no default keys. Global, so they tune wherever the mouse is (a macro pad or a stream controller knob sends keys).
+        {Action::KnobUp, "knobup", N_("Knob: tune up by the knob step"), N_("Tuning"), Binding(), S::Global, Binding(), F_Repeat},
+        {Action::KnobDown, "knobdown", N_("Knob: tune down by the knob step"), N_("Tuning"), Binding(), S::Global, Binding(), F_Repeat},
+        {Action::KnobStepNext, "knobstepnext", N_("Knob: larger step"), N_("Tuning"), Binding()},
+        {Action::KnobStepPrev, "knobstepprev", N_("Knob: smaller step"), N_("Tuning"), Binding()},
     };
     static_assert(sizeof d / sizeof *d == (size_t)Action::Count, "one Def per Action, in the enum's order");
     return d;
@@ -237,12 +244,13 @@ struct Settings {
     Binding alt[kActions];                           // the second key of each action (4.0)
     uint8_t wheel[(int)Area::Count][kCombos] = {};   // Wheel per area and modifier combination
     int stepHz = 0;                                  // 0: the mode's own step
+    int knobStepHz = 0;                              // the step of the knob keys; 0: the same as stepHz
     int wheelNotch = 1;                              // notches of the wheel per step when it tunes (1..5)
     Settings() { reset(); }
     void reset() {
         for (int i = 0; i < kActions; i++) { bind[i] = defs()[i].def; alt[i] = defs()[i].alt; }
         for (int a = 0; a < (int)Area::Count; a++) for (int c = 0; c < kCombos; c++) wheel[a][c] = (uint8_t)wheelDefault((Area)a, c);
-        stepHz = 0; wheelNotch = 1;
+        stepHz = 0; knobStepHz = 0; wheelNotch = 1;
     }
     void resetAction(int i) { bind[i] = defs()[i].def; alt[i] = defs()[i].alt; }
     Binding& slot(int i, int which) { return which ? alt[i] : bind[i]; }
@@ -259,7 +267,7 @@ struct Settings {
     }
     bool isDefault() const {
         const Settings d;
-        return keysAreDefault() && wheelIsDefault() && stepHz == d.stepHz && wheelNotch == d.wheelNotch;
+        return keysAreDefault() && wheelIsDefault() && stepHz == d.stepHz && knobStepHz == d.knobStepHz && wheelNotch == d.wheelNotch;
     }
 };
 
@@ -508,6 +516,7 @@ inline std::string exportText(const Settings& s) {
     o += "wheel.spectrum = " + saveWheel(s, Area::Spectrum) + "\n";
     o += "wheel.waterfall = " + saveWheel(s, Area::Waterfall) + "\n";
     o += "step = " + std::to_string(s.stepHz) + "\n";
+    o += "knobstep = " + std::to_string(s.knobStepHz) + "\n";
     o += "notch = " + std::to_string(s.wheelNotch) + "\n";
     return o;
 }
@@ -533,11 +542,12 @@ inline int importText(Settings& s, const std::string& text, std::vector<std::str
             if (saveWheel(r, a) == val) n++; else if (bad) { bad->push_back(line); (void)before; }
             continue;
         }
-        if (name == "step" || name == "notch") {
+        if (name == "step" || name == "knobstep" || name == "notch") {
             char* end = nullptr;
             const long v = strtol(val.c_str(), &end, 10);
             if (end == val.c_str()) { if (bad) bad->push_back(line); continue; }
             if (name == "step") r.stepHz = v >= 0 && v <= 100000000 ? (int)v : 0;
+            else if (name == "knobstep") r.knobStepHz = v >= 0 && v <= 100000000 ? (int)v : 0;
             else r.wheelNotch = (int)std::max(1L, std::min(5L, v));
             n++;
             continue;
@@ -589,6 +599,8 @@ inline double stepHzFor(const Settings& s, double ownHz) {
     const double v = s.stepHz > 0 ? s.stepHz : ownHz;
     return v >= 1 ? v : 1000.0;
 }
+// The step the knob keys use (Hz setting): its own, or the tuning step's when it has none (0 = the mode's own)
+inline int knobStepSetting(const Settings& s) { return s.knobStepHz > 0 ? s.knobStepHz : s.stepHz; }
 // The next or previous entry of stepList() from the current value (0 = the mode's own: next goes to the smallest, previous to the largest)
 inline int stepShift(int cur, int dir) {
     const std::vector<int>& l = stepList();

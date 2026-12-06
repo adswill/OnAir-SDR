@@ -1942,11 +1942,13 @@ double currentTuneStepHz(const App& a) {   // for the "step" text beside the rea
     return wheelStepHz(a);
 }
 
-static void tuneBySteps(App& a, int n) {
+// cfgHz: the step setting to use (0: the mode's own); -1: the tuning step of Settings > Keyboard and mouse
+static void tuneBySteps(App& a, int n, int cfgHz = -1) {
     if (!n || a.fmScan.running) return;
-    if (isGeneralFamily(a.family)) { generalWheelTune(a, n, inputmap::settings().stepHz > 0 ? inputmap::settings().stepHz : 0); return; }
-    const double step = wheelStepHz(a) * 1e-6;
-    const double mhz = clickTuneMhz(a, a.freqMhz + n * step, inputmap::settings().stepHz == 0);
+    if (cfgHz < 0) cfgHz = inputmap::settings().stepHz;
+    if (isGeneralFamily(a.family)) { generalWheelTune(a, n, cfgHz > 0 ? cfgHz : 0); return; }
+    const double step = (cfgHz > 0 ? cfgHz : ownTuneGridMhz(a) * 1e6) * 1e-6;
+    const double mhz = clickTuneMhz(a, a.freqMhz + n * step, cfgHz == 0);
     if (!std::isnan(mhz) && std::fabs(mhz - a.freqMhz) > 1e-9) spectrumTune(a, mhz);
 }
 
@@ -2038,6 +2040,13 @@ static void extraInputActions(App& a, bool hov) {
     if (!onDigits) {
     if (pressed(Action::TuneUp, true)) tuneBySteps(a, 1);
     if (pressed(Action::TuneDown, true)) tuneBySteps(a, -1);
+    {   // the knob keys (#806): own step, same action wherever the mouse is
+        const int k = knobStepSetting(st);
+        if (pressed(Action::KnobUp, true)) tuneBySteps(a, 1, k);
+        if (pressed(Action::KnobDown, true)) tuneBySteps(a, -1, k);
+        if (pressed(Action::KnobStepNext)) { st.knobStepHz = stepShift(k, 1); save(); toast(std::string(tr("Knob step")) + ": " + stepText(st.knobStepHz)); }
+        if (pressed(Action::KnobStepPrev)) { st.knobStepHz = stepShift(k, -1); save(); toast(std::string(tr("Knob step")) + ": " + stepText(st.knobStepHz)); }
+    }
     if (pressed(Action::StepNext)) { st.stepHz = stepShift(st.stepHz, 1); save(); toast(std::string(tr("Tuning step")) + ": " + stepText(st.stepHz)); }
     if (pressed(Action::StepPrev)) { st.stepHz = stepShift(st.stepHz, -1); save(); toast(std::string(tr("Tuning step")) + ": " + stepText(st.stepHz)); }
     }
