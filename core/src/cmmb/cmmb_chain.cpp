@@ -25,6 +25,7 @@
 #include "dect2/cmmb/cmmb_mfs.h"
 #include "dect2/cmmb/cmmb_ofdm.h"
 #include "cmmb_slotinfo.h"
+#include "dect2/common/platform.h"
 #include "dect2/common/thread_name.h"
 
 #include <algorithm>
@@ -206,7 +207,7 @@ void ChainState::start(const TxConfig& c, int w) {
         varIndex.assign(kLdpcLength, 0);
         for (int i = 0; i < kLdpcLength; i++) varIndex[colOrder[(size_t)i]] = (uint16_t)i;
     }
-    workers = std::max(0, w);
+    workers = dect2::fecWorkers(std::max(0, w));
     const Geometry& g = geometry();
     isContinuous.assign((size_t)g.validCarriers, 0);
     for (int p : continuousPilotPositions()) isContinuous[(size_t)p] = 1;
@@ -345,6 +346,7 @@ void ChainState::decodeSlot(LdpcDecoder& dec, const Job& job, Result& r) {
 }
 
 void ChainState::workerLoop() {
+    dect2::setThreadPriority(dect2::ThreadPriority::Decode);
     LdpcDecoder dec(cfg.rate);
     for (;;) {
         Job job;

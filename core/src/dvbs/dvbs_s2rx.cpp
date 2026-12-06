@@ -1,4 +1,5 @@
 // DVB-S2 frame receiver, see dvbs_s2rx.h.
+#include "dect2/common/platform.h"
 #include "dect2/common/thread_name.h"
 #include "dvbs_s2rx.h"
 #include "dvbs_vlsnr.h"
@@ -996,7 +997,7 @@ struct S2Rx::Impl {
         stopWorkers();
         stopFlag = false;
         const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
-        const unsigned n = std::max(1u, std::min(6u, hw > 2 ? hw - 2 : 1u));
+        const unsigned n = (unsigned)dect2::fecWorkers((int)std::max(1u, std::min(6u, hw > 2 ? hw - 2 : 1u)));
         for (unsigned i = 0; i < n; i++) workers.emplace_back(dect2::namedThread("onair-dvbs-w", [this] { workerLoop(); }));
         maxQueue = 2 * n + 2;
     }
@@ -1075,6 +1076,7 @@ struct S2Rx::Impl {
     }
 
     void workerLoop() {
+        dect2::setThreadPriority(dect2::ThreadPriority::Decode);
         std::vector<float> llr, dlAll;
         std::vector<uint8_t> hard, bb, hardAll, okAll;
         std::vector<int> itAll;

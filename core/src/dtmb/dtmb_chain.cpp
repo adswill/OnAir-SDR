@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // DTMB channel decoder (see dtmb_chain.h).
+#include "dect2/common/platform.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/stage_prof.h"
 #include "dect2/dtmb/dtmb_chain.h"
@@ -39,7 +40,7 @@ constexpr int kProbeEvery = 8;
 
 FecChain::FecChain(const Profile& p, Header h, int workers, double symRate)
     : prof_(p), code_(ldpcCode(p.rate)), perFrame_(packetsPerFrame(p)), pkCw_(payloadBits(p.rate) / kTsBits), cwPerGroup_(codewordsPerGroup(p.map)),
-      bitDe_(interleaverDelay(p), true), symDe_(interleaverDelay(p), true), syncDec_(code_), nWorkers_(workers) {
+      bitDe_(interleaverDelay(p), true), symDe_(interleaverDelay(p), true), syncDec_(code_), nWorkers_(dect2::fecWorkers(workers)) {
     secsPerCw_ = frameSeconds(h, symRate) * framesPerGroup(p.map) / cwPerGroup_;
     // descrambler bits of the payload of one signal frame (the generator restarts with every frame)
     Scrambler s;
@@ -304,6 +305,7 @@ void FecChain::decodeBatch(std::vector<Job>& jobs, std::vector<Result>& out, Ldp
 }
 
 void FecChain::workerLoop() {
+    dect2::setThreadPriority(dect2::ThreadPriority::Decode);   // the big cores, never behind the UI or the little cores (issue #758)
     LdpcCode::Decoder dec(code_);
     std::vector<Job> batch;
     std::vector<Result> res;
