@@ -54,6 +54,7 @@ object OnAirNative {
     external fun nativeDrmJournaline(objectId: Int): String
     external fun nativeDrmServices(): String
     external fun nativeDrmSelect(shortId: Int)
+    external fun nativeDrmAlert(): String
     external fun nativeCodecs(dir: String): String
     external fun nativeCodecList(dir: String): String
     external fun nativeCodecCheck(name: String, path: String, tryLoad: Boolean): String

@@ -77,9 +77,16 @@ struct SdcApp {
 struct SdcSchedule { int id = 0, dayCode = 0, startMin = 0, durationMin = 0; };
 struct SdcRegion { int id = 0, latDeg = 0, lonDeg = 0, latExt = 0, lonExt = 0; std::vector<int> ciraf; };
 struct SdcAnnounce { int shortFlags = 0; bool otherService = false; int shortOrAnn = 0, support = 0, switching = 0; };
-struct SdcAltFreq { int shortFlags = 0; bool synchronous = false; int region = 0, schedule = 0; std::vector<int> freqKhz; };
+struct SdcAltFreq {
+    int shortFlags = 0; bool synchronous = false, enhancement = false; int region = 0, schedule = 0;
+    bool restricted = false, hasRegionSchedule = false;   // the header flags: the services mask / the region and schedule ids were present
+    std::vector<int> freqKhz;       // in kHz (a DRM+ frequency, flagged in modeE, is carried in units of 10 kHz and is already multiplied)
+    std::vector<uint8_t> modeE;     // per frequency: 1 when it is a DRM+ (mode E) frequency
+};
 struct SdcCa { int shortId = 0; bool audio = false, data = false; std::vector<uint8_t> info; };
 struct SdcPacketFec { int streamId = 0, r = 0, c = 0, packetLen = 0; };
+// A data entity of a type this receiver does not interpret: kept as it came, so it can be listed and nothing the signal carries is hidden.
+struct SdcOther { int type = 0, version = 0, nibble = 0; std::vector<uint8_t> bytes; };
 struct SdcExtra {
     std::vector<SdcSchedule> schedules;
     std::vector<SdcRegion> regions;
@@ -87,6 +94,7 @@ struct SdcExtra {
     std::vector<SdcAltFreq> altFreq;
     std::vector<SdcCa> ca;
     std::vector<SdcPacketFec> packetFec;
+    std::vector<SdcOther> others;   // entity types without an interpretation (10, 13, 15, and any other reserved one)
 };
 struct SdcInfo {
     int afsIndex = 0;
@@ -105,6 +113,14 @@ struct SdcInfo {
 // data: the SDC data field (bytes). Returns the number of entities read.
 int sdcParse(const uint8_t* data, int bytes, SdcInfo& out);
 void sdcParseExtra(const uint8_t* data, int bytes, SdcExtra& out);   // also called by sdcParse
+// The one reader of an AFS entity body, used by sdcParseExtra and by the AFS list (drm_afs.cpp), so the two cannot disagree.
+// Type 4: every 4 byte slot of the body (nibble = schedule id). Type 3: nibble = the header flags, body = the lists.
+void sdcParseSchedules(int scheduleId, const uint8_t* body, int len, std::vector<SdcSchedule>& out);
+void sdcParseAltFreq(int nibble, const uint8_t* body, int len, SdcAltFreq& out);
+// Names of the announcement types set in a 10 bit support or switching mask of SDC type 6 (bit 0 is the alarm), and of the entity types.
+std::vector<std::string> announcementNames(int mask);
+inline bool announcementHasAlarm(int mask) { return (mask & 1) != 0; }
+const char* sdcEntityName(int type);   // "" for the types without a description here
 // Writing: append one entity to a data field
 void sdcPutEntity(std::vector<uint8_t>& field, int type, int version, const std::vector<uint8_t>& body4plus);   // body: first nibble in the high bits of body[0], then whole bytes
 std::vector<uint8_t> sdcEntityMux(const SdcMux& m);

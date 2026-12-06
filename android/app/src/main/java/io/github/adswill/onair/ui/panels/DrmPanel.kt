@@ -56,6 +56,7 @@ object DrmPanel : ModePanel {
     @Composable
     override fun Content(vm: ReceiverViewModel, ctx: PanelContext, modifier: Modifier) {
         Column(modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
+            AlertLine(vm)
             ServiceList(vm)
             Spacer(Modifier.height(12.dp))
             SectionLabel(stringResource(R.string.drm_slideshow))
@@ -65,6 +66,15 @@ object DrmPanel : ModePanel {
             JournalineView(vm)
         }
     }
+}
+
+/** The alarm or announcement the broadcast signals (FAC alarm, SDC announcements), one line; nothing when there is none. */
+@Composable
+private fun AlertLine(vm: ReceiverViewModel) {
+    var line by remember { mutableStateOf("") }
+    LaunchedEffect(vm) { while (true) { line = runCatching { vm.drmAlert() }.getOrNull().orEmpty(); delay(2000) } }
+    if (line.isEmpty()) return
+    Text(line, Modifier.fillMaxWidth().padding(bottom = 10.dp), color = androidx.compose.ui.graphics.Color(0xFFFF5A4D), fontFamily = Mono, fontSize = 15.sp)
 }
 
 /** The services of the multiplex as chips (#795 #516): audio services only, tap one to play it. Hidden while the multiplex lists fewer than two. */

@@ -23,6 +23,7 @@ struct DrmAltFreq {
     int shortId = -1;            // type 11: the service of the tuned multiplex it applies to (-1: type 3, the multiplex)
     bool otherIdValid = false; uint32_t otherId = 0;   // type 11: DRM service id, ECC+PI, PI, DAB service id
     std::string dabChannel;      // "12C"
+    std::string regionText;      // the SDC type 7 region of regionId, in words, once the telemetry matched it ("" when none)
     bool hasSchedule = false;    // a schedule of that id is known
     bool activeNow = true;       // by its schedule and the multiplex time; true when no schedule
 };
