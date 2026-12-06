@@ -240,7 +240,9 @@ struct DrmReceiver::Impl {
     uint64_t audioOk = 0, audioBad = 0;
     uint64_t lastMscOk = 0;
     uint64_t sinceMsc = 0;
-    TextDecoder textDec;
+    TextDecoder textDecs[4];          // one per short id: every audio service with a text message keeps its own
+    std::string textMsgs[4];
+    int textSel = 0;
     std::string textMsg;
     drm::AudioDecoder adec;
     size_t adecKey = 0;                 // identifies the audio description the decoder was set up for (0: none)
@@ -324,7 +326,7 @@ struct DrmReceiver::Impl {
         be.onLogical = [this](const LogicalFrame& f) { onLogical(f); };
         mode = -1;
         audioOk = audioBad = 0;
-        textDec.reset(); textMsg.clear();
+        for (auto& d : textDecs) d.reset(); for (auto& m : textMsgs) m.clear(); textMsg.clear();
         { std::lock_guard<std::mutex> lk(dataMu); dsvc.clear(); }
         adec.reset(); adecKey = 0; adecShort = -1; adecOkSeen = adecBadSeen = 0; audioInfoText.clear(); audioStateNow = 0;
         playout.reset(); concHist.clear();
@@ -1223,11 +1225,14 @@ struct DrmReceiver::Impl {
         if (streamCb) streamCb(f.stream, f.data, f.lenA + f.lenB, f.lenA, tel);
         journaline(f, sd);
         dataServices(f, sd);
+        { const int tl = f.lenA + f.lenB;
+          for (int i = 0; i < 4; i++) { const SdcAudio& x = sd.audio[i]; if (x.present && x.text && x.streamId == f.stream && tl > 4 && textDecs[i].feed(f.data + tl - 4)) textMsgs[i] = textDecs[i].text(); } }
         const SdcAudio* au = chooseAudio(sd);
         if (!au || au->streamId != f.stream) return;
+        textSel = au->shortId & 3; textMsg = textMsgs[textSel];
         const int len = f.lenA + f.lenB;
         int audioLen = len;
-        if (au->text && len > 4) { audioLen = len - 4; if (textDec.feed(f.data + len - 4)) textMsg = textDec.text(); }
+        if (au->text && len > 4) audioLen = len - 4;   // the text is read above, for every service
         const bool E = be.mode() == kModeE;
         // the decoder follows the audio description of the SDC
         const size_t key = audioKey(*au) ^ (E ? (size_t)0x5bd1e995u : (size_t)0);
@@ -1500,8 +1505,8 @@ struct DrmReceiver::Impl {
             s.shortId = i;
             if (fs) {
                 s.id = fs->id; s.audio = !fs->data; s.language = fs->language; s.languageName = languageName(fs->language);
-                s.programmeType = fs->descriptor; s.programmeName = fs->data ? "" : (fs->descriptor < 30 ? programmeTypeName(fs->descriptor) : "");
-                s.conditionalAccess = fs->audioCa || fs->dataCa;
+                s.programmeType = fs->descriptor; s.programmeName = fs->data ? "" : (fs->descriptor < 30 ? programmeTypeName(fs->descriptor) : fs->descriptor == 30 ? "alarm announcement" : "");
+                s.conditionalAccess = fs->audioCa || fs->dataCa; s.audioCa = fs->audioCa; s.dataCa = fs->dataCa; s.alarm = !fs->data && fs->descriptor == 30;
             }
             if (sd.app[i].present && !sd.audio[i].present) {
                 const SdcApp& a = sd.app[i];
@@ -1517,6 +1522,7 @@ struct DrmReceiver::Impl {
                 if (a.streamId < sd.mux.nStreams)
                     s.bitrateBps = (int)((sd.mux.stream[a.streamId].lenA + sd.mux.stream[a.streamId].lenB) * 8 / (modeParams(be.mode() >= 0 ? be.mode() : 1).frameMs() / 1000.0));
             }
+            s.text = textMsgs[i];
             if (sd.label[i].present) s.label = sd.label[i].text;
             if (sd.lang[i].present) { s.country = sd.lang[i].country; if (!sd.lang[i].language.empty() && sd.lang[i].language[0] != '-') s.languageName = sd.lang[i].language; }
             if (sd.audio[i].present) {
@@ -1543,7 +1549,9 @@ struct DrmReceiver::Impl {
         t.facOk = be.facOk; t.facBad = be.facBad; t.sdcOk = be.sdcOk; t.sdcBad = be.sdcBad; t.mscFramesOk = be.mscOk; t.mscFramesBad = be.mscBad;
         t.blocksOk = audioOk; t.blocksBad = audioBad;
         t.textMessage = textMsg;
-        t.textSegmentsOk = textDec.segmentsOk(); t.textSegmentsBad = textDec.segmentsBad();
+        t.textSegmentsOk = textDecs[textSel].segmentsOk(); t.textSegmentsBad = textDecs[textSel].segmentsBad();
+        if (be.facValid()) drmApplySignalling(t, be.fac(), sd);
+        for (auto& af : t.altFreqs) if (af.regionId > 0) for (size_t k = 0; k < sd.extra.regions.size(); k++) if (sd.extra.regions[k].id == af.regionId && k < t.regionTexts.size()) af.regionText = t.regionTexts[k];
         // state
         const uint64_t recent = (uint64_t)(fs * 2.0);
         const bool facRecent = tracking && be.facValid() && total - lastOkSamples < recent * 2;

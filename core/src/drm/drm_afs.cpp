@@ -54,25 +54,25 @@ void DrmAfs::feed(const uint8_t* d, int bytes) {
         const uint8_t* b = d + pos + 2;
         if (typ == 3) {
             if (ver3_ != ver) { afs_.erase(std::remove_if(afs_.begin(), afs_.end(), [](const DrmAltFreq& a) { return a.shortId < 0; }), afs_.end()); ver3_ = ver; }
-            const bool sync = nib & 8, layer = nib & 4, restr = nib & 2, regSch = nib & 1;
-            size_t o = 0;
-            DrmAltFreq a; a.synchronous = sync; a.enhancement = layer;
-            if (restr && (int)o < len) a.shortIdMask = b[o++] >> 4;
-            if (regSch && (int)o < len) { a.regionId = b[o] >> 4; a.scheduleId = b[o] & 15; o++; }
-            for (; (int)o + 2 <= len; o += 2) {
-                const uint32_t v = ((uint32_t)b[o] << 8) | b[o + 1];
-                a.modeE = v & 0x8000;
-                a.khz = (v & 0x7FFF) * (a.modeE ? 10.0 : 1.0);
+            drm::SdcAltFreq l; drm::sdcParseAltFreq(nib, b, len, l);   // the one reader, shared with sdcParseExtra
+            for (size_t k = 0; k < l.freqKhz.size(); k++) {
+                DrmAltFreq a; a.synchronous = l.synchronous; a.enhancement = l.enhancement;
+                if (l.restricted) a.shortIdMask = l.shortFlags;
+                if (l.hasRegionSchedule) { a.regionId = l.region; a.scheduleId = l.schedule; }
+                a.modeE = l.modeE[k] != 0;
+                a.khz = l.freqKhz[k];
                 addUnique(afs_, a);
             }
-        } else if (typ == 4 && len == 4) {
-            // the header's 4 bit field is the Schedule Id, the body: day code 7, start 11, duration 14
+        } else if (typ == 4 && len >= 4) {
+            // the header's 4 bit field is the Schedule Id; the body is one or more slots (day code 7, start 11, duration 14)
             if (ver4_ != ver) { sched_.clear(); ver4_ = ver; }
-            Reader r{b, (size_t)len, 0};
-            DrmAfsSchedule s; s.id = nib; s.dayCode = (int)r.get(7); s.startMin = (int)r.get(11); s.durationMin = (int)r.get(14);
-            bool seen = false;
-            for (auto& x : sched_) if (x.id == s.id && x.dayCode == s.dayCode && x.startMin == s.startMin && x.durationMin == s.durationMin) seen = true;
-            if (!seen && sched_.size() < 64) sched_.push_back(s);
+            std::vector<drm::SdcSchedule> slots; drm::sdcParseSchedules(nib, b, len, slots);
+            for (const auto& x : slots) {
+                DrmAfsSchedule s; s.id = x.id; s.dayCode = x.dayCode; s.startMin = x.startMin; s.durationMin = x.durationMin;
+                bool seen = false;
+                for (auto& y : sched_) if (y.id == s.id && y.dayCode == s.dayCode && y.startMin == s.startMin && y.durationMin == s.durationMin) seen = true;
+                if (!seen && sched_.size() < 64) sched_.push_back(s);
+            }
         } else if (typ == 11 && len >= 1) {
             if (ver11_ != ver) { afs_.erase(std::remove_if(afs_.begin(), afs_.end(), [](const DrmAltFreq& a) { return a.shortId >= 0; }), afs_.end()); ver11_ = ver; }
             // the header nibble: Short Id/Announcement flag 1, field 2, Region/Schedule flag 1

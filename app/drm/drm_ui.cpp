@@ -619,7 +619,19 @@ void panel(App& a) {
 }  // namespace sched
 std::string schedOnAirNameAt(double khz) { return sched::onAirNameAt(khz); }
 
+static void alarmBanner(const App& a) {
+    const DrmTelemetry& t = a.rx.drm;
+    if (!live(a) || (!t.alarm && t.announcements.empty())) return;
+    std::string w;
+    for (const auto& n : t.announcements) w += (w.empty() ? "" : ", ") + n;
+    ImGui::PushTextWrapPos(0);
+    if (t.alarm) ImGui::TextColored(ImVec4(1.f, 0.35f, 0.3f, 1), "ALARM: this broadcast signals an emergency announcement%s%s", w.empty() ? "" : " (", w.empty() ? "" : (w + ")").c_str());
+    else ImGui::TextColored(kWarn, "Announcement: %s", w.c_str());
+    ImGui::PopTextWrapPos();
+}
+
 void tab(App& a) {
+    alarmBanner(a);
     presets(a);
     findDrm(a);
     sched::panel(a);
@@ -895,11 +907,27 @@ void receiver(App& a) {
     kv("state", t.holding ? "holding through a fade (frequency, timing and clock frozen)" : stateText(t.state));
     kv("status", t.status.empty() ? "-" : t.status);
     if (!t.sdcExtra.altFreq.empty()) { char b[64]; snprintf(b, sizeof b, "%zu lists, first %d kHz", t.sdcExtra.altFreq.size(), t.sdcExtra.altFreq[0].freqKhz.empty() ? 0 : t.sdcExtra.altFreq[0].freqKhz[0]); kv("alternative frequencies", b); }
-    if (!t.sdcExtra.schedules.empty()) { char b[64]; snprintf(b, sizeof b, "%zu slots (start %02d:%02d UTC)", t.sdcExtra.schedules.size(), t.sdcExtra.schedules[0].startMin / 60, t.sdcExtra.schedules[0].startMin % 60); kv("schedule", b); }
-    if (!t.sdcExtra.regions.empty()) { char b[64]; snprintf(b, sizeof b, "%zu areas (first %d, %d deg)", t.sdcExtra.regions.size(), t.sdcExtra.regions[0].latDeg, t.sdcExtra.regions[0].lonDeg); kv("regions", b); }
-    if (!t.sdcExtra.announcements.empty()) kv("announcements", std::to_string(t.sdcExtra.announcements.size()) + " signalled");
-    if (!t.sdcExtra.packetFec.empty()) kv("packet FEC", "signalled (R " + std::to_string(t.sdcExtra.packetFec[0].r) + ", C " + std::to_string(t.sdcExtra.packetFec[0].c) + ")");
-    if (!t.sdcExtra.ca.empty()) kv("conditional access", std::to_string(t.sdcExtra.ca.size()) + " entries");
+    for (const auto& r : t.regionTexts) kv("region", r);
+    {
+        static const char* dn[] = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
+        for (const auto& x : t.sdcExtra.schedules) {
+            std::string days;
+            for (int d = 0; d < 7; d++) if (x.dayCode & (0x40 >> d)) days += (days.empty() ? "" : ", ") + std::string(dn[d]);
+            char sb[160]; snprintf(sb, sizeof sb, "id %d: %s, from %02d:%02d UTC for %d min", x.id, days.empty() ? "no day" : days.c_str(), x.startMin / 60, x.startMin % 60, x.durationMin);
+            kv("schedule", sb);
+        }
+    }
+    for (const auto& x : t.sdcExtra.announcements) {
+        std::string sup, sw;
+        for (const auto& n : dect2::drm::announcementNames(x.support)) sup += (sup.empty() ? "" : ", ") + n;
+        for (const auto& n : dect2::drm::announcementNames(x.switching)) sw += (sw.empty() ? "" : ", ") + n;
+        kv("announcements", "supported: " + (sup.empty() ? std::string("none") : sup) + "; on now: " + (sw.empty() ? std::string("none") : sw));
+    }
+    for (const auto& x : t.sdcExtra.packetFec) kv("packet FEC", "stream " + std::to_string(x.streamId) + ", R " + std::to_string(x.r) + ", C " + std::to_string(x.c) + ", packet length " + std::to_string(x.packetLen));
+    for (const auto& x : t.sdcExtra.ca) { std::string h; for (size_t i = 0; i < x.info.size() && i < 16; i++) { char hb[8]; snprintf(hb, sizeof hb, "%02X ", x.info[i]); h += hb; } kv("conditional access", std::string("service ") + std::to_string(x.shortId + 1) + (x.audio ? ", audio" : "") + (x.data ? ", data" : "") + (h.empty() ? "" : ": " + h)); }
+    for (const auto& u : t.unknownEntities) kv("other SDC data", u);
+    if (t.numServicesCode >= 0) kf("services signalled", "%d audio, %d data (code %d)", t.numAudioServices, t.numDataServices, t.numServicesCode);
+    kv("FAC", std::string(t.facEnhancement ? "enhancement" : "base") + " layer, toggle " + (t.facToggle ? "1" : "0"));
     kf("level", "%.1f dBFS in the %s channel", t.levelDbfs, t.mode == 4 ? "192 kHz" : "48 kHz");
     kf("quality", "%.0f %%", t.quality * 100.0);
     sectionHeader(Ic::Wave, "Signal");
@@ -951,7 +979,9 @@ void receiver(App& a) {
         ImGui::PushTextWrapPos(0);
         ImGui::TextDisabled("%06X  %s%s%s", s.id & 0xFFFFFF, serviceFacts(s).c_str(), s.codecText.empty() ? "" : ", ", s.codecText.c_str());
         ImGui::PopTextWrapPos();
-        if (s.conditionalAccess) { ImGui::SameLine(0, 6 * gUi); ImGui::TextColored(kWarn, "CA"); }
+        if (s.conditionalAccess) { ImGui::SameLine(0, 6 * gUi); ImGui::TextColored(kWarn, s.audioCa && s.dataCa ? "CA audio+data" : s.audioCa ? "CA audio" : "CA data"); }
+        if (s.alarm) { ImGui::SameLine(0, 6 * gUi); ImGui::TextColored(ImVec4(1.f, 0.35f, 0.3f, 1), "ALARM"); }
+        if (!s.text.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("    %s", s.text.c_str()); ImGui::PopTextWrapPos(); }
     }
     if (a.engine.drm().hasJournaline()) {
         static JlViewState jv;
