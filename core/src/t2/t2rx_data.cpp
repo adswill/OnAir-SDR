@@ -76,7 +76,15 @@ void T2Receiver::Impl::submitPlp(const std::vector<cf32>& dstream, const std::ve
         const L1PlpConf& pc = l1post.plps[idx];
         if (idx >= (int)l1post.dyn.size()) return;
         const L1PlpDyn& dy = l1post.dyn[idx];
-        if (pc.timeIlType != 0) { plpSkipped++; return; }   // inter-frame interleaving is not implemented
+        // FRAME_INTERVAL (I_JUMP): the PLP is only in the T2 frames where (FRAME_IDX - FIRST_FRAME_IDX) mod FRAME_INTERVAL = 0 (cl. 8.2)
+        const int iJump = std::max(1, pc.frameInterval);
+        const int rel = l1post.frameIdx - pc.firstFrameIdx;
+        if (iJump > 1 && (rel < 0 || rel % iJump != 0)) return;
+        // TIME_IL_TYPE 1: one interleaving frame (a single TI block) is spread over P_I = TIME_IL_LENGTH T2 frames (cl. 6.5.1)
+        const bool interFrame = pc.timeIlType == 1;
+        const int pI = interFrame ? std::max(1, pc.timeIlLength) : 1;
+        int slot = 0;
+        if (interFrame) { if (rel < 0) return; slot = (rel / iJump) % pI; }
         PlpJob job;
         job.frameNo = ++frameCounter;
         job.t2Frame = l1post.frameIdx;
@@ -90,11 +98,14 @@ void T2Receiver::Impl::submitPlp(const std::vector<cf32>& dstream, const std::ve
         job.fec.mod = pc.mod;
         job.fec.rotation = pc.rotation != 0;
         job.numBlocks = dy.numBlocks;
-        job.tiBlocks = pc.timeIlLength;
+        job.tiBlocks = interFrame ? 1 : pc.timeIlLength;   // N_TI = 1 for an interleaving frame that spans several T2 frames
         FecDims d = fecDims(job.fec);
         if (!d.ok || job.numBlocks <= 0) { plpSkipped++; return; }
         const size_t l1 = (size_t)nPre + nPost;
-        const size_t need = (size_t)job.numBlocks * d.cellsPerBlock;
+        // PLP_NUM_BLOCKS counts the FEC blocks of the whole interleaving frame; each of its P_I T2 frames carries 1/P_I of the cells (cl. 8.3.6.3.2)
+        const size_t full = (size_t)job.numBlocks * d.cellsPerBlock;
+        if (full % (size_t)pI != 0) { plpSkipped++; return; }
+        const size_t need = full / (size_t)pI;
         if (pc.type == 2 && l1post.subSlices > 1) {
             // equal sub-slices at PLP_START + j * SUB_SLICE_INTERVAL (8.3.6.3.3, E.2.7.2)
             const size_t nSub = (size_t)l1post.subSlices, per = need / nSub, itv = (size_t)l1post.subSliceInterval;
@@ -112,6 +123,17 @@ void T2Receiver::Impl::submitPlp(const std::vector<cf32>& dstream, const std::ve
             job.n0.assign(n0s.begin() + (ptrdiff_t)start, n0s.begin() + (ptrdiff_t)(start + need));
         }
         if (!common) { plpValid = true; plpId = pc.id; plpFec = job.fec; plpBlocks = job.numBlocks; }
+        if (pI > 1) {
+            // collect the P_I pieces in order; a missing or out-of-step piece loses this interleaving frame and the next one starts at piece 0
+            TiAcc& a = tiAcc[pc.id];
+            if (slot == 0) { a.cells.clear(); a.n0.clear(); a.next = 0; a.blocks = job.numBlocks; }
+            if (a.next != slot || a.blocks != job.numBlocks) { a.next = -1; a.cells.clear(); a.n0.clear(); plpSkipped++; return; }
+            a.cells.insert(a.cells.end(), job.cells.begin(), job.cells.end());
+            a.n0.insert(a.n0.end(), job.n0.begin(), job.n0.end());
+            if (++a.next < pI) return;
+            job.cells = std::move(a.cells); job.n0 = std::move(a.n0);
+            a.cells.clear(); a.n0.clear(); a.next = -1;
+        }
         plpDec.submit(std::move(job));
     };
     // the common PLP first: its packets are waiting when the data PLP's frame comes out (T2PlpMerge)

@@ -764,7 +764,7 @@ void fecTab(App& a) {
     };
     if (!rx.plpValid) {
         { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("waiting for L1-post (PLP configuration)..."); ImGui::PopTextWrapPos(); }
-        if (rx.plpSkipped) { ImGui::PushTextWrapPos(0); ImGui::TextColored(ImVec4(0.95f, 0.7f, 0.2f, 1), "%d frame(s) skipped: PLP uses inter-frame time interleaving or lies outside the received cells", rx.plpSkipped); ImGui::PopTextWrapPos(); }
+        if (rx.plpSkipped) { ImGui::PushTextWrapPos(0); ImGui::TextColored(ImVec4(0.95f, 0.7f, 0.2f, 1), "%d frame(s) skipped: PLP lies outside the received cells or its L1 fields are inconsistent", rx.plpSkipped); ImGui::PopTextWrapPos(); }
         ImGui::PopFont();
         return;
     }

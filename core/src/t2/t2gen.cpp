@@ -144,9 +144,10 @@ T2Generator::T2Generator(const TxParams& p) : i_(new Impl), p_(p) {
         post_.plps.assign(p.plps.size(), L1PlpConf());
         post_.dyn.assign(p.plps.size(), L1PlpDyn());
         post_.subSlices = p.subSlices;
+        for (const TxPlp& q : p.plps) if (q.tiType == 1) pre_.numFrames = 240;   // NT2 / (P_I x I_JUMP) is a whole number (cl. 6.5.1)
         for (size_t i = 0; i < p.plps.size(); i++) {
             const TxPlp& q = p.plps[i]; L1PlpConf& c = post_.plps[i];
-            c.id = q.id; c.type = q.type; c.groupId = q.group; c.mod = q.mod; c.cod = q.cod; c.rotation = q.rot ? 1 : 0; c.fecType = q.shortFrame ? 0 : 1; c.timeIlLength = q.ti; c.plpMode = 1; c.numBlocksMax = q.blocks;
+            c.id = q.id; c.type = q.type; c.groupId = q.group; c.mod = q.mod; c.cod = q.cod; c.rotation = q.rot ? 1 : 0; c.fecType = q.shortFrame ? 0 : 1; c.timeIlLength = q.ti; c.timeIlType = q.tiType; c.frameInterval = std::max(1, q.iJump); c.firstFrameIdx = q.firstFrame; c.plpMode = 1; c.numBlocksMax = q.blocks;
             post_.dyn[i].id = q.id; post_.dyn[i].numBlocks = q.blocks;
         }
         L1Pre pre = pre_;
@@ -159,7 +160,7 @@ T2Generator::T2Generator(const TxParams& p) : i_(new Impl), p_(p) {
         long a = 0, d2 = 0;
         for (size_t i = 0; i < p.plps.size(); i++) {
             PlpFec f; f.shortFrame = p.plps[i].shortFrame; f.rate = p.plps[i].cod; f.mod = p.plps[i].mod; f.rotation = p.plps[i].rot;
-            const long n = (long)p.plps[i].blocks * fecDims(f).cellsPerBlock;
+            const long n = (long)p.plps[i].blocks * fecDims(f).cellsPerBlock / (p.plps[i].tiType == 1 ? std::max(1, p.plps[i].ti) : 1);   // the cells of one T2 frame
             if (p.plps[i].type != 2) { post_.dyn[i].start = (int)a; a += n; } else d2 += n;
         }
         post_.type2Start = (int)a;
@@ -170,8 +171,10 @@ T2Generator::T2Generator(const TxParams& p) : i_(new Impl), p_(p) {
         for (size_t i = 0; i < p.plps.size(); i++) if (p.plps[i].type == 2) {
             PlpFec f; f.shortFrame = p.plps[i].shortFrame; f.rate = p.plps[i].cod; f.mod = p.plps[i].mod; f.rotation = p.plps[i].rot;
             post_.dyn[i].start = (int)off;
-            off += (long)p.plps[i].blocks * fecDims(f).cellsPerBlock / nSub;
+            off += (long)p.plps[i].blocks * fecDims(f).cellsPerBlock / (p.plps[i].tiType == 1 ? std::max(1, p.plps[i].ti) : 1) / nSub;
         }
+        plpStart_.resize(p.plps.size());
+        for (size_t i = 0; i < p.plps.size(); i++) plpStart_[i] = post_.dyn[i].start;
     }
 }
 
@@ -247,6 +250,14 @@ void T2Generator::nextFrame(std::vector<cf32>& out) {
     std::vector<uint8_t> types;
     // ---- P2 payload: L1-pre, L1-post, then filler, distributed over the P2 symbols and frequency interleaved
     post_.frameIdx = (int)(frameNo_ % (uint64_t)pre_.numFrames);   // clause 7.2.3.1: FRAME_IDX < NUM_T2_FRAMES
+    // multi-PLP: a PLP is only in the frames where (FRAME_IDX - FIRST_FRAME_IDX) mod FRAME_INTERVAL = 0 (cl. 8.2); elsewhere PLP_START and PLP_NUM_BLOCKS are 0 (cl. 7.2.3.2)
+    auto pOf = [](const TxPlp& q) { return q.tiType == 1 ? std::max(1, q.ti) : 1; };
+    auto here = [&](const TxPlp& q) { const int rel = post_.frameIdx - q.firstFrame; return rel >= 0 && rel % std::max(1, q.iJump) == 0; };
+    if (p_.payload && !p_.plps.empty()) for (size_t i = 0; i < p_.plps.size(); i++) {
+        const bool in = here(p_.plps[i]);
+        post_.dyn[i].numBlocks = in ? p_.plps[i].blocks : 0;
+        post_.dyn[i].start = in ? plpStart_[i] : 0;
+    }
     L1Pre pre = pre_;
     auto postCells = encodeL1Post(pre, post_, nP2_, p_.mixed);
     auto preCells = encodeL1Pre(pre);
@@ -306,8 +317,17 @@ void T2Generator::nextFrame(std::vector<cf32>& out) {
         for (size_t i = 0; i < p_.plps.size(); i++) {
             const TxPlp& q = p_.plps[i];
             PlpFec f; f.shortFrame = q.shortFrame; f.rate = q.cod; f.mod = q.mod; f.rotation = q.rot;
+            if (!here(q)) continue;
             std::vector<cf32> cl;
-            makeCells(f, q.blocks, q.ti, q.tsSource, lastBbPlp_[q.id], cl);
+            if (q.tiType == 1) {
+                // one interleaving frame (one TI block) is interleaved at its first T2 frame and sent in P_I equal pieces, one a frame (cl. 6.5.1)
+                const int pI = pOf(q);
+                const int slot = (((post_.frameIdx - q.firstFrame) / std::max(1, q.iJump)) % pI);
+                if (slot == 0) makeCells(f, q.blocks, 1, q.tsSource, lastBbPlp_[q.id], tiCache_[q.id]);
+                const std::vector<cf32>& all = tiCache_[q.id];
+                const size_t piece = all.size() / (size_t)pI;
+                cl.assign(all.begin() + (ptrdiff_t)((size_t)slot * piece), all.begin() + (ptrdiff_t)((size_t)(slot + 1) * piece));
+            } else makeCells(f, q.blocks, q.ti, q.tsSource, lastBbPlp_[q.id], cl);
             const long start = post_.dyn[i].start;
             if (q.type == 2) {
                 const size_t nSub = (size_t)std::max(1, p_.subSlices), per = cl.size() / nSub;
