@@ -193,6 +193,7 @@ struct DrmReceiver::Impl {
     double dopplerSm = 0, delaySpreadMs = 0;
     double accR = 0, accP = 0;       // Doppler statistics, smoothed
     double accRr = 0, accRi = 0, acc2r = 0, acc2i = 0;
+    double dbgR1 = 0, dbgR2 = 0, dbgX = 0;   // DECT2_DRM_DIAG: the Doppler statistics of the last update
     double sigma2C = 0, dopplerR = 0;   // noise of the common-phase corrected estimates (4.1); Doppler spread of the raw ones
     bool useHc = false;
     double cpRho = 0;
@@ -1057,6 +1058,7 @@ struct DrmReceiver::Impl {
                 acc2r += (sum2Re / cntD - acc2r) * 0.05; acc2i += (sum2Im / cntD - acc2i) * 0.05;
                 const double r1 = std::hypot(accRr, accRi), r2 = std::hypot(acc2r, acc2i);
                 const double x = r1 > 1e-30 ? std::max(0.02, std::min(1.0, std::cbrt(r2 / r1))) : 1.0;
+                dbgR1 = r1; dbgR2 = r2; dbgX = x;
                 pilotP = std::max(std::min(r1 / x, accP), 1e-12);
                 const double tauY = (double)gy * Ts / fs;
                 dopplerR = x < 0.9999 ? std::min(20.0, std::sqrt(-std::log(x)) / (kPi * tauY)) : 0.0;
@@ -1112,6 +1114,9 @@ struct DrmReceiver::Impl {
         }
         hp /= W;
         hPow += (hp - hPow) * 0.1;
+        if (t % 30 == 0) { static const bool diag = getenv("DECT2_DRM_DIAG") != nullptr; if (diag)
+            fprintf(stderr, "DIAG t=%lld gy=%d statN=%d hold=%d s2R=%.3e s2C=%.3e s2=%.3e accP=%.3e pilotP=%.3e r1=%.3e r2=%.3e x=%.4f dopR=%.3f dopSm=%.3f hPow=%.3e wien=%d wMse=%.3e snrSm=%.1f\n",
+                (long long)t, gy, statN, (int)hold, sigma2R, sigma2C, sigma2, accP, pilotP, dbgR1, dbgR2, dbgX, dopplerR, dopplerSm, hPow, (int)wienOk, wienMse, snrSm); }
         // noise power of a cell: pilot noise times the pilot power gain (2), and the error of the channel estimate (what the Wiener filter leaves)
         const double n0 = std::max(2.0 * sigma2 + (wienOk && wienerOn() ? wienMse : 0.0), 1e-9 * std::max(hPow, 1e-30));
         if (sigma2 > 0) {
