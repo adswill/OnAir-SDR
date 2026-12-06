@@ -35,6 +35,8 @@ def parse(out, wavpath=None):
             r.update(state=int(m.group(1)), mode=m.group(2), occupancy=int(m.group(3)))
             try: r["snr_db"] = float(m.group(4))
             except ValueError: pass
+            m2 = re.search(r"Doppler ([\d.]+) Hz\s+delay spread ([\d.]+) ms(?:\s+fades (\d+))?", ln)
+            if m2: r.update(doppler=float(m2.group(1)), dspread=float(m2.group(2)), fades=int(m2.group(3) or 0))
         m = re.match(r"--- ([\d.]+) s of signal, ([\d.]+) s of receiver time", ln)
         if m: r.update(signal_s=float(m.group(1)), cpu_s=float(m.group(2)))
         if ln.startswith("service "): r.setdefault("services", []).append(ln.strip())
@@ -95,7 +97,7 @@ def threshold(tool, mode, tmp, channel):
         return runs[s]
     r = at(HIGH)
     if r is None: return {"threshold_db": None, "note": "no test signal"}
-    if not passes(r): return {"threshold_db": None, "note": "fails at %d dB (%s%% audio ok)" % (HIGH, r["audio_ok_pct"])}
+    if not passes(r): return {"threshold_db": None, "note": "fails at %d dB (%s%% audio ok; SNR %s Doppler %s Hz fades %s FAC %s/%s)" % (HIGH, r["audio_ok_pct"], r.get("snr_db"), r.get("doppler"), r.get("fades"), r.get("fac_ok"), r.get("fac_bad"))}
     lo, hi = LOW - 1, HIGH   # hi passes; lo fails (or is below the range)
     if passes(at(LOW)): return {"threshold_db": LOW, "note": "passes at %d dB (or lower)" % LOW}
     lo = LOW

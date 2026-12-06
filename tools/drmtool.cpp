@@ -174,9 +174,9 @@ static int rx(int argc, char** argv) {
     const double secs = (double)samples / rate;
     printf("--- %.1f s of signal, %.2f s of receiver time: %.1fx real time\n", secs, cpu, secs / std::max(cpu, 1e-9));
     printf("%s\n", drmSummary(last).c_str());
-    printf("state %d  mode %c  occupancy %d (%.1f kHz)  interleaving %s  MSC %d-QAM  protection %d/%d  SNR %.1f dB  CFO %+.1f Hz  SRO %+.1f ppm  Doppler %.2f Hz  delay spread %.2f ms\n",
+    printf("state %d  mode %c  occupancy %d (%.1f kHz)  interleaving %s  MSC %d-QAM  protection %d/%d  SNR %.1f dB  CFO %+.1f Hz  SRO %+.1f ppm  Doppler %.2f Hz  delay spread %.2f ms  fades %llu\n",
            last.state, last.modeName, last.occupancy, last.bandwidthKhz, last.longInterleave ? "long" : "short", last.mscQam, last.protA, last.protB, last.snrDb, last.cfoHz, last.sroPpm,
-           last.dopplerHz, last.delaySpreadMs);
+           last.dopplerHz, last.delaySpreadMs, (unsigned long long)last.fades);
     printf("FAC %llu ok %llu bad   SDC %llu ok %llu bad   multiplex frames %llu   audio frames %llu ok %llu bad   logical frames %llu\n", (unsigned long long)last.facOk, (unsigned long long)last.facBad,
            (unsigned long long)last.sdcOk, (unsigned long long)last.sdcBad, (unsigned long long)last.mscFramesOk, (unsigned long long)last.blocksOk, (unsigned long long)last.blocksBad,
            (unsigned long long)frames);
