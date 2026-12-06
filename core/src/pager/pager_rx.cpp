@@ -879,7 +879,8 @@ struct PagerReceiver::Impl {
             }
             for (int i = 0; i < pager::kFlexPhaseWords; i++) {
                 const bool addr = i == 0 || (i >= aoff && i < voff);
-                const uint32_t fixedW = chaseWord(words[i], rels[i], addr ? kDoubt : kDoubtText);
+                // an address word may change by three bits at most: a wrong address is a page that was never sent (6400/4 at 0 dB accepted some)
+                const uint32_t fixedW = chaseWord(words[i], rels[i], addr ? kDoubt : kDoubtText, addr ? 3 : 4);
                 if (fixedW != words[i])
                     for (int j = 0; j < 32; j++) fb[p][(size_t)((i / 8) * 256 + j * 8 + i % 8)] = (uint8_t)((fixedW >> (31 - j)) & 1u);
             }
