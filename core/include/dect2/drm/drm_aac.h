@@ -29,6 +29,9 @@ public:
     // no valid SBR data give the core alone at that rate. Set it before configure().
     void setSbr(bool on);
     int outputFactor() const;                               // 2 with SBR, else 1
+    // Parametric stereo (HE-AAC v2): with SBR and a mono core, frame() then appends interleaved L,R (so 2 * 960 * outputFactor() samples). Set it before configure().
+    void setPs(bool on);
+    int outputChannels() const;                             // 2 when PS is on, else 1 for a mono core and 2 for a stereo one
     // One frame of the audio super frame with the CRC byte of its header. Appends 960 mono samples at the core rate; for a frame that is damaged (CRC, structure) or uses
     // something that is not handled (pulse data), 960 samples of silence.
     AacFrameStatus frame(const uint8_t* data, int len, uint8_t crc, std::vector<float>& out);

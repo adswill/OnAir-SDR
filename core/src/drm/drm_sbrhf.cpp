@@ -60,15 +60,14 @@ std::vector<int> limiterTable(const Header& h, const Tables& t, const Patches& p
 Chain::Chain() { reset(); }
 
 void Chain::reset() {
-    ana_ = QmfAnalysis32(); syn_ = QmfSynthesis64();
+    ana_ = QmfAnalysis32(); syn_ = QmfSynthesis64(); synR_ = QmfSynthesis64(); ps_.reset();
     std::memset(xl_, 0, sizeof xl_); std::memset(y_, 0, sizeof y_); std::memset(yValid_, 0, sizeof yValid_);
     std::memset(bwOld_, 0, sizeof bwOld_); std::memset(gHist_, 0, sizeof gHist_); std::memset(qHist_, 0, sizeof qHist_);
     std::memset(prevSinus_, 0, sizeof prevSinus_);
     histValid_ = false; noiseBase_ = 0; sineBase_ = 0;
 }
 
-void Chain::process(const float* core, const Tables* tp, const Header* hp, const Channel* chp, const float (*envLin)[kMaxBands], const float (*noiseLin)[kMaxNoise],
-                    float* out) {
+void Chain::prepare(const float* core, const Tables* tp, const Header* hp, const Channel* chp, const float (*envLin)[kMaxBands], const float (*noiseLin)[kMaxNoise]) {
     for (int i = 0; i < 8; i++) std::memcpy(xl_[i], xl_[i + 30], sizeof xl_[i]);
     for (int s = 0; s < kQmfSlots; s++) {
         float in[32];
@@ -209,12 +208,31 @@ void Chain::process(const float* core, const Tables* tp, const Header* hp, const
     } else {
         std::memset(y_, 0, sizeof y_);
     }
-    // synthesis
+    for (int s = 0; s < kQmfSlots; s++)
+        for (int k = 0; k < 64; k++) qm_[s][k] = k < kLow ? xl_[s + 2][k] : (yv[s] ? yy[s][k] : cf(0, 0));
+}
+
+void Chain::process(const float* core, const Tables* tp, const Header* hp, const Channel* chp, const float (*envLin)[kMaxBands], const float (*noiseLin)[kMaxNoise],
+                    float* out) {
+    prepare(core, tp, hp, chp, envLin, noiseLin);
     for (int s = 0; s < kQmfSlots; s++) {
-        cf in[64]; float o[64];
-        for (int k = 0; k < 64; k++) in[k] = k < kLow ? xl_[s + 2][k] : (yv[s] ? yy[s][k] : cf(0, 0));
-        syn_.slot(in, o);
+        float o[64];
+        syn_.slot(qm_[s], o);
         for (int i = 0; i < 64; i++) out[s * 64 + i] = o[i] / 32768.0f;
+    }
+}
+
+void Chain::processPs(const float* core, const Tables* tp, const Header* hp, const Channel* chp, const float (*envLin)[kMaxBands], const float (*noiseLin)[kMaxNoise],
+                      const PsData* ps, float* outL, float* outR) {
+    prepare(core, tp, hp, chp, envLin, noiseLin);
+    static thread_local cf l[30][64], r[30][64];
+    ps_.process(qm_, ps, l, r);
+    for (int s = 0; s < kQmfSlots; s++) {
+        float o[64];
+        syn_.slot(l[s], o);
+        for (int i = 0; i < 64; i++) outL[s * 64 + i] = o[i] / 32768.0f;
+        synR_.slot(r[s], o);
+        for (int i = 0; i < 64; i++) outR[s * 64 + i] = o[i] / 32768.0f;
     }
 }
 

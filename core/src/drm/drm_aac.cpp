@@ -569,7 +569,7 @@ std::vector<uint8_t> frameToRaw(const uint8_t* data, int len, uint8_t crc, int r
 // ---------------------------------------------------------------- the decoder
 
 struct AacCoreDecoder::Impl {
-    bool sbrOn = false, hdrOk = false;
+    bool sbrOn = false, psOn = false, hdrOk = false;
     sbr::Header hdr; sbr::Tables tab; sbr::Data sdata; sbr::Chain chain[2];
     int rate = 0;
     bool stereo = false;
@@ -646,6 +646,8 @@ uint64_t AacCoreDecoder::framesDecoded() const { return p_->decoded; }
 void AacCoreDecoder::setLossFades(bool on) { p_->fades = on; }
 void AacCoreDecoder::setSbr(bool on) { p_->sbrOn = on; }
 int AacCoreDecoder::outputFactor() const { return p_->sbrOn ? 2 : 1; }
+void AacCoreDecoder::setPs(bool on) { p_->psOn = on; }
+int AacCoreDecoder::outputChannels() const { return (p_->stereo || (p_->sbrOn && p_->psOn)) ? 2 : 1; }
 void AacCoreDecoder::reset() { p_->chain[0].reset(); p_->chain[1].reset(); p_->chain[0].setRate(2 * p_->rate); p_->chain[1].setRate(2 * p_->rate); if (p_->ctx) avcodec_flush_buffers(p_->ctx); if (p_->ext) { p_->ext->flush(); p_->fifo.clear(); } p_->prevOk = false; }
 void AacCoreDecoder::release() { p_->close(); }
 
@@ -750,6 +752,15 @@ AacFrameStatus AacCoreDecoder::frame(const uint8_t* data, int len, uint8_t crc, 
     std::vector<float> core((size_t)kFrame), res(fs * 2);
     sbr::Dequant dq;
     if (have) sbr::dequant(d.sdata, d.tab, dq);
+    if (d.psOn && nch == 1) {                                // parametric stereo: one mono SBR channel becomes left and right
+        std::vector<float> l((size_t)kFrame * 2), r((size_t)kFrame * 2);
+        for (size_t i = 0; i < (size_t)kFrame; i++) core[i] = out[start + i];
+        d.chain[0].processPs(core.data(), d.hdrOk ? &d.tab : nullptr, d.hdrOk ? &d.hdr : nullptr, have ? &d.sdata.ch[0] : nullptr, dq.env[0], dq.noise[0],
+                             d.sdata.ps.start ? &d.sdata.ps : nullptr, l.data(), r.data());
+        out.resize(start);
+        for (size_t i = 0; i < (size_t)kFrame * 2; i++) { out.push_back(l[i]); out.push_back(r[i]); }
+        return st;
+    }
     for (size_t c = 0; c < nch; c++) {
         for (size_t i = 0; i < (size_t)kFrame; i++) core[i] = out[start + i * nch + c];
         std::vector<float> o((size_t)kFrame * 2);
