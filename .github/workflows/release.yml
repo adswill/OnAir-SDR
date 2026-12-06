@@ -285,6 +285,7 @@ jobs:
     timeout-minutes: 60
     strategy: { fail-fast: false, matrix: { arch: [arm64, x86_64], part: [1, 2, 3] } }
     env:
+      ONAIR_RELEASE: "ON"   # a part that cannot be built (AccessKit) fails the release build instead of being left out (CMakeLists.txt)
       MACOSX_DEPLOYMENT_TARGET: "15.0"
       ONAIR_DEBUG_SYMBOLS: "ON"   # -g1 and the target debug_symbols_zip (CMakeLists.txt): the symbols for the debug dumps
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -311,6 +312,7 @@ jobs:
     needs: [version, macos-parts]
     if: ${{ !cancelled() && needs.version.outputs.skip != 'true' && (github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'macos') }}
     env:
+      ONAIR_RELEASE: "ON"   # a part that cannot be built (AccessKit) fails the release build instead of being left out (CMakeLists.txt)
       MACOSX_DEPLOYMENT_TARGET: "15.0"
       ONAIR_DEBUG_SYMBOLS: "ON"   # -g1 and the target debug_symbols_zip (CMakeLists.txt): the symbols for the debug dumps
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -396,6 +398,7 @@ jobs:
     timeout-minutes: 60
     strategy: { fail-fast: false, matrix: { arch: [x86_64, arm64], part: [1, 2, 3, 4, 5] } }
     env:
+      ONAIR_RELEASE: "ON"   # a part that cannot be built (AccessKit) fails the release build instead of being left out (CMakeLists.txt)
       ONAIR_DEBUG_SYMBOLS: "ON"   # -g1 and the target debug_symbols_zip (CMakeLists.txt): the symbols for the debug dumps
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_BASEDIR: ${{ github.workspace }}
@@ -421,6 +424,7 @@ jobs:
     if: ${{ !cancelled() && needs.version.outputs.skip != 'true' && (github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'linux') }}
     runs-on: ${{ matrix.os }}
     env:
+      ONAIR_RELEASE: "ON"   # a part that cannot be built (AccessKit) fails the release build instead of being left out (CMakeLists.txt)
       ONAIR_DEBUG_SYMBOLS: "ON"   # -g1 and the target debug_symbols_zip (CMakeLists.txt): the symbols for the debug dumps
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_BASEDIR: ${{ github.workspace }}
@@ -493,11 +497,68 @@ jobs:
           path: "build/onair_*.deb\nbuild/onair-*-portable.tar.gz\nbuild/OnAir-*.AppImage"
           retention-days: ${{ github.event_name == 'schedule' && 1 || 0 }}
 
+  # #803 for macOS: the disk image of each architecture is opened and its OnAir.app started on a real Mac before it can go on a release.
+  macos-start:
+    name: macOS start check (${{ matrix.arch }})
+    needs: [version, macos]
+    if: ${{ !cancelled() && needs.macos.result == 'success' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, os: macos-15 }
+          - { arch: x86_64, os: macos-15-intel }
+    env:
+      SIGNED: ${{ (secrets.MACOS_SIGN_IDENTITY != '' && secrets.MACOS_CERT_P12_BASE64 != '' && secrets.NOTARY_KEY_ID != '' && github.event_name != 'schedule') && 'signed' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: "macos-dmg-${{ matrix.arch }}", path: dist }
+      - name: Open the disk image, verify the signature and the libraries, start the app twice and every bundled program
+        run: tools/release/mac_start_check.sh "$(ls dist/OnAir-*-macos-${{ matrix.arch }}.dmg)" out "$SIGNED"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "macos-start-check-${{ matrix.arch }}", path: out, retention-days: 7 }
+
+  # #803 for Linux: the .deb, the portable archive and the AppImage are each installed or unpacked in a clean distribution container (only
+  # xvfb and Mesa added) and started there. The build host has development libraries that hide a missing dependency.
+  linux-start:
+    name: Linux start check (${{ matrix.arch }}, ${{ matrix.image }})
+    needs: [version, linux]
+    if: ${{ !cancelled() && needs.linux.result == 'success' }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, arm64]
+        image: ["ubuntu:22.04", "ubuntu:24.04", "debian:12"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: "linux-${{ matrix.arch }}", path: dist }
+      - name: Install and start every package in a clean ${{ matrix.image }} container
+        run: |
+          set -u
+          ls -l dist; mkdir -p out; chmod 777 out; fail=0
+          for kind in portable appimage deb; do
+            echo "::group::${{ matrix.image }} $kind"
+            docker run --rm --privileged -v "$PWD/dist:/dist:ro" -v "$PWD:/repo:ro" -v "$PWD/out:/out" "${{ matrix.image }}" \
+              bash /repo/tools/release/linux_container_check.sh "$kind" /dist "/out/$kind" /repo || { echo "FAILED: $kind in ${{ matrix.image }}"; fail=1; }
+            echo "::endgroup::"
+          done
+          exit $fail
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "linux-start-check-${{ matrix.arch }}-${{ strategy.job-index }}", path: out, retention-days: 7 }
+
   publish:
     name: Attach to the release
     # macOS/Linux first; Windows attaches in attach-windows (long cross build, must not block the beta).
-    needs: [version, macos, linux]
-    if: (startsWith(github.ref, 'refs/tags/v') || (startsWith(github.ref, 'refs/heads/release-') && github.event_name == 'push')) && needs.version.outputs.skip != 'true'
+    needs: [version, macos, linux, macos-start, linux-start]
+    if: needs.macos-start.result == 'success' && needs.linux-start.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || (startsWith(github.ref, 'refs/heads/release-') && github.event_name == 'push')) && needs.version.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v8
