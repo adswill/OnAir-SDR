@@ -31,7 +31,7 @@ int main() {
     uint64_t seq = 0;
     int reports = 0, wrong = 0;
     const auto t0 = std::chrono::steady_clock::now();
-    auto passed = [&] { return reports > 5 && wrong == 0 && !rx.auracast.broadcasts.empty() && rx.auracast.broadcasts[0].name == "OnAir Auracast" && e.droppedSamples() == 0; };
+    auto passed = [&] { return reports > 5 && wrong == 0 && !rx.auracast.broadcasts.empty() && rx.auracast.broadcasts[0].name == "OnAir SDR Auracast" && e.droppedSamples() == 0; };
     while (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 60.0) {
         if (e.latestRx(rx, seq)) { seq = rx.seq; reports++; if (rx.standard != 903) wrong++; }
         if (!testLong() && passed()) break;
@@ -41,7 +41,7 @@ int main() {
     printf("  %d reports: %s\n", reports, auracastSummary(p).c_str());
     CHECK(reports > 5 && wrong == 0, "%d reports, %d wrong", reports, wrong);
     CHECK(!p.broadcasts.empty(), "no broadcast heard");
-    if (!p.broadcasts.empty()) CHECK(p.broadcasts[0].name == "OnAir Auracast" && p.broadcasts[0].hasBase, "broadcast name '%s'", p.broadcasts[0].name.c_str());
+    if (!p.broadcasts.empty()) CHECK(p.broadcasts[0].name == "OnAir SDR Auracast" && p.broadcasts[0].hasBase, "broadcast name '%s'", p.broadcasts[0].name.c_str());
     CHECK(e.droppedSamples() == 0, "dropped %llu", (unsigned long long)e.droppedSamples());
     e.stop();
     return testSummary("auracast engine");
