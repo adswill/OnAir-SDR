@@ -57,4 +57,17 @@ class XheAacTest {
         assertEquals(0L, s.inFlight())
         assertTrue(s.line().contains("in 10") && s.line().contains("flushes 1"))
     }
+
+    @Test fun frameLengthComesFromTheConfigAndRate() {
+        // ASC: 31, 42-32, rate 24 kHz (index 6), 1 channel, USAC rate index 6, coreSbrFrameLengthIndex 3 (1024 core, 2:1 SBR = 2048 out)
+        val bits = StringBuilder()
+        fun put(v: Int, n: Int) { for (k in n - 1 downTo 0) bits.append((v shr k) and 1) }
+        put(31, 5); put(10, 6); put(6, 4); put(1, 4); put(6, 5); put(3, 3)
+        while (bits.length % 8 != 0) bits.append('0')
+        val asc = ByteArray(bits.length / 8) { bits.substring(it * 8, it * 8 + 8).toInt(2).toByte() }
+        assertEquals(2048, XheSupport.outputFrameSamples(asc))
+        assertEquals(85_333L, XheSupport.frameDurationUs(2048, 24_000))
+        assertEquals(21_333L, XheSupport.frameDurationUs(1024, 48_000))
+        assertEquals(1024, XheSupport.outputFrameSamples(byteArrayOf(0)))
+    }
 }

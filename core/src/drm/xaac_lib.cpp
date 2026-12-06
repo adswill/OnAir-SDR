@@ -9,6 +9,7 @@
 #include <cstring>
 #include <filesystem>
 #include <mutex>
+#include <string>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -53,16 +54,31 @@ const char* XaacLib::libraryHint() { return "libxaacdec (libxaacdec.so, libxaacd
 std::vector<std::string> XaacLib::codecFolderCandidates() {
     std::vector<std::string> v;
     for (const std::string& dir : native::codecFolders())
-        for (const char* n : {"libxaacdec.so", "libxaacdec.dylib", "xaacdec.dll"}) v.push_back(dir + n);
+        for (const char* n : {"libxaacdec.so", "libxaacdec.dylib", "xaacdec.dll", "libxaacdec.dll", "libxaac.so", "libxaac.dylib"}) v.push_back(dir + n);
     return v;
 }
+
+#ifdef _WIN32
+namespace {
+// why LoadLibrary refused a file that is there, in plain words
+std::string winLoadError(DWORD e) {
+    switch (e) {
+    case ERROR_MOD_NOT_FOUND: return "a DLL it needs is missing (put the DLLs that came with it in the same folder)";
+    case ERROR_BAD_EXE_FORMAT: return "wrong kind of DLL (a 32-bit build: OnAir SDR needs the 64-bit libxaac)";
+    case ERROR_ACCESS_DENIED: return "access denied (blocked by the antivirus or the file's permissions)";
+    default: return "Windows error " + std::to_string((unsigned long)e);
+    }
+}
+}
+#endif
 
 XaacLib XaacLib::load(const std::string& path) {
     std::vector<std::string> names;
     if (!path.empty()) names.push_back(path);
     if (const char* e = std::getenv("DECT2_XAAC_LIB")) if (*e) names.push_back(e);
     for (const std::string& n : codecFolderCandidates()) names.push_back(n);   // a copy in a codecs folder wins over the system's
-    for (const char* n : {"libxaacdec.so", "libxaacdec.dylib", "xaacdec.dll"}) names.push_back(n);
+    for (const char* n : {"libxaacdec.so", "libxaacdec.dylib", "xaacdec.dll", "libxaacdec.dll", "libxaac.so", "libxaac.dylib",
+                          "/opt/homebrew/lib/libxaacdec.dylib", "/usr/local/lib/libxaacdec.dylib"}) names.push_back(n);
     void* h = nullptr;
     Report rep;
     std::string used;
@@ -70,12 +86,17 @@ XaacLib XaacLib::load(const std::string& path) {
         const bool full = n.find('/') != std::string::npos || n.find('\\') != std::string::npos;
         if (full && !fileThere(n)) continue;
 #ifdef _WIN32
-        h = reinterpret_cast<void*>(LoadLibraryA(n.c_str()));
+        std::wstring wn;   // UTF-8 path: the wide call finds a file in a folder with non-ASCII letters; a full path searches its own folder for the DLLs it needs
+        if (const int wl = MultiByteToWideChar(CP_UTF8, 0, n.c_str(), -1, nullptr, 0); wl > 1) { wn.resize((size_t)wl - 1); MultiByteToWideChar(CP_UTF8, 0, n.c_str(), -1, wn.data(), wl); }
+        if (wn.empty()) continue;
+        h = full ? reinterpret_cast<void*>(LoadLibraryExW(wn.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) : reinterpret_cast<void*>(LoadLibraryW(wn.c_str()));
+        if (h) { used = n; break; }
+        if (full) rep.failed.push_back(n + ": " + winLoadError(GetLastError()));
 #else
         h = dlopen(n.c_str(), RTLD_NOW | RTLD_LOCAL);
-#endif
         if (h) { used = n; break; }
-        if (full) rep.failed.push_back(n + ": cannot be loaded");
+        if (full) { const char* why = dlerror(); rep.failed.push_back(n + ": " + (why ? why : "cannot be loaded")); }
+#endif
     }
     XaacLib l;
     if (h) {   // the library handle stays open for the life of the program

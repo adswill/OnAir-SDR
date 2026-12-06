@@ -171,6 +171,25 @@ static void testDamagedDirectory() {
     CHECK(f.size() == 1 && f[0].crcOk && f[0].au[1] == 1, "the frame between the good borders comes out (%zu frames)", f.size());
 }
 
+// #247 #266: a bad header CRC or one bad border costs only the frames next to it
+static void testSalvage() {
+    const std::vector<std::vector<uint8_t>> frames = {crcFrame({0x80, 1, 2}), crcFrame({0x80, 3, 4}), crcFrame({0x80, 5, 6})};
+    {   // header CRC damaged, directory repeats the count 3: the frames come out
+        std::vector<uint8_t> sf = superFrame(frames, 3);
+        sf[1] ^= 0x55;
+        XheSuperFrameParser p; std::vector<XheFrame> f;
+        CHECK(p.parse(sf.data(), (int)sf.size(), f), "a damaged header with a confirming directory is salvaged");
+        CHECK(f.size() == 2 && f[0].crcOk && f[1].crcOk, "the frames between the borders come out (%zu)", f.size());
+    }
+    {   // the middle border points beyond the payload: the others still cut frames
+        std::vector<uint8_t> sf = superFrame(frames, 3);
+        sf[sf.size() - 4] = 0xFE; sf[sf.size() - 3] = 0xF3;   // second element (second border): far out of range, repeat 3
+        XheSuperFrameParser p; std::vector<XheFrame> f;
+        CHECK(p.parse(sf.data(), (int)sf.size(), f), "a bad border does not refuse the super frame");
+        CHECK(!f.empty(), "some access unit is kept (%zu)", f.size());
+    }
+}
+
 // issues 331, 332: a lost frame must not reopen libfdk-aac: reopening mutes the frames after it
 static void testLossKeepsDecoderOpen() {
     std::map<std::string, void*> m = {{"aacDecoder_Open", (void*)&stubOpen}, {"aacDecoder_ConfigRaw", (void*)&stubConfig}, {"aacDecoder_Fill", (void*)&stubFill},
@@ -199,6 +218,7 @@ int main() {
     testAscExtension();
     testLoader();
     testDamagedDirectory();
+    testSalvage();
     testLossKeepsDecoderOpen();
     testCodecFolder();
     testParser();

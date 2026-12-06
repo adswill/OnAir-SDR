@@ -33,6 +33,32 @@ object XheSupport {
     /** How long to wait for the first output of a frame: short while the decoder primes, longer once it answers one output per input. */
     fun outputWaitUs(primed: Boolean, inFlight: Long): Long = if (primed && inFlight > 0) 20_000L else 3_000L
 
+    /** Samples one access unit decodes to, read from the AudioSpecificConfig the core built (xheAscFromSdc): 5+6 bits object type, 4 (+24) rate, 4 channels,
+     *  5 (+24) USAC rate, 3 bits coreSbrFrameLengthIndex (ISO/IEC 23003-3 Table 75: 768, 1024, 2048 (8:3), 2048 (2:1), 4096 (4:1)). 1024 when it cannot be read. */
+    fun outputFrameSamples(asc: ByteArray): Int {
+        var pos = 0
+        fun bits(n: Int): Int {
+            var v = 0
+            repeat(n) {
+                val byte = pos ushr 3
+                val bit = if (byte < asc.size) (asc[byte].toInt() ushr (7 - (pos and 7))) and 1 else return@repeat
+                v = (v shl 1) or bit; pos++
+            }
+            return v
+        }
+        if (asc.size < 4 || bits(5) != 31 || bits(6) != 10) return 1024
+        if (bits(4) == 15) bits(24)
+        bits(4)
+        if (bits(5) == 31) bits(24)
+        return when (bits(3)) { 0 -> 768; 1 -> 1024; 2, 3 -> 2048; 4 -> 4096; else -> 1024 }
+    }
+
+    /** How long one access unit lasts: the real frame length at the stream's rate, not a fixed 1024 samples at 48 kHz. */
+    fun frameDurationUs(samples: Int, rateHz: Int): Long = if (rateHz > 0 && samples > 0) samples * 1_000_000L / rateHz else 21_333L
+
+    /** Input buffer tries (about 2 ms each, taking output in between) before a frame is given up as lost. */
+    const val INPUT_TRIES = 25
+
     /** 16-bit samples from a PCM buffer: 16-bit as it is, float converted. [floatPcm]: the output format said ENCODING_PCM_FLOAT. */
     fun toShorts(buf: ByteBuffer, floatPcm: Boolean): ShortArray {
         buf.order(ByteOrder.nativeOrder())
@@ -69,6 +95,7 @@ class XheAacDecoder {
     private var cfgRate = 0
     private var cfgChannels = 0
     private var pending = ShortArray(0)
+    private var frameUs = 21_333L
     private val stats = XheStats()
 
     /** [xhe]: a decoder that lists xHE-AAC; else any AAC decoder (DRM AAC-LC goes through here too: the core has no FFmpeg on the phone, #516 #638). */
@@ -96,6 +123,8 @@ class XheAacDecoder {
             val fmt = MediaFormat.createAudioFormat(XheSupport.MIME, rateHz, channelCount)
             fmt.setInteger(MediaFormat.KEY_AAC_PROFILE, if (xhe) XheSupport.AAC_OBJECT_XHE else 2)   // 2 = AAC-LC
             fmt.setByteBuffer("csd-0", ByteBuffer.wrap(asc))
+            if (Build.VERSION.SDK_INT >= 24) fmt.setInteger(MediaFormat.KEY_PCM_ENCODING, 2)   // ENCODING_PCM_16BIT asked for; the buffers' own format is still read
+            frameUs = XheSupport.frameDurationUs(XheSupport.outputFrameSamples(asc), rateHz)
             val c = MediaCodec.createByCodecName(name)
             try {
                 c.configure(fmt, null, null, 0)
@@ -112,7 +141,7 @@ class XheAacDecoder {
     }
 
     /**
-     * One access unit in; the PCM that came out (16-bit interleaved, maybe empty while the decoder primes), or null only when no decoder is open.
+     * One access unit in; the PCM that came out (16-bit interleaved, maybe empty while the decoder primes), or null when no decoder is open or this frame could not be given to it (the core then puts a gap).
      * Output is never discarded: whatever the codec produced during a failed or late call is returned with the next one.
      */
     @Synchronized fun decode(au: ByteArray): ShortArray? {
@@ -120,20 +149,24 @@ class XheAacDecoder {
         stats.framesIn++
         try {
             var queued = false
-            for (attempt in 0 until 4) {
-                val idx = c.dequeueInputBuffer(if (attempt == 0) 10_000L else 30_000L)
+            for (attempt in 0 until XheSupport.INPUT_TRIES) {
+                val idx = c.dequeueInputBuffer(if (attempt == 0) 0L else 2_000L)
                 if (idx >= 0) {
                     val b = c.getInputBuffer(idx)!!
                     b.clear(); b.put(au)
                     c.queueInputBuffer(idx, 0, au.size, ptsUs, 0)
-                    ptsUs += 21_333L   // 1024 samples at 48 kHz; only has to grow
+                    ptsUs += frameUs
                     queued = true
                     break
                 }
                 stats.inputBusy++
                 pending += drain(c, 0L)   // an input buffer may be busy until some output has been taken
             }
-            if (!queued) stats.inputDropped++
+            if (!queued) {
+                // the frame is lost: tell the core (null) so it puts a gap of the right length where it was; what the codec already produced stays for the next call
+                stats.inputDropped++
+                return null
+            }
             pending += drain(c, XheSupport.outputWaitUs(stats.framesOut > 0, stats.inFlight()))
         } catch (t: Throwable) {
             AppLog.e("xhe", "xHE-AAC decode failed", t)
@@ -164,6 +197,7 @@ class XheAacDecoder {
             when {
                 i >= 0 -> {
                     val b = c.getOutputBuffer(i)
+                    try { val f = c.getOutputFormat(i); if (f.containsKey(MediaFormat.KEY_PCM_ENCODING)) floatPcm = f.getInteger(MediaFormat.KEY_PCM_ENCODING) == 4 } catch (_: Throwable) {}
                     if (b != null && info.size > 0) {
                         b.position(info.offset); b.limit(info.offset + info.size)
                         all += XheSupport.toShorts(b, floatPcm)
