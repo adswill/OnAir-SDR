@@ -35,6 +35,10 @@ std::filesystem::path fsPath(const std::string& p) { return dect2::u8file(p); }
 bool readAll(const std::string& path, std::string& out) {
     std::ifstream f(fsPath(path), std::ios::binary);
     if (!f) return false;
+    f.seekg(0, std::ios::end);
+    const std::streamoff sz = f.tellg();
+    if (sz < 0 || sz > (std::streamoff)(16 << 20)) return false;   // a meta file is a few kB: not 16 MiB or more
+    f.seekg(0);
     std::ostringstream ss; ss << f.rdbuf(); out = ss.str();
     return true;
 }
@@ -105,6 +109,7 @@ bool probeWav(const std::string& path, IqFileInfo& out, std::string& err) {
     while (f.read((char*)ck, 8)) {
         const uint32_t len = rd32(ck + 4);
         if (!memcmp(ck, "fmt ", 4)) {
+            if (len > 64u * 1024) { DIAG_ERROR(239048, "The WAV format chunk of %s claims %u bytes, so the file is not opened as an IQ recording.", path.c_str(), (unsigned)len); err = "not a valid WAV file (the format chunk is too long): " + path; return false; }
             std::vector<uint8_t> b(std::max<uint32_t>(len, 16));
             if (!f.read((char*)b.data(), len)) break;
             const filesp::WavFmt w = filesp::wavFmt(b.data(), b.size(), len);   // the fields of the chunk: files_proto.cpp (C++) or the Rust crate onair_files

@@ -146,23 +146,117 @@ std::string sigmfAddExtra(const std::string& json, const std::string& hw, bool h
     return json.substr(0, b + 1) + add + (empty ? "" : ",") + json.substr(b + 1);
 }
 
+std::string IqRecorder::segmentPath(const std::string& path, int n) {
+    if (n <= 1) return path;
+    const size_t slash = path.find_last_of("/\\");
+    const size_t dot = path.find_last_of('.');
+    const std::string tag = "_part" + std::to_string(n);
+    if (dot == std::string::npos || (slash != std::string::npos && dot < slash)) return path + tag;
+    return path.substr(0, dot) + tag + path.substr(dot);
+}
+
+std::string sigmfAddGaps(const std::string& json, const std::vector<std::pair<uint64_t, uint64_t>>& gaps) {
+    static const char kEmpty[] = "\"annotations\": []";
+    const size_t k = json.rfind(kEmpty);
+    if (gaps.empty() || k == std::string::npos) return json;
+    std::string a = "\"annotations\": [";
+    char b[256];
+    for (size_t g = 0; g < gaps.size(); g++) {
+        snprintf(b, sizeof b, "%s\n    {\"core:sample_start\": %llu, \"core:sample_count\": 1, \"core:label\": \"gap\", \"core:comment\": \"%llu samples were dropped here (the disk was too slow)\"}",
+                 g ? "," : "", (unsigned long long)gaps[g].first, (unsigned long long)gaps[g].second);
+        a += b;
+    }
+    a += "\n  ]";
+    return json.substr(0, k) + a + json.substr(k + sizeof kEmpty - 1);
+}
+
 void IqRecorder::writeSigmf(bool final) {
-    if (sigmfPath_.empty()) return;
+    if (curSigmfPath_.empty()) return;
     SigmfInfo i;
     i.fmt = fmt_; i.rateHz = rate_; i.centerHz = centerHz_; i.datetimeUtc = sigmfWhen_; i.description = sigmfDesc_;
-    const std::string::size_type s = path_.find_last_of("/\\");
-    i.dataFile = path_.substr(s == std::string::npos ? 0 : s + 1);
-    if (final) { std::lock_guard<std::mutex> lk(mu_); i.sampleCount = samples_; }
+    const std::string::size_type s = curPath_.find_last_of("/\\");
+    i.dataFile = curPath_.substr(s == std::string::npos ? 0 : s + 1);
+    std::vector<std::pair<uint64_t, uint64_t>> rel;   // the gaps inside this file, as sample positions in it
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        for (auto& g : gaps_) if (g.first >= segStart_ && g.first <= segStart_ + fileSamples_) rel.push_back({g.first - segStart_, g.second});
+    }
+    if (final) i.sampleCount = fileSamples_;   // only what reached the file: dropped and failed blocks are not in it
     FILE* f = nullptr;
-    try { f = fopen(dect2::u8file(sigmfPath_).string().c_str(), "wb"); } catch (...) {}
+    try { f = fopen(dect2::u8file(curSigmfPath_).string().c_str(), "wb"); } catch (...) {}
     if (!f) return;
-    const std::string j = sigmfAddExtra(sigmfMetaJson(i), sigmfHw_, sigmfGeo_, geoLat_, geoLon_);
-    fwrite(j.data(), 1, j.size(), f);
-    fclose(f);
+    const std::string j = sigmfAddGaps(sigmfAddExtra(sigmfMetaJson(i), sigmfHw_, sigmfGeo_, geoLat_, geoLon_), rel);
+    const bool wrote = fwrite(j.data(), 1, j.size(), f) == j.size();
+    if (fclose(f) != 0 || !wrote) { std::lock_guard<std::mutex> lk(mu_); if (error_.empty()) error_ = "the SigMF meta file could not be written"; }
+}
+
+void IqRecorder::linkSigmfData() {
+    try {
+        const std::filesystem::path p = dect2::u8file(curPath_);
+        std::filesystem::path base = p; base.replace_extension("");
+        curSigmfPath_ = base.string() + ".sigmf-meta";
+        sigmfWhen_ = sigmfUtcNow();
+        std::error_code ec;   // the same data under the name IQEngine looks for: a hard link, no second copy
+        std::filesystem::remove(base.string() + ".sigmf-data", ec);
+        std::filesystem::create_hard_link(p, base.string() + ".sigmf-data", ec);
+    } catch (...) { curSigmfPath_.clear(); }
+}
+
+bool IqRecorder::closeSegment(std::string& err) {
+    bool ok = true;
+    if (file_) {
+        if (fclose((FILE*)file_) != 0) { err = std::string("closing the file failed: ") + strerror(errno); ok = false; }
+        file_ = nullptr;
+        writeSigmf(true);
+    }
+    if (blue_) { auto* w = static_cast<blue::Writer*>(blue_); std::string e; if (!w->close(e)) { err = e; ok = false; } delete w; blue_ = nullptr; }
+    return ok;
+}
+
+bool IqRecorder::openSegment(std::string& err) {   // the next numbered file (the writer thread)
+    const std::string np = segmentPath(path_, seg_ + 1);
+    if (blueSpec_) {
+        auto* w = new blue::Writer;
+        if (!w->open(np, *static_cast<blue::WriteSpec*>(blueSpec_), err)) { delete w; return false; }
+        blue_ = w;
+    } else {
+        try {
+#ifdef _WIN32
+            file_ = _wfopen(dect2::u8file(np).c_str(), L"wb");
+#else
+            file_ = fopen(dect2::u8file(np).c_str(), "wb");
+#endif
+        } catch (...) { file_ = nullptr; }
+        if (!file_) { err = "cannot create " + np + ": " + strerror(errno); return false; }
+        setvbuf((FILE*)file_, nullptr, _IOFBF, 1 << 20);
+    }
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        seg_++;
+        curPath_ = np;
+        capHit_ = true;
+    }
+    segStart_ = writtenSamples_;
+    fileBytes_ = fileSamples_ = 0;
+    curSigmfPath_.clear();
+    if (file_ && sigmf_) { linkSigmfData(); writeSigmf(false); }
+    return true;
+}
+
+void IqRecorder::resetCounters() {
+    std::lock_guard<std::mutex> lk(mu_);
+    q_.clear(); qBytes_ = 0; stopReq_ = false;
+    samples_ = bytes_ = dropped_ = 0;
+    error_.clear();
+    gaps_.clear();
+    seg_ = 1;
+    fileBytes_ = fileSamples_ = writtenSamples_ = segStart_ = 0;
+    bps_ = fmt_ == FileFormat::CF32 ? 8 : fmt_ == FileFormat::CI16 ? 4 : 2;
 }
 
 bool IqRecorder::start(const std::string& path, FileFormat fmt, double rateHz, std::string& err) {
     stop();
+    capHit_ = false;   // a new recording has not reached the cap (the BLUE branch below returns early, so this is first)
     if (fmt != FileFormat::CS8 && fmt != FileFormat::CF32 && fmt != FileFormat::CI16) { DIAG_ERROR(198861, "The IQ recording format is not 8-bit, 16-bit or float, so the recording does not start."); err = "only 8-bit, 16-bit and float files can be recorded"; return false; }
     if (rateHz <= 0) { DIAG_ERROR(590239, "The radio has no sample rate yet, so the IQ recording does not start."); err = "the radio has no sample rate yet"; return false; }
     const bool asBlue = blue::isBlueExtension(path);
@@ -172,9 +266,11 @@ bool IqRecorder::start(const std::string& path, FileFormat fmt, double rateHz, s
         auto* w = new blue::Writer;
         if (!w->open(path, ws, err)) { delete w; return false; }
         blue_ = w;
-        fmt_ = fmt; rate_ = rateHz; path_ = path;
-        { std::lock_guard<std::mutex> lk(mu_); q_.clear(); qBytes_ = 0; stopReq_ = false; samples_ = bytes_ = dropped_ = 0; error_.clear(); }
-        sigmfPath_.clear();
+        delete static_cast<blue::WriteSpec*>(blueSpec_);
+        blueSpec_ = new blue::WriteSpec(ws);
+        fmt_ = fmt; rate_ = rateHz; path_ = curPath_ = path;
+        resetCounters();
+        curSigmfPath_.clear();
         active_ = true;
         th_ = dect2::namedThread("onair-iqrec", [this] { writerLoop(); });
         return true;
@@ -190,27 +286,12 @@ bool IqRecorder::start(const std::string& path, FileFormat fmt, double rateHz, s
     } catch (const std::exception& e) { DIAG_ERROR(577367, "The folder for the IQ recording could not be created (%s), so the recording does not start.", e.what()); err = std::string("cannot create the folder: ") + e.what(); return false; }
     if (!file_) { DIAG_ERROR(728619, "The IQ recording file %s could not be created (%s), so the recording does not start.", path.c_str(), strerror(errno)); err = "cannot create " + path + ": " + strerror(errno); return false; }
     setvbuf((FILE*)file_, nullptr, _IOFBF, 1 << 20);
-    fmt_ = fmt; rate_ = rateHz; path_ = path;
-    {
-        std::lock_guard<std::mutex> lk(mu_);
-        q_.clear(); qBytes_ = 0; stopReq_ = false;
-        samples_ = bytes_ = dropped_ = 0;
-        error_.clear();
-    }
-    capHit_ = false;
-    sigmfPath_.clear();
-    if (sigmf_) {
-        try {
-            const std::filesystem::path p = dect2::u8file(path);
-            std::filesystem::path base = p; base.replace_extension("");
-            sigmfPath_ = base.string() + ".sigmf-meta";
-            sigmfWhen_ = sigmfUtcNow();
-            std::error_code ec;   // the same data under the name IQEngine looks for: a hard link, no second copy
-            std::filesystem::remove(base.string() + ".sigmf-data", ec);
-            std::filesystem::create_hard_link(p, base.string() + ".sigmf-data", ec);
-        } catch (...) { sigmfPath_.clear(); }
-        writeSigmf(false);
-    }
+    fmt_ = fmt; rate_ = rateHz; path_ = curPath_ = path;
+    delete static_cast<blue::WriteSpec*>(blueSpec_);
+    blueSpec_ = nullptr;
+    resetCounters();
+    curSigmfPath_.clear();
+    if (sigmf_) { linkSigmfData(); writeSigmf(false); }
     active_ = true;
     th_ = dect2::namedThread("onair-iqrec", [this] { writerLoop(); });
     return true;
@@ -231,12 +312,16 @@ void IqRecorder::push(const cf32* x, size_t n) {
     {
         std::lock_guard<std::mutex> lk(mu_);
         if (stopReq_ || !active_.load()) return;   // stop() came while this block was converted: the writer is gone, it would be counted but never written
-        if (qBytes_ + blk.size() > kQueueBytes) { dropped_ += n; return; }   // the disk is too slow: leave this block out
+        if (qBytes_ + blk.size() > kQueueBytes) {   // the disk is too slow: leave this block out, and note where (a SigMF annotation)
+            dropped_ += n;
+            if (!gaps_.empty() && (gaps_.back().first == samples_ || gaps_.size() >= 4096)) gaps_.back().second += n;
+            else gaps_.push_back({samples_, n});
+            return;
+        }
         qBytes_ += blk.size();
         bytes_ += blk.size();
         samples_ += n;
         q_.push_back(std::move(blk));
-        if (bytes_ >= maxBytes_) { capHit_ = true; active_ = false; }   // safety cap reached: the writer finishes what is queued
     }
     cv_.notify_one();
 }
@@ -250,11 +335,17 @@ void IqRecorder::writerLoop() {
         q_.pop_front();
         lk.unlock();
         std::string werr;
-        const bool ok = blue_ ? static_cast<blue::Writer*>(blue_)->writeBytes(blk.data(), blk.size(), werr) : fwrite(blk.data(), 1, blk.size(), (FILE*)file_) == blk.size();
+        bool ok = true;
+        if (fileBytes_ > 0 && fileBytes_ + blk.size() > maxBytes_) {   // this file is full: carry on in the next numbered one
+            if (!closeSegment(werr) || !openSegment(werr)) { ok = false; errno = 0; }
+        }
+        if (ok) ok = blue_ ? static_cast<blue::Writer*>(blue_)->writeBytes(blk.data(), blk.size(), werr) : fwrite(blk.data(), 1, blk.size(), (FILE*)file_) == blk.size();
+        const int werrno = errno;
+        if (ok) { fileBytes_ += blk.size(); fileSamples_ += blk.size() / bps_; writtenSamples_ += blk.size() / bps_; }
         lk.lock();
         qBytes_ -= blk.size();
         if (!ok) {
-            error_ = std::string("writing failed: ") + strerror(errno);
+            error_ = std::string("writing failed: ") + (werr.empty() ? strerror(werrno) : werr);
             active_ = false;
             q_.clear(); qBytes_ = 0;
             break;
@@ -272,8 +363,10 @@ void IqRecorder::stop() {
     active_ = false;
     cv_.notify_all();
     if (th_.joinable()) th_.join();
-    if (file_) { fclose((FILE*)file_); file_ = nullptr; writeSigmf(true); }
-    if (blue_) { auto* w = static_cast<blue::Writer*>(blue_); std::string e; if (!w->close(e)) { std::lock_guard<std::mutex> lk(mu_); error_ = e; } delete w; blue_ = nullptr; }
+    std::string e;
+    if (!closeSegment(e)) { std::lock_guard<std::mutex> lk(mu_); if (error_.empty()) error_ = e; }
+    delete static_cast<blue::WriteSpec*>(blueSpec_);
+    blueSpec_ = nullptr;
 }
 
 RecordingStats IqRecorder::stats() const {
@@ -285,6 +378,8 @@ RecordingStats IqRecorder::stats() const {
     s.bytes = bytes_;
     s.droppedSamples = dropped_;
     s.error = error_;
+    s.segment = seg_;
+    s.currentPath = curPath_;
     return s;
 }
 

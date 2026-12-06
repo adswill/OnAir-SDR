@@ -26,6 +26,8 @@ struct RecordingStats {
     uint64_t bytes = 0;          // size of the file (including what is still waiting to be written)
     uint64_t droppedSamples = 0; // samples left out because the disk could not keep up
     std::string error;           // why a recording ended by itself (disk full, ...); empty otherwise
+    int segment = 1;             // 1: the first file; 2 and up: the recording has continued in a new numbered file (the size cap of one file)
+    std::string currentPath;     // the file being written now (path for segment 1)
 };
 
 // "onair_dvb_554.000MHz_10Msps_20261009-071530.cs8": guessSampleRate() and guessFormat() read the rate and the format back from it
@@ -67,9 +69,13 @@ public:
     void setSigmf(bool on, double centerHz = 0, std::string description = "") { sigmf_ = on; centerHz_ = centerHz; sigmfDesc_ = std::move(description); }
     // Optional extra SigMF fields for the next start(): core:hw (the radio) and core:geolocation (only when the user allows it; hasGeo)
     void setSigmfExtra(std::string hw, bool hasGeo = false, double lat = 0, double lon = 0) { sigmfHw_ = std::move(hw); sigmfGeo_ = hasGeo; geoLat_ = lat; geoLon_ = lon; }
-    // A recording stops by itself at this size (default kMaxBytes); applies to the next start()
+    // One file holds at most this many bytes (default kMaxBytes); the recording then continues in <name>_part2.<ext>, _part3, ... (each with its own
+    // SigMF meta file). Applies to the next start().
     void setMaxBytes(uint64_t b) { maxBytes_ = b ? b : kMaxBytes; }
+    // true once the recording has continued in a new file (reset by every start())
     bool capReached() const { return capHit_.load(std::memory_order_relaxed); }
+    // The name of segment n (1-based) of a recording whose first file is path: "a.cs8" -> "a.cs8", "a_part2.cs8", ...
+    static std::string segmentPath(const std::string& path, int n);
     // Opens the file (creating its folder) and starts the writer thread. CS8, CI16 (16-bit) and CF32 can be recorded.
     // A path ending .tmp / .blue / .prm is written as an X-Midas BLUE file (bluefile.h: complex int8 / float32, rate and centre in the header
     // and keywords); no SigMF files are made for it.
@@ -81,7 +87,7 @@ public:
     RecordingStats stats() const;
 
     static constexpr size_t kQueueBytes = 64u << 20;
-    static constexpr uint64_t kMaxBytes = 4ull << 30;   // safety cap: a recording stops here
+    static constexpr uint64_t kMaxBytes = 4ull << 30;   // one file's size cap: the recording continues in a new file here
 
 private:
     void writerLoop();
@@ -101,12 +107,27 @@ private:
     void* blue_ = nullptr;   // blue::Writer* when the recording is a BLUE file
     bool sigmf_ = false;
     double centerHz_ = 0;
-    std::string sigmfPath_, sigmfWhen_, sigmfDesc_, sigmfHw_;
+    std::string sigmfWhen_, sigmfDesc_, sigmfHw_;
     bool sigmfGeo_ = false;
     double geoLat_ = 0, geoLon_ = 0;
     uint64_t maxBytes_ = kMaxBytes;
     std::atomic<bool> capHit_{false};
     void writeSigmf(bool final);
+    bool openSegment(std::string& err);          // opens file number seg_ (the writer thread, and start() for the first one)
+    bool closeSegment(std::string& err);         // closes the current file and writes its SigMF meta
+    void linkSigmfData();
+    int seg_ = 1;
+    std::string curPath_, curSigmfPath_;
+    size_t bps_ = 2;
+    void resetCounters();
+    uint64_t fileBytes_ = 0, fileSamples_ = 0;   // written to the current file (the writer thread only)
+    uint64_t writtenSamples_ = 0;                // written to all files
+    uint64_t segStart_ = 0;                      // writtenSamples_ when the current file began
+    std::vector<std::pair<uint64_t, uint64_t>> gaps_;   // (accepted-sample index, samples dropped before it), under mu_
+    void* blueSpec_ = nullptr;                   // blue::WriteSpec* kept for the next file
 };
+
+// The meta text with its (empty) annotations replaced by one per gap: where samples were dropped because the disk was too slow
+std::string sigmfAddGaps(const std::string& json, const std::vector<std::pair<uint64_t, uint64_t>>& gapsStartCount);
 
 } // namespace dect2

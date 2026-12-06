@@ -569,13 +569,20 @@ struct FilePrefs : Prefs {
     bool dirty = false;
     FilePrefs() {
         path = configDir() + "/settings.conf";
-        std::ifstream f(fsPath(path));
+        std::string text;
+        if (!prefstext::readText(fsPath(path), text) || !prefstext::complete(text)) {
+            std::string bak;   // the file is missing or was cut short: the copy kept at the last good save
+            if (prefstext::readText(fsPath(path + ".bak"), bak) && prefstext::complete(bak)) { text = bak; fprintf(stderr, "settings: %s is unusable, read %s.bak instead\n", path.c_str(), path.c_str()); }
+        }
+        std::istringstream f(text);
         std::string line;
         int format = 0;
         while (std::getline(f, line)) {
+            line = prefstext::stripCR(line);
             const size_t eq = line.find('=');
             if (eq == std::string::npos) continue;
             const std::string key = line.substr(0, eq), val = line.substr(eq + 1);
+            if (key == prefstext::kEndKey) continue;
             if (key == prefstext::kFormatKey) {
                 format = atoi(val.c_str());
             } else if (key == "channel") {
@@ -609,24 +616,23 @@ struct FilePrefs : Prefs {
         if (!dirty) return;
         makeDirs(configDir());
         const std::string tmp = path + ".tmp";
-        {
-            std::ofstream f(fsPath(tmp));
-            if (!f) { fprintf(stderr, "settings: cannot write %s (the changes are kept in memory and tried again)\n", tmp.c_str()); return; }
-            f << prefstext::kFormatKey << "=" << prefstext::kFormat << "\n";
-            for (auto& e : kv) f << e.first << "=" << prefstext::escape(e.second) << "\n";
-            for (auto& c : channels) f << "channel=" << c.freqMhz << "|" << c.bwMhz << "|" << clean(c.name) << "|" << clean(c.mode) << "|" << c.snrDb << "|" << c.nServices << "|" << (c.favourite ? 1 : 0) << "\n";
+        std::string body = std::string(prefstext::kFormatKey) + "=" + std::to_string(prefstext::kFormat) + "\n";
+        for (auto& e : kv) body += e.first + "=" + prefstext::escape(e.second) + "\n";
+        for (auto& c : channels) { std::ostringstream o; o << "channel=" << c.freqMhz << "|" << c.bwMhz << "|" << clean(c.name) << "|" << clean(c.mode) << "|" << c.snrDb << "|" << c.nServices << "|" << (c.favourite ? 1 : 0) << "\n"; body += o.str(); }
+        body += std::string(prefstext::kEndKey) + "=1\n";
+        if (!prefstext::writeChecked(fsPath(tmp), body)) {   // a full disk or a refused write: the old file stays as it is
+            std::error_code ec; std::filesystem::remove(fsPath(tmp), ec);
+            fprintf(stderr, "settings: cannot write %s (the old file is kept; the changes stay in memory and are tried again)\n", tmp.c_str());
+            return;
+        }
+        {   // the last good file is kept as settings.conf.bak, read back when the main file is cut short
+            std::string old;
+            if (prefstext::readText(fsPath(path), old) && prefstext::complete(old)) { std::error_code ec; std::filesystem::copy_file(fsPath(path), fsPath(path + ".bak"), std::filesystem::copy_options::overwrite_existing, ec); }
         }
         if (replaceFile(tmp, path)) { dirty = false; webStoreFlush(); return; }
         // the replace was refused (a virus scanner, a sync client or a locked-folder policy holds the file): write the file in place, so a
-        // setting is not silently lost at exit
-        std::ofstream f(fsPath(path), std::ios::trunc);
-        if (f) {
-            f << prefstext::kFormatKey << "=" << prefstext::kFormat << "\n";
-            for (auto& e : kv) f << e.first << "=" << prefstext::escape(e.second) << "\n";
-            for (auto& c : channels) f << "channel=" << c.freqMhz << "|" << c.bwMhz << "|" << clean(c.name) << "|" << clean(c.mode) << "|" << c.snrDb << "|" << c.nServices << "|" << (c.favourite ? 1 : 0) << "\n";
-            f.flush();
-            if (f) { dirty = false; webStoreFlush(); return; }
-        }
+        // setting is not silently lost at exit (the .bak above still holds the last good file)
+        if (prefstext::writeChecked(fsPath(path), body)) { dirty = false; webStoreFlush(); return; }
         fprintf(stderr, "settings: cannot replace or write %s (the changes are kept in memory and tried again)\n", path.c_str());
     }
     std::vector<dect2::backup::PrefItem> dumpAll() override {

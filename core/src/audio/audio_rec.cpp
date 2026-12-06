@@ -3,6 +3,7 @@
 
 #include "dect2/common/thread_name.h"
 #include "dect2/audio/audio_rec.h"
+#include "dect2/common/u8file.h"
 #include "dect2/audio/flac_enc.h"
 #include "dect2/audio/mp3_enc.h"
 #include <algorithm>
@@ -83,7 +84,7 @@ struct AudioRecorder::Impl {
         if (!st) for (size_t i = 0; i + 1 < pend.size(); i += 2) if (std::fabs(pend[i] - pend[i + 1]) > 1e-3f) { st = true; break; }
         ch = st ? 2 : 1;
         const std::string p = nthPath(++fileN);
-        f = fopen(p.c_str(), "wb");
+        f = dect2::u8fopen(p, "wb");   // p is UTF-8: the same helper as the IQ recorder
         if (!f) { DIAG(861412, "The audio recording file %s could not be created, so the recording stops.", p.c_str()); fail("cannot write " + p); return; }
         std::vector<std::string> tags;
         if (!o.tag.empty()) tags.push_back("COMMENT=" + o.tag);
@@ -99,7 +100,14 @@ struct AudioRecorder::Impl {
         files.fetch_add(1); statCh = ch;
         std::lock_guard<std::mutex> lk(statMu); path = p;
     }
-    uint64_t fileSize() { return f ? (uint64_t)std::max<long>(0, ftell(f)) : 0; }
+    static long long tell64(FILE* g) {
+#ifdef _WIN32
+        return _ftelli64(g);
+#else
+        return (long long)ftello(g);
+#endif
+    }
+    uint64_t fileSize() { return f ? (uint64_t)std::max<long long>(0, tell64(f)) : 0; }
     void sync() {   // keeps the header true and the data on disk, so a crash loses at most a second
         if (!f) return;
         if (o.format == AudioRecFormat::Wav) { fflush(f); fseek(f, 0, SEEK_SET); wavHeader(); fseek(f, 0, SEEK_END); }

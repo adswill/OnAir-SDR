@@ -352,15 +352,27 @@ protected:
 
 // ---------------------------------------------------------------- file
 
+// 64-bit seek: fseek takes a long, 32 bits on Windows, so an offset past 2 GiB wrapped
+bool seek64(FILE* f, uint64_t off) {
+#ifdef _WIN32
+    return _fseeki64(f, (__int64)off, SEEK_SET) == 0;
+#else
+    return fseeko(f, (off_t)off, SEEK_SET) == 0;
+#endif
+}
+
 class FileSource : public PacedSource {
 public:
     FileSource(std::string path, FileFormat fmt, double rate, bool loop, uint64_t off, uint64_t end, bool be)
         : path_(std::move(path)), fmt_(fmt), fileRate_(rate), loop_(loop), off_(off), end_(end), be_(be) {}
-    ~FileSource() override { stop(); if (f_) fclose(f_); }
+    ~FileSource() override { stop(); }
+    void stop() override { PacedSource::stop(); closeFile(); }   // the thread is joined first: it reads f_
+    void closeFile() { if (f_) { fclose(f_); f_ = nullptr; } }
 
 protected:
     double effectiveRate(const TuneSettings&) override { return fileRate_; }
     bool prepare(const TuneSettings&, std::string& err) override {
+        closeFile();   // a restart without stop() must not leak the old handle
 #ifdef _WIN32
         {   // the path is UTF-8 (file dialog): fopen would read it in the ANSI code page and fail on names outside it
             const int n = MultiByteToWideChar(CP_UTF8, 0, path_.c_str(), -1, nullptr, 0);
@@ -372,12 +384,12 @@ protected:
         const int fdNum = parseFdPath(path_);
         if (fdNum >= 0) {   // a descriptor the host already opened: use a copy of it, never reopen the path (permission denied on Android, #546)
             const int d = dup(fdNum);
-            if (d >= 0) { f_ = fdopen(d, "rb"); if (!f_) close(d); else fseek(f_, 0, SEEK_SET); }
+            if (d >= 0) { f_ = fdopen(d, "rb"); if (!f_) close(d); else seek64(f_, 0); }
         }
         if (!f_) f_ = fopen(path_.c_str(), "rb");
 #endif
         if (!f_) { DIAG_ERROR(759483, "The IQ file %s could not be opened (%s), so the file source stays closed.", path_.c_str(), strerror(errno)); err = "cannot open " + path_ + ": " + strerror(errno); return false; }
-        if (off_ && fseek(f_, (long)off_, SEEK_SET) != 0) { DIAG_ERROR(859954, "The IQ file %s could not be positioned at its start offset, so the file source stays closed.", path_.c_str()); err = "cannot seek in " + path_; return false; }
+        if (off_ && !seek64(f_, off_)) { DIAG_ERROR(859954, "The IQ file %s could not be positioned at its start offset, so the file source stays closed.", path_.c_str()); err = "cannot seek in " + path_; return false; }
         pos_ = off_;
         return true;
     }
@@ -392,7 +404,7 @@ protected:
             return g;
         };
         size_t got = rd();
-        if (got == 0 && loop_) { fseek(f_, (long)off_, SEEK_SET); pos_ = off_; got = rd(); }
+        if (got == 0 && loop_) { seek64(f_, off_); pos_ = off_; got = rd(); }
         // one loop per format (the format switch per sample kept the loops from vectorising); the same arithmetic as before: x / 128 and
         // x / 32768 are exact as multiplications, the cu8 / cu16 divisions are kept as divisions
         const uint8_t* r = raw_.data();

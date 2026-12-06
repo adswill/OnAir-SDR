@@ -5,6 +5,7 @@
 // and a file from before the escapes is read as it is.
 #include "../../app/platform/prefs_text.h"
 #include <cstdio>
+#include <filesystem>
 #include <string>
 
 static int failures = 0;
@@ -35,6 +36,19 @@ int main() {
     CHECK(fromFile("a\\nb", 0) == "a\\nb", "an old file is not unescaped");
     // a hand edit with an escape that is not one of ours
     CHECK(unescape("tab\\there") == "tab\\there", "an unknown escape is kept");
+    // 5.2: a full disk or a cut file must not replace the settings
+    {
+        const std::filesystem::path d = std::filesystem::temp_directory_path() / "onair_prefs_a1";
+        std::filesystem::create_directories(d);
+        CHECK(writeChecked(d / "ok.conf", "a=1\n"), "a normal write succeeds");
+        CHECK(!writeChecked(d, "a=1\n"), "a write that cannot happen is reported");
+        if (std::filesystem::exists("/dev/full")) CHECK(!writeChecked("/dev/full", std::string(1 << 20, 'x')), "a full disk is reported");
+        std::filesystem::remove_all(d);
+        const std::string full = std::string(kFormatKey) + "=2\na=1\n" + kEndKey + "=1\n";
+        CHECK(complete(full) && complete(full.substr(0, full.size() - 3)) == false, "a file cut before its end line is not complete");
+        CHECK(complete("a=1\nb=2\n"), "an older file without a format line is read");
+        CHECK(stripCR("key=val\r") == "key=val", "CR is stripped");
+    }
     std::puts(failures ? "FAILED" : "prefs_text ok");
     return failures ? 1 : 0;
 }
