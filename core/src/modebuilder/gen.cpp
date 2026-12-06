@@ -256,8 +256,13 @@ std::vector<cf> generate(const Definition& d, const std::vector<std::vector<uint
     // symbols with -1 for silence
     std::vector<int> sym;
     const int gap = std::max(0, (int)std::lround(o.gapSymbols));
+    // broadcast (gap 0): the carrier comes on once and then never drops. The receiver measures its noise floor before the carrier
+    // arrives and opens the squelch / finds the symbol timing at that edge, so the stream starts after a short silence.
+    const int lead = gap == 0 ? 16 : gap;
+    bool first = true;
     auto emit = [&](std::vector<uint8_t> ch) {
-        for (int i = 0; i < gap; i++) sym.push_back(-1);
+        for (int i = 0, n = first ? lead : gap; i < n; i++) sym.push_back(-1);
+        first = false;
         while (ch.size() % (size_t)bps) ch.push_back(0);
         int acc = 0;   // DPSK phase
         for (size_t i = 0; i < ch.size(); i += (size_t)bps) {

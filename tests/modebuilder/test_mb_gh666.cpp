@@ -134,7 +134,7 @@ static void testChannel() {
     CHECK(quiet(a) > 1000);
     CHECK(quiet(b) < quiet(a) / 4);
     CHECK(b.size() < a.size());
-    CHECK(!decodeIq(d, b, fs).empty());
+    CHECK((int)decodeIq(d, b, fs).size() >= gapped.frames - 1);
 }
 
 int main() {
