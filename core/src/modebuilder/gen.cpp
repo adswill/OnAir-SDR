@@ -206,7 +206,7 @@ std::vector<cf> generate(const Definition& d, const std::vector<std::vector<uint
     std::vector<int> sym;
     const int gap = std::max(1, (int)std::lround(o.gapSymbols));
     auto emit = [&](std::vector<uint8_t> ch) {
-        for (int i = 0; i < gap; i++) sym.push_back(-1);
+        if (!(o.noLeadIn && sym.empty())) for (int i = 0; i < gap; i++) sym.push_back(-1);
         while (ch.size() % (size_t)bps) ch.push_back(0);
         int acc = 0;   // DPSK phase
         for (size_t i = 0; i < ch.size(); i += (size_t)bps) {
@@ -220,7 +220,7 @@ std::vector<cf> generate(const Definition& d, const std::vector<std::vector<uint
     };
     if (d.cycleSymbols > 0) { if (!frames.empty()) emit(cycleChips(d, frames)); }   // one stream: the cycles follow each other without a gap
     else for (const auto& f : frames) emit(frameChips(d, f));
-    for (int i = 0; i < gap; i++) sym.push_back(-1);
+    if (!o.noLeadIn) for (int i = 0; i < gap; i++) sym.push_back(-1);
 
     const double Rs = d.symbolRate * (1 + o.clockPpm * 1e-6);
     const double sps = fs / Rs;
