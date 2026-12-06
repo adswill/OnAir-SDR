@@ -4,8 +4,11 @@
 // DRM SBR for 960 sample frames, first part: the SBR bits are read backwards from the end of the audio frame; its CRC-8; the sbr_header; the frequency band
 // tables against values worked out by hand from the formulas of MPEG-4 Audio 4.6.18.3.2. (The envelope, HF generation and QMF parts are not written yet.)
 #include "../../core/src/drm/drm_sbr.h"
+#include "../../core/src/drm/drm_sbrdsp.h"
 #include "dect2/drm/drm_fec.h"
 #include "../common/test_util.h"
+#include <cmath>
+#include <complex>
 #include <cstdint>
 #include <vector>
 
@@ -190,6 +193,46 @@ int main() {
         put(b, 2, 2); put(b, 0x2AB, 14);
         std::vector<uint8_t> f = tight(b); sbr::Data x; sbr::ReverseBits r(f.data(), (int)f.size());
         CHECK(sbr::parseData(r, tb, hd, false, x) && x.ps.present && x.ps.bits.size() == 14, "PS payload handed over");
+    }
+    // QMF round trip: a 1 kHz tone at a 24 kHz core, 32 analysis bands into the low 32 of 64 synthesis bands, out at 48 kHz
+    {
+        sbr::QmfAnalysis32 an; sbr::QmfSynthesis64 sy;
+        std::vector<float> y; bool finite = true;
+        for (int s = 0; s < 60; s++) {
+            float in[32]; std::complex<float> X[32], Y[64]; float o[64];
+            for (int i = 0; i < 32; i++) in[i] = (float)std::sin(2 * 3.14159265358979 * 1000.0 * (s * 32 + i) / 24000.0);
+            an.slot(in, X);
+            for (int k = 0; k < 64; k++) Y[k] = k < 32 ? X[k] : std::complex<float>(0, 0);
+            sy.slot(Y, o);
+            for (int i = 0; i < 64; i++) { if (!std::isfinite(o[i])) finite = false; y.push_back(o[i]); }
+        }
+        CHECK(finite, "QMF output finite");
+        auto amp = [&](double f) {
+            const int N = 1920; double re = 0, im = 0;
+            for (int i = 0; i < N; i++) { size_t idx = y.size() - N + i; double p = 2 * 3.14159265358979 * f * (double)idx / 48000.0; re += y[idx] * std::cos(p); im += y[idx] * std::sin(p); }
+            return 2.0 * std::sqrt(re * re + im * im) / N;
+        };
+        double g = amp(1000.0);
+        CHECK(g > 0.9 && g < 1.1, "QMF round trip gain %.3f", g);
+        CHECK(amp(2000.0) < 0.1 && amp(500.0) < 0.1, "QMF no other tones (%.3f %.3f)", amp(2000.0), amp(500.0));
+    }
+    // dequantisation
+    {
+        sbr::Tables dt; dt.nHigh = 8; dt.nLow = 4; dt.nNoise = 2;
+        for (int amp = 0; amp <= 1; amp++) {
+            sbr::Data d; d.ch[0].numEnv = 1; d.ch[0].numNoise = 1; d.ch[0].ampRes = amp; d.ch[0].freqRes[1] = 0;
+            for (int q = 0; q <= 10; q++) { d.ch[0].env[1][q % 4] = q; d.ch[0].noise[1][0] = q;
+                sbr::Dequant o; sbr::dequant(d, dt, o);
+                double e = std::pow(2.0, q * (amp ? 1.0 : 0.5) + 6), nz = std::pow(2.0, 6 - q);
+                CHECK(std::fabs(o.env[0][1][q % 4] / e - 1) < 1e-5 && std::fabs(o.noise[0][1][0] / nz - 1) < 1e-5, "dequant amp %d q %d", amp, q); }
+        }
+        sbr::Data c; c.pair = true; c.coupling = true; c.ch[0].numEnv = c.ch[1].numEnv = 1; c.ch[0].numNoise = c.ch[1].numNoise = 1;
+        c.ch[0].ampRes = c.ch[1].ampRes = 1; c.ch[0].env[1][0] = 5; c.ch[1].env[1][0] = 10; c.ch[0].noise[1][0] = 3; c.ch[1].noise[1][0] = 14;
+        sbr::Dequant o; sbr::dequant(c, dt, o);
+        double t1 = std::pow(2.0, 12), t2 = std::pow(2.0, 2), f = t1 / (1 + t2);
+        CHECK(std::fabs(o.env[0][1][0] / f - 1) < 1e-5 && std::fabs(o.env[1][1][0] / (f * t2) - 1) < 1e-5, "coupled envelope %g %g", o.env[0][1][0], o.env[1][1][0]);
+        double n1 = std::pow(2.0, 4), n2 = std::pow(2.0, -2), nf = n1 / (1 + n2);
+        CHECK(std::fabs(o.noise[0][1][0] / nf - 1) < 1e-5 && std::fabs(o.noise[1][1][0] / (nf * n2) - 1) < 1e-5, "coupled noise");
     }
     return testSummary("drm_sbr960");
 }
