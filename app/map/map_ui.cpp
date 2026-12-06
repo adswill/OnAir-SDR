@@ -390,7 +390,7 @@ void mapWindow(App& a) {
     if (!ImGui::Begin("Map", &a.mapOpen)) { ImGui::End(); return; }
     if (!gNoOsWindows) {
         if (ImGui::SmallButton(tr("Pop out"))) mapSetOwnWindow(true);
-        if (ImGui::IsItemHovered()) wrapTooltip(380 * gUi, tr("Pop out into a window of its own"));
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Pop out into a window of its own"));
         ImGui::Separator();
     }
     mapPanelBody(a);
