@@ -25,6 +25,7 @@ extern "C" {
 #include <libavutil/frame.h>
 #include <libavutil/mem.h>
 }
+#include "drm_sbrhf.h"
 #include <algorithm>
 #include <cstring>
 #include <mutex>
@@ -568,6 +569,8 @@ std::vector<uint8_t> frameToRaw(const uint8_t* data, int len, uint8_t crc, int r
 // ---------------------------------------------------------------- the decoder
 
 struct AacCoreDecoder::Impl {
+    bool sbrOn = false, hdrOk = false;
+    sbr::Header hdr; sbr::Tables tab; sbr::Data sdata; sbr::Chain chain[2];
     int rate = 0;
     bool stereo = false;
     AVCodecContext* ctx = nullptr;
@@ -631,6 +634,8 @@ bool AacCoreDecoder::configure(int rateHz, bool stereo, std::string* why) {
     d.unsupported = d.damaged = d.decoded = 0;
     if (rateHz != 12000 && rateHz != 24000 && rateHz != 48000) { DIAG(645836, "The DRM AAC core rate of %d Hz is not supported (only 12000, 24000 and 48000 Hz are), so this service stays silent.", rateHz); if (why) *why = "AAC core rate not supported"; return false; }
     if (!d.open()) { if (why) *why = d.lastError; return false; }
+    d.hdrOk = false; d.sdata.reset();
+    for (int c = 0; c < 2; c++) { d.chain[c].reset(); d.chain[c].setRate(2 * rateHz); }
     return true;
 }
 bool AacCoreDecoder::open() const { return p_->ctx != nullptr || p_->ext != nullptr; }
@@ -639,10 +644,12 @@ uint64_t AacCoreDecoder::framesDamaged() const { return p_->damaged; }
 uint64_t AacCoreDecoder::framesUnsupported() const { return p_->unsupported; }
 uint64_t AacCoreDecoder::framesDecoded() const { return p_->decoded; }
 void AacCoreDecoder::setLossFades(bool on) { p_->fades = on; }
-void AacCoreDecoder::reset() { if (p_->ctx) avcodec_flush_buffers(p_->ctx); if (p_->ext) { p_->ext->flush(); p_->fifo.clear(); } p_->prevOk = false; }
+void AacCoreDecoder::setSbr(bool on) { p_->sbrOn = on; }
+int AacCoreDecoder::outputFactor() const { return p_->sbrOn ? 2 : 1; }
+void AacCoreDecoder::reset() { p_->chain[0].reset(); p_->chain[1].reset(); p_->chain[0].setRate(2 * p_->rate); p_->chain[1].setRate(2 * p_->rate); if (p_->ctx) avcodec_flush_buffers(p_->ctx); if (p_->ext) { p_->ext->flush(); p_->fifo.clear(); } p_->prevOk = false; }
 void AacCoreDecoder::release() { p_->close(); }
 
-AacFrameStatus AacCoreDecoder::frame(const uint8_t* data, int len, uint8_t crc, std::vector<float>& out) {
+AacFrameStatus AacCoreDecoder::frameCore(const uint8_t* data, int len, uint8_t crc, std::vector<float>& out) {
     Impl& d = *p_;
     const size_t start = out.size();
     const size_t nch = d.stereo ? 2 : 1;
@@ -712,6 +719,46 @@ AacFrameStatus AacCoreDecoder::frame(const uint8_t* data, int len, uint8_t crc, 
     d.prevOk = true;
     d.decoded++;
     return AacFrameStatus::kOk;
+}
+
+AacFrameStatus AacCoreDecoder::frame(const uint8_t* data, int len, uint8_t crc, std::vector<float>& out) {
+    Impl& d = *p_;
+    if (!d.sbrOn) return frameCore(data, len, crc, out);
+    const size_t start = out.size();
+    const AacFrameStatus st = frameCore(data, len, crc, out);
+    const size_t nch = d.stereo ? 2 : 1, fs = (size_t)kFrame * nch;
+    if (out.size() != start + fs) return st;
+    // the SBR part at the end of the frame: CRC byte, bs_header_flag, optional sbr_header, sbr_data
+    bool have = false;
+    if (st == AacFrameStatus::kOk && data && len > 2) {
+        sbr::ReverseBits in(data, len);
+        const uint32_t cb = in.get(8); (void)cb;
+        const int flag = (int)in.get(1);
+        bool ok = !in.bad();
+        if (ok && flag) {
+            sbr::Header nh;
+            if (sbr::parseHeader(in, nh) && !in.bad()) {
+                if (!d.hdrOk || std::memcmp(&nh, &d.hdr, sizeof nh) != 0) {
+                    sbr::Tables nt;
+                    if (sbr::makeTables(2 * d.rate, nh, nt)) { d.hdr = nh; d.tab = nt; d.hdrOk = true; d.sdata.reset(); } else { ok = false; d.hdrOk = false; }
+                }
+            } else ok = false;
+        }
+        if (ok && d.hdrOk && sbr::parseData(in, d.tab, d.hdr, d.stereo, d.sdata) && !in.bad() && in.pos() > 8 && sbr::crcOk(data, len, in.pos() - 8)) have = true;
+        else d.sdata.reset();
+    }
+    std::vector<float> core((size_t)kFrame), res(fs * 2);
+    sbr::Dequant dq;
+    if (have) sbr::dequant(d.sdata, d.tab, dq);
+    for (size_t c = 0; c < nch; c++) {
+        for (size_t i = 0; i < (size_t)kFrame; i++) core[i] = out[start + i * nch + c];
+        std::vector<float> o((size_t)kFrame * 2);
+        d.chain[c].process(core.data(), d.hdrOk ? &d.tab : nullptr, d.hdrOk ? &d.hdr : nullptr, have ? &d.sdata.ch[c] : nullptr, dq.env[c], dq.noise[c], o.data());
+        for (size_t i = 0; i < (size_t)kFrame * 2; i++) res[i * nch + c] = o[i];
+    }
+    out.resize(start);
+    out.insert(out.end(), res.begin(), res.end());
+    return st;
 }
 
 } } // namespace dect2::drm
