@@ -119,7 +119,7 @@ void sdcParseSchedules(int scheduleId, const uint8_t* body, int len, std::vector
 void sdcParseAltFreq(int nibble, const uint8_t* body, int len, SdcAltFreq& out);
 // Names of the announcement types set in a 10 bit support or switching mask of SDC type 6 (bit 0 is the alarm), and of the entity types.
 std::vector<std::string> announcementNames(int mask);
-inline bool announcementHasAlarm(int mask) { return (mask & 1) != 0; }
+inline bool announcementHasAlarm(int mask) { return (mask & 8) != 0; }   // b3 warning/alarm (b4 is only the test flag)
 const char* sdcEntityName(int type);   // "" for the types without a description here
 // Writing: append one entity to a data field
 void sdcPutEntity(std::vector<uint8_t>& field, int type, int version, const std::vector<uint8_t>& body4plus);   // body: first nibble in the high bits of body[0], then whole bytes

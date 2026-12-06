@@ -51,10 +51,14 @@ int main() {
         FacInfo fac; fac.svc[0].descriptor = 30;
         SdcInfo none; dect2::DrmTelemetry t; dect2::drmApplySignalling(t, fac, none);
         CHECK(t.alarm, "FAC descriptor 30 is an alarm");
-        FacInfo quiet; std::vector<uint8_t> g; sdcPutEntity(g, 6, 0, {0xA0, 0x40 | 0x2 << 4, 0x7C, 0x03});
+        FacInfo quiet; std::vector<uint8_t> g; sdcPutEntity(g, 6, 0, {0xA0, 0x40 | 0x2 << 4, 0x7C, 0x08});   // switching = b3 (warning/alarm)
         SdcInfo in; sdcParse(g.data(), (int)g.size(), in);
         dect2::DrmTelemetry u; dect2::drmApplySignalling(u, quiet, in);
-        CHECK(u.alarm && !u.announcements.empty() && u.announcements[0] == "alarm", "SDC 6 alarm, %zu names", u.announcements.size());
+        std::vector<uint8_t> g2; sdcPutEntity(g2, 6, 0, {0xA0, 0x40 | 0x2 << 4, 0x7C, 0x11});   // b0 travel + b4 alarm test: not an alarm
+        SdcInfo in2; sdcParse(g2.data(), (int)g2.size(), in2);
+        dect2::DrmTelemetry v; dect2::drmApplySignalling(v, quiet, in2);
+        CHECK(!v.alarm && v.announcements.size() == 2 && v.announcements[0] == "travel" && v.announcements[1] == "warning/alarm test", "SDC 6 travel + test, %zu names", v.announcements.size());
+        CHECK(u.alarm && !u.announcements.empty() && u.announcements[0] == "warning/alarm", "SDC 6 alarm, %zu names", u.announcements.size());
     }
     {   // a Chinese label and text message: kept whole, control codes dropped, no U+FFFD
         const std::string zh = "\xE4\xB8\xAD\xE5\x9B\xBD\xE5\x9B\xBD\xE9\x99\x85\xE5\xB9\xBF\xE6\x92\xAD";

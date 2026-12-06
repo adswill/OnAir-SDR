@@ -167,8 +167,9 @@ void sdcParseAltFreq(int nib, const uint8_t* b, int len, SdcAltFreq& a) {
 }
 
 std::vector<std::string> announcementNames(int mask) {
-    static const char* n[10] = {"alarm", "traffic flash", "travel information", "warning or service message", "news flash", "area weather flash",
-                                "event announcement", "special event", "programme information", "sport report"};
+    // ES 201 980 SDC type 6: b0 travel, b1 news flash, b2 weather flash, b3 warning/alarm, b4 warning/alarm test, b5-b9 reserved
+    static const char* n[10] = {"travel", "news flash", "weather flash", "warning/alarm", "warning/alarm test",
+                                "reserved b5", "reserved b6", "reserved b7", "reserved b8", "reserved b9"};
     std::vector<std::string> r;
     for (int i = 0; i < 10; i++) if (mask & (1 << i)) r.push_back(n[i]);
     return r;
