@@ -12573,3 +12573,4 @@ Knob: tune down by the knob step	旋钮：按旋钮步进向下调谐
 Knob: tune up by the knob step	旋钮：按旋钮步进向上调谐
 Same as the tuning step	与调谐步进相同
 The knob keys (Knob: tune up / down) tune anywhere in the window, wherever the mouse is, by this step. Bind them to the keys a macro pad or stream controller sends.	旋钮按键（旋钮：向上/向下调谐）在窗口任意位置（无论鼠标在哪里）按此步进调谐。可将它们绑定到宏键盘或直播控制器发送的按键。
+The mechanical or narrow-bandwidth system: each has its own line count. Custom lets you set the lines and the pictures a second.	机械或窄带电视系统：每种都有自己的行数。选择“自定义”可设置行数和每秒图像数。

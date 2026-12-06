@@ -174,7 +174,7 @@ const std::vector<PrefKey>& keyTable() {
         shared(text("synthMediaPath", AT(a.tune.synth.mediaPath))),
         shared(text("synthMediaAudio", AT(a.tune.synth.mediaAudio))),
         shared(num("atvNbtv", AT(a.atvNbtv), 0, 0, 2, true)),
-        shared(num("atvNbtvLines", AT(a.atvNbtvLines), 32, 24, 240, true)),
+        shared(num("atvNbtvLines", AT(a.atvNbtvLines), 32, 24, 300, true)),
         shared(scaled("atvNbtvFps", AT(a.atvNbtvFps), 10, 125, 1, 60, true)),
         shared(flagI("mtvOn", AT(a.mtvOn), false)),
         shared(num("mtvMax", AT(a.mtvMax), 0, 0, 8, true)),

@@ -246,6 +246,18 @@ int main(int argc, char** argv) {
         nbtvAudio("NBTV 32 lines audio file", nbtvStandard(), false);
         nbtvAudio("NBTV audio turned over", nbtvStandard(), true);
     }
+    if (want("named")) {   // every named mechanical system (issue 73): the decoder on a sound file, then three of them through the radio
+        int n = 0; const NbtvSystem* sy = nbtvSystems(n);
+        CHECK(n >= 13, "named systems: only %d in the list", n);
+        for (int i = 0; i < n; i++) {
+            const NbtvFormat f = sy[i].lines == 32 && sy[i].frameHz == 12.5 ? nbtvStandard() : nbtvMechanical(sy[i].lines, sy[i].frameHz);
+            CHECK(f.valid() && f.lines == sy[i].lines, "%s: format not valid (%d lines)", sy[i].name, f.lines);
+            nbtvAudio(sy[i].name, f, false);
+        }
+        nbtvRf("Baird 240-line AM", nbtvMechanical(240, 25), false, 30e3, 3.0);
+        nbtvRf("300-line AM", nbtvMechanical(300, 12.5), false, 0, 3.0);
+        nbtvRf("Telefunken 39-line FM", nbtvMechanical(39, 12.5), true, -30e3, 3.0);
+    }
     if (want("mechanical")) {
         nbtvRf("mechanical 60 lines AM -50k", nbtvMechanical(60, 12.5), false, -50e3, 3.0);
         nbtvAudio("mechanical 60 lines audio", nbtvMechanical(60, 12.5), false);

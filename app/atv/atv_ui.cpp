@@ -6,6 +6,7 @@
 #include "app.h"
 #include "dect2/atv/atv_aspect.h"
 #include "dect2/atv/atv_enhance.h"
+#include "dect2/atv/atv_nbtv.h"
 #include "dect2/atv/atv_ghost.h"
 #include "panels/enhance_ui.h"
 #include "ui/video_adjust.h"
@@ -635,18 +636,31 @@ void tuner(App& a, bool& retune) {
     if (!a.atvFm && !a.atvNbtv) { nextIf(150); if (tvChannelCombo(a)) retune = true; }   // the analog channels of the region (the centre of the channel is tuned)
     if (a.atvNbtv) {
         nextIf(240);
-        ImGui::TextDisabled("Lines"); ImGui::SameLine(0, 5 * gUi);
-        ImGui::SetNextItemWidth(fit(90));
-        int ln = a.atvNbtvLines;
-        if (ImGui::SliderInt("##nbtvlines", &ln, 24, 240)) { a.atvNbtvLines = ln; savePrefs(a); }
-        nextIf(200);
-        ImGui::TextDisabled("Pictures/s"); ImGui::SameLine(0, 5 * gUi);
-        ImGui::SetNextItemWidth(fit(90));
-        float fp = a.atvNbtvFps;
-        if (ImGui::SliderFloat("##nbtvfps", &fp, 1.f, 30.f, "%.2f")) { a.atvNbtvFps = fp; savePrefs(a); }
-        nextIf(120);
-        if (ImGui::Button("NBTV 32")) { a.atvNbtvLines = 32; a.atvNbtvFps = 12.5f; savePrefs(a); }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The NBTV Association's standard: 32 lines, 12.5 pictures a second, vertical scan, 2:3.");
+        // one picker: the named systems. Lines and pictures a second are Advanced (they show when "Custom" is chosen)
+        int nsys = 0; const NbtvSystem* sys = nbtvSystems(nsys);
+        int curSys = -1;
+        for (int i = 0; i < nsys; i++) if (sys[i].lines == a.atvNbtvLines && std::fabs(sys[i].frameHz - a.atvNbtvFps) < 1e-3) curSys = i;
+        ImGui::TextDisabled("System"); ImGui::SameLine(0, 5 * gUi);
+        ImGui::SetNextItemWidth(fit(170));
+        if (ImGui::BeginCombo("##nbtvsys", curSys >= 0 ? sys[curSys].name : tr("Custom"))) {
+            for (int i = 0; i < nsys; i++)
+                if (ImGui::Selectable(sys[i].name, curSys == i)) { a.atvNbtvLines = sys[i].lines; a.atvNbtvFps = (float)sys[i].frameHz; savePrefs(a); }
+            if (ImGui::Selectable(tr("Custom"), curSys < 0)) { a.atvNbtvLines = 32 + (a.atvNbtvLines == 32); savePrefs(a); }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The mechanical or narrow-bandwidth system: each has its own line count. Custom lets you set the lines and the pictures a second."));
+        if (curSys < 0) {   // Advanced
+            nextIf(240);
+            ImGui::TextDisabled("Lines"); ImGui::SameLine(0, 5 * gUi);
+            ImGui::SetNextItemWidth(fit(90));
+            int ln = a.atvNbtvLines;
+            if (ImGui::SliderInt("##nbtvlines", &ln, 24, 300)) { a.atvNbtvLines = ln; savePrefs(a); }
+            nextIf(200);
+            ImGui::TextDisabled("Pictures/s"); ImGui::SameLine(0, 5 * gUi);
+            ImGui::SetNextItemWidth(fit(90));
+            float fp = a.atvNbtvFps;
+            if (ImGui::SliderFloat("##nbtvfps", &fp, 1.f, 30.f, "%.2f")) { a.atvNbtvFps = fp; savePrefs(a); }
+        }
         return;
     }
     nextIf(240);
