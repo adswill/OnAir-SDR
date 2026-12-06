@@ -482,7 +482,7 @@ BootstrapFind findBootstrap(const cf32* x, size_t n, double maxCfo, double cente
 // ---- frame decoding on worker threads
 
 struct Atsc3Sync::Pool {
-    struct Job { long seq; std::vector<cf32> y; Bootstrap bs; bool gapBefore; };
+    struct Job { long seq; std::vector<cf32> y; Bootstrap bs; bool gapBefore; L1ApInput ap; };
     struct Done { FrameResult fr; Bootstrap bs; bool gapBefore; };
     Atsc3Receiver* rx;
     std::mutex m;
@@ -506,10 +506,10 @@ struct Atsc3Sync::Pool {
         cv.notify_all();
         for (auto& t : th) t.join();
     }
-    void submit(std::vector<cf32>&& y, const Bootstrap& bs, bool gapBefore) {
+    void submit(std::vector<cf32>&& y, const Bootstrap& bs, bool gapBefore, const L1ApInput& ap) {
         std::unique_lock<std::mutex> lk(m);
         cvSpace.wait(lk, [&] { return inflight < maxInflight; });
-        jobs.push_back({nextSeq++, std::move(y), bs, gapBefore});
+        jobs.push_back({nextSeq++, std::move(y), bs, gapBefore, ap});
         inflight++;
         cv.notify_one();
     }
@@ -531,7 +531,7 @@ struct Atsc3Sync::Pool {
             const auto t0 = std::chrono::steady_clock::now();
             DECT2_STAGE_VAR(stFr, "a3.frame");
             const DecodePlan plan = rx->decodePlan(base + j.seq);
-            Done d{decodeFrame(j.y.data(), j.y.size(), j.bs, &plan), j.bs, j.gapBefore};
+            Done d{decodeFrame(j.y.data(), j.y.size(), j.bs, &plan, j.ap.mode > 0 ? &j.ap : nullptr), j.bs, j.gapBefore};
             stFr.stop();
             std::unique_lock<std::mutex> lk(m);
             secDecode += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -741,7 +741,11 @@ bool Atsc3Sync::cutFrame() {
             if (std::fabs(res) < 0.4 * frameRate / pp.fftSize) { cfo_ += res; st_.cfoHz = cfo_; }
         }
         // read L1 from the head, with a copy that is not modified
-        PreambleResult pre = decodePreamble(y.data(), y.size(), bs_);
+        // the additional parity of this frame's L1-Detail that the frame before carried (A/322 6.5.3.2) goes along with the frame to its decoder
+        curAp_ = std::move(prevAp_);
+        prevAp_ = L1ApInput();
+        PreambleResult pre = decodePreamble(y.data(), y.size(), bs_, curAp_.mode > 0 ? &curAp_ : nullptr);
+        if (pre.basicOk) prevAp_ = std::move(pre.ap);
         if (pre.basicOk) {
             size_t len = pre.detailOk ? frameLengthSamples(bs_, pre.basic, pre.detail) : 0;
             if (len == 0) len = (size_t)(minToNextSec_ * frameRate);   // L1-Detail not readable: take the signalled minimum
@@ -763,12 +767,12 @@ bool Atsc3Sync::cutFrame() {
     const bool gap = gapBefore_;
     gapBefore_ = false;
     if (pool_) {
-        pool_->submit(std::move(y), bs_, gap);
+        pool_->submit(std::move(y), bs_, gap, curAp_);
         st_.frames++;
     } else {
         if (gap) rx_->lostSamples();
         const auto td = std::chrono::steady_clock::now();
-        bool ok = rx_->pushFrame(y.data(), y.size(), bs_);
+        bool ok = rx_->pushFrame(y.data(), y.size(), bs_, curAp_.mode > 0 ? &curAp_ : nullptr);
         st_.secDecode += std::chrono::duration<double>(std::chrono::steady_clock::now() - td).count();
         if (ok) { st_.frames++; missed_ = 0; } else missed_++;
     }

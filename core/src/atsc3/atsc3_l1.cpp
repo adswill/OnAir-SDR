@@ -105,9 +105,59 @@ std::vector<int> infoPositions(const Prot& p, int nouter) {
     return pos;
 }
 
+// Additional parity (A/322 6.5.3.2) of a block of the sizes z for the additional parity mode K: N_AP, a multiple of the modulation order.
+int apBitsOf(const Prot& p, const Sizes& z, int K) {
+    if (K <= 0) return 0;
+    const long temp = std::min<long>((long)K * z.total / 2, (long)p.nparity + z.nrep + z.npunc);   // step 1: half of the transmitted bits times K, at most all there is
+    return (int)(temp / p.eta * p.eta);                                                             // step 2: a multiple of eta_MOD
+}
+
+// Where bit k of the additional parity (the sequence of step 3) sits among the nparity parity bits: the punctured bits come first (the
+// last npunc of the parity), then, when the additional parity is longer than that, the repeated codeword from v_Kldpc on: the repeated parity
+// bits, then the parity itself from its start.
+int apParityIndex(const Prot& p, const Sizes& z, int k) {
+    if (k < z.npunc) return p.nparity - z.npunc + k;
+    const int j = k - z.npunc;
+    return j < z.nrep ? j % p.nparity : j - z.nrep;
+}
+
+// Block interleaver of 6.5.2.10 and bit demultiplexer and mapper of 6.5.2.11: word (rows * eta bits, written in columns) to rows cells.
+std::vector<cf32> mapWord(const Prot& p, const std::vector<uint8_t>& word, int rows) {
+    const auto& cons = signallingConstellation(p.nuc);
+    std::vector<cf32> cells(rows);
+    for (int i = 0; i < rows; i++) {
+        int label = 0;
+        for (int j = 0; j < p.eta; j++) label = (label << 1) | word[((p.eta == 2 ? j : (i + j) % p.eta)) * rows + i];   // y_j = b_{(i+j) mod eta}(i); QPSK is mapped as read (A/322 6.5.2.10)
+        cells[i] = cons[label];
+    }
+    return cells;
+}
+
+// The reverse for soft bits: the LLR of every bit of `word` (rows * eta, the layout of mapWord) from the cells; w (optional): each cell's channel state.
+std::vector<float> demapWord(const Prot& p, const cf32* cells, int rows, float noiseVar, const float* w) {
+    const auto& cons = signallingConstellation(p.nuc);
+    const int M = 1 << p.eta;
+    std::vector<float> word((size_t)rows * p.eta, 0.f);
+    float nv = std::max(noiseVar, 1e-4f);
+    for (int i = 0; i < rows; i++) {
+        float best0[8], best1[8];
+        for (int j = 0; j < p.eta; j++) best0[j] = best1[j] = 1e30f;
+        for (int lab = 0; lab < M; lab++) {
+            float d = std::norm(cells[i] - cons[lab]);
+            for (int j = 0; j < p.eta; j++) {
+                if ((lab >> (p.eta - 1 - j)) & 1) best1[j] = std::min(best1[j], d); else best0[j] = std::min(best0[j], d);
+            }
+        }
+        const float g = w ? w[i] : 1.f;
+        for (int j = 0; j < p.eta; j++) word[((p.eta == 2 ? j : (i + j) % p.eta)) * rows + i] = (best1[j] - best0[j]) / nv * g;
+    }
+    return word;
+}
+
 // Encodes ksig information bits: scrambling, BCH, LDPC, parity permutation, repetition, puncturing, then the block interleaver, bit
-// demultiplexer and the constellation. Returns the cells.
-std::vector<cf32> encodeBlock(const Prot& p, std::vector<uint8_t> bits) {
+// demultiplexer and the constellation. Returns the cells. With apK > 0 (L1B_L1_Detail_additional_parity_mode) and apOut, the additional parity
+// cells of this block (to be sent in the frame before) are returned in apOut.
+std::vector<cf32> encodeBlock(const Prot& p, std::vector<uint8_t> bits, int apK = 0, std::vector<cf32>* apOut = nullptr) {
     const int ksig = (int)bits.size();
     Sizes z = sizesFor(p, ksig);
     auto scr = scramblerBits(ksig);
@@ -138,36 +188,22 @@ std::vector<cf32> encodeBlock(const Prot& p, std::vector<uint8_t> bits) {
     for (int i = 0; i < z.nrep; i++) word.push_back(cw[p.kldpc + i % p.nparity]);
     for (int i = 0; i < p.nparity - z.npunc; i++) word.push_back(cw[p.kldpc + i]);
     if ((int)word.size() != z.total) return {};
-    const auto& cons = signallingConstellation(p.nuc);
-    std::vector<cf32> cells(z.rows);
-    for (int i = 0; i < z.rows; i++) {
-        int label = 0;
-        for (int j = 0; j < p.eta; j++) label = (label << 1) | word[((p.eta == 2 ? j : (i + j) % p.eta)) * z.rows + i];   // y_j = b_{(i+j) mod eta}(i); QPSK is mapped as read (A/322 6.5.2.10)
-        cells[i] = cons[label];
+    if (apOut) {
+        std::vector<uint8_t> ap;
+        const int nap = apBitsOf(p, z, apK);
+        for (int k = 0; k < nap; k++) ap.push_back(cw[p.kldpc + apParityIndex(p, z, k)]);
+        *apOut = nap > 0 ? mapWord(p, ap, nap / p.eta) : std::vector<cf32>();
     }
-    return cells;
+    return mapWord(p, word, z.rows);
 }
 
 // The reverse. Returns the ksig information bits (after descrambling) or false when LDPC or BCH fail.
 // w (optional): the channel state of each cell (|h|^2 against its mean): the cell's soft bits are those of noise noiseVar / w
-bool decodeBlock(const Prot& p, const cf32* cells, float noiseVar, int ksig, std::vector<uint8_t>& out, int* iters, const float* w = nullptr) {
+// ap (optional): apRows cells of additional parity sent in the frame before (noise apNoise, channel state apW) are combined with the parity.
+bool decodeBlock(const Prot& p, const cf32* cells, float noiseVar, int ksig, std::vector<uint8_t>& out, int* iters, const float* w = nullptr,
+                 const cf32* ap = nullptr, int apRows = 0, float apNoise = 0.f, const float* apW = nullptr) {
     Sizes z = sizesFor(p, ksig);
-    const auto& cons = signallingConstellation(p.nuc);
-    const int M = 1 << p.eta;
-    std::vector<float> word(z.total, 0.f);
-    float nv = std::max(noiseVar, 1e-4f);
-    for (int i = 0; i < z.rows; i++) {
-        float best0[8], best1[8];
-        for (int j = 0; j < p.eta; j++) best0[j] = best1[j] = 1e30f;
-        for (int lab = 0; lab < M; lab++) {
-            float d = std::norm(cells[i] - cons[lab]);
-            for (int j = 0; j < p.eta; j++) {
-                if ((lab >> (p.eta - 1 - j)) & 1) best1[j] = std::min(best1[j], d); else best0[j] = std::min(best0[j], d);
-            }
-        }
-        const float g = w ? w[i] : 1.f;
-        for (int j = 0; j < p.eta; j++) word[((p.eta == 2 ? j : (i + j) % p.eta)) * z.rows + i] = (best1[j] - best0[j]) / nv * g;
-    }
+    std::vector<float> word = demapWord(p, cells, z.rows, noiseVar, w);
     auto pos = infoPositions(p, z.nouter);
     std::vector<float> llr(16200, 0.f);
     for (int i = 0; i < p.kldpc; i++) llr[i] = 30.f;   // zero padding bits are known zeros
@@ -175,6 +211,10 @@ bool decodeBlock(const Prot& p, const cf32* cells, float noiseVar, int ksig, std
     std::vector<float> par(p.nparity, 0.f);
     for (int i = 0; i < z.nrep; i++) par[i % p.nparity] += word[z.nouter + i];
     for (int i = 0; i < p.nparity - z.npunc; i++) par[i] += word[z.nouter + z.nrep + i];
+    if (ap && apRows > 0) {   // the additional parity: more looks at the punctured bits (and at the parity), their LLRs add
+        const std::vector<float> al = demapWord(p, ap, apRows, apNoise, apW);
+        for (int k = 0; k < apRows * p.eta; k++) par[apParityIndex(p, z, k)] += al[k];
+    }
     // undo the group-wise permutation (X_pi(j) = Y_j) and the parity interleaver
     std::vector<float> x(p.nparity, 0.f);
     for (int j = p.ngInfo; j < 45; j++) {
@@ -307,7 +347,15 @@ int l1DetailCells(int sizeBytes, int mode) {
     return sg.n * sizesFor(protFor(true, mode), sg.ksig).rows;
 }
 
-std::vector<cf32> encodeL1Detail(const std::vector<uint8_t>& bits, int mode) {
+int l1DetailApCells(int sizeBytes, int mode, int apMode) {
+    if (mode < 1 || mode > 7 || sizeBytes < 25 || apMode < 1 || apMode > 2) return 0;
+    Seg sg = segmentsFor(sizeBytes, mode);
+    const Prot p = protFor(true, mode);
+    return sg.n * apBitsOf(p, sizesFor(p, sg.ksig), apMode) / p.eta;
+}
+
+std::vector<cf32> encodeL1Detail(const std::vector<uint8_t>& bits, int mode, int apMode, std::vector<cf32>* apOut) {
+    if (apOut) apOut->clear();
     if (mode < 1 || mode > 7 || bits.size() % 8 || bits.size() < 200) return {};
     Prot p = protFor(true, mode);
     Seg sg = segmentsFor((int)bits.size() / 8, mode);
@@ -316,14 +364,17 @@ std::vector<cf32> encodeL1Detail(const std::vector<uint8_t>& bits, int mode) {
         std::vector<uint8_t> part(sg.ksig, 0);   // consecutive pieces, the last one padded with zeros
         size_t from = (size_t)i * sg.ksig;
         for (int k = 0; k < sg.ksig && from + k < bits.size(); k++) part[k] = bits[from + k];
-        auto c = encodeBlock(p, part);
+        std::vector<cf32> ap;
+        auto c = encodeBlock(p, part, apMode, apOut ? &ap : nullptr);
         if (c.empty()) return {};
         cells.insert(cells.end(), c.begin(), c.end());
+        if (apOut) apOut->insert(apOut->end(), ap.begin(), ap.end());   // the additional parity of the segments, one after the other
     }
     return cells;
 }
 
-bool decodeL1Detail(const cf32* cells, int nCells, float noiseVar, int mode, int sizeBytes, std::vector<uint8_t>& bits, int* iters, const float* weights) {
+bool decodeL1Detail(const cf32* cells, int nCells, float noiseVar, int mode, int sizeBytes, std::vector<uint8_t>& bits, int* iters, const float* weights,
+                    const L1ApInput* ap) {
     if (mode < 1 || mode > 7 || sizeBytes < 25 || nCells < l1DetailCells(sizeBytes, mode)) {
         DIAG_DEBUG_EVERY(934844, 5.0, "ATSC 3.0 L1-Detail decoding was refused: mode %d (valid 1 to 7), %d bytes (at least 25) and %d cells.", mode, sizeBytes, nCells);
         return false;
@@ -331,10 +382,19 @@ bool decodeL1Detail(const cf32* cells, int nCells, float noiseVar, int mode, int
     Prot p = protFor(true, mode);
     Seg sg = segmentsFor(sizeBytes, mode);
     int rows = sizesFor(p, sg.ksig).rows;
+    // the additional parity of the frame before: the cells of the segments one after the other, as many as the L1-Detail of this size has for the mode
+    int apRows = 0;
+    if (ap && ap->mode >= 1 && ap->mode <= 2) {
+        apRows = apBitsOf(p, sizesFor(p, sg.ksig), ap->mode) / p.eta;
+        if (apRows <= 0 || ap->cells.size() < (size_t)sg.n * apRows) apRows = 0;
+    }
+    const bool apW = apRows > 0 && ap->weights.size() >= ap->cells.size();
     bits.clear();
     for (int i = 0; i < sg.n; i++) {
         std::vector<uint8_t> part;
-        if (!decodeBlock(p, cells + (size_t)i * rows, noiseVar, sg.ksig, part, iters, weights ? weights + (size_t)i * rows : nullptr)) {
+        if (!decodeBlock(p, cells + (size_t)i * rows, noiseVar, sg.ksig, part, iters, weights ? weights + (size_t)i * rows : nullptr,
+                         apRows > 0 ? ap->cells.data() + (size_t)i * apRows : nullptr, apRows, apRows > 0 ? ap->noise : 0.f,
+                         apW ? ap->weights.data() + (size_t)i * apRows : nullptr)) {
             DIAG_DEBUG_EVERY(467118, 5.0, "ATSC 3.0 L1-Detail segment %d of %d failed to decode, so the whole L1-Detail is dropped.", i + 1, sg.n);
             return false;
         }

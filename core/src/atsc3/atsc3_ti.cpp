@@ -180,5 +180,109 @@ int htiBlocksInTiBlock(int nFecIf, int nTi, int s) {
     return s < nTi - rem ? base : base + 1;
 }
 
+// ---- inter-subframe HTI
+
+HtiInterTx::HtiInterTx(int cells, int nIu, int nFecMax, bool ci, int eta, const std::vector<cf32>& cons)
+    : nr_(cells), niu_(std::max(1, nIu)), nmax_(nFecMax), eta_(eta), ci_(ci) {
+    lIu_ = nr_ / niu_;
+    nLarge_ = nr_ % niu_;
+    // initial state: branch i takes i * (L_IU + 1) cells when i < N_large, else i * L_IU (none for branch 0), one branch after the other
+    initOffset_.assign((size_t)niu_ + 1, 0);
+    for (int i = 0; i < niu_; i++) initOffset_[(size_t)i + 1] = initOffset_[(size_t)i] + i * (lIu_ + (i < nLarge_ ? 1 : 0));
+    const int total = initOffset_[(size_t)niu_];
+    if (total > 0 && !cons.empty()) {
+        auto bits = bbScrambleSequence(total * eta_);
+        for (int q = 0; q < total; q++) {
+            int label = 0;
+            for (int b = 0; b < eta_; b++) label = (label << 1) | bits[(size_t)q * eta_ + b];
+            init_.push_back(cons[(size_t)label % cons.size()]);
+        }
+    } else init_.assign((size_t)total, cf32(0, 0));
+}
+
+bool HtiInterTx::matches(int cells, int nIu, int nFecMax, bool ci, int eta) const {
+    return cells == nr_ && std::max(1, nIu) == niu_ && nFecMax == nmax_ && ci == ci_ && eta == eta_;
+}
+
+cf32 HtiInterTx::initCell(int branch, long subframe, int visit) const {
+    const int visits = lIu_ + (branch < nLarge_ ? 1 : 0);
+    const size_t at = (size_t)initOffset_[(size_t)branch] + (size_t)subframe * visits + visit;
+    return at < init_.size() ? init_[at] : cf32(0, 0);
+}
+
+std::vector<cf32> HtiInterTx::push(const std::vector<cf32>& fecBlocks, int nFec) {
+    if (nFec < 1 || nFec > nmax_ || fecBlocks.size() != (size_t)nFec * nr_) return {};
+    const std::vector<cf32> stream = htiInterleave(fecBlocks, nr_, nFec, nmax_, ci_);
+    std::vector<std::vector<cf32>> rows((size_t)nr_);
+    for (int p = 0; p < nr_; p++) rows[(size_t)p].assign(stream.begin() + (long)p * nFec, stream.begin() + (long)(p + 1) * nFec);
+    rows_.push_back(std::move(rows));
+    nfec_.push_back(nFec);
+    if ((int)rows_.size() > niu_) { rows_.pop_front(); nfec_.pop_front(); }
+    const long m = count_++;   // this subframe
+    std::vector<cf32> out;
+    for (int p = 0; p < nr_; p++) {
+        const int i = p % niu_;
+        if (m - i < 0) out.push_back(initCell(i, m, p / niu_));
+        else { const auto& r = rows_[rows_.size() - 1 - (size_t)i][(size_t)p]; out.insert(out.end(), r.begin(), r.end()); }
+    }
+    return out;
+}
+
+std::vector<int> HtiInterTx::numFecList() const {
+    std::vector<int> l((size_t)niu_, 1);
+    for (int k = 0; k < niu_; k++)
+        if (count_ - 1 - k >= 0 && (size_t)k < nfec_.size()) l[(size_t)k] = nfec_[nfec_.size() - 1 - (size_t)k];
+    return l;
+}
+
+HtiInterRx::HtiInterRx(int cells, int nIu, int nFecMax, bool ci) : nr_(cells), niu_(std::max(1, nIu)), nmax_(nFecMax), ci_(ci) {}
+
+bool HtiInterRx::matches(int cells, int nIu, int nFecMax, bool ci) const { return cells == nr_ && std::max(1, nIu) == niu_ && nFecMax == nmax_ && ci == ci_; }
+
+bool HtiInterRx::push(const std::vector<cf32>& cells, const std::vector<float>* weights, const std::vector<int>& numFec, std::vector<std::vector<cf32>>& blocks,
+                      std::vector<std::vector<float>>* wblocks) {
+    blocks.clear();
+    if (wblocks) wblocks->clear();
+    if ((int)numFec.size() < niu_) { hist_.clear(); return false; }
+    const bool haveW = weights && weights->size() == cells.size();
+    Sub sub;
+    sub.rows.resize((size_t)nr_);
+    if (haveW) sub.w.resize((size_t)nr_);
+    size_t pos = 0;
+    for (int p = 0; p < nr_; p++) {
+        const size_t len = (size_t)std::max(0, numFec[(size_t)(p % niu_)]);
+        if (len == 0 || pos + len > cells.size()) { hist_.clear(); return false; }
+        sub.rows[(size_t)p].assign(cells.begin() + (long)pos, cells.begin() + (long)(pos + len));
+        if (haveW) sub.w[(size_t)p].assign(weights->begin() + (long)pos, weights->begin() + (long)(pos + len));
+        pos += len;
+    }
+    if (pos != cells.size()) { hist_.clear(); return false; }
+    hist_.push_back(std::move(sub));
+    if ((int)hist_.size() > niu_) hist_.pop_front();
+    if ((int)hist_.size() < niu_) return true;   // the interleaving frame that began in the oldest of these is complete only with this subframe
+    const int nFec = numFec[(size_t)(niu_ - 1)];   // the IF that began niu - 1 subframes ago
+    if (nFec < 1 || nFec > nmax_) { hist_.clear(); return false; }
+    std::vector<cf32> stream;
+    std::vector<cf32> wstream;
+    for (int p = 0; p < nr_; p++) {
+        const Sub& s = hist_[(size_t)(p % niu_)];   // hist_[0] is the subframe the IF began in
+        const auto& r = s.rows[(size_t)p];
+        if ((int)r.size() != nFec) { hist_.clear(); return false; }
+        stream.insert(stream.end(), r.begin(), r.end());
+        if (haveW) for (float v : s.w[(size_t)p]) wstream.emplace_back(v, 0.f);
+    }
+    const std::vector<cf32> de = htiDeinterleave(stream, nr_, nFec, nmax_, ci_);
+    std::vector<cf32> dw;
+    if (haveW) dw = htiDeinterleave(wstream, nr_, nFec, nmax_, ci_);   // the weights through the same de-interleaver (as real parts)
+    for (int f = 0; f < nFec && (size_t)(f + 1) * nr_ <= de.size(); f++) {
+        blocks.emplace_back(de.begin() + (long)f * nr_, de.begin() + (long)(f + 1) * nr_);
+        if (wblocks && haveW && dw.size() == de.size()) {
+            wblocks->emplace_back((size_t)nr_);
+            for (int i = 0; i < nr_; i++) wblocks->back()[(size_t)i] = dw[(size_t)f * nr_ + i].real();
+        }
+    }
+    return true;
+}
+
 } // namespace atsc3
 } // namespace dect2
