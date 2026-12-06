@@ -632,6 +632,7 @@ EXPORT int airspyhf_stop(ahf_dev* d) {
 
 // ---- radios: the optional functions the drivers use for error texts, tuning ranges, direct sampling and the bladeRF 1's FPGA
 EXPORT int rtlsdr_get_tuner_type(rtl_dev*) { return fake_state("rtl.tuner") > 0 ? (int)fake_state("rtl.tuner") : fake_state("rtl.v4") == 1 ? 6 : 5; }   // R828D on the V4, else R820T (rtl.tuner: another)
+EXPORT int rtlsdr_set_tuner_gain_ext(rtl_dev*, int l, int m, int v) { rec("rtl.extLna", l); rec("rtl.extMixer", m); rec("rtl.extVga", v); count("rtl.extCalls"); return 0; }   // #233
 EXPORT int rtlsdr_set_direct_sampling(rtl_dev*, int on) { rec("rtl.ds", on); rec("rtl.dsCalls", std::max(0.0, fake_state("rtl.dsCalls")) + 1); return 0; }
 EXPORT const char* bladerf_strerror(int e) { return e == -7 ? "No device(s) available" : e == -2 ? "Value out of range" : "Unexpected error"; }
 EXPORT const char* bladerf_get_board_name(bl_dev*) { return fake_state("blade.v1") == 1 ? "bladerf1" : "bladerf2"; }

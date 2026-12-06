@@ -711,6 +711,13 @@ static void radioSettingsChecks(const char* dir, const char* ext) {
             CHECK(src->retune(t, e) && st("rtl.agc") == 1, "RTL AGC on: %.0f", st("rtl.agc"));
             t.radio.erase("rtlagc");
             CHECK(src->retune(t, e) && st("rtl.agc") == 0, "RTL AGC off again: %.0f", st("rtl.agc"));
+            // #233: the R82xx's LNA / mixer / VGA by hand; untouched while all three are -1
+            CHECK(hasSetting(d, "gain.lna") && hasSetting(d, "gain.mixer") && hasSetting(d, "gain.vga") && st("rtl.extCalls") == kNone, "RTL stages listed, no call by default (%.0f)", st("rtl.extCalls"));
+            t.radio["gain.lna"] = "12"; t.radio["gain.vga"] = "3";
+            CHECK(src->retune(t, e) && st("rtl.extLna") == 12 && st("rtl.extMixer") == 8 && st("rtl.extVga") == 3, "RTL stages by hand: %.0f/%.0f/%.0f", st("rtl.extLna"), st("rtl.extMixer"), st("rtl.extVga"));
+            t.radio["gain.lna"] = "40";
+            CHECK(src->retune(t, e) && st("rtl.extLna") == 15, "RTL stage above 15 held at 15, not rejected: %.0f", st("rtl.extLna"));
+            t.radio.erase("gain.lna"); t.radio.erase("gain.vga");
             src->stop();
         }
         src.reset();
