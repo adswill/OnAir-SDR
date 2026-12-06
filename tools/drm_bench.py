@@ -6,7 +6,7 @@ import glob, json, math, os, re, struct, subprocess, sys, tempfile, time, wave, 
 from concurrent.futures import ThreadPoolExecutor
 
 REAL = [  # file pattern (after unzipping), sample rate, format
-    ("cnr1_xhe*.cs8", 250000, "cs8"),
+    ("onair_drm_11.695MHz_0.25Msps_*.cs8", 250000, "cs8"),
     ("drmplus_105.096MHz_2Msps.cf32", 2000000, "cf32"),
 ]
 # representative setup per mode: occupancy index, QAM, sample rate (DRM+ needs a wide input)
@@ -95,7 +95,7 @@ def threshold(tool, mode, tmp, channel):
         return runs[s]
     r = at(HIGH)
     if r is None: return {"threshold_db": None, "note": "no test signal"}
-    if not passes(r): return {"threshold_db": None, "note": "fails at %d dB" % HIGH}
+    if not passes(r): return {"threshold_db": None, "note": "fails at %d dB (%s%% audio ok)" % (HIGH, r["audio_ok_pct"])}
     lo, hi = LOW - 1, HIGH   # hi passes; lo fails (or is below the range)
     if passes(at(LOW)): return {"threshold_db": LOW, "note": "passes at %d dB (or lower)" % LOW}
     lo = LOW
