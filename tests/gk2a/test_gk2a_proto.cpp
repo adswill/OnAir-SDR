@@ -76,7 +76,7 @@ int main() {
         for (const auto& p : a.products()) {
             if (p->channelIdx == 12) { checkPic(*p, ir, "IR105"); pics++; CHECK(p->segsTotal == 4 && p->segsDone == 4 && p->kind == goes::KFullDisk, "segments"); }
             else if (p->channelIdx == 2) { checkPic(*p, vi, "VI006"); pics++; }
-            else if (p->kind == goes::KAdmin) { texts++; CHECK(p->text.find("OnAir GK-2A") != std::string::npos, "text"); }
+            else if (p->kind == goes::KAdmin) { texts++; CHECK(p->text.find("OnAir SDR GK-2A") != std::string::npos, "text"); }
         }
         CHECK(pics == 2 && texts == 2, "%d pictures, %d texts", pics, texts);
         CHECK(a.crcErrors == 0 && a.fileErrors == 0 && a.files == 10, "%llu files, %llu CRC, %llu errors", (unsigned long long)a.files, (unsigned long long)a.crcErrors, (unsigned long long)a.fileErrors);

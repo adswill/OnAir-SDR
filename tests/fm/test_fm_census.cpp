@@ -20,7 +20,7 @@ static void one(double rate, double centreMhz, double secs, const std::vector<Tx
     const size_t n = (size_t)(secs * rate);
     std::vector<cf32> x(n, cf32(0, 0));
     for (const Tx& t : txs) {
-        FmGenConfig c; c.rate = rate; c.cnrDb = 200; c.cfoHz = (t.mhz - centreMhz) * 1e6 + t.cfo; c.stereo = t.stereo; c.pi = t.pi; c.ps = t.ps;
+        FmGenConfig c; c.rate = rate; c.cnrDb = 200; c.cfoHz = (t.mhz - centreMhz) * 1e6 + t.cfo; c.stereo = t.stereo; c.pi = t.pi; c.ps = t.ps; c.rt = "OnAir FM test signal";
         FmGenerator g(c);
         std::vector<cf32> y; g.generate(n, y);
         const float a = (float)std::pow(10.0, t.dB / 20);
