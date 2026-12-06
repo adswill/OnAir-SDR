@@ -2,6 +2,8 @@
 #   gh workflow run drm-bench.yml -R adswill/OnAir-SDR --ref <branch> [-f ref=<branch or tag to compare against>]
 name: DRM bench
 on:
+  push:
+    branches: [feat52-d10]   # a new workflow cannot be dispatched before it is on main
   workflow_dispatch:
     inputs:
       ref:
