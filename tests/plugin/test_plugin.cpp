@@ -522,7 +522,7 @@ void testInstall() {
     {
         const fs::path pd = env.dir / "plugins" / "fake";
         writeFile(pd / "data" / "keep.txt", "saved");
-        std::string mf2 = manifestFor(base(gFake)); mf2.replace(mf2.find("1.2.3"), 5, "1.3.0"); mf2.replace(mf2.find("\"max\":10"), 9, "\"max\":50");
+        std::string mf2 = manifestFor(base(gFake)); mf2.replace(mf2.find("1.2.3"), 5, "1.3.0"); mf2.replace(mf2.find("\"max\":10"), 8, "\"max\":50");
         CHECK(m.installBytes(zipStore({{"manifest.json", std::vector<uint8_t>(mf2.begin(), mf2.end())}, {base(gFake), libBytes}}), id, err), "update: %s", err.c_str());
         CHECK(fs::exists(pd / "data" / "keep.txt") && readAll((pd / "data" / "keep.txt").string()) == "saved", "update keeps the plugin's data folder");
         Entry e; m.find("fake", e);
