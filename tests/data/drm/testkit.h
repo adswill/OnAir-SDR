@@ -72,6 +72,18 @@ inline Gen withTone(Gen g, double rate, double offsetHz, double dbAbove) {
         for (size_t i = 0; i < n; i++) { o[i] += a * cf32(std::polar(1.0, *ph)); *ph += step; if (*ph > 2 * M_PI) *ph -= 2 * M_PI; }
     };
 }
+// phase noise of the oscillators: a Wiener phase walk with the given 3 dB linewidth (Hz), the same for every carrier of a symbol (the common phase error)
+inline Gen withPhaseNoise(Gen g, double rate, double linewidthHz, uint32_t seed = 11) {
+    auto ph = std::make_shared<double>(0.0);
+    auto rng = std::make_shared<std::mt19937>(seed);
+    const float sd = (float)std::sqrt(2 * M_PI * linewidthHz / rate);
+    return [g, ph, rng, sd](cf32* o, size_t n) {
+        g(o, n);
+        dect2::normal_distribution<float> nd(0.f, sd);
+        for (size_t i = 0; i < n; i++) { *ph += (double)nd(*rng); o[i] *= cf32(std::polar(1.0, *ph)); }
+        *ph = std::fmod(*ph, 2 * M_PI);
+    };
+}
 // 8 bit quantisation like a HackRF: scaled to the given rms (the signal has an rms of 0.2), rounded to 256 levels, clipped
 inline Gen withQuantize8(Gen g, double rmsTarget) {
     const float gain = (float)(rmsTarget / 0.2 * 128.0);
