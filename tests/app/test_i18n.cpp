@@ -152,6 +152,8 @@ int main(int argc, char** argv) {
         }
         std::printf("%s: %zu entries, %d stale, %d with other conversions; warning: %d texts without a translation%s\n",
                     langs[li].code, cat.size(), stale, badFmt, missing, sample.c_str());
+        // Simplified Chinese is complete: only the two NUL-joined combo lists (read as one text by this scan, translated item by item) may stay open
+        if (!std::strcmp(langs[li].code, "zh")) CHECK(missing <= 2, "zh.txt lacks %d texts of the sources (issue #375: the catalog must stay complete)", missing);
     }
 
     // the lookup
