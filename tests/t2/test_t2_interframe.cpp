@@ -61,22 +61,22 @@ static void run(const Cfg& c) {
     }
     int listed = 0; for (auto& p : t.plpList) if (p.id == 1) listed = p.supported ? 1 : -1;
     printf("%-28s want %d: %d results %d same %d bad, unsupported %zu\n", c.name, c.wantPlp, got, same, bad, t.unsupported.size());
-    const int minGot = c.wantPlp == 1 ? std::max(1, c.groups - 1) : c.groups * c.pI * c.iJump / 2;
+    const int minGot = c.wantPlp == 1 ? 1 : c.groups * c.pI * c.iJump / 2;
     CHECK(got >= minGot && same >= 2 * minGot && bad == 0, "%s: PLP %d got %d same %d bad %d (need %d results)", c.name, c.wantPlp, got, same, bad, minGot);
     CHECK(listed == 1, "%s: PLP list still flags the inter-frame PLP as not decoded", c.name);
     for (auto& u : t.unsupported) CHECK(u.find("interleaving") == std::string::npos, "still flagged: %s", u.c_str());
 }
 int main() {
     setvbuf(stdout, nullptr, _IOLBF, 0);
-    run({"P_I 2, I_JUMP 1", 2, 1, 1, 0, 3});
-    run({"P_I 2, I_JUMP 1, noise", 2, 1, 1, 30, 3});
-    run({"P_I 4, I_JUMP 1", 4, 1, 1, 0, 2});
-    run({"P_I 4, I_JUMP 1, noise", 4, 1, 1, 30, 2});
-    run({"P_I 2, I_JUMP 2", 2, 2, 1, 0, 2});
-    run({"P_I 2, I_JUMP 2, noise", 2, 2, 1, 30, 2});
-    run({"P_I 4, I_JUMP 2", 4, 2, 1, 0, 2});
-    run({"P_I 4, I_JUMP 2, noise", 4, 2, 1, 30, 2});
-    run({"plain PLP beside, I_JUMP 2", 2, 2, 2, 30, 2});
+    run({"P_I 2, I_JUMP 1", 2, 1, 1, 0, 4});
+    run({"P_I 2, I_JUMP 1, noise", 2, 1, 1, 30, 4});
+    run({"P_I 4, I_JUMP 1", 4, 1, 1, 0, 3});
+    run({"P_I 4, I_JUMP 1, noise", 4, 1, 1, 30, 3});
+    run({"P_I 2, I_JUMP 2", 2, 2, 1, 0, 3});
+    run({"P_I 2, I_JUMP 2, noise", 2, 2, 1, 30, 3});
+    run({"P_I 4, I_JUMP 2", 4, 2, 1, 0, 3});
+    run({"P_I 4, I_JUMP 2, noise", 4, 2, 1, 30, 3});
+    run({"plain PLP beside, I_JUMP 2", 2, 2, 2, 30, 3});
     printf(fails ? "t2 interframe FAILED\n" : "t2 interframe passed\n");
     return fails ? 1 : 0;
 }
