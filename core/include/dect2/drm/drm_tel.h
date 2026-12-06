@@ -7,6 +7,7 @@
 #include "dect2/common/ring.h"
 #include "drm_afs.h"
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -25,6 +26,9 @@ struct DrmService {
     int programmeType = 0;         // Table 19 (audio services); for data services the application identifier
     std::string programmeName;
     bool conditionalAccess = false;
+    bool audioCa = false, dataCa = false;   // the FAC flags, separately
+    bool alarm = false;            // FAC service descriptor 30: this service carries an alarm announcement now
+    std::string text;              // the text message of this service (every service with text keeps its own)
     // audio description (SDC type 9)
     int audioCoding = -1;          // 0 AAC, 3 xHE-AAC, -1 not known yet
     bool sbr = false;
@@ -110,8 +114,48 @@ struct DrmTelemetry {
     std::string textMessage;     // text message of the audio service
     uint64_t textSegmentsOk = 0, textSegmentsBad = 0;
     std::string status;          // one line: what the receiver is doing
+    // signalling read from the FAC and SDC, shown as it came
+    bool alarm = false;                 // an alarm is signalled: FAC descriptor 30 on a service, or SDC type 6 switching on the alarm bit
+    std::vector<std::string> announcements;   // the announcement types switched on now (SDC type 6), in words
+    bool facToggle = false, facEnhancement = false;
+    int numServicesCode = -1, numAudioServices = -1, numDataServices = -1;   // FAC number of services code and what it means
+    std::vector<std::string> unknownEntities;   // "entity type 10, 6 bytes: 01 02 ..." for the SDC entities this receiver does not interpret
+    std::vector<std::string> regionTexts;       // SDC type 7 regions in words
     std::vector<DrmAltFreq> altFreqs;   // other frequencies of this multiplex and the same programme elsewhere (SDC types 3, 4, 11)
 };
+
+// Fills the signalling part of the telemetry from the last FAC and SDC (header-only so the tests can call it without a receiver).
+inline void drmApplySignalling(DrmTelemetry& t, const drm::FacInfo& f, const drm::SdcInfo& sd) {
+    t.facToggle = f.toggle != 0; t.facEnhancement = f.enhancement; t.numServicesCode = f.numServicesCode;
+    t.numAudioServices = drm::facAudioServices(f.numServicesCode); t.numDataServices = drm::facDataServices(f.numServicesCode);
+    t.alarm = false;
+    for (int i = 0; i < (f.modeE ? 2 : 1); i++) if (!f.svc[i].data && f.svc[i].descriptor == 30) t.alarm = true;
+    t.announcements.clear();
+    for (const auto& a : sd.extra.announcements) {
+        if (drm::announcementHasAlarm(a.switching)) t.alarm = true;
+        for (const auto& n : drm::announcementNames(a.switching)) {
+            bool have = false;
+            for (const auto& x : t.announcements) if (x == n) have = true;
+            if (!have) t.announcements.push_back(n);
+        }
+    }
+    t.unknownEntities.clear();
+    for (const auto& o : sd.extra.others) {
+        std::string x = "entity type " + std::to_string(o.type) + ", " + std::to_string(o.bytes.size()) + " bytes";
+        if (!o.bytes.empty()) {
+            x += ":";
+            for (size_t i = 0; i < o.bytes.size() && i < 16; i++) { char h[8]; snprintf(h, sizeof h, " %02X", o.bytes[i]); x += h; }
+            if (o.bytes.size() > 16) x += " ...";
+        }
+        t.unknownEntities.push_back(x);
+    }
+    t.regionTexts.clear();
+    for (const auto& r : sd.extra.regions) {
+        char b[160];
+        snprintf(b, sizeof b, "area %d: from %d deg %s, %d deg %s, %d deg north and %d deg east", r.id, std::abs(r.latDeg), r.latDeg < 0 ? "south" : "north", std::abs(r.lonDeg), r.lonDeg < 0 ? "west" : "east", r.latExt, r.lonExt);
+        t.regionTexts.push_back(b);
+    }
+}
 
 inline const char* drmServiceKind(const DrmService& s) { return s.audio ? "audio" : "data"; }
 

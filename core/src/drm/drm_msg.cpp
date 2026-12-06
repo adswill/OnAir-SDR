@@ -143,9 +143,59 @@ std::vector<uint8_t> sdcEntityTime(const SdcTime& t) {
     return b;
 }
 
+void sdcParseSchedules(int scheduleId, const uint8_t* b, int len, std::vector<SdcSchedule>& out) {
+    // day code 7 bits, start 11, duration 14: one 4 byte slot; the entity may carry several
+    for (int i = 0; i + 4 <= len; i += 4) {
+        const uint32_t v = ((uint32_t)b[i] << 24) | ((uint32_t)b[i + 1] << 16) | ((uint32_t)b[i + 2] << 8) | b[i + 3];
+        SdcSchedule s; s.id = scheduleId; s.dayCode = (int)(v >> 25); s.startMin = (int)((v >> 14) & 0x7FF); s.durationMin = (int)(v & 0x3FFF);
+        out.push_back(s);
+    }
+}
+
+void sdcParseAltFreq(int nib, const uint8_t* b, int len, SdcAltFreq& a) {
+    a.synchronous = (nib >> 3) & 1; a.enhancement = (nib >> 2) & 1;
+    a.restricted = (nib >> 1) & 1; a.hasRegionSchedule = nib & 1;
+    int i = 0;
+    if (a.restricted && i < len) { a.shortFlags = b[i] >> 4; i++; }
+    if (a.hasRegionSchedule && i < len) { a.region = (b[i] >> 4) & 15; a.schedule = b[i] & 15; i++; }
+    for (; i + 1 < len; i += 2) {
+        const int v = (b[i] << 8) | b[i + 1];
+        const bool e = (v & 0x8000) != 0;
+        a.freqKhz.push_back((v & 0x7FFF) * (e ? 10 : 1));
+        a.modeE.push_back(e ? 1 : 0);
+    }
+}
+
+std::vector<std::string> announcementNames(int mask) {
+    // ES 201 980 SDC type 6: b0 travel, b1 news flash, b2 weather flash, b3 warning/alarm, b4 warning/alarm test, b5-b9 reserved
+    static const char* n[10] = {"travel", "news flash", "weather flash", "warning/alarm", "warning/alarm test",
+                                "reserved b5", "reserved b6", "reserved b7", "reserved b8", "reserved b9"};
+    std::vector<std::string> r;
+    for (int i = 0; i < 10; i++) if (mask & (1 << i)) r.push_back(n[i]);
+    return r;
+}
+
+const char* sdcEntityName(int t) {
+    switch (t) {
+    case 0: return "multiplex description";
+    case 1: return "label";
+    case 2: return "conditional access parameters";
+    case 3: return "alternative frequencies";
+    case 4: return "schedule";
+    case 5: return "application information";
+    case 6: return "announcement support and switching";
+    case 7: return "region definition";
+    case 8: return "time and date";
+    case 9: return "audio information";
+    case 11: return "other services";
+    case 12: return "language and country";
+    case 14: return "packet stream FEC parameters";
+    default: return "";
+    }
+}
+
 void sdcParseExtra(const uint8_t* d, int bytes, SdcExtra& out) {
     int pos = 0;
-    auto bitsAt = [](const uint8_t* b, int off, int n) { int v = 0; for (int i = 0; i < n; i++) v = v << 1 | ((b[(off + i) / 8] >> (7 - (off + i) % 8)) & 1); return v; };
     while (pos + 2 <= bytes) {
         const int len = d[pos] >> 1, ver = d[pos] & 1, typ = d[pos + 1] >> 4, nib = d[pos + 1] & 15;
         if (len == 0 && d[pos + 1] == 0) break;
@@ -153,16 +203,8 @@ void sdcParseExtra(const uint8_t* d, int bytes, SdcExtra& out) {
         const uint8_t* b = d + pos + 2;
         if (ver == 0) {
             if (typ == 2 && len >= 1) { SdcCa c; c.shortId = (nib >> 2) & 3; c.audio = nib & 2; c.data = nib & 1; c.info.assign(b, b + len); out.ca.push_back(c); }
-            else if (typ == 3) {
-                SdcAltFreq a; a.synchronous = (nib >> 3) & 1;
-                const bool restr = (nib >> 1) & 1, rs = nib & 1;
-                int i = 0;
-                if (restr && i < len) { a.shortFlags = b[i] >> 4; i++; }
-                if (rs && i < len) { a.region = (b[i] >> 4) & 15; a.schedule = b[i] & 15; i++; }
-                for (; i + 1 < len; i += 2) a.freqKhz.push_back(((b[i] & 0x7F) << 8) | b[i + 1]);
-                out.altFreq.push_back(a);
-            }
-            else if (typ == 4 && len >= 4) { for (int i = 0; i + 4 <= len; i += 4) { SdcSchedule s; s.id = nib; s.dayCode = bitsAt(b + i, 0, 7); s.startMin = bitsAt(b + i, 7, 11); s.durationMin = bitsAt(b + i, 18, 14); out.schedules.push_back(s); } }
+            else if (typ == 3) { SdcAltFreq a; sdcParseAltFreq(nib, b, len, a); out.altFreq.push_back(a); }
+            else if (typ == 4 && len >= 4) sdcParseSchedules(nib, b, len, out.schedules);
             else if (typ == 6 && len >= 3) { SdcAnnounce a; a.shortFlags = nib; a.otherService = (b[0] >> 7) & 1; a.shortOrAnn = (b[0] >> 5) & 3; a.support = ((b[0] & 15) << 6) | (b[1] >> 2); a.switching = ((b[1] & 3) << 8) | b[2]; out.announcements.push_back(a); }
             else if (typ == 7 && len >= 4) {
                 SdcRegion r; r.id = nib; int lat = b[0]; if (lat > 127) lat -= 256; r.latDeg = lat; int lon = (b[1] << 1) | (b[2] >> 7); if (lon > 255) lon -= 512; r.lonDeg = lon;
@@ -170,11 +212,31 @@ void sdcParseExtra(const uint8_t* d, int bytes, SdcExtra& out) {
             }
             else if (typ == 14 && len >= 3) { SdcPacketFec f; f.streamId = (nib >> 2) & 3; f.r = b[0]; f.c = b[1]; f.packetLen = b[2]; out.packetFec.push_back(f); }
         }
+        if (!*sdcEntityName(typ) && out.others.size() < 32) { SdcOther o; o.type = typ; o.version = ver; o.nibble = nib; o.bytes.assign(b, b + len); out.others.push_back(std::move(o)); }
         pos += 2 + len;
     }
 }
 
-int sdcParse(const uint8_t* d, int bytes, SdcInfo& out) { const int n = drmp::sdcParse(d, bytes, out); SdcExtra e; sdcParseExtra(d, bytes, e); if (!e.schedules.empty() || !e.regions.empty() || !e.announcements.empty() || !e.altFreq.empty() || !e.ca.empty() || !e.packetFec.empty()) out.extra = std::move(e); return n; }
+namespace {
+// A service label as the UI shows it: the same UTF-8 clean-up as the text message (#299), on one line
+std::string cleanLabel(const std::string& in) {
+    std::string t = cleanTextMessage(in);
+    for (char& c : t) if (c == '\n') c = ' ';
+    return t;
+}
+}
+
+int sdcParse(const uint8_t* d, int bytes, SdcInfo& out) {
+    out.otherTypes.clear();   // the list of one parse, not of all of them
+    const int n = drmp::sdcParse(d, bytes, out);
+    for (auto& l : out.label) if (l.present) l.text = cleanLabel(l.text);
+    SdcExtra e; sdcParseExtra(d, bytes, e);
+    // an SDC block carries some of the entities; a kind that did not come in this block keeps what an earlier block gave
+    auto take = [](auto& dst, auto& src) { if (!src.empty()) dst = std::move(src); };
+    take(out.extra.schedules, e.schedules); take(out.extra.regions, e.regions); take(out.extra.announcements, e.announcements);
+    take(out.extra.altFreq, e.altFreq); take(out.extra.ca, e.ca); take(out.extra.packetFec, e.packetFec); take(out.extra.others, e.others);
+    return n;
+}
 
 void sdcBuildBits(int afsIndex, const std::vector<uint8_t>& field, int fieldBytes, std::vector<uint8_t>& bits) {
     bits.clear();

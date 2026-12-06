@@ -552,6 +552,7 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
     suspend fun drmSlide(lastSeq: Long): io.github.adswill.onair.engine.DrmSlide? = if (engine.ready) engine.call("drmSlide") { it.drmSlide(lastSeq) } else null
     /** DRM (#645): one Journaline page; -1 is the root. */
     suspend fun drmServices(): List<io.github.adswill.onair.engine.DrmSvc> = if (engine.ready) engine.call("drmServices") { it.drmServices() } else emptyList()
+    suspend fun drmAlert(): String = if (engine.ready) engine.call("drmAlert") { it.drmAlert() } else ""
     suspend fun drmSelect(id: Int) { if (engine.ready) engine.call("drmSelect") { it.drmSelect(id) } }
     suspend fun drmJournaline(id: Int): io.github.adswill.onair.engine.JlPage? = if (engine.ready) engine.call("drmJournaline") { it.drmJournaline(id) } else null
 

@@ -135,9 +135,12 @@ void hcrSortedList(int numGroups, const int* groupLen, int maxSfb, const int (*s
 
 const uint16_t* swbLong(int rateHz, int& numSfb) {
     if (rateHz == 12000) { numSfb = 42; return kSwbOffset96016; }
+    if (rateHz == 48000) { numSfb = 49; return kSwbOffset96048; }
     numSfb = 46; return kSwbOffset96024;
 }
 const uint16_t* swbShort(int rateHz, int& numSfb) {
+    numSfb = 14;
+    if (rateHz == 48000) return kSwbOffset12048;
     numSfb = 15;
     return rateHz == 12000 ? kSwbOffset12016 : kSwbOffset12024;
 }
@@ -212,16 +215,14 @@ bool skipTns(BitIn& in, bool shortWin) {
     return !in.bad;
 }
 
-// side information of a mono frame
-Result parseSi(const uint8_t* d, size_t bits, int rateHz, Ics& s) {
-    BitIn in(d, bits);
+// ics_info (everything up to the grouping), shared by both channels of a stereo frame
+Result parseIcsInfo(BitIn& in, int rateHz, Ics& s) {
     if (in.get(1) != 0) return kDamaged;                      // ics_reserved_bit
     s.ws = (int)in.get(2);
     s.shape = (int)in.get(1);
     int nLong = 0, nShort = 0;
-    const uint16_t* swbL = swbLong(rateHz, nLong);
-    const uint16_t* swbS = swbShort(rateHz, nShort);
-    (void)swbL; (void)swbS;
+    swbLong(rateHz, nLong);
+    swbShort(rateHz, nShort);
     if (s.shortWin()) {
         s.maxSfb = (int)in.get(4);
         s.grouping = (int)in.get(7);
@@ -236,10 +237,15 @@ Result parseSi(const uint8_t* d, size_t bits, int rateHz, Ics& s) {
         s.numGroups = 1; s.groupLen[0] = 1;
         if (s.maxSfb > nLong) return kDamaged;
     }
+    return in.bad ? kDamaged : kOk;
+}
+
+// one channel: tns_present, pulse, global_gain, sections, scale factors, L and Lc. Intensity codebooks (14, 15) belong to the second channel only; 12 and 13
+// (reserved, noise substitution) do not occur in DRM.
+Result parseChannel(BitIn& in, const uint8_t* d, Ics& s, bool second) {
     s.tns = in.get(1) != 0;
     s.pulse = in.get(1) != 0;
     s.gg = (int)in.get(8);
-    // section data
     const int secBits = s.shortWin() ? 3 : 5, secEsc = (1 << secBits) - 1;
     for (int g = 0; g < s.numGroups; g++) {
         int k = 0;
@@ -250,6 +256,7 @@ Result parseSi(const uint8_t* d, size_t bits, int rateHz, Ics& s) {
             do { inc = (int)in.get(secBits); len += inc; } while (inc == secEsc && !in.bad);
             sc.start = k; sc.end = k + len;
             if (in.bad || len == 0 || sc.end > s.maxSfb) return kDamaged;
+            if (sc.cb == 12 || sc.cb == 13 || ((sc.cb == 14 || sc.cb == 15) && !second)) return kDamaged;
             s.sect[g].push_back(sc);
             k = sc.end;
         }
@@ -272,15 +279,62 @@ Result parseSi(const uint8_t* d, size_t bits, int rateHz, Ics& s) {
         }
     s.L = (int)in.get(14);
     s.Lc = (int)in.get(6);
-    if (in.bad) return kDamaged;
-    s.tnsBegin = in.pos;
-    if (s.tns && !skipTns(in, s.shortWin())) return kDamaged;
-    s.tnsEnd = in.pos;
-    s.dataBegin = in.pos;
-    if (s.pulse) return kUnsupported;
+    return in.bad ? kDamaged : kOk;
+}
+
+bool hasSpectrum(const Ics& s) {
+    for (int g = 0; g < s.numGroups; g++) for (const Sect& sc : s.sect[g]) if (sc.cb && !(sc.cb >= 12 && sc.cb <= 15)) return true;
+    return false;
+}
+
+Result checkLengths(const Ics& s, size_t bits) {
     if (s.L < 0 || s.dataBegin + (size_t)s.L > bits) return kDamaged;
-    if (s.L == 0) { bool any = false; for (int g = 0; g < s.numGroups; g++) for (const Sect& sc : s.sect[g]) if (sc.cb) any = true; if (any) return kDamaged; }
+    if (s.L == 0) { if (hasSpectrum(s)) return kDamaged; }
     else if (s.Lc <= 0) return kDamaged;
+    return kOk;
+}
+
+// One frame: mono (ics_info, channel) or stereo (ics_info, ms data, channel 1, channel 2, TNS data of both, spectral data of both)
+struct Frame {
+    int nch = 1;
+    Ics ch[2];
+    int msMask = 0;
+    std::vector<uint8_t> ms;          // ms_used bits (msMask 1)
+    size_t crcEnd = 0;                // the CRC covers the bits before this position
+};
+
+Result parseFrame(const uint8_t* d, size_t bits, int rateHz, bool stereo, Frame& f) {
+    BitIn in(d, bits);
+    f.nch = stereo ? 2 : 1;
+    Ics& a = f.ch[0];
+    Result r = parseIcsInfo(in, rateHz, a);
+    if (r != kOk) return r;
+    if (stereo) {
+        f.msMask = (int)in.get(2);
+        if (f.msMask == 3) return kDamaged;
+        if (f.msMask == 1) for (int g = 0; g < a.numGroups; g++) for (int b = 0; b < a.maxSfb; b++) f.ms.push_back((uint8_t)in.get(1));
+        if (in.bad) return kDamaged;
+    }
+    r = parseChannel(in, d, a, false);
+    if (r != kOk) return r;
+    Ics& c2 = f.ch[1];
+    if (stereo) {
+        c2.ws = a.ws; c2.shape = a.shape; c2.maxSfb = a.maxSfb; c2.grouping = a.grouping; c2.numGroups = a.numGroups;
+        for (int g = 0; g < 8; g++) c2.groupLen[g] = a.groupLen[g];
+        r = parseChannel(in, d, c2, true);
+        if (r != kOk) return r;
+    }
+    for (int c = 0; c < f.nch; c++) {
+        Ics& s = f.ch[c];
+        s.tnsBegin = in.pos;
+        if (s.tns && !skipTns(in, s.shortWin())) return kDamaged;
+        s.tnsEnd = in.pos;
+    }
+    f.crcEnd = f.ch[f.nch - 1].tnsEnd;
+    a.dataBegin = f.crcEnd;
+    if (stereo) c2.dataBegin = a.dataBegin + (size_t)std::max(0, a.L);
+    for (int c = 0; c < f.nch; c++) if (f.ch[c].pulse) return kUnsupported;
+    for (int c = 0; c < f.nch; c++) { r = checkLengths(f.ch[c], bits); if (r != kOk) return r; }
     return kOk;
 }
 
@@ -419,14 +473,14 @@ void putUnit(BitOut& o, int cb, const int* v) {
     }
 }
 
-std::vector<uint8_t> writeRaw(const Ics& s, const uint8_t* frame, int rateHz) {
-    BitOut o;
-    o.put(0, 3);                                            // ID_SCE
-    o.put(0, 4);                                            // element_instance_tag
-    o.put((uint32_t)s.gg, 8);
+void putIcsInfo(BitOut& o, const Ics& s) {
     o.put(0, 1); o.put((uint32_t)s.ws, 2); o.put((uint32_t)s.shape, 1);
     if (s.shortWin()) { o.put((uint32_t)s.maxSfb, 4); o.put((uint32_t)s.grouping, 7); }
     else { o.put((uint32_t)s.maxSfb, 6); o.put(0, 1); }     // predictor_data_present
+}
+
+// section data to the end of the channel (everything behind global_gain and, for a single channel, ics_info)
+void putChannelBody(BitOut& o, const Ics& s, const uint8_t* frame, int rateHz) {
     const int secBits = s.shortWin() ? 3 : 5, secEsc = (1 << secBits) - 1;
     for (int g = 0; g < s.numGroups; g++)
         for (const Sect& sc : s.sect[g]) {
@@ -447,18 +501,69 @@ std::vector<uint8_t> writeRaw(const Ics& s, const uint8_t* frame, int rateHz) {
     int spBase = 0;
     for (int g = 0; g < s.numGroups; g++) {
         for (const Sect& sc : s.sect[g]) {
-            if (sc.cb == 0) continue;
+            if (sc.cb == 0 || (sc.cb >= 12 && sc.cb <= 15)) continue;   // no spectral data (zero or intensity bands)
             const int cb = sc.cb >= 16 ? 11 : sc.cb;
             const int dim = cbInfo(cb).dim;
+            if (dim <= 0) continue;
             for (int sp = spBase + s.groupLen[g] * swb[sc.start]; sp < spBase + s.groupLen[g] * swb[sc.end]; sp += dim) putUnit(o, cb, s.q + sp);
         }
         spBase += nshort * s.groupLen[g];
+    }
+}
+
+std::vector<uint8_t> writeRaw(const Frame& f, const uint8_t* frame, int rateHz) {
+    BitOut o;
+    if (f.nch == 1) {
+        const Ics& s = f.ch[0];
+        o.put(0, 3);                                        // ID_SCE
+        o.put(0, 4);                                        // element_instance_tag
+        o.put((uint32_t)s.gg, 8);
+        putIcsInfo(o, s);
+        putChannelBody(o, s, frame, rateHz);
+    } else {
+        o.put(1, 3);                                        // ID_CPE
+        o.put(0, 4);                                        // element_instance_tag
+        o.put(1, 1);                                        // common_window
+        putIcsInfo(o, f.ch[0]);
+        o.put((uint32_t)f.msMask, 2);
+        for (uint8_t m : f.ms) o.put(m, 1);
+        for (int c = 0; c < 2; c++) {
+            o.put((uint32_t)f.ch[c].gg, 8);
+            putChannelBody(o, f.ch[c], frame, rateHz);
+        }
     }
     o.put(7, 3);                                            // ID_END
     return o.b;
 }
 
 } // namespace
+
+namespace aac {
+// A DRM AAC frame (mono or stereo) to an ordinary AAC-LC raw data block. status: 0 ok, 1 damaged, 2 uses a tool that is not decoded (pulse data).
+std::vector<uint8_t> frameToRaw(const uint8_t* data, int len, uint8_t crc, int rateHz, bool stereo, int& status) {
+    status = 1;
+    if (len < 4) return {};
+    auto f = std::make_unique<Frame>();
+    const Result r = parseFrame(data, (size_t)len * 8, rateHz, stereo, *f);
+    if (r == kDamaged) { DIAG_DEBUG_EVERY(118817, 5, "The side information of a DRM AAC frame is damaged, so the frame is replaced by a faded gap."); return {}; }
+    // the CRC of the super frame covers the side information and the TNS data
+    {
+        std::vector<uint8_t> b(f->crcEnd);
+        for (size_t i = 0; i < f->crcEnd; i++) b[i] = (uint8_t)((data[i >> 3] >> (7 - (i & 7))) & 1);
+        if (crc8(b.data(), b.size()) != crc) { DIAG_DEBUG_EVERY(949144, 5, "A DRM AAC frame failed the CRC-8 of the audio super frame over its side information, so the frame is replaced by a faded gap."); return {}; }
+    }
+    if (r == kUnsupported) { DIAG_DEBUG_EVERY(788338, 5, "A DRM AAC frame uses a coding tool OnAir SDR does not decode, so the frame is replaced by silence."); status = 2; return {}; }
+    std::vector<uint8_t> bits;
+    for (int c = 0; c < f->nch; c++) {
+        Ics& s = f->ch[c];
+        bits.resize((size_t)s.L);
+        for (int i = 0; i < s.L; i++) { const size_t p = s.dataBegin + (size_t)i; bits[(size_t)i] = (uint8_t)((data[p >> 3] >> (7 - (p & 7))) & 1); }
+        if (!hcrDecode(s, rateHz, bits.data())) { DIAG_DEBUG_EVERY(570149, 5, "The Huffman codeword reordering of a DRM AAC frame could not be decoded, so the frame is replaced by a faded gap."); return {}; }
+    }
+    status = 0;
+    return writeRaw(*f, data, rateHz);
+}
+} // namespace aac
 
 // ---------------------------------------------------------------- the decoder
 
@@ -490,17 +595,17 @@ struct AacCoreDecoder::Impl {
     }
     bool open() {
         close();
-        // AudioSpecificConfig: AAC-LC, core rate, mono, 960 samples per frame
+        // AudioSpecificConfig: AAC-LC, core rate, mono or stereo, 960 samples per frame
         BitOut a;
         a.put(2, 5);
-        a.put(rate == 12000 ? 9u : 6u, 4);
-        a.put(1, 4);
+        a.put(rate == 12000 ? 9u : rate == 48000 ? 3u : 6u, 4);
+        a.put(stereo ? 2u : 1u, 4);
         a.put(1, 1); a.put(0, 1); a.put(0, 1);
         const AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_AAC);
         if (!codec) {
             std::shared_ptr<UsacExternalDecoder> e = usac_ext::shared();
             std::string why;
-            if (e && e->open(a.b, rate, 1, why)) { ext = e; return true; }
+            if (e && e->open(a.b, rate, stereo ? 2 : 1, why)) { ext = e; return true; }
             DIAG_DEBUG(557861, "This build has no FFmpeg AAC decoder and no platform AAC decoder took the stream, so the DRM AAC core decoder cannot start.");
             lastError = e ? (why.empty() ? "the phone's AAC decoder would not open" : why) : "no AAC decoder in this build";
             return false;
@@ -524,8 +629,7 @@ bool AacCoreDecoder::configure(int rateHz, bool stereo, std::string* why) {
     Impl& d = *p_;
     d.rate = rateHz; d.stereo = stereo;
     d.unsupported = d.damaged = d.decoded = 0;
-    if (rateHz != 12000 && rateHz != 24000) { DIAG(645836, "The DRM AAC core rate of %d Hz is not supported (only 12000 and 24000 Hz are), so this service stays silent.", rateHz); if (why) *why = "AAC core rate not supported"; return false; }
-    if (stereo) { DIAG(602727, "A DRM AAC stereo service at %d Hz is not supported yet (it was not verified against a real stream), so this service stays silent.", rateHz); if (why) *why = "AAC stereo (not verified against a real stream)"; return false; }
+    if (rateHz != 12000 && rateHz != 24000 && rateHz != 48000) { DIAG(645836, "The DRM AAC core rate of %d Hz is not supported (only 12000, 24000 and 48000 Hz are), so this service stays silent.", rateHz); if (why) *why = "AAC core rate not supported"; return false; }
     if (!d.open()) { if (why) *why = d.lastError; return false; }
     return true;
 }
@@ -541,49 +645,42 @@ void AacCoreDecoder::release() { p_->close(); }
 AacFrameStatus AacCoreDecoder::frame(const uint8_t* data, int len, uint8_t crc, std::vector<float>& out) {
     Impl& d = *p_;
     const size_t start = out.size();
+    const size_t nch = d.stereo ? 2 : 1;
+    const size_t fs = (size_t)kFrame * nch;             // floats of one frame, interleaved
     // a frame that is lost: the last good one fades out over the frame, later ones are silent; the first good frame after a loss fades in
     // (its overlap with the missing frame is wrong)
     auto lost = [&](AacFrameStatus st) {
-        out.resize(start + (size_t)kFrame, 0.f);
-        if (d.fades && d.prevOk && d.last.size() == (size_t)kFrame)
-            for (int i = 0; i < kFrame; i++) out[start + (size_t)i] = d.last[(size_t)i] * (1.f - (float)i / kFrame);
+        out.resize(start + fs, 0.f);
+        if (d.fades && d.prevOk && d.last.size() == fs)
+            for (size_t k = 0; k < fs; k++) out[start + k] = d.last[k] * (1.f - (float)(k / nch) / kFrame);
         d.prevOk = false;
         if (d.ctx) avcodec_flush_buffers(d.ctx);
         if (d.ext) { d.ext->flush(); d.fifo.clear(); }
         return st;
     };
-    if ((!d.ctx && !d.ext) || len < 4) return lost(AacFrameStatus::kDamaged);
-    Ics s;
-    const Result r = parseSi(data, (size_t)len * 8, d.rate, s);
-    if (r == kDamaged) { DIAG_DEBUG_EVERY(118817, 5, "The side information of a DRM AAC frame is damaged, so the frame is replaced by a faded gap."); d.damaged++; return lost(AacFrameStatus::kDamaged); }
-    // the CRC of the super frame covers the side information and the TNS data
-    {
-        std::vector<uint8_t> b(s.tnsEnd);
-        for (size_t i = 0; i < s.tnsEnd; i++) b[i] = (uint8_t)((data[i >> 3] >> (7 - (i & 7))) & 1);
-        if (crc8(b.data(), b.size()) != crc) { DIAG_DEBUG_EVERY(949144, 5, "A DRM AAC frame failed the CRC-8 of the audio super frame over its side information, so the frame is replaced by a faded gap."); d.damaged++; return lost(AacFrameStatus::kDamaged); }
-    }
-    if (r == kUnsupported) { DIAG_DEBUG_EVERY(788338, 5, "A DRM AAC frame uses a coding tool OnAir SDR does not decode, so the frame is replaced by silence."); d.unsupported++; return lost(AacFrameStatus::kUnsupported); }
-    d.bits.resize((size_t)s.L);
-    for (int i = 0; i < s.L; i++) { const size_t p = s.dataBegin + (size_t)i; d.bits[(size_t)i] = (uint8_t)((data[p >> 3] >> (7 - (p & 7))) & 1); }
-    if (!hcrDecode(s, d.rate, d.bits.data())) { DIAG_DEBUG_EVERY(570149, 5, "The Huffman codeword reordering of a DRM AAC frame could not be decoded, so the frame is replaced by a faded gap."); d.damaged++; return lost(AacFrameStatus::kDamaged); }
-    const std::vector<uint8_t> raw = writeRaw(s, data, d.rate);
+    if (!d.ctx && !d.ext) return lost(AacFrameStatus::kDamaged);
+    int status = 1;
+    const std::vector<uint8_t> raw = aac::frameToRaw(data, len, crc, d.rate, d.stereo, status);
+    if (status == 1) { d.damaged++; return lost(AacFrameStatus::kDamaged); }
+    if (status == 2) { d.unsupported++; return lost(AacFrameStatus::kUnsupported); }
     if (d.ext) {
         std::vector<int16_t> pcm; int prate = 0, pch = 0;
         const UsacExternalDecoder::Result er = d.ext->decode(raw, pcm, prate, pch);
         if (er == UsacExternalDecoder::Result::kError) { DIAG_DEBUG_EVERY(773541, 5, "The platform AAC decoder refused a DRM AAC frame, so the frame is replaced by a faded gap."); d.damaged++; return lost(AacFrameStatus::kDamaged); }
         if (er == UsacExternalDecoder::Result::kPcm && pch > 0) {
             const size_t n = pcm.size() / (size_t)pch;
-            for (size_t i = 0; i < n; i++) d.fifo.push_back(pcm[i * (size_t)pch] / 32768.f);
+            for (size_t i = 0; i < n; i++)
+                for (size_t c = 0; c < nch; c++) d.fifo.push_back(pcm[i * (size_t)pch + std::min(c, (size_t)pch - 1)] / 32768.f);
             d.extPrimed = true;
         }
-        if (d.fifo.size() > (size_t)kFrame * 6) d.fifo.erase(d.fifo.begin(), d.fifo.end() - (ptrdiff_t)kFrame * 3);   // never let the delay grow
-        if (d.fifo.size() < (size_t)kFrame) {                 // still priming, or the decoder is a frame late: silence now, the sound follows
-            out.resize(start + (size_t)kFrame, 0.f);
+        if (d.fifo.size() > fs * 6) d.fifo.erase(d.fifo.begin(), d.fifo.end() - (ptrdiff_t)(fs * 3));   // never let the delay grow
+        if (d.fifo.size() < fs) {                             // still priming, or the decoder is a frame late: silence now, the sound follows
+            out.resize(start + fs, 0.f);
             d.prevOk = false;
             return AacFrameStatus::kOk;
         }
-        out.insert(out.end(), d.fifo.begin(), d.fifo.begin() + kFrame);
-        d.fifo.erase(d.fifo.begin(), d.fifo.begin() + kFrame);
+        out.insert(out.end(), d.fifo.begin(), d.fifo.begin() + (ptrdiff_t)fs);
+        d.fifo.erase(d.fifo.begin(), d.fifo.begin() + (ptrdiff_t)fs);
         d.last.assign(out.begin() + (ptrdiff_t)start, out.end());
         d.prevOk = true;
         d.decoded++;
@@ -594,17 +691,23 @@ AacFrameStatus AacCoreDecoder::frame(const uint8_t* data, int len, uint8_t crc, 
     const int sr = avcodec_send_packet(d.ctx, d.pkt);
     av_packet_unref(d.pkt);
     if (sr < 0) { DIAG_DEBUG_EVERY(326781, 5, "The FFmpeg AAC decoder rejected a DRM AAC frame (error %d), so the frame is replaced by a faded gap.", sr); d.damaged++; return lost(AacFrameStatus::kDamaged); }
-    size_t got = 0;
+    size_t got = 0;                                         // samples per channel
     while (avcodec_receive_frame(d.ctx, d.frame) == 0) {
         const int n = d.frame->nb_samples;
-        const float* ch = (const float*)d.frame->data[0];
-        out.resize(out.size() + (size_t)n);
-        if (d.frame->format == AV_SAMPLE_FMT_FLTP || d.frame->format == AV_SAMPLE_FMT_FLT) std::memcpy(out.data() + start + got, ch, (size_t)n * sizeof(float));
+        const int fch = std::max(1, d.frame->ch_layout.nb_channels);
+        out.resize(out.size() + (size_t)n * nch, 0.f);
+        const bool planar = d.frame->format == AV_SAMPLE_FMT_FLTP, inter = d.frame->format == AV_SAMPLE_FMT_FLT;
+        if (planar || inter)
+            for (int i = 0; i < n; i++)
+                for (size_t c = 0; c < nch; c++) {
+                    const int sc = std::min((int)c, fch - 1);
+                    out[start + (got + (size_t)i) * nch + c] = planar ? ((const float*)d.frame->data[sc])[i] : ((const float*)d.frame->data[0])[(size_t)i * (size_t)fch + (size_t)sc];
+                }
         got += (size_t)n;
         av_frame_unref(d.frame);
     }
     if (got != (size_t)kFrame) { DIAG_DEBUG_EVERY(133598, 5, "The FFmpeg AAC decoder returned %zu samples for a DRM AAC frame instead of %d, so the frame is replaced by a faded gap.", got, (int)kFrame); out.resize(start); d.damaged++; return lost(AacFrameStatus::kDamaged); }
-    if (!d.prevOk && d.fades) for (int i = 0; i < kFrame; i++) out[start + (size_t)i] *= (float)i / kFrame;
+    if (!d.prevOk && d.fades) for (size_t k = 0; k < fs; k++) out[start + k] *= (float)(k / nch) / kFrame;
     d.last.assign(out.begin() + (ptrdiff_t)start, out.end());
     d.prevOk = true;
     d.decoded++;

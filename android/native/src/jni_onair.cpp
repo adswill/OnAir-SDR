@@ -502,6 +502,16 @@ FN(jstring, nativeDrmServices)(JNIEnv* e, jobject) {
         }
     return mk(e, s);
 }
+// The DRM alarm / announcement line: "" when none (FAC alarm, SDC announcements switched on).
+FN(jstring, nativeDrmAlert)(JNIEnv* e, jobject) {
+    dect2::DrmTelemetry t;
+    std::string s;
+    if (gB->eng.drm().telemetry(t, 0) && (t.alarm || !t.announcements.empty())) {
+        s = t.alarm ? "ALARM: emergency announcement" : "Announcement";
+        for (size_t i = 0; i < t.announcements.size(); i++) s += (i ? ", " : ": ") + t.announcements[i];
+    }
+    return mk(e, s);
+}
 FN(void, nativeDrmSelect)(JNIEnv*, jobject, jint shortId) { gB->eng.drm().selectService(shortId); }
 // The app's codecs folder (files/codecs: the add-ons the user imported, docs/CODECS.md) and a new look for the DRA+ add-on.
 // Returns "found\tpath\tproblem" (found 1 or 0; problem empty when no library was found at all).

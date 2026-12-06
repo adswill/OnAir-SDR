@@ -538,15 +538,16 @@ struct AudioDecoder::Impl {
             return false;
         }
         if (cfg.sbr) snprintf(b, sizeof b, "%s, %.0f kHz core: the core plays, SBR%s is not decoded (FFmpeg has no SBR for 960 frames)", what, rate / 1000.0, cfg.mode == 1 ? " and PS" : "");
-        else snprintf(b, sizeof b, "%s, %.0f kHz mono", what, rate / 1000.0);
+        else snprintf(b, sizeof b, "%s, %.0f kHz %s", what, rate / 1000.0, cfg.mode == 2 ? "stereo" : "mono");
         info = b; baseInfo = b;
         rsReady = rs.configure((double)rate, 48000.0); rs.reset(); outRate = rate;
         return true;
     }
 
     void emitCore(std::vector<float>& out) {
-        rin.resize(core.size());
-        for (size_t i = 0; i < core.size(); i++) rin[i] = cf32(core[i], core[i]);
+        const bool st = cfg.mode == 2;                     // the core is interleaved L,R for a stereo service
+        rin.resize(st ? core.size() / 2 : core.size());
+        for (size_t i = 0; i < rin.size(); i++) rin[i] = st ? cf32(core[2 * i], core[2 * i + 1]) : cf32(core[i], core[i]);
         rout.clear();
         if (rsReady) rs.process(rin.data(), rin.size(), rout);
         const size_t o = out.size();
@@ -564,7 +565,7 @@ struct AudioDecoder::Impl {
             bad += (uint64_t)n;
             if (aacOk) {
                 const size_t o = out.size();
-                core.assign((size_t)n * 960, 0.f); emitCore(out); aac.reset();
+                core.assign((size_t)n * 960 * (cfg.mode == 2 ? 2 : 1), 0.f); emitCore(out); aac.reset();
                 if (gaps) gaps->push_back({o / 2, (out.size() - o) / 2});
             }
             return;
