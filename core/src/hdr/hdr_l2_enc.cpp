@@ -36,6 +36,13 @@ const char* hdrDataTypeName(int t) {
     }
 }
 
+const char* hdrAlertCategoryName(int c) {
+    static const char* const names[13] = {"", "Non-specific", "Geophysical", "Weather", "Safety", "Security", "Rescue", "Fire", "Health", "Environmental",
+                                          "Transportation", "Utilities", "Hazmat"};
+    if (c >= 1 && c <= 12) return names[c];
+    return c == 30 ? "Test" : "";
+}
+
 namespace hdr {
 
 const char* mimeName(uint32_t m) {
@@ -394,6 +401,34 @@ SisEncoder::SisEncoder(const SisConfig& c) {
         std::vector<uint8_t> b;
         putBits(b, 1, 2); putBits(b, (unsigned)d.access, 1); putBits(b, (unsigned)d.type, 9); putBits(b, 0, 3); putBits(b, (unsigned)d.mime, 12);
         add(6, b);
+    }
+    for (const auto& pm : c.params) {   // parameter messages (leap seconds, local time, ...)
+        std::vector<uint8_t> b;
+        putBits(b, (unsigned)pm.first & 0x3F, 6); putBits(b, (unsigned)pm.second & 0xFFFF, 16);
+        add(7, b);
+    }
+    if (c.alertCategory1 > 0) {   // emergency alert: control data (categories, locations; bits least significant first) in front of the text
+        std::vector<uint8_t> cb;
+        auto lsb = [&](unsigned x, int n) { for (int i = 0; i < n; i++) cb.push_back((uint8_t)((x >> i) & 1)); };
+        lsb(0, 28); lsb((unsigned)c.alertCategory1, 5); lsb((unsigned)c.alertCategory2, 5); lsb(0, 9);
+        lsb((unsigned)c.alertFormat, 3); lsb((unsigned)c.alertLocations.size(), 5); lsb(0, 1);
+        const int full = c.alertFormat == 0 ? 20 : 17;
+        for (size_t i = 0; i < c.alertLocations.size(); i++) { if (i) lsb(1, 1); lsb((unsigned)c.alertLocations[i], full); }
+        while (cb.size() % 8 || (cb.size() / 8) % 2 == 0) cb.push_back(0);
+        std::string a;
+        for (size_t i = 0; i < cb.size(); i += 8) { unsigned v = 0; for (int j = 0; j < 8; j++) v |= (unsigned)cb[i + (size_t)j] << j; a += (char)v; }
+        const int cnt = (int)a.size();
+        a += c.alert.substr(0, 400);
+        const int len = (int)a.size(), crc = alertCrc7(a.c_str(), len), frames = (len + 8) / 6;
+        for (int f = 0; f < frames; f++) {
+            std::vector<uint8_t> b;
+            putBits(b, (unsigned)f, 6); putBits(b, 1, 2); putBits(b, 0, 2);
+            int first, n;
+            if (f == 0) { putBits(b, 0, 3); putBits(b, (unsigned)len, 9); putBits(b, (unsigned)crc, 7); putBits(b, (unsigned)((cnt - 1) / 2), 5); first = 0; n = 3; }
+            else { first = f * 6 - 3; n = 6; }
+            for (int j = 0; j < n; j++) { const int k = first + j; putBits(b, k < len ? (uint8_t)a[(size_t)k] : 0, 8); }
+            add(9, b);
+        }
     }
     if (!c.message.empty()) {   // station message: 4 characters in frame 0, 6 in the others
         const std::string s = c.message.substr(0, 190);

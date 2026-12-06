@@ -242,6 +242,47 @@ void L2Decoder::fill(HdrTelemetry& t) const {
     t.slogan = S.sloganDone ? textEnc(S.sloganEnc, S.slogan, (size_t)std::max(0, S.sloganLen)) : std::string();
     t.message = S.msgDone ? textEnc(S.msgEnc, S.msg, (size_t)S.msgLen) : std::string();
     t.alert = S.alertDone && S.alertLen > S.alertCnt ? textEnc(S.alertEnc, S.alert + S.alertCnt, (size_t)(S.alertLen - S.alertCnt)) : std::string();
+    t.alertCategory1 = t.alertCategory2 = t.alertLocationFormat = -1;
+    t.alertLocations.clear();
+    if (!t.alert.empty() && S.alertCnt >= 7) {   // the control data: bits least significant first, categories at bit 28, format and count at 52 (nrsc5 pids.c)
+        auto bit = [&](int i) { return ((uint8_t)S.alert[i >> 3] >> (i & 7)) & 1; };
+        auto rev = [&](int& pos, int n) { int r = 0; for (int i = 0; i < n; i++) r |= bit(pos++) << i; return r; };
+        const int total = S.alertCnt * 8;
+        int pos = 28;
+        t.alertCategory1 = rev(pos, 5);
+        t.alertCategory2 = rev(pos, 5);
+        pos += 9;
+        const int fmt = rev(pos, 3), num = rev(pos, 5);
+        pos += 1;
+        const int full = fmt == 0 ? 20 : 17, comp = fmt == 0 ? 14 : 10;
+        bool ok = fmt <= 2;
+        int prev = 0;
+        for (int i = 0; ok && i < num; i++) {
+            int loc;
+            if (i == 0 || (pos < total && bit(pos++))) {
+                if (pos + full > total) { ok = false; break; }
+                loc = rev(pos, full);
+            } else {
+                if (pos + comp > total) { ok = false; break; }
+                const int nd = rev(pos, comp);
+                loc = (nd / 1000) * 100000 + (nd % 1000) + (prev % 100000) - (prev % 1000);
+            }
+            t.alertLocations.push_back(loc);
+            prev = loc;
+        }
+        if (ok) t.alertLocationFormat = fmt; else t.alertLocations.clear();
+    }
+    t.haveLocalTime = S.param[3] >= 0;
+    if (t.haveLocalTime) {
+        t.dstRegional = S.param[3] & 1;
+        t.dstLocal = (S.param[3] >> 1) & 1;
+        t.dstSchedule = (S.param[3] >> 2) & 7;
+        int tz = (S.param[3] >> 5) & 0x7FF;
+        if (tz >= 1024) tz -= 2048;
+        t.tzOffsetMin = tz;   // minutes (the field is a signed 11-bit number of minutes)
+    }
+    t.haveLeapSeconds = S.param[0] >= 0 && S.param[1] >= 0 && S.param[2] >= 0;
+    if (t.haveLeapSeconds) { t.leapSecondsPending = S.param[0] >> 8; t.leapSecondsCurrent = S.param[0] & 0xFF; }
     t.haveLocation = !std::isnan(S.lat) && !std::isnan(S.lon);
     t.latitude = t.haveLocation ? S.lat : 0;
     t.longitude = t.haveLocation ? S.lon : 0;

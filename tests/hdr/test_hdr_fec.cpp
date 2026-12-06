@@ -341,6 +341,44 @@ static void testNamesAndLogos() {
     CHECK(p1 && p1->name == "Patriot Two" && p1->logoPort == 0x1302, "service 2 name / logo port %d", p1 ? p1->logoPort : -2);
 }
 
+// Emergency alert control data (categories, SAME / FIPS / ZIP locations, text) and the SIS parameter messages (local time, leap seconds)
+static void testAlertAndParams() {
+    for (int fmt = 0; fmt < 3; fmt++) {
+        SisConfig sc;
+        sc.callSign = "WXYZ";
+        sc.alert = "Tornado warning for the county until 5 PM";
+        sc.alertCategory1 = 3; sc.alertCategory2 = fmt == 0 ? 30 : 4; sc.alertFormat = fmt;
+        sc.alertLocations = fmt == 0 ? std::vector<int>{39001, 39003, 39005} : std::vector<int>{12345, 54321};
+        // local time: -300 minutes (11-bit two's complement), schedule 1 (US), DST observed and in effect; leap seconds: pending 19, current 18
+        sc.params.push_back({3, ((-300) & 0x7FF) << 5 | 1 << 2 | 1 << 1 | 1});
+        sc.params.push_back({0, 19 << 8 | 18}); sc.params.push_back({1, 0}); sc.params.push_back({2, 0});
+        L2Decoder dec;
+        SisEncoder enc(sc);
+        for (int i = 0; i < 300; i++) {
+            uint8_t f[80], l1[80];
+            enc.next(f);
+            for (int j = 0; j < 80; j++) l1[((j >> 3) << 3) + 7 - (j & 7)] = f[j];
+            dec.pushPids(l1);
+        }
+        HdrTelemetry t;
+        dec.fill(t);
+        CHECK(t.alert == sc.alert, "alert text '%s'", t.alert.c_str());
+        CHECK(t.alertCategory1 == 3 && t.alertCategory2 == sc.alertCategory2 && t.alertLocationFormat == fmt, "alert categories %d %d format %d", t.alertCategory1,
+              t.alertCategory2, t.alertLocationFormat);
+        CHECK(t.alertLocations == sc.alertLocations, "alert locations (%zu)", t.alertLocations.size());
+        CHECK(t.haveLocalTime && t.tzOffsetMin == -300 && t.dstRegional && t.dstLocal && t.dstSchedule == 1, "local time %d", t.tzOffsetMin);
+        CHECK(t.haveLeapSeconds && t.leapSecondsCurrent == 18 && t.leapSecondsPending == 19, "leap seconds");
+    }
+    CHECK(std::string(hdrAlertCategoryName(3)) == "Weather" && std::string(hdrAlertCategoryName(30)) == "Test" && std::string(hdrAlertCategoryName(20)).empty(), "category names");
+    SisConfig plain;   // no alert, no parameters: nothing invented
+    L2Decoder dec;
+    SisEncoder enc(plain);
+    for (int i = 0; i < 20; i++) { uint8_t f[80], l1[80]; enc.next(f); for (int j = 0; j < 80; j++) l1[((j >> 3) << 3) + 7 - (j & 7)] = f[j]; dec.pushPids(l1); }
+    HdrTelemetry t;
+    dec.fill(t);
+    CHECK(t.alert.empty() && t.alertCategory1 == -1 && t.alertLocations.empty() && !t.haveLocalTime && !t.haveLeapSeconds, "no alert, no parameters");
+}
+
 int main() {
     testScrambler();
     testConv();
@@ -349,5 +387,6 @@ int main() {
     testPx();
     testL2();
     testNamesAndLogos();
+    testAlertAndParams();
     return fails ? 1 : 0;
 }

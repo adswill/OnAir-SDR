@@ -9,6 +9,8 @@ namespace dect2 { namespace hdr {
 
 // the 5-bit character set of the short station name, and the size of a LOC field by codec mode (shared by the encoder and the decoder)
 inline constexpr char kChars5[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ ?-*$ ";
+// CRC-7 over an emergency alert (control bytes and text), shared by the encoder and the decoder
+int alertCrc7(const char* alert, int len);
 inline int locBits(int codec, int stream) {
     switch (codec) {
     case 0: return 16;
@@ -45,6 +47,7 @@ struct L2Decoder::Sis {
     int alertSeq = -1, alertLen = -1, alertEnc = 0, alertCrc = 0, alertCnt = 0;
     bool alertDone = false;
     int alertTimeout = 0;
+    int param[16] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};   // SIS parameter messages by index
     struct Asd { int access = -1, type = -1, sound = -1; } asd[64];
     struct Dsd { int access, type, mime; };
     std::vector<Dsd> dsd;
