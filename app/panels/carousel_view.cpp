@@ -115,7 +115,8 @@ void buildPreview(const std::vector<dect2::DsmccFile>& all, const dect2::DsmccFi
 
 ImU32 col(uint32_t rgba) { return IM_COL32(rgba >> 24, (rgba >> 16) & 255, (rgba >> 8) & 255, rgba & 255); }
 
-void drawScene(const dect2::MhegRender& r, const std::vector<std::unique_ptr<gfx::Image>>& opImg) {
+// returns true and the scene coordinates when the user clicked inside the drawing
+bool drawScene(const dect2::MhegRender& r, const std::vector<std::unique_ptr<gfx::Image>>& opImg, int* cx = nullptr, int* cy = nullptr) {
     const float avail = ImGui::GetContentRegionAvail().x;
     const float sc = std::max(0.2f, std::min(1.5f, avail / (float)r.width));
     const ImVec2 o = ImGui::GetCursorScreenPos();
@@ -155,8 +156,15 @@ void drawScene(const dect2::MhegRender& r, const std::vector<std::unique_ptr<gfx
             }
         }
     }
+    if (r.focus >= 0 && r.focusW > 0) dl->AddRect(ImVec2(o.x + r.focusX * sc, o.y + r.focusY * sc), ImVec2(o.x + (r.focusX + r.focusW) * sc, o.y + (r.focusY + r.focusH) * sc), IM_COL32(255, 220, 60, 255), 0, 0, 2.f);
     dl->PopClipRect();
     dl->AddRect(o, ImVec2(o.x + r.width * sc, o.y + r.height * sc), IM_COL32(120, 120, 120, 255));
+    if (cx && cy && ImGui::IsMouseClicked(0) && ImGui::IsMouseHoveringRect(o, ImVec2(o.x + r.width * sc, o.y + r.height * sc))) {
+        const ImVec2 m = ImGui::GetMousePos();
+        *cx = (int)((m.x - o.x) / sc); *cy = (int)((m.y - o.y) / sc);
+        return true;
+    }
+    return false;
 }
 // Red Button: the MHEG-5 interpreter runs the application of the first object carousel that has a start-up file ("a" or "startup"), with on-screen remote keys.
 struct Live {
@@ -178,6 +186,7 @@ void redButton(App& a) {
     ImGui::TextColored(pal::accent(), "%s", tr("Red Button (MHEG-5 interactive TV)"));
     ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled("%s", tr("Runs the application from the carousel with a subset of MHEG-5. Tested with synthetic carousels only, not with a real UK broadcast."));
+    ImGui::TextDisabled("%s", tr("Keys: R G Y B, arrows, Enter, Backspace, T. Buttons in the page can be clicked."));
     ImGui::PopTextWrapPos();
     if (!L.eng || !L.eng->running()) {
         if (ImGui::Button(tr("Start Red Button"))) {
@@ -192,8 +201,32 @@ void redButton(App& a) {
         if (!L.msg.empty()) ImGui::TextDisabled("%s", L.msg.c_str());
         return;
     }
+    {   // the carousel keeps downloading: refresh the snapshot about once a second so pages that were missing at start-up load as their files arrive
+        static double last = 0;
+        const double t = nowS();
+        if (t - last > 1.0) {
+            last = t;
+            size_t have = 0, bytes = 0;
+            for (const auto& kv : a.engine.carouselFiles()) for (const auto& f : kv.second) { have++; bytes += f.data.size(); }
+            size_t was = 0, wasBytes = 0;
+            for (const auto& kv : L.files) { was++; wasBytes += kv.second.data.size(); }
+            if (have != was || bytes != wasBytes) {
+                L.files.clear();
+                for (const auto& kv : a.engine.carouselFiles()) for (const auto& f : kv.second) L.files[f.path] = f;
+                L.eng->invalidateFiles();
+                L.img.clear();
+            }
+        }
+    }
     L.eng->step((uint64_t)(nowS() * 1000));
     int k = 0;
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput) {   // keyboard: R G Y B, arrows, Enter, Backspace, T
+        struct KM { ImGuiKey key; int code; } km[] = {{ImGuiKey_R, dect2::MhegKeys::Red}, {ImGuiKey_G, dect2::MhegKeys::Green}, {ImGuiKey_Y, dect2::MhegKeys::Yellow}, {ImGuiKey_B, dect2::MhegKeys::Blue}, {ImGuiKey_T, dect2::MhegKeys::Text},
+                                                      {ImGuiKey_UpArrow, dect2::MhegKeys::Up}, {ImGuiKey_DownArrow, dect2::MhegKeys::Down}, {ImGuiKey_LeftArrow, dect2::MhegKeys::Left}, {ImGuiKey_RightArrow, dect2::MhegKeys::Right},
+                                                      {ImGuiKey_Enter, dect2::MhegKeys::Select}, {ImGuiKey_Backspace, dect2::MhegKeys::Cancel}};
+        for (auto& m : km) if (ImGui::IsKeyPressed(m.key, false)) k = m.code;
+        for (int d = 0; d <= 9; d++) if (ImGui::IsKeyPressed((ImGuiKey)(ImGuiKey_0 + d), false)) k = dect2::MhegKeys::Digit0 + d;
+    }
     struct B { const char* n; ImU32 c; int code; } bs[] = {{"Red", IM_COL32(200, 40, 40, 255), dect2::MhegKeys::Red}, {"Green", IM_COL32(40, 160, 60, 255), dect2::MhegKeys::Green}, {"Yellow", IM_COL32(200, 170, 30, 255), dect2::MhegKeys::Yellow}, {"Blue", IM_COL32(50, 90, 200, 255), dect2::MhegKeys::Blue}};
     for (auto& b : bs) {
         ImGui::PushStyleColor(ImGuiCol_Button, b.c);
@@ -217,8 +250,18 @@ void redButton(App& a) {
     }
     // draw with cached textures: temporarily move them into the per-op vector, then back
     for (size_t i = 0; i < r.ops.size(); i++) if (r.ops[i].kind == dect2::MhegDrawOp::Bitmap && L.img.count(r.ops[i].ref)) imgs[i] = std::move(L.img[r.ops[i].ref]);
-    if (r.width > 0) drawScene(r, imgs);
+    int clickX = 0, clickY = 0;
+    const bool clicked = r.width > 0 && drawScene(r, imgs, &clickX, &clickY);
+    if (clicked) { L.eng->click(clickX, clickY); L.eng->step((uint64_t)(nowS() * 1000)); }
     for (size_t i = 0; i < r.ops.size(); i++) if (imgs[i]) L.img[r.ops[i].ref] = std::move(imgs[i]);
+    if (ImGui::TreeNode(trw("Page text"))) {   // the text of the page as a list, top to bottom
+        std::vector<const dect2::MhegDrawOp*> tl;
+        for (const auto& op : r.ops) if (op.kind == dect2::MhegDrawOp::Text && !op.text.empty()) tl.push_back(&op);
+        std::stable_sort(tl.begin(), tl.end(), [](const dect2::MhegDrawOp* x, const dect2::MhegDrawOp* y) { return x->y != y->y ? x->y < y->y : x->x < y->x; });
+        for (const auto* op : tl) { ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(op->text.c_str()); ImGui::PopTextWrapPos(); }
+        if (tl.empty()) ImGui::TextDisabled("%s", tr("no text on this page"));
+        ImGui::TreePop();
+    }
     ImGui::TextDisabled("scene %s, %llu events, %llu links fired, %llu unsupported actions", L.eng->scene().c_str(), (unsigned long long)L.eng->stats().events, (unsigned long long)L.eng->stats().linksFired, (unsigned long long)L.eng->stats().unsupported);
     ImGui::Separator();
 }
