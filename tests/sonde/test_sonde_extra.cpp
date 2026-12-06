@@ -85,6 +85,25 @@ static void mrzLatLonPtu() {
     CHECK(mrzParseFrame(f, sizeof f, o2) && !o2.hasTemp);
 }
 
+// 5.2 (#379): config sub-frame 0xF carries the date (ddmmyy); a fix after it is dated from the frame, not put on today's date
+static void mrzDate() {
+    SondeTruth t = truth();
+    t.unixTime = 1678867750.0;   // 2023-03-15 08:09:10 UTC
+    for (int ll = 0; ll < 2; ll++) {
+        auto d = makeMrzDecoder();
+        std::vector<SondeFix> out;
+        auto s0 = mrzSymbols(t, 0x1, ll != 0); d->push(s0.data(), s0.size(), 0, out);   // before the date: today's date
+        const size_t before = out.size();
+        t.unixTime += 1;
+        auto s1 = mrzSymbols(t, 0xF, ll != 0); d->push(s1.data(), s1.size(), 10, out);
+        CHECK(before == 1 && out.size() == 2 && out[1].hasTime && near(out[1].unixTime, 1678867751.0, 0.01));
+        t.unixTime += 1;
+        auto s2 = mrzSymbols(t, 0x2, ll != 0); d->push(s2.data(), s2.size(), 20, out);
+        CHECK(out.size() == 3 && near(out[2].unixTime, 1678867752.0, 0.01));
+        t.unixTime = 1678867750.0;
+    }
+}
+
 static void mrzConfigKept() {
     SondeTruth t = truth();
     auto d = makeMrzDecoder();
@@ -239,6 +258,7 @@ int main() {
     mrzLatLonPtu();
     mrzSyncTolerance();
     mrzConfigKept();
+    mrzDate();
     imet54Test();
     meiseiTest();
     meiseiSyncTolerance();
