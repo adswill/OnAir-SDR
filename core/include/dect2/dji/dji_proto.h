@@ -12,6 +12,7 @@
 // What has been checked against the published material and what only against our own encoder is listed in tests/dji/test_dji_proto.cpp.
 #pragma once
 #include "dect2/common/ring.h"
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -67,6 +68,13 @@ struct DroneId {
     int deviceType = 0, uuidLen = 0;
     std::string uuid;
     bool crc16Ok = false;                      // the DUML checksum inside the packet
+    // Derived from the reverse-engineering notes (velocity in cm/s, yaw in 0.01 degree); not checked against a capture.
+    double northMps() const { return vNorth / 100.0; }
+    double eastMps() const { return vEast / 100.0; }
+    double upMps() const { return vUp / 100.0; }
+    double speedMps() const { return std::sqrt(northMps() * northMps() + eastMps() * eastMps()); }
+    double courseDeg() const { double c = std::atan2(eastMps(), northMps()) * 57.29577951308232; return c < 0 ? c + 360.0 : c; }
+    double yawDeg() const { double y = std::fmod(yaw / 100.0, 360.0); return y < 0 ? y + 360.0 : y; }
     double lon() const { return lonRaw / 1e7 * 57.29577951308232; }
     double lat() const { return latRaw / 1e7 * 57.29577951308232; }
     double appLon() const { return appLonRaw / 1e7 * 57.29577951308232; }

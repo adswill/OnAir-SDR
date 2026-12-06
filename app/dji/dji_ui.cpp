@@ -204,8 +204,8 @@ void droneDetail(const App& a, const dect2::DjiDrone& d) {
     kvRow(a, "device type", "%d (the code the drone sends; the model table is not published)", id.deviceType);
     kvRow(a, "position", "%.6f, %.6f%s", id.lat(), id.lon(), std::abs(id.lat()) < 1e-4 ? "  (no GPS lock yet)" : "");
     kvRow(a, "altitude / height", "%.2f m / %.2f m (raw %d / %d; the scale is read from the published examples)", id.altitudeM(), id.heightM(), id.altRaw, id.heightRaw);
-    kvRow(a, "speed (raw)", "north %d, east %d, up %d (the unit is not published)", id.vNorth, id.vEast, id.vUp);
-    kvRow(a, "heading (raw)", "%d", id.yaw);
+    kvRow(a, "speed", "%.2f m/s over ground, course %03.0f deg, vertical %+.2f m/s (raw N %d, E %d, up %d; cm/s assumed from the published notes)", id.speedMps(), id.courseDeg(), id.upMps(), id.vNorth, id.vEast, id.vUp);
+    kvRow(a, "heading", "%.1f deg (raw %d; 0.01 deg assumed from the published notes)", id.yawDeg(), id.yaw);
     kvRow(a, "home point", "%.6f, %.6f", id.homeLat(), id.homeLon());
     kvRow(a, "pilot (phone / controller)", "%.6f, %.6f", id.appLat(), id.appLon());
     kvRow(a, "GPS time", "%llu ms since 1970", (unsigned long long)id.gpsMs);

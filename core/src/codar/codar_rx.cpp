@@ -35,6 +35,7 @@ constexpr size_t kEnvMax = 8000;         // 40 s
 constexpr double kIdEvery = 5.0, kIdWindow = 30.0;
 
 struct Pt { int64_t k; double t, f; float snr, lvl; };
+constexpr size_t kTrkPts = 2048;   // points one track keeps
 struct Trk { std::vector<Pt> pts; int64_t lastK = 0; double slope = 0; };
 
 struct St {
@@ -213,6 +214,8 @@ struct CodarReceiver::Impl {
             const int j = pk[best].j;
             tr.pts.push_back({k, t, pk[best].f, (float)(10 * std::log10(pk[best].e)), (float)(10 * std::log10(p[(size_t)j] + 1e-30) - 20 * std::log10(N / 2.0))});
             tr.lastK = k;
+            // a steady carrier keeps a track alive for ever: keep the latest kTrkPts points (the sweep fit still sees a contiguous run)
+            if (tr.pts.size() > kTrkPts) tr.pts.erase(tr.pts.begin(), tr.pts.begin() + (long)(tr.pts.size() - kTrkPts));
             const size_t n = tr.pts.size();
             if (n >= 4) {   // slope over the last points, Hz per frame
                 const size_t m = std::min<size_t>(n, 10);

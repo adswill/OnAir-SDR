@@ -36,8 +36,9 @@ void putText(uint8_t* p, size_t n, const std::string& s) { for (size_t i = 0; i 
 
 } // namespace
 
-bool decodeMessage(const uint8_t* m, Message& o) {
+bool decodeMessage(const uint8_t* m, Message& o, size_t n) {
     o = Message();
+    if (n < (size_t)kMsgSize) return false;   // every layout below reads up to byte 24
     o.type = m[0] >> 4;
     o.version = m[0] & 15;
     switch (o.type) {
@@ -53,8 +54,9 @@ bool decodeMessage(const uint8_t* m, Message& o) {
         const bool ew = (m[1] >> 1) & 1, mult = m[1] & 1;
         const int dir = m[2] + (ew ? 180 : 0);
         o.direction = dir <= 360 ? dir % 360 : -1;   // 361: unknown
-        if (mult == 0) o.speed = m[3] * 0.25;
-        else o.speed = m[3] == 255 ? -1 : m[3] * 0.75 + 255 * 0.25;
+        if (m[3] == 255) o.speed = -1;   // 255 is "unknown" in both multiplier modes
+        else if (mult == 0) o.speed = m[3] * 0.25;
+        else o.speed = m[3] * 0.75 + 255 * 0.25;
         const int8_t vs = (int8_t)m[4];
         o.vspeedValid = vs != 126;   // 63 m/s: unknown
         o.vspeed = o.vspeedValid ? vs * 0.5 : 0;
@@ -105,7 +107,7 @@ int decodeBlock(const uint8_t* p, size_t n, std::vector<Message>& out) {
     if (n < (size_t)kMsgSize) return -1;
     if ((p[0] >> 4) != Pack) {
         Message m;
-        if (!decodeMessage(p, m)) return -1;
+        if (!decodeMessage(p, m, n)) return -1;
         out.push_back(std::move(m));
         return 1;
     }
@@ -201,7 +203,34 @@ bool fromBleAdvData(const uint8_t* ad, size_t n, int& counter, std::vector<Messa
     return any;
 }
 
+// Wi-Fi NAN service discovery frame (ASTM F3411-22a Annex, Wi-Fi Aware): management type, action subtype 13, public action category 4 /
+// vendor-specific 9, OUI 50:6F:9A type 0x13, then NAN attributes (id, 2-byte length). Attribute 3 is the service descriptor: service ID
+// 88:69:19:9D:92:09 (the hash of "org.opendroneid.remoteid"), instance, requestor instance, control, info length, then the service info:
+// the message counter followed by one message or a message pack.
+static bool fromNanAction(const uint8_t* f, size_t n, int& counter, std::vector<Message>& out) {
+    static const uint8_t kSvc[6] = {0x88, 0x69, 0x19, 0x9D, 0x92, 0x09};
+    if (n < 24 + 6) return false;
+    const uint8_t* b = f + 24;
+    if (b[0] != 0x04 || b[1] != 0x09 || b[2] != 0x50 || b[3] != 0x6F || b[4] != 0x9A || b[5] != 0x13) return false;
+    bool any = false;
+    for (size_t i = 24 + 6; i + 3 <= n;) {
+        const size_t id = f[i], len = (size_t)f[i + 1] | ((size_t)f[i + 2] << 8);
+        if (i + 3 + len > n) break;
+        const uint8_t* d = f + i + 3;
+        if (id == 0x03 && len >= 6 + 4 + 1 + 1 && std::memcmp(d, kSvc, 6) == 0) {
+            const size_t infoLen = d[9];
+            if (10 + infoLen <= len && infoLen > 1) {
+                counter = d[10];
+                if (decodeBlock(d + 11, infoLen - 1, out) > 0) any = true;
+            }
+        }
+        i += 3 + len;
+    }
+    return any;
+}
+
 bool fromBeacon(const uint8_t* f, size_t n, int& counter, std::vector<Message>& out) {
+    if (n >= 24 && ((f[0] >> 2) & 3) == 0 && (f[0] >> 4) == 13) return fromNanAction(f, n, counter, out);
     if (n < 36) return false;
     const int type = (f[0] >> 2) & 3, sub = f[0] >> 4;
     if (type != 0 || (sub != 8 && sub != 5)) return false;   // beacon or probe response

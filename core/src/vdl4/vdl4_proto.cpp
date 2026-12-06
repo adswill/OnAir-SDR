@@ -277,8 +277,10 @@ std::vector<uint8_t> vdl4SyncBurstInfo(double lat, double lon, int altFt, bool o
     info[0] = (uint8_t)((srcType & 7) << 5);
     info[1] = (uint8_t)(0x10 | (odd ? 0x08 : 0));   // nic placeholder, cprf, tqc
     info[2] = (uint8_t)(latC & 0xFF);
-    info[3] = (uint8_t)(((latC >> 8) & 0x0F) | ((altFt >> 8) & 0xF0));
-    info[4] = (uint8_t)(altFt & 0xFF);
+    // 12-bit altitude field in 25 ft steps (assumed scale, ETSI field table not available here); high nibble shares info[3]
+    const int altRaw = std::min(std::max(altFt / 25, 0), 4095);
+    info[3] = (uint8_t)(((latC >> 8) & 0x0F) | ((altRaw >> 4) & 0xF0));
+    info[4] = (uint8_t)(altRaw & 0xFF);
     info[5] = (uint8_t)(lonC & 0xFF);
     info[6] = (uint8_t)((lonC >> 8) & 0x3F);
     info[7] = (uint8_t)(((lonC >> 14) & 3) | 0x30);
@@ -311,13 +313,11 @@ bool vdl4DecodeMessage(const Vdl4BurstFields& f, double freqHz, Vdl4Message& m) 
         const int latC = (int)(f.info[2] | ((f.info[3] & 0x0F) << 8));
         const int lonC = (int)(f.info[5] | ((f.info[6] & 0x3F) << 8) | ((f.info[7] & 3) << 14));
         const bool odd = (f.info[1] & 0x08) != 0;
-        const int alt = (int)((f.info[3] >> 4) << 8 | f.info[4]);
-        if (vdl4CprDecodeLocal(latC, lonC, odd, 0, 0, m.lat, m.lon) || vdl4CprDecodeLocal(latC, lonC, odd, 51.0, 0.0, m.lat, m.lon)) {
-            m.hasPos = true;
-            m.posKind = "VDL4 sync CPR";
-            if (alt > 0 && alt < 50000) { m.hasAlt = true; m.altFt = alt; }
-            addLine(m.detail, "  position %.4f %.4f%s (%s)", m.lat, m.lon, m.hasAlt ? (" " + std::to_string(m.altFt) + " ft").c_str() : "", m.posKind.c_str());
-        }
+        const int altRaw = (int)((f.info[3] >> 4) << 8 | f.info[4]);   // 25 ft steps, 0 and 4095 are not an altitude
+        // A single CPR frame is ambiguous: the position is resolved from an even/odd pair by Vdl4CprPairer.
+        m.hasCpr = true; m.cprLat = latC; m.cprLon = lonC; m.cprOdd = odd;
+        if (altRaw > 0 && altRaw < 4095) { m.hasAlt = true; m.altFt = altRaw * 25; }
+        addLine(m.detail, "  CPR %s frame%s", odd ? "odd" : "even", m.hasAlt ? (", " + std::to_string(m.altFt) + " ft").c_str() : "");
         char b[120];
         snprintf(b, sizeof b, "SYNC %06X", m.src);
         m.summary = b;
@@ -340,6 +340,30 @@ bool vdl4DecodeMessage(const Vdl4BurstFields& f, double freqHz, Vdl4Message& m) 
         return true;
     }
     m.summary = std::string(m.msgName) + " " + std::to_string(f.info.size()) + " octets";
+    return true;
+}
+
+} // namespace dect2
+
+namespace dect2 {
+
+bool Vdl4CprPairer::resolve(Vdl4Message& m, double now) {
+    if (!m.hasCpr) return false;
+    for (auto it = seen_.begin(); it != seen_.end();) {
+        if (now - std::max(it->second.even.t, it->second.odd.t) > kWindowSec) it = seen_.erase(it); else ++it;
+    }
+    if (seen_.size() >= kMax && !seen_.count(m.src)) seen_.clear();   // bounded: a noisy band cannot grow it
+    auto& s = seen_[m.src];
+    Entry& mine = m.cprOdd ? s.odd : s.even;
+    const Entry& other = m.cprOdd ? s.even : s.odd;
+    mine = {m.cprLat, m.cprLon, now, true};
+    if (!other.valid || now - other.t > kWindowSec) return false;
+    const Entry& e = m.cprOdd ? other : mine;
+    const Entry& o = m.cprOdd ? mine : other;
+    if (!vdl4CprDecodeGlobal(e.lat, e.lon, o.lat, o.lon, m.cprOdd, m.lat, m.lon)) return false;
+    m.hasPos = true;
+    m.posKind = "VDL4 sync CPR pair";
+    addLine(m.detail, "  position %.4f %.4f (%s)", m.lat, m.lon, m.posKind.c_str());
     return true;
 }
 

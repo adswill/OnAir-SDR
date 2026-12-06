@@ -9,6 +9,7 @@
 #include "vdl4_tel.h"
 #include <cstddef>
 #include <cstdint>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -53,6 +54,18 @@ bool vdl4DecodeMessage(const Vdl4BurstFields& f, double freqHz, Vdl4Message& m);
 void vdl4CprEncode(double lat, double lon, bool odd, int& latCpr, int& lonCpr);
 bool vdl4CprDecodeLocal(int latCpr, int lonCpr, bool odd, double refLat, double refLon, double& lat, double& lon);
 bool vdl4CprDecodeGlobal(int latE, int lonE, int latO, int lonO, bool oddLatest, double& lat, double& lon);
+
+// Pairs the even and odd CPR frames of one address (within kWindowSec) and sets m.lat / m.lon / m.hasPos on the second one.
+class Vdl4CprPairer {
+public:
+    static constexpr double kWindowSec = 30.0;
+    static constexpr size_t kMax = 10000;
+    bool resolve(Vdl4Message& m, double now);
+private:
+    struct Entry { int lat = 0, lon = 0; double t = -1e9; bool valid = false; };
+    struct Pair { Entry even, odd; };
+    std::unordered_map<uint32_t, Pair> seen_;
+};
 
 std::vector<uint8_t> vdl4SyncBurstInfo(double lat, double lon, int altFt, bool odd, uint32_t src, int srcType);
 std::vector<uint8_t> vdl4DlsUserInfo(const std::string& text);

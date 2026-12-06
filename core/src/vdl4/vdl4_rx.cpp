@@ -5,6 +5,7 @@
 #include "dect2/vdl4/vdl4_rx.h"
 #include "dect2/results/results_io.h"
 #include "dect2/vdl4/vdl4_proto.h"
+#include "dect2/limits.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -96,6 +97,7 @@ struct Vdl4Receiver::Impl {
     std::vector<Chan> ch;
     uint64_t nIn = 0;
     Vdl4Telemetry tel;
+    Vdl4CprPairer cprPairer;
     uint64_t serial = 0, seq = 0;
     double lastGood = -1e9;
     // 4.1 (sens3): frames decoded lately, so a burst a neighbouring channel also decodes (a strong one leaks through any channel filter) counts
@@ -161,6 +163,7 @@ struct Vdl4Receiver::Impl {
         m.levelDb = lvl;
         m.snrDb = snr;
         m.cfoHz = (float)cfo;
+        cprPairer.resolve(m, tel.nowSec);
         tel.messages.insert(tel.messages.begin(), m);
         if (tel.messages.size() > kVdl4MsgMax) tel.messages.pop_back();
         tel.blocksOk++;
@@ -179,6 +182,9 @@ struct Vdl4Receiver::Impl {
                 a.addr = m.src;
                 ac.insert(ac.begin(), a);
                 it = ac.begin();
+                // bounded: drop aircraft not heard for 6 h, then the oldest beyond the table limit
+                ac.erase(std::remove_if(ac.begin() + 1, ac.end(), [&](const Vdl4Aircraft& x) { return tel.nowSec - x.lastHeardSec > 6 * 3600.0; }), ac.end());
+                if (ac.size() > limits::kAircraft) ac.pop_back();
             }
             it->messages++;
             it->freqHz = c.freqHz;
@@ -389,6 +395,7 @@ void Vdl4Receiver::clearResults() {
     p_->tel.messages.clear();
     p_->tel.aircraft.clear();
     p_->tel.stations.clear();
+    p_->cprPairer = Vdl4CprPairer();
     p_->tel.blocksOk = p_->tel.blocksBad = p_->tel.positionsTotal = 0;
     p_->tel.dataValid = false;
 }

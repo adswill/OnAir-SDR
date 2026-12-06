@@ -79,7 +79,7 @@ bool passes(const dect2::RidDrone& d) {
     return false;
 }
 
-std::string altText(float m) { if (m <= -1000) return "-"; char b[24]; snprintf(b, sizeof b, "%.0f m", m); return b; }
+std::string altText(float m) { if (m <= -1000) return "unknown"; char b[24]; snprintf(b, sizeof b, "%.0f m", m); return b; }
 
 void receiveNote() {
     ImGui::PushTextWrapPos(0);
@@ -136,17 +136,20 @@ void dronesView(App& a) {
         if (ImGui::Selectable(idOf(d).c_str(), S.sel == d.mac, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) S.sel = d.mac;
         ImGui::PopStyleColor();
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("address %s\nserial %s\nsession ID %s\nCAA registration %s\noperator ID %s\nSelf-ID %s\nEU %s, class %s\n%llu messages, first heard %s%s%s",
+            ImGui::SetTooltip("address %s\nserial %s\nsession ID %s\nCAA registration %s\noperator ID %s\nSelf-ID %s\nEU %s, class %s\n%llu messages, first heard %s%s%s%s",
                               d.mac.c_str(), d.serial.empty() ? "-" : d.serial.c_str(), d.sessionId.empty() ? "-" : d.sessionId.c_str(), d.caaId.empty() ? "-" : d.caaId.c_str(),
                               d.operatorId.empty() ? "-" : d.operatorId.c_str(), d.selfId.empty() ? "-" : d.selfId.c_str(), dect2::rid::categoryName(d.category),
                               dect2::rid::className(d.uaClass).c_str(), (unsigned long long)d.messages, clock(d.firstWall).c_str(), dect2::timefmt::sfx(),
-                              d.authType > 0 ? (std::string("\nauthentication: ") + dect2::rid::authTypeName(d.authType)).c_str() : "");
+                              d.authType > 0 ? (std::string("\nauthentication: ") + dect2::rid::authTypeName(d.authType) + ", " + std::to_string(d.authLength) + " bytes, " + std::to_string(d.authPages) +
+                                                                " pages, time " + std::to_string(d.authTime) + " s since 2019, data " + (d.authHex.empty() ? "-" : d.authHex)).c_str() : "",
+                              d.areaRadius > 0 ? (std::string("\noperating area: ") + std::to_string(d.areaCount) + " aircraft, radius " + std::to_string(d.areaRadius) + " m, floor " + altText(d.areaFloor) + ", ceiling " + altText(d.areaCeiling) + ", system time " + std::to_string(d.sysTime) + " s since 2019").c_str() : "");
         ImGui::TableNextColumn(); ImGui::TextUnformatted(d.uaType < 0 ? "-" : dect2::rid::uaTypeName(d.uaType));
         ImGui::TableNextColumn();
         if (d.status == 3 || d.status == 4) ImGui::TextColored(pal::warnAmber(), "%s", dect2::rid::statusName(d.status)); else ImGui::TextUnformatted(dect2::rid::statusName(d.status));
         ImGui::TableNextColumn();
         if (d.hasPos) { ImGui::PushFont(a.mono, 0); ImGui::Text("%.6f %.6f", d.lat, d.lon); ImGui::PopFont(); } else ImGui::TextDisabled("-");
-        if (d.hasPos && ImGui::IsItemHovered()) ImGui::SetTooltip("accuracy: horizontal %s, vertical %s", dect2::rid::horizAccText(d.horizAcc).c_str(), dect2::rid::vertAccText(d.vertAcc).c_str());
+        if (d.hasPos && ImGui::IsItemHovered()) ImGui::SetTooltip("accuracy: horizontal %s, vertical %s, speed code %d, barometric code %d, timestamp code %d",
+                                                                 dect2::rid::horizAccText(d.horizAcc).c_str(), dect2::rid::vertAccText(d.vertAcc).c_str(), d.speedAcc, d.baroAcc, d.tsAcc);
         ImGui::TableNextColumn(); ImGui::TextUnformatted(altText(d.altGeo).c_str());
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("geodetic (WGS 84) altitude; pressure altitude %s", altText(d.altBaro).c_str());
         ImGui::TableNextColumn(); ImGui::TextUnformatted(altText(d.height).c_str());

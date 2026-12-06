@@ -33,7 +33,7 @@ struct RidDrone {
     int status = 0;
     float speed = -1, vspeed = 0, direction = -1;   // m/s, m/s up, degrees true; < 0 unknown (vspeedValid for vspeed)
     bool vspeedValid = false;
-    int horizAcc = 0, vertAcc = 0, speedAcc = 0;
+    int horizAcc = 0, vertAcc = 0, speedAcc = 0, baroAcc = 0, tsAcc = 0;   // the spec's accuracy enums (0 unknown)
     int timestamp = -1;                // tenths of a second after the hour
     std::vector<RidPoint> track;
     // System
@@ -42,11 +42,15 @@ struct RidDrone {
     float opAlt = -1000;
     int opLocType = 0, classType = 0, category = 0, uaClass = 0;
     int areaCount = 0, areaRadius = 0;
+    float areaCeiling = -1000, areaFloor = -1000;   // operation area limits, m; <= -1000 unknown
     uint32_t sysTime = 0;
     // Operator ID, Self-ID, authentication
     std::string operatorId, selfId;
     int selfIdType = 0;
     int authType = -1, authPages = 0;
+    int authLength = 0;                // bytes of authentication data announced on page 0
+    uint32_t authTime = 0;             // authentication timestamp, seconds since 2019-01-01 00:00 UTC
+    std::string authHex;               // page 0 data, hex (at most 17 bytes)
     // reception
     float rssi = -200;
     std::vector<float> rssiHist;
