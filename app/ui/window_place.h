@@ -54,6 +54,9 @@ inline Rect restore(const Place& p, const std::vector<Rect>& mons, int defW, int
     return r;
 }
 
+// View > Reset layout: the panel goes back into the main window and its saved place is forgotten (it opens centred at the default size next time).
+inline Place reset(const Place&) { return Place(); }
+
 // Saved as one text line "out placed x y w h" (a preference string); a bad line gives the defaults (docked).
 inline std::string write(const Place& p) {
     char b[96];

@@ -26,9 +26,10 @@ struct Slot {
     ImDrawData* dd = nullptr;
 };
 
-Slot gSlots[2] = {
+Slot gSlots[3] = {
     {"memWin", "OnAir SDR - Memory", "##memown", 720, 460, &App::memoryOpen, memoryPanelBody},
     {"freqWin", "OnAir SDR - Frequencies", "##freqown", 820, 480, &App::freqOpen, freqdbPanelBody},
+    {"mapWin", "OnAir SDR - Map", "##mapown", 820, 600, &App::mapOpen, mapPanelBody},
 };
 
 void load(Slot& s) {
@@ -155,7 +156,14 @@ void memorySetOwnWindow(bool out) { setOut(gSlots[0], out); }
 bool freqdbInOwnWindow() { return inOwn(gSlots[1]); }
 void freqdbSetOwnWindow(bool out) { setOut(gSlots[1], out); }
 
-bool ownWindowShown() { return shown(gSlots[0]) || shown(gSlots[1]); }
+bool mapInOwnWindow() { return inOwn(gSlots[2]); }
+void mapSetOwnWindow(bool out) { setOut(gSlots[2], out); }
+
+bool ownWindowShown() { return shown(gSlots[0]) || shown(gSlots[1]) || shown(gSlots[2]); }
+
+void ownWindowsReset() {
+    for (Slot& s : gSlots) { load(s); s.place = winplace::reset(s.place); closeWindow(s); save(s); }
+}
 
 void ownWindowFrame(App& a) {
     if (gNoOsWindows) return;

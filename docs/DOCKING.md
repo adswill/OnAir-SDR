@@ -14,8 +14,13 @@ With docking on:
 - The layout is kept per mode. **Save layout as / Load layout / Delete layout** keep named layouts (also from other modes);
   **Reset docked layout** and **Undock all** start again. **View > Reset layout** clears the mode's layout too.
 
-Not possible yet: moving a window out onto another monitor as its own operating-system window. That needs Dear ImGui's multi-viewport
-(docking branch) build, which OnAir SDR does not use; a floating window stays inside the OnAir window (make the OnAir window span both
-monitors to use the space). Tabs cannot be reordered by dragging, and the classic interface does not dock.
+**Windows on another monitor:** the Memory, Frequencies and Map windows have a **Pop out** button that moves them into an operating-system
+window of their own (drag it onto any monitor; closing it or **Put back** returns it). Where it was and whether it is out are kept between
+runs; a monitor unplugged since brings it back to the first screen. **View > Reset view > Reset layout** puts all of them back into the
+main window and forgets their places. Other windows stay inside the OnAir window (make it span both monitors to use the space); more
+windows can pop out in later versions. The screen-reader tree covers the main window only; the pop-out windows have their own Dear ImGui
+context and are not part of it, so they cannot upset it.
+
+Not possible yet: popping out the dock boxes themselves (Modes, Spectrum, List ...). Tabs cannot be reordered by dragging, and the classic interface does not dock.
 
 Developer check: `--dockselftest` runs a hidden test of dragging, the shortcuts and turning docking off (11 checks).

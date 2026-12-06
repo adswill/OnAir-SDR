@@ -925,6 +925,10 @@ bool memoryInOwnWindow();            // the panel is set to live in its own wind
 void memorySetOwnWindow(bool out);
 bool freqdbInOwnWindow();            // the same for the Frequencies panel: freqdbWindow() draws nothing then
 void freqdbSetOwnWindow(bool out);
+bool mapInOwnWindow();               // the same for the Map: mapWindow() draws nothing then
+void mapSetOwnWindow(bool out);
+void mapPanelBody(App& a);           // map_ui.cpp: the Map's content, for a window of either kind
+void ownWindowsReset();              // View > Reset layout: every panel back into the main window, saved places forgotten
 void ownWindowFrame(App& a);         // inside the main ImGui frame: opens/closes the window and builds its interface (switches context and back)
 void ownWindowPresent();             // after the main frame: draws the window
 bool ownWindowShown();               // the window is open and not minimised
