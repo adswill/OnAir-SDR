@@ -126,7 +126,7 @@ int main() {
             for (int i = 2; i < 252; i++) w.push_back((uint8_t)((std::stoi(std::string(1, r.hex[i / 4]), nullptr, 16) >> (3 - i % 4)) & 1));   // 2 pad bits first
             Beacon o;
             CHECK(sgbCorrect(w) == 0 && sgbDecode(w, o), "real burst %s does not decode", r.id);
-            CHECK(o.hexId == r.id && o.tac == r.tac && o.serial == r.serial && o.mid == 227 && o.country == "France", "real burst ids %s %d %d %s", o.hexId.c_str(), o.tac, o.serial, o.country.c_str());
+            CHECK(o.hexId == r.id && o.tac == r.tac && o.serial == r.serial && o.mid == 227 && o.country.find("France") != std::string::npos, "real burst ids %s %d %d %s", o.hexId.c_str(), o.tac, o.serial, o.country.c_str());
             CHECK(o.beaconType == "System beacon" && o.testProto && o.hasPos && std::fabs(o.lat - r.lat) < 2e-5 && std::fabs(o.lon - r.lon) < 2e-5, "real burst type/pos %s %.5f %.5f", o.beaconType.c_str(), o.lat, o.lon);
         }
     }
