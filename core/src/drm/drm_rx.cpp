@@ -862,7 +862,8 @@ struct DrmReceiver::Impl {
     // fd is taken a little wider than measured: smoothing too little costs less than smoothing a fast channel away.
     // Below 1 Hz of Doppler spread the Wiener filter gains about 1 dB (16-QAM at 8 dB: 11 % of the audio frames lost instead of 74 %); in faster
     // channels the noise estimate also holds the change of the channel, the filter would smooth too much: the linear interpolation is used there
-    static constexpr double kWienerMaxDopplerHz = 1.0;
+    static constexpr double kWienerMaxDopplerHz = 4.0;
+    static constexpr double kNoiseFromPowerHz = 0.7;   // from this Doppler spread the noise comes from the power, not the second difference
     bool wienerOn() const { return dopplerSm < kWienerMaxDopplerHz; }
     void wienerWeights() {
         wienOk = false;
@@ -1064,6 +1065,13 @@ struct DrmReceiver::Impl {
                 // TU6 lost 4 dB, runs 43376642495 / 43378744111). The noise figure from the corrected estimates (with oscillator phase noise
                 // the raw second difference holds the phase walk, not noise).
                 dopplerSm = dopplerR;
+                // In a fading channel the second difference of the pilots holds the change of the channel and reads far too much noise (ITU channel 5
+                // at 40 dB: 0 to 19 dB, false fades, no lock on the audio). The noise is also what the raw power has over the correlated power.
+                if (dopplerSm >= kNoiseFromPowerHz && statN > 0) {
+                    const double sigmaD = std::max(accP - pilotP, 0.003 * accP);
+                    sigma2R = std::min(sigma2R, sigmaD); sigma2C = std::min(sigma2C, sigmaD);
+                    sigma2 = cpeOff ? sigma2R : sigma2C;
+                }
             }
         }
         // Delay of the channel from the phase slope over the lattice. The estimates are referred to the nominal grid, so the slope is taken relative to the
