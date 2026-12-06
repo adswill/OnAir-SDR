@@ -170,5 +170,21 @@ int main() {
         CHECK(l == "7,2026-01-01T01:01:01Z,0.75,21.3,-88.2,+3.4,overdense,143050420\n", "csv line: %s", l.c_str());
         CHECK(ms::csvHeader().find("utc,duration_s") != std::string::npos, "csv header");
     }
+    // waterfall marks (#462): 11.72 Hz per column, 0.5 s per row, 86 x 60 (about +-503 Hz, 30 s)
+    {
+        ms::WfMark m;
+        const double hz = 2.0 * 12000 / 2048;
+        CHECK(ms::wfMark(1000, 990, 2, 0, 0, hz, 0.5, m) && std::fabs(m.y0 - 2.0 / 3) < 1e-3 && std::fabs(m.y1 - (1 - 10.0 / 30 + 2.0 / 30)) < 1e-3, "mark rows %f %f", m.y0, m.y1);
+        CHECK(std::fabs(m.x0 - 0.5) < 1e-6, "beacon centre");
+        CHECK(ms::wfMark(1000, 995, 1, 100, 100, hz, 0.5, m) && m.x0 > 0.6 && m.x0 < 0.7, "positive Doppler to the right %f", m.x0);
+        CHECK(!ms::wfMark(1000, 900, 5, 0, 0, hz, 0.5, m), "older than the picture");
+        CHECK(!ms::wfMark(1000, 995, 1, 900, 950, hz, 0.5, m), "outside in frequency");
+        CHECK(ms::wfMark(1000, 970, 10, -50, 200, hz, 0.5, m) && m.y0 == 0.f && m.x0 < 0.5f && m.x1 > 0.5f, "satellite sweep, clipped at the top");
+        // a wider bandwidth widens the columns: the same Doppler lies nearer the centre
+        ms::WfMark w;
+        ms::wfMark(1000, 995, 1, 100, 100, 4 * hz, 0.5, w);
+        ms::wfMark(1000, 995, 1, 100, 100, hz, 0.5, m);
+        CHECK(w.x0 < m.x0 && w.x0 > 0.5f, "column width scales the axis");
+    }
     return testSummary("mscatter dsp");
 }

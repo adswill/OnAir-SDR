@@ -32,6 +32,11 @@ int wfHalfBins(int fftSize);                               // waterfall half wid
 double wfBinsPerColumn(int fftSize);                       // bins merged into one waterfall column (2 at the default size)
 int guardBins(int fftSize);                                // bins next to the beacon line that are masked (3 at the default size)
 
+// Where a ping or a satellite echo lies on the echo waterfall, as fractions of its width and height (0,0 top left = oldest, lowest frequency).
+// hz0/hz1: Doppler from the beacon line at the start and the end. false when it lies outside the picture.
+struct WfMark { float x0 = 0, y0 = 0, x1 = 0, y1 = 0; };
+bool wfMark(double nowUtc, double startUtc, double durSec, double hz0, double hz1, double hzPerCol, double rowSec, WfMark& m);
+
 int decimation(double inputRate, double targetRate = kWorkRate);   // 1 when the capture is already at the work rate
 double cicNoiseGain(int d);                                // output noise variance / input noise variance of the Front
 

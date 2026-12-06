@@ -2890,7 +2890,6 @@ active	etkin
 , daytime: best for radio	, gündüz: radyo için en iyisi
 not active	etkin değil
 start the receiver to see the echoes	yankıları görmek için alıcıyı başlat
-echoes: +-500 Hz around the beacon line, the last 30 seconds (brighter = stronger over the background)	yankılar: işaretçi çizgisi çevresinde +-500 Hz, son 30 saniye (daha parlak = arka plana göre daha güçlü)
 beacon	işaretçi
 ping	ping
 long-term spectrum around the beacon (dB over the noise)	işaretçi çevresindeki uzun vadeli spektrum (gürültü üzerinde dB)

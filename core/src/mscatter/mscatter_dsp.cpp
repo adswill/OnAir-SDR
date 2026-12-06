@@ -18,6 +18,19 @@ int clampFft(int n) {
 }
 int hopFor(int fftSize) { return std::max(16, fftSize / 8); }
 double clampBandwidthHz(double hz) { return std::max(3000.0, std::min(48000.0, hz)); }
+bool wfMark(double nowUtc, double startUtc, double durSec, double hz0, double hz1, double hzPerCol, double rowSec, WfMark& m) {
+    if (hzPerCol <= 0 || rowSec <= 0) return false;
+    const double win = kMsWfRows * rowSec, span = hzPerCol * kMsWfCols;
+    const double yTop = 1.0 - (nowUtc - startUtc) / win, yBot = 1.0 - (nowUtc - (startUtc + std::max(0.0, durSec))) / win;
+    if (yBot < 0.0 || yTop > 1.0) return false;
+    const double xa = 0.5 + hz0 / span, xb = 0.5 + hz1 / span;
+    const double xl = std::min(xa, xb), xr = std::max(xa, xb);
+    if (xr < 0.0 || xl > 1.0) return false;
+    m.x0 = (float)std::max(0.0, xl); m.x1 = (float)std::min(1.0, xr);
+    m.y0 = (float)std::max(0.0, yTop); m.y1 = (float)std::min(1.0, yBot);
+    return true;
+}
+
 int wfHalfBins(int fftSize) { return std::max(8, (int)std::lround(85.0 * fftSize / kFft)); }
 double wfBinsPerColumn(int fftSize) { return 2.0 * fftSize / kFft; }
 int guardBins(int fftSize) { return std::max(1, (int)std::lround(3.0 * fftSize / kFft)); }

@@ -75,6 +75,10 @@ struct MsTelemetry {
     std::vector<MsShower> showers;      // around today (see msShowers)
     std::vector<uint8_t> waterfall;     // kMsWfRows x kMsWfCols, 0 = background, 255 = 30 dB; row 0 oldest
     std::vector<float> spectrum;        // kMsWfCols: the long-term spectrum around the beacon, dB over noise
+    // waterfall geometry (#462): the column width follows the analysis bandwidth, so the screen cannot assume +-500 Hz
+    double wfHzPerCol = 0, wfRowSec = 0.5;
+    double utcNow = 0;                  // UTC seconds at the newest waterfall row (with the fraction), the time base of the ping marks
+    int fftSize = 0;
     bool logging = false;
     std::string logPath;
 };

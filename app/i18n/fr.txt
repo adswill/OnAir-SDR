@@ -2894,7 +2894,6 @@ active	actif
 , daytime: best for radio	, de jour : le meilleur pour la radio
 not active	inactif
 start the receiver to see the echoes	démarrez le récepteur pour voir les échos
-echoes: +-500 Hz around the beacon line, the last 30 seconds (brighter = stronger over the background)	échos : +-500 Hz autour de la raie de la balise, les 30 dernières secondes (plus clair = plus fort que le fond)
 beacon	balise
 ping	ping
 long-term spectrum around the beacon (dB over the noise)	spectre à long terme autour de la balise (dB au-dessus du bruit)
