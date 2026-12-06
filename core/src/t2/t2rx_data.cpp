@@ -4,6 +4,8 @@
 // The data stage of the DVB-T2 receiver: channel estimation from the scattered pilots and handing cells to the error correction.
 #include "t2rx_impl.h"
 #include "dect2/common/diag.h"
+#include "dect2/t2/t2profile.h"
+#include "dect2/t2/t2fec.h"
 #include "dect2/dsp/simd.h"
 
 namespace dect2 {
@@ -106,6 +108,8 @@ void T2Receiver::Impl::submitPlp(const std::vector<cf32>& dstream, const std::ve
         const size_t full = (size_t)job.numBlocks * d.cellsPerBlock;
         if (full % (size_t)pI != 0) { plpSkipped++; return; }
         const size_t need = full / (size_t)pI;
+        // M_TI: the whole interleaving frame is one TI block that must fit the memory of the layer in use; a bigger one is not collected (cl. 6.5.2)
+        if (interFrame && !t2TiMemoryFits((long)full, layerLocked == 2)) { tiAcc.erase(pc.id); plpSkipped++; return; }
         if (pc.type == 2 && l1post.subSlices > 1) {
             // equal sub-slices at PLP_START + j * SUB_SLICE_INTERVAL (8.3.6.3.3, E.2.7.2)
             const size_t nSub = (size_t)l1post.subSlices, per = need / nSub, itv = (size_t)l1post.subSliceInterval;

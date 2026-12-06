@@ -97,9 +97,12 @@ bool t2ModCodAllowed(int mod, int cod, bool lite) {
 
 bool t2RotationAllowed(int mod, bool lite) { return !(lite && mod == 3); }
 
-int t2LiteMaxBlocks(int kBch, int cellsPerBlock, double frameSec, int tiBlocks) {
+bool t2TiMemoryFits(long cells, bool lite) { return cells <= (lite ? kT2TiCellsLite : kT2TiCellsBase); }
+
+int t2LiteMaxBlocks(int kBch, int cellsPerBlock, double frameSec, int tiBlocks, int pI, int iJump) {
     if (kBch <= 80 || cellsPerBlock <= 0 || !(frameSec > 0)) return 0;
-    long n = (long)std::floor(kT2LiteMaxPlpBps * frameSec / (kBch - 80) + 1e-9);
+    const long span = (long)std::max(1, pI) * std::max(1, iJump);
+    long n = (long)std::floor(kT2LiteMaxPlpBps * frameSec * (double)span / (kBch - 80) + 1e-9);
     if (tiBlocks > 0) n = std::min(n, (long)tiBlocks * (kT2TiCellsLite / cellsPerBlock));
     return (int)std::max(0L, n);
 }

@@ -3,6 +3,8 @@
 
 #include "t2rx_impl.h"
 #include "dect2/common/diag.h"
+#include "dect2/t2/t2profile.h"
+#include "dect2/t2/t2fec.h"
 
 namespace dect2 {
 
@@ -201,6 +203,14 @@ void T2Receiver::Impl::publish() {
             pi.fecType = c.fecType; pi.tiType = c.timeIlType; pi.tiLength = c.timeIlLength;
             pi.blocks = i < l1post.dyn.size() ? l1post.dyn[i].numBlocks : 0;
             pi.supported = true;
+            if (c.timeIlType == 1 && i < l1post.dyn.size()) {
+                PlpFec pf; pf.shortFrame = c.fecType == 0; pf.rate = c.cod; pf.mod = c.mod; pf.rotation = c.rotation != 0;
+                const FecDims d = fecDims(pf);
+                if (d.ok && !t2TiMemoryFits((long)l1post.dyn[i].numBlocks * d.cellsPerBlock, layerLocked == 2)) {
+                    pi.supported = false;
+                    t.unsupported.push_back("PLP " + std::to_string(c.id) + " needs more time-interleaver memory than the standard allows (M_TI), so it is not decoded");
+                }
+            }
             t.plpList.push_back(pi);
         }
     }

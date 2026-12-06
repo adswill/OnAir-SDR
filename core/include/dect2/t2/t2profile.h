@@ -37,6 +37,10 @@ constexpr double kT2MaxFrameSec = 0.25;
 // T2-Lite, one PLP: the most FEC blocks a T2-frame may carry. The 4 Mbit/s of I.10 with N_BLOCKS_IF_MAX blocks each frame of frameSec
 // (P_I = I_JUMP = 1, no FEF), and with tiBlocks TI-blocks a frame the 2^18 cells of I.8: N_FEC_TI_MAX x N_CELLS <= M_TI (cl. 6.5.2).
 // tiBlocks 0: no time interleaving (TIME_IL_LENGTH = 0), so no memory limit.
-int t2LiteMaxBlocks(int kBch, int cellsPerBlock, double frameSec, int tiBlocks);
+// An inter-frame PLP (TIME_IL_TYPE 1) has one TI block of all its blocks (tiBlocks 1) and sends them over pI T2 frames, one every iJump
+// frames, so the 4 Mbit/s allow pI x iJump frames' worth of blocks (cl. 6.5.1). pI = iJump = 1: as before.
+int t2LiteMaxBlocks(int kBch, int cellsPerBlock, double frameSec, int tiBlocks, int pI = 1, int iJump = 1);
+// One TI block of `cells` cells fits the time-interleaver memory M_TI of T2-Base or T2-Lite (cl. 6.5.2, I.8)
+bool t2TiMemoryFits(long cells, bool lite);
 
 } // namespace dect2
