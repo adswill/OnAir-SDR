@@ -1196,8 +1196,24 @@ struct DrmReceiver::Impl {
         }
         // Delay of the channel from the phase slope over the lattice. The estimates are referred to the nominal grid, so the slope is taken relative to the
         // window (the part the window has been moved by is added back): it stays small however far a clock offset has carried the signal from the grid.
+        // The slope is taken from the raw (not common-phase corrected) estimates, linearly interpolated in time: the common phase of a symbol must not
+        // reach the clock tracker (test_drm_smooth, channel 6: a clock offset of 104 ppm was reported with the correction on).
         cf32 sl(0, 0);
-        for (int j = 0; j + 1 < nJ; j++) sl += G1[(size_t)(j + 1)] * std::conj(G1[(size_t)j]);
+        {
+            std::vector<cf32> Gr((size_t)nJ, cf32(0, 0));
+            for (int j = jLo; j <= jHi; j++) {
+                const int qj = posMod(j + qOff, gy);
+                const int d = posMod(s % gy - qj, gy);
+                const SymRec* a = recIf(t - d);
+                const SymRec* b = recIf(t - d + gy);
+                cf32 v = G1[(size_t)(j - jLo)];
+                if (a && b) { const float f = (float)d / gy; v = a->Hr[(size_t)j] * (1 - f) + b->Hr[(size_t)j] * f; }
+                else if (a) v = a->Hr[(size_t)j];
+                else if (b) v = b->Hr[(size_t)j];
+                Gr[(size_t)(j - jLo)] = v;
+            }
+            for (int j = 0; j + 1 < nJ; j++) sl += Gr[(size_t)(j + 1)] * std::conj(Gr[(size_t)j]);
+        }
         double tauNow = tauRef;
         if (std::abs(sl) > 0) {
             sl *= std::polar(1.0f, (float)(2 * kPi * (double)gx * (double)Dacc / (double)N));
