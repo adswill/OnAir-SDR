@@ -1076,7 +1076,7 @@ struct S2Rx::Impl {
     }
 
     void workerLoop() {
-        dect2::setThreadPriority(dect2::ThreadPriority::Decode);
+        dect2::fecWorkerPriority();
         std::vector<float> llr, dlAll;
         std::vector<uint8_t> hard, bb, hardAll, okAll;
         std::vector<int> itAll;

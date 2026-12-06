@@ -111,12 +111,29 @@ inline int fecWorkerCap(int requested, int bigCores, bool hetero) {
     const int cap = bigCores < 1 ? 1 : (bigCores > 3 ? 3 : bigCores);
     return requested < cap ? requested : cap;
 }
+// With fewer than two big cores (one prime core) pinning would squeeze every worker onto that core, so such machines keep the old
+// behaviour: no cap and no pinning.
+inline int fecBigCores() {
+#if defined(__linux__)
+    return coreSets().hetero ? CPU_COUNT(&coreSets().big) : 0;
+#else
+    return 0;
+#endif
+}
 inline int fecWorkers(int requested) {
 #if defined(__linux__)
-    return fecWorkerCap(requested, CPU_COUNT(&coreSets().big), coreSets().hetero);
+    if (coreSets().hetero && fecBigCores() < 2) return requested;
+    return fecWorkerCap(requested, fecBigCores(), coreSets().hetero);
 #else
     return requested;
 #endif
+}
+// Called at the start of each FEC worker thread.
+inline void fecWorkerPriority() {
+#if defined(__linux__)
+    if (coreSets().hetero && fecBigCores() < 2) return;
+#endif
+    setThreadPriority(ThreadPriority::Decode);
 }
 
 // Builds made with DECT2_WIN_AVX2=ON are compiled for AVX2 throughout: false on a processor that cannot run them (the default build runs anywhere).

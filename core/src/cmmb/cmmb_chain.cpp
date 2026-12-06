@@ -346,7 +346,7 @@ void ChainState::decodeSlot(LdpcDecoder& dec, const Job& job, Result& r) {
 }
 
 void ChainState::workerLoop() {
-    dect2::setThreadPriority(dect2::ThreadPriority::Decode);
+    dect2::fecWorkerPriority();
     LdpcDecoder dec(cfg.rate);
     for (;;) {
         Job job;

@@ -305,7 +305,7 @@ void FecChain::decodeBatch(std::vector<Job>& jobs, std::vector<Result>& out, Ldp
 }
 
 void FecChain::workerLoop() {
-    dect2::setThreadPriority(dect2::ThreadPriority::Decode);   // the big cores, never behind the UI or the little cores (issue #758)
+    dect2::fecWorkerPriority();   // the big cores, never behind the UI or the little cores (issue #758)
     LdpcCode::Decoder dec(code_);
     std::vector<Job> batch;
     std::vector<Result> res;
