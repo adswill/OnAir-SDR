@@ -13,7 +13,7 @@
 #                       are used, which needs the prefix of tools/release/upload_win_prefix.sh on the draft release ci-windows-prefix
 #   --dist DIR          where the files are collected (default: ./release-dist-<version>); files already there are reused
 #   --reuse-runs        do not start the builds; use the newest finished successful runs of the commit (release.yml per platform, android.yml)
-#   --skip-ci-check     do not require green CI runs on the commit
+#   --skip-ci-check     do not require green CI runs on the commit (refused together with --publish)
 #   --no-draft          stop after collecting the assets (dry run: no GitHub release object is created)
 #   --publish           after the draft is complete and verified, make it public (GitHub creates the tag v<version> on the commit then)
 #
@@ -32,6 +32,7 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option $1"; exit 2;;
   esac; shift
 done
+[ $PUBLISH = 0 ] || [ $SKIPCI = 0 ] || { echo "--publish refuses --skip-ci-check: a release goes public only with green CI on its commit"; exit 2; }
 case $V in [0-9]*.[0-9]*.[0-9]*) echo "version must have two numbers like 4.8, never 4.8.0"; exit 2;; esac
 case $V in [0-9]*.[0-9]*) ;; *) echo "version must look like 4.8"; exit 2;; esac
 cd "$(dirname "$0")/../.."
@@ -122,6 +123,15 @@ fi
 [ -z "$WINDIR" ] || die "--windows is not allowed: Windows files must come from a release.yml run that passed the Windows start check"
 ws=$(gh run view "$WID" --repo $REPO --json jobs --jq '[.jobs[]|select(.name=="Windows start check")|.conclusion]|first // "missing"')
 [ "$ws" = success ] || die "the Windows start check of run $WID is '$ws', not success: https://github.com/$REPO/actions/runs/$WID"
+# the same for macOS and Linux: every "macOS start check" (2 architectures) and "Linux start check" (2 architectures x 3 distributions) job must have passed
+check_start() { # run-id job-name-prefix expected-count
+  local all ok
+  all=$(gh run view "$1" --repo $REPO --json jobs --jq "[.jobs[]|select(.name|startswith(\"$2\"))]|length")
+  ok=$(gh run view "$1" --repo $REPO --json jobs --jq "[.jobs[]|select(.name|startswith(\"$2\"))|select(.conclusion==\"success\")]|length")
+  [ "$all" = "$3" ] && [ "$ok" = "$3" ] || die "the '$2' jobs of run $1: $ok of $3 passed ($all found): https://github.com/$REPO/actions/runs/$1"
+}
+check_start "$MID" "macOS start check" 2
+check_start "$LID" "Linux start check" 6
 for pair in "windows:$WID" "macos:$MID" "linux:$LID" "android:$AID"; do
   n=0; until gh run download "${pair#*:}" --repo $REPO --dir "$DL/${pair%%:*}-$n"; do n=$((n+1)); [ $n -lt 4 ] || die "could not download the artifacts of run ${pair#*:}"; sleep 20; done
 done
