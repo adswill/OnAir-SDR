@@ -101,7 +101,7 @@ public:
     std::string csv() const;
     std::string json() const;
     struct Counts { uint64_t modbus = 0, dnp3 = 0, unknown = 0, crcBad = 0, paired = 0, encrypted = 0; } counts;
-    static constexpr size_t kMaxMessages = 5000, kMaxPoints = 4096;
+    static constexpr size_t kMaxMessages = 5000, kMaxPoints = 4096, kMaxDevices = 512, kMaxPeers = 64, kMaxPending = 512;
 private:
     struct PendingMb { uint64_t id = 0; int fc = 0; double t = 0; int start = 0, qty = 0; std::vector<uint8_t> bytes; };
     struct PendingDnp { uint64_t id = 0; double t = 0; int fc = 0; };

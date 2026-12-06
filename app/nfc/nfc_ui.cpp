@@ -69,6 +69,7 @@ void tab(App& a) {
             if (!n.uri.empty()) ImGui::Text("URI: %s", n.uri.c_str());
             else if (!n.text.empty()) ImGui::Text("Text (%s): %s", n.lang.c_str(), n.text.c_str());
             else ImGui::Text("record TNF %d, type \"%s\"", n.tnf, n.type.c_str());
+            if (!n.id.empty() || !n.flags.empty()) ImGui::TextDisabled("  ID \"%s\"  %s", n.id.c_str(), n.flags.c_str());
         }
         ImGui::Spacing();
     }

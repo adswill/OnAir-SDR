@@ -48,6 +48,10 @@ double lorawanPlanCentreMhz(int plan) {
     case lorawan::AS923_3: return 917.3;
     case lorawan::AS923_4: return 918.0;
     case lorawan::EU433: return 433.9;
+    case lorawan::IN865: return 865.4;
+    case lorawan::KR920: return 922.3;
+    case lorawan::RU864: return 868.9;
+    case lorawan::CN470: return 471.5;
     }
     return 868.3;
 }

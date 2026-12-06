@@ -179,6 +179,9 @@ struct NfcReceiver::Impl {
                     for (const auto& r : msg.records) {
                         NfcNdef nd; nd.uid = build.uid; nd.tnf = r.tnf; nd.type = r.type;
                         nd.text = r.text; nd.uri = r.uri; nd.lang = r.lang;
+                        nd.id.assign(r.id.begin(), r.id.end());
+                        nd.flags = std::string(r.mb ? "MB " : "") + (r.me ? "ME " : "") + (r.cf ? "chunked" : "");
+                        while (!nd.flags.empty() && nd.flags.back() == ' ') nd.flags.pop_back();
                         snap.ndef.push_back(nd);
                     }
                     emit("NFC: NDEF message decoded");

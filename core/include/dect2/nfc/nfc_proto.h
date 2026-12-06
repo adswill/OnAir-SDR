@@ -114,6 +114,8 @@ struct NdefRecord {
     std::string text;             // decoded text (TNF well-known "T")
     std::string uri;              // decoded URI (TNF well-known "U"), the abbreviation expanded
     std::string lang;             // language code of a text record
+    std::string id;               // the record ID (empty when the record has none)
+    bool mb = false, me = false, cf = false;   // message begin, message end, chunked-record flags from the header
     std::vector<uint8_t> payload;
 };
 struct NdefMessage {

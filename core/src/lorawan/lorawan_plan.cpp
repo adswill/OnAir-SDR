@@ -31,7 +31,7 @@ uint64_t le64(const uint8_t* p) { return (uint64_t)le32(p) | (uint64_t)le32(p + 
 // ---------------------------------------------------------------- plans
 
 const char* planName(int plan) {
-    static const char* const n[kPlans] = {"EU868", "US915", "AU915", "AS923-1", "AS923-2", "AS923-3", "AS923-4", "EU433"};
+    static const char* const n[kPlans] = {"EU868", "US915", "AU915", "AS923-1", "AS923-2", "AS923-3", "AS923-4", "EU433", "IN865", "KR920", "RU864", "CN470"};
     return plan >= 0 && plan < kPlans ? n[plan] : "?";
 }
 
@@ -45,6 +45,10 @@ const char* planNote(int plan) {
     case AS923_3: return "AS923-3 (offset -6.60 MHz from AS923-1): 916.6 / 916.8 default";
     case AS923_4: return "AS923-4 (offset -5.90 MHz from AS923-1): 917.3 / 917.5 default";
     case EU433: return "Europe 433 MHz: 433.175 / 433.375 / 433.575, RX2 434.665";
+    case IN865: return "India 865 - 867 MHz: 865.0625 / 865.4025 / 865.985 default, RX2 866.550";
+    case KR920: return "South Korea 920 - 923 MHz: 922.1 / 922.3 / 922.5 default, RX2 921.9";
+    case RU864: return "Russia 864 - 870 MHz: 868.9 / 869.1 default, RX2 869.1";
+    case CN470: return "China 470 - 510 MHz: 96 uplink channels 470.3 + 0.2 n, 48 downlink channels 500.3 + 0.2 n";
     }
     return "";
 }
@@ -87,6 +91,28 @@ std::vector<PlanChannel> planChannels(int plan) {
         add(433.575, 125, true, true, true);
         add(433.175, 250, true, true, false);   // DR6
         add(434.665, 125, false, true, false);   // RX2
+        break;
+    }
+    case IN865: {
+        static const double def[] = {865.0625, 865.4025, 865.985};
+        for (double f : def) add(f, 125, true, true, true);
+        add(866.550, 125, false, true, false);   // RX2
+        break;
+    }
+    case KR920: {
+        static const double def[] = {922.1, 922.3, 922.5};
+        for (double f : def) add(f, 125, true, true, true);
+        add(921.9, 125, false, true, false);   // RX2
+        break;
+    }
+    case RU864: {
+        add(868.9, 125, true, true, true);
+        add(869.1, 125, true, true, true);   // also RX2
+        break;
+    }
+    case CN470: {
+        for (int n = 0; n < 96; n++) add(470.3 + 0.2 * n, 125, true, false, false, n / 8 + 1);
+        for (int n = 0; n < 48; n++) add(500.3 + 0.2 * n, 125, false, true, false);
         break;
     }
     }

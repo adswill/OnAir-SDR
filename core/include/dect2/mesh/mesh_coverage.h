@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <map>
 #include <vector>
+#include "dect2/common/evict_oldest.h"
 
 namespace dect2 {
 
@@ -42,6 +43,7 @@ public:
         const double cLat = (row + 0.5) * dLat;
         const double dLon = cellKm_ / (111.32 * std::max(0.05, std::cos(cLat * M_PI / 180)));
         const int col = (int)std::floor(lon / dLon);
+        evictOldest(cells_, kMaxCells, [](const C& x) { return x.lastUtc; });
         C& c = cells_[{row, col}];
         c.lat = cLat; c.lon = (col + 0.5) * dLon; c.row = row; c.col = col;
         c.snr.push_back((float)snrDb); if (c.snr.size() > 64) c.snr.erase(c.snr.begin());
@@ -77,6 +79,7 @@ public:
 private:
     struct C { int row = 0, col = 0; double lat = 0, lon = 0; std::vector<float> snr; int count = 0; double best = -99; int64_t lastUtc = 0; int sf[8] = {}; };
     std::map<std::pair<int, int>, C> cells_;
+    static constexpr size_t kMaxCells = 20000;   // positions come from unauthenticated packets: capped
     double cellKm_;
     double rxLat_ = 0, rxLon_ = 0; bool rxSet_ = false;
 };

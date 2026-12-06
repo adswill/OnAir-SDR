@@ -5,6 +5,7 @@
 // Serial Line V1.02 of the Modbus Organization; IEEE 1815 / DNP3 data link, transport and application layers). No code was taken from
 // other projects. Receive only: nothing here builds a frame.
 #include "dect2/x40/scada_proto.h"
+#include "dect2/common/evict_oldest.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -355,6 +356,9 @@ void Tracker::relabel(uint64_t id, const std::string& link) {
 }
 
 Device& Tracker::device(int proto, int addr, const char* role, double t) {
+    if (dev_.size() >= kMaxDevices && !dev_.count({proto, addr})) {   // addresses come from the air: expire the longest-silent ones first
+        evictOldest(dev_, kMaxDevices - kMaxDevices / 8, [](const Device& x) { return x.lastSec; });
+    }
     Device& d = dev_[{proto, addr}];
     if (d.role.empty()) { d.proto = proto; d.addr = addr; d.role = role; d.firstSec = t; }
     else if (d.role != role && std::strcmp(role, "?") != 0 && d.role != "?") { if (d.role.find(role) == std::string::npos) d.role += std::string(" and ") + role; }
@@ -404,7 +408,7 @@ void Tracker::addModbus(const Frame& f, Message& m) {
     if (!f.crcOk) {
         m.from = "?"; m.to = slave; m.func = modbusFunctionName(fc & 0x7F);
         m.summary = "CRC failed: not decoded";
-        if (a) device(Modbus, a, "slave", t).crcBad++;
+        { auto it = dev_.find({Modbus, a}); if (a && it != dev_.end()) it->second.crcBad++; }   // noise must not create devices
         return;
     }
     auto pit = mbPending_.find(a);
@@ -474,7 +478,7 @@ void Tracker::addModbus(const Frame& f, Message& m) {
         case 24: m.summary = fmt("FIFO at %s", pl(4, be16(&b[2])).c_str()); break;
         default: m.summary = L > 4 ? fmt("data %s", hex(&b[2], L - 4, 32).c_str()) : std::string("no data"); break;
         }
-        if (a) { p.id = nextId_; mbPending_[a] = p; }
+        if (a) { p.id = nextId_; if (mbPending_.size() > kMaxPending) mbPending_.clear(); mbPending_[a] = p; }
         return;
     }
 
@@ -548,20 +552,19 @@ void Tracker::addDnp(const Frame& f, Message& m) {
     const int lfc = ctrl & 0x0F;
     m.from = fmt("%s %d", fromMaster ? "master" : "outstation", src);
     m.to = dnpBroadcast(dst) ? std::string("all (broadcast)") : fmt("%s %d", fromMaster ? "outstation" : "master", dst);
-    Device& ds = device(Dnp3, src, fromMaster ? "master" : "outstation", t);
-    if (!dnpBroadcast(dst)) {
-        Device& dd = device(Dnp3, dst, fromMaster ? "outstation" : "master", t);
-        if (std::find(dd.peers.begin(), dd.peers.end(), src) == dd.peers.end()) dd.peers.push_back(src);
-    }
-    if (std::find(ds.peers.begin(), ds.peers.end(), dst) == ds.peers.end()) ds.peers.push_back(dst);
     m.dir = fromMaster ? 1 : 2;
-    if (!f.crcOk) {
-        ds.crcBad++;
+    if (!f.crcOk) {   // noise: no device is created from a frame whose CRC failed (its addresses are random)
         m.func = dnpLinkFunctionName(prm, lfc);
         m.summary = fmt("CRC failed in data block %d: not decoded", f.badBlock);
         dnpTransport_.erase({src, dst});
         return;
     }
+    if (dnpLink_.size() > kMaxPending) dnpLink_.clear();
+    if (dnpTransport_.size() > kMaxPending) { dnpTransport_.clear(); dnpTseq_.clear(); }
+    if (dnpApp_.size() > kMaxPending) dnpApp_.clear();
+    auto addPeer = [](Device& d, int a) { if (d.peers.size() < kMaxPeers && std::find(d.peers.begin(), d.peers.end(), a) == d.peers.end()) d.peers.push_back(a); };
+    if (!dnpBroadcast(dst)) addPeer(device(Dnp3, dst, fromMaster ? "outstation" : "master", t), src);
+    addPeer(device(Dnp3, src, fromMaster ? "master" : "outstation", t), dst);
     // the link layer: requests that want a link reply, and the replies
     if (prm && (lfc == 0 || lfc == 2 || lfc == 3 || lfc == 9)) dnpLink_[{src, dst}] = PendingDnp{nextId_, t, lfc};
     if (!prm) {

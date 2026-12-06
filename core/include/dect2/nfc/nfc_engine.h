@@ -47,6 +47,8 @@ struct NfcNdef {
     std::string uid;         // which tag it came from
     int tnf = 0;
     std::string type;        // "T" / "U" / ...
+    std::string id;          // record ID, when the record has one
+    std::string flags;       // header flags: "MB", "ME", "chunked"
     std::string text;        // text records
     std::string uri;         // URI records (prefix expanded)
     std::string lang;

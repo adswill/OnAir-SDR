@@ -1378,7 +1378,7 @@ case 149: {
     cardIf(o, "Center Hz", t.centerHz);
     { Table tb({"Time Sec", "Proto", "Hex", "Note", "Level Db"}); int n = 0; for (auto it = t.log.rbegin(); it != t.log.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.timeSec), cell(e.proto), cell(e.hex), cell(e.note), cell(e.levelDb)}); } if (n) addTable(o, "Log", tb); }
     { Table tb({"Uid", "Type", "Atqa", "Sak", "Ats", "First Seen", "Last Seen", "Seen Count"}); int n = 0; for (auto it = t.tags.rbegin(); it != t.tags.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.uid), cell(e.type), cell(e.atqa), cell(e.sak), cell(e.ats), cell(e.firstSeen), cell(e.lastSeen), cell(e.seenCount)}); } if (n) addTable(o, "Tags", tb); }
-    { Table tb({"Uid", "Tnf", "Type", "Text", "Uri", "Lang"}); int n = 0; for (auto it = t.ndef.rbegin(); it != t.ndef.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.uid), cell(e.tnf), cell(e.type), cell(e.text), cell(e.uri), cell(e.lang)}); } if (n) addTable(o, "Ndef", tb); }
+    { Table tb({"Uid", "Tnf", "Type", "Id", "Flags", "Text", "Uri", "Lang"}); int n = 0; for (auto it = t.ndef.rbegin(); it != t.ndef.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.uid), cell(e.tnf), cell(e.type), cell(e.id), cell(e.flags), cell(e.text), cell(e.uri), cell(e.lang)}); } if (n) addTable(o, "Ndef", tb); }
     break;
 }
 case 151: {

@@ -149,13 +149,47 @@ bool vifLookup(int v, Vif& o) {
     return false;
 }
 
-const char* fdName(int c) {
-    switch (c & 0x7F) {
-    case 0x08: return "Access number"; case 0x09: return "Medium"; case 0x0A: return "Manufacturer"; case 0x0B: return "Parameter set identification";
-    case 0x0C: return "Model / version"; case 0x0D: return "Hardware version"; case 0x0E: return "Firmware version"; case 0x0F: return "Software version";
-    case 0x10: return "Customer location"; case 0x11: return "Customer"; case 0x17: return "Error flags"; case 0x74: return "Remaining battery life (days)";
-    default: return nullptr;
+// EN 13757-3 table of the primary VIF 0xFD extension codes: name, unit and decimal exponent (exp is 0 and unit empty for identifiers)
+bool fdLookup(int c, Vif& o) {
+    c &= 0x7F;
+    static const char* tu[] = {"s", "min", "h", "d"};
+    if (c <= 0x03) { o = {"Credit", "", (c & 3) - 3}; return true; }
+    if (c <= 0x07) { o = {"Debit", "", (c & 3) - 3}; return true; }
+    switch (c) {
+    case 0x08: o = {"Access number", "", 0}; return true; case 0x09: o = {"Medium", "", 0}; return true;
+    case 0x0A: o = {"Manufacturer", "", 0}; return true; case 0x0B: o = {"Parameter set identification", "", 0}; return true;
+    case 0x0C: o = {"Model / version", "", 0}; return true; case 0x0D: o = {"Hardware version", "", 0}; return true;
+    case 0x0E: o = {"Firmware version", "", 0}; return true; case 0x0F: o = {"Software version", "", 0}; return true;
+    case 0x10: o = {"Customer location", "", 0}; return true; case 0x11: o = {"Customer", "", 0}; return true;
+    case 0x12: o = {"Access code user", "", 0}; return true; case 0x13: o = {"Access code operator", "", 0}; return true;
+    case 0x14: o = {"Access code system operator", "", 0}; return true; case 0x15: o = {"Access code developer", "", 0}; return true;
+    case 0x16: o = {"Password", "", 0}; return true; case 0x17: o = {"Error flags", "", 0}; return true;
+    case 0x18: o = {"Error mask", "", 0}; return true; case 0x1A: o = {"Digital output", "", 0}; return true;
+    case 0x1B: o = {"Digital input", "", 0}; return true; case 0x1C: o = {"Baud rate", "Bd", 0}; return true;
+    case 0x1D: o = {"Response delay time", "bit times", 0}; return true; case 0x1E: o = {"Retry", "", 0}; return true;
+    case 0x20: o = {"First storage number for cyclic storage", "", 0}; return true;
+    case 0x21: o = {"Last storage number for cyclic storage", "", 0}; return true;
+    case 0x22: o = {"Size of storage block", "", 0}; return true;
+    case 0x28: o = {"Storage interval", "months", 0}; return true; case 0x29: o = {"Storage interval", "years", 0}; return true;
+    case 0x30: o = {"Start of tariff", "", 0}; return true; case 0x38: o = {"Period of tariff", "months", 0}; return true;
+    case 0x39: o = {"Period of tariff", "years", 0}; return true; case 0x3A: o = {"Dimensionless", "", 0}; return true;
+    case 0x60: o = {"Reset counter", "", 0}; return true; case 0x61: o = {"Cumulation counter", "", 0}; return true;
+    case 0x62: o = {"Control signal", "", 0}; return true; case 0x63: o = {"Day of week", "", 0}; return true;
+    case 0x64: o = {"Week number", "", 0}; return true; case 0x65: o = {"Time point of day change", "", 0}; return true;
+    case 0x66: o = {"State of parameter activation", "", 0}; return true; case 0x67: o = {"Special supplier information", "", 0}; return true;
+    case 0x70: o = {"Date and time of battery change", "", 0}; return true;
+    case 0x74: o = {"Remaining battery life (days)", "", 0}; return true;
+    default: break;
     }
+    if (c >= 0x24 && c <= 0x27) { o = {"Storage interval", tu[c & 3], 0}; return true; }
+    if (c >= 0x2C && c <= 0x2F) { o = {"Duration since last readout", tu[c & 3], 0}; return true; }
+    if (c >= 0x31 && c <= 0x33) { static const char* u3[] = {"", "min", "h", "d"}; o = {"Duration of tariff", u3[c & 3], 0}; return true; }
+    if (c >= 0x34 && c <= 0x37) { o = {"Period of tariff", tu[c & 3], 0}; return true; }
+    if (c >= 0x40 && c <= 0x4F) { o = {"Voltage", "V", (c & 15) - 9}; return true; }
+    if (c >= 0x50 && c <= 0x5F) { o = {"Current", "A", (c & 15) - 12}; return true; }
+    if (c >= 0x68 && c <= 0x6B) { static const char* u[] = {"h", "d", "months", "years"}; o = {"Duration since last cumulation", u[c & 3], 0}; return true; }
+    if (c >= 0x6C && c <= 0x6F) { static const char* u[] = {"h", "d", "months", "years"}; o = {"Operating time of battery", u[c & 3], 0}; return true; }
+    return false;
 }
 
 int dataLen(int code) {
@@ -163,9 +197,9 @@ int dataLen(int code) {
     return len[code & 15];
 }
 
-std::string fmtNum(double v, int exp) {
+std::string fmtNum(double v, int exp, double add = 0) {
     char b[64];
-    const double s = v * std::pow(10.0, exp);
+    const double s = v * std::pow(10.0, exp) + add;
     if (exp < 0) snprintf(b, sizeof b, "%.*f", std::min(-exp, 9), s); else snprintf(b, sizeof b, "%.0f", s);
     return b;
 }
@@ -200,9 +234,9 @@ bool parseRecords(const uint8_t* d, size_t n, std::vector<Record>& out, bool& mf
         if (vif == 0xFD || vif == 0xFB) {
             if (i >= n) return false;
             const int c = d[i++];
-            const char* nm = vif == 0xFD ? fdName(c) : nullptr;
+            const bool fd = vif == 0xFD && fdLookup(c, vi);
             char b[32]; snprintf(b, sizeof b, "VIF %02X %02X", vif, c);
-            qty = nm ? nm : b; known = nm != nullptr;
+            qty = fd ? vi.name : b; known = fd;
             ext = c & 0x80;
         } else if (vif == 0x7C) {
             if (i >= n) return false;
@@ -217,9 +251,39 @@ bool parseRecords(const uint8_t* d, size_t n, std::vector<Record>& out, bool& mf
             ext = vif & 0x80;
             if ((vif & 0x7F) == 0x7F) { qty = "manufacturer specific"; known = true; }
         }
-        for (int k = 0; ext && k < 10; k++) {   // VIFE: combinable extensions, skipped
+        // VIFE (EN 13757-3 table of combinable extensions): the ones that change scale or unit are applied, the rest become a note
+        int exp10 = vi.exp;
+        double addConst = 0;
+        std::string unit = vi.unit ? vi.unit : "", vnote;
+        bool mfrVife = false;
+        for (int k = 0; ext && k < 10; k++) {
             if (i >= n) return false;
-            ext = d[i++] & 0x80;
+            const int e = d[i++];
+            ext = e & 0x80;
+            const int c = e & 0x7F;
+            if (mfrVife) continue;
+            auto per = [&](const char* u) { unit += unit.empty() ? std::string("per ") + u : std::string("/") + u; };
+            auto add = [&](const std::string& t) { vnote += (vnote.empty() ? "" : ", ") + t; };
+            if (c <= 0x1F) { char b[32]; snprintf(b, sizeof b, "error code %d", c); add(b); }
+            else if (c <= 0x26) { static const char* u[] = {"s", "min", "h", "d", "week", "month", "year"}; per(u[c - 0x20]); }
+            else if (c == 0x27) per("revolution");
+            else if (c == 0x28 || c == 0x29) add(c == 0x28 ? "increment per input pulse on channel 0" : "increment per input pulse on channel 1");
+            else if (c <= 0x2F) { static const char* u[] = {"", "", "l", "m3", "kg", "K", "kWh", "GJ"}; per(u[c - 0x28]); }
+            else if (c <= 0x33) { static const char* u[] = {"kW", "K*l", "V", "A"}; per(u[c - 0x30]); }
+            else if (c == 0x34) unit += unit.empty() ? "s" : "*s";
+            else if (c == 0x35) unit += unit.empty() ? "s/V" : "*s/V";
+            else if (c == 0x36) unit += unit.empty() ? "s/A" : "*s/A";
+            else if (c == 0x37) add("start date of");
+            else if (c == 0x38) add("uncorrected unit");
+            else if (c == 0x39) add("accumulation only if positive");
+            else if (c == 0x3A) add("accumulation only if negative");
+            else if (c >= 0x40 && c <= 0x6F) { char b[32]; snprintf(b, sizeof b, "limit / threshold (VIFE %02X)", c); add(b); }
+            else if (c >= 0x70 && c <= 0x77) exp10 += (c & 7) - 6;      // multiplicative correction factor 10^(nnn-6)
+            else if (c >= 0x78 && c <= 0x7B) addConst += std::pow(10.0, (c & 3) - 3);   // additive correction constant 10^(nn-3) of the VIF's unit
+            else if (c == 0x7D) exp10 += 3;                              // multiplicative correction factor 10^3
+            else if (c == 0x7E) add("future value");
+            else if (c == 0x7F) { add("manufacturer specific extension"); mfrVife = true; }
+            else if (c == 0x7C) add("extension of the combinable table");
         }
         r.quantity = qty;
         int len = dataLen(dif);
@@ -235,7 +299,7 @@ bool parseRecords(const uint8_t* d, size_t n, std::vector<Record>& out, bool& mf
         char b[96];
         if (code == 0 || code == 8 || code == 15) r.value = "-";
         else if (code == 13) { std::string s; for (int k = 0; k < len; k++) s += (char)(p[len - 1 - k] >= 32 && p[len - 1 - k] < 127 ? p[len - 1 - k] : '.'); r.value = s; }
-        else if (code == 5) { float f; uint32_t u = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; memcpy(&f, &u, 4); r.number = f; r.numeric = true; r.value = fmtNum(f, vi.exp); }
+        else if (code == 5) { float f; uint32_t u = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; memcpy(&f, &u, 4); r.number = f; r.numeric = true; r.value = fmtNum(f, exp10, addConst); }
         else if ((code >= 9 && code <= 12) || code == 14) {
             double v = 0; bool neg = false;
             for (int k = len - 1; k >= 0; k--) {
@@ -244,7 +308,7 @@ bool parseRecords(const uint8_t* d, size_t n, std::vector<Record>& out, bool& mf
                 v = v * 100 + hi * 10 + lo;
             }
             if (neg) v = -v;
-            r.number = v; r.numeric = true; r.value = fmtNum(v, vi.exp);
+            r.number = v; r.numeric = true; r.value = fmtNum(v, exp10, addConst);
         } else {   // 1..4, 6, 7: two's complement integer
             uint64_t u = 0;
             for (int k = len - 1; k >= 0; k--) u = (u << 8) | p[k];
@@ -258,14 +322,14 @@ bool parseRecords(const uint8_t* d, size_t n, std::vector<Record>& out, bool& mf
                 snprintf(b, sizeof b, "%04d-%02d-%02d %02d:%02d", 2000 + (((p[2] & 0xE0) >> 5) | ((p[3] & 0xF0) >> 1)), p[3] & 15, p[2] & 31, p[1] & 31, p[0] & 63);
                 r.value = b;
             } else if (known && vc != 0x7F && vc != 0x7C) {
-                r.number = (double)sv; r.numeric = true; r.value = fmtNum((double)sv, vi.exp);
+                r.number = (double)sv; r.numeric = true; r.value = fmtNum((double)sv, exp10, addConst);
             } else {
                 snprintf(b, sizeof b, "%lld", (long long)sv); r.value = b; r.number = (double)sv; r.numeric = true;
             }
         }
-        if (vi.unit && vi.unit[0] && r.value != "-") r.value += std::string(" ") + vi.unit;
+        if (!unit.empty() && r.value != "-") r.value += " " + unit;
         static const char* fn[] = {"", "max", "min", "error"};
-        std::string note;
+        std::string note = vnote;
         if (r.storage) { snprintf(b, sizeof b, "storage %lld", (long long)r.storage); note = b; }
         if (r.tariff) { snprintf(b, sizeof b, "%stariff %d", note.empty() ? "" : ", ", r.tariff); note += b; }
         if (r.subunit) { snprintf(b, sizeof b, "%ssubunit %d", note.empty() ? "" : ", ", r.subunit); note += b; }

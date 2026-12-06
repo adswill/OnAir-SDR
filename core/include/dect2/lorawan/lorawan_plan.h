@@ -13,7 +13,7 @@
 namespace dect2 {
 namespace lorawan {
 
-enum Plan { EU868 = 0, US915, AU915, AS923_1, AS923_2, AS923_3, AS923_4, EU433, kPlans };
+enum Plan { EU868 = 0, US915, AU915, AS923_1, AS923_2, AS923_3, AS923_4, EU433, IN865, KR920, RU864, CN470, kPlans };
 
 struct PlanChannel {
     double mhz = 0;
