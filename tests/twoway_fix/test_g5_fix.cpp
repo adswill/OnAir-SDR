@@ -8,11 +8,13 @@
 #include "dect2/common/stable_random.h"
 #include "dect2/pager/pager_proto.h"
 #include "dect2/voicekeys/voice_keys.h"
+#include <algorithm>
 #include <chrono>
 #include <random>
 #include <thread>
 #include <vector>
 using namespace dect2;
+using namespace dect2::voicekeys;
 #include "../common/test_util.h"
 
 static uint32_t failedWord() {
