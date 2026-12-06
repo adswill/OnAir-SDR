@@ -76,7 +76,10 @@ static SubframeParams subframeFrom(const L1Basic& l1, const L1Detail& d) {
     return s;
 }
 
-std::vector<cf32> buildFrame(const FrameSetup& fs, const std::vector<FramePlp>& plps, L1Basic* l1Out, int* freeOut) {
+// One frame. `ap`: the additional parity cells of the next frame's L1-Detail to carry (null: none), `bitsOnly`: stops after the L1-Detail bits (returned
+// in *l1BitsOut) are known, with the interleavers in `st` moved on, and returns one dummy cell on success.
+static std::vector<cf32> buildFrameImpl(const FrameSetup& fs, const std::vector<FramePlp>& plps, L1Basic* l1Out, int* freeOut, FrameTxState* st, const std::vector<cf32>* ap,
+                                        std::vector<uint8_t>* l1BitsOut, bool bitsOnly) {
     L1Basic l1;
     l1.preambleNumSymbols = fs.preambleSymbols - 1;
     l1.preambleReducedCarriers = fs.preambleSymbols > 1 ? fs.preambleReduced : 0;
@@ -85,13 +88,19 @@ std::vector<cf32> buildFrame(const FrameSetup& fs, const std::vector<FramePlp>& 
     l1.firstSubNumOfdmSymbols = fs.numSymbols - 1; l1.firstSubScatteredPilotPattern = fs.spPattern; l1.firstSubScatteredPilotBoost = fs.spBoost;
     l1.firstSubSbsFirst = fs.sbsFirst; l1.firstSubSbsLast = fs.sbsLast;
     l1.numSubframes = 0;
+    l1.l1DetailAdditionalParityMode = fs.l1ApMode;
     L1Detail d;
     L1DetailSubframe sf;
     sf.frequencyInterleaver = fs.freqInterleaver;
     sf.sbsNullCells = fs.sbsNullCells;
     for (auto& p : plps) {
         L1DetailPlp q;
-        q.id = p.id; q.fecType = p.fecType; q.mod = p.mod; q.cod = p.cod; q.tiMode = 0; q.layer = 0; q.type = 0;
+        q.id = p.id; q.fecType = p.fecType; q.mod = p.mod; q.cod = p.cod; q.tiMode = p.tiMode == 2 ? 2 : 0; q.layer = 0; q.type = 0;
+        if (q.tiMode == 2) {   // inter-subframe HTI: one TI block per interleaving frame spread over htiNiu subframes
+            q.htiInterSubframe = 1; q.htiNumTiBlocks = std::max(1, p.htiNiu) - 1; q.htiNumFecBlocksMax = std::max(1, p.htiNumFecBlocksMax) - 1;
+            q.htiNumFecBlocks.assign((size_t)std::max(1, p.htiNiu), 0);
+            q.htiCellInterleaver = p.htiCellInterleaver ? 1 : 0;
+        }
         sf.plps.push_back(q);
     }
     d.subframes = {sf};
@@ -99,7 +108,12 @@ std::vector<cf32> buildFrame(const FrameSetup& fs, const std::vector<FramePlp>& 
     // sizes first: they do not depend on the PLP positions
     int sizeBytes = l1DetailSizeBytes(l1, d);
     l1.l1DetailSizeBytes = sizeBytes;
-    l1.l1DetailTotalCells = l1DetailCells(sizeBytes, fs.l1DetailMode);
+    const int apCells = l1DetailApCells(sizeBytes, fs.l1DetailMode, fs.l1ApMode);   // the next frame's L1-Detail is taken to be of this size
+    if (ap && (int)ap->size() != apCells) {
+        DIAG_DEBUG(334907, "An ATSC 3.0 frame cannot be built: the L1-Detail of the next frame needs %zu additional parity cells but this frame's L1-Detail makes room for %d, so no frame is produced.", ap->size(), apCells);
+        return {};
+    }
+    l1.l1DetailTotalCells = l1DetailCells(sizeBytes, fs.l1DetailMode) + apCells;
     const int prefix = preambleLeftoverCells(fs.bs, l1);
     if (prefix < 0) {
         DIAG_DEBUG(524624, "An ATSC 3.0 frame cannot be built: the preamble leaves no room for the L1 signalling, so no frame is produced.");
@@ -119,6 +133,11 @@ std::vector<cf32> buildFrame(const FrameSetup& fs, const std::vector<FramePlp>& 
             return {};
         }
         std::vector<cf32> cells;
+        const bool hti = plps[i].tiMode == 2;
+        if (hti && (!st || plps[i].bbPackets.empty())) {
+            DIAG_DEBUG_EVERY(150238, 10.0, "An ATSC 3.0 frame cannot be built: PLP %d uses inter-subframe time interleaving but no transmit state or no FEC block was given, so no frame is produced.", plps[i].id);
+            return {};
+        }
         for (auto& pk : plps[i].bbPackets) {
             if ((int)pk.size() * 8 != bicm.kPayload()) {
                 DIAG_DEBUG_EVERY(752567, 10.0, "An ATSC 3.0 frame cannot be built: a baseband packet of PLP %d has %zu bytes but its FEC block carries %d bits, so no frame is produced.", plps[i].id, pk.size(), bicm.kPayload());
@@ -128,6 +147,19 @@ std::vector<cf32> buildFrame(const FrameSetup& fs, const std::vector<FramePlp>& 
             bbScramble(bits);
             auto c = bicm.encode(bits);
             cells.insert(cells.end(), c.begin(), c.end());
+        }
+        if (hti) {   // cell interleaver, twisted block interleaver and convolutional delay line: the cells of this subframe
+            const FramePlp& pl = plps[i];
+            auto it = st->hti.find(pl.id);
+            if (it != st->hti.end() && !it->second.matches(bicm.cells(), pl.htiNiu, pl.htiNumFecBlocksMax, pl.htiCellInterleaver, bc.bitsPerCell)) { st->hti.erase(it); it = st->hti.end(); }
+            if (it == st->hti.end()) it = st->hti.emplace(pl.id, HtiInterTx(bicm.cells(), pl.htiNiu, pl.htiNumFecBlocksMax, pl.htiCellInterleaver, bc.bitsPerCell, bicm.constellation())).first;
+            cells = it->second.push(cells, (int)pl.bbPackets.size());
+            if (cells.empty()) {
+                DIAG_DEBUG_EVERY(703821, 10.0, "An ATSC 3.0 frame cannot be built: PLP %d has %zu FEC blocks in its interleaving frame, more than the %d its L1 signalling allows, so no frame is produced.", pl.id, pl.bbPackets.size(), pl.htiNumFecBlocksMax);
+                return {};
+            }
+            const std::vector<int> list = it->second.numFecList();
+            for (size_t k = 0; k < list.size() && k < d.subframes[0].plps[i].htiNumFecBlocks.size(); k++) d.subframes[0].plps[i].htiNumFecBlocks[k] = list[k] - 1;
         }
         PlpAlloc a;
         a.start = (int)pos; a.size = (int)cells.size();
@@ -140,10 +172,14 @@ std::vector<cf32> buildFrame(const FrameSetup& fs, const std::vector<FramePlp>& 
         return {};
     }
     if (freeOut) *freeOut = (int)(total - pos);
+    if (bitsOnly) {
+        if (l1BitsOut) *l1BitsOut = packL1Detail(l1, d, sizeBytes);
+        return std::vector<cf32>(1);
+    }
     auto all = multiplexSubframe(sp, prefix, placed);
     std::vector<cf32> leftover(all.begin(), all.begin() + prefix), active(all.begin() + prefix, all.end());
     int got = 0;
-    auto pre = buildPreamble(fs.bs, l1, d, 1, &got, &leftover);
+    auto pre = buildPreamble(fs.bs, l1, d, 1, &got, &leftover, ap, l1BitsOut);
     if (pre.empty() || got != prefix) {
         DIAG_DEBUG(660212, "An ATSC 3.0 frame cannot be built: the preamble could not be generated (%d of %d leftover cells fitted), so no frame is produced.", got, prefix);
         return {};
@@ -152,6 +188,28 @@ std::vector<cf32> buildFrame(const FrameSetup& fs, const std::vector<FramePlp>& 
     pre.insert(pre.end(), body.begin(), body.end());
     if (l1Out) *l1Out = l1;
     return pre;
+}
+
+std::vector<cf32> buildFrame(const FrameSetup& fs, const std::vector<FramePlp>& plps, L1Basic* l1Out, int* freeOut, FrameTxState* st, const std::vector<FramePlp>* nextPlps) {
+    FrameTxState own;
+    if (!st) st = &own;
+    if (fs.l1ApMode < 1 || fs.l1ApMode > 2) return buildFrameImpl(fs, plps, l1Out, freeOut, st, nullptr, nullptr, false);
+    // Additional parity (A/322 6.5.3.2): this frame carries parity bits of the next frame's L1-Detail, so that L1-Detail is known first: the next
+    // frame is built as far as its L1-Detail on a copy of the state as this frame leaves it.
+    FrameTxState after = *st;
+    std::vector<uint8_t> bitsThis, bitsNext;
+    if (buildFrameImpl(fs, plps, nullptr, nullptr, &after, nullptr, &bitsThis, true).empty()) return {};
+    if (nextPlps) {
+        FrameTxState next = after;
+        if (buildFrameImpl(fs, *nextPlps, nullptr, nullptr, &next, nullptr, &bitsNext, true).empty()) return {};
+    } else bitsNext = bitsThis;
+    if (bitsNext.size() != bitsThis.size()) {
+        DIAG_DEBUG(582243, "An ATSC 3.0 frame cannot be built: the next frame's L1-Detail has %zu bits but this frame's has %zu, so the additional parity cannot be made and no frame is produced.", bitsNext.size(), bitsThis.size());
+        return {};
+    }
+    std::vector<cf32> ap;
+    encodeL1Detail(bitsNext, fs.l1DetailMode, fs.l1ApMode, &ap);
+    return buildFrameImpl(fs, plps, l1Out, freeOut, st, &ap, nullptr, false);
 }
 
 size_t frameLengthSamples(const Bootstrap& bs, const L1Basic& l1, const L1Detail& d) {
@@ -250,10 +308,10 @@ void decodeFecBlocks(const Bicm& bicm, const std::vector<std::vector<cf32>>& blo
     }
 }
 
-FrameResult decodeFrame(const cf32* x, size_t n, const Bootstrap& bs, const DecodePlan* plan) {
+FrameResult decodeFrame(const cf32* x, size_t n, const Bootstrap& bs, const DecodePlan* plan, const L1ApInput* prevAp) {
     FrameResult r;
     if (plan) r.plan = *plan;
-    { DECT2_STAGE("a3.preamble"); r.preamble = decodePreamble(x, n, bs); }
+    { DECT2_STAGE("a3.preamble"); r.preamble = decodePreamble(x, n, bs, prevAp); }
     DECT2_STAGE("a3.cells");
     if (!r.preamble.basicOk || !r.preamble.detailOk || r.preamble.detail.subframes.empty()) {
         DIAG_DEBUG_EVERY(401568, 5.0, "The preamble of an ATSC 3.0 frame could not be read (L1-Basic %s, L1-Detail %s), so the frame is not decoded.", r.preamble.basicOk ? "ok" : "failed", r.preamble.detailOk ? "ok" : "failed");
@@ -354,10 +412,19 @@ FrameResult decodeFrame(const cf32* x, size_t n, const Bootstrap& bs, const Deco
                     planeCells(0, first, pr.head, ns, haveW ? &pr.headW : nullptr);
                     planeCells(first + whole * cb, a.size - first - whole * cb, pr.tail, ns, haveW ? &pr.tailW : nullptr);
                 }
-            } else if (bicm.ok() && pl.tiMode == 2 && pl.layer == 0 && pl.htiInterSubframe == 0 && a.size > 0 && !pl.htiNumFecBlocks.empty()) {
+            } else if (bicm.ok() && pl.tiMode == 2 && pl.layer == 0 && pl.htiInterSubframe == 1 && pl.htiNumTiBlocks > 0 && a.size > 0 &&
+                       (int)pl.htiNumFecBlocks.size() >= pl.htiNumTiBlocks + 1) {
+                // hybrid time interleaver across subframes: the receiver keeps this subframe's cells until the interleaving frame is complete
+                pr.htiInter = true;
+                pr.hti = pl;
+                double nsum;
+                planeCells(0, a.size, pr.cells, nsum, haveW ? &pr.cellW : nullptr);
+                pr.noise = (float)std::max(nsum / a.size, 0.002);
+            } else if (bicm.ok() && pl.tiMode == 2 && pl.layer == 0 && (pl.htiInterSubframe == 0 || pl.htiNumTiBlocks == 0) && a.size > 0 && !pl.htiNumFecBlocks.empty()) {
                 // hybrid time interleaver inside the subframe: the interleaving frame is a few TI blocks, each deinterleaved on its own
+                // (inter-subframe interleaving over one subframe is the same, with the one TI block of the interleaving frame)
                 const int cb = bicm.cells();
-                const int nTi = pl.htiNumTiBlocks + 1, nFecIf = pl.htiNumFecBlocks[0] + 1;
+                const int nTi = pl.htiInterSubframe == 1 ? 1 : pl.htiNumTiBlocks + 1, nFecIf = pl.htiNumFecBlocks[0] + 1;
                 const int nFecMax = (pl.htiNumFecBlocksMax + 1 + nTi - 1) / nTi;   // per TI block: the columns of the twisted block interleaver
                 if ((long)nFecIf * cb <= a.size) {
                     std::vector<std::vector<cf32>> blocks;

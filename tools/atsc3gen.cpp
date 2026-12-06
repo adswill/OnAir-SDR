@@ -7,6 +7,10 @@
 //
 //   atsc3gen --video v.mp4 --audio a.mp4 --out sample.cs8 [--rate 10e6] [--cfo 2500] [--snr 25] [--echo-us 2] [--echo-db -12] [--format cs8|cf32]
 //
+// Optional physical layer features: --hti-niu N sends the PLP with the hybrid time interleaver across N subframes (L1D_plp_HTI_inter_subframe = 1,
+// every frame carries the FEC blocks of one interleaving frame), --l1-ap K (1 or 2) adds the additional parity of the next frame's L1-Detail
+// (L1B_L1_Detail_additional_parity_mode).
+//
 // The MP4 files must be fragmented with about one second per fragment, see tools/dev/make_atsc3_sample.sh.
 #include "dect2/atsc3/atsc3_alp.h"
 #include "dect2/atsc3/atsc3_bb.h"
@@ -80,12 +84,13 @@ static double fileDuration(const std::string& path) {
 }
 
 static void usage() {
-    printf("usage: atsc3gen --video v.mp4 --audio a.mp4 --out file [--rate 10e6] [--cfo 2500] [--snr 25] [--echo-us 2] [--echo-db -12] [--format cs8|cf32] [--name TEST]\n");
+    printf("usage: atsc3gen --video v.mp4 --audio a.mp4 --out file [--rate 10e6] [--cfo 2500] [--snr 25] [--echo-us 2] [--echo-db -12] [--format cs8|cf32] [--name TEST] [--hti-niu N] [--l1-ap 1|2]\n");
 }
 
 int main(int argc, char** argv) {
     std::string video, audio, out, format = "cs8", name = "TEST";
     double rate = 10e6, cfo = 2500, snr = 25, echoUs = 2.0, echoDb = -12;
+    int htiNiu = 0, l1Ap = 0;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         auto val = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
@@ -93,6 +98,7 @@ int main(int argc, char** argv) {
         else if (a == "--rate") rate = atof(val().c_str()); else if (a == "--cfo") cfo = atof(val().c_str()); else if (a == "--snr") snr = atof(val().c_str());
         else if (a == "--echo-us") echoUs = atof(val().c_str()); else if (a == "--echo-db") echoDb = atof(val().c_str());
         else if (a == "--format") format = val(); else if (a == "--name") name = val();
+        else if (a == "--hti-niu") htiNiu = atoi(val().c_str()); else if (a == "--l1-ap") l1Ap = atoi(val().c_str());
         else { usage(); return 1; }
     }
     if (video.empty() || audio.empty() || out.empty()) { usage(); return 1; }
@@ -119,6 +125,9 @@ int main(int argc, char** argv) {
     fs.bs.preambleStructure = 10;                                                                      // 8K, guard 512, pilot spacing 6, L1-Basic mode 1
     fs.bs.minTimeToNext = 1;                                                                           // the next frame comes after at least 100 ms
     fs.fftCode = 0; fs.guardCode = 3; fs.spPattern = 4; fs.numSymbols = 130; fs.l1DetailMode = 3; fs.sbsNullCells = 16;
+    if (htiNiu < 0 || htiNiu > 16 || l1Ap < 0 || l1Ap > 2) { printf("--hti-niu is 1 to 16 and --l1-ap is 1 or 2\n"); return 1; }
+    fs.l1ApMode = l1Ap;
+    FrameTxState txState;
     const double frameRate = postBootstrapRate(fs.bs);
     const size_t symLen = 8192 + 512;
     const double frameSec = (double)fs.bs.numSymbols * 3072 / kBootstrapRate + (double)(fs.numSymbols + 1 + fs.preambleSymbols - 1) * symLen / frameRate;
@@ -176,6 +185,20 @@ int main(int argc, char** argv) {
     }
     printf("service '%s': %zu bytes of ALP stream in %zu baseband packets (about %.2f Mbit/s)\n", name.c_str(), totalBytes, totalBb, totalBytes * 8.0 / std::max(1.0, dur) / 1e6);
 
+    // With the time interleaver across subframes every frame carries the same number of FEC blocks, so that the L1-Detail of every frame has the same
+    // size (what the additional parity needs); the frames that have less data carry all-padding packets.
+    int htiBlocks = 1;
+    if (htiNiu > 0) {
+        for (int slot = 0; slot < slots; slot++) {
+            const int f0 = (int)std::ceil(slot * slotSec / period - 1e-9);
+            int f1 = slot == slots - 1 ? std::max(totalFrames, f0 + 1) : (int)std::ceil((slot + 1) * slotSec / period - 1e-9);
+            if (f1 <= f0) f1 = f0 + 1;
+            htiBlocks = std::max<int>(htiBlocks, (int)((slotBb[slot].size() + (size_t)(f1 - f0) - 1) / (size_t)(f1 - f0)));
+        }
+        plp.tiMode = 2; plp.htiNiu = htiNiu; plp.htiNumFecBlocksMax = htiBlocks; plp.htiCellInterleaver = true;
+        printf("time interleaver: across %d subframes, %d FEC blocks per frame\n", htiNiu, htiBlocks);
+    }
+
     // ---- the output
     std::ofstream of(out, std::ios::binary);
     if (!of) { printf("cannot write %s\n", out.c_str()); return 1; }
@@ -228,7 +251,9 @@ int main(int argc, char** argv) {
             FramePlp fp = plp;
             for (size_t j = a; j < b; j++) fp.bbPackets.push_back(bbs[j]);
             if (fp.bbPackets.empty()) fp.bbPackets.push_back(makeBbPacket(bytes, {}, -1, -1));   // an all-padding packet
-            auto fr = buildFrame(fs, {fp});
+            if (htiNiu > 0) while ((int)fp.bbPackets.size() < htiBlocks) fp.bbPackets.push_back(makeBbPacket(bytes, {}, -1, -1));
+            const std::vector<FramePlp> next{fp};   // the next frame has the number of FEC blocks of this one
+            auto fr = buildFrame(fs, {fp}, nullptr, nullptr, &txState, &next);
             if (fr.empty()) { printf("frame %d does not fit\n", frame); return 1; }
             std::vector<cf32> boot = generateBootstrap(fs.bs), b1, f1v;
             resampleExact(boot.data(), boot.size(), kBootstrapRate, rate, b1);

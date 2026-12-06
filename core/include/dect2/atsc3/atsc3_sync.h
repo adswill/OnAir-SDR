@@ -72,6 +72,7 @@ private:
     bool search();
     bool cutFrame();
 
+    L1ApInput prevAp_, curAp_;           // the additional parity of the next frame's L1-Detail from the last frame read / of the frame being cut
     double rate_;
     Atsc3Receiver* rx_;
     std::vector<cf32> raw_;              // the radio samples not yet consumed

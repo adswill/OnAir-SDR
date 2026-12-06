@@ -109,11 +109,24 @@ int l1DetailSizeBytes(const L1Basic& basic, const L1Detail& d);
 bool unpackL1Detail(const L1Basic& basic, const std::vector<uint8_t>& bits, L1Detail& d);
 
 // Protection of L1-Detail: segmentation, per segment scrambling, BCH, LDPC, permutation, repetition, puncturing and mapping, for FEC
-// modes 1 to 7 (L1B_L1_Detail_fec_type + 1). Additional parity (L1B_L1_Detail_additional_parity_mode) is not supported yet.
+// modes 1 to 7 (L1B_L1_Detail_fec_type + 1). Additional parity (L1B_L1_Detail_additional_parity_mode K, A/322 6.5.3.2): the parity bits of the
+// L1-Detail of the next frame that this frame carries after its own L1-Detail cells (the transmitter side: encodeL1Detail with apMode and apOut)
+// and that the receiver of the next frame combines with the parity it receives (decodeL1Detail with `ap`).
 int l1DetailCells(int sizeBytes, int mode);
-std::vector<cf32> encodeL1Detail(const std::vector<uint8_t>& bits, int mode);   // bits.size() = 8 * sizeBytes
+// The cells of the additional parity of an L1-Detail of sizeBytes bytes (all its segments) for additional parity mode apMode (1 or 2; 0: none).
+int l1DetailApCells(int sizeBytes, int mode, int apMode);
+// With apMode 1 or 2 and apOut, the additional parity cells of these L1-Detail bits (for the frame before) are returned in *apOut.
+std::vector<cf32> encodeL1Detail(const std::vector<uint8_t>& bits, int mode, int apMode = 0, std::vector<cf32>* apOut = nullptr);   // bits.size() = 8 * sizeBytes
+// The additional parity as the receiver got it from the frame before: its mode K, the cells (the segments one after the other), the channel
+// state of each (empty: none) and the noise power.
+struct L1ApInput {
+    int mode = 0;
+    std::vector<cf32> cells;
+    std::vector<float> weights;
+    float noise = 0.f;
+};
 bool decodeL1Detail(const cf32* cells, int nCells, float noiseVar, int mode, int sizeBytes, std::vector<uint8_t>& bits, int* ldpcIterations = nullptr,
-                    const float* weights = nullptr);
+                    const float* weights = nullptr, const L1ApInput* ap = nullptr);
 
 } // namespace atsc3
 } // namespace dect2

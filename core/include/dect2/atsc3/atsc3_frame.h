@@ -3,12 +3,14 @@
 
 // ATSC 3.0 physical layer frame, after the bootstrap: the Preamble and one subframe. buildFrame() makes a frame from baseband packets (for
 // tests and simulations); decodeFrame() reads the Preamble, finds the PLPs described by L1-Detail, and returns the payload of their
-// baseband packets. Time interleaving, LDM, MIMO and further subframes are not part of this version (the receiver decodes the Core layer of an
-// LDM signal).
+// baseband packets. Further subframes, MIMO and LDM on the transmit side are not part of this version (the receiver decodes the Core layer of an
+// LDM signal). The Hybrid Time Interleaver with inter-subframe interleaving and L1-Detail additional parity can be generated and decoded.
 #pragma once
 #include "atsc3_bicm.h"
 #include "atsc3_cellmux.h"
 #include "atsc3_preamble.h"
+#include "atsc3_ti.h"
+#include <map>
 #include <vector>
 
 namespace dect2 {
@@ -20,6 +22,17 @@ struct FramePlp {
     int mod = 2;          // L1D_plp_mod: 0 QPSK .. 5 4096QAM
     int cod = 6;          // L1D_plp_cod: 0 = 2/15 .. 11 = 13/15
     std::vector<std::vector<uint8_t>> bbPackets;   // transmit side: whole baseband packets (header included), Kpayload / 8 bytes each
+    // Transmit side, hybrid time interleaver with inter-subframe interleaving (A/322 7.1.5): tiMode 2 (L1D_plp_TI_mode = 10) with htiNiu subframes
+    // per interleaving frame (L1D_plp_HTI_num_ti_blocks + 1), at most htiNumFecBlocksMax FEC blocks per interleaving frame. The baseband packets of a
+    // frame are the FEC blocks of the interleaving frame that begins in its subframe. The interleavers' state lives in FrameTxState.
+    int tiMode = 0;
+    int htiNiu = 1, htiNumFecBlocksMax = 1;
+    bool htiCellInterleaver = false;
+};
+
+// What the transmit side keeps from frame to frame: the convolutional delay lines of the PLPs in inter-subframe HTI, by PLP id.
+struct FrameTxState {
+    std::map<int, HtiInterTx> hti;
 };
 
 BicmConfig plpBicm(const FramePlp& p);   // from the L1-Detail fields; nInner = 0 when the combination is not supported
@@ -47,10 +60,17 @@ struct FrameSetup {
     bool sbsFirst = true, sbsLast = true;
     int sbsNullCells = 0;
     bool freqInterleaver = true;
+    // L1B_L1_Detail_additional_parity_mode (0 none, 1 or 2): every frame carries the additional parity of the next frame's L1-Detail. The L1-Detail of
+    // the next frame must be as long as this one's (buildFrame fails otherwise).
+    int l1ApMode = 0;
 };
 
 // The frame as samples at the frame's sample rate: Preamble, then the subframe. Fails (empty result) when the PLPs do not fit.
-std::vector<cf32> buildFrame(const FrameSetup& s, const std::vector<FramePlp>& plps, L1Basic* l1Out = nullptr, int* freeCells = nullptr);
+// `st`: the transmit state, needed for PLPs with time interleaving across subframes (frames must be built in order, with the same state).
+// `nextPlps`: the PLPs of the frame that follows, from which the additional parity of its L1-Detail is made when s.l1ApMode > 0 (nullptr: the
+// next frame has the same L1-Detail as this one, which holds without time interleaving across subframes).
+std::vector<cf32> buildFrame(const FrameSetup& s, const std::vector<FramePlp>& plps, L1Basic* l1Out = nullptr, int* freeCells = nullptr, FrameTxState* st = nullptr,
+                             const std::vector<FramePlp>* nextPlps = nullptr);
 
 struct PlpResult {
     int id = 0;
@@ -62,6 +82,10 @@ struct PlpResult {
     bool cti = false;
     std::vector<cf32> cells;
     std::vector<float> cellW;                     // their channel state weights, |h|^2 / mean |h|^2 (empty: none; 4.1)
+    // A PLP in HTI with inter-subframe interleaving (A/322 7.1.5.5): this subframe's cells (in `cells`, `cellW`, `noise`) wait for the receiver,
+    // which keeps the last subframes and de-interleaves the interleaving frame that this one completes (Atsc3Receiver::runHtiInter).
+    bool htiInter = false;
+    L1DetailPlp hti;                              // its L1-Detail fields
     float noise = 0.1f;
     int ctiRows = 0, ctiStartRow = 0, ctiFecBlockStart = 0;
     FramePlp cfg;
@@ -106,7 +130,9 @@ struct FrameResult {
     float noiseVar = 0;
 };
 
-FrameResult decodeFrame(const cf32* x, size_t n, const Bootstrap& bs, const DecodePlan* plan = nullptr);
+// `prevAp`: the additional parity of this frame's L1-Detail that the frame before carried (FrameResult::preamble.ap of that frame); it is used
+// when the L1-Detail does not decode without it.
+FrameResult decodeFrame(const cf32* x, size_t n, const Bootstrap& bs, const DecodePlan* plan = nullptr, const L1ApInput* prevAp = nullptr);
 
 // Length of the frame after the bootstrap in samples at the frame's rate: the Preamble and every subframe (from L1; time-aligned excess
 // samples are not included). 0 when the parameters are not valid.

@@ -25,7 +25,8 @@ int creduced(int symbol, const L1Basic& l1) { return symbol == 0 ? 4 : l1.preamb
 
 } // namespace
 
-std::vector<cf32> buildPreamble(const Bootstrap& bs, L1Basic& l1, const L1Detail& detail, unsigned fillSeed, int* leftoverOut, const std::vector<cf32>* payload) {
+std::vector<cf32> buildPreamble(const Bootstrap& bs, L1Basic& l1, const L1Detail& detail, unsigned fillSeed, int* leftoverOut, const std::vector<cf32>* payload,
+                                const std::vector<cf32>* apCells, std::vector<uint8_t>* l1BitsOut) {
     PreambleParams pp;
     if (!preambleParams(bs.preambleStructure, pp)) {
         DIAG_DEBUG(613983, "No ATSC 3.0 preamble can be built for preamble structure %d, so no preamble is produced.", (int)bs.preambleStructure);
@@ -35,7 +36,10 @@ std::vector<cf32> buildPreamble(const Bootstrap& bs, L1Basic& l1, const L1Detail
     int sizeBytes = l1DetailSizeBytes(l1, detail);
     l1.l1DetailSizeBytes = sizeBytes;
     auto bits = packL1Detail(l1, detail, sizeBytes);
+    if (l1BitsOut) *l1BitsOut = bits;
     auto detailCells = encodeL1Detail(bits, mode);
+    // the additional parity of the next frame's L1-Detail follows the cells of this one (A/322 6.5.3.2), under the same interleaver
+    if (apCells && l1.l1DetailAdditionalParityMode > 0) detailCells.insert(detailCells.end(), apCells->begin(), apCells->end());
     l1.l1DetailTotalCells = (int)detailCells.size();
     auto basicCells = encodeL1Basic(l1, pp.l1BasicMode);
     int np = l1.preambleNumSymbols + 1;
@@ -74,7 +78,7 @@ int preambleLeftoverCells(const Bootstrap& bs, const L1Basic& l1) {
     return total - l1BasicCells(pp.l1BasicMode) - l1.l1DetailTotalCells;
 }
 
-PreambleResult decodePreamble(const cf32* x, size_t n, const Bootstrap& bs) {
+PreambleResult decodePreamble(const cf32* x, size_t n, const Bootstrap& bs, const L1ApInput* prevAp) {
     PreambleResult r;
     PreambleParams pp;
     if (!preambleParams(bs.preambleStructure, pp)) {
@@ -157,8 +161,24 @@ PreambleResult decodePreamble(const cf32* x, size_t n, const Bootstrap& bs) {
         DIAG_DEBUG_EVERY(628735, 5.0, "L1-Basic announces an L1-Detail of %d bytes needing %d cells but only %d are allotted, so the frame is not decoded.", l1.l1DetailSizeBytes, need, total);
         return r;
     }
+    // the additional parity this frame carries for the next frame's L1-Detail (it needs L1-Basic only; the cells follow the L1-Detail cells)
+    if (l1.l1DetailAdditionalParityMode >= 1 && l1.l1DetailAdditionalParityMode <= 2) {
+        // the next frame's L1-Detail is assumed to be of the size of this one, as the transmitter sets the number of cells
+        const int nAp = total - need;
+        if (nAp > 0) {
+            r.ap.mode = l1.l1DetailAdditionalParityMode;
+            r.ap.cells.assign(d.begin() + need, d.begin() + total);
+            if (dw.size() >= (size_t)total) r.ap.weights.assign(dw.begin() + need, dw.begin() + total);
+            r.ap.noise = noise;
+        }
+    }
     std::vector<uint8_t> bits;
-    if (!decodeL1Detail(d.data(), need, noise, mode, l1.l1DetailSizeBytes, bits, nullptr, dw.size() >= (size_t)need ? dw.data() : nullptr)) return r;
+    const float* wp = dw.size() >= (size_t)need ? dw.data() : nullptr;
+    bool ok = decodeL1Detail(d.data(), need, noise, mode, l1.l1DetailSizeBytes, bits, nullptr, wp);
+    // not decoded alone: with the additional parity the frame before sent for this L1-Detail (when that was not the frame this one follows, the
+    // parity belongs to other bits, the code does not converge or the CRC does not match, and the frame is lost as it would have been)
+    if (!ok && prevAp && prevAp->mode >= 1 && !prevAp->cells.empty()) ok = decodeL1Detail(d.data(), need, noise, mode, l1.l1DetailSizeBytes, bits, nullptr, wp, prevAp);
+    if (!ok) return r;
     r.detailOk = unpackL1Detail(l1, bits, r.detail);
     return r;
 }
