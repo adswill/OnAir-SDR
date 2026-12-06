@@ -12564,3 +12564,4 @@ echoes: +-%.0f Hz around the beacon line, the last %.0f seconds (brighter = stro
 input: raw I/Q (complex baseband, no demodulation), analysis bandwidth %.1f kHz, FFT %d, %.1f Hz per column	输入：原始 I/Q（复基带，无解调），分析带宽 %.1f kHz，FFT %d，每列 %.1f Hz
 mark pings	标记流星回波
 mark satellites	标记卫星
+Drag to resize the map. Double-click to reset.	拖动以调整地图大小。双击可恢复默认。
