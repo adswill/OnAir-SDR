@@ -4,6 +4,7 @@
 // the space so it follows the window when that is resized.
 #pragma once
 #include <algorithm>
+#include <cmath>
 
 namespace passsplit {
 
