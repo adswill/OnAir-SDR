@@ -117,6 +117,11 @@ else
   bad=0; for p in $p1 $p2 $p3 $p4; do wait "$p" || bad=1; done
   [ $bad = 0 ] || die "a build failed (above); fix it, push, and start again, or run the failed jobs by hand and use --reuse-runs"
 fi
+# #803: Windows files go on a release only from a run whose "Windows start check" job (a real Windows machine starts
+# the zip's and the installer's OnAir.exe) passed. No local Windows files (--windows), no runs without the check.
+[ -z "$WINDIR" ] || die "--windows is not allowed: Windows files must come from a release.yml run that passed the Windows start check"
+ws=$(gh run view "$WID" --repo $REPO --json jobs --jq '[.jobs[]|select(.name=="Windows start check")|.conclusion]|first // "missing"')
+[ "$ws" = success ] || die "the Windows start check of run $WID is '$ws', not success: https://github.com/$REPO/actions/runs/$WID"
 for pair in "windows:$WID" "macos:$MID" "linux:$LID" "android:$AID"; do
   n=0; until gh run download "${pair#*:}" --repo $REPO --dir "$DL/${pair%%:*}-$n"; do n=$((n+1)); [ $n -lt 4 ] || die "could not download the artifacts of run ${pair#*:}"; sleep 20; done
 done

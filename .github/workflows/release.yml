@@ -241,6 +241,42 @@ jobs:
           retention-days: ${{ github.event_name == 'schedule' && 1 || 0 }}
           if-no-files-found: error
 
+  # #803: 5.1 shipped an OnAir.exe that Windows refused to load and that crashed once loaded. Every Windows package is
+  # started on a real Windows machine before it can go on a release: the zip and the installer (silent install).
+  windows-start:
+    name: Windows start check
+    needs: [version, windows-installer]
+    if: needs.windows-installer.result == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults: { run: { shell: bash } }
+    env: { MESA_VER: "26.3.1" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: windows-x64, path: dist }
+      - name: Software OpenGL (Mesa llvmpipe; the runner has no GPU)
+        run: |
+          set -eu
+          curl -sSfL --retry 5 -o mesa.7z "https://github.com/pal1000/mesa-dist-win/releases/download/$MESA_VER/mesa3d-$MESA_VER-release-msvc.7z"
+          7z x -y -omesa mesa.7z > /dev/null; ls mesa/x64/opengl32.dll
+      - name: Start OnAir.exe from the zip
+        env: { MESA_DIR: "${{ github.workspace }}/mesa" }
+        run: |
+          set -eu
+          7z x -y -ozip dist/OnAir-*-windows-x64.zip > /dev/null
+          tools/release/win_start_check.sh "$(find zip -iname OnAir.exe | head -1)" out zip
+      - name: Install with the setup program (silent) and start the installed OnAir.exe
+        env: { MESA_DIR: "${{ github.workspace }}/mesa" }
+        run: |
+          set -eu
+          SETUP=$(cygpath -w "$(ls dist/OnAir-*-windows-x64-setup.exe)")
+          powershell -NoProfile -Command "\$p = Start-Process -FilePath '$SETUP' -ArgumentList '/S','/D=C:\OnAirTest' -Wait -PassThru; exit \$p.ExitCode"
+          tools/release/win_start_check.sh "$(find /c/OnAirTest -maxdepth 2 -iname OnAir.exe | head -1)" out installed
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: windows-start-check, path: out, retention-days: 7 }
+
   macos-parts:
     name: macOS ${{ matrix.arch }} compile ${{ matrix.part }}/3
     needs: version
@@ -504,10 +540,10 @@ jobs:
 
   attach-windows:
     name: Attach Windows to the release
-    needs: [version, publish, windows, windows-installer]
+    needs: [version, publish, windows, windows-installer, windows-start]
     if: |
       (startsWith(github.ref, 'refs/tags/v') || (startsWith(github.ref, 'refs/heads/release-') && github.event_name == 'push')) &&
-      needs.windows-installer.result == 'success'
+      needs.windows-installer.result == 'success' && needs.windows-start.result == 'success'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v8
