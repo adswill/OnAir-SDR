@@ -184,7 +184,7 @@ bool sgbDecode(const std::vector<uint8_t>& b, Beacon& o) {
     const uint64_t spare = field(b, 141, 14);
     if (spare != 0x3FFF && spare != 0) return false;
     const int type = (int)field(b, 138, 3);
-    if (type > 3) return false;
+    if (type > 3 && type != 7) return false;   // 7 = system / test beacon (seen on the real CNES transmissions of issue #397)
     Beacon r;
     r.valid = true;
     r.second = true;
@@ -196,7 +196,7 @@ bool sgbDecode(const std::vector<uint8_t>& b, Beacon& o) {
     r.homing = b[40] != 0;
     r.rls = b[41] != 0;
     r.testProto = r.selfTest = b[42] != 0;
-    static const char* kType[] = {"ELT", "EPIRB", "PLB", "ELT(DT)"};
+    static const char* kType[] = {"ELT", "EPIRB", "PLB", "ELT(DT)", "", "", "", "System beacon"};
     r.beaconType = kType[type];
     r.protoName = spare == 0 ? "Second generation (cancellation)" : "Second generation";
     r.hexId = sgbHexId(b);
@@ -209,6 +209,7 @@ bool sgbDecode(const std::vector<uint8_t>& b, Beacon& o) {
         if (vt == 0) snprintf(v, sizeof v, ", no vessel identity");
         else if (vt == 1) snprintf(v, sizeof v, ", vessel MMSI %09llu", (unsigned long long)field(b, 94, 30));
         else if (vt == 3) snprintf(v, sizeof v, ", aircraft 24-bit address %06llX", (unsigned long long)field(b, 94, 24));
+        else if (vt == 7) snprintf(v, sizeof v, ", system beacon identity %s", bitsToHex(b, 94, 137).c_str());
         else snprintf(v, sizeof v, ", vessel identity type %d, %s", vt, bitsToHex(b, 94, 137).c_str());
         r.idText += v;
     }
