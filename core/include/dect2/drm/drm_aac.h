@@ -25,6 +25,10 @@ public:
     // true (the default): a lost frame fades the last good one out and the first good frame after a loss fades in; false: silence for a lost frame,
     // the next frame as decoded (a concealment after the decoder takes care of the joins)
     void setLossFades(bool on);
+    // SBR (ES 201 980 5.4.2): when on, frame() appends 960 * outputFactor() samples per channel, the core plus the SBR high band at twice the core rate; frames with
+    // no valid SBR data give the core alone at that rate. Set it before configure().
+    void setSbr(bool on);
+    int outputFactor() const;                               // 2 with SBR, else 1
     // One frame of the audio super frame with the CRC byte of its header. Appends 960 mono samples at the core rate; for a frame that is damaged (CRC, structure) or uses
     // something that is not handled (pulse data), 960 samples of silence.
     AacFrameStatus frame(const uint8_t* data, int len, uint8_t crc, std::vector<float>& out);
@@ -33,6 +37,7 @@ public:
     uint64_t framesDecoded() const;
     struct Impl;
 private:
+    AacFrameStatus frameCore(const uint8_t* data, int len, uint8_t crc, std::vector<float>& out);
     std::unique_ptr<Impl> p_;
 };
 

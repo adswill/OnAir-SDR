@@ -5,6 +5,7 @@
 // tables against values worked out by hand from the formulas of MPEG-4 Audio 4.6.18.3.2. (The envelope, HF generation and QMF parts are not written yet.)
 #include "../../core/src/drm/drm_sbr.h"
 #include "../../core/src/drm/drm_sbrdsp.h"
+#include "../../core/src/drm/drm_sbrhf.h"
 #include "dect2/drm/drm_fec.h"
 #include "../common/test_util.h"
 #include <cmath>
@@ -233,6 +234,45 @@ int main() {
         CHECK(std::fabs(o.env[0][1][0] / f - 1) < 1e-5 && std::fabs(o.env[1][1][0] / (f * t2) - 1) < 1e-5, "coupled envelope %g %g", o.env[0][1][0], o.env[1][1][0]);
         double n1 = std::pow(2.0, 4), n2 = std::pow(2.0, -2), nf = n1 / (1 + n2);
         CHECK(std::fabs(o.noise[0][1][0] / nf - 1) < 1e-5 && std::fabs(o.noise[1][1][0] / (nf * n2) - 1) < 1e-5, "coupled noise");
+    }
+    // the whole chain: a flat envelope over a 1 kHz core tone (24 kHz core, 48 kHz out), 50 frames
+    {
+        sbr::Header ch; ch.ampRes = 1; ch.startFreq = 4; ch.stopFreq = 14; ch.xoverBand = 0; ch.freqScale = 0; ch.alterScale = 1; ch.noiseBands = 2;
+        ch.smoothingMode = 0; ch.limiterBands = 2; ch.limiterGains = 2; ch.interpolFreq = 1;
+        sbr::Tables ct;
+        CHECK(sbr::makeTables(24000, ch, ct) && ct.M > 0, "chain tables");
+        sbr::Data sd; sd.pair = false;
+        sbr::Channel& c = sd.ch[0];
+        c.frameClass = sbr::FIXFIX; c.numEnv = 1; c.numNoise = 1; c.ampRes = 1; c.tEnv[0] = 0; c.tEnv[1] = 15; c.tNoise[0] = 0; c.tNoise[1] = 15;
+        c.freqRes[1] = 1; c.lA = -1; c.lAPrev = -1;
+        for (int k = 0; k < ct.nHigh; k++) c.env[1][k] = 16;          // 2^(16+6) in the int16 energy scale
+        for (int k = 0; k < ct.nNoise; k++) c.noise[1][k] = 0;        // noise to signal 64 : 1
+        sbr::Dequant dq; sbr::dequant(sd, ct, dq);
+        sbr::Chain chain; chain.setRate(24000);
+        std::vector<float> y; bool finite = true;
+        for (int f = 0; f < 50; f++) {
+            float core[960], o[1920];
+            for (int i = 0; i < 960; i++) core[i] = 0.3f * (float)std::sin(2 * 3.14159265358979 * 1000.0 * (f * 960 + i) / 24000.0);
+            const bool lose = f == 30;                                // one frame without valid SBR data: core alone, then back
+            chain.process(core, &ct, &ch, lose ? nullptr : &c, dq.env[0], dq.noise[0], o);
+            for (int i = 0; i < 1920; i++) { if (!std::isfinite(o[i])) finite = false; y.push_back(o[i]); }
+        }
+        CHECK(y.size() == 50 * 1920 && finite, "chain output size and finite");
+        auto band = [&](size_t frame, double f0, double f1) {             // rms of the tones between f0 and f1 (Goertzel, 1 kHz steps) in one frame
+            double e = 0;
+            for (double f = f0; f <= f1; f += 1000.0) {
+                double re = 0, im = 0;
+                for (int i = 0; i < 1920; i++) { double p = 2 * 3.14159265358979 * f * (double)(frame * 1920 + i) / 48000.0; re += y[frame * 1920 + i] * std::cos(p); im += y[frame * 1920 + i] * std::sin(p); }
+                e += (re * re + im * im) * 4.0 / (1920.0 * 1920.0);
+            }
+            return std::sqrt(e);
+        };
+        CHECK(band(20, 1000, 1000) > 0.2, "core tone survives (%.3f)", band(20, 1000, 1000));
+        CHECK(band(20, 13000, 23000) > 0.01, "energy above the crossover (%.4f)", band(20, 13000, 23000));
+        CHECK(band(30, 13000, 23000) < 0.2 * band(20, 13000, 23000) + 1e-3 && band(30, 1000, 1000) > 0.2, "a frame without SBR data is the core alone (%.4f)", band(30, 13000, 23000));
+        double jb = 0, jo = 0;
+        for (size_t n = 10 * 1920 + 1; n < y.size(); n++) { double j = std::fabs(y[n] - y[n - 1]); if (n % 1920 == 0) jb = std::max(jb, j); else jo = std::max(jo, j); }
+        CHECK(jb <= 1.5 * jo && jb < 2.0, "no clicks at frame boundaries (%.4f vs %.4f)", jb, jo);
     }
     return testSummary("drm_sbr960");
 }
