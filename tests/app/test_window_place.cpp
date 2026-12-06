@@ -39,6 +39,14 @@ int main() {
     r = restore(huge, one, 720, 460);
     CHECK(r.w <= 1920 && r.h >= kMinH, "sizes clamped (limits, then the monitor)");
 
+    // Reset layout: back in the main window, place forgotten, and the saved text says so after a restart.
+    const Place z = reset(p);
+    CHECK(!z.out && !z.placed && z.r.w == 0, "reset: docked and unplaced");
+    const Place zz = parse(write(z));
+    CHECK(!zz.out && !zz.placed, "reset survives the settings round trip");
+    r = restore(z, two, 720, 460);
+    CHECK(r.w == 720 && r.x == (1920 - 720) / 2, "after a reset the window opens centred at the default size");
+
     if (!failures) std::printf("ok\n");
     return failures ? 1 : 0;
 }

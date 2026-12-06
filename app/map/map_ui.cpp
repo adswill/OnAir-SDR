@@ -374,15 +374,25 @@ void mapView(App& a) {
 
 } // namespace
 
-void mapWindow(App& a) {
-    if (!a.mapOpen) return;
+void mapPanelBody(App& a) {
     load();
-    firstWindowSize(820 * gUi, 600 * gUi);
-    if (!ImGui::Begin("Map", &a.mapOpen)) { ImGui::End(); return; }
     inputs();
     markerInfo(a);
     mapView(a);
     static int savedZoom = -1;
     if (savedZoom != S.map.zoom) { plat::prefs().setI("mapZoom", S.map.zoom); savedZoom = S.map.zoom; }
+}
+
+void mapWindow(App& a) {
+    if (!a.mapOpen || mapInOwnWindow()) return;   // (in its own OS window: ui/own_window.cpp draws it)
+    load();
+    firstWindowSize(820 * gUi, 600 * gUi);
+    if (!ImGui::Begin("Map", &a.mapOpen)) { ImGui::End(); return; }
+    if (!gNoOsWindows) {
+        if (ImGui::SmallButton(tr("Pop out"))) mapSetOwnWindow(true);
+        if (ImGui::IsItemHovered()) wrapTooltip(380 * gUi, tr("Pop out into a window of its own"));
+        ImGui::Separator();
+    }
+    mapPanelBody(a);
     ImGui::End();
 }
