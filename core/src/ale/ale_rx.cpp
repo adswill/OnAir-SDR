@@ -267,7 +267,7 @@ struct AleReceiver::Impl {
                         e.type = "Net response";
                         if (it->type != "Net") {
                             it->type = "Net";
-                            if (!isNet(it->to)) learnedNets.push_back(it->to);
+                            if (!isNet(it->to)) aleLearnNet(learnedNets, it->to);
                             if (log) log("ALE: " + it->to + " is a net (" + c.from + " answered " + it->from + ")");
                         }
                         break;
@@ -287,10 +287,8 @@ struct AleReceiver::Impl {
         }
         if (events.size() > kAleKeep) events.erase(events.begin(), events.begin() + (events.size() - kAleKeep));
         if (!e.from.empty()) {
-            auto st = std::find_if(stations.begin(), stations.end(), [&](const AleStation& s) { return s.address == e.from; });
-            if (st == stations.end()) { stations.push_back(AleStation()); st = stations.end() - 1; st->address = e.from; }
+            AleStation* st = &aleNoteStation(stations, e.from);
             st->count++; st->lastUtc = e.utc; st->lastDialHz = e.dialHz; st->snrDb = e.snrDb; st->ber = e.ber; st->lastType = e.type;
-            std::stable_sort(stations.begin(), stations.end(), [](const AleStation& a, const AleStation& b) { return a.lastUtc > b.lastUtc; });
         }
         if (log) {
             char b[300];
