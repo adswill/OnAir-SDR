@@ -2894,7 +2894,6 @@ active	actief
 , daytime: best for radio	, overdag: het best voor radio
 not active	niet actief
 start the receiver to see the echoes	start de ontvanger om de echo's te zien
-echoes: +-500 Hz around the beacon line, the last 30 seconds (brighter = stronger over the background)	echo's: +-500 Hz rond de bakenlijn, de laatste 30 seconden (helderder = sterker dan de achtergrond)
 beacon	baken
 ping	ping
 long-term spectrum around the beacon (dB over the noise)	langetermijnspectrum rond het baken (dB boven de ruis)

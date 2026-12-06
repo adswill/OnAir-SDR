@@ -2894,7 +2894,6 @@ active	aktywny
 , daytime: best for radio	, dzienny: najlepszy dla radia
 not active	nieaktywny
 start the receiver to see the echoes	uruchom odbiornik, aby zobaczyć echa
-echoes: +-500 Hz around the beacon line, the last 30 seconds (brighter = stronger over the background)	echa: +-500 Hz wokół linii nadajnika, ostatnie 30 sekund (jaśniej = silniej niż tło)
 beacon	nadajnik
 ping	ping
 long-term spectrum around the beacon (dB over the noise)	widmo długoterminowe wokół nadajnika (dB nad szumem)

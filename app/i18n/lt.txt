@@ -2894,7 +2894,6 @@ active	aktyvus
 , daytime: best for radio	, dieną: geriausias radijui
 not active	neaktyvus
 start the receiver to see the echoes	paleiskite imtuvą, kad matytumėte aidus
-echoes: +-500 Hz around the beacon line, the last 30 seconds (brighter = stronger over the background)	aidai: +-500 Hz aplink švyturio liniją, paskutinės 30 sekundžių (šviesiau = stipriau už foną)
 beacon	švyturys
 ping	pingas
 long-term spectrum around the beacon (dB over the noise)	ilgalaikis spektras aplink švyturį (dB virš triukšmo)

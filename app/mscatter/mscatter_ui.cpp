@@ -28,6 +28,7 @@ struct State {
     int fftSel = 1, pushedFft = -1;   // spectrogram size: 1024, 2048 (default), 4096, 8192
     int bwSel = 2, pushedBw = -1;     // analysis bandwidth: 3, 6, 12 (default), 24, 48 kHz
     bool logOn = true;
+    bool markPings = true, markSats = true;   // echo waterfall overlays
     int pushedLog = -1;
     std::vector<dect2::Tle> tles;
     uint64_t seen = 0, pushed = 0;
@@ -248,7 +249,14 @@ void echoView(App& a) {
         ImGui::TextColored(pal::warnAmber(), "%s", tr("No beacon line found. Tune to the beacon (GRAVES: 143.050 MHz) so that it lies within 4 kHz of the centre, with 1 Msps or more."));
         ImGui::PopTextWrapPos();
     }
-    ImGui::TextDisabled("%s", tr("echoes: +-500 Hz around the beacon line, the last 30 seconds (brighter = stronger over the background)"));
+    const double hzCol = t.wfHzPerCol > 0 ? t.wfHzPerCol : 2.0 * dect2::ms::kWorkRate / dect2::ms::kFft;
+    const double halfHz = hzCol * dect2::kMsWfCols / 2, rowSec = t.wfRowSec > 0 ? t.wfRowSec : 0.5;
+    ImGui::TextDisabled(tr("echoes: +-%.0f Hz around the beacon line, the last %.0f seconds (brighter = stronger over the background)"), halfHz, dect2::kMsWfRows * rowSec);
+    ImGui::TextDisabled(tr("input: raw I/Q (complex baseband, no demodulation), analysis bandwidth %.1f kHz, FFT %d, %.1f Hz per column"), t.workRate / 1000, t.fftSize, hzCol);
+    ImGui::Checkbox(tr("mark pings"), &S.markPings);
+    ImGui::SameLine();
+    ImGui::Checkbox(tr("mark satellites"), &S.markSats);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Outlines each meteor ping (white) and each satellite echo (cyan, with its name) on the waterfall, so that both can be read together."));
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float w = std::max(120.f * gUi, ImGui::GetContentRegionAvail().x);
     const float h = std::max(120.f * gUi, ImGui::GetContentRegionAvail().y - 90 * gUi);
@@ -264,11 +272,29 @@ void echoView(App& a) {
                 dl->AddRectFilled(ImVec2(p.x + cw * c, p.y + ch * r), ImVec2(p.x + cw * (c + 1) + 0.5f, p.y + ch * (r + 1) + 0.5f), heat(v / 255.f));
             }
     }
+    if (t.utcNow > 0) {
+        auto box = [&](const dect2::ms::WfMark& m, ImU32 col) {
+            dl->AddRect(ImVec2(p.x + w * m.x0 - 3, p.y + h * m.y0 - 1), ImVec2(p.x + w * m.x1 + 3, p.y + h * m.y1 + 1), col, 0, 0, 1.2f);
+        };
+        const ImU32 cyan = ImGui::ColorConvertFloat4ToU32(pal::accent());
+        dect2::ms::WfMark m;
+        if (S.markPings)
+            for (const auto& g : t.pings)
+                if (dect2::ms::wfMark(t.utcNow, (double)g.wallTime, std::max(0.5, (double)g.durationSec), g.dopplerHz, g.dopplerHz, hzCol, rowSec, m)) box(m, ImGui::GetColorU32(ImGuiCol_Text));
+        if (S.markSats)
+            for (const auto& e : t.satEchoes)
+                if (dect2::ms::wfMark(t.utcNow, (double)e.wallTime, e.durationSec, e.startHz, e.endHz, hzCol, rowSec, m)) {
+                    box(m, cyan);
+                    if (!e.name.empty()) dl->AddText(ImVec2(std::min(p.x + w * m.x1 + 5, p.x + w - 90 * gUi), p.y + h * m.y0), cyan, e.name.c_str());
+                }
+    }
     const float cx = p.x + w * 0.5f;
     dl->AddLine(ImVec2(cx, p.y), ImVec2(cx, p.y + h), IM_COL32(120, 200, 140, 120));
-    dl->AddText(ImVec2(p.x + 3, p.y + h - 14 * gUi), IM_COL32(150, 156, 170, 255), "-500 Hz");
+    char lo[24], hi[24];
+    snprintf(lo, sizeof lo, "-%.0f Hz", halfHz); snprintf(hi, sizeof hi, "+%.0f Hz", halfHz);
+    dl->AddText(ImVec2(p.x + 3, p.y + h - 14 * gUi), IM_COL32(150, 156, 170, 255), lo);
     dl->AddText(ImVec2(cx + 3, p.y + h - 14 * gUi), IM_COL32(150, 156, 170, 255), tr("beacon"));
-    dl->AddText(ImVec2(p.x + w - 56 * gUi, p.y + h - 14 * gUi), IM_COL32(150, 156, 170, 255), "+500 Hz");
+    dl->AddText(ImVec2(p.x + w - 56 * gUi, p.y + h - 14 * gUi), IM_COL32(150, 156, 170, 255), hi);
     if (t.active) dl->AddText(ImVec2(p.x + 4, p.y + 2), IM_COL32(255, 220, 120, 255), tr("ping"));
     if (!t.spectrum.empty()) {
         ImGui::TextDisabled("%s", tr("long-term spectrum around the beacon (dB over the noise)"));

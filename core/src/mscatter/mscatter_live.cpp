@@ -136,6 +136,8 @@ struct MscatterLiveReceiver::Impl {
         pub.blocksOk = okN; pub.blocksBad = det.rejected();
         pub.rejected = det.rejected();
         pub.timeSec = det.timeSec(); pub.inputRate = rateSet; pub.workRate = front.workRate(); pub.binHz = det.binHz();
+        pub.wfHzPerCol = ms::wfBinsPerColumn(det.fftSize()) * det.binHz();
+        pub.utcNow = (double)baseUtc + det.timeSec(); pub.fftSize = det.fftSize();
         pub.noiseDb = (float)det.noiseDbfs();
         pub.thresholdDb = (float)det.thresholdDb();
         pub.active = det.active(); pub.activeSnrDb = (float)det.activeSnr();

@@ -2878,7 +2878,6 @@ active	attivo
 , daytime: best for radio	, diurno: il migliore per la radio
 not active	non attivo
 start the receiver to see the echoes	avvia il ricevitore per vedere gli echi
-echoes: +-500 Hz around the beacon line, the last 30 seconds (brighter = stronger over the background)	echi: +-500 Hz attorno alla riga del faro, gli ultimi 30 secondi (più chiaro = più forte del fondo)
 beacon	faro
 ping	ping
 long-term spectrum around the beacon (dB over the noise)	spettro a lungo termine attorno al faro (dB sopra il rumore)
