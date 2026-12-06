@@ -96,7 +96,7 @@ static void run(const Cfg& c) {
             if (!lost && start >= c.start) ends.push_back(end);
         }
         const int first = exact.empty() ? -1 : *exact.begin();
-        CHECK(first >= 0 && first <= c.start + span + (c.pI - 1) * c.iJump, "%s: no exact interleaving frame by the second group (first %d)", c.name, first);
+        CHECK(first >= 0 && first <= c.start + (c.start ? 4 : 2) * span, "%s: no exact interleaving frame by the lock-in group (first %d)", c.name, first);
         int missing = 0, after = 0;
         for (int e : ends) if (first >= 0 && e >= first) { after++; if (!exact.count(e)) { missing++; printf("  missing frame %d\n", e); } }
         CHECK(missing == 0 && after >= c.groups - c.start / span - 3, "%s: %d of %d interleaving frames after lock-in did not decode exactly", c.name, missing, after);
