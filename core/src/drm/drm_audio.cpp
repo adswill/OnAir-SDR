@@ -189,6 +189,8 @@ bool XheSuperFrameParser::parse(const uint8_t* d, int len, std::vector<XheFrame>
     }
     lastBorders_ = b;
     lastReservoir_ = headerBad ? lastReservoir_ : (d[0] & 15);
+    const int payload = len - 2 - 2 * b;
+    if (payload < 0) { DIAG_DEBUG_EVERY(280996, 5, "The xHE-AAC audio super frame announces %d frame borders, more than its %d bytes can hold, so the super frame is dropped.", b, len); reset(); return false; }
     // directory: the last element describes the first border
     std::vector<int> border;                                       // in the coordinates of `comb` below
     std::vector<int> rawIdx, repeats;
