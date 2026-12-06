@@ -1020,25 +1020,31 @@ struct DrmReceiver::Impl {
                 Ht[sg][(size_t)(k - kEqLo)] = acc;
             }
         }
-        // fit: Hhat[k] = a Ht[k] exp(-j 2 pi k delta / N), a complex, delta in samples (both signs of the delay convention tried)
+        // fit on the raw pilot estimates (not on Hhat: the interpolation error must not move the truth): Hr[k] = a Ht[k] exp(-j 2 pi k delta / N), a complex,
+        // delta in samples, searched around tauRef minus the mean delay of the paths (the pilots of a symbol are gx*gy carriers apart: other deltas alias)
+        std::vector<int> pk; std::vector<cf32> pv;
+        for (int j = jLo; j <= jHi; j++) {
+            const int qj = posMod(j + qOff, gy), d = posMod(s % gy - qj, gy);
+            const int k = kG0 + j * gx;
+            if (d == 0 && R.Hr[(size_t)j] != cf32(0, 0) && k >= kEqLo && k <= kEqHi) { pk.push_back(k); pv.push_back(R.Hr[(size_t)j]); }
+        }
+        if (pk.size() < 8) return;
+        double dm = 0; for (int i = 0; i < td.n; i++) dm += td.delay[i]; dm /= td.n;
         auto score = [&](const std::vector<cf32>& H, double delta) {
             std::complex<double> acc(0, 0);
-            const std::complex<double> st = std::polar(1.0, 2 * kPi * delta / (double)N);
-            std::complex<double> r = std::polar(1.0, 2 * kPi * delta * (double)kEqLo / (double)N);
-            for (int k = kEqLo; k <= kEqHi; k++) { acc += std::complex<double>(Hhat[(size_t)(k - kEqLo)]) * std::conj(std::complex<double>(H[(size_t)(k - kEqLo)])) * r; r *= st; }
+            for (size_t m = 0; m < pk.size(); m++) acc += std::complex<double>(pv[m]) * std::conj(std::complex<double>(H[(size_t)(pk[m] - kEqLo)])) * std::polar(1.0, 2 * kPi * delta * (double)pk[m] / (double)N);
             return acc;
         };
         double bestS = -1, bestD = 0; int bestSg = 0;
-        for (int sg = 0; sg < 2; sg++) {
-            double bd = 0, bs = -1;
-            for (double d = -400; d <= 400; d += 1.0) { const double sc = std::abs(score(Ht[sg], d)); if (sc > bs) { bs = sc; bd = d; } }
-            for (double d = bd - 1; d <= bd + 1; d += 0.05) { const double sc = std::abs(score(Ht[sg], d)); if (sc > bs) { bs = sc; bd = d; } }
-            if (bs > bestS) { bestS = bs; bestD = bd; bestSg = sg; }
+        {
+            const double c0 = tauRef - dm;
+            for (double d = c0 - 40; d <= c0 + 40; d += 0.5) { const double sc = std::abs(score(Ht[0], d)); if (sc > bestS) { bestS = sc; bestD = d; } }
+            const double b0 = bestD;
+            for (double d = b0 - 0.5; d <= b0 + 0.5; d += 0.05) { const double sc = std::abs(score(Ht[0], d)); if (sc > bestS) { bestS = sc; bestD = d; } }
         }
-        td.signWins[bestSg]++;
         const std::vector<cf32>& H = Ht[bestSg];
         const std::complex<double> aN = score(H, bestD);
-        double hh = 0; for (int k = kEqLo; k <= kEqHi; k++) hh += std::norm(H[(size_t)(k - kEqLo)]);
+        double hh = 0; for (int k : pk) hh += std::norm(H[(size_t)(k - kEqLo)]);
         const std::complex<double> a = aN / hh;
         auto truthAt = [&](int k) { return std::complex<double>(H[(size_t)(k - kEqLo)]) * a * std::polar(1.0, -2 * kPi * (double)k * bestD / (double)N); };
         double sAll = 0, sPil = 0, sTime = 0, sFreq = 0, sRaw = 0, pwAll = 0, pwPil = 0, pwTime = 0, pwFreq = 0;
@@ -1056,7 +1062,7 @@ struct DrmReceiver::Impl {
             } else { sFreq += e; pwFreq += p; nF++; }
         }
         (void)nJ;
-        td.eAll.push_back(sAll / pwAll); td.dl.push_back(bestD);
+        td.eAll.push_back(sAll / pwAll); td.dl.push_back(bestD - (tauRef - dm));
         if (nP) { td.ePil.push_back(sPil / pwPil); td.eRaw.push_back(sRaw / pwPil); }
         if (nT) td.eTime.push_back(sTime / pwTime);
         if (nF) td.eFreq.push_back(sFreq / pwFreq);
@@ -1070,7 +1076,7 @@ struct DrmReceiver::Impl {
             fprintf(stderr, "TRUTH t=%lld n=%zu signWins=%d/%d:", (long long)t, td.eAll.size(), td.signWins[0], td.signWins[1]);
             st(td.eAll, "all"); st(td.ePil, "pilotHhat"); st(td.eRaw, "pilotRaw"); st(td.eTime, "timeInterp"); st(td.eFreq, "freqInterp");
             double m = 0, m2 = 0; for (double x : td.dl) { m += x; m2 += x * x; } m /= (double)td.dl.size(); m2 = std::sqrt(std::max(0.0, m2 / (double)td.dl.size() - m * m));
-            fprintf(stderr, "\nTRUTHT delta mean %.2f sd %.2f (samples) Dacc=%d tauRef=%.2f tauMidRel=%.2f back=%d G=%d N=%d  noise dB below pilot: s2=%.1f s2q=%.1f\n",
+            fprintf(stderr, "\nTRUTHT delta-(tauRef-meanDelay) mean %.2f sd %.2f (samples) Dacc=%d tauRef=%.2f tauMidRel=%.2f back=%d G=%d N=%d  noise dB below pilot: s2=%.1f s2q=%.1f\n",
                     m, m2, Dacc, tauRef, tauMidRel, back, G, N, 10 * std::log10(td.pw / std::max(sigma2, 1e-30)), 10 * std::log10(td.pw / std::max(td.q4, 1e-30)));
         }
     }
