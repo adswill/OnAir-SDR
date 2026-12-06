@@ -326,4 +326,18 @@ const uint16_t kSwbOffset12016[16] = {
 };
 
 
+// 48 kHz (DRM mode E): the scale factor band offsets of the 960 and the 120 transform, from FFmpeg's libavcodec/aactab.c (swb_offset_960_48 and
+// swb_offset_120_48; LGPL-2.1 or later, FFmpeg developers), data only.
+const uint16_t kSwbOffset96048[50] = {
+    0,   4,   8,   12,  16,  20,  24,  28,  32,  36,
+    40,  48,  56,  64,  72,  80,  88,  96,  108, 120,
+    132, 144, 160, 176, 196, 216, 240, 264, 292, 320,
+    352, 384, 416, 448, 480, 512, 544, 576, 608, 640,
+    672, 704, 736, 768, 800, 832, 864, 896, 928, 960,
+};
+
+const uint16_t kSwbOffset12048[15] = {
+    0, 4, 8, 12, 16, 20, 28, 36, 44, 56, 68, 80, 96, 112, 120,
+};
+
 }}} // namespace dect2::drm::aac

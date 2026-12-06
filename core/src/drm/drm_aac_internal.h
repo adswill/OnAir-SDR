@@ -15,6 +15,7 @@ extern const uint8_t kScaleBits[121];
 extern const uint16_t kSpecCode1[81], kSpecCode2[81], kSpecCode3[81], kSpecCode4[81], kSpecCode5[81], kSpecCode6[81], kSpecCode7[64], kSpecCode8[64], kSpecCode9[169], kSpecCode10[169], kSpecCode11[289];
 extern const uint8_t kSpecBits1[81], kSpecBits2[81], kSpecBits3[81], kSpecBits4[81], kSpecBits5[81], kSpecBits6[81], kSpecBits7[64], kSpecBits8[64], kSpecBits9[169], kSpecBits10[169], kSpecBits11[289];
 extern const uint16_t kSwbOffset96024[47], kSwbOffset96016[43], kSwbOffset12024[16], kSwbOffset12016[16];
+extern const uint16_t kSwbOffset96048[50], kSwbOffset12048[15];   // 48 kHz (mode E only)
 
 constexpr int kFrame = 960;
 
@@ -45,8 +46,12 @@ private:
 const PrefixTable& scaleTable();
 const PrefixTable& specTable(int cb);
 
-// The scale factor band offsets for a core rate (12000 or 24000): numSfb + 1 entries
+// The scale factor band offsets for a core rate (12000, 24000 or 48000): numSfb + 1 entries
 const uint16_t* swbLong(int rateHz, int& numSfb);
 const uint16_t* swbShort(int rateHz, int& numSfb);
+
+// A DRM AAC frame (mono, or stereo with ms data and two channels) as an ordinary AAC-LC raw data block (SCE or CPE), the input of the AAC decoder. status:
+// 0 ok, 1 damaged (structure, CRC, codeword reordering), 2 uses pulse data. The result is empty unless status is 0. Exposed for the tests.
+std::vector<uint8_t> frameToRaw(const uint8_t* data, int len, uint8_t crc, int rateHz, bool stereo, int& status);
 
 }}} // namespace dect2::drm::aac
