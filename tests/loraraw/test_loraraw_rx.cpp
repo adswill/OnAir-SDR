@@ -109,7 +109,7 @@ int main(int argc, char** argv) {
         }
         f = findText(t, "Hello from SF12");
         CHECK(f && std::fabs(f->cfoHz + 900) < 150, "SF12 carrier offset %.0f Hz (-900 sent)", f ? f->cfoHz : 0);
-        CHECK(t.perSf[7] >= 2 && t.perSf[12] >= 1 && t.perBw[0] >= 1 && t.perBw[1] >= 1 && t.perBw[2] >= 1, "per SF / BW counters");
+        CHECK(t.perSf[7] >= 2 && t.perSf[12] >= 1 && t.perBw[loraRawBwIndex(125e3)] >= 1 && t.perBw[loraRawBwIndex(250e3)] >= 1 && t.perBw[loraRawBwIndex(500e3)] >= 1, "per SF / BW counters");
     }
     {   // noise: the 125 kHz frames at 0 dB SNR (SF7 needs about -7.5 dB, so it must still work), clock error 20 ppm, carrier offset 5 kHz
         LoraRawGenConfig c;
