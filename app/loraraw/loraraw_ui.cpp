@@ -352,7 +352,7 @@ void tab(App& a) {
     if (S.view == 0) { receiveNote(); framesView(a); }
     else if (S.view == 1) { bool rt = false; receiveNote(); ImGui::Spacing(); ImGui::PushID("lrtab"); settings(a, rt); ImGui::PopID(); ImGui::Spacing();
         ImGui::PushTextWrapPos(0);
-        ImGui::TextDisabled("Auto searches every spreading factor (SF7 - SF12) at every bandwidth (62.5, 125, 250, 500 kHz; 7.8 - 41.7 kHz with "+ narrow") that fits the captured band, one demodulator each. "
+        ImGui::TextDisabled("Auto searches every spreading factor (SF7 - SF12) at every bandwidth (62.5, 125, 250, 500 kHz; 7.8 - 41.7 kHz with \"+ narrow\") that fits the captured band, one demodulator each. "
                             "Fixing one narrows the search and saves CPU. An explicit header carries the coding rate, length and CRC flag; an implicit header carries nothing, "
                             "so set them to what the link uses. Transmitters start at slightly different frequencies: the carrier offset of every frame is shown.");
         ImGui::PopTextWrapPos(); }
