@@ -193,7 +193,6 @@ struct DrmReceiver::Impl {
     double dopplerSm = 0, delaySpreadMs = 0;
     double accR = 0, accP = 0;       // Doppler statistics, smoothed
     double accRr = 0, accRi = 0, acc2r = 0, acc2i = 0;
-    double errT = 0, errF = 0;       // power of the interpolation error of the channel estimate (time, frequency) in fast fading, same units as sigma2
     double sigma2C = 0, dopplerR = 0;   // noise of the common-phase corrected estimates (4.1); Doppler spread of the raw ones
     bool useHc = false;
     double cpRho = 0;
@@ -863,8 +862,7 @@ struct DrmReceiver::Impl {
     // fd is taken a little wider than measured: smoothing too little costs less than smoothing a fast channel away.
     // Below 1 Hz of Doppler spread the Wiener filter gains about 1 dB (16-QAM at 8 dB: 11 % of the audio frames lost instead of 74 %); in faster
     // channels the noise estimate also holds the change of the channel, the filter would smooth too much: the linear interpolation is used there
-    static constexpr double kWienerMaxDopplerHz = 1.0;
-    static constexpr double kModelErrHz = 0.8;         // from this Doppler spread the interpolation error counts as noise in the cell weights
+    static constexpr double kWienerMaxDopplerHz = 4.0;
     static constexpr double kNoiseFromPowerHz = 0.7;   // from this Doppler spread the noise comes from the power, not the second difference
     bool wienerOn() const { return dopplerSm < kWienerMaxDopplerHz; }
     void wienerWeights() {
@@ -1044,7 +1042,6 @@ struct DrmReceiver::Impl {
         // estimate is on the safe side), the Doppler spread from their correlation gy symbols apart. Not updated from pilots in or next to a fade
         // (holdDetect() runs 2 gy symbols ahead of this), except in a fade that lasts (a level that changed for good is learnt).
         nearFade = hold ? t + gy >= holdStart - 3 : (holdEnd >= 0 && t - gy <= holdEnd + 1);
-        double s2raw = -1;
         if (!nearFade || (hold && si - holdStart > kHoldFreezeSyms)) {
             if (cntN >= 3) {
                 const double s2 = accN / (1.5 * cntN), s2c = accNc / (1.5 * cntN);
@@ -1052,7 +1049,6 @@ struct DrmReceiver::Impl {
                 sigma2C = sigma2C > 0 ? sigma2C + (s2c - sigma2C) * 0.12 : s2c;
                 sigma2 = cpeOff ? sigma2R : sigma2C;
                 statN++;
-                s2raw = s2;
             }
             if (cntD >= 3) {
                 // The Doppler spread from the correlation of the pilots gy and 2 gy symbols apart: the noise is in neither, and with a Gaussian
@@ -1077,11 +1073,6 @@ struct DrmReceiver::Impl {
                     sigma2 = cpeOff ? sigma2R : sigma2C;
                 }
             }
-            // what the noise does not explain of the second difference in time is the error of the interpolation in time (the cells between the pilots)
-            if (s2raw >= 0 && sigma2 > 0) {
-                const double ex = dopplerSm >= kModelErrHz ? std::max(0.0, s2raw - sigma2R) : 0.0;
-                errT += (ex - errT) * 0.05;
-            }
         }
         // Delay of the channel from the phase slope over the lattice. The estimates are referred to the nominal grid, so the slope is taken relative to the
         // window (the part the window has been moved by is added back): it stays small however far a clock offset has carried the signal from the grid.
@@ -1101,13 +1092,6 @@ struct DrmReceiver::Impl {
         // frequency interpolation, with the delay removed
         const double ramp = 2 * kPi * tauC / (double)N;
         for (int j = 0; j < nJ; j++) { const int k = kG0 + (jLo + j) * gx; G1[(size_t)j] *= std::polar(1.0f, (float)(ramp * k)); }
-        // error of the interpolation in frequency: the second difference over the lattice carriers of this symbol (delay removed) beyond the noise
-        if (!nearFade && sigma2 > 0 && nJ >= 8) {
-            double a = 0;
-            for (int j = 1; j + 1 < nJ; j++) a += std::norm(G1[(size_t)j] - 0.5f * (G1[(size_t)(j - 1)] + G1[(size_t)(j + 1)]));
-            const double ex = dopplerSm >= kModelErrHz ? std::max(0.0, a / (nJ - 2) / 1.5 - sigma2) : 0.0;
-            errF += (ex - errF) * 0.02;
-        }
         const int W = kEqHi - kEqLo + 1;
         Hhat.assign((size_t)W, cf32(0, 0));
         const int J = 4;
@@ -1129,7 +1113,7 @@ struct DrmReceiver::Impl {
         hp /= W;
         hPow += (hp - hPow) * 0.1;
         // noise power of a cell: pilot noise times the pilot power gain (2), and the error of the channel estimate (what the Wiener filter leaves)
-        const double n0 = std::max(2.0 * (sigma2 + errT + errF) + (wienOk && wienerOn() ? wienMse : 0.0), 1e-9 * std::max(hPow, 1e-30));
+        const double n0 = std::max(2.0 * sigma2 + (wienOk && wienerOn() ? wienMse : 0.0), 1e-9 * std::max(hPow, 1e-30));
         if (sigma2 > 0) {
             const double snr = hPow / std::max(2.0 * sigma2, 1e-30);   // the SNR of the cells (without the error of the channel estimate)
             snrSm += (10 * std::log10(std::max(snr, 1e-3)) - snrSm) * 0.1;
