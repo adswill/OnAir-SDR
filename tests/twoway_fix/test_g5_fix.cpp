@@ -28,7 +28,7 @@ static void testPocsagCap() {
     {   // fails without the fix: the page stays open through any run of failed words, so nothing is emitted before flush() and a later good word is appended after a huge gap
         PocsagParser p; std::vector<PagerMessage> out;
         p.word(addr, 0, out);
-        for (int i = 0; i < 12; i++) p.word(bad, 1, out);
+        for (int i = 0; i < 45; i++) p.word(bad, 1, out);
         CHECK(out.size() == 1, "page closed by the failed run: %zu messages", out.size());
         p.word(data, 2, out);
         p.flush(out);

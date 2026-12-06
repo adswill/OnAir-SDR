@@ -170,7 +170,7 @@ void PocsagParser::clearCopies() { groups_.clear(); raw_.clear(); combinedMessag
 void PocsagParser::flush(std::vector<PagerMessage>& out) { hasTerm_ = false; finish(out); }
 
 namespace { constexpr size_t kMaxPageWords = 100;   // longest page kept open (about 285 characters)
-            constexpr int kMaxFailedRun = 8; }         // failed words in a row that close the page
+            constexpr int kMaxFailedRun = 40; }         // failed words in a row that close the page
 
 void PocsagParser::word(uint32_t raw, int slot, std::vector<PagerMessage>& out) {
     const PocsagWord c = pocsagClassify(raw);
