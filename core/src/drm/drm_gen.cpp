@@ -583,6 +583,8 @@ struct DrmChannelSim::Impl {
     std::vector<cf32> hist;
     size_t pos = 0;
     uint64_t sample = 0;
+    FILE* truth = nullptr;   // DECT2_DRM_TRUTH_OUT: the true tap values (gain and normalisation included) every 48 samples, for the receiver's diagnostics
+    ~Impl() { if (truth) fclose(truth); }
 };
 
 DrmChannelSim::DrmChannelSim(int profile, uint32_t seed) : p_(std::make_unique<Impl>()) {
@@ -600,6 +602,11 @@ DrmChannelSim::DrmChannelSim(int profile, uint32_t seed) : p_(std::make_unique<I
     }
     p_->norm = 1.0 / std::sqrt(pw);
     p_->hist.assign((size_t)maxd + 1, cf32(0, 0));
+    if (const char* tp = getenv("DECT2_DRM_TRUTH_OUT")) if ((p_->truth = fopen(tp, "wb"))) {
+        const int32_t n = c.n; int32_t dl[4] = {0, 0, 0, 0};
+        for (int i = 0; i < c.n; i++) dl[i] = p_->delay[i];
+        fwrite(&n, 4, 1, p_->truth); fwrite(dl, 4, 4, p_->truth);
+    }
 }
 DrmChannelSim::~DrmChannelSim() = default;
 
@@ -610,9 +617,12 @@ void DrmChannelSim::process(cf32* x, size_t n) {
         d.hist[d.pos] = x[i];
         const double t = (double)d.sample / 48000.0;
         cf32 y(0, 0);
+        const bool rec = d.truth && d.sample % 48 == 0;
         for (int k = 0; k < d.n; k++) {
             const cf32 v = d.hist[(d.pos + H - (size_t)d.delay[k]) % H];
-            y += v * d.tap[k].at(t) * (float)d.gain[k];
+            const cf32 tv = d.tap[k].at(t);
+            y += v * tv * (float)d.gain[k];
+            if (rec) { const cf32 w = tv * (float)(d.gain[k] * d.norm); fwrite(&w, sizeof w, 1, d.truth); }
         }
         x[i] = y * (float)d.norm;
         d.pos = (d.pos + 1) % H;

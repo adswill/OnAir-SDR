@@ -171,6 +171,7 @@ struct DrmReceiver::Impl {
         const std::vector<cf32>& sel(bool c) const { return c ? Hc : Hr; }
         bool haveHr = false;
         float cp = 0;
+        int64_t ws = 0;              // DECT2_DRM_TRUTH: absolute index of the first sample of the FFT window
     };
     static constexpr int kRing = 128;
     std::vector<SymRec> ring;
@@ -194,6 +195,7 @@ struct DrmReceiver::Impl {
     double dopplerSm = 0, delaySpreadMs = 0;
     double accR = 0, accP = 0;       // Doppler statistics, smoothed
     double accRr = 0, accRi = 0, acc2r = 0, acc2i = 0;
+    double dbgQ4 = 0; int dbgQn = 0;         // DECT2_DRM_TRUTH: residual of a 4 tap interpolation at the pilots
     double dbgR1 = 0, dbgR2 = 0, dbgX = 0;   // DECT2_DRM_DIAG: the Doppler statistics of the last update
     double sigma2C = 0, dopplerR = 0;   // noise of the common-phase corrected estimates (4.1); Doppler spread of the raw ones
     bool useHc = false;
@@ -724,7 +726,7 @@ struct DrmReceiver::Impl {
         }
         fftN.forward(work.data());
         SymRec& R = rec(si);
-        R.idx = si; R.haveHr = false;
+        R.idx = si; R.haveHr = false; R.ws = ws;
         const int W = kHiW - kLoW + 1;
         R.Y.resize((size_t)W);
         // refer the window to the nominal grid: the window starts Dacc samples late
@@ -976,6 +978,103 @@ struct DrmReceiver::Impl {
     }
 
     // channel estimate and equalised cells of symbol t (the pilots of symbols t - y .. t + y are there)
+
+    // ---- DECT2_DRM_TRUTH=<file written by DrmChannelSim under DECT2_DRM_TRUTH_OUT>: the channel estimate against the true channel, per symbol (diagnostic only)
+    struct TruthDiag {
+        bool tried = false, ok = false; int n = 0; int delay[4] = {0, 0, 0, 0}; std::vector<cf32> v;
+        std::vector<double> eAll, ePil, eRaw, eTime, eFreq, dl;
+        int signWins[2] = {0, 0};
+        double q4 = 0, q2 = 0, pw = 0; int q4n = 0;   // noise candidates: 4 tap interpolation residual, second difference, pilot power
+    } td;
+    void truthDiag(int64_t t, const SymRec& R, int s) {
+        static const char* path = getenv("DECT2_DRM_TRUTH");
+        if (!path) return;
+        if (!td.tried) {
+            td.tried = true;
+            if (FILE* f = fopen(path, "rb")) {
+                int32_t n = 0; int32_t dl[4] = {0, 0, 0, 0};
+                if (fread(&n, 4, 1, f) == 1 && fread(dl, 4, 4, f) == 4 && n >= 1 && n <= 4) {
+                    td.n = n; for (int i = 0; i < 4; i++) td.delay[i] = dl[i];
+                    cf32 tmp[4096];
+                    size_t got;
+                    while ((got = fread(tmp, sizeof(cf32), 4096 / (size_t)n * (size_t)n, f)) > 0) td.v.insert(td.v.end(), tmp, tmp + got);
+                    td.ok = true;
+                }
+                fclose(f);
+            }
+        }
+        if (!td.ok || t < 60) return;
+        const int W = kEqHi - kEqLo + 1;
+        const double tc = (double)(R.ws + N / 2) / 48.0;
+        const size_t r0 = (size_t)tc;
+        if ((r0 + 2) * (size_t)td.n >= td.v.size()) return;
+        const float fr = (float)(tc - (double)r0);
+        cf32 g[4];
+        for (int i = 0; i < td.n; i++) g[i] = td.v[r0 * (size_t)td.n + (size_t)i] * (1 - fr) + td.v[(r0 + 1) * (size_t)td.n + (size_t)i] * fr;
+        std::vector<cf32> Ht[2];
+        for (int sg = 0; sg < 2; sg++) {
+            Ht[sg].assign((size_t)W, cf32(0, 0));
+            for (int k = kEqLo; k <= kEqHi; k++) {
+                cf32 acc(0, 0);
+                for (int i = 0; i < td.n; i++) acc += g[i] * std::polar(1.0f, (float)((sg ? 1 : -1) * 2 * kPi * (double)k * td.delay[i] / (double)N));
+                Ht[sg][(size_t)(k - kEqLo)] = acc;
+            }
+        }
+        // fit: Hhat[k] = a Ht[k] exp(-j 2 pi k delta / N), a complex, delta in samples (both signs of the delay convention tried)
+        auto score = [&](const std::vector<cf32>& H, double delta) {
+            std::complex<double> acc(0, 0);
+            const std::complex<double> st = std::polar(1.0, 2 * kPi * delta / (double)N);
+            std::complex<double> r = std::polar(1.0, 2 * kPi * delta * (double)kEqLo / (double)N);
+            for (int k = kEqLo; k <= kEqHi; k++) { acc += std::complex<double>(Hhat[(size_t)(k - kEqLo)]) * std::conj(std::complex<double>(H[(size_t)(k - kEqLo)])) * r; r *= st; }
+            return acc;
+        };
+        double bestS = -1, bestD = 0; int bestSg = 0;
+        for (int sg = 0; sg < 2; sg++) {
+            double bd = 0, bs = -1;
+            for (double d = -400; d <= 400; d += 1.0) { const double sc = std::abs(score(Ht[sg], d)); if (sc > bs) { bs = sc; bd = d; } }
+            for (double d = bd - 1; d <= bd + 1; d += 0.05) { const double sc = std::abs(score(Ht[sg], d)); if (sc > bs) { bs = sc; bd = d; } }
+            if (bs > bestS) { bestS = bs; bestD = bd; bestSg = sg; }
+        }
+        td.signWins[bestSg]++;
+        const std::vector<cf32>& H = Ht[bestSg];
+        const std::complex<double> aN = score(H, bestD);
+        double hh = 0; for (int k = kEqLo; k <= kEqHi; k++) hh += std::norm(H[(size_t)(k - kEqLo)]);
+        const std::complex<double> a = aN / hh;
+        auto truthAt = [&](int k) { return std::complex<double>(H[(size_t)(k - kEqLo)]) * a * std::polar(1.0, -2 * kPi * (double)k * bestD / (double)N); };
+        double sAll = 0, sPil = 0, sTime = 0, sFreq = 0, sRaw = 0, pwAll = 0, pwPil = 0, pwTime = 0, pwFreq = 0;
+        int nP = 0, nT = 0, nF = 0;
+        const int nJ = jHi - jLo + 1;
+        for (int k = kEqLo; k <= kEqHi; k++) {
+            const std::complex<double> tr = truthAt(k);
+            const double e = std::norm(std::complex<double>(Hhat[(size_t)(k - kEqLo)]) - tr), p = std::norm(tr);
+            sAll += e; pwAll += p;
+            const int j0 = floorDiv(k - kG0, gx), i = (k - kG0) - j0 * gx;
+            if (i == 0 && j0 >= jLo && j0 <= jHi) {
+                const int qj = posMod(j0 + qOff, gy), d = posMod(s % gy - qj, gy);
+                if (d == 0) { sPil += e; pwPil += p; nP++; sRaw += std::norm(std::complex<double>(R.Hr[(size_t)j0]) - tr); }
+                else { sTime += e; pwTime += p; nT++; }
+            } else { sFreq += e; pwFreq += p; nF++; }
+        }
+        (void)nJ;
+        td.eAll.push_back(sAll / pwAll); td.dl.push_back(bestD);
+        if (nP) { td.ePil.push_back(sPil / pwPil); td.eRaw.push_back(sRaw / pwPil); }
+        if (nT) td.eTime.push_back(sTime / pwTime);
+        if (nF) td.eFreq.push_back(sFreq / pwFreq);
+        if (t % 200 == 0) {
+            auto st = [](std::vector<double> v, const char* nm) {
+                if (v.empty()) return;
+                double m = 0; for (double x : v) m += x; m /= (double)v.size();
+                std::sort(v.begin(), v.end());
+                fprintf(stderr, " %s mean %.1f p90 %.1f;", nm, 10 * std::log10(m + 1e-30), 10 * std::log10(v[(size_t)((double)v.size() * 0.9)] + 1e-30));
+            };
+            fprintf(stderr, "TRUTH t=%lld n=%zu signWins=%d/%d:", (long long)t, td.eAll.size(), td.signWins[0], td.signWins[1]);
+            st(td.eAll, "all"); st(td.ePil, "pilotHhat"); st(td.eRaw, "pilotRaw"); st(td.eTime, "timeInterp"); st(td.eFreq, "freqInterp");
+            double m = 0, m2 = 0; for (double x : td.dl) { m += x; m2 += x * x; } m /= (double)td.dl.size(); m2 = std::sqrt(std::max(0.0, m2 / (double)td.dl.size() - m * m));
+            fprintf(stderr, "\nTRUTHT delta mean %.2f sd %.2f (samples) Dacc=%d tauRef=%.2f tauMidRel=%.2f back=%d G=%d N=%d  noise dB below pilot: s2=%.1f s2q=%.1f\n",
+                    m, m2, Dacc, tauRef, tauMidRel, back, G, N, 10 * std::log10(td.pw / std::max(sigma2, 1e-30)), 10 * std::log10(td.pw / std::max(td.q4, 1e-30)));
+        }
+    }
+
     void equalize(int64_t t) {
         const SymRec& R = rec(t);
         if (R.idx != t) return;
@@ -989,6 +1088,7 @@ struct DrmReceiver::Impl {
         double accN = 0; int cntN = 0;
         double sumRe = 0, sumIm = 0, sumP = 0, sum2Re = 0, sum2Im = 0; int cntD = 0;
         double accNc = 0;
+        dbgQ4 = 0; dbgQn = 0;
         if (s == 0 || wien.empty()) wienerWeights();
         useHc = !cpeOff;   // the time interpolation works on the common-phase corrected estimates
         for (int j = jLo; j <= jHi; j++) {
@@ -1022,6 +1122,7 @@ struct DrmReceiver::Impl {
                     }
                     const cf32 pred = 0.5f * (p->Hr[(size_t)j] + b->Hr[(size_t)j]);
                     accN += std::norm(a->Hr[(size_t)j] - pred); cntN++;
+                    if (const SymRec* p2 = recIf(t - 2 * gy)) if (const SymRec* b2 = recIf(t + 2 * gy)) { dbgQ4 += std::norm(a->Hr[(size_t)j] - (-p2->Hr[(size_t)j] / 6.f + p->Hr[(size_t)j] * (2.f / 3.f) + b->Hr[(size_t)j] * (2.f / 3.f) - b2->Hr[(size_t)j] / 6.f)); dbgQn++; }
                     const cf32 c = a->Hr[(size_t)j] * std::conj(p->Hr[(size_t)j]); sumRe += c.real(); sumIm += c.imag(); sumP += std::norm(a->Hr[(size_t)j]); cntD++;
                     if (const SymRec* pp = recIf(t - 2 * gy)) { const cf32 c2 = a->Hr[(size_t)j] * std::conj(pp->Hr[(size_t)j]); sum2Re += c2.real(); sum2Im += c2.imag(); }
                 }
@@ -1043,6 +1144,7 @@ struct DrmReceiver::Impl {
         // Noise of a raw estimate from the second difference in time of the pilots (in a fast fading channel the change of the channel counts too: the
         // estimate is on the safe side), the Doppler spread from their correlation gy symbols apart. Not updated from pilots in or next to a fade
         // (holdDetect() runs 2 gy symbols ahead of this), except in a fade that lasts (a level that changed for good is learnt).
+        if (dbgQn >= 3) { td.q4 = td.q4 > 0 ? td.q4 + (dbgQ4 / (1.9444 * dbgQn) - td.q4) * 0.12 : dbgQ4 / (1.9444 * dbgQn); td.pw = accP; }
         nearFade = hold ? t + gy >= holdStart - 3 : (holdEnd >= 0 && t - gy <= holdEnd + 1);
         if (!nearFade || (hold && si - holdStart > kHoldFreezeSyms)) {
             if (cntN >= 3) {
@@ -1119,6 +1221,7 @@ struct DrmReceiver::Impl {
         }
         hp /= W;
         hPow += (hp - hPow) * 0.1;
+        truthDiag(t, R, s);
         if (t % 30 == 0) { static const bool diag = getenv("DECT2_DRM_DIAG") != nullptr; if (diag)
             fprintf(stderr, "DIAG t=%lld gy=%d statN=%d hold=%d s2R=%.3e s2C=%.3e s2=%.3e accP=%.3e pilotP=%.3e r1=%.3e r2=%.3e x=%.4f dopR=%.3f dopSm=%.3f hPow=%.3e wien=%d wMse=%.3e snrSm=%.1f\n",
                 (long long)t, gy, statN, (int)hold, sigma2R, sigma2C, sigma2, accP, pilotP, dbgR1, dbgR2, dbgX, dopplerR, dopplerSm, hPow, (int)wienOk, wienMse, snrSm); }
