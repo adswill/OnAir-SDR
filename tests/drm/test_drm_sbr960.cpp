@@ -6,11 +6,13 @@
 #include "../../core/src/drm/drm_sbr.h"
 #include "../../core/src/drm/drm_sbrdsp.h"
 #include "../../core/src/drm/drm_sbrhf.h"
+#include "../../core/src/drm/drm_sbrps.h"
 #include "dect2/drm/drm_fec.h"
 #include "../common/test_util.h"
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 using namespace dect2::drm;
@@ -274,6 +276,70 @@ int main() {
         double jb = 0, jo = 0;
         for (size_t n = 10 * 1920 + 1; n < y.size(); n++) { double j = std::fabs(y[n] - y[n - 1]); if (n % 1920 == 0) jb = std::max(jb, j); else jo = std::max(jo, j); }
         CHECK(jb <= 1.5 * jo && jb < 4.0, "no clicks at frame boundaries (%.4f vs %.4f)", jb, jo);
+    }
+    // parametric stereo: the payload parses back exactly
+    {
+        static const int iidT[20] = {0, 1, -2, 3, 7, 5, 0, -7, -3, 0, 1, 2, 2, 2, -1, 0, 0, 4, -4, 0};
+        static const int iccT[20] = {0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1, 0, 0, 1, 1, 2, 7};
+        std::vector<uint8_t> b;
+        put(b, 1, 1); put(b, 1, 1); put(b, 1, 3); put(b, 1, 1); put(b, 1, 3); put(b, 0, 1);   // enable_ps_header, iid on mode 1, icc on mode 1, no extension
+        put(b, 0, 1); put(b, 1, 2);                                                           // frame_class 0, one envelope
+        put(b, 0, 1);                                                                         // iid: frequency delta
+        for (int i = 0; i < 20; i++) { uint32_t c; int l; CHECK(sbr::psHuffCode(2, iidT[i] - (i ? iidT[i - 1] : 0), c, l), "iid code %d", i); put(b, c, l); }
+        put(b, 0, 1);                                                                         // icc: frequency delta
+        for (int i = 0; i < 20; i++) { uint32_t c; int l; CHECK(sbr::psHuffCode(4, iccT[i] - (i ? iccT[i - 1] : 0), c, l), "icc code %d", i); put(b, c, l); }
+        const size_t nbits = b.size();
+        std::vector<uint8_t> fr = tight(b);
+        sbr::ReverseBits in(fr.data(), (int)fr.size());
+        sbr::PsData ps;
+        const int used = sbr::psParse(in, (int)nbits + 3, ps);
+        CHECK(used == (int)nbits && ps.start && ps.present, "PS parse used %d of %zu bits", used, nbits);
+        CHECK(ps.enableIid && ps.enableIcc && ps.iidMode == 1 && ps.iccMode == 1 && ps.nrIid == 20 && ps.nrIcc == 20 && ps.numEnv == 1 && ps.border[0] == -1 && ps.border[1] == 29, "PS header fields");
+        bool same = true;
+        for (int i = 0; i < 20; i++) if (ps.iid[0][i] != iidT[i] || ps.icc[0][i] != iccT[i]) same = false;
+        CHECK(same, "PS iid and icc values come back exactly");
+        // every PS Huffman table is a complete prefix code
+        for (int t = 0; t < 10; t++) {
+            double kraft = 0;
+            for (int i = 0; i < sbr::kPsHuffCount[t]; i++) { int o = 0; for (int u = 0; u < t; u++) o += sbr::kPsHuffCount[u]; kraft += std::ldexp(1.0, -(int)sbr::kPsHuffTab[o + i][1]); }
+            CHECK(std::fabs(kraft - 1.0) < 1e-9, "PS table %d Kraft sum %.6f", t, kraft);
+        }
+    }
+    // parametric stereo: mixing. Noise-like mono input in the QMF domain, 50 frames
+    {
+        sbr::Ps psA, psB;
+        sbr::PsData centred; centred.start = centred.present = true; centred.numEnv = 1; centred.border[0] = -1; centred.border[1] = 29; centred.nrIid = centred.nrIcc = 20;
+        sbr::PsData strong = centred;
+        for (int bnd = 0; bnd < 20; bnd++) strong.iid[0][bnd] = 7;
+        static sbr::Ps::cf q[30][64], l[30][64], r[30][64], l2[30][64], r2[30][64];
+        unsigned seed = 12345; bool finite = true;
+        double eL = 0, eR = 0, maxDiff = 0, maxLag = 0, eIn = 0, eOut = 0;
+        sbr::Ps::cf prev[6][64] = {};
+        for (int f = 0; f < 50; f++) {
+            for (int s = 0; s < 30; s++) for (int k = 0; k < 64; k++) {
+                seed = seed * 1664525u + 1013904223u; const float a = ((seed >> 8) & 0xFFFF) / 32768.0f - 1.0f;
+                seed = seed * 1664525u + 1013904223u; const float c = ((seed >> 8) & 0xFFFF) / 32768.0f - 1.0f;
+                q[s][k] = sbr::Ps::cf(a, c);
+            }
+            psA.process(q, &centred, l, r);
+            psB.process(q, &strong, l2, r2);
+            for (int s = 0; s < 30; s++) for (int k = 0; k < 64; k++) {
+                if (!std::isfinite(l[s][k].real() + l[s][k].imag() + r[s][k].real() + r[s][k].imag() + l2[s][k].real() + r2[s][k].imag())) finite = false;
+                if (f >= 2) { eL += std::norm(l2[s][k]); eR += std::norm(r2[s][k]); }
+            }
+            // centred, fully correlated: left equals right (the mix has no decorrelated part), and above the hybrid bands it is the mono signal 6 slots later
+            for (int s = 0; s < 30; s++) for (int k = 0; k < 64; k++) {
+                maxDiff = std::max(maxDiff, (double)std::abs(l[s][k] - r[s][k]));
+                if (k >= 5 && f >= 2) { const sbr::Ps::cf ref = s >= 6 ? q[s - 6][k] : prev[s][k]; maxLag = std::max(maxLag, (double)std::abs(l[s][k] - ref)); }
+                if (f >= 2) { eIn += std::norm(q[s][k]); eOut += std::norm(l[s][k]); }
+            }
+            for (int s = 0; s < 6; s++) std::memcpy(prev[s], q[24 + s], sizeof prev[s]);
+        }
+        CHECK(finite, "PS output stays finite over 50 frames");
+        CHECK(maxDiff < 1e-4, "IID 0, ICC 1: left equals right (max difference %g)", maxDiff);
+        CHECK(maxLag < 1e-4, "IID 0, ICC 1: the high bands are the mono signal 6 slots later (max difference %g)", maxLag);
+        CHECK(eOut > 0.6 * eIn && eOut < 1.4 * eIn, "IID 0, ICC 1: left keeps the mono energy (%.0f of %.0f)", eOut, eIn);
+        CHECK(eL > 20.0 * eR, "strong IID: the energy goes to the left (%.0f against %.0f)", eL, eR);
     }
     return testSummary("drm_sbr960");
 }

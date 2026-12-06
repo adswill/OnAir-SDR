@@ -80,9 +80,18 @@ struct Channel {
     uint8_t addHarmonic[kMaxBands] = {0};        // sinusoid flag per high table band (nHigh)
 };
 
-struct PsData {                                  // the PS extension payload, kept raw until the parser exists
-    bool present = false;
-    std::vector<uint8_t> bits;                   // bs_extension_data bits in reading order, one per byte
+constexpr int kMaxPsEnv = 5, kMaxPsPar = 34;
+// The parametric stereo payload (sbr_extension id 2, ISO/IEC 14496-3 8.6.4). The values carry over from frame to frame: a frame without a PS header uses the modes of the
+// last one and the delta coded values refer to its last envelope. Baseline only: the IPD/OPD extension is skipped.
+struct PsData {
+    bool present = false;                        // this frame carried a PS payload
+    bool start = false;                          // a PS header was read, so the parameters are valid
+    bool enableIid = false, enableIcc = false, enableExt = false;
+    int iidMode = 0, iccMode = 0, nrIid = 10, nrIcc = 10, iidQuant = 0;
+    int frameClass = 0, numEnv = 0, numEnvOld = 0;
+    int border[kMaxPsEnv + 1] = {0};             // border[0] = -1; slot numbers of the envelope ends
+    int8_t iid[kMaxPsEnv][kMaxPsPar] = {{0}};    // quantised index (-7..7, -15..15 with fine steps)
+    int8_t icc[kMaxPsEnv][kMaxPsPar] = {{0}};    // 0..7
 };
 
 struct Data {
@@ -96,7 +105,10 @@ struct Data {
 // false: the data is invalid or the bits ran out; d is reset then and the caller should wait for the next frame with a header.
 bool parseData(ReverseBits& in, const Tables& t, const Header& h, bool pair, Data& d);
 
-// Parses the PS payload of `bits` bits (stub: stores the bits). Returns the number of bits used.
+// Parses the PS payload of `bits` bits into ps (which carries state from frame to frame). Returns the number of bits used; on an error ps.start is cleared and all `bits` count.
+// PS Huffman tables: 0 iid_df1, 1 iid_dt1, 2 iid_df0, 3 iid_dt0, 4 icc_df, 5 icc_dt (6..9 ipd/opd, not used).
+bool psHuffDecode(ReverseBits& in, int table, int& value);
+bool psHuffCode(int table, int value, uint32_t& code, int& len);
 int psParse(ReverseBits& in, int bits, PsData& ps);
 
 }}} // namespace dect2::drm::sbr

@@ -4,6 +4,7 @@
 // DRM SBR, second part: sbr_data of ISO/IEC 14496-3 4.6.18.3 (grid, delta coding flags, inverse filtering, envelope and noise floor with their Huffman
 // codes, sinusoidal coding, extension) for the 960 sample frame (numTimeSlots 15). Our own parser; the Huffman tables are data in drm_sbrtab.cpp.
 #include "drm_sbr.h"
+#include <cstring>
 
 namespace dect2 { namespace drm { namespace sbr {
 
@@ -196,7 +197,7 @@ void readHarmonic(ReverseBits& in, const Tables& t, Channel& c) {
 }
 
 bool parseBody(ReverseBits& in, const Tables& t, const Header& h, bool pair, Data& d) {
-    d.pair = pair; d.ps = PsData();
+    d.pair = pair; d.ps.present = false;
     if (pair) {
         if (in.get(1)) in.get(8);                            // bs_data_extra, bs_reserved
         d.coupling = in.get(1) != 0;
@@ -262,10 +263,105 @@ bool huffCode(int table, int value, uint32_t& code, int& len) {
     return false;
 }
 
+namespace {
+const HuffSet& psSet(int idx) {
+    static const std::vector<HuffSet> all = [] {
+        std::vector<HuffSet> v; const uint8_t (*tab)[2] = kPsHuffTab;
+        for (int i = 0; i < 10; i++) { v.emplace_back(tab, kPsHuffCount[i], kPsHuffOffset[i]); tab += kPsHuffCount[i]; }
+        return v;
+    }();
+    return all[(size_t)idx];
+}
+}
+
+bool psHuffDecode(ReverseBits& in, int table, int& value) {
+    if (table < 0 || table > 9) return false;
+    const HuffSet& s = psSet(table);
+    uint32_t code = 0;
+    for (int len = 1; len <= s.maxLen; len++) {
+        code = (code << 1) | in.get(1);
+        if (in.bad()) return false;
+        for (const Ent& e : s.e) if (e.len == len && e.code == code) { value = e.sym; return true; }
+    }
+    return false;
+}
+
+bool psHuffCode(int table, int value, uint32_t& code, int& len) {
+    if (table < 0 || table > 9) return false;
+    for (const Ent& e : psSet(table).e) if (e.sym == value) { code = e.code; len = e.len; return true; }
+    return false;
+}
+
 int psParse(ReverseBits& in, int bits, PsData& ps) {
-    ps.present = true; ps.bits.clear();
-    for (int i = 0; i < bits; i++) ps.bits.push_back((uint8_t)in.get(1));
-    return bits;
+    const size_t p0 = in.pos();
+    auto rest = [&]() { while ((int)(in.pos() - p0) < bits && !in.bad()) in.get(1); return bits; };
+    auto fail = [&]() { ps.start = false; ps.present = false; std::memset(ps.iid, 0, sizeof ps.iid); std::memset(ps.icc, 0, sizeof ps.icc); return rest(); };
+    static const int nrPar[6] = {10, 20, 34, 10, 20, 34};
+    const bool header = in.get(1) != 0;
+    if (header) {
+        ps.enableIid = in.get(1) != 0;
+        if (ps.enableIid) { ps.iidMode = (int)in.get(3); if (ps.iidMode > 5) return fail(); ps.nrIid = nrPar[ps.iidMode]; ps.iidQuant = ps.iidMode > 2; }
+        ps.enableIcc = in.get(1) != 0;
+        if (ps.enableIcc) { ps.iccMode = (int)in.get(3); if (ps.iccMode > 5) return fail(); ps.nrIcc = nrPar[ps.iccMode]; }
+        ps.enableExt = in.get(1) != 0;
+    }
+    static const int nenv[2][4] = {{0, 1, 2, 4}, {1, 2, 3, 4}};
+    ps.frameClass = (int)in.get(1);
+    ps.numEnvOld = ps.numEnv;
+    ps.numEnv = nenv[ps.frameClass][in.get(2)];
+    ps.border[0] = -1;
+    if (ps.frameClass) {
+        for (int e = 1; e <= ps.numEnv; e++) {
+            ps.border[e] = (int)in.get(5);
+            if (ps.border[e] < ps.border[e - 1] || ps.border[e] > kQmfSlots - 1) return fail();
+        }
+    } else {
+        const int lg = ps.numEnv == 4 ? 2 : ps.numEnv == 2 ? 1 : 0;
+        for (int e = 1; e <= ps.numEnv; e++) ps.border[e] = ((e * kQmfSlots) >> lg) - 1;
+    }
+    auto readPar = [&](int8_t (*par)[kMaxPsPar], int num, int e, int dt, int table, int limLo, int limHi) {
+        int val = 0;
+        const int ep = e ? e - 1 : (ps.numEnvOld - 1 > 0 ? ps.numEnvOld - 1 : 0);
+        for (int b = 0; b < num; b++) {
+            int d = 0;
+            if (!psHuffDecode(in, table, d)) return false;
+            val = dt ? par[ep][b] + d : val + d;
+            if (val < limLo || val > limHi) return false;
+            par[e][b] = (int8_t)val;
+        }
+        return true;
+    };
+    if (ps.enableIid) {
+        static const int tabs[4] = {2, 0, 3, 1};              // df0 df1 dt0 dt1 for 2 * dt + quant
+        for (int e = 0; e < ps.numEnv; e++) {
+            const int dt = (int)in.get(1);
+            if (!readPar(ps.iid, ps.nrIid, e, dt, tabs[2 * dt + ps.iidQuant], -(7 + 8 * ps.iidQuant), 7 + 8 * ps.iidQuant)) return fail();
+        }
+    } else std::memset(ps.iid, 0, sizeof ps.iid);
+    if (ps.enableIcc) {
+        for (int e = 0; e < ps.numEnv; e++) {
+            const int dt = (int)in.get(1);
+            if (!readPar(ps.icc, ps.nrIcc, e, dt, dt ? 5 : 4, 0, 7)) return fail();
+        }
+    } else std::memset(ps.icc, 0, sizeof ps.icc);
+    if (ps.enableExt) {                                      // extension data (IPD/OPD) is not used by the baseline decoder: skip it
+        int cnt = (int)in.get(4);
+        if (cnt == 15) cnt += (int)in.get(8);
+        for (int i = 0; i < cnt * 8; i++) in.get(1);
+    }
+    if (in.bad() || (int)(in.pos() - p0) > bits) return fail();
+    if (!ps.numEnv || ps.border[ps.numEnv] < kQmfSlots - 1) {   // the last envelope must reach the end of the frame: repeat the previous one
+        const int source = ps.numEnv ? ps.numEnv - 1 : ps.numEnvOld - 1;
+        if (source >= 0 && source != ps.numEnv) {
+            std::memcpy(ps.iid[ps.numEnv], ps.iid[source], sizeof ps.iid[0]);
+            std::memcpy(ps.icc[ps.numEnv], ps.icc[source], sizeof ps.icc[0]);
+        }
+        ps.numEnv++;
+        ps.border[ps.numEnv] = kQmfSlots - 1;
+    }
+    if (header) ps.start = true;
+    ps.present = true;
+    return (int)(in.pos() - p0);
 }
 
 bool parseData(ReverseBits& in, const Tables& t, const Header& h, bool pair, Data& d) {

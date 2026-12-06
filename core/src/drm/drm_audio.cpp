@@ -528,6 +528,7 @@ struct AudioDecoder::Impl {
         std::string why;
         const int rate = cfg.rateHz();
         aac.setSbr(cfg.sbr);
+        aac.setPs(cfg.sbr && cfg.mode == 1);
         aacOk = aac.configure(rate, cfg.mode == 2, &why);
         aac.setLossFades(!external);
         char b[200];
@@ -538,7 +539,7 @@ struct AudioDecoder::Impl {
             info = b;
             return false;
         }
-        if (cfg.sbr) snprintf(b, sizeof b, "%s, %.0f kHz core%s", what, rate / 1000.0, cfg.mode == 1 ? " (the parametric stereo part is not decoded, the sound is mono)" : "");
+        if (cfg.sbr) snprintf(b, sizeof b, "%s, %.0f kHz core%s", what, rate / 1000.0, "");
         else snprintf(b, sizeof b, "%s, %.0f kHz %s", what, rate / 1000.0, cfg.mode == 2 ? "stereo" : "mono");
         info = b; baseInfo = b;
         outRate = rate * aac.outputFactor(); rsReady = rs.configure((double)outRate, 48000.0); rs.reset();
@@ -546,7 +547,7 @@ struct AudioDecoder::Impl {
     }
 
     void emitCore(std::vector<float>& out) {
-        const bool st = cfg.mode == 2;                     // the core is interleaved L,R for a stereo service
+        const bool st = cfg.mode == 2 || (cfg.coding == 0 && aac.outputChannels() == 2);   // the core is interleaved L,R for a stereo service or parametric stereo
         rin.resize(st ? core.size() / 2 : core.size());
         for (size_t i = 0; i < rin.size(); i++) rin[i] = st ? cf32(core[2 * i], core[2 * i + 1]) : cf32(core[i], core[i]);
         rout.clear();
@@ -566,7 +567,7 @@ struct AudioDecoder::Impl {
             bad += (uint64_t)n;
             if (aacOk) {
                 const size_t o = out.size();
-                core.assign((size_t)n * 960 * (size_t)aac.outputFactor() * (cfg.mode == 2 ? 2 : 1), 0.f); emitCore(out); aac.reset();
+                core.assign((size_t)n * 960 * (size_t)aac.outputFactor() * (aac.outputChannels()), 0.f); emitCore(out); aac.reset();
                 if (gaps) gaps->push_back({o / 2, (out.size() - o) / 2});
             }
             return;
