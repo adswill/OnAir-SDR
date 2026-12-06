@@ -60,8 +60,9 @@ jobs:
         if: steps.deb.outcome == 'success'
         continue-on-error: true
         run: |
-          onair --version || true
-          ldd /usr/bin/onair | grep 'not found' || echo "ldd: all found"
+          set -eo pipefail
+          onair --version
+          ! ldd /usr/bin/onair | grep 'not found'
           export HOME=/tmp/h1; mkdir -p $HOME
           timeout 180 xvfb-run -a -s "-screen 0 1280x800x24" onair --hidden --mute --no-first-run --shot /tmp/deb.png 2>&1 | tail -30
           test "$(stat -c %s /tmp/deb.png)" -gt 10000 && echo "DEB START OK"
@@ -69,33 +70,35 @@ jobs:
         if: (github.event_name == 'push' || inputs.local_deb) && steps.deb.outcome != 'success' && hashFiles('tools/package/fix_deb_depends.sh') != ''
         continue-on-error: true
         run: |
-          set -o pipefail
+          set -eo pipefail
           bash tools/package/fix_deb_depends.sh "/dl/onair_${V}_amd64.deb" /tmp/onair-fixed.deb
           dpkg-deb -f /tmp/onair-fixed.deb Depends
           apt-get install -y /tmp/onair-fixed.deb 2>&1 | tail -15
-          onair --version || true
-          ldd /usr/bin/onair | grep 'not found' || echo "ldd: all found"
+          onair --version
+          ! ldd /usr/bin/onair | grep 'not found'
           export HOME=/tmp/h4; mkdir -p $HOME
           timeout 180 xvfb-run -a -s "-screen 0 1280x800x24" onair --hidden --mute --no-first-run --shot /tmp/debfix.png 2>&1 | tail -30
           test "$(stat -c %s /tmp/debfix.png)" -gt 10000 && echo "FIXED DEB START OK"
       - name: AppImage
         continue-on-error: true
         run: |
+          set -eo pipefail
           A=/dl/OnAir-${V}-linux-x86_64.AppImage; chmod +x $A
           file $A
           echo "fusermount: $(command -v fusermount3 fusermount || echo none); libfuse2: $(ldconfig -p | grep -c 'libfuse.so.2')"
-          echo "--- plain run (FUSE): ---"; $A --version 2>&1 | tail -8 || true
+          echo "--- plain run (FUSE): ---"; $A --version 2>&1 | tail -8 || echo "(plain FUSE run not possible here; the extract-and-run below is the check)"
           echo "--- extract-and-run: ---"
           export HOME=/tmp/h2; mkdir -p $HOME
-          cd /tmp && $A --appimage-extract >/dev/null && ldd squashfs-root/bin/onair | grep 'not found' || echo "ldd: all found"
+          cd /tmp && $A --appimage-extract >/dev/null && ! ldd squashfs-root/bin/onair | grep 'not found'
           APPIMAGE_EXTRACT_AND_RUN=1 timeout 180 xvfb-run -a -s "-screen 0 1280x800x24" $A --hidden --mute --no-first-run --shot /tmp/ai.png 2>&1 | tail -30
           test "$(stat -c %s /tmp/ai.png)" -gt 10000 && echo "APPIMAGE START OK"
       - name: Portable archive
         continue-on-error: true
         run: |
+          set -eo pipefail
           cd /tmp && tar xzf /dl/onair-${V}-linux-x86_64-portable.tar.gz
           D=$(ls -d /tmp/onair-*-portable)
-          ldd $D/bin/onair | grep 'not found' || echo "ldd: all found"
+          ! ldd $D/bin/onair | grep 'not found'
           export HOME=/tmp/h3; mkdir -p $HOME
           timeout 180 xvfb-run -a -s "-screen 0 1280x800x24" $D/bin/onair --hidden --mute --no-first-run --shot /tmp/port.png 2>&1 | tail -30
           test "$(stat -c %s /tmp/port.png)" -gt 10000 && echo "PORTABLE START OK"
