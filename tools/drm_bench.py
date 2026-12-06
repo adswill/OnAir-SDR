@@ -123,6 +123,7 @@ def cmd_real(tool, recdir, out):
         wavp = os.path.join(recdir, os.path.basename(files[0]) + ".wav")
         t0 = time.time()
         r = rx(tool, files[0], rate, fmt, wav=wavp)
+        if pat.startswith("drmplus_") and r.get("fac_ok", 0) == 0 and r.get("audio_ok", 0) == 0: r["note"] = "no DRM+ in this recording"
         r.update(file=os.path.basename(files[0]), rate=rate, wall_s=round(time.time() - t0, 1))
         res.append(r)
         print(json.dumps(r))
@@ -134,6 +135,7 @@ def cmd_synth(tool, mode, out):
     jobs = {}
     with ThreadPoolExecutor(max_workers=4) as ex:
         for ch in CHANNELS:
+            if mode == "E": continue   # drmtool gen has no channel profiles for mode E: shown as n/a
             jobs["thr_ch%d" % ch] = ex.submit(threshold, tool, mode, tmp, ch)
         for name, kw in (("cfo+1000", dict(cfo=1000)), ("cfo-1000", dict(cfo=-1000)), ("sro+100", dict(sro=100)), ("sro-100", dict(sro=-100))):
             jobs[name] = ex.submit(lock, tool, mode, tmp, "l%s_%s" % (mode, name), **kw)
@@ -173,6 +175,7 @@ def cmd_report(out, md, specs):
         if d is None: continue
         for r in d["real"]:
             if "error" in r: L.append("| %s %s | %s |" % (who, r["file"], r["error"])); continue
+            if r.get("note"): L.append("| %s %s | %s |" % (who, r["file"], r["note"])); continue
             L.append("| %s %s | %s | %s | %s | %d/%d | %d/%d | %d/%d (%s%%) | %s | %s | %s | %s | %s |" % (who, r["file"], fmt(r["first_fac_s"]), fmt(r["first_sdc_s"]), fmt(r["first_audio_s"]),
                 r.get("fac_ok", 0), r.get("fac_bad", 0), r.get("sdc_ok", 0), r.get("sdc_bad", 0), r["audio_ok"], r["audio_bad"], r["audio_ok_pct"], fmt(r.get("snr_db")), r["wav_s"], r["wav_rms"],
                 "; ".join(s[:70] for s in r.get("services", [])) or "-", r.get("audio_info", "-")[:80]))
@@ -181,6 +184,7 @@ def cmd_report(out, md, specs):
     for m in sorted(new["synth"]):
         cells = []
         for k in ("thr_ch0", "thr_ch3", "thr_ch5"):
+            if m == "E": cells.append("n/a"); continue
             a = new["synth"][m].get(k, {}).get("threshold_db")
             c = fmt(a) if a is not None else new["synth"][m].get(k, {}).get("note", "-")
             if ref and m in ref["synth"]: c += delta(a, ref["synth"][m].get(k, {}).get("threshold_db")) + " [ref %s]" % fmt(ref["synth"][m].get(k, {}).get("threshold_db"))

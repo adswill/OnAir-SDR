@@ -9,12 +9,67 @@
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
+#include <csetjmp>
 #include <mutex>
 #ifdef _WIN32
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#include <csignal>
 #endif
+
+
+namespace {
+// A crash guard for calls into libfdk-aac. The library is the user's own build and not ours: a build that dereferences a null pointer inside
+// aacDecoder_ConfigRaw (every valid USAC configuration on the Ubuntu libfdk-aac2 2.0.2 does, #247) must not take OnAir down with it. A fault
+// inside the call jumps back here and the call counts as refused; the decoder then falls back to the next one. Per thread, only while a guarded
+// call runs: a fault anywhere else is not ours and takes its normal course.
+struct CrashGuard { std::jmp_buf jb; };
+thread_local CrashGuard* tGuard = nullptr;
+#ifdef _WIN32
+LONG CALLBACK guardHandler(EXCEPTION_POINTERS* ep) {
+    CrashGuard* g = tGuard;
+    if (!g) return EXCEPTION_CONTINUE_SEARCH;
+    const DWORD c = ep->ExceptionRecord->ExceptionCode;
+    if (c != EXCEPTION_ACCESS_VIOLATION && c != EXCEPTION_ILLEGAL_INSTRUCTION && c != EXCEPTION_INT_DIVIDE_BY_ZERO && c != EXCEPTION_STACK_OVERFLOW) return EXCEPTION_CONTINUE_SEARCH;
+    tGuard = nullptr;
+    std::longjmp(g->jb, 1);
+}
+#else
+void guardHandler(int sig) {
+    CrashGuard* g = tGuard;
+    if (!g) { signal(sig, SIG_DFL); raise(sig); return; }
+    tGuard = nullptr;
+    siglongjmp(*reinterpret_cast<sigjmp_buf*>(&g->jb), 1);
+}
+#endif
+std::atomic<bool> gLibCrashed{false};   // a guarded call faulted: the library is not used again (until rescan())
+
+// Runs f() under the guard. False when it faulted.
+template <class F> bool guarded(F&& f) {
+    CrashGuard g;
+    CrashGuard* const prev = tGuard;
+#ifdef _WIN32
+    static const PVOID h = AddVectoredExceptionHandler(1, guardHandler);
+    (void)h;
+    if (setjmp(g.jb) != 0) { tGuard = prev; return false; }
+    tGuard = &g;
+    f();
+    tGuard = prev;
+    return true;
+#else
+    struct sigaction sa, oldSegv, oldBus, oldIll, oldFpe;
+    sa.sa_handler = guardHandler; sigemptyset(&sa.sa_mask); sa.sa_flags = SA_NODEFER;
+    sigaction(SIGSEGV, &sa, &oldSegv); sigaction(SIGBUS, &sa, &oldBus); sigaction(SIGILL, &sa, &oldIll); sigaction(SIGFPE, &sa, &oldFpe);
+    bool ok = true;
+    if (sigsetjmp(*reinterpret_cast<sigjmp_buf*>(&g.jb), 1) != 0) ok = false;
+    else { tGuard = &g; f(); }
+    tGuard = prev;
+    sigaction(SIGSEGV, &oldSegv, nullptr); sigaction(SIGBUS, &oldBus, nullptr); sigaction(SIGILL, &oldIll, nullptr); sigaction(SIGFPE, &oldFpe, nullptr);
+    return ok;
+#endif
+}
+}
 
 namespace dect2 { namespace drm {
 
@@ -122,7 +177,7 @@ UsacLib UsacLib::shared() {
     if (gSharedGen != g) { gShared = load(); gSharedGen = g; }
     return gShared;
 }
-void UsacLib::rescan() { gGen++; }
+void UsacLib::rescan() { gGen++; gLibCrashed = false; }
 void UsacLib::setSharedForTest(const UsacLib& l) { std::lock_guard<std::mutex> lk(gSharedMu); gShared = l; gSharedGen = gGen.load(); }
 uint64_t UsacLib::generation() { return gGen.load(); }
 
@@ -130,15 +185,28 @@ bool UsacSession::open(const std::vector<uint8_t>& asc) {
     close();
     err_ = 0; step_ = "";
     if (!lib_.ok() || asc.empty()) return false;
-    h_ = lib_.open(0 /* TT_MP4_RAW */, 1);
-    if (!h_) { step_ = "aacDecoder_Open"; err_ = -1; DIAG_DEBUG(892325, "The libfdk-aac decoder could not create a decoder instance, so xHE-AAC is not decoded with it."); return false; }
+    if (gLibCrashed) { step_ = "crashed earlier"; err_ = -2; return false; }
+    bool made = false;
+    if (!guarded([&] { h_ = lib_.open(0 /* TT_MP4_RAW */, 1); made = true; })) made = false;
+    if (!made || !h_) {
+        h_ = nullptr;
+        if (!made) { gLibCrashed = true; step_ = "aacDecoder_Open crashed"; err_ = -2; DIAG(417582, "The libfdk-aac library crashed while creating a decoder, so it is not used again; xHE-AAC falls back to another decoder."); return false; }
+        step_ = "aacDecoder_Open"; err_ = -1; DIAG_DEBUG(892325, "The libfdk-aac decoder could not create a decoder instance, so xHE-AAC is not decoded with it."); return false;
+    }
     uint8_t* conf[1] = {const_cast<uint8_t*>(asc.data())};
     const unsigned len[1] = {(unsigned)asc.size()};
-    if (const int e = lib_.configRaw(h_, conf, len); e != 0) { step_ = "aacDecoder_ConfigRaw"; err_ = e; DIAG_DEBUG(289931, "The libfdk-aac decoder rejected the xHE-AAC stream configuration (error 0x%x), so the decoder is closed.", (unsigned)e); close(); return false; }
+    int e = 0;
+    if (!guarded([&] { e = lib_.configRaw(h_, conf, len); })) {
+        // the instance is in an unknown state after a fault: it is left alone (a leak of one decoder) and the library is not used again
+        h_ = nullptr; gLibCrashed = true; step_ = "aacDecoder_ConfigRaw crashed"; err_ = -2;
+        DIAG(630471, "The libfdk-aac library crashed while reading the xHE-AAC stream configuration (a fault inside the library, not in OnAir SDR), so it is not used again; xHE-AAC falls back to another decoder.");
+        return false;
+    }
+    if (e != 0) { step_ = "aacDecoder_ConfigRaw"; err_ = e; DIAG_DEBUG(289931, "The libfdk-aac decoder rejected the xHE-AAC stream configuration (error 0x%x), so the decoder is closed.", (unsigned)e); close(); return false; }
     return true;
 }
 
-void UsacSession::close() { if (h_ && lib_.close) lib_.close(h_); h_ = nullptr; }
+void UsacSession::close() { if (h_ && lib_.close) { void* const h = h_; guarded([&] { lib_.close(h); }); } h_ = nullptr; }
 
 bool UsacSession::decode(const std::vector<uint8_t>& au, std::vector<int16_t>& pcm, int& rate, int& channels) {
     pcm.clear();
@@ -147,11 +215,15 @@ bool UsacSession::decode(const std::vector<uint8_t>& au, std::vector<int16_t>& p
     uint8_t* buf[1] = {const_cast<uint8_t*>(au.data())};
     const unsigned size[1] = {(unsigned)au.size()};
     unsigned valid = (unsigned)au.size();
-    if (const int e = lib_.fill(h_, buf, size, &valid); e != 0) { step_ = "aacDecoder_Fill"; err_ = e; DIAG_DEBUG_EVERY(683531, 5, "The libfdk-aac decoder refused an xHE-AAC access unit of %zu bytes (error 0x%x), so the frame is lost.", au.size(), (unsigned)e); return false; }
+    int fe = 0;
+    if (!guarded([&] { fe = lib_.fill(h_, buf, size, &valid); })) { gLibCrashed = true; h_ = nullptr; step_ = "aacDecoder_Fill crashed"; err_ = -2; DIAG(246817, "The libfdk-aac library crashed while taking an xHE-AAC access unit, so it is not used again; the audio stops."); return false; }
+    if (const int e = fe; e != 0) { step_ = "aacDecoder_Fill"; err_ = e; DIAG_DEBUG_EVERY(683531, 5, "The libfdk-aac decoder refused an xHE-AAC access unit of %zu bytes (error 0x%x), so the frame is lost.", au.size(), (unsigned)e); return false; }
     std::vector<int16_t> tmp(8 * 4096);
     // 0x4000 .. 0x4FFF are libfdk-aac's decode errors: it has concealed the frame and the output is valid (IS_OUTPUT_VALID in aacdecoder_lib.h).
     // Throwing that output away left a 64 ms hole for every such frame (#331, #332).
-    if (const int e = lib_.decode(h_, tmp.data(), (int)tmp.size(), 0); e != 0) {
+    int de = 0;
+    if (!guarded([&] { de = lib_.decode(h_, tmp.data(), (int)tmp.size(), 0); })) { gLibCrashed = true; h_ = nullptr; step_ = "aacDecoder_DecodeFrame crashed"; err_ = -2; DIAG(905364, "The libfdk-aac library crashed while decoding an xHE-AAC frame, so it is not used again; the audio stops."); return false; }
+    if (const int e = de; e != 0) {
         step_ = "aacDecoder_DecodeFrame"; err_ = e;
         if (e < 0x4000 || e > 0x4FFF) { DIAG_DEBUG_EVERY(703103, 5, "The libfdk-aac decoder failed to decode an xHE-AAC frame (error 0x%x) and produced no audio, so the frame is lost.", (unsigned)e); return false; }
     }

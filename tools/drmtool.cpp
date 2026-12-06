@@ -51,6 +51,7 @@ static int gen(int argc, char** argv) {
     const std::string au = arg(argc, argv, "--audio", "melody");
     sc.modeOpt[5] = au == "tone" ? 1 : au == "silence" ? 2 : au == "noise" ? 3 : au == "bytes" ? 4 : 0;
     sc.modeOpt[6] = atoi(arg(argc, argv, "--channel", "0"));
+    if (m[0] == 'E' && sc.modeOpt[6] != 0) printf("note: --channel is ignored for mode E (it has no channel profiles)\n");
     sc.modeOpt[7] = flag(argc, argv, "--no-text") ? 1 : 0;
     auto syn = makeModeSynth(12, sc, rate);
     if (!syn) { printf("no test signal for this combination\n"); return 1; }
