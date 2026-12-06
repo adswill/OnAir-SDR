@@ -79,7 +79,8 @@ class UsbRadioController(
     /** A device was plugged in. [askPermission]: show the system dialog when there is no permission yet (the user is looking). */
     suspend fun attached(dev: UsbDeviceRef, askPermission: Boolean = true) = mu.withLock {
         val model = UsbCatalog.identify(dev.vid, dev.pid, dev.manufacturer, dev.product) ?: return@withLock
-        if (radio(dev.name)?.ready == true) return@withLock
+        val known = radio(dev.name)
+        if (known?.ready == true || known?.status == UsbRadioStatus.ASKING) return@withLock   // a second broadcast for the same plug-in must not show a second dialog
         put(UsbRadio(dev, model, UsbRadioStatus.NEEDS_PERMISSION))
         log("attached ${dev.name} ${UsbCatalog.UsbId(dev.vid, dev.pid)} ${model.name}")
         if (!native.supports(model.family.kind)) {

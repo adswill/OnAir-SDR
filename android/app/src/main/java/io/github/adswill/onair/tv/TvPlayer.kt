@@ -87,6 +87,7 @@ class TvPlayer(private val catalog: DecoderCatalog, private val onStats: (TvPlay
     fun start(sel: Selection, surface: Surface?) {
         wanted = sel
         if (running) { if (surface !== lastSurface) setSurface(surface); return }
+        thread?.let { if (it !== Thread.currentThread() && it.isAlive) it.join(2000) }   // a previous loop that was slow to end must not overlap this one
         surfaceForStart = surface
         lastSurface = surface
         running = true
@@ -95,19 +96,24 @@ class TvPlayer(private val catalog: DecoderCatalog, private val onStats: (TvPlay
 
     fun select(sel: Selection) { wanted = sel }
 
-    /** A new Surface (or none: the view is going away). Returns once the old one is no longer used (at most a second). */
+    /**
+     * A new Surface (or none: the view is going away). This is called from the main thread (SurfaceHolder callbacks), so a new Surface is
+     * handed to the player thread and the call returns at once: the old Surface stays valid until its own surfaceDestroyed. Only "none"
+     * waits, briefly, because surfaceDestroyed must not return while the codec still draws to that Surface (X2-6).
+     */
     fun setSurface(s: Surface?) {
         lastSurface = s
         if (!running) { surfaceForStart = s; return }
         val sw = SurfaceSwap(s)
         swap = sw
-        sw.done.await(1, TimeUnit.SECONDS)
+        if (s == null) sw.done.await(250, TimeUnit.MILLISECONDS)
     }
 
+    /** Ends playback; never call it from the main thread. A thread that is slow to end (a long codec call) is kept so [start] waits for it. */
     fun stop() {
         running = false
         thread?.let { if (it !== Thread.currentThread()) it.join(1500) }
-        thread = null
+        if (thread?.isAlive != true) thread = null
     }
 
     // ---- the player thread ----------------------------------------------------------------------------------------------------

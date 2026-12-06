@@ -87,6 +87,18 @@ class UsbRadioControllerTest {
         assertTrue(core.attached.containsKey(hackrf.name))
     }
 
+    @Test fun secondAttachWhileTheDialogShowsAsksOnlyOnce() = runTest {
+        val b = FakeBackend(ArrayList()).apply { plugged[hackrf.name] = hackrf }
+        val c = UsbRadioController(b, FakeCore(ArrayList()))
+        c.attached(hackrf, askPermission = true)
+        c.attached(hackrf, askPermission = true)   // the "open with" intent after the system broadcast
+        assertEquals(UsbRadioStatus.ASKING, c.radio(hackrf.name)!!.status)
+        assertEquals(listOf(hackrf.name), b.asked)
+        b.granted += hackrf.name
+        c.onPermissionResult(hackrf.name, true)
+        assertEquals(UsbRadioStatus.READY, c.radio(hackrf.name)!!.status)
+    }
+
     @Test fun noDialogWhenNotAskedAndUnsupportedDevicesIgnored() = runTest {
         val b = FakeBackend(ArrayList()).apply { plugged[rtl.name] = rtl; plugged[mouse.name] = mouse }
         val c = UsbRadioController(b, FakeCore(ArrayList()))

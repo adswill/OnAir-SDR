@@ -285,9 +285,8 @@
     <string name="battery_ok">允许在后台运行</string>
     <string name="battery_hint">Android 可能为省电而中止长时间的解码。点击让 OnAir SDR 保持运行。</string>
     <string name="mode_note_desktop">Android 上不可用：这需要桌面程序自己的界面。</string>
-    <string name="mode_note_picture">显示信号、锁定和服务信息。Android 上没有图像或电视声音：此版本不含视频解码器。</string>
-    <string name="mode_note_sound">显示信号和节目数据。压缩音频（DAB+、xHE-AAC、HD Radio）需要此版本未包含的编解码器。</string>
-    <string name="mode_note_voice">通话和数据可解码。语音需要编解码器插件，Android 应用暂时无法加载。</string>
+    <string name="mode_note_sound">显示信号和节目数据。应用或手机能解码时才会播放音频：DRM xHE-AAC 已内置，CDR 需要 DRA+ 附加组件。</string>
+    <string name="mode_note_voice">通话和数据可解码。在设置的编解码器中导入编解码器插件后即可播放语音。</string>
     <string name="mode_note_image">图像数据可解码。手机暂无图像视图，进度请看结果。</string>
     <string name="mode_note_auto">在 Android 上这会打开该系列的第一个接收机；自动检测器仅限桌面版。</string>
     <string name="mode_note_heavy">负载重：宽带信号，大多数手机无法实时解码。可能失锁或丢失数据。</string>
