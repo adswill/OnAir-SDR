@@ -96,7 +96,8 @@ const char* i18n::set(const std::string& code) {
 }
 
 const char* tr(const char* s) {
-    if (!s || gCur == 0) return s;
+    if (!s) return "";   // a missing string (e.g. a mode row without a tip, #827) is empty, never a null pointer
+    if (gCur == 0) return s;
     Loaded& L = load(gCur);
     if (L.empty || !*s) return s;
     const std::string_view sv(s);
