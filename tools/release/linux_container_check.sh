@@ -11,8 +11,8 @@ KIND=$1; DIST=$2; OUT=$3; REPO=$4
 export DEBIAN_FRONTEND=noninteractive
 mkdir -p "$OUT"
 for i in 1 2 3; do apt-get update -qq && break; sleep 10; done
-# the graphics stack a desktop always has (GL loader, Mesa software driver, X server for the test); nothing of OnAir's own libraries
-PKGS="xvfb xauth libgl1-mesa-dri libgl1 libegl1 ca-certificates file binutils perl"
+# the system libraries a desktop always has (D-Bus client library, GL loader, Mesa software driver, X server for the test); nothing of OnAir's own libraries
+PKGS="xvfb xauth libgl1-mesa-dri libgl1 libegl1 libdbus-1-3 ca-certificates file binutils perl"
 for i in 1 2 3; do apt-get install -y -qq --no-install-recommends $PKGS >/dev/null && break; sleep 10; done || { echo "FAILED: cannot install $PKGS"; exit 1; }
 cat /etc/os-release | head -2
 fail=0
@@ -52,7 +52,7 @@ case $KIND in
     start_gui "$D/bin/onair" portable
     ;;
   appimage)
-    A=$(ls "$DIST"/OnAir-*.AppImage); chmod +x "$A"; cp "$A" /opt/OnAir.AppImage; A=/opt/OnAir.AppImage
+    A=$(ls "$DIST"/OnAir-*.AppImage); cp "$A" /opt/OnAir.AppImage; A=/opt/OnAir.AppImage; chmod +x "$A"
     (cd /opt && "$A" --appimage-extract >/dev/null 2>&1) || bad "--appimage-extract failed"
     "$REPO/tools/package/check_binaries.sh" linux /opt/squashfs-root || bad "check_binaries.sh linux (AppImage contents)"
     while IFS= read -r f; do CLIS+=("$f"); done < <(find /opt/squashfs-root/bin -type f -perm -u+x ! -name onair 2>/dev/null)
