@@ -60,6 +60,8 @@ jobs:
   real:
     name: Real recordings
     needs: build
+    permissions:
+      contents: write   # a draft release is visible to a token with write access only (read-only download, nothing is changed)
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
