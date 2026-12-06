@@ -8426,7 +8426,6 @@ bitstream to the receiver (experimental)	fluxo de bits para o receptor (experime
 stereo, Dolby Surround matrix	estéreo, matriz Dolby Surround
 stereo downmix	mixagem estéreo
 Dolby Atmos: OnAir SDR plays the channel bed; the objects need Dolby's renderer. A receiver or soundbar renders them: Settings > Audio > Pass Dolby audio through.	Dolby Atmos: o OnAir SDR reproduz a base do canal; os objetos precisam do renderizador da Dolby. Um receptor ou barra de som os renderiza: Definições > Áudio > Passar áudio Dolby sem alteração.
-Recording from the ATSC 3.0 guide is not supported yet: record the channel from the player while it plays.	A gravação a partir do guia ATSC 3.0 ainda não é suportada: grave o canal a partir do reprodutor enquanto ele toca.
 Schedule	Agendar
 min	min
 Open TS file...##tvopents	Abrir ficheiro TS...##tvopents

@@ -8458,7 +8458,6 @@ bitstream to the receiver (experimental)	bitų srautas imtuvui (eksperimentinis)
 stereo, Dolby Surround matrix	stereo, Dolby Surround matrica
 stereo downmix	stereo sumažinimas
 Dolby Atmos: OnAir SDR plays the channel bed; the objects need Dolby's renderer. A receiver or soundbar renders them: Settings > Audio > Pass Dolby audio through.	Dolby Atmos: OnAir SDR atkuria kanalo pagrindą; objektams reikalingas Dolby atvaizdavimo įrankis. Juos atvaizduoja imtuvas ar garso juosta: Nustatymai > Garsas > Perduoti Dolby garsą.
-Recording from the ATSC 3.0 guide is not supported yet: record the channel from the player while it plays.	Įrašymas iš ATSC 3.0 gido dar nepalaikomas: įrašykite kanalą iš grotuvo jam grojant.
 Schedule	Tvarkaraštis
 min	min
 Open TS file...##tvopents	Atidaryti TS failą...##tvopents

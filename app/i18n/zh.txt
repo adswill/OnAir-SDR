@@ -11576,7 +11576,6 @@ Personal information	个人信息
 Pilot every n subcarriers (0 = none)	每 n 个子载波一个导频（0 = 无）
 Plays a transport stream (.ts) from disk in the player, T2-MI recordings too.	在播放器中播放磁盘上的传输流（.ts），也包括 T2-MI 录音。
 Radio frequency of the carrier. Type Hz, kHz or MHz (a bare number is MHz).	载波的射频。可输入 Hz、kHz 或 MHz（不带单位的数字按 MHz 计）。
-Recording from the ATSC 3.0 guide is not supported yet: record the channel from the player while it plays.	暂不支持从 ATSC 3.0 节目指南录制：请在播放时从播放器录制该频道。
 Remove CTCSS/DCS tone	去除 CTCSS/DCS 音调
 Save the samples around any decode that matches a rule you set	保存与您设置的规则匹配的任何解码前后的采样
 Saved. Attach this file to a new GitHub issue.	已保存。请将此文件附加到新的 GitHub issue。
