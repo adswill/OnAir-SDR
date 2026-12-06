@@ -56,7 +56,7 @@ struct SdcAudio {
     int coding = 0;             // 0 AAC, 3 xHE-AAC
     int sbr = 0;                // AAC only
     int mode = 0;               // AAC: 0 mono, 1 parametric stereo, 2 stereo; xHE-AAC: 0 mono, 2 stereo
-    int rateCode = 0;           // AAC: 1 12 kHz, 3 24 kHz, 5 48 kHz; xHE-AAC: 2 16, 3 19.2, 4 24, 5 32, 6 38.4, 7 48 kHz
+    int rateCode = 0;           // AAC: 1 12 kHz, 3 24 kHz, 5 48 kHz; xHE-AAC: 0 9.6, 1 12, 2 16, 3 19.2, 4 24, 5 32, 6 38.4, 7 48 kHz
     bool text = false;
     bool enhancement = false;
     int mps = 0;                // MPEG Surround mode

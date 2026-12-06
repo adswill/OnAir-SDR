@@ -178,10 +178,17 @@ bool XheSuperFrameParser::parse(const uint8_t* d, int len, std::vector<XheFrame>
     frames.clear();
     if (len < 2) { reset(); return false; }
     // header: frame border count (4 bits), bit reservoir level (4 bits), CRC-8 over those 8 bits
-    if (crc8Bytes(d, 1) != d[1]) { DIAG_DEBUG_EVERY(155059, 5, "The xHE-AAC audio super frame header failed its CRC-8, so the whole super frame is dropped."); reset(); return false; }
+    const bool headerBad = crc8Bytes(d, 1) != d[1];
     const int b = d[0] >> 4;
+    if (headerBad) {
+        // the count of a damaged header is only believed when every directory element repeats it (each element carries the count again): then the
+        // borders and the access units before them are still usable
+        bool confirmed = b > 0 && len >= 2 + 2 * b;
+        for (int k = 0; confirmed && k < b; k++) { const int off = len - 2 * (k + 1); if ((d[off + 1] & 15) != b) confirmed = false; }
+        if (!confirmed) { DIAG_DEBUG_EVERY(155059, 5, "The xHE-AAC audio super frame header failed its CRC-8 and its directory does not confirm the frame count, so the whole super frame is dropped."); reset(); return false; }
+    }
     lastBorders_ = b;
-    lastReservoir_ = d[0] & 15;
+    lastReservoir_ = headerBad ? lastReservoir_ : (d[0] & 15);
     const int payload = len - 2 - 2 * b;
     if (payload < 0) { DIAG_DEBUG_EVERY(280996, 5, "The xHE-AAC audio super frame announces %d frame borders, more than its %d bytes can hold, so the super frame is dropped.", b, len); reset(); return false; }
     // directory: the last element describes the first border
@@ -212,7 +219,8 @@ bool XheSuperFrameParser::parse(const uint8_t* d, int len, std::vector<XheFrame>
         else if (v == 0xFFE) pos = base - 2;
         else pos = base + v;
         if (pos < 0) continue;                                      // a delayed border into bytes we never had (the stream just started)
-        if (pos > (int)comb.size() || pos <= prev) { DIAG_DEBUG_EVERY(545137, 5, "The xHE-AAC frame border directory is inconsistent (a border at byte %d of %d), so the super frame is dropped.", pos, (int)comb.size()); reset(); return false; }
+        // one bad element costs only the frames next to it: the other borders still cut out whole access units (each has its own CRC-16)
+        if (pos > (int)comb.size() || pos <= prev) { DIAG_DEBUG_EVERY(545137, 5, "The xHE-AAC frame border directory has a border at byte %d of %d that does not fit, so that border is skipped.", pos, (int)comb.size()); continue; }
         border.push_back(pos); prev = pos;
     }
     if (payload >= 2) tail_.assign(d + 2 + payload - 2, d + 2 + payload); else { tail_ = comb.size() >= 2 ? std::vector<uint8_t>(comb.end() - 2, comb.end()) : comb; }
@@ -302,7 +310,7 @@ struct AudioDecoder::Impl {
     uint64_t extGen = 0;
     bool started = false;                  // the decoder has seen an independent frame since it was (re)opened
     int decFails = 0;                      // frames in a row that the decoder refused
-    std::string lastErr, baseInfo, fdkWhy;
+    std::string lastErr, baseInfo, fdkWhy, xaacWhy, extWhy;
     // AAC
     AacCoreDecoder aac;
     bool aacOk = false;
@@ -337,7 +345,7 @@ struct AudioDecoder::Impl {
 
     bool openXhe() {
         closeCodec();
-        fdkWhy.clear();
+        fdkWhy.clear(); xaacWhy.clear(); extWhy.clear();
         const std::vector<uint8_t> asc = xheAscFromSdc(cfg);
         if (asc.empty()) { DIAG_DEBUG(524791, "The xHE-AAC configuration in the DRM SDC could not be turned into an audio specific config, so this service stays silent."); info = "xHE-AAC: the configuration in the SDC cannot be read"; return false; }
         char nb[160];
@@ -347,16 +355,21 @@ struct AudioDecoder::Impl {
         if (const XaacLib xl = XaacLib::shared(); xl.ok()) {
             xaac.reset(new XaacSession(xl));
             if (xaac->open(asc)) { open = true; info = std::string(nb) + " (libxaac)"; baseInfo = info; return true; }
+            char xb[120];
+            snprintf(xb, sizeof xb, "libxaac refused the stream configuration (%s returned 0x%x)", xaac->lastStep(), (unsigned)xaac->lastError());
+            xaacWhy = xb;
             xaac.reset();   // refused: the libfdk-aac / FFmpeg path below takes over
         }
         if (const UsacLib lib = usacLib(); lib.ok()) {
             fdk.reset(new UsacSession(lib));
             if (fdk->open(asc)) { open = true; info = std::string(nb) + " (libfdk-aac)"; baseInfo = info; return true; }
-            char eb[120];
-            snprintf(eb, sizeof eb, "libfdk-aac refused the stream configuration (%s returned 0x%x, config %zu bytes: ", fdk->lastStep(), (unsigned)fdk->lastError(), asc.size());
+            char eb[200];
+            const std::string where = UsacLib::lastReport().path.empty() ? std::string("libfdk-aac") : UsacLib::lastReport().path;
+            snprintf(eb, sizeof eb, "%s has no xHE-AAC support (%s returned 0x%x): install libfdk-aac 2.0 or newer", where.c_str(), fdk->lastStep(), (unsigned)fdk->lastError());
             fdkWhy = eb;
-            for (size_t i = 0; i < asc.size() && i < 24; i++) { snprintf(eb, sizeof eb, "%02x", asc[i]); fdkWhy += eb; }
-            fdkWhy += ")";
+            fdkWhy += " [config";
+            for (size_t i = 0; i < asc.size() && i < 24; i++) { snprintf(eb, sizeof eb, " %02x", asc[i]); fdkWhy += eb; }
+            fdkWhy += "]";
             DIAG(492185, "The libfdk-aac decoder refused the xHE-AAC stream configuration (%s returned 0x%x), so OnAir SDR tries the FFmpeg AAC decoder instead.", fdk->lastStep(), (unsigned)fdk->lastError());
             fdk.reset();
         } else {
@@ -371,13 +384,14 @@ struct AudioDecoder::Impl {
                 ext = e; open = true; info = std::string(nb) + " (" + e->name() + ")"; baseInfo = info; return true;
             }
             if (why.empty()) why = "the decoder refused the stream configuration";
-            DIAG(730523, "The %s xHE-AAC decoder cannot play this DRM service (%s), so the service stays silent.", e->name(), why.c_str());
-            info = why;
-            return false;
+            extWhy = std::string(e->name()) + ": " + why;
+            DIAG(730523, "The %s xHE-AAC decoder cannot play this DRM service (%s), so the other decoders are tried.", e->name(), why.c_str());
         }
-        const std::string hint = (fdkWhy.empty() ? std::string() : "; " + fdkWhy) + std::string("; to play it install ") + UsacLib::libraryHint() + " (see docs/CODECS.md, section AAC, xHE-AAC)";
+        std::string whys;   // every reason a decoder was not used, so the status line says what to fix
+        for (const std::string* w : {&extWhy, &xaacWhy, &fdkWhy}) if (!w->empty()) whys += "; " + *w;
+        const std::string hint = whys + std::string("; to play it install ") + UsacLib::libraryHint() + " (see docs/CODECS.md, section AAC, xHE-AAC)";
         const AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_AAC);
-        if (!codec) { DIAG(382686, "This build has no FFmpeg AAC decoder, so the xHE-AAC service stays silent."); info = "xHE-AAC: no AAC decoder in this build"; return false; }
+        if (!codec) { DIAG(382686, "This build has no FFmpeg AAC decoder, so the xHE-AAC service stays silent."); info = "xHE-AAC: no AAC decoder in this build" + whys; return false; }
         ctx = avcodec_alloc_context3(codec);
         ctx->log_level_offset = 24;               // the decoder's complaints about a stream it cannot read would fill the log
         ctx->extradata = (uint8_t*)av_mallocz(asc.size() + AV_INPUT_BUFFER_PADDING_SIZE);
@@ -398,7 +412,7 @@ struct AudioDecoder::Impl {
         char b[120];
         snprintf(b, sizeof b, "xHE-AAC, %.1f kHz %s", cfg.rateHz() / 1000.0, cfg.mode == 2 ? "stereo" : "mono");
         // FFmpeg is only the fallback: say why libfdk-aac is not the one in use, so a silent service is not a mystery
-        info = std::string(b) + " (FFmpeg" + (fdkWhy.empty() ? std::string() : "; " + fdkWhy) + ")"; baseInfo = info;
+        info = std::string(b) + " (FFmpeg" + whys + ")"; baseInfo = info;
         return true;
     }
 

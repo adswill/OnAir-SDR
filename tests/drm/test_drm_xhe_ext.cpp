@@ -111,17 +111,20 @@ static void testHandOff() {
     fake->reason = usacNoDecoderText(); fake->opens = 0;
     {
         AudioDecoder d;
-        CHECK(!d.configure(a, false) && !d.decodable(), "no decoder: the stream is not decodable");
-        CHECK(d.info() == "This phone has no xHE-AAC decoder; DRM audio of this service cannot play", "the status line says so: %s", d.info().c_str());
+        d.configure(a, false);
+        CHECK(d.info().find("This phone has no xHE-AAC decoder; DRM audio of this service cannot play") != std::string::npos, "the status line says so: %s", d.info().c_str());
         CHECK(fake->opens == 0, "open is not called when unavailable (%d)", fake->opens);
         const std::vector<uint8_t> sf = superFrame({crcFrame({0x80, 1, 2}), crcFrame({0x80, 3, 4})});
         std::vector<float> out;
         d.superFrame(sf.data(), (int)sf.size(), (int)sf.size(), out);   // must not crash
-        CHECK(out.empty() && d.state() == 1 && d.info() == usacNoDecoderText(), "the line stays while frames arrive");
+        CHECK(out.empty() && d.info().find(usacNoDecoderText()) != std::string::npos, "the line stays while frames arrive");
     }
     // the decoder refuses the configuration
     fake->reason.clear(); fake->failOpen = true;
-    { AudioDecoder d; CHECK(!d.configure(a, false) && d.info() == "refused", "a refusal is shown: %s", d.info().c_str()); }
+    // the platform decoder refusing no longer ends the search (#516): the reason is kept and the other decoders are tried and named
+    { AudioDecoder d; d.configure(a, false); CHECK(d.info().find("Fake codec: refused") != std::string::npos, "a refusal is shown: %s", d.info().c_str()); CHECK(d.info().find("libfdk-aac") != std::string::npos, "the other decoders were tried and named: %s", d.info().c_str()); }
+    // ES 201 980 V4.3.1: xHE-AAC rate codes 000 and 001 are reserved, so no configuration is built for them
+    for (int rc : {0, 1}) { SdcAudio r; r.coding = 3; r.mode = 0; r.rateCode = rc; r.config = {0x20}; CHECK(r.rateHz() == 0 && xheAscFromSdc(r).empty(), "reserved rate code %d gives %d Hz", rc, r.rateHz()); }
     usac_ext::setShared(nullptr);
 }
 
