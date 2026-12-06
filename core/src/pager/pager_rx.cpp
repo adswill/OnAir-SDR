@@ -879,7 +879,19 @@ struct PagerReceiver::Impl {
             }
             for (int i = 0; i < pager::kFlexPhaseWords; i++) {
                 const bool addr = i == 0 || (i >= aoff && i < voff);
-                const uint32_t fixedW = chaseWord(words[i], rels[i], addr ? kDoubt : kDoubtText);
+                uint32_t fixedW = chaseWord(words[i], rels[i], addr ? kDoubt : kDoubtText);
+                if (addr && i != 0 && fixedW == words[i]) {
+                    // The plain repair of an address word is held to the same rule as the soft one: a confident bit is never overruled. At 0 dB a
+                    // word with four wrong bits is "repaired" to another valid word, which is a page that was never sent; the word is given up.
+                    const pager::Fixed f = pager::correctWord(fixedW);
+                    if (f.ok && f.bits > 0) {
+                        const uint32_t e = fixedW ^ pager::encodeWord(f.data);
+                        bool sure = false;
+                        for (int k = 0; k < 32; k++) if ((e & (1u << (31 - k))) && rels[i][k] >= kDoubt) sure = true;
+                        if (sure)
+                            for (uint32_t pat = 0x2B; pat < (1u << 31); pat <<= 1) if (!pager::correctWord(fixedW ^ pat).ok) { fixedW ^= pat; break; }
+                    }
+                }
                 if (fixedW != words[i])
                     for (int j = 0; j < 32; j++) fb[p][(size_t)((i / 8) * 256 + j * 8 + i % 8)] = (uint8_t)((fixedW >> (31 - j)) & 1u);
             }

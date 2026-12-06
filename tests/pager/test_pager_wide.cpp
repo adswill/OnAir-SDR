@@ -74,7 +74,11 @@ int main() {
     }
     for (const PagerMessage& m : got) CHECK(m.carrierId > 0, "page without a carrier stamp");
     // a retune by +500 kHz: the rows keep their absolute frequencies (relative to the new centre they are 500 kHz lower)
-    const size_t before = got.size();
+    // the decoders finish the pages of the signal's last, partial cycle a moment after it ends (a POCSAG page closes at the next idle word): let them
+    // finish before counting, so the count says what the retune itself does to the pages
+    for (int i = 0; i < 5; i++) { std::fill(sum.begin(), sum.end(), cf32(0, 0)); wm.feed(24, sum.data(), blk); }
+    wm.telemetry(24, t, seq);
+    const size_t before = (t.pager.messages ? *t.pager.messages : none).size();
     wm.setCenterHz(466.5e6);
     for (int i = 0; i < 5; i++) { std::fill(sum.begin(), sum.end(), cf32(0, 0)); wm.feed(24, sum.data(), blk); }
     wm.telemetry(24, t, seq);
