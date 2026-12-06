@@ -1344,7 +1344,7 @@ if(DECT2_BUILD_APP)
     # (rust_eh_personality, __rust_alloc, ...). So it is linked once into one object that keeps only the accesskit_* functions global;
     # everything else (its Rust std included) becomes local to that object. Tools missing or a step failing: built without AccessKit.
     if(_ak_lib AND NOT (WIN32 AND NOT MINGW))
-      set(_ak_pre ${CMAKE_BINARY_DIR}/a11y/accesskit_prelinked.o)
+      set(_ak_pre ${CMAKE_BINARY_DIR}/a11y/accesskit_prelinked2.o)   # 2: without .llvmbc (5.1 Windows exe did not start)
       set(_ak_imp ${CMAKE_BINARY_DIR}/a11y/libaccesskit_imports.a)
       if(NOT EXISTS ${_ak_pre} OR ${_ak_lib} IS_NEWER_THAN ${_ak_pre} OR (MINGW AND NOT EXISTS ${_ak_imp}))
         file(REMOVE ${_ak_pre} ${_ak_imp})
@@ -1408,7 +1408,8 @@ if(DECT2_BUILD_APP)
           endif()
         endif()
         if(NOT APPLE AND NOT _ak_err)
-          execute_process(COMMAND ${CMAKE_OBJCOPY} --wildcard "--keep-global-symbol=accesskit_*" ${_ak_tmp} ${_ak_pre}
+          # .llvmbc/.llvmcmd (embedded LLVM bitcode of the Rust objects) dropped: on MinGW ld puts it at 0xC0000000 and Windows refuses the exe
+          execute_process(COMMAND ${CMAKE_OBJCOPY} --wildcard "--keep-global-symbol=accesskit_*" --remove-section=.llvmbc --remove-section=.llvmcmd ${_ak_tmp} ${_ak_pre}
                           RESULT_VARIABLE _ak_rc OUTPUT_VARIABLE _ak_out ERROR_VARIABLE _ak_out)
           if(NOT _ak_rc EQUAL 0)
             set(_ak_err "objcopy: ${_ak_out}")

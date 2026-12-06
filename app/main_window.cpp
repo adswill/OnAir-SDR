@@ -28,6 +28,7 @@
 #include "gfx/render_caps.h"
 #endif
 #include "main_internal.h"
+#include "ui/a11y_tree.h"
 
 bool gWayland = false;
 
@@ -171,6 +172,9 @@ GLFWwindow* createMainWindow(int argc, char** argv) {
         gfx::windowHints();
         glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE);   // a fullscreen main window stays up when another window or monitor is clicked (#71)
         if (hidden) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+#ifdef _WIN32
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);   // shown below, after the screen reader adapter is attached (AccessKit needs a window not yet shown)
+#endif
         int winW = 1500, winH = 900;
         if (const char* ws = getenv("ONAIR_WINSIZE")) sscanf(ws, "%dx%d", &winW, &winH);   // dev: the size of a --shot window, e.g. 1000x700
 #ifdef __EMSCRIPTEN__
@@ -240,6 +244,10 @@ GLFWwindow* createMainWindow(int argc, char** argv) {
     gWindow = window;
     // minimised / restored: the power policy (View > Power > Save power when hidden) slows the background work while the window is away
     glfwSetWindowIconifyCallback(window, [](GLFWwindow*, int iconified) { dect2::power::setAppHidden(iconified != 0); });
+#ifdef _WIN32
+    a11y::treeEarly(window);   // the AccessKit Windows adapter must exist before the window is first shown
+    if (!hidden) glfwShowWindow(window);
+#endif
     return window;
 }
 

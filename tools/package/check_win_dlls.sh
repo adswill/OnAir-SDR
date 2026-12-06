@@ -70,6 +70,11 @@ while read -r f; do
     n=$((n + 1)); rel=${f#$DIR/}
     if [ $((n % 10)) -eq 0 ]; then echo "DLL check: $n files checked ($rel)" >&2; fi
     imports "$f" | sort -u > "$T/imp"
+    # Windows refuses an image it cannot map ("not a valid application for this OS platform"): 5.1's OnAir.exe carried a .llvmbc
+    # section at 0xC0000000 (SizeOfImage ~3.2 GB). Any section of LLVM bitcode, or an image of 1 GB or more, is a problem.
+    soi=$("$OBJDUMP" -p "$f" | awk '$1 == "SizeOfImage" {print $2; exit}')
+    if [ -n "$soi" ] && [ $((16#$soi)) -ge $((16#40000000)) ]; then problem "$rel has SizeOfImage 0x$soi (1 GB or more): Windows will not load it"; fi
+    if "$OBJDUMP" -h "$f" | awk '{print $2}' | grep -qx '\.llvmbc\|\.llvmcmd'; then problem "$rel has an LLVM bitcode section (.llvmbc/.llvmcmd)"; fi
     for d in $(awk '{print $1}' "$T/imp" | sort -u); do
         if [ -f "$T/exp/$d" ] && locate "$(dirname "$f")" "$d" >/dev/null; then
             # in the folder: every function taken from it must be exported by it

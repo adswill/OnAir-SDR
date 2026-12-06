@@ -342,10 +342,24 @@ namespace a11y {
 
 bool treeActive() { return gAdapter && gActive; }
 
+void treeEarly(GLFWwindow* window) {
+#if defined(_WIN32)
+    if (window && !gAdapter && plat::prefs().getB("screenReaderTree", true) && !glfwGetWindowAttrib(window, GLFW_VISIBLE)) adapterCreate(window);
+#else
+    (void)window;
+#endif
+}
+
 void treeFrame(GLFWwindow* window) {
     const bool on = plat::prefs().getB("screenReaderTree", true);
+#if defined(_WIN32)
+    // Windows: the subclassing adapter can only be made before the window is first shown (treeEarly); made later, AccessKit aborts.
+    // So it is kept while switched off, and switched on later without one it waits for the next start.
+    if (!on || !window || !gAdapter) { hooksOn(false); clearFrame(); return; }
+#else
     if (!on || !window) { hooksOn(false); clearFrame(); adapterFree(); return; }
     if (!gAdapter) adapterCreate(window);
+#endif
     if (!gAdapter || !gActive) { hooksOn(false); clearFrame(); return; }
     gCtx = ImGui::GetCurrentContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -390,6 +404,7 @@ void treeShutdown() { hooksOn(false); clearFrame(); adapterFree(); }
 
 namespace a11y {
 bool treeActive() { return false; }
+void treeEarly(GLFWwindow*) {}
 void treeFrame(GLFWwindow*) {}
 void treeShutdown() {}
 }  // namespace a11y
