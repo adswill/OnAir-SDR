@@ -45,7 +45,7 @@ static void testDirect() {
     CHECK(pd.seq() == 1, "one picture expected, seq %llu", (unsigned long long)pd.seq());
     CHECK(sameImage(pd.slide()), "pixels differ");
     CHECK(pd.slide().name == "OnAir SDR test slide", "name '%s'", pd.slide().name.c_str());
-    CHECK(pd.label() == "OnAir Melody - test tune", "label '%s'", pd.label().c_str());
+    CHECK(pd.label() == "OnAir SDR Melody - test tune", "label '%s'", pd.label().c_str());
     const uint64_t s1 = pd.seq();
     for (const auto& au : aus) pd.accessUnit(au.data(), (int)au.size());   // the carousel: the same object again is not a new picture
     CHECK(pd.seq() == s1, "repeat counted as new");
@@ -450,7 +450,7 @@ static void testAudio() {
     CHECK(got && s.seq > 0 && sameImage(s), "DabAudio: slide %d", (int)got);
     const uint64_t seq1 = s.seq;
     CHECK(!au.slide(s, seq1), "no new picture expected");
-    CHECK(au.dynamicLabel() == "OnAir Melody - test tune", "DabAudio label '%s'", au.dynamicLabel().c_str());
+    CHECK(au.dynamicLabel() == "OnAir SDR Melody - test tune", "DabAudio label '%s'", au.dynamicLabel().c_str());
     const DabAudioStats st = au.stats();
     CHECK(st.auBad == 0 && st.superframesBad == 0 && st.pcmFrames > 0, "audio with PAD: %llu bad, %llu pcm frames", (unsigned long long)st.auBad, (unsigned long long)st.pcmFrames);
     au.select(3, true, 64);
