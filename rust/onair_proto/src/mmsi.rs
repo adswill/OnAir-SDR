@@ -47,7 +47,8 @@ pub fn mmsi_plausible(m: u32) -> bool {
     if (111_000_000..112_000_000).contains(&m) {
         return mid_ok((m / 1000) % 1000);
     }
-    if (970_000_000..975_000_000).contains(&m) {
+    // AIS-SART (970), MOB (972), EPIRB-AIS (974) only; 971 and 973 are unassigned
+    if matches!(m / 1_000_000, 970 | 972 | 974) {
         return true;
     }
     if m >= 980_000_000 {
@@ -67,4 +68,26 @@ pub fn acceptable_ais(typ: i32, valid: bool, mmsi: u32, decoded: bool) -> bool {
         return false;
     }
     mmsi_plausible(mmsi)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ais_device_mmsi_prefixes() {
+        assert!(mmsi_plausible(970_123_456));
+        assert!(mmsi_plausible(972_000_001));
+        assert!(mmsi_plausible(974_999_999));
+        assert!(!mmsi_plausible(971_123_456));
+        assert!(!mmsi_plausible(973_123_456));
+    }
+
+    #[test]
+    fn ship_mid_and_limits() {
+        assert!(mmsi_plausible(366_123_456));
+        assert!(!mmsi_plausible(0));
+        assert!(!mmsi_plausible(1_000_000_000));
+        assert!(!mmsi_plausible(280_000_001));
+    }
 }

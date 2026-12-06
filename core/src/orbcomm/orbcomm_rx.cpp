@@ -450,8 +450,11 @@ struct OrbcommReceiver::Impl {
         pk.text = describe(p);
         if (type == TMessage) {
             const int key = (d.sat & 0xFFFF) << 8 | p[1];
+            // parts that never carry the end flag must not grow the map or a string without bound: cap both, drop the oldest key
+            if (msgParts.size() >= 64 && !msgParts.count(key)) msgParts.erase(msgParts.begin());
             std::string& m = msgParts[key];
             if ((p[2] & 0x7F) == 0) m.clear();
+            if (m.size() >= 256) m.clear();
             for (int i = 0; i < 7; i++) { const uint8_t c = p[3 + i]; m += c >= 32 && c < 127 ? (char)c : '.'; }
             if (p[2] & 0x80) {
                 while (!m.empty() && m.back() == ' ') m.pop_back();

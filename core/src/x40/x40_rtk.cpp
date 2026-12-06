@@ -8,6 +8,8 @@
 // framer that looks for 0xD3 + six zero bits at every bit offset and accepts a frame only when its CRC-24Q passes. The coding that produces valid frames names the link.
 #include "x40_int.h"
 #include "dect2/x40/rtk_proto.h"
+#include "dect2/gnss/rtcm3.h"
+#include <cmath>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -189,7 +191,7 @@ private:
         counts_[m]++;
         std::string txt = fmt("%s, %d bytes", rtk::messageName(m).c_str(), total);
         const size_t bits = len * 8;
-        const bool withStn = (m >= 1001 && m <= 1013 && m != 1013) || m == 1033 || m == 1029 || (m >= 1071 && m <= 1137);
+        const bool withStn = (m >= 1001 && m <= 1013) || m == 1033 || m == 1029 || (m >= 1071 && m <= 1137);
         if (withStn && bits >= 24) stn_ = (int)getBits(p, 12, 12);
         if ((m == 1005 || m == 1006) && bits >= 152) {
             x_ = (double)getSigned(p, 34, 38) * 1e-4; y_ = (double)getSigned(p, 74, 38) * 1e-4; z_ = (double)getSigned(p, 114, 38) * 1e-4;
@@ -216,6 +218,19 @@ private:
             const int s = (m - 1071) / 10;
             if (s <= 6) { sats_[std::string("satellites ") + sys[s]] = fmt("%d satellites, %d signals (MSM%d)", ns, nsig, (m - 1071) % 10); }
             txt += fmt(", %d satellites, %d signals", ns, nsig);
+            // the contents come from the core RTCM3 decoder (core/src/gnss/rtcm3.cpp): rough pseudorange and C/N0 per satellite
+            rtcm::Message dm;
+            if (s <= 6 && rtcm::decodePayload(p, len, dm) && dm.kind == rtcm::MsgKind::Obs) {
+                std::string tab;
+                int shown = 0;
+                for (const rtcm::ObsSat& sat : dm.obs.sats) {
+                    if (shown++ >= 16) { tab += " ..."; break; }
+                    tab += fmt("%s%d", shown > 1 ? ", " : "", sat.prn);
+                    if (!std::isnan(sat.roughRangeM)) tab += fmt(" %.0f km", sat.roughRangeM / 1000.0);
+                    if (!sat.sig.empty() && sat.sig[0].cn0 > 0) tab += fmt(" %.0f dB-Hz", sat.sig[0].cn0);
+                }
+                sats_[std::string("observations ") + sys[s]] = fmt("epoch %.3f s, %s", dm.obs.towMs / 1000.0, tab.c_str());
+            }
         }
         out->row("RTCM3", fmt("%d", m), txt, (float)toDb(pw_));
     }

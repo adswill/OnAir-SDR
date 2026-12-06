@@ -17,6 +17,7 @@ extern "C" {
 #define ONAIR_AIS_CALL_CAP 8
 #define ONAIR_AIS_DEST_CAP 24
 #define ONAIR_AIS_VENDOR_CAP 4
+#define ONAIR_AIS_DETAIL_CAP 160
 typedef struct OnairAisMsg {
     uint8_t valid, has_pos, has_rot, off_position, virtual_aid, name_len, callsign_len, destination_len, vendor_len;
     int32_t type, repeat;
@@ -35,6 +36,7 @@ typedef struct OnairAisMsg {
     size_t text_bits;   // type 14: the text is text_bits bits from bit 40 (fetch it with onair_ais_get_text)
     size_t bits;
     uint8_t name[ONAIR_AIS_NAME_CAP], callsign[ONAIR_AIS_CALL_CAP], destination[ONAIR_AIS_DEST_CAP], vendor[ONAIR_AIS_VENDOR_CAP];
+    uint8_t detail[ONAIR_AIS_DETAIL_CAP], detail_len;   // types 20, 22, 23, 25: one readable line of their fields
 } OnairAisMsg;
 
 uint32_t onair_proto_version(void);

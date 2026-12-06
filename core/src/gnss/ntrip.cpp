@@ -71,7 +71,7 @@ int parseHead(const std::string& b, Head& h) {
     h = Head{};
     if (b.compare(0, 10, "ICY 200 OK") == 0) {
         const size_t e = b.find("\r\n");
-        if (e == std::string::npos) return 0;
+        if (e == std::string::npos) { if (b.size() > 16384) { h.notNtrip = true; return 1; } return 0; }
         h.ok = h.icy = true; h.statusLine = b.substr(0, e); h.consumed = e + 2;
         return 1;
     }
@@ -83,7 +83,7 @@ int parseHead(const std::string& b, Head& h) {
     }
     if (b.compare(0, 5, "ERROR") == 0) {
         const size_t e = b.find("\r\n");
-        if (e == std::string::npos) return 0;
+        if (e == std::string::npos) { if (b.size() > 16384) { h.notNtrip = true; return 1; } return 0; }
         h.refused = lower(b).find("password") != std::string::npos || lower(b).find("unauthor") != std::string::npos;
         h.statusLine = b.substr(0, e); h.consumed = e + 2;
         return 1;
@@ -323,12 +323,11 @@ void Client::run(Config c) {
     auto lastGga = Clock::now() - std::chrono::hours(1);
     std::string rest = buf.substr(h.consumed);
     std::string data;
-    bool first = true;
     while (!stop_) {
         long long k = 0;
-        if (first && !rest.empty() && rest.size() <= sizeof tmp) { k = (long long)rest.size(); std::copy(rest.begin(), rest.end(), tmp); }
+        // the body bytes that arrived with the header are processed first, in blocks of at most sizeof tmp (none are dropped)
+        if (!rest.empty()) { const size_t m = std::min(rest.size(), sizeof tmp); k = (long long)m; std::copy(rest.begin(), rest.begin() + (std::ptrdiff_t)m, tmp); rest.erase(0, m); }
         else k = recvSome(s, tmp, sizeof tmp);
-        first = false;
         if (k > 0) {
             lastData = Clock::now();
             const uint8_t* p = tmp; size_t n = (size_t)k;

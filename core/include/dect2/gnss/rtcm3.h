@@ -74,9 +74,9 @@ struct ObsSat {
     int glonassChannel = -99;              // GLONASS with extInfo, else -99
     std::vector<ObsSignal> sig;
 };
-struct ObsEpoch {             // one MSM4 or MSM7 message
+struct ObsEpoch {             // one MSM message, levels 1 to 7
     Sys sys = Sys::GPS;
-    int type = 0, msm = 0, stationId = 0;  // msm = 4 or 7
+    int type = 0, msm = 0, stationId = 0;  // msm = 1..7 (the last digit of the message number)
     uint32_t epochRaw = 0;                 // the 30 bit epoch field
     double towMs = 0;                      // GPS/GAL/QZS: time of week; BDS: BeiDou time of week (14 s behind GPS); GLONASS: time of day (Moscow) ms
     int glonassDow = -1;                   // GLONASS day of week 0..6 (0 = Sunday), 7 unknown

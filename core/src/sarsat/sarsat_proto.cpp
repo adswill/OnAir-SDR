@@ -1,5 +1,6 @@
 // COSPAS-SARSAT 406 MHz message layer (see sarsat_proto.h).
 #include "dect2/sarsat/sarsat_proto.h"
+#include "dect2/marine/marine_mmsi.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -104,7 +105,7 @@ const MidRange kMid[] = {
     {645, 645, "Mauritius"}, {647, 647, "Madagascar"}, {649, 649, "Mali"}, {650, 650, "Mozambique"}, {654, 654, "Mauritania"}, {655, 655, "Malawi"},
     {656, 656, "Niger"}, {657, 657, "Nigeria"}, {659, 659, "Namibia"}, {660, 660, "Reunion"}, {661, 661, "Rwanda"}, {662, 662, "Sudan"},
     {663, 663, "Senegal"}, {664, 664, "Seychelles"}, {665, 665, "Saint Helena"}, {666, 666, "Somalia"}, {667, 667, "Sierra Leone"},
-    {668, 668, "Sao Tome and Principe"}, {669, 669, "Eswatini"}, {670, 670, "Chad"}, {671, 671, "Togo"}, {672, 672, "Tunisia"}, {674, 675, "Tanzania"},
+    {668, 668, "Sao Tome and Principe"}, {669, 669, "Eswatini"}, {670, 670, "Chad"}, {671, 671, "Togo"}, {672, 672, "Tunisia"}, {674, 674, "Tanzania"}, {675, 675, "Uganda"},
     {676, 676, "DR Congo"}, {677, 677, "Tanzania"}, {678, 678, "Zambia"}, {679, 679, "Zimbabwe"},
     {701, 701, "Argentina"}, {710, 710, "Brazil"}, {720, 720, "Bolivia"}, {725, 725, "Chile"}, {730, 730, "Colombia"}, {735, 735, "Ecuador"},
     {740, 740, "Falkland Islands"}, {745, 745, "French Guiana"}, {750, 750, "Guyana"}, {755, 755, "Paraguay"}, {760, 760, "Peru"}, {765, 765, "Suriname"},
@@ -138,9 +139,15 @@ std::vector<uint8_t> syncBits(bool selfTest) {
     return b;
 }
 
+bool midInItuRange(int mid) { return mid >= 201 && mid <= 775; }
+
 std::string countryOfMid(int mid) {
     for (const MidRange& r : kMid) if (mid >= r.a && mid <= r.b) return r.name;
-    return "";
+    // the full ITU table of the ship MMSI decoder fills what this short one lacks; an unallocated or unknown MID never fails a decode (a real
+    // beacon from a newly assigned MID must still show), it is shown as "MID nnn"
+    const char* c = dect2::marine::midCountry(mid);
+    if (c && *c) return c;
+    return "MID " + std::to_string(mid);
 }
 
 std::string protocolName(bool user, int code, std::string* type) {
@@ -169,6 +176,7 @@ std::string protocolName(bool user, int code, std::string* type) {
         case 10: n = "EPIRB, national location"; t = "EPIRB"; break;
         case 11: n = "PLB, national location"; t = "PLB"; break;
         case 12: n = "Ship security (SSAS)"; t = "Ship security"; break;
+        case 13: n = "RLS location"; break;
         case 14: n = "Location test"; t = "Test"; break;
         case 15: n = "National location test"; t = "Test"; break;
         default: n = "Location protocol " + std::to_string(code); break;

@@ -65,7 +65,7 @@ std::vector<uint8_t> frame(const std::vector<uint8_t>& payload) {
 bool msmInfo(int type, Sys& sys, int& level) {
     struct E { int base; Sys s; };
     static const E t[] = {{1070, Sys::GPS}, {1080, Sys::GLO}, {1090, Sys::GAL}, {1110, Sys::QZS}, {1120, Sys::BDS}};
-    for (const E& e : t) if (type == e.base + 4 || type == e.base + 7) { sys = e.s; level = type - e.base; return true; }
+    for (const E& e : t) if (type >= e.base + 1 && type <= e.base + 7) { sys = e.s; level = type - e.base; return true; }
     return false;
 }
 
@@ -244,35 +244,42 @@ bool decMsm(Rd& r, Message& m, int type, Sys sys, int level) {
     std::vector<std::pair<int, int>> cells;                                 // (sat index, signal index)
     for (size_t i = 0; i < ns; i++) for (size_t j = 0; j < ng; j++) if (r.u(1)) cells.emplace_back((int)i, (int)j);
     const size_t nc = cells.size();
-    const size_t need = ns * (level == 7 ? 36 : 18) + nc * (level == 7 ? 80 : 48);
+    // The layouts of the seven levels (RTCM 10403.3 tables 3.5-78 ff): 1 = coarse pseudorange; 2 = phase range; 3 = both; 4 = both and C/N0;
+    // 5 = level 4 plus the rough rate and fine Doppler; 6 = high resolution (20/24 bit, 10 bit lock and C/N0); 7 = level 6 plus the rate and Doppler.
+    const bool hi = level >= 6, rate = level == 5 || level == 7;
+    const bool hasPr = level != 2, hasPh = level != 1, hasLock = level != 1, hasCnr = level >= 4;
+    const int prBits = hi ? 20 : 15, phBits = hi ? 24 : 22, lockBits = hi ? 10 : 4, cnrBits = hi ? 10 : 6;
+    const size_t perSat = 18 + (rate ? 18 : 0);
+    const size_t perCell = (hasPr ? prBits : 0) + (hasPh ? phBits : 0) + (hasLock ? lockBits + 1 : 0) + (hasCnr ? cnrBits : 0) + (rate ? 15 : 0);
+    const size_t need = ns * perSat + nc * perCell;
     if (r.left() < need) return false;
 
     std::vector<int> ri(ns), ext(ns, -1), rm(ns), rr(ns, -8192);
     for (size_t i = 0; i < ns; i++) ri[i] = (int)r.u(8);
-    if (level == 7) for (size_t i = 0; i < ns; i++) ext[i] = (int)r.u(4);
+    if (rate) for (size_t i = 0; i < ns; i++) ext[i] = (int)r.u(4);
     for (size_t i = 0; i < ns; i++) rm[i] = (int)r.u(10);
-    if (level == 7) for (size_t i = 0; i < ns; i++) rr[i] = (int)r.s(14);
+    if (rate) for (size_t i = 0; i < ns; i++) rr[i] = (int)r.s(14);
     o.sats.resize(ns);
     for (size_t i = 0; i < ns; i++) {
         ObsSat& s = o.sats[i];
         s.prn = sats[i];
         s.roughRangeM = ri[i] == 255 ? kNaN : ((double)ri[i] + rm[i] / 1024.0) * (kC / 1000.0);
-        s.roughRateMps = (level == 7 && rr[i] != -8192) ? (double)rr[i] : kNaN;
-        s.extInfo = level == 7 ? ext[i] : -1;
-        if (sys == Sys::GLO && level == 7 && ext[i] <= 13) s.glonassChannel = ext[i] - 7;
+        s.roughRateMps = (rate && rr[i] != -8192) ? (double)rr[i] : kNaN;
+        s.extInfo = rate ? ext[i] : -1;
+        if (sys == Sys::GLO && rate && ext[i] <= 13) s.glonassChannel = ext[i] - 7;
     }
-    std::vector<int64_t> fpr(nc), fph(nc), fpd(nc, -16384);
-    std::vector<int> lock(nc), half(nc), cnr(nc);
-    for (size_t c = 0; c < nc; c++) fpr[c] = level == 7 ? r.s(20) : r.s(15);
-    for (size_t c = 0; c < nc; c++) fph[c] = level == 7 ? r.s(24) : r.s(22);
-    for (size_t c = 0; c < nc; c++) lock[c] = (int)r.u(level == 7 ? 10 : 4);
-    for (size_t c = 0; c < nc; c++) half[c] = (int)r.u(1);
-    for (size_t c = 0; c < nc; c++) cnr[c] = (int)r.u(level == 7 ? 10 : 6);
-    if (level == 7) for (size_t c = 0; c < nc; c++) fpd[c] = r.s(15);
+    std::vector<int64_t> fpr(nc, 0), fph(nc, 0), fpd(nc, -16384);
+    std::vector<int> lock(nc, 0), half(nc, 0), cnr(nc, 0);
+    if (hasPr) for (size_t c = 0; c < nc; c++) fpr[c] = r.s(prBits);
+    if (hasPh) for (size_t c = 0; c < nc; c++) fph[c] = r.s(phBits);
+    if (hasLock) for (size_t c = 0; c < nc; c++) lock[c] = (int)r.u(lockBits);
+    if (hasLock) for (size_t c = 0; c < nc; c++) half[c] = (int)r.u(1);
+    if (hasCnr) for (size_t c = 0; c < nc; c++) cnr[c] = (int)r.u(cnrBits);
+    if (rate) for (size_t c = 0; c < nc; c++) fpd[c] = r.s(15);
     if (r.bad) return false;
 
     const double kms = kC / 1000.0;   // metres per millisecond of light travel
-    const int64_t badPr = level == 7 ? -524288 : -16384, badPh = level == 7 ? -8388608 : -2097152;
+    const int64_t badPr = hi ? -524288 : -16384, badPh = hi ? -8388608 : -2097152;
     for (size_t c = 0; c < nc; c++) {
         ObsSat& s = o.sats[(size_t)cells[c].first];
         ObsSignal g;
@@ -280,16 +287,16 @@ bool decMsm(Rd& r, Message& m, int type, Sys sys, int level) {
         msmSignal(sys, g.sigId, g.code, g.freqHz, s.glonassChannel);
         const bool roughOk = !std::isnan(s.roughRangeM);
         const double roughMs = s.roughRangeM / kms;
-        g.pseudorangeM = (roughOk && fpr[c] != badPr) ? s.roughRangeM + sc(fpr[c], level == 7 ? -29 : -24) * kms : kNaN;
-        g.phaseRangeM = (roughOk && fph[c] != badPh) ? (roughMs + sc(fph[c], level == 7 ? -31 : -29)) * kms : kNaN;
+        g.pseudorangeM = (hasPr && roughOk && fpr[c] != badPr) ? s.roughRangeM + sc(fpr[c], hi ? -29 : -24) * kms : kNaN;
+        g.phaseRangeM = (hasPh && roughOk && fph[c] != badPh) ? (roughMs + sc(fph[c], hi ? -31 : -29)) * kms : kNaN;
         g.carrierCycles = (g.freqHz > 0 && !std::isnan(g.phaseRangeM)) ? g.phaseRangeM * g.freqHz / kC : kNaN;
         g.rangeRateMps = kNaN; g.dopplerHz = kNaN;
-        if (level == 7 && !std::isnan(s.roughRateMps) && fpd[c] != -16384) {
+        if (rate && !std::isnan(s.roughRateMps) && fpd[c] != -16384) {
             g.rangeRateMps = s.roughRateMps + (double)fpd[c] * 1e-4;
             if (g.freqHz > 0) g.dopplerHz = -g.rangeRateMps * g.freqHz / kC;
         }
-        g.lockMs = level == 7 ? lockTimeMs7(lock[c]) : lockTimeMs4(lock[c]);
-        g.cn0 = level == 7 ? (double)cnr[c] / 16.0 : (double)cnr[c];
+        g.lockMs = !hasLock ? 0.0 : hi ? lockTimeMs7(lock[c]) : lockTimeMs4(lock[c]);
+        g.cn0 = !hasCnr ? 0.0 : hi ? (double)cnr[c] / 16.0 : (double)cnr[c];
         g.halfCycle = half[c] != 0;
         s.sig.push_back(g);
     }

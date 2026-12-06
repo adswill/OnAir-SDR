@@ -204,7 +204,7 @@ template <class T> bool chaseDecode(const std::vector<T>& y, const std::vector<u
         for (const auto& f : failedWords) if (sameWord(w, f)) { bad = true; break; }
         if (bad) continue;
         Beacon t;
-        if (!decode(b, t) || t.country.empty()) { if (failedWords.size() < 32) failedWords.push_back(std::move(w)); continue; }
+        if (!decode(b, t) || !midInItuRange(t.mid)) { if (failedWords.size() < 32) failedWords.push_back(std::move(w)); continue; }
         const int nb = std::min(n0, t.longMsg ? kLongBits : kShortBits);
         double dist = 0;
         for (int k = kSyncBits; k < nb; k++) if ((b[(size_t)k] & 1) != (hard[(size_t)k] & 1)) dist += std::fabs((double)y[(size_t)k]);
@@ -245,7 +245,7 @@ bool tryDecode(const Slicer& s, const Cand& c, Beacon& out, int& matches) {
     // BCH-1 repairs any 82-bit word within 3 bits of a codeword (4.4 % of random words), and this search tries thousands of timings/rates/polarities.
     // So a candidate that needed the full repair must at least have a perfect sync word, a country code that exists and, for a long message,
     // an intact second check; otherwise it is noise or a second-generation burst (issue #404).
-    if (o.country.empty()) return false;
+    if (!midInItuRange(o.mid)) return false;
     if (o.corrected >= 3 && matches < kSyncBits) return false;
     if (o.corrected >= 2 && o.longMsg && !o.bch2Ok) return false;
     o.selfTest = c.test;
@@ -286,7 +286,7 @@ bool decodeCombined(const std::vector<float>& soft, Beacon& out, double costPerB
         o.repairMargin = margin;
         if (costPerBit < 1e8 && o.corrected > 0 && margin < kRepairMargin) return false;
     }
-    if (o.country.empty() || (costPerBit < 1e8 && o.corrected > 6)) return false;
+    if (!midInItuRange(o.mid) || (costPerBit < 1e8 && o.corrected > 6)) return false;
     if (o.longMsg && o.corrected >= 2 && !o.bch2Ok) return false;
     if (o.corrected >= 2 && best < kSyncBits) return false;
     o.selfTest = test;
