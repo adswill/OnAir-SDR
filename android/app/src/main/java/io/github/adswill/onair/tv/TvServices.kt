@@ -42,6 +42,20 @@ class TvService(
 /** stream_type of DSM-CC carousels (0x0B, 0x0D) and of the AIT (0x05 private sections is too common to claim; the carousels carry the MHEG-5 applications). */
 private val INTERACTIVE_TYPES = setOf(0x0B, 0x0D)
 
+/** What nativeTvFileOpen says about the file: a T2-MI feed (modulator input, issue 498) lists its PLPs and plays [plp]. */
+data class TvFileInfo(val name: String, val t2mi: Boolean, val t2miPid: Int, val plp: Int, val plps: List<Int>, val durationSec: Double) {
+    companion object {
+        /** null when [json] is empty (the file could not be opened) or not the expected object. */
+        fun parse(name: String, json: String): TvFileInfo? {
+            if (json.isBlank()) return null
+            val m = UpdateLogic.parseJson(json) as? Map<*, *> ?: return null
+            val plps = (m["plps"] as? List<*>)?.mapNotNull { (it as? Double)?.toInt() } ?: emptyList()
+            return TvFileInfo(name, m["t2mi"] as? Boolean ?: false, (m["pid"] as? Double)?.toInt() ?: -1, (m["plp"] as? Double)?.toInt() ?: -1,
+                plps, (m["duration"] as? Double) ?: 0.0)
+        }
+    }
+}
+
 class TvMux(val packets: Long, val network: String, val tsid: Int, val services: List<TvService>, val onid: Int = 0) {
     companion object {
         val empty = TvMux(0, "", 0, emptyList())

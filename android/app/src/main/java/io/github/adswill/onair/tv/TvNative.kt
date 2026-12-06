@@ -22,6 +22,15 @@ object TvNative {
     external fun nativeTvSelect(pids: String): Boolean
     /** Whole 188-byte packets into [buf], waiting up to [timeoutMs] for the first; the bytes copied, 0 none yet, -1 nothing selected. */
     external fun nativeTvRead(buf: ByteArray, timeoutMs: Int): Int
+    /**
+     * Play a transport stream file (also a T2-MI recording, cut down to one PLP) in place of the live multiplex (#498). [scratchDir] holds the rebuilt T2-MI
+     * stream. JSON {"t2mi","pid","plp","plps":[..],"duration"}, or "" when the file could not be opened. Slow on a big file: not on the main thread.
+     */
+    external fun nativeTvFileOpen(path: String, scratchDir: String): String
+    /** Stop the file; the live multiplex is the source again. */
+    external fun nativeTvFileClose()
+    /** A T2-MI file: play PLP [plp]. */
+    external fun nativeTvFilePlp(plp: Int): Boolean
     /** "seen\tkept\tdropped\tqueued\tstreamSeconds" */
     external fun nativeTvStats(): String
     /**

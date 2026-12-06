@@ -30,6 +30,10 @@ data class TvUiState(
     val subtitleKey: String? = null,
     val notes: List<String> = emptyList(),
     val playback: TvPlaybackStats = TvPlaybackStats(),
+    /** A transport stream file plays instead of the live multiplex (#498). */
+    val file: TvFileInfo? = null,
+    val fileError: Boolean = false,
+    val fileLoading: Boolean = false,
 ) {
     val selected: TvService? get() = services.firstOrNull { it.id == selectedId }
 }
@@ -72,6 +76,47 @@ class TvController(val catalog: DecoderCatalog = AndroidDecoderCatalog(), privat
         } else {
             poll?.cancel(); poll = null
             stopPlayback()
+            closeFile()   // a file does not keep playing behind the other panels
+        }
+    }
+
+    /**
+     * Plays the transport stream file at [path] (a /proc/self/fd path of the picked document is fine; [scratchDir] holds the rebuilt PLP stream of
+     * a T2-MI recording) instead of the live multiplex. Reads the whole file once, so it runs off the main thread.
+     */
+    fun openFile(name: String, path: String, scratchDir: String, onDone: (Boolean) -> Unit = {}) {
+        if (!TvNative.loaded) { _state.update { it.copy(libraryLoaded = false, fileError = true) }; onDone(false); return }
+        _state.update { it.copy(fileLoading = true, fileError = false) }
+        scope.launch {
+            stopPlayback()
+            userPickedId = null; userAudioPid = null; userSubKey = null
+            val info = try { TvFileInfo.parse(name, TvNative.nativeTvFileOpen(path, scratchDir)) } catch (e: Throwable) { AppLog.e("tv", "file open failed", e); null }
+            _state.update { it.copy(file = info, fileError = info == null, fileLoading = false) }
+            onDone(info != null)
+            refresh()
+        }
+    }
+
+    /** Back to the live multiplex. */
+    fun closeFile() {
+        if (_state.value.file == null) return
+        scope.launch {
+            stopPlayback()
+            userPickedId = null; userAudioPid = null; userSubKey = null
+            try { TvNative.nativeTvFileClose() } catch (e: Throwable) { AppLog.e("tv", "file close failed", e) }
+            _state.update { it.copy(file = null, services = emptyList(), mux = TvMux.empty, selectedId = null) }
+        }
+    }
+
+    /** A T2-MI file: another PLP's transport stream. */
+    fun selectFilePlp(plp: Int) {
+        val f = _state.value.file ?: return
+        scope.launch {
+            stopPlayback()
+            userPickedId = null; userAudioPid = null; userSubKey = null
+            val ok = try { TvNative.nativeTvFilePlp(plp) } catch (e: Throwable) { false }
+            if (ok) _state.update { it.copy(file = f.copy(plp = plp)) }
+            refresh()
         }
     }
 

@@ -23,6 +23,8 @@
 #include "dect2/tv/avsplus_dec.h"
 #include "dect2/tv/tv_dra.h"
 #include "dect2/tv/dvb_text.h"
+#include "dect2/tv/playback.h"
+#include "dect2/tv/ts.h"
 #include "jni_radio.h"
 
 using namespace dect2;
@@ -97,7 +99,46 @@ jstring mkAscii(JNIEnv* e, const std::string& s) {
     return e->NewString(reinterpret_cast<const jchar*>(u.data()), (jsize)u.size());
 }
 
+// A transport stream file played in place of the live multiplex (issue 498): the file's packets (a T2-MI feed is cut down to one PLP by
+// TsFileSource) go through a demultiplexer of their own for the service list and into the same packet ring the player reads.
+struct TvFile {
+    std::mutex mu;                       // guards everything below except the feeder's own state
+    std::unique_ptr<TsFileSource> src;
+    PlaybackFeeder feeder;
+    TsDemux demux;
+    TsSnapshot snap;
+    std::chrono::steady_clock::time_point snapAt{};
+    bool on = false;
+};
+TvFile gFile;
+
+void fileSink(const uint8_t* p, size_t n) {
+    {
+        std::lock_guard<std::mutex> lk(gFile.mu);
+        if (!gFile.on) return;
+        for (size_t i = 0; i < n; i++) gFile.demux.feed(p + i * kPkt);
+        bool have = false;
+        for (const TsService& sv : gFile.snap.services) if (sv.havePmt) have = true;
+        const auto now = std::chrono::steady_clock::now();
+        if (!have || now - gFile.snapAt > std::chrono::seconds(1)) { gFile.snap = gFile.demux.snapshot(); gFile.snapAt = now; }
+    }
+    gRing.push(p, n, 0);
+}
+
+void fileStop() {
+    gFile.feeder.stop();
+    std::lock_guard<std::mutex> lk(gFile.mu);
+    gFile.on = false;
+    gFile.src.reset();
+    gFile.demux.reset();
+    gFile.snap = TsSnapshot();
+}
+
+bool fileOn() { std::lock_guard<std::mutex> lk(gFile.mu); return gFile.on; }
+
 void installTap(bool on) {
+    if (fileOn()) return;   // the file feeds the ring itself; the live tap stays off
+
     Engine* eng = onair::bridgeEngine();
     if (!eng) return;
     if (on) eng->setPacketTap([](const uint8_t* pk, size_t n, const TsSnapshot*, double secs) { gRing.push(pk, n, secs); });
@@ -176,9 +217,16 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
 // The services of the transport stream (PAT, PMT, SDT of the core's demultiplexer) as JSON:
 // {"packets":N,"services":[{"id","name","provider","type","pmt","pcr","ca","scrambled","caState","lcn","now","next","streams":[...]}]}
 TFN(jstring, nativeTvServices)(JNIEnv* e, jobject) {
-    Engine* eng = onair::bridgeEngine();
-    if (!eng) return mkAscii(e, "{\"packets\":0,\"services\":[]}");
-    const TsSnapshot s = eng->tsSnapshot();
+    TsSnapshot s;
+    {
+        std::lock_guard<std::mutex> lk(gFile.mu);
+        if (gFile.on) s = gFile.snap;
+    }
+    if (!fileOn()) {
+        Engine* eng = onair::bridgeEngine();
+        if (!eng) return mkAscii(e, "{\"packets\":0,\"services\":[]}");
+        s = eng->tsSnapshot();
+    }
     std::string o = "{\"packets\":" + std::to_string(s.totalPackets) + ",\"network\":" + q(s.networkName) + ",\"tsid\":" + std::to_string(s.tsid) +
                     ",\"onid\":" + std::to_string(s.onid) + ",\"services\":[";
     bool first = true;
@@ -417,4 +465,61 @@ TFN(jint, nativeAudRead)(JNIEnv* e, jobject, jshortArray out, jlongArray meta) {
     if ((size_t)e->GetArrayLength(out) < pcm.samples.size()) return -(jint)pcm.samples.size();
     e->SetShortArrayRegion(out, 0, (jsize)pcm.samples.size(), reinterpret_cast<const jshort*>(pcm.samples.data()));
     return (jint)pcm.samples.size();
+}
+
+// Play a transport stream file (.ts, 188 or T2-MI) through the same ring and service list as the live multiplex: the path of the file (a
+// /proc/self/fd/N path of the picked document is fine), and a folder for the rebuilt stream of a T2-MI file. Returns
+// {"t2mi":bool,"pid":N,"plp":N,"plps":[..],"duration":secs} or "" when the file could not be opened. Slow on a big file (one pass): call it off the UI thread.
+TFN(jstring, nativeTvFileOpen)(JNIEnv* e, jobject, jstring path, jstring scratch) {
+    fileStop();
+    installTap(false);
+    std::string p, sc;
+    if (path) { const char* c = e->GetStringUTFChars(path, nullptr); if (c) { p = c; e->ReleaseStringUTFChars(path, c); } }
+    if (scratch) { const char* c = e->GetStringUTFChars(scratch, nullptr); if (c) { sc = c; e->ReleaseStringUTFChars(scratch, c); } }
+    auto src = std::make_unique<TsFileSource>();
+    if (!sc.empty()) src->setScratchDir(sc);
+    if (p.empty() || !src->open(p)) return mkAscii(e, "");
+    std::string o = std::string("{\"t2mi\":") + (src->t2mi() ? "true" : "false") + ",\"pid\":" + std::to_string(src->t2miPid()) +
+                    ",\"plp\":" + std::to_string(src->t2miPlp()) + ",\"plps\":[";
+    bool first = true;
+    for (int v : src->t2miPlps()) { if (!first) o += ','; first = false; o += std::to_string(v); }
+    o += "],\"duration\":" + num(src->duration()) + "}";
+    {
+        std::lock_guard<std::mutex> lk(gFile.mu);
+        gFile.src = std::move(src);
+        gFile.on = true;
+        gFile.snapAt = {};
+    }
+    {
+        std::lock_guard<std::mutex> lk(gRing.mu);
+        gRing.clear(); gRing.seen = gRing.kept = gRing.dropped = 0;
+    }
+    gFile.feeder.start(gFile.src.get(), 0, fileSink);
+    return mkAscii(e, o);
+}
+
+// Stop the file and go back to the live multiplex.
+TFN(void, nativeTvFileClose)(JNIEnv*, jobject) {
+    fileStop();
+    std::lock_guard<std::mutex> lk(gRing.mu);
+    gRing.clear();
+}
+
+// A T2-MI file: play another PLP (the stream is rebuilt, one pass over the file). True when it worked.
+TFN(jboolean, nativeTvFilePlp)(JNIEnv*, jobject, jint plp) {
+    TsFileSource* src;
+    {
+        std::lock_guard<std::mutex> lk(gFile.mu);
+        if (!gFile.on || !gFile.src) return JNI_FALSE;
+        src = gFile.src.get();
+    }
+    gFile.feeder.stop();
+    const bool ok = src->selectT2miPlp(plp);
+    {
+        std::lock_guard<std::mutex> lk(gFile.mu);
+        gFile.demux.reset(); gFile.snap = TsSnapshot(); gFile.snapAt = {};
+    }
+    { std::lock_guard<std::mutex> lk(gRing.mu); gRing.clear(); }
+    gFile.feeder.start(src, 0, fileSink);
+    return ok ? JNI_TRUE : JNI_FALSE;
 }

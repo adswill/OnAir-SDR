@@ -37,6 +37,12 @@
     <string name="tv_radio">radio</string>
     <string name="tv_scrambled">scrambled</string>
     <string name="tv_honesty">Picture and sound are decoded by this phone\'s own decoders (Android MediaCodec). OnAir SDR ships no codec: a format the phone has no decoder for stays silent or dark, and the screen says which. Wideband TV demodulation is heavy for a phone: expect it to get warm, drain the battery quickly and, on slower phones, not keep up.</string>
+    <string name="tv_open_ts">Open TS file</string>
+    <string name="tv_live">Back to live</string>
+    <string name="tv_file_loading">Reading the file...</string>
+    <string name="tv_file_failed">That file could not be played. It needs to be a transport stream (.ts) or a T2-MI recording.</string>
+    <string name="tv_file_playing">Playing %1$s</string>
+    <string name="tv_file_t2mi">T2-MI recording on PID %1$s: the transport stream of one PLP plays; pick another PLP below.</string>
     <string name="tv_fullscreen">Full screen</string>
     <string name="tv_exit_fullscreen">Exit full screen</string>
     <string name="tv_fullscreen_on">Showing full screen. Back returns here.</string>
