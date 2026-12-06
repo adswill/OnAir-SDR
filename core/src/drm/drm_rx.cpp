@@ -864,7 +864,7 @@ struct DrmReceiver::Impl {
     // Below 1 Hz of Doppler spread the Wiener filter gains about 1 dB (16-QAM at 8 dB: 11 % of the audio frames lost instead of 74 %); in faster
     // channels the noise estimate also holds the change of the channel, the filter would smooth too much: the linear interpolation is used there
     static constexpr double kWienerMaxDopplerHz = 4.0;
-    static constexpr double kModelErrHz = 1.5;         // from this Doppler spread the interpolation error counts as noise in the cell weights
+    static constexpr double kModelErrHz = 0.8;         // from this Doppler spread the interpolation error counts as noise in the cell weights
     static constexpr double kNoiseFromPowerHz = 0.7;   // from this Doppler spread the noise comes from the power, not the second difference
     bool wienerOn() const { return dopplerSm < kWienerMaxDopplerHz; }
     void wienerWeights() {
