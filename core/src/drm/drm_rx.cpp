@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -1073,6 +1074,10 @@ struct DrmReceiver::Impl {
                     const double sigmaD = std::max(accP - pilotP, 0.003 * accP);
                     sigma2R = std::min(sigma2R, sigmaD); sigma2C = std::min(sigma2C, sigmaD);
                     sigma2 = cpeOff ? sigma2R : sigma2C;
+                }
+                {   // DECT2_DRM_S2FRAC: diagnostic, the noise forced to this fraction of the pilot power (what a perfect noise estimate would give)
+                    static const double frac = getenv("DECT2_DRM_S2FRAC") ? atof(getenv("DECT2_DRM_S2FRAC")) : 0.0;
+                    if (frac > 0 && statN > 0) { sigma2R = sigma2C = sigma2 = frac * pilotP; }
                 }
             }
         }
