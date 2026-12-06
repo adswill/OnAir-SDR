@@ -6,14 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
-#include <map>
-#include <set>
-#include <memory>
-#include <functional>
-#include <cstring>
-#define private public
 #include "dect2/hdr/hdr_l2.h"
-#undef private
 #include "../common/test_util.h"
 using namespace dect2::hdr;
 
