@@ -235,12 +235,13 @@ int main() {
         double n1 = std::pow(2.0, 4), n2 = std::pow(2.0, -2), nf = n1 / (1 + n2);
         CHECK(std::fabs(o.noise[0][1][0] / nf - 1) < 1e-5 && std::fabs(o.noise[1][1][0] / (nf * n2) - 1) < 1e-5, "coupled noise");
     }
-    // the whole chain: a flat envelope over a 1 kHz core tone (24 kHz core, 48 kHz out), 50 frames
+    // the whole chain: a flat envelope over a 1 kHz core tone (24 kHz core with a 48 kHz SBR rate: out at 48 kHz), 50 frames
     {
         sbr::Header ch; ch.ampRes = 1; ch.startFreq = 4; ch.stopFreq = 14; ch.xoverBand = 0; ch.freqScale = 0; ch.alterScale = 1; ch.noiseBands = 2;
         ch.smoothingMode = 0; ch.limiterBands = 2; ch.limiterGains = 2; ch.interpolFreq = 1;
         sbr::Tables ct;
-        CHECK(sbr::makeTables(24000, ch, ct) && ct.M > 0, "chain tables");
+        CHECK(sbr::makeTables(48000, ch, ct) && ct.M > 0 && ct.kx <= 32, "chain tables kx %d k2 %d", ct.kx, ct.k2);
+        const double hf0 = (ct.kx + 1) * 375.0, hf1 = std::min((ct.k2 - 1) * 375.0, 23000.0);
         sbr::Data sd; sd.pair = false;
         sbr::Channel& c = sd.ch[0];
         c.frameClass = sbr::FIXFIX; c.numEnv = 1; c.numNoise = 1; c.ampRes = 1; c.tEnv[0] = 0; c.tEnv[1] = 15; c.tNoise[0] = 0; c.tNoise[1] = 15;
@@ -248,7 +249,7 @@ int main() {
         for (int k = 0; k < ct.nHigh; k++) c.env[1][k] = 16;          // 2^(16+6) in the int16 energy scale
         for (int k = 0; k < ct.nNoise; k++) c.noise[1][k] = 0;        // noise to signal 64 : 1
         sbr::Dequant dq; sbr::dequant(sd, ct, dq);
-        sbr::Chain chain; chain.setRate(24000);
+        sbr::Chain chain; chain.setRate(48000);
         std::vector<float> y; bool finite = true;
         for (int f = 0; f < 50; f++) {
             float core[960], o[1920];
@@ -268,8 +269,8 @@ int main() {
             return std::sqrt(e);
         };
         CHECK(band(20, 1000, 1000) > 0.2, "core tone survives (%.3f)", band(20, 1000, 1000));
-        CHECK(band(20, 13000, 23000) > 0.01, "energy above the crossover (%.4f)", band(20, 13000, 23000));
-        CHECK(band(30, 13000, 23000) < 0.2 * band(20, 13000, 23000) + 1e-3 && band(30, 1000, 1000) > 0.2, "a frame without SBR data is the core alone (%.4f)", band(30, 13000, 23000));
+        CHECK(band(20, hf0, hf1) > 0.01, "energy above the crossover (%.4f)", band(20, hf0, hf1));
+        CHECK(band(30, hf0, hf1) < 0.2 * band(20, hf0, hf1) + 1e-3 && band(30, 1000, 1000) > 0.2, "a frame without SBR data is the core alone (%.4f)", band(30, hf0, hf1));
         double jb = 0, jo = 0;
         for (size_t n = 10 * 1920 + 1; n < y.size(); n++) { double j = std::fabs(y[n] - y[n - 1]); if (n % 1920 == 0) jb = std::max(jb, j); else jo = std::max(jo, j); }
         CHECK(jb <= 1.5 * jo && jb < 2.0, "no clicks at frame boundaries (%.4f vs %.4f)", jb, jo);
