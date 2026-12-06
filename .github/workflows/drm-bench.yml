@@ -67,7 +67,7 @@ jobs:
       - uses: ./.github/actions/linux-deps
         with: { set-name: bench }
       - name: libfdk-aac (xHE-AAC; loaded at run time)
-        run: sudo apt-get install -y libfdk-aac2 || echo "no libfdk-aac: xHE-AAC will not decode"
+        run: sudo apt-get install -y libfdk-aac2 || echo "no libfdk-aac, xHE-AAC will not decode"
       - uses: actions/download-artifact@v7
         with: { name: drmtool, path: bin }
       - name: Download the recordings (draft release, never published)
