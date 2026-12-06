@@ -26,10 +26,10 @@ static void delayLine() {
     std::mt19937 rng(7);
     struct Case { int nr, niu, nMax; bool ci; std::vector<int> counts; } cases[] = {
         {240, 1, 3, false, {2, 3, 1, 3}},
-        {240, 2, 2, true, {1, 2, 2, 1, 1, 2, 2}},
-        {241, 3, 3, true, {2, 1, 3, 2, 3, 1, 1, 2, 3, 2}},      // the rows are not a multiple of the number of units
+        {1500, 2, 2, true, {1, 2, 2, 1, 1, 2, 2}},
+        {1501, 3, 3, true, {2, 1, 3, 2, 3, 1, 1, 2, 3, 2}},      // the rows are not a multiple of the number of units (the cell interleaver is defined for 1025 to 16384+ cells)
         {250, 4, 2, false, {1, 2, 2, 1, 2, 1, 2, 2, 1, 1, 2}},
-        {97, 7, 3, true, {3, 1, 2, 2, 3, 1, 2, 3, 3, 1, 2, 2, 1, 3, 2}},
+        {1999, 7, 3, true, {3, 1, 2, 2, 3, 1, 2, 3, 3, 1, 2, 2, 1, 3, 2}},
         {60, 16, 2, false, {2, 1, 1, 2, 2, 1, 2, 1, 1, 2, 2, 2, 1, 1, 2, 1, 2, 2, 1, 1, 2, 2, 1, 2, 1, 1, 2, 2, 1, 2, 1, 1, 2}},
     };
     const int eta = 6;
