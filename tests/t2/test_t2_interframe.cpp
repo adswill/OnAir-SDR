@@ -39,8 +39,9 @@ static void run(const Cfg& c) {
     std::map<int, std::map<int, std::vector<std::vector<uint8_t>>>> sent;   // plp -> frame (absolute index) the data comes out at -> baseband frames
     std::mt19937 rng(3); dect2::normal_distribution<float> nd(0.f, 1.f);
     std::vector<cf32> f;
+    size_t groupBase = 0;
     const int span = c.pI * c.iJump, frames = c.groups * span;
-    for (int i = 0; i < frames; i++) {
+    for (int i = 0; i < frames + 1; i++) {   // one more frame: a frame's data comes out when the next one has been fed
         cur = i;
         gen.nextFrame(f);
         if (i % span == 0) sent[1][i + (c.pI - 1) * c.iJump] = gen.lastBbFrames(1);   // an interleaving frame is complete at its last piece
@@ -53,9 +54,13 @@ static void run(const Cfg& c) {
         }
         auto wanted = [&] { std::lock_guard<std::mutex> k(mu); return res.size(); };
         const size_t before = wanted();
+        const int endMod = ((c.pI - 1) * c.iJump) % span;
+        if (i % span == endMod) groupBase = before;   // results before the last piece of an interleaving frame is fed
         for (size_t o = 0; o < f.size(); o += 1 << 16) rx.feed(f.data() + o, std::min<size_t>(1 << 16, f.size() - o));
         std::this_thread::sleep_for(std::chrono::milliseconds(40));
-        for (int w = 0; before > 0 && w < 300 && wanted() <= before && (c.wantPlp == 2 || (i % span) == (c.pI - 1) * c.iJump); w++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        // wait for the decoder so it keeps in step: the interleaving frame comes out by the time the frame after its last piece is fed
+        if (c.wantPlp == 2) { for (int w = 0; before > 0 && w < 300 && wanted() <= before; w++) std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+        else if (i % span == (endMod + 1) % span && i > endMod) { for (int w = 0; w < 200 && wanted() <= groupBase; w++) std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
     }
     RxTelemetry t; uint64_t q = 0; size_t seen = 0;
     for (int i = 0, still = 0; i < 1500 && still < 100; i++) { rx.telemetry(t, q); std::this_thread::sleep_for(std::chrono::milliseconds(10)); size_t n; { std::lock_guard<std::mutex> k(mu); n = res.size(); } still = n == seen ? still + 1 : 0; seen = n; }
