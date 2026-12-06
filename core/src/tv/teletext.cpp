@@ -53,6 +53,7 @@ void TeletextDecoder::feedTs(const uint8_t* p) {
         }
         if (inPes_) {
             pes_.insert(pes_.end(), p + off, p + 188);
+            if (pes_.size() > 65536) { pes_.clear(); inPes_ = false; pesLen_ = 0; return; }   // an unbounded PES with no new start: drop it
             if (pes_.size() >= 6 && pesLen_ == 0 && pes_[0] == 0 && pes_[1] == 0 && pes_[2] == 1) {
                 const size_t l = ((size_t)pes_[4] << 8) | pes_[5];
                 if (l) pesLen_ = l + 6;

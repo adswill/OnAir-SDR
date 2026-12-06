@@ -360,6 +360,11 @@ void RdsDecoder::decodeGroup(const uint16_t b[4], const uint8_t err[4], double n
         if (!verB && cOk) {   // alternative frequencies (method A or B lists alike: the frequencies are collected)
             for (int k = 0; k < 2; k++) {
                 const int af = k == 0 ? b[2] >> 8 : b[2] & 0xFF;
+                if (afLfMf_) {   // after code 250 the next byte is an LF (1..15: 153 + (n-1)*9 kHz) or MF (16..135: 531 + (n-16)*9 kHz) frequency: no FM list entry
+                    afLfMf_ = false;
+                    continue;
+                }
+                if (af == 250) { afLfMf_ = true; continue; }
                 if (af < 1 || af > 204) continue;
                 const double mhz = 87.5 + 0.1 * af;
                 auto& v = info.afMhz;

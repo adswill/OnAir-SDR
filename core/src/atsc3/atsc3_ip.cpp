@@ -67,8 +67,15 @@ bool IpReceiver::push(const uint8_t* p, size_t n, UdpDatagram& out) {
     } else {
         char key[64];
         snprintf(key, sizeof key, "%08x-%08x-%02x%02x-%d", src, dst, p[4], p[5], p[9]);
+        if (off + blen > 70000) return false;   // an IPv4 datagram cannot be longer than 65535 bytes
+        if (frags_.find(key) == frags_.end() && frags_.size() >= 64) {   // cap the pending reassemblies: drop the oldest
+            auto oldest = frags_.begin();
+            for (auto it = frags_.begin(); it != frags_.end(); ++it) if (it->second.age < oldest->second.age) oldest = it;
+            frags_.erase(oldest);
+        }
         Frag& f = frags_[key];
         f.age = counter_;
+        if (f.got.size() >= 512) { frags_.erase(key); return false; }   // a datagram never has this many fragments
         if ((int)f.data.size() < off + blen) f.data.resize(off + blen);
         std::copy(body, body + blen, f.data.begin() + off);
         f.got.push_back({off, off + blen});
@@ -130,7 +137,7 @@ std::vector<std::vector<uint8_t>> makeUdpPackets(uint32_t src, uint32_t dst, int
 
 namespace {
 
-int toInt(const std::string& s, int def = 0) { return s.empty() ? def : (int)strtol(s.c_str(), nullptr, 0); }
+int toInt(const std::string& s, int def = 0) { return s.empty() ? def : (int)strtol(s.c_str(), nullptr, 10); }
 
 void parseSlt(const std::shared_ptr<XmlNode>& root, Slt& slt) {
     for (size_t i = 0, st = 0; i <= root->attr("bsid").size(); i++) {
