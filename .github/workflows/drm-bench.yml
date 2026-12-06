@@ -1,0 +1,124 @@
+# DRM benchmark: drmtool on the real recordings (draft release ci-drm-recordings) and a synthetic sensitivity matrix. docs/DRM-BENCH.md
+#   gh workflow run drm-bench.yml -R adswill/OnAir-SDR --ref <branch> [-f ref=<branch or tag to compare against>]
+name: DRM bench
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "another branch or tag to build and measure too (optional); both columns with the differences"
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: drm-bench-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_MAXSIZE: 2G
+  CCACHE_COMPILERCHECK: content
+  CCACHE_COMPRESS: "true"
+  CCACHE_SLOPPINESS: "time_macros,pch_defines,include_file_mtime,include_file_ctime"
+jobs:
+  build:
+    name: Build drmtool
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/linux-deps
+        with: { set-name: bench }
+      - name: Restore ccache (main's warm-up)
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-linux-warm-main-${{ github.run_id }}
+          restore-keys: ccache-linux-warm-main-
+      - name: Build drmtool
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDECT2_BUILD_APP=OFF -DCMAKE_C_FLAGS=-g0 -DCMAKE_CXX_FLAGS=-g0 -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld
+          cmake --build build -j 4 --target drmtool
+          mkdir -p bin && cp build/drmtool bin/drmtool-new
+      - name: Build the comparison ref
+        if: inputs.ref != ''
+        run: |
+          git fetch --depth 1 origin "${{ inputs.ref }}"
+          git worktree add "$RUNNER_TEMP/cmp" FETCH_HEAD
+          cd "$RUNNER_TEMP/cmp"
+          # an older ref may not have the target yet: take tool and target from this checkout
+          if ! grep -q 'add_executable(drmtool' CMakeLists.txt; then
+            cp "$GITHUB_WORKSPACE/tools/drmtool.cpp" tools/drmtool.cpp
+            printf 'add_executable(drmtool tools/drmtool.cpp)\ntarget_link_libraries(drmtool PRIVATE dect2core)\n' >> CMakeLists.txt
+          fi
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDECT2_BUILD_APP=OFF -DCMAKE_C_FLAGS=-g0 -DCMAKE_CXX_FLAGS=-g0 -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld
+          cmake --build build -j 4 --target drmtool
+          cp build/drmtool "$GITHUB_WORKSPACE/bin/drmtool-ref"
+      - uses: actions/upload-artifact@v7
+        with: { name: drmtool, path: bin, retention-days: 3 }
+  real:
+    name: Real recordings
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/linux-deps
+        with: { set-name: bench }
+      - name: libfdk-aac (xHE-AAC; loaded at run time)
+        run: sudo apt-get install -y libfdk-aac2 || echo "no libfdk-aac: xHE-AAC will not decode"
+      - uses: actions/download-artifact@v7
+        with: { name: drmtool, path: bin }
+      - name: Download the recordings (draft release, never published)
+        env: { GH_TOKEN: "${{ secrets.BENCH_RELEASE_TOKEN || github.token }}" }
+        run: gh release download ci-drm-recordings -R "$GITHUB_REPOSITORY" -D rec
+      - name: Run
+        run: |
+          chmod +x bin/*
+          mkdir -p out
+          for w in new ref; do
+            [ -x bin/drmtool-$w ] || continue
+            mkdir -p out/$w
+            tools/drm_bench.sh real bin/drmtool-$w rec out/$w/real.json
+          done
+      - uses: actions/upload-artifact@v7
+        with: { name: drm-bench-real, path: out, retention-days: 7 }
+  synth:
+    name: Synthetic ${{ matrix.mode }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { mode: [A, B, C, D, E] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/linux-deps
+        with: { set-name: bench }
+      - uses: actions/download-artifact@v7
+        with: { name: drmtool, path: bin }
+      - name: Run
+        run: |
+          chmod +x bin/*
+          for w in new ref; do
+            [ -x bin/drmtool-$w ] || continue
+            mkdir -p out/$w
+            tools/drm_bench.sh synth bin/drmtool-$w ${{ matrix.mode }} out/$w/synth-${{ matrix.mode }}.json
+          done
+      - uses: actions/upload-artifact@v7
+        with: { name: drm-bench-synth-${{ matrix.mode }}, path: out, retention-days: 7 }
+  report:
+    name: Report
+    needs: [real, synth]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { pattern: drm-bench-*, path: all, merge-multiple: true }
+      - name: Table and drm-bench.json
+        run: |
+          args="new=all/new"; [ -d all/ref ] && args="$args ref=all/ref"
+          tools/drm_bench.sh report drm-bench.json summary.md $args
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with: { name: drm-bench, path: drm-bench.json, retention-days: 30 }
