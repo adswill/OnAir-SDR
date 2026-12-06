@@ -3700,6 +3700,9 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_iq_record tests/source/test_iq_record.cpp)
   target_link_libraries(test_iq_record PRIVATE dect2core)
   add_test(NAME iq_record COMMAND test_iq_record)
+  add_executable(test_a1_shell tests/source/test_a1_shell.cpp)   # 5.2: huge WAV chunk refused, IQ recording rolls into numbered files
+  target_link_libraries(test_a1_shell PRIVATE dect2core)
+  add_test(NAME a1_shell COMMAND test_a1_shell)
 
   add_executable(test_replay tests/source/test_replay.cpp)
   target_link_libraries(test_replay PRIVATE dect2core)

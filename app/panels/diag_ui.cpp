@@ -172,6 +172,7 @@ void recordUi(App& a, int part = 0) {
         char b[64];
         snprintf(b, sizeof b, "recorded %.1f s (%s) to ", rs.seconds, sizeText(rs.bytes).c_str());
         a.engine.log(std::string(b) + rs.path);
+        if (rs.segment > 1) a.engine.log("the recording continued in " + std::to_string(rs.segment) + " files (the last is " + rs.currentPath + ")");
         if (!rs.error.empty()) a.engine.log("recording stopped: " + rs.error);
         if (rs.droppedSamples) a.engine.log("the disk was too slow: some samples are missing from the recording");
     }
@@ -186,9 +187,14 @@ void recordUi(App& a, int part = 0) {
         if (ImGui::SmallButton(b)) a.engine.stopRecording();
         ImGui::PopStyleColor();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Stops the recording");
+        if (rs.segment > 1) {   // one file is capped at 4 GiB: the recording carries on in the next numbered file
+            flowNext(4 * gUi);
+            ImGui::TextDisabled("continued in file %d", rs.segment);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("A file holds at most 4 GiB, so the recording carries on in a new numbered file. Now writing %s", rs.currentPath.c_str());
+        }
         if (rs.droppedSamples) {
             flowNext(4 * gUi);
-            ImGui::TextColored(pal::warnAmber(), "Â· dropped");
+            ImGui::TextColored(pal::warnAmber(), "· dropped");
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The disk was too slow: some samples are missing from the recording. Record to a faster drive or use the 8-bit format.");
         }
     } else {

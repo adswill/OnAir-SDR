@@ -539,11 +539,12 @@ void detailsPane(App& a) {
     // the recorder takes a program of the transport stream; an ATSC 3.0 service is in it only while it is the one selected
     const bool noRec = atsc3Key(s.selKey);
     ImGui::BeginDisabled(ended || noRec);
-    if (one && !one->reminder) {
-        if (ImGui::Button(tr("Cancel recording"))) { s.rec.stopJob(one->id, true); s.rec.schedule().remove(one->id); s.schedDirty = true; }
-    } else if (ImGui::Button(tr("Record"))) scheduleEvent(a, s.selKey, e, false, false);
-    if (noRec && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Recording from the ATSC 3.0 guide is not supported yet: record the channel from the player while it plays."));
-    ImGui::SameLine();
+    if (!noRec) {   // the recorder cannot take an ATSC 3.0 service from the guide: no Record button there (record from the player while it plays)
+        if (one && !one->reminder) {
+            if (ImGui::Button(tr("Cancel recording"))) { s.rec.stopJob(one->id, true); s.rec.schedule().remove(one->id); s.schedDirty = true; }
+        } else if (ImGui::Button(tr("Record"))) scheduleEvent(a, s.selKey, e, false, false);
+        ImGui::SameLine();
+    }
     if (ser) { if (ImGui::Button(tr("Stop series"))) { s.rec.schedule().remove(ser->id); s.schedDirty = true; } }
     else {
         ImGui::BeginDisabled(e.seriesCrid.empty());

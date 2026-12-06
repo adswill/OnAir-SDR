@@ -67,10 +67,10 @@ int main() {
         r3.push(y.data(), y.size());
         CHECK(!r3.capReached(), "below the cap");
         r3.push(y.data(), y.size());
-        r3.push(y.data(), y.size());   // after the cap: not queued
-        CHECK(r3.capReached(), "cap reached");
+        r3.push(y.data(), y.size());   // 5.2: past the cap the recording continues in the next numbered file instead of stopping
         r3.stop();
-        CHECK(fs::file_size(dir / "extra.cs8") == 6000, "stopped at the cap block");
+        CHECK(r3.capReached(), "cap reached");
+        CHECK(fs::file_size(dir / "extra.cs8") == 3000 && fs::file_size(dir / "extra_part2.cs8") == 3000 && fs::file_size(dir / "extra_part3.cs8") == 3000, "carried on in numbered files at the cap");
         std::stringstream s3;
         { std::ifstream f(dir / "extra.sigmf-meta"); s3 << f.rdbuf(); }
         CHECK(has(s3.str(), "\"core:hw\":\"OnAir \\\"Android\\\" test signal\"") && has(s3.str(), "\"core:geolocation\":{\"type\":\"Point\",\"coordinates\":[25.279700,54.687200]}"), "hw and geolocation");
