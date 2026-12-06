@@ -278,8 +278,8 @@ int main() {
         const char* want[] = {"Robot 36", "Robot 72", "Martin M1", "Martin M2", "Scottie S1", "Scottie S2", "Scottie DX", "PD50", "PD90", "PD120", "PD180", "Wraase SC2-180", "Robot 24 B&W", "Robot 36 B&W", "Robot 8 B&W", "Robot 12 B&W", "Robot 12", "Robot 24"};
         CHECK(tab.size() >= 25, "table has %zu entries", tab.size());
         {   // the modes added in 5.2: VIS code, size and line time (PD: 20 + 2.08 + 4 scans)
-            struct N { const char* name; int vis, w, h; double lineMs; } const nm[7] = {{"PD160", 98, 512, 400, 22.08 + 4 * 195.584}, {"PD240", 96, 640, 496, 22.08 + 4 * 244.48},
-                {"PD290", 94, 800, 616, 22.08 + 4 * 286.72}, {"Martin M3", 36, 320, 128, 446.446}, {"Martin M4", 32, 320, 128, 226.798},
+            struct N { const char* name; int vis, w, h; double lineMs; } const nm[8] = {{"PD180", 96, 640, 496, 22.08 + 4 * 183.04}, {"PD160", 98, 512, 400, 22.08 + 4 * 195.584}, {"PD240", 97, 640, 496, 22.08 + 4 * 244.48},
+                {"PD290", 94, 800, 616, 22.08 + 4 * 228.8}, {"Martin M3", 36, 320, 128, 446.446}, {"Martin M4", 32, 320, 128, 226.798},
                 {"Scottie S3", 52, 320, 128, 428.22}, {"Scottie S4", 48, 320, 128, 277.692}};
             for (const N& n : nm) {
                 const sstv::Spec* sp = nullptr;

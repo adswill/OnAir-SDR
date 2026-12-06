@@ -27,10 +27,14 @@ const Sym kTable[] = {
     // the ITU-R M.1677-1 extension letters in use for European languages (a and a-grave share the code of a-acute and a-ring; o-stroke that of o-umlaut)
     {".-.-", "\xC3\xA4"}, {".--.-", "\xC3\xA1"}, {"..-..", "\xC3\xA9"}, {"--.--", "\xC3\xB1"}, {"---.", "\xC3\xB6"}, {"..--", "\xC3\xBC"},
     {"----", "ch"},
+    // Checked against Wikipedia "Morse code" (A-umlaut .-.-, A-ring/A-grave .--.-, E-acute ..-.., N-tilde --.--, O-umlaut ---., U-umlaut ..--, CH ----) and
+    // "Prosigns for Morse code" (BK -...-.-, CL -.-..-..). The inverted exclamation mark is not in ITU-R M.1677-1; its code is an unofficial one, not verified from a public source.
     // punctuation and prosigns in common use that the list above lacks
     {"--...-", "\xC2\xA1"}, {"-...-.-", "<BK>"}, {"-.-..-..", "<CL>"},
 };
 
+// Greek, Cyrillic and Wabun tables checked against Wikipedia "Morse code for non-Latin alphabets" and "Wabun code" (numbers only). The Russian standard has no hard sign;
+// it is sent with the soft-sign code, so the --.-- used here for it is an extra, not a standard value.
 // the national sets: a letter code that differs from the Latin one. Figures, punctuation and prosigns stay those of the Latin table.
 const Sym kCyrillic[] = {
     {".-", "\xD0\xB0"}, {"-...", "\xD0\xB1"}, {".--", "\xD0\xB2"}, {"--.", "\xD0\xB3"}, {"-..", "\xD0\xB4"}, {".", "\xD0\xB5"},
