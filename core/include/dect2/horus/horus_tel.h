@@ -7,6 +7,7 @@
 #include "dect2/horus/horus_proto.h"
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -19,7 +20,7 @@ struct HorusPayload {
     std::string callsign;
     int payloadId = -1;
     horus::Packet last;
-    std::vector<HorusTrackPoint> track;    // oldest first, at most 3000 points
+    std::deque<HorusTrackPoint> track;     // oldest first, at most 3000 points
     uint64_t packets = 0;
     double firstHeard = 0, lastHeard = 0;  // Unix seconds
     double maxAltM = 0, ascentMs = 0;      // the climb rate over the last minute or so

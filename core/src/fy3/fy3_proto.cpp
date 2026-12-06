@@ -346,7 +346,7 @@ void FrameSync::push(const uint8_t* d, size_t n, const std::function<void(const 
 void FrameSync::gap(size_t bytes) {
     if (!in_) { shift_ = 0; return; }
     const size_t room = (size_t)(frameBits_ - nbits_);
-    if (bytes * 8 >= room) { cur_.resize((size_t)(frameBits_ / 8), 0); in_ = false; cur_.clear(); nbits_ = 0; shift_ = 0; return; }
+    if (bytes * 8 >= room) { in_ = false; cur_.clear(); nbits_ = 0; shift_ = 0; return; }
     for (size_t i = 0; i < bytes * 8; i++) {
         acc_ = (uint8_t)(acc_ << 1);
         if (++nbits_ % 8 == 0) cur_.push_back(acc_);

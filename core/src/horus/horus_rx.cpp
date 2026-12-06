@@ -99,7 +99,7 @@ struct HorusReceiver::Impl {
         if (fix) {
             HorusTrackPoint tp; tp.unixT = packetUnix(k); tp.lat = k.lat; tp.lon = k.lon; tp.altM = (float)k.altM;
             if (p.track.empty() || tp.unixT >= p.track.back().unixT) p.track.push_back(tp);
-            if ((int)p.track.size() > kMaxTrack) p.track.erase(p.track.begin());
+            if ((int)p.track.size() > kMaxTrack) p.track.pop_front();
             p.maxAltM = std::max(p.maxAltM, k.altM);
             // climb rate: the oldest point at least 30 s back within the last 3 minutes
             p.hasAscent = false;
