@@ -625,7 +625,7 @@ static void alarmBanner(const App& a) {
     std::string w;
     for (const auto& n : t.announcements) w += (w.empty() ? "" : ", ") + n;
     ImGui::PushTextWrapPos(0);
-    if (t.alarm) ImGui::TextColored(ImVec4(1.f, 0.35f, 0.3f, 1), "ALARM: this broadcast signals an emergency announcement%s%s", w.empty() ? "" : " (", w.empty() ? "" : (w + ")").c_str());
+    if (t.alarm) ImGui::TextColored(kBad, "ALARM: this broadcast signals an emergency announcement%s%s", w.empty() ? "" : " (", w.empty() ? "" : (w + ")").c_str());
     else ImGui::TextColored(kWarn, "Announcement: %s", w.c_str());
     ImGui::PopTextWrapPos();
 }
@@ -980,7 +980,7 @@ void receiver(App& a) {
         ImGui::TextDisabled("%06X  %s%s%s", s.id & 0xFFFFFF, serviceFacts(s).c_str(), s.codecText.empty() ? "" : ", ", s.codecText.c_str());
         ImGui::PopTextWrapPos();
         if (s.conditionalAccess) { ImGui::SameLine(0, 6 * gUi); ImGui::TextColored(kWarn, s.audioCa && s.dataCa ? "CA audio+data" : s.audioCa ? "CA audio" : "CA data"); }
-        if (s.alarm) { ImGui::SameLine(0, 6 * gUi); ImGui::TextColored(ImVec4(1.f, 0.35f, 0.3f, 1), "ALARM"); }
+        if (s.alarm) { ImGui::SameLine(0, 6 * gUi); ImGui::TextColored(kBad, "ALARM"); }
         if (!s.text.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("    %s", s.text.c_str()); ImGui::PopTextWrapPos(); }
     }
     if (a.engine.drm().hasJournaline()) {

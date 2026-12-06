@@ -412,8 +412,8 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 - **OOK / ASK pulse analyser** - OOK analyser: modulation, bits, timings, repeats
 - **ISM sensors** - ISM sensors: weather stations, TPMS, remotes and meters around you (the rtl_433 idea)
 - **Sub-GHz sensors** - Sub-GHz sensors: the rtl_433 decoders with a live sensor list, history
-- **ANT+ sensors** - ANT+ sensors on 2457 MHz (and other ANT networks on their own channel): heart rate straps and watches
-- **DECT cordless phones** - DECT cordless phones and base stations on the ten carriers 1881.792 - 1897.344 MHz
+- **ANT+ sensors** - ANT+ sensors: heart rate, bike speed, cadence, power and footpod data on 2457 MHz
+- **DECT cordless phones** - DECT: cordless phone base stations and carriers on 1880 - 1900 MHz (no voice)
 - **Wireless M-Bus (meters)** - Wireless M-Bus: the utility meters around you, their IDs and readings (encrypted data stays encrypted)
 - **NFC / RFID 13.56 MHz** - NFC / RFID 13.56 MHz: ISO 14443 A/B and ISO 15693 frames, tag UIDs and NDEF (receive only, nothing cloned)
 - **Z-Wave** - Z-Wave: smart home networks, nodes and commands from the headers (receive only
@@ -431,7 +431,7 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 - **WirelessHART** - WirelessHART: networks, devices and packet types from the link and network headers (payloads encrypted)
 - **Thread** - Thread: networks and devices from beacons and 802.15.4 headers, 6LoWPAN where sent in the clear
 - **Wi-Fi HaLow (802.11ah)** - Wi-Fi HaLow / 802.11ah: the long-range sub-GHz networks around you from their beacons (receive only
-- **Amazon Sidewalk** - Amazon Sidewalk (Echo, Ring and Tile devices bridge it), sub-GHz 50 kbit/s FSK on 902.2 - 927.8 MHz
+- **Amazon Sidewalk** - Amazon Sidewalk: sub-GHz FSK beacons and frame headers, payloads encrypted
 - **Wi-SUN FAN** - Wi-SUN FAN: smart meter and street light mesh networks, nodes and links (receive only, no decryption)
 - **LoRa (raw)** - LoRa (raw): point-to-point LoRa frames as hex and text, SF / bandwidth set or searched (receive only
 - **Sigfox** - Sigfox: uplink device IDs, counters and payloads at 868 / 902 MHz (receive only, no keys)
@@ -452,7 +452,7 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 - **FlySky RC (AFHDS / 2A)** - FlySky AFHDS / AFHDS 2A: 2.4 GHz RC link monitor, receive only
 - **Futaba RC (S-FHSS)** - Futaba S-FHSS: 2.4 GHz RC link monitor, receive only
 - **Spektrum RC (DSM2 / DSMX)** - Spektrum DSM2 / DSMX: 2.4 GHz RC link monitor, receive only
-- **TBS Crossfire** - TBS Crossfire 868 / 915 MHz long-range RC link
+- **TBS Crossfire** - TBS Crossfire: long-range RC link recognised and measured (protocol not public)
 - **wfb-ng / OpenHD** - wfb-ng / OpenHD: open digital video links for drones (Wi-Fi radios in monitor mode)
 - **nRF24L01 (needs a user test)** - nRF24L01: Enhanced ShockBurst frames of mice, sensors and remotes on one 2.4 GHz channel (needs a 2.4 GHz SDR)
 

@@ -140,7 +140,7 @@ PlpResult Atsc3Receiver::runHtiInter(const PlpResult& in, int probe) {
         up->fec = in.cfg.fecType; up->mod = in.cfg.mod; up->cod = in.cfg.cod; up->niu = niu; up->nFecMax = nFecMax; up->ci = in.hti.htiCellInterleaver;
         up->bicm.reset(new Bicm(plpBicm(in.cfg)));
         if (!up->bicm->ok()) {
-            DIAG_DEBUG_EVERY(498312, 10.0, "ATSC 3.0 PLP %d announces a modulation and code rate the receiver cannot set up, so its data is skipped.", in.id);
+            DIAG_DEBUG_EVERY(498312, 10.0, "ATSC 3.0 PLP %d uses inter-subframe time interleaving with a modulation and code rate the receiver cannot set up, so its data is skipped.", in.id);
             up->bicm.reset();
             return out;
         }

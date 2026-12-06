@@ -29,8 +29,10 @@ case 11: {
     cardIf(o, "Msc Qam", t.mscQam);
     cardIf(o, "Sdc Qam", t.sdcQam);
     cardIf(o, "Prot A", t.protA);
-    { Table tb({"Short Id", "Label", "Language Name", "Country", "Programme Name", "Codec Text", "App Name", "App Mode"}); int n = 0; for (auto it = t.services.rbegin(); it != t.services.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.shortId), cell(e.label), cell(e.languageName), cell(e.country), cell(e.programmeName), cell(e.codecText), cell(e.appName), cell(e.appMode)}); } if (n) addTable(o, "Services", tb); }
-    { Table tb({"Khz", "Kind", "Short Id Mask", "Region Id", "Schedule Id", "Short Id", "Other Id", "Dab Channel"}); int n = 0; for (auto it = t.altFreqs.rbegin(); it != t.altFreqs.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.khz), cell(e.kind), cell(e.shortIdMask), cell(e.regionId), cell(e.scheduleId), cell(e.shortId), cell(e.otherId), cell(e.dabChannel)}); } if (n) addTable(o, "Alt Freqs", tb); }
+    { Table tb({"Label", "Language Name", "Country", "Programme Name", "Text", "Codec Text", "App Name", "App Mode"}); int n = 0; for (auto it = t.services.rbegin(); it != t.services.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.label), cell(e.languageName), cell(e.country), cell(e.programmeName), cell(e.text), cell(e.codecText), cell(e.appName), cell(e.appMode)}); } if (n) addTable(o, "Services", tb); }
+    { Table tb({"Item"}); int n = 0; for (auto it = t.announcements.rbegin(); it != t.announcements.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e)}); } if (n) addTable(o, "Announcements", tb); }
+    { Table tb({"Item"}); int n = 0; for (auto it = t.unknownEntities.rbegin(); it != t.unknownEntities.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e)}); } if (n) addTable(o, "Unknown Entities", tb); }
+    { Table tb({"Item"}); int n = 0; for (auto it = t.regionTexts.rbegin(); it != t.regionTexts.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e)}); } if (n) addTable(o, "Region Texts", tb); }
     break;
 }
 case 13: {
