@@ -62,6 +62,28 @@ static void testLoader() {
     CHECK(!s.open({0x00}), "the library refusing the config fails open");
 }
 
+// Regression for the libfdk-aac crash (#247): aacDecoder_ConfigRaw takes an ARRAY of buffer pointers and an array of lengths. The first stub checks that
+// shape (a plain byte pointer would make a real library read the ASC bytes as an address); the second faults the way libfdk-aac 2.0.2 does on a USAC
+// configuration, and the session must refuse the config instead of taking the process down.
+static const uint8_t* gAscSeen = nullptr;
+static int stubConfigShape(void*, uint8_t** conf, const unsigned* len) {
+    gAscSeen = conf[0];   // would fault here for a plain byte pointer passed as `conf`
+    return (len[0] == 8 && conf[0][0] == 0xF9 && conf[0][7] == 0x40) ? 0 : 1;
+}
+static int stubConfigFault(void*, uint8_t**, const unsigned*) { volatile int* volatile p = nullptr; *p = 1; return 0; }
+static void testConfigRawShapeAndFault() {
+    const std::vector<uint8_t> asc = {0xF9, 0x4A, 0x25, 0x61, 0x01, 0x8F, 0x37, 0x40};
+    std::map<std::string, void*> m = {{"aacDecoder_Open", (void*)&stubOpen}, {"aacDecoder_ConfigRaw", (void*)&stubConfigShape}, {"aacDecoder_Fill", (void*)&stubFill},
+        {"aacDecoder_DecodeFrame", (void*)&stubDecode}, {"aacDecoder_GetStreamInfo", (void*)&stubInfo}, {"aacDecoder_Close", (void*)&stubClose}};
+    auto res = [&](const char* n) -> void* { auto it = m.find(n); return it == m.end() ? nullptr : it->second; };
+    { UsacSession s(UsacLib::fromResolver(res)); CHECK(s.open(asc) && s.isOpen(), "ConfigRaw gets an array of pointers and lengths"); CHECK(gAscSeen != nullptr && gAscSeen[0] == 0xF9, "the first pointer is the ASC"); }
+    m["aacDecoder_ConfigRaw"] = (void*)&stubConfigFault;
+    UsacSession f(UsacLib::fromResolver(res));
+    CHECK(!f.open(asc) && !f.isOpen() && f.lastError() == -2, "a fault inside ConfigRaw is caught and the config refused");
+    CHECK(!UsacSession(UsacLib::fromResolver(res)).open(asc), "the library is not used again after a fault");
+    UsacLib::rescan();
+}
+
 static void testParser() {
     auto frame = [](std::vector<uint8_t> au) { const uint32_t c = crc16Bytes(au.data(), au.size()); au.push_back((uint8_t)(c >> 8)); au.push_back((uint8_t)c); return au; };
     const std::vector<uint8_t> a = frame({0x80, 0x11, 0x22}), b = frame({0x80, 0x33, 0x44});
@@ -202,5 +224,6 @@ int main() {
     testLossKeepsDecoderOpen();
     testCodecFolder();
     testParser();
+    testConfigRawShapeAndFault();
     return testSummary("drm_xhe_lib");
 }
