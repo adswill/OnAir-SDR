@@ -201,8 +201,12 @@ void Manager::scan() {
             if (dup) continue;   // a user-installed plugin hides a bundled one with the same id
             auto it = p_->state.find(e.m.id);
             if (it != p_->state.end()) { e.enabled = it->second.enabled && !e.revoked; e.permsAnswered = it->second.answered; e.granted = it->second.granted & e.m.permissions; }
-            if (e.valid && !p_->settings.count(e.m.id)) {
+            auto sit = p_->settings.find(e.m.id);
+            std::map<std::string, std::string> carried;
+            if (e.valid && sit != p_->settings.end() && sit->second->manifestVersion() != e.m.version) { carried = sit->second->all(); p_->settings.erase(sit); sit = p_->settings.end(); }   // updated: new settings and ranges
+            if (e.valid && sit == p_->settings.end()) {
                 auto sv = std::make_shared<SettingValues>(e.m);
+                sv->load(carried);
                 if (it != p_->state.end()) sv->load(it->second.values);
                 p_->settings[e.m.id] = sv;
             }
@@ -491,6 +495,9 @@ void Manager::setAudioSink(AudioSink s) {
 
 // ---- install / remove ----
 bool Manager::installFile(const std::string& path, std::string& id, std::string& err) {
+    std::error_code fec;
+    const auto fsz = fs::file_size(path, fec);
+    if (!fec && fsz > (300u << 20)) { err = "the file is too large"; return false; }   // before reading it
     std::ifstream f(path, std::ios::binary);
     if (!f) { err = "cannot open the file"; return false; }
     std::vector<uint8_t> d((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
@@ -536,6 +543,9 @@ bool Manager::installBytes(const std::vector<uint8_t>& zip, std::string& id, std
     }
     stop(m.id, "");
     { std::string mid; for (const auto& md : m.modes) stop(m.id, md.id); (void)mid; }
+    { Entry old; if (find(m.id, old) && !old.libraryPath.empty()) evictLibrary(old.libraryPath); }
+    evictLibrary((dest / m.libraryFile()).string());   // an update must run the new code, and Windows cannot delete a loaded DLL
+    { std::error_code de; if (fs::exists(dest / "data", de)) { fs::remove_all(tmp / "data", de); fs::rename(dest / "data", tmp / "data", de); } }   // the plugin's saved data survives the update
     fs::remove_all(dest, ec);
     fs::rename(tmp, dest, ec);
     if (ec) { err = "cannot move the plugin into place: " + ec.message(); fs::remove_all(tmp, ec); return false; }

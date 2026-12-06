@@ -4,6 +4,8 @@
 #include "loader.h"
 #include <cstring>
 #include <map>
+#include <filesystem>
+#include <algorithm>
 #include <mutex>
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -22,13 +24,36 @@ namespace dect2::plugin {
 namespace {
 std::mutex gMu;
 std::map<std::string, Lib> gLibs;
-bool inVt(const OnAirPluginVTable* v, size_t off, size_t sz) { return v->struct_size >= off + sz; }
+std::string stampOf(const std::string& path) {
+    std::error_code ec;
+    const auto t = std::filesystem::last_write_time(path, ec);
+    const auto n = std::filesystem::file_size(path, ec);
+    return std::to_string((long long)t.time_since_epoch().count()) + "/" + std::to_string((unsigned long long)n);
+}
+void closeLib(const Lib& l) {
+    if (!l.handle) return;
+#if defined(_WIN32)
+    FreeLibrary((HMODULE)l.handle);
+#elif !defined(__EMSCRIPTEN__)
+    dlclose(l.handle);
+#endif
+}
+}
+
+void evictLibrary(const std::string& path) {
+    std::lock_guard<std::mutex> lk(gMu);
+    auto it = gLibs.find(path);
+    if (it == gLibs.end()) return;
+    closeLib(it->second);
+    gLibs.erase(it);
 }
 
 bool loadLibrary(const std::string& path, const Manifest& m, Lib& out, std::string& err) {
     std::lock_guard<std::mutex> lk(gMu);
     Lib lib;
+    const std::string stamp = stampOf(path);
     auto it = gLibs.find(path);
+    if (it != gLibs.end() && it->second.stamp != stamp) { closeLib(it->second); gLibs.erase(it); it = gLibs.end(); }   // the file was replaced
     if (it != gLibs.end()) lib = it->second;
     else {
 #if defined(_WIN32)
@@ -46,7 +71,20 @@ bool loadLibrary(const std::string& path, const Manifest& m, Lib& out, std::stri
 #endif
         if (!fn) { err = "the library has no onair_plugin_entry (not an OnAir SDR plugin)"; return false; }
         lib.handle = h;
-        lib.vt = fn(ONAIR_PLUGIN_ABI_VERSION);
+        lib.stamp = stamp;
+        const OnAirPluginVTable* raw = fn(ONAIR_PLUGIN_ABI_VERSION);
+        if (raw && raw->struct_size >= offsetof(OnAirPluginVTable, create)) {
+            auto cp = std::make_shared<OnAirPluginVTable>();
+            memset(cp.get(), 0, sizeof *cp);
+            memcpy(cp.get(), raw, std::min<size_t>(raw->struct_size, sizeof *cp));
+            cp->struct_size = raw->struct_size;
+            auto cut = [&](auto& slot, size_t off) { if (raw->struct_size < off + sizeof(void*)) slot = nullptr; };   // a slot only partly inside the table is not there
+            cut(cp->create, offsetof(OnAirPluginVTable, create)); cut(cp->destroy, offsetof(OnAirPluginVTable, destroy));
+            cut(cp->configure, offsetof(OnAirPluginVTable, configure)); cut(cp->process_iq, offsetof(OnAirPluginVTable, process_iq));
+            cut(cp->on_event, offsetof(OnAirPluginVTable, on_event)); cut(cp->tick, offsetof(OnAirPluginVTable, tick));
+            cut(cp->setting_changed, offsetof(OnAirPluginVTable, setting_changed));
+            lib.own = cp; lib.vt = cp.get();
+        }
         gLibs[path] = lib;
     }
     const OnAirPluginVTable* v = lib.vt;
@@ -55,7 +93,7 @@ bool loadLibrary(const std::string& path, const Manifest& m, Lib& out, std::stri
     if (v->abi_version != ONAIR_PLUGIN_ABI_VERSION) { err = "the library was built for plugin ABI " + std::to_string(v->abi_version) + ", this OnAir SDR speaks " + std::to_string(ONAIR_PLUGIN_ABI_VERSION); return false; }
     if (!v->id || m.id != v->id) { err = "the library's id does not match manifest.json"; return false; }
     if (!v->create || !v->destroy) { err = "the plugin has no create / destroy"; return false; }
-    if (m.kind == "action" && !((v->caps & ONAIR_CAP_EVENTS) && inVt(v, offsetof(OnAirPluginVTable, on_event), sizeof(void*)) && v->on_event)) { err = "an action plugin must implement on_event"; return false; }
+    if (m.kind == "action" && !((v->caps & ONAIR_CAP_EVENTS) && v->on_event)) { err = "an action plugin must implement on_event"; return false; }
     if ((m.kind == "mode" || m.kind == "source") && !((v->caps & ONAIR_CAP_IQ_SINK) && v->process_iq)) { err = "a mode plugin must implement process_iq"; return false; }
     out = lib;
     return true;

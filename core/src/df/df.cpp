@@ -215,6 +215,7 @@ static void findPeaks(Result& res) {
 
 Result estimate(const CMat& r0, const Array& arr0, double lambda, const Options& opt) {
     Result res;
+    if (r0.n < 1 || (int)arr0.n() != r0.n) return res;   // a mismatched array would be read out of bounds
     CMat r = r0;
     Array arr = arr0;
     if (opt.forwardBackward) r = forwardBackward(r);
@@ -339,6 +340,7 @@ std::vector<double> rootMusic(const CMat& r, const Array& arr, double lambda, in
 // ---------------------------------------------------------------- calibration
 std::vector<cd> estimateCalibration(const CMat& r, const Array& arr, double lambda, double knownBearingDeg) {
     int n = r.n;
+    if (n < 1 || (int)arr.n() != n) return {};
     std::vector<double> ev; std::vector<std::vector<cd>> vec;
     eigh(r, ev, vec);
     std::vector<cd> a = (std::isnan(knownBearingDeg) || knownBearingDeg < -360) ? std::vector<cd>(n, cd(1)) : steering(arr, lambda, knownBearingDeg);

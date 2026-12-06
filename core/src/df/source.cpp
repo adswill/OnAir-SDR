@@ -70,7 +70,7 @@ static bool readMeta(const std::string& path, int& ch, double& fs, double& fc) {
         return true;
     };
     double v;
-    if (num("\"core:num_channels\"", v)) ch = (int)v;
+    if (num("\"core:num_channels\"", v)) ch = (v >= 1 && v <= 32 && v == std::floor(v)) ? (int)v : -1;   // -1: refused
     if (num("\"core:sample_rate\"", v)) fs = v;
     if (num("\"core:frequency\"", v)) fc = v;
     return true;
@@ -85,16 +85,19 @@ FileMultiChannelSource::FileMultiChannelSource(const std::string& path, int chan
         data = base + ".sigmf-data";
         int ch = 0; double f1 = 0, f2 = 0;
         if (readMeta(base + ".sigmf-meta", ch, f1, f2)) {
+            if (ch < 0) { n_ = 0; return; }   // a channel count outside 1..32 in the metadata: no source
             if (n_ <= 0 && ch > 0) n_ = ch;
             if (fs_ <= 0 && f1 > 0) fs_ = f1;
             if (fc_ <= 0 && f2 > 0) fc_ = f2;
         }
     }
+    if (n_ > 32) n_ = 0;
     if (n_ > 0) f_ = fopen(data.c_str(), "rb");
 }
 FileMultiChannelSource::~FileMultiChannelSource() { if (f_) fclose((FILE*)f_); }
 bool FileMultiChannelSource::read(Frame& out, size_t n) {
-    if (!f_ || n_ <= 0) return false;
+    if (!f_ || n_ <= 0 || n_ > 32) return false;
+    n = std::min<size_t>(n, 1u << 20);
     std::vector<float> buf(n * n_ * 2);
     size_t got = fread(buf.data(), sizeof(float) * 2 * n_, n, (FILE*)f_);
     if (!got) return false;
