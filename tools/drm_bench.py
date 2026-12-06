@@ -91,6 +91,8 @@ def passes(r):
 
 def threshold(tool, mode, tmp, channel):
     """Lowest whole dB with at least 99 % of the audio frames good (bisection; the pass/fail curve is taken as monotone)."""
+    if mode == "A" and channel == 5:   # the 4 ms delay of channel 5 is longer than the 2.67 ms guard interval of mode A
+        return {"threshold_db": None, "note": "n/a (delay > guard)"}
     runs = {}
     def at(s):
         if s not in runs: runs[s] = one(tool, mode, tmp, "t%s_c%d_s%d" % (mode, channel, s), snr=s, channel=channel)
