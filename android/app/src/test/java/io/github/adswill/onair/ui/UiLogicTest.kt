@@ -12,6 +12,12 @@ import io.github.adswill.onair.ui.modes.PickerRow
 import io.github.adswill.onair.ui.nav.BackStack
 import io.github.adswill.onair.ui.nav.DeepLink
 import io.github.adswill.onair.ui.nav.Dest
+import io.github.adswill.onair.ui.receiver.SpectrumControl.BW
+import io.github.adswill.onair.ui.receiver.SpectrumControl.CENTRE
+import io.github.adswill.onair.ui.receiver.SpectrumControl.TOGGLE
+import io.github.adswill.onair.ui.receiver.SpectrumControl.ZOOM_IN
+import io.github.adswill.onair.ui.receiver.SpectrumControl.ZOOM_OUT
+import io.github.adswill.onair.ui.receiver.SpectrumControl.ZOOM_RESET
 import io.github.adswill.onair.ui.receiver.autoStepHz
 import io.github.adswill.onair.ui.receiver.viewWindow
 import org.junit.Assert.assertEquals
@@ -148,16 +154,15 @@ class PrefsAndCreditsTest {
 }
 
 class SpectrumControlsTest {
-    private val c = io.github.adswill.onair.ui.receiver.SpectrumControl
     @Test fun collapsedKeepsOnlyReadoutAndToggle() {
-        assertEquals(listOf(c.BW, c.TOGGLE), io.github.adswill.onair.ui.receiver.spectrumControls(false, 200e3, false, true))
-        assertEquals(listOf(c.TOGGLE), io.github.adswill.onair.ui.receiver.spectrumControls(false, 0.0, false, true))
+        assertEquals(listOf(BW, TOGGLE), io.github.adswill.onair.ui.receiver.spectrumControls(false, 200e3, false, true))
+        assertEquals(listOf(TOGGLE), io.github.adswill.onair.ui.receiver.spectrumControls(false, 0.0, false, true))
     }
     @Test fun collapsedStillOffersZoomReset() {
-        assertEquals(listOf(c.BW, c.ZOOM_RESET, c.TOGGLE), io.github.adswill.onair.ui.receiver.spectrumControls(false, 200e3, true, true))
+        assertEquals(listOf(BW, ZOOM_RESET, TOGGLE), io.github.adswill.onair.ui.receiver.spectrumControls(false, 200e3, true, true))
     }
     @Test fun expandedIsTheFullRow() {
-        assertEquals(listOf(c.BW, c.ZOOM_OUT, c.ZOOM_IN, c.ZOOM_RESET, c.CENTRE, c.TOGGLE), io.github.adswill.onair.ui.receiver.spectrumControls(true, 200e3, true, true))
+        assertEquals(listOf(BW, ZOOM_OUT, ZOOM_IN, ZOOM_RESET, CENTRE, TOGGLE), io.github.adswill.onair.ui.receiver.spectrumControls(true, 200e3, true, true))
     }
     @Test fun splitStaysUsable() {
         assertEquals(0.3f, io.github.adswill.onair.ui.receiver.clampSplit(0.05f), 0f)
