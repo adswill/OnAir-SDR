@@ -314,9 +314,11 @@ static void shutdownApp(App& app, gfx::Backend* gfxBackend, GLFWwindow* window) 
 #endif
     ownWindowShutdown();
     popOutShutdown();   // its window and surface go before the back end
-    a11y::treeShutdown();   // the screen reader adapter lets go of the window first
     gfxBackend->shutdown();
     ImGui_ImplGlfw_Shutdown();
+    // The screen reader adapter goes after the ImGui back end: on Windows both hook the window's message
+    // handler, AccessKit first (before the window is shown), so they come off in the opposite order (#803).
+    a11y::treeShutdown();
     ImGui::DestroyContext();
     glfwDestroyWindow(window);
     glfwTerminate();
