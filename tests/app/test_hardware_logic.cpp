@@ -170,10 +170,10 @@ int main() {
             {UsbGroup::Library, "librtlsdr (RTL-SDR)", "RTL-SDR dongles", false, true, "not found (https://osmocom.org)"},
         };
         const std::string none = reportText("4.1.0", f, cs, ml, "8.0", usb);
-        CHECK(none.find("  Radios plugged in\n    none of the radios OnAir knows\n") != std::string::npos, "report without radios says so");
+        CHECK(none.find("  Radios plugged in\n    none of the radios OnAir SDR knows\n") != std::string::npos, "report without radios says so");
         for (auto& l : usbRadioLines({UsbRadioSeen{"HackRF", 0x1d50, 0x6089, ""}}, {})) usb.push_back(l);
         const std::string t = reportText("4.1.0", f, cs, ml, "8.0 (libavcodec 62.11.100)", usb);
-        CHECK(t.rfind("OnAir 4.1.0 - hardware\n", 0) == 0, "starts with the version");
+        CHECK(t.rfind("OnAir SDR 4.1.0 - hardware\n", 0) == 0, "starts with the version");
         for (const char* want : {"Windows 10.0 build 22631", "Test CPU (8 threads), x86-64", "16.0 GB", "Test GPU (4.6.0 Test 1.0)", "8.0 (libavcodec 62.11.100)",
                                  "[x] Operating system", "[ ] H.264 NVIDIA NVENC (h264_nvenc): no NVIDIA card", "[x] MPEG-2 video (mpeg2video)", "  Decoders\n",
                                  "USB radio drivers ([x] works, [ ] missing)\n  Operating system\n    [x] WinUSB: part of Windows\n",

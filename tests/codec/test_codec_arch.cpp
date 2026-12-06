@@ -34,11 +34,11 @@ int main() {
 
     const std::string e = "dlopen(/x/onair-codec-ambe2.dylib, 0x0006): tried: '/x/onair-codec-ambe2.dylib' (mach-o file, but is an incompatible architecture (have 'arm64', need 'x86_64'))";
     const std::string m = archMismatchMessage(e);
-    CHECK(m.find("built for arm64 but OnAir is running as x86_64") != std::string::npos, "the message names both: %s", m.c_str());
-    CHECK(m.find("Apple Silicon build of OnAir") != std::string::npos, "and points to the Apple Silicon build");
+    CHECK(m.find("built for arm64 but OnAir SDR is running as x86_64") != std::string::npos, "the message names both: %s", m.c_str());
+    CHECK(m.find("Apple Silicon build of OnAir SDR") != std::string::npos, "and points to the Apple Silicon build");
     CHECK(m.find("-arch arm64 -arch x86_64") != std::string::npos, "and the universal build");
     const std::string m2 = archMismatchMessage("(mach-o file, but is an incompatible architecture (have 'x86_64', need 'arm64'))");
-    CHECK(m2.find("built for x86_64 but OnAir is running as arm64") != std::string::npos && m2.find("Apple Silicon build") == std::string::npos, "the other way round: %s", m2.c_str());
+    CHECK(m2.find("built for x86_64 but OnAir SDR is running as arm64") != std::string::npos && m2.find("Apple Silicon build") == std::string::npos, "the other way round: %s", m2.c_str());
     CHECK(archMismatchMessage("image not found").empty(), "other errors keep their own text");
     CHECK(rosettaNotice().find("Rosetta") != std::string::npos && rosettaNotice().find("arm64") != std::string::npos, "the Rosetta notice");
     CHECK(std::strlen(processArch()) > 0, "OnAir's own architecture");

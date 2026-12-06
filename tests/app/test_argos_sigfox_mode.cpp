@@ -42,7 +42,7 @@ int main() {
         CHECK(eng.find("else if (a == " + std::to_string(m.act) + ") " + m.rx + ".feed(x, n);") != std::string::npos, "feed %d missing", m.act);
         { const size_t q = appH.find("constexpr int kNumFamilies = "); CHECK(q != std::string::npos && atoi(appH.c_str() + q + 29) > m.fam, "kNumFamilies does not cover family %d", m.fam); }
         { const size_t q = engH.find("kPollSeqSlots = "); CHECK(q != std::string::npos && atoi(engH.c_str() + q + 16) > m.slot, "kPollSeqSlots does not cover slot %d", m.slot); }
-        CHECK(readFile(m.file).find("OnAir only receives") != std::string::npos, "%s: no receive-only note", m.file);
+        CHECK(readFile(m.file).find("OnAir SDR only receives") != std::string::npos, "%s: no receive-only note", m.file);
         const std::string k = "seqs[" + std::to_string(m.slot) + "]";
         size_t n = 0;
         for (size_t p = tel.find(k); p != std::string::npos; p = tel.find(k, p + 1)) n++;

@@ -45,7 +45,7 @@ int main() {
     msglog::Row e;
     CHECK(msglog::formatLine(e, Zone::Utc, false) == "- | - | - | - | ", "empty row %s", msglog::formatLine(e, Zone::Utc, false).c_str());
     const std::string all = msglog::formatAll({r, r}, Zone::Utc, false);
-    CHECK(all.rfind("# OnAir message log: time (UTC)", 0) == 0, "header");
+    CHECK(all.rfind("# OnAir SDR message log: time (UTC)", 0) == 0, "header");
     size_t nl = 0; for (char c : all) nl += c == '\n';
     CHECK(nl == 3, "3 lines, got %zu", nl);
 

@@ -18,7 +18,7 @@ int main() {
         CHECK(t.find("ADS-B") != std::string::npos);
         CHECK(t.find("1090 MHz") != std::string::npos);
         CHECK(t.find("2023-11-14 22:13 UTC") != std::string::npos);
-        CHECK(t.find("OnAir 4.6.0") != std::string::npos);
+        CHECK(t.find("OnAir SDR 4.6.0") != std::string::npos);
         CHECK(t.find("Dubai") == std::string::npos);                    // no place unless given
         cap.place = "Dubai";
         CHECK(clips::snapCaption(cap).find("Dubai") != std::string::npos);
