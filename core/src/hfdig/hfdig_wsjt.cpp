@@ -449,6 +449,64 @@ std::string unpackCall(long n) {
     return w;
 }
 
+
+// WSJT-X lib/pfx.f90 (K1JT et al., GPL-3): the 339 add-on prefixes of JT65v2 and the 12 one-character suffixes
+const char* const kPfx[339] = {
+    "1A", "1S", "3A", "3B6", "3B8", "3B9", "3C", "3C0", "3D2", "3D2C", "3D2R", "3DA", "3V", "3W", "3X", "3Y", "3YB", "3YP", "4J", "4L", "4S", "4U1I",
+    "4U1U", "4W", "4X", "5A", "5B", "5H", "5N", "5R", "5T", "5U", "5V", "5W", "5X", "5Z", "6W", "6Y", "7O", "7P", "7Q", "7X", "8P", "8Q", "8R", "9A",
+    "9G", "9H", "9J", "9K", "9L", "9M2", "9M6", "9N", "9Q", "9U", "9V", "9X", "9Y", "A2", "A3", "A4", "A5", "A6", "A7", "A9", "AP", "BS7", "BV",
+    "BV9", "BY", "C2", "C3", "C5", "C6", "C9", "CE", "CE0X", "CE0Y", "CE0Z", "CE9", "CM", "CN", "CP", "CT", "CT3", "CU", "CX", "CY0", "CY9", "D2",
+    "D4", "D6", "DL", "DU", "E3", "E4", "EA", "EA6", "EA8", "EA9", "EI", "EK", "EL", "EP", "ER", "ES", "ET", "EU", "EX", "EY", "EZ", "F", "FG", "FH",
+    "FJ", "FK", "FKC", "FM", "FO", "FOA", "FOC", "FOM", "FP", "FR", "FRG", "FRJ", "FRT", "FT5W", "FT5X", "FT5Z", "FW", "FY", "M", "MD", "MI", "MJ",
+    "MM", "MU", "MW", "H4", "H40", "HA", "HB", "HB0", "HC", "HC8", "HH", "HI", "HK", "HK0", "HK0M", "HL", "HM", "HP", "HR", "HS", "HV", "HZ", "I",
+    "IS", "IS0", "J2", "J3", "J5", "J6", "J7", "J8", "JA", "JDM", "JDO", "JT", "JW", "JX", "JY", "K", "KG4", "KH0", "KH1", "KH2", "KH3", "KH4",
+    "KH5", "KH5K", "KH6", "KH7", "KH8", "KH9", "KL", "KP1", "KP2", "KP4", "KP5", "LA", "LU", "LX", "LY", "LZ", "OA", "OD", "OE", "OH", "OH0", "OJ0",
+    "OK", "OM", "ON", "OX", "OY", "OZ", "P2", "P4", "PA", "PJ2", "PJ7", "PY", "PY0F", "PT0S", "PY0T", "PZ", "R1F", "R1M", "S0", "S2", "S5", "S7",
+    "S9", "SM", "SP", "ST", "SU", "SV", "SVA", "SV5", "SV9", "T2", "T30", "T31", "T32", "T33", "T5", "T7", "T8", "T9", "TA", "TF", "TG", "TI", "TI9",
+    "TJ", "TK", "TL", "TN", "TR", "TT", "TU", "TY", "TZ", "UA", "UA2", "UA9", "UK", "UN", "UR", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "VE", "VK",
+    "VK0H", "VK0M", "VK9C", "VK9L", "VK9M", "VK9N", "VK9W", "VK9X", "VP2E", "VP2M", "VP2V", "VP5", "VP6", "VP6D", "VP8", "VP8G", "VP8H", "VP8O",
+    "VP8S", "VP9", "VQ9", "VR", "VU", "VU4", "VU7", "XE", "XF4", "XT", "XU", "XW", "XX9", "XZ", "YA", "YB", "YI", "YJ", "YK", "YL", "YN", "YO", "YS",
+    "YU", "YV", "YV0", "Z2", "Z3", "ZA", "ZB", "ZC4", "ZD7", "ZD8", "ZD9", "ZF", "ZK1N", "ZK1S", "ZK2", "ZK3", "ZL", "ZL7", "ZL8", "ZL9", "ZP", "ZS",
+    "ZS8", "KC4", "E5",
+};
+const char kSfx[] = "P0123456789A";
+
+// the 3 / 4 character prefix or suffix of a JT65v2 message in the first call (WSJT-X lib/packjt.f90 unpackcall, ranges iv2 = 1 .. 6)
+bool unpackPsfx(long nc1, int& iv2, std::string& psfx) {
+    struct R { long lo, hi; int iv, len; };
+    static const R rs[] = {{262178563, 264002071, 1, 4}, {264002072, 265825580, 2, 4}, {265825581, 267649089, 3, 4},
+                           {267649090, 267698374, 4, 3}, {267698375, 267747659, 5, 3}, {267747660, 267796944, 6, 3}};
+    for (const R& r : rs) {
+        if (nc1 < r.lo || nc1 > r.hi) continue;
+        long n = nc1 - r.lo;
+        std::string p((size_t)r.len, ' ');
+        for (int i = r.len - 1; i >= 0; i--) { p[(size_t)i] = kCallChars[n % 37]; n /= 37; }
+        while (!p.empty() && p.back() == ' ') p.pop_back();
+        iv2 = r.iv; psfx = p;
+        return true;
+    }
+    return false;
+}
+
+// WSJT-X getpfx2: the add-on prefix or suffix that the grid field carries as a "locator" in the lat 85 .. 89 band (grid2k)
+std::string addPfx(int k, const std::string& call) {
+    if (k > 450) k -= 450;
+    if (k >= 1 && k <= 339) return std::string(kPfx[k - 1]) + "/" + call;
+    if (k >= 401 && k <= 412) return call + "/" + kSfx[k - 401];
+    return call;
+}
+
+// grid2k of the 4 character locator that an ng below 32400 stands for: 0 when it is a real grid
+int gridK(int ng) {
+    if (ng < 0 || ng >= 32400) return 0;
+    const int y = ng % 180, a = ng / 180;
+    const int x = 180 - (a * 2 - 180 + 2);
+    if (x < 0 || x >= 360) return 0;
+    const int L = x / 20, B = y / 10, d0 = (x / 2) % 10, d1 = y % 10;
+    if (B != 17 || d1 < 5) return 0;
+    return 5 * (10 * L + d0) + d1 - 4;
+}
+
 } // namespace
 
 bool packGrid15(const std::string& g0, int& ng) {
@@ -585,8 +643,18 @@ std::string unpackJt72(const uint8_t* d, bool* freeTextOut) {
         while (!t.empty() && t.back() == ' ') t.pop_back();
         return t;
     }
-    if (nc1 > 267796945 || nc2 >= NBASE) return std::string();     // prefix / suffix messages (iv2 > 0) and nonsense: not supported
+    if (nc1 > 267796945 || nc2 >= NBASE) return std::string();     // nonsense
     std::string c1, c2 = unpackCall(nc2);
+    int iv2 = 0;
+    std::string psfx;
+    if (nc1 >= 262178563 && unpackPsfx(nc1, iv2, psfx)) {          // JT65v2: "CQ PJ4/K1ABC FN42", "QRZ K1ABC/QRP FN42" (WSJT-X lib/packjt.f90 unpackmsg)
+        if (c2.empty()) return std::string();
+        const char* lead = iv2 == 1 || iv2 == 4 ? "CQ " : iv2 == 2 || iv2 == 5 ? "QRZ " : "DE ";
+        std::string m = lead + (iv2 <= 3 ? psfx + "/" + c2 : c2 + "/" + psfx);
+        const std::string g = unpackGrid15(ng);
+        if (!g.empty()) m += " " + g;
+        return m;
+    }
     bool cqnnn = false;
     if (nc1 < NBASE) c1 = unpackCall(nc1);
     else if (nc1 == NBASE + 1) c1 = "CQ";
@@ -599,8 +667,11 @@ std::string unpackJt72(const uint8_t* d, bool* freeTextOut) {
     }
     if (c1.empty() || c2.empty()) return std::string();
     const std::string grid = unpackGrid15(ng);
+    const int pk = gridK(ng);                                       // a prefix / suffix of either call rides in the grid field
+    if (pk >= 1 && pk <= 450) c1 = addPfx(pk, c1);
+    else if (pk > 450) c2 = addPfx(pk, c2);
     msg = c1 + " " + c2;
-    if (!grid.empty()) msg += " " + grid;
+    if (!grid.empty() && pk == 0) msg += " " + grid;
     (void)cqnnn;
     if (msg.compare(0, 6, "CQ9DX ") == 0) msg[2] = ' ';
     if (msg.size() >= 5 && msg.compare(0, 2, "E9") == 0 && msg[2] >= 'A' && msg[2] <= 'Z' && msg[3] >= 'A' && msg[3] <= 'Z' && msg[4] == ' ') msg = "CQ " + msg.substr(2);

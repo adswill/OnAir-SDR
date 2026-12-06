@@ -3,6 +3,8 @@
 
 // M17 protocol layers (see m17_proto.h), from the M17 specification 2.0.
 #include "dect2/m17/m17_proto.h"
+#include "dect2/packet/packet_ax25.h"
+#include "dect2/packet/packet_aprs.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -110,6 +112,64 @@ std::string decodeCallsign(uint64_t v) {
     while (v) { s += cs[v % 40]; v /= 40; }
     while (!s.empty() && s.back() == ' ') s.pop_back();
     return s;
+}
+
+static std::string hexAscii(const uint8_t* d, size_t n) {
+    const size_t shown = std::min<size_t>(n, 256);
+    std::string h, a;
+    char b[4];
+    for (size_t i = 0; i < shown; i++) {
+        snprintf(b, sizeof b, "%02X", d[i]);
+        if (i) h += ' ';
+        h += b;
+        a += (d[i] >= 32 && d[i] < 127) ? (char)d[i] : '.';
+    }
+    std::string s = h + " | " + a;
+    if (n > shown) s += " ... (" + std::to_string(n - shown) + " more bytes)";
+    return s;
+}
+
+std::string packetText(const uint8_t* d, size_t n, std::string& kind) {
+    if (n == 0) { kind = "packet"; return "empty packet"; }
+    const uint8_t proto = d[0];
+    const uint8_t* body = d + 1;
+    const size_t bn = n - 1;
+    if (proto == 0x05) {
+        size_t e = 0;
+        while (e < bn && body[e]) e++;
+        kind = "SMS";
+        return std::string((const char*)body, e);
+    }
+    if (proto == 0x01 || proto == 0x02) {
+        ax25::Frame f;
+        bool ok = ax25::parseFrame(body, bn, f);
+        if (!ok && bn > 2 && ax25::fcsOk(body, bn)) ok = ax25::parseFrame(body, bn - 2, f);   // a sender that kept the FCS
+        if (ok) {
+            std::string t = f.tnc2();
+            aprs::Info ai;
+            if (f.isUi() && aprs::parseFull(f.to.str(), f.info, ai) && !ai.summary.empty()) { kind = "APRS"; t += "  [" + ai.summary + "]"; }
+            else kind = "AX.25";
+            return t;
+        }
+        if (proto == 0x02 && bn >= 3) {   // the TNC-2 text form "FROM>TO,PATH:info"
+            const std::string s((const char*)body, bn);
+            const size_t gt = s.find('>'), col = s.find(':');
+            if (gt != std::string::npos && col != std::string::npos && gt < col && gt > 0) {
+                size_t comma = s.find(',');
+                if (comma == std::string::npos || comma > col) comma = col;
+                aprs::Info ai;
+                if (aprs::parseFull(s.substr(gt + 1, comma - gt - 1), s.substr(col + 1), ai) && !ai.summary.empty()) {
+                    kind = "APRS";
+                    return s + "  [" + ai.summary + "]";
+                }
+            }
+        }
+    }
+    static const char* names[] = {"raw", "AX.25", "APRS", "6LoWPAN", "IPv4", "SMS", "Winlink"};
+    kind = proto < 7 ? names[proto] : "packet";
+    char b[64];
+    snprintf(b, sizeof b, "packet type 0x%02X (%s), %zu bytes: ", proto, kind.c_str(), bn);
+    return std::string(b) + hexAscii(body, bn);
 }
 
 uint32_t golayEncode(uint16_t d) { d &= 0xFFF; return ((uint32_t)d << 12) | golayParity(d); }
