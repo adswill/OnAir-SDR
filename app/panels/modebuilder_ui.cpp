@@ -98,9 +98,22 @@ struct Registry {
 Registry R;
 
 // plays the Mode Builder test signal in a loop, at 0.5 peak (the source rounds to 8 bits)
+// the channel of the built-in test signal and of "Generate and decode" (Advanced under Test signal); the SNR and the frequency error come from the
+// app's test source settings (SynthConfig), so the SNR slider of the source works for custom modes too (#666)
+mb::Channel gTestChannel = mb::Channel::None;
+bool gTestContinuous = false;
+
 class LoopSynth : public dect2::ModeSynth {
 public:
-    LoopSynth(const mb::Definition& d, double fs) : fs_(fs > 0 ? fs : d.sampleRate), buf_(mb::synthLoop(d, fs_)) {
+    static mb::SynthOptions options(const dect2::SynthConfig& c) {
+        mb::SynthOptions o;
+        o.snrDb = c.snrDb;
+        o.cfoHz = c.cfoHz;
+        o.channel = gTestChannel;
+        o.continuous = gTestContinuous;
+        return o;
+    }
+    LoopSynth(const mb::Definition& d, double fs, const mb::SynthOptions& o) : fs_(fs > 0 ? fs : d.sampleRate), buf_(mb::synthLoop(d, fs_, o)) {
         float pk = 0;
         for (const auto& x : buf_) pk = std::max(pk, std::max(std::fabs(x.real()), std::fabs(x.imag())));
         if (pk > 0) for (auto& x : buf_) x *= 0.5f / pk;
@@ -124,7 +137,7 @@ void addRow(const Registered& r, const mb::Definition& d) {
     const double rate = std::max(d.sampleRate, std::max(4 * d.symbolRate, 2 * d.bandwidth()));
     dect2::registerPluginTuning(r.family + 2, "custom-" + r.id, r.name, 0.001, 300000, d.freqMhz, rate, std::max(0.001, d.bandwidth() / 1e6));
     // the built-in test signal of this mode: random frames of the definition, played over and over (#666)
-    dect2::registerPluginSynth(r.family + 2, [d](const dect2::SynthConfig&, double fs) { return std::unique_ptr<dect2::ModeSynth>(new LoopSynth(d, fs)); });
+    dect2::registerPluginSynth(r.family + 2, [d](const dect2::SynthConfig& c, double fs) { return std::unique_ptr<dect2::ModeSynth>(new LoopSynth(d, fs, LoopSynth::options(c))); });
 }
 
 bool loadRegistered(const Registered& r, mb::Definition& d, std::string& err) {
@@ -251,6 +264,8 @@ void testGenerated(bool save) {
     g.snrDb = S.genSnr;
     g.cfoHz = S.genCfo;
     g.clockPpm = S.genPpm;
+    g.channel = gTestChannel;
+    if (gTestContinuous) g.gapSymbols = 0;
     g.seed = (uint32_t)std::time(nullptr);
     const int n = std::clamp(S.genFrames, 1, 500);
     std::string savePath;
@@ -824,6 +839,18 @@ void testTab() {
     ImGui::InputFloat(tr("Frequency error (Hz)"), &S.genCfo, 0, 0, "%.0f");
     ImGui::SetNextItemWidth(110 * gUi);
     ImGui::InputFloat(tr("Clock error (ppm)"), &S.genPpm, 0, 0, "%.0f");
+    ImGui::PushID("testsig");
+    const bool advOpen = ImGui::CollapsingHeader(trw("Advanced"));
+    if (advOpen) {
+        const char* names[] = {tr("None"), tr("Flat fading"), tr("HF good"), tr("HF moderate"), tr("HF poor")};
+        int c = (int)gTestChannel;
+        ImGui::SetNextItemWidth(160 * gUi);
+        if (ImGui::Combo(tr("Fading channel"), &c, names, 5)) gTestChannel = (mb::Channel)c;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Two-path Rayleigh fading as on HF (ITU-R F.1487), applied before the noise. Used by Generate and decode and by the built-in test signal."));
+        ImGui::Checkbox(tr("Broadcast: no gaps between frames"), &gTestContinuous);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The carrier stays on and the frames follow each other without a pause, for ever on the built-in test signal."));
+    }
+    ImGui::PopID();
     ImGui::BeginDisabled(busy || !S.parsed.ok);
     if (ImGui::Button(tr("Generate and decode"))) testGenerated(false);
     ImGui::SameLine();
