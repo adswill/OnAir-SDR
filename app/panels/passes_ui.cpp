@@ -16,6 +16,7 @@
 #include "../ui/ease_logic.h"
 #include "gallery.h"
 #include "../adsb/adsb_map.h"
+#include "passes_split_logic.h"
 #include "dect2/geo/passes.h"
 #include "dect2/geo/doppler_fit.h"
 #include "dect2/lorasat/lorasat_presets.h"
@@ -184,6 +185,7 @@ struct State {
     int selSat = -1; double selAos = 0;
     std::string selName;                // selSat again after the list is rebuilt
     bool advanced = false;
+    float topFrac = 0;                  // 5.2: the share of the window for the top row, set by dragging the bar below it (0 = the default)
     bool bigMap = true;                 // 4.0: the world map in the middle of the window (passBigMap; replaces the Sky / Map switch, both show at once)
     adsbmap::View mapView;
     std::vector<int> mapSats;           // 4.0: the satellites chosen for the map (NORAD numbers, passMapSats), drawn with their orbits
@@ -399,6 +401,7 @@ void loadState() {
     S.showRetired = p.getB("passShowRetired", false);
     S.antenna = (unsigned)p.getD("passAntenna", dect2::BandAny);
     S.bigMap = p.getB("passBigMap", true);
+    S.topFrac = (float)p.getD("passTopFrac", 0);
     {   // the satellites on the map: the ISS and the Meteor-M weather satellites until the user chooses
         std::stringstream ms(p.getS("passMapSats", "25544,57166,59051"));
         for (std::string it; std::getline(ms, it, ',');) if (const int n = atoi(it.c_str()); n > 0) S.mapSats.push_back(n);
@@ -1787,7 +1790,7 @@ void drawWindow(App& a) {
     const bool showMap = S.bigMap && medium;
     const float leftW = wide ? 250 * gUi : 0.f;
     const float rightW = showMap ? std::max(300 * gUi, W * 0.26f) : W - leftW - (leftW > 0 ? gap : 0.f);
-    const float topH = std::floor(std::max(220 * gUi, (H - tlH) * (showMap ? 0.56f : 0.40f)));
+    const float topH = passsplit::topHeight(S.topFrac, showMap, H - tlH, 220 * gUi, 160 * gUi);
     if (wide) {
         ImGui::BeginChild("##satcol", ImVec2(leftW, topH));
         searchBox(a, -FLT_MIN);
@@ -1806,6 +1809,24 @@ void drawWindow(App& a) {
     ImGui::BeginChild("##passdetail", ImVec2(0, topH));
     passPanel(a, r, now, std::max(160.f, ImGui::GetContentRegionAvail().x), ImGui::GetContentRegionAvail().y);
     ImGui::EndChild();
+    {   // the bar between the top row and the pass list: drag to give the map (or the list) more room, double-click to put it back
+        const float barH = 6 * gUi;
+        ImGui::InvisibleButton("##passsplit", ImVec2(-FLT_MIN, barH));
+        const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+        if (hot) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Drag to resize the map. Double-click to reset."));
+        const ImVec2 a0 = ImGui::GetItemRectMin(), a1 = ImGui::GetItemRectMax();
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(a0.x, (a0.y + a1.y) * 0.5f), ImVec2(a1.x, (a0.y + a1.y) * 0.5f), ImGui::GetColorU32(hot ? ImGuiCol_SeparatorActive : ImGuiCol_Separator), hot ? 2.f : 1.f);
+        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0)) {
+            S.topFrac = passsplit::fracFor(topH + ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0).y, H - tlH);
+            ImGui::ResetMouseDragDelta(ImGuiMouseButton_Left);
+            S.topFrac = passsplit::fracFor(passsplit::topHeight(S.topFrac, showMap, H - tlH, 220 * gUi, 160 * gUi), H - tlH);
+        }
+        if (ImGui::IsItemDeactivated() || (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))) {
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && ImGui::IsItemHovered()) S.topFrac = 0;
+            plat::prefs().setD("passTopFrac", S.topFrac);
+        }
+    }
     if (!wide) {   // the satellite search and the groups above the list instead of in a column
         searchBox(a, 170 * gUi);
         ImGui::SameLine();
