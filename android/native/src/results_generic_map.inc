@@ -404,7 +404,7 @@ case 57: {
     cardIf(o, "Wifi Channel", t.wifiChannel);
     cardIf(o, "Ble Offset Hz", t.bleOffsetHz);
     cardIf(o, "Wifi Offset Hz", t.wifiOffsetHz);
-    { Table tb({"Mac", "Serial", "Session Id", "Caa Id", "Utm Id", "Ua Type", "Operator Id", "Self Id"}); int n = 0; for (auto it = t.drones.rbegin(); it != t.drones.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.mac), cell(e.serial), cell(e.sessionId), cell(e.caaId), cell(e.utmId), cell(e.uaType), cell(e.operatorId), cell(e.selfId)}); } if (n) addTable(o, "Drones", tb); }
+    { Table tb({"Mac", "Serial", "Session Id", "Caa Id", "Utm Id", "Operator Id", "Self Id", "Auth Hex"}); int n = 0; for (auto it = t.drones.rbegin(); it != t.drones.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.mac), cell(e.serial), cell(e.sessionId), cell(e.caaId), cell(e.utmId), cell(e.operatorId), cell(e.selfId), cell(e.authHex)}); } if (n) addTable(o, "Drones", tb); }
     { Table tb({"Wall Time", "Sec", "Transport", "Channel", "Mac", "Type", "Rssi", "Info"}); int n = 0; for (auto it = t.log.rbegin(); it != t.log.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.wallTime), cell(e.sec), cell(e.transport), cell(e.channel), cell(e.mac), cell(e.type), cell(e.rssi), cell(e.info)}); } if (n) addTable(o, "Log", tb); }
     break;
 }
