@@ -34,7 +34,7 @@ int main() {
     {   // an add-on prefix of the WSJT table rides in the grid field: "VP8/W1XYZ K1ABC" (k <= 450) and "W1XYZ VP8/K1ABC" (k > 450)
         int ng = 0;
         for (int pass = 0; pass < 2; pass++) {
-            const int k = 300 + (pass ? 450 : 0);   // "VP8" is the 300th of the 339 prefixes
+            const int k = 288 + (pass ? 450 : 0);   // "VP8" is the 288th of the 339 prefixes
             const int q = (k - 1) / 5;
             char g[5] = {(char)('A' + q / 10), 'R', (char)('0' + q % 10), (char)('5' + (k - 1) % 5), 0};
             CHECK(packGrid15(g, ng), "grid");
