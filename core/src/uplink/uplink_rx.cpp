@@ -51,6 +51,30 @@ struct UplinkReceiver::Impl {
     UplinkTelemetry tel;
     std::map<int, IntState> ints;
     std::map<uint32_t, AcState> acs;
+    std::map<uint32_t, double> pendingAc;   // addresses seen once: the address is AP xor parity, so a noise decode gives a random one that rarely repeats
+    double lastAcPrune = -1e9;
+    // true when the aircraft may be stored: an address is listed from its second sighting within 60 s; stale ones expire, 400 at most
+    bool admitAircraft(uint32_t addr, double sec) {
+        if (sec - lastAcPrune > 10.0 || sec < lastAcPrune) {
+            lastAcPrune = sec;
+            for (auto it = acs.begin(); it != acs.end();) it = (sec - it->second.pub.lastSec > 600.0 || sec < it->second.pub.lastSec) ? acs.erase(it) : std::next(it);
+            for (auto it = pendingAc.begin(); it != pendingAc.end();) it = (sec - it->second > 60.0 || sec < it->second) ? pendingAc.erase(it) : std::next(it);
+        }
+        if (acs.count(addr)) return true;
+        auto pd = pendingAc.find(addr);
+        if (pd == pendingAc.end() || sec - pd->second > 60.0) {
+            if (pendingAc.size() >= 2000) pendingAc.erase(pendingAc.begin());
+            pendingAc[addr] = sec;
+            return false;
+        }
+        pendingAc.erase(pd);
+        if (acs.size() >= 400) {
+            auto old = acs.begin();
+            for (auto it = acs.begin(); it != acs.end(); ++it) if (it->second.pub.lastSec < old->second.pub.lastSec) old = it;
+            acs.erase(old);
+        }
+        return true;
+    }
     std::deque<UplinkTcas> tcas;
     std::deque<UplinkLogLine> log;
     double lastDecode = -1e9, lastPulse = -1e9, cfoAcc = 0;
@@ -339,8 +363,8 @@ void UplinkReceiver::Impl::record(const UplinkEvent& e) {
         l.text = uplink::describe(u);
         const int key = u.ii >= 0 ? u.ii : u.si >= 0 ? 100 + u.si : -2;
         if (key != -2) hit(key, e.sec, e.levelDb, true, u.uf == 11 ? 0 : 1);
-        if (u.uf != 11) {
-            l.addr = u.addr;
+        if (u.uf != 11) l.addr = u.addr;
+        if (u.uf != 11 && admitAircraft(u.addr, e.sec)) {
             AcState& a = acs[u.addr];
             UplinkAircraft& p = a.pub;
             if (p.count == 0) { p.addr = u.addr; p.firstSec = e.sec; }
@@ -438,7 +462,7 @@ void UplinkReceiver::setEventCallback(std::function<void(const UplinkEvent&)> cb
 void UplinkReceiver::clear() {
     std::lock_guard<std::mutex> lk(p_->mu);
     Impl& p = *p_;
-    p.ints.clear(); p.acs.clear(); p.tcas.clear(); p.log.clear();
+    p.ints.clear(); p.acs.clear(); p.pendingAc.clear(); p.tcas.clear(); p.log.clear();
     const uint64_t s = p.tel.seq;
     const double r = p.tel.inputRate, ts = p.tel.timeSec;
     p.tel = UplinkTelemetry();

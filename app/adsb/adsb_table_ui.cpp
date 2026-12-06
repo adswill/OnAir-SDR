@@ -385,6 +385,14 @@ void detail(App& a) {
     kv(tr("track rate"), ac->hasTrackRate ? num(true, "%+.2f deg/s", ac->trackRateDps) : "-");
     kv(tr("QNH"), ac->hasBaroSet ? num(true, "%.1f hPa", ac->baroSetMb) : "-");
     kv(tr("humidity"), ac->hasHumidity ? num(true, "%.0f %%", ac->humidityPct) : "-");
+    {   // Comm-B 4,4 / 4,5 hazards (0 nil .. 3 severe), GNSS minus baro height, 1,0 and 1,7 capability: shown only when the aircraft sent them
+        static const char* kLvl[4] = {"nil", "light", "moderate", "severe"};
+        auto lvl = [&](const char* k, int v) { if (v >= 0 && v <= 3) kv(tr(k), kLvl[v]); };
+        lvl("turbulence", ac->turbulence); lvl("wind shear", ac->windShear); lvl("microburst", ac->microburst); lvl("icing", ac->icing); lvl("wake vortex", ac->wakeVortex);
+        if (ac->hasGnssDiff) { snprintf(b, sizeof b, "%+d ft", ac->gnssDiffFt); kv(tr("GNSS minus baro"), b); }
+        if (ac->subnetVersion >= 0) { snprintf(b, sizeof b, "%d", ac->subnetVersion); kv(tr("datalink version"), b); }
+        if (ac->gicbMask) { snprintf(b, sizeof b, "%06X", (unsigned)ac->gicbMask); kv(tr("GICB registers"), b); }
+    }
     if (ac->tsModes >= 0) {   // target state (TC 29): the modes the autopilot holds
         std::string ap;
         auto on = [&](int bit, const char* n) { if (ac->tsModes & bit) ap += std::string(ap.empty() ? "" : ", ") + tr(n); };

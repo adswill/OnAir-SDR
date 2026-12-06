@@ -65,6 +65,7 @@ private:
         bool key = dep[best] >= kMinDepth; for (int k = 0; k < 3; k++) if (k != best && dep[k] * kDominance > dep[best]) key = false;
         const double t = blocks_ * (double)kBlock / rate_;
         if (key) {
+            if (tone_ >= 0 && (ons_.size() >= 600 || t - t0_ > 60.0)) end(last_);                 // a stuck tone: close the passage so the element lists stay bounded
             if (tone_ < 0) { tone_ = best; t0_ = t; ons_.clear(); offs_.clear(); run_ = 0; keyed_ = false; depthSum_ = 0; depthN_ = 0; }
             if (best != tone_) { end(t); tone_ = best; t0_ = t; run_ = 0; keyed_ = false; depthSum_ = 0; depthN_ = 0; }   // another tone: a new passage
             if (!keyed_) { if (run_ > 0 && !ons_.empty()) offs_.push_back(run_); keyed_ = true; run_ = 0; }
@@ -87,7 +88,7 @@ private:
         const bool mixed = longest >= 1.8 * shortest;
         const double thr = std::sqrt(shortest * longest);
         int dots = 0, dashes = 0; for (int v : ons_) { if (mixed && v >= thr) dashes++; else if (mixed) dots++; else dots++; }
-        const double rate = (double)ons_.size() / std::max(dur - (offs_.empty() ? 0.0 : 0.0), 0.5);
+        const double rate = (double)ons_.size() / std::max(dur, 0.5);
         const double dashLen = longest * blk, dotLen = shortest * blk;
         Res r; r.ok = true; r.hz = kTones[tone]; r.name = kNames[tone]; r.depth = depthN_ ? depthSum_ / depthN_ : 0; r.dur = dur;
         bool fits = false;

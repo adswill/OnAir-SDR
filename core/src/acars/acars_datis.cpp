@@ -88,6 +88,10 @@ bool DatisBook::addText(const std::string& text, int64_t heard, const std::strin
         Row row;
         row.rep = r; row.heard = heard; row.source = source; row.blocks = 1; row.complete = closes(r.text);
         rows_[key] = row;
+        // bounded: drop replies older than 6 h (heard is wall time in seconds), then the oldest beyond 500
+        for (auto i = rows_.begin(); i != rows_.end();) i = (heard - i->second.heard > 6 * 3600 && i->first != key) ? rows_.erase(i) : std::next(i);
+        while (rows_.size() > 500) { auto o = rows_.begin(); for (auto i = rows_.begin(); i != rows_.end(); ++i) if (i->second.heard < o->second.heard) o = i; if (o->first == key) break; rows_.erase(o); }
+        if (pending_.size() > 500) pending_.clear();
         if (row.complete) pending_.erase(source); else pending_[source] = key;
         return true;
     }

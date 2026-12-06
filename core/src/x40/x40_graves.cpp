@@ -121,6 +121,9 @@ private:
             echoes_++;
             dopPts_.push_back({ev_.first, ev_.dopSum / ev_.frames});
             echoT_.push_back(ev_.first);
+            // only 24 h are plotted: drop older echoes so a long run does not grow without bound
+            { size_t k = 0; while (k < echoT_.size() && echoT_[k] < ev_.first - 86400.0) k++; if (k) echoT_.erase(echoT_.begin(), echoT_.begin() + k); }
+            { size_t k = 0; while (k < dopPts_.size() && dopPts_[k].first < ev_.first - 86400.0) k++; if (k) dopPts_.erase(dopPts_.begin(), dopPts_.begin() + k); }
             out->good(ev_.maxDb, carrierHz_);
             out->row("Meteor echo", fmt("%+.0f Hz", ev_.dopSum / ev_.frames), fmt("%.1f dB above noise, %.1f s, drift %+.0f Hz/s", ev_.maxDb, dur, drift), ev_.maxDb);
         }

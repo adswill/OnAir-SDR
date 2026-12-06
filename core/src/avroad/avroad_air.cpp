@@ -56,7 +56,7 @@ FanetFrame fanetParse(const uint8_t* p, size_t n) {
         if (h & 1) o++;
         std::string s = "service";
         if (h & 0x80) s += ", internet gateway";
-        if (m >= o + 6 && (h & 0x7E)) { f.hasPos = true; f.lat = s24(q + o) / 93206.0; f.lon = s24(q + o + 3) / 46603.0; o += 6; }
+        if (m >= o + 6) { f.hasPos = true; f.lat = s24(q + o) / 93206.0; f.lon = s24(q + o + 3) / 46603.0; o += 6; }
         if ((h & 0x40) && m > o) { s += fmt(", %.1f C", (int8_t)q[o] * 0.5); o++; }
         if ((h & 0x20) && m >= o + 3) {
             auto sp = [&](uint8_t v) { return (v & 0x7F) * 0.2f * (v & 0x80 ? 5 : 1); };
@@ -276,7 +276,7 @@ private:
         const OgnPacket o = ognParse(b);
         if (!o.addrParityOk) { out->bad(); return; }
         packets_++; if (fixed) repaired_++;
-        seen_[(uint32_t)o.addrType << 24 | o.address]++;
+        { const uint32_t k = (uint32_t)o.addrType << 24 | o.address; if (seen_.size() >= 4096 && !seen_.count(k)) seen_.erase(seen_.begin()); seen_[k]++; }   // bounded: parity-passing noise makes new addresses
         out->good();
         static const char* kType[4] = {"random", "ICAO", "FLARM", "OGN"};
         const std::string id = fmt("%06X %s", o.address, kType[o.addrType]);

@@ -10,7 +10,7 @@ and **Mode A/C** modes.
 | Input | How |
 |---|---|
 | UDP | **Listen** on a port (default 8600). Closed until you press Listen; listens on this computer only (loopback) unless **let other computers send** is ticked. A multicast group address makes it join the group (an address from 224.0.0.0 to 239.255.255.255). Each datagram holds one or more data blocks. |
-| File | **Open file...**: raw data blocks one after another, or a classic pcap capture (Ethernet, Linux cooked or raw IP; IPv4, not fragmented; UDP payloads). pcapng: save as pcap first (the mode says so). Files up to 512 MB, read on a worker thread. |
+| File | **Open file...**: raw data blocks one after another, or a classic pcap capture (Ethernet, Linux cooked or raw IP; IPv4, not fragmented; UDP payloads). pcapng: save as pcap first (the mode says so). Files up to 128 MB, read on a worker thread. |
 | Demo | **demo traffic**: made-up aircraft around the radar position in all three categories (a CAT 048 radar, a CAT 021 ground station, a CAT 062 track server), sent through the same decoder. |
 
 Only listen to a feed you are allowed to receive. Nothing is sent anywhere.
