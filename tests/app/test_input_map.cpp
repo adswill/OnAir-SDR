@@ -165,7 +165,7 @@ int main() {
         const int n = importText(f, txt, &bad);
         same = true;
         for (int i = 0; i < kActions; i++) same = same && f.bind[i] == e.bind[i] && f.alt[i] == e.alt[i];
-        check(same && bad.empty() && n == kActions + 4, "export / import round trip of every action");
+        check(same && bad.empty() && n == kActions + 5, "export / import round trip of every action");
         check(f.wheelFor(Area::Waterfall, C_Ctrl) == Wheel::Tune && f.stepHz == 12500 && f.wheelNotch == 3, "the wheel, step and notches round-trip");
         Settings g2;
         bad.clear();
