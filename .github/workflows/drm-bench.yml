@@ -3,7 +3,7 @@
 name: DRM bench
 on:
   push:
-    branches: [feat52-d10]   # a new workflow cannot be dispatched before it is on main
+    branches: ['drmbench/**']   # push a branch named drmbench/<anything> to run it (workflow_dispatch needs the file on main)
   workflow_dispatch:
     inputs:
       ref:
