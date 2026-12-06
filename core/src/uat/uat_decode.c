@@ -331,13 +331,14 @@ static const char *decode_dlac(uint8_t *data, unsigned bytelen)
             break;
         }
 
+        // bounded: leave room for the terminator (a tab symbol can add up to 63 spaces)
         if (tab) {
-            while (ch > 0)
+            while (ch > 0 && p < buf + sizeof(buf) - 1)
                 *p++ = ' ', ch--;
             tab = 0;
         } else if (ch == 28) { // tab
             tab = 1;
-        } else {
+        } else if (p < buf + sizeof(buf) - 1) {
             *p++ = dlac_alphabet[ch];
         }
 

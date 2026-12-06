@@ -392,7 +392,7 @@ bool AsterixReceiver::loadFile(const std::string& path, std::string& err) {
     const std::streamoff size = in.tellg();
     in.seekg(0);
     if (size <= 0) { err = "the file is empty"; return false; }
-    if (size > (std::streamoff)512 * 1024 * 1024) { err = "the file is larger than 512 MB"; return false; }
+    if (size > (std::streamoff)128 * 1024 * 1024) { err = "the file is larger than 128 MB"; return false; }
     std::vector<uint8_t> data((size_t)size);
     in.read((char*)data.data(), size);
     if (!in) { err = "cannot read the file"; return false; }

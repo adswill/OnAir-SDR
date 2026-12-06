@@ -25,7 +25,7 @@ public:
     }
     void reset() override {
         dec_.reset(); n_ = 0; mean_ = 0; var_ = 0; warm_ = 0; in_ = false; pul_.clear(); nextReport_ = kReportSec; have_ = false; cls_.clear(); cnt_ = 0; seen_ = 0;
-        pri_ = pw_ = scan_ = beamDeg_ = 0; staggerN_ = 0; prfHz_ = 0; spread_ = 0; ifHz_ = 0; levelDb_ = -120; lastEmit_.clear(); cand_.clear(); history_.clear(); nPulses_ = 0; lastPulseT_ = -1e9;
+        pri_ = pw_ = scan_ = beamDeg_ = 0; staggerN_ = 0; prfHz_ = 0; spread_ = 0; ifHz_ = 0; levelDb_ = -120; lastEmit_.clear(); cand_.clear(); nPulses_ = 0; lastPulseT_ = -1e9;
         spacings_.clear(); stagUs_.clear();
     }
     void feed(const cf32* x, size_t n) override { dec_.process(x, n, [&](cf32 a) { step(a); }); }
@@ -105,9 +105,8 @@ private:
     static double median(std::vector<double> v) { if (v.empty()) return 0; std::sort(v.begin(), v.end()); return v[v.size() / 2]; }
     void report(double t) {
         have_ = true;
-        history_.push_back({t, 0, 0, 0});
         // keep 30 s of pulses
-        while (!pul_.empty() && pul_.front().t < t - kScanWindow) pul_.erase(pul_.begin());
+        { size_t k = 0; while (k < pul_.size() && pul_[k].t < t - kScanWindow) k++; if (k) pul_.erase(pul_.begin(), pul_.begin() + k); }
         // pulses of the last 2 s for the PRI; the dominant PW class is the emitter
         std::vector<Pulse> w; for (auto& p : pul_) if (p.t > t - kPriWindow) w.push_back(p);
         std::string cls; double pri = 0, spread = 0; int stag = 0;
@@ -218,7 +217,7 @@ private:
     }
     Decimator dec_; double rate_ = 1, pkT_ = 0, startT_ = 0, nextReport_ = kReportSec, lastPulseT_ = -1e9, lastPri_ = 0, candPri_ = 0; uint64_t n_ = 0, warm_ = 0, nPulses_ = 0;
     float mean_ = 0, var_ = 0, pk_ = 0, levelDb_ = -120; cf32 prevA_{0, 0}, acc_{0, 0}; bool in_ = false, have_ = false; int cnt_ = 0, seen_ = 0, staggerN_ = 0;
-    std::vector<float> seg_; std::vector<Pulse> pul_, history_; std::vector<double> spacings_, stagUs_; std::string cls_, cand_, lastEmit_; double pri_ = 0, pw_ = 0, scan_ = 0, beamDeg_ = 0, prfHz_ = 0, spread_ = 0, ifHz_ = 0;
+    std::vector<float> seg_; std::vector<Pulse> pul_; std::vector<double> spacings_, stagUs_; std::string cls_, cand_, lastEmit_; double pri_ = 0, pw_ = 0, scan_ = 0, beamDeg_ = 0, prfHz_ = 0, spread_ = 0, ifHz_ = 0;
 };
 }
 

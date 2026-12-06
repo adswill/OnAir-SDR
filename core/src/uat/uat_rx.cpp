@@ -27,6 +27,7 @@ struct UatReceiver::Impl {
     bool snrInit = false;
     std::mutex rawMu;
     std::string rawPath;
+    std::ofstream rawF; uint64_t rawBytes = 0;   // kept open; the log stops growing at 64 MB
 };
 
 UatReceiver::UatReceiver() : p_(std::make_unique<Impl>()) {
@@ -37,8 +38,8 @@ UatReceiver::UatReceiver() : p_(std::make_unique<Impl>()) {
         {
             std::lock_guard<std::mutex> rk(p->rawMu);
             if (!p->rawPath.empty()) {
-                std::ofstream f(p->rawPath, std::ios::binary | std::ios::app);
-                if (f) f << uatRawLine(raw) << '\n';
+                if (!p->rawF.is_open()) { p->rawF.open(p->rawPath, std::ios::binary | std::ios::app); p->rawBytes = 0; }
+                if (p->rawF && p->rawBytes < (64ull << 20)) { const std::string line = uatRawLine(raw); p->rawF << line << '\n'; p->rawF.flush(); p->rawBytes += line.size() + 1; }
             }
         }
         p->tracker.apply(dec, raw.levelDbfs, raw.timeSec);
@@ -116,7 +117,7 @@ void UatReceiver::setLogCallback(std::function<void(const std::string&)> cb) {
 void UatReceiver::setReference(double la, double lo) { std::lock_guard<std::mutex> lk(p_->mu); p_->tracker.setReference(la, lo); }
 void UatReceiver::clearReference() { std::lock_guard<std::mutex> lk(p_->mu); p_->tracker.clearReference(); }
 void UatReceiver::setExpiry(double s) { std::lock_guard<std::mutex> lk(p_->mu); p_->tracker.setExpiry(s); }
-void UatReceiver::setRawLog(const std::string& path) { std::lock_guard<std::mutex> lk(p_->rawMu); p_->rawPath = path; }
+void UatReceiver::setRawLog(const std::string& path) { std::lock_guard<std::mutex> lk(p_->rawMu); p_->rawPath = path; if (p_->rawF.is_open()) p_->rawF.close(); }
 void UatReceiver::clearResults() { std::lock_guard<std::mutex> lk(p_->mu); p_->tracker.reset(); p_->seq++; }
 std::string UatReceiver::saveResults() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->tracker.saveResults(); }
 bool UatReceiver::loadResults(const std::string& blob) {

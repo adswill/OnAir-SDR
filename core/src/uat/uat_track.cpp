@@ -48,6 +48,11 @@ void UatTracker::apply(const UatDecoded& d, float levelDbfs, double timeSec) {
 
     if (d.kind == UatDecoded::Kind::Adsb || d.kind == UatDecoded::Kind::Tisb) {
         fi.address = d.ac.icao;
+        if (ac_.size() >= limits::kAircraft && !ac_.count(d.ac.icao)) {   // hard cap: drop the least recently heard
+            auto old = ac_.begin();
+            for (auto i = ac_.begin(); i != ac_.end(); ++i) if (i->second.last < old->second.last) old = i;
+            ac_.erase(old);
+        }
         Rec& r = ac_[d.ac.icao];
         UatAircraft& ac = r.ac;
         if (!ac.icao) ac.icao = d.ac.icao;

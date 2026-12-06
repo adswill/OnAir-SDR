@@ -10,6 +10,7 @@
 #include "dect2/geo/maidenhead.h"
 #include "dect2/results/results_io.h"
 #include "dect2/common/bits.h"
+#include "dect2/limits.h"
 #include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <cmath>
@@ -174,6 +175,11 @@ struct AdslReceiver::Impl {
         const uint32_t key = (uint32_t)p.amt << 24 | (p.addr & 0xFFFFFF);
         auto it = rec.find(key);
         if (it == rec.end() && !trusted) return;              // a repaired packet can only add to an aircraft already known
+        if (it == rec.end() && rec.size() >= limits::kAircraft) {      // hard cap: drop the least recently heard
+            auto old = rec.begin();
+            for (auto i = rec.begin(); i != rec.end(); ++i) if (i->second.lastSeen < old->second.lastSeen) old = i;
+            rec.erase(old);
+        }
         Rec& r = rec[key];
         const bool isNew = r.a.packets == 0;
         if (isNew) { r.a.id = p.addr & 0xFFFFFF; r.a.amt = p.amt; r.firstSeen = tnow; }

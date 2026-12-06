@@ -30,10 +30,10 @@ public:
             const float p = std::norm(x[i]);
             if (n_ < 2000) { noise_ += p; if (n_ == 1999) noise_ /= 2000; n_++; continue; }
             if (!inPulse_ && p > noise_ * kOn) {
-                inPulse_ = true; pStart_ = n_; pPeak_ = p;
+                inPulse_ = true; pStart_ = n_; pPeak_ = p; pw_.assign(1, p);
             } else if (inPulse_) {
-                pPeak_ = std::max(pPeak_, p);
-                if (p < noise_ * kOff || n_ - pStart_ > (int64_t)(fs_ * 200e-6)) { inPulse_ = false; pulse(pStart_, n_ - pStart_, pPeak_); }
+                pPeak_ = std::max(pPeak_, p); pw_.push_back(p);
+                if (p < noise_ * kOff || n_ - pStart_ > (int64_t)(fs_ * 200e-6)) { inPulse_ = false; pulse(pStart_, n_ - pStart_, pPeak_, halfWidth()); }
             }
             if (!inPulse_ && p < noise_ * 4) noise_ += (p - noise_) * (float)(1 / (fs_ * 0.2));
             n_++;
@@ -56,14 +56,21 @@ public:
 private:
     static constexpr float kOn = 20, kOff = 5;        // above the noise, in power
     struct Cross { double t; float peakDb, widthSec; };
-    void pulse(int64_t start, int64_t len, float peak) {
+    // pulse width at the half-power point (first to last sample at or above half the peak), as the x40 analyser measures it
+    int64_t halfWidth() const {
+        const float half = pPeak_ * 0.5f; int64_t a = -1, b = -1;
+        for (size_t i = 0; i < pw_.size(); i++) if (pw_[i] >= half) { if (a < 0) a = (int64_t)i; b = (int64_t)i; }
+        return a < 0 ? 1 : b - a + 1;
+    }
+    void pulse(int64_t start, int64_t len, float peak, int64_t widthSamples) {
+        (void)len;
         pulses_++;
         if (lastStart_ >= 0) {
             const double pri = (double)(start - lastStart_) / fs_;
             if (pri > 50e-6 && pri < 20e-3) { pris_.push_back((float)pri); if (pris_.size() > 400) pris_.pop_front(); }
         }
         lastStart_ = start;
-        widths_.push_back((float)(len / fs_ * 1e6)); if (widths_.size() > 200) widths_.pop_front();
+        widths_.push_back((float)(widthSamples / fs_ * 1e6)); if (widths_.size() > 200) widths_.pop_front();
         bucketPeak_ = std::max(bucketPeak_, peak);
         out->energy();
     }
@@ -135,6 +142,7 @@ private:
     double fs_ = 0;
     int64_t bucket_ = 0, n_ = 0, bucketAt_ = 0, pStart_ = 0, lastStart_ = -1;
     float noise_ = 0, pPeak_ = 0, bucketPeak_ = 0, widthNow_ = 0, prfNow_ = 0, beamDeg_ = 0, lastRotation_ = 0, lastVolumeSec_ = 0;
+    std::vector<float> pw_;
     bool inPulse_ = false, inCross_ = false;
     std::deque<std::pair<double, float>> buckets_;
     double ct_ = 0, cFrom_ = 0, ct2_ = 0, lastRow_ = -1e9, volumeStart_ = 0; float cw_ = 0, cp_ = 0; int gap_ = 0;

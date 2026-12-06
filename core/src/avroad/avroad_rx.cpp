@@ -51,11 +51,15 @@ struct AvRoadReceiver::Impl : Sink {
     void bad() override { nok++; lastEnergy = now(); }
     void energy() override { lastEnergy = now(); }
 
+    std::string note;   // why no decoder was built (sample rate below the mode minimum)
     void build() {
-        dec.reset(); isReady = false;
+        dec.reset(); isReady = false; note.clear();
         if (v < 0 || fs <= 0) return;
         const ModeTuning t = avRoadTuning(v);
-        if (fs < t.minSampleRate - 1) return;
+        if (fs < t.minSampleRate - 1) {
+            char b[96]; snprintf(b, sizeof b, "sample rate %.2f Msps is too low, this mode needs at least %.2f Msps", fs / 1e6, t.minSampleRate / 1e6);
+            note = b; return;
+        }
         dec = makeDecoder(v);
         if (!dec) return;
         dec->attach(this);
@@ -69,11 +73,13 @@ struct AvRoadReceiver::Impl : Sink {
         t.state = now() - lastGood < kDecodingSec ? 2 : now() - lastEnergy < kEnergySec ? 1 : 0;
         t.dataValid = t.state == 2;
         if (dec) dec->fill(t);
+        else if (!note.empty()) t.headline = note;
         if (v >= 0) t.rows.assign(rows[v].begin(), rows[v].end());
         std::lock_guard<std::mutex> lk(telMu);
         pub = std::move(t);
     }
     void feed(const cf32* x, size_t n) {
+        if (!isReady && !note.empty() && now() >= nextReport) { nextReport = now() + kReportSec; publish(); }
         if (!isReady || !n) return;
         mix.resize(n);
         double p = phase; const double dp = -2 * kPi * offsetHz / fs;

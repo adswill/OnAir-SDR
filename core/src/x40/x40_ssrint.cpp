@@ -103,7 +103,6 @@ private:
                 name = kModes[m].name; sp = p3->lead - p1.lead;
                 if (const Pulse* p4s = find(kModes[m].spacing + 2.0, kTolUs, 0.45, 1.3)) { (void)p4s; name += " + P4 (A/C-only all-call)"; }
                 else if (find(kModes[m].spacing + 2.0, kTolUs, 1.3, 2.2)) name += " + P4 (A/C/S all-call)";
-                else if (m == 2 || m == 4) {}                                                                                           // plain Mode A / C
             }
         }
         if (name.empty()) return;
@@ -126,6 +125,7 @@ private:
         res_ = r;
         out->row("Interrogations", fmt("%.0f /s", winCount_ / span), fmt("%s; P1 about %.0f dB over the floor", text.c_str(), lvl), (float)lvl);
         sidePts_.push_back({now, 100.0 * sideWin_ / winCount_});
+        if (sidePts_.size() > 1800) sidePts_.erase(sidePts_.begin(), sidePts_.begin() + (sidePts_.size() - 1800));   // one point per 2 s: keep the last hour
         counts_.clear(); spacingSum_.clear(); spacingN_.clear(); winStart_ = now; winCount_ = 0; lvlSum_ = 0; lvlN_ = 0; sideWin_ = 0;
     }
     double fs_ = 1, dt_ = 1, t_ = 0, lastRow_ = 0, winStart_ = 0, lvlSum_ = 0; float nf_ = 0, sm_ = 0, peak_ = 0; size_t n_ = 0, startIdx_ = 0, rp_ = 0, skip_ = 0; int winCount_ = 0, lvlN_ = 0, lowRun_ = 0, sideWin_ = 0; unsigned long long total_ = 0; bool inPulse_ = false, have_ = false;

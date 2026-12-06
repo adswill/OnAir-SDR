@@ -211,7 +211,7 @@ private:
 class GbasDec : public Decoder {
 public:
     bool configure(double fs) override { if (!ch_.configure(fs, 100e3, 13e3, 20e3)) return false; reset(); return true; }
-    void reset() override { ch_.reset(); n_ = 0; noise_ = 0; inB_ = false; bursts_.clear(); len_ = 0; line_ = ref_ = cf32(0, 0); memset(ma_, 0, sizeof ma_); maSum_ = 0; maW_ = 0; }
+    void reset() override { ch_.reset(); n_ = 0; noise_ = 0; inB_ = false; bursts_.clear(); frameT0_ = -1; len_ = 0; line_ = ref_ = cf32(0, 0); memset(ma_, 0, sizeof ma_); maSum_ = 0; maW_ = 0; }
     void feed(const cf32* x, size_t n) override {
         ch_.process(x, n, y_);
         for (const cf32& v : y_) {
@@ -247,14 +247,15 @@ private:
         bursts_.push_back(t);
         while (!bursts_.empty() && t - bursts_.front() > 2.0) bursts_.pop_front();
         std::vector<int> used(8, 0);
-        const double t0 = bursts_.front();
-        for (double b : bursts_) used[(int)(std::fmod(b - t0 + 0.0001, 0.5) / 0.0625) % 8] = 1;
+        if (frameT0_ < 0) frameT0_ = t;                // the frame is locked to the first burst, so slot numbers do not shift as the 2 s window slides
+        for (double b : bursts_) { double ph = std::fmod(b - frameT0_ + 0.0001, 0.5); if (ph < 0) ph += 0.5; used[(int)(ph / 0.0625) % 8] = 1; }
         int s = 0; for (int u : used) s += u;
         slots_ = s;
         frames_++;
         out->good(toDb(acc_ / (float)std::max<int64_t>(endAt - startAt_, 1) / std::max(noise_, 1e-12f)));
         if (frames_ % 16 == 1) out->row("Bursts", fmt("%.1f ms", dur * 1e3), fmt("%d of 8 slots busy, symbol rate %s", slots_, symOk_ ? "10 500 /s seen" : "not confirmed"), 0);
     }
+    double frameT0_ = -1;
     static constexpr int kMa = 100;
     float ma_[kMa] = {}, maSum_ = 0; int maW_ = 0;
     Chain ch_; std::vector<cf32> y_;
