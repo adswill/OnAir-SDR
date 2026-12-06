@@ -134,6 +134,7 @@ inline const char* radioBlurb(const std::string& board, const std::string& name)
         {"rsa", N_("Tektronix RSA306: a real-time spectrum analyser on USB 3, 9 kHz to 6.2 GHz. Needs Tektronix's RSA API library. Receive only.")},
         {"signalhound", N_("Signal Hound BB60, SP145 or SM200: a real-time spectrum analyser on USB 3 (a VSG60A: a signal generator, to transmit). Needs Signal Hound's API library.")},
         {"g33ddc", N_("WiNRADiO G33DDC: a direct-sampling receiver on USB 3 for long, medium and short wave up to 50 MHz, through the maker's library (Windows only). Receive only.")},
+        {"elad", N_("ELAD FDM-DUO: a short-wave transceiver whose USB I/Q port gives 192 kHz of spectrum. Receive only here; not yet tried on a real unit.")},
         {"hamlib", N_("A transceiver controlled over CAT, with its sound card for audio.")},
     };
     for (const R& r : k) if (b.find(r.key) != std::string::npos) return r.text;
