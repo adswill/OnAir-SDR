@@ -95,6 +95,8 @@ int main() {
     CHECK(usbFdList().size() == 1);
     CHECK(usbFdKindForId(0x0bda, 0x2838) == "rtlsdr" && usbFdKindForId(0x1d50, 0x6089) == "hackrf" && usbFdKindForId(0x1d50, 0x60a1) == "airspy" &&
           usbFdKindForId(0x03eb, 0x800c) == "airspyhf" && usbFdKindForId(0x1234, 1).empty());
+    // issue 180: the Astrometa DVB-T2/C stick (RTL2832P + R828D, 15f4:0131) and the HanfTek DAB+/FM stick (15f4:0133) are opened as RTL-SDRs
+    CHECK(usbFdKindForId(0x15f4, 0x0131) == "rtlsdr" && usbFdKindForId(0x15f4, 0x0133) == "rtlsdr" && usbFdKindForId(0x15f4, 0x0132).empty());
 
     // errno mapping
     CHECK(usbErrnoToLibusb(ETIMEDOUT) == kUsbTimeout && usbErrnoToLibusb(ENODEV) == kUsbNoDevice && usbErrnoToLibusb(ESHUTDOWN) == kUsbNoDevice &&
