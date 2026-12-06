@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -160,7 +161,27 @@ object TvPanel : ModePanel {
                 TvFullscreen(landscape = ratio >= 1.2f, onExit = { full = false }) { picture(Modifier.aspectRatio(ratio)) }
             } else picture(Modifier.fillMaxWidth().aspectRatio(ratio))
             Spacer(Modifier.height(6.dp))
-            if (st.selected != null) Chip(stringResource(R.string.tv_fullscreen), color = p.accent, onClick = { full = true })
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val pickTs = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) { openTsDocument(ctx, uri, tv) }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (st.selected != null) Chip(stringResource(R.string.tv_fullscreen), color = p.accent, onClick = { full = true })
+                Chip(stringResource(R.string.tv_open_ts), color = p.accent, onClick = { pickTs.launch(arrayOf("*/*")) })
+                if (st.file != null) Chip(stringResource(R.string.tv_live), color = p.accent, onClick = { tv.closeFile() })
+            }
+            if (st.fileLoading) Text(stringResource(R.string.tv_file_loading), color = p.muted, fontSize = 12.sp)
+            if (st.fileError) Text(stringResource(R.string.tv_file_failed), color = p.warn, fontSize = 13.sp)
+            st.file?.let { f ->
+                Text(stringResource(R.string.tv_file_playing, f.name), color = p.muted, fontSize = 12.sp)
+                if (f.t2mi) {
+                    Text(stringResource(R.string.tv_file_t2mi, "0x%X".format(f.t2miPid)), color = p.muted, fontSize = 12.sp)
+                    if (f.plps.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (plp in f.plps) Chip("PLP $plp", color = p.accent, selected = plp == f.plp) { tv.selectFilePlp(plp) }
+                    }
+                }
+            }
             Spacer(Modifier.height(6.dp))
             val sel = st.selected
             if (sel != null) {
@@ -232,3 +253,26 @@ object TvPanel : ModePanel {
         }
     }
 }
+
+/**
+ * Plays a document the user picked as a transport stream: through its file descriptor when the file system lets the core reopen it
+ * (/proc/self/fd), else from a copy in the cache. The descriptor stays open while the file plays.
+ */
+private fun openTsDocument(ctx: android.content.Context, uri: android.net.Uri, tv: TvController) {
+    val name = try { ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } } catch (_: Exception) { null } ?: (uri.lastPathSegment ?: "TS")
+    val scratch = java.io.File(ctx.cacheDir, "tv-scratch").apply { mkdirs() }.absolutePath
+    val pfd = try { ctx.contentResolver.openFileDescriptor(uri, "r") } catch (_: Exception) { null } ?: run { tv.openFile(name, "", scratch); return }
+    tvFileDescriptor?.close()
+    tvFileDescriptor = pfd
+    tv.openFile(name, "/proc/self/fd/${pfd.fd}", scratch) { ok ->
+        if (!ok) {   // the descriptor cannot be reopened (a provider that streams): play from a copy
+            try {
+                val copy = java.io.File(ctx.cacheDir, "tv-scratch/picked.ts")
+                ctx.contentResolver.openInputStream(uri)?.use { i -> copy.outputStream().use { o -> i.copyTo(o) } }
+                tv.openFile(name, copy.absolutePath, scratch)
+            } catch (_: Exception) { }
+        }
+    }
+}
+
+private var tvFileDescriptor: android.os.ParcelFileDescriptor? = null

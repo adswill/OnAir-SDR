@@ -176,3 +176,25 @@ class TvServicesTest {
         assertEquals(1, plain.subtitleTracks.size)
     }
 }
+
+/** The file info of a transport stream played from disk (#498): a T2-MI feed lists its PLPs, a bad answer is null. */
+class TvFileInfoTest {
+    @org.junit.Test fun t2miFileListsItsPlps() {
+        val f = TvFileInfo.parse("kcb.ts", """{"t2mi":true,"pid":4096,"plp":1,"plps":[0,1,2],"duration":12.5}""")!!
+        org.junit.Assert.assertTrue(f.t2mi)
+        org.junit.Assert.assertEquals(4096, f.t2miPid)
+        org.junit.Assert.assertEquals(1, f.plp)
+        org.junit.Assert.assertEquals(listOf(0, 1, 2), f.plps)
+        org.junit.Assert.assertEquals(12.5, f.durationSec, 1e-9)
+        org.junit.Assert.assertEquals("kcb.ts", f.name)
+    }
+    @org.junit.Test fun plainFileHasNoPlps() {
+        val f = TvFileInfo.parse("a.ts", """{"t2mi":false,"pid":-1,"plp":-1,"plps":[],"duration":0}""")!!
+        org.junit.Assert.assertFalse(f.t2mi)
+        org.junit.Assert.assertTrue(f.plps.isEmpty())
+    }
+    @org.junit.Test fun failureIsNull() {
+        org.junit.Assert.assertNull(TvFileInfo.parse("x.ts", ""))
+        org.junit.Assert.assertNull(TvFileInfo.parse("x.ts", "[1,2]"))
+    }
+}

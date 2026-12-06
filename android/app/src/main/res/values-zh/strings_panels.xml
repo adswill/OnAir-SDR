@@ -37,6 +37,12 @@
     <string name="tv_radio">广播</string>
     <string name="tv_scrambled">已加扰</string>
     <string name="tv_honesty">图像和声音由这部手机自带的解码器（Android MediaCodec）解码。OnAir SDR 不附带编解码器：手机没有解码器的格式会无声或黑屏，屏幕上会说明。宽带电视解调对手机负担很重：预计会发热、耗电快，较慢的手机可能跟不上。</string>
+    <string name="tv_open_ts">打开 TS 文件</string>
+    <string name="tv_live">回到实时</string>
+    <string name="tv_file_loading">正在读取文件……</string>
+    <string name="tv_file_failed">无法播放该文件。它必须是传输流 (.ts) 或 T2-MI 录制文件。</string>
+    <string name="tv_file_playing">正在播放 %1$s</string>
+    <string name="tv_file_t2mi">PID %1$s 上的 T2-MI 录制：播放其中一个 PLP 的传输流；可在下方选择其他 PLP。</string>
     <string name="tv_fullscreen">全屏</string>
     <string name="tv_exit_fullscreen">退出全屏</string>
     <string name="tv_fullscreen_on">正在全屏显示。按返回键回到此处。</string>
