@@ -19,7 +19,7 @@ class UpdateLogicTest {
         assertEquals("https://m.example/https://api.github.com/repos/adswill/OnAir-SDR/releases/latest", UpdateLogic.mirrorUrl("https://m.example/{url}", apiUrl))
         assertEquals("https://m.example/gh/" + dlUrl, UpdateLogic.mirrorUrl("https://m.example/gh", dlUrl))
         assertEquals("https://m.example/gh/" + dlUrl, UpdateLogic.mirrorUrl("https://m.example/gh/", dlUrl))
-        assertTrue(UpdateLogic.mirrorUrl("https://m.example/?u={urlenc}", dlUrl).endsWith("https%3A%2F%2Fgithub.com%2Fadswill%2FOnAir%2Freleases%2Fdownload%2Fv3.8.0%2FSHA256SUMS"))
+        assertTrue(UpdateLogic.mirrorUrl("https://m.example/?u={urlenc}", dlUrl).endsWith("https%3A%2F%2Fgithub.com%2Fadswill%2FOnAir-SDR%2Freleases%2Fdownload%2Fv3.8.0%2FSHA256SUMS"))
     }
 
     @Test fun mirrorRefusals() {
