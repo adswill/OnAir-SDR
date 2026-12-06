@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -67,6 +68,10 @@ data class UiPrefs(
     val onlyCapable: Boolean = false,
     /** The desktop's tuning toggle: true = a tap centres the radio on the touched frequency, false = normal (the view stays). */
     val centreTuning: Boolean = false,
+    /** Show the full row of spectrum buttons (BW, zoom out / in, centre). Off: one small toggle plus the BW and zoom chips (#810). */
+    val spectrumControls: Boolean = false,
+    /** Landscape / tablet: share of the width the spectrum gets (the divider is draggable). */
+    val landscapeSplit: Float = 0.58f,
     /** Step of the frequency buttons in Hz; 0 = from the mode's channel. */
     val stepHz: Double = 0.0,
     val onboardingDone: Boolean = false,
@@ -108,6 +113,8 @@ class UiPrefsStore(ctx: Context, private val scope: CoroutineScope) {
         val hideUnused = booleanPreferencesKey("hideUnused")
         val onlyCapable = booleanPreferencesKey("onlyCapable")
         val centre = booleanPreferencesKey("centreTuning")
+        val specControls = booleanPreferencesKey("spectrumControls")
+        val landSplit = floatPreferencesKey("landscapeSplit")
         val step = doublePreferencesKey("stepHz")
         val onboarding = booleanPreferencesKey("onboardingDone")
         val discovery = booleanPreferencesKey("discovery")
@@ -141,6 +148,8 @@ class UiPrefsStore(ctx: Context, private val scope: CoroutineScope) {
         hideUnused = p[K.hideUnused] ?: false,
         onlyCapable = p[K.onlyCapable] ?: false,
         centreTuning = p[K.centre] ?: false,
+        spectrumControls = p[K.specControls] ?: false,
+        landscapeSplit = (p[K.landSplit] ?: 0.58f).coerceIn(0.3f, 0.8f),
         stepHz = p[K.step] ?: 0.0,
         onboardingDone = p[K.onboarding] ?: false,
         discoveryOptIn = p[K.discovery] ?: false,
@@ -170,6 +179,8 @@ class UiPrefsStore(ctx: Context, private val scope: CoroutineScope) {
                     e[K.hideUnused] = v.hideUnused
                     e[K.onlyCapable] = v.onlyCapable
                     e[K.centre] = v.centreTuning
+                    e[K.specControls] = v.spectrumControls
+                    e[K.landSplit] = v.landscapeSplit
                     e[K.step] = v.stepHz
                     e[K.onboarding] = v.onboardingDone
                     e[K.discovery] = v.discoveryOptIn

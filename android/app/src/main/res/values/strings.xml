@@ -257,6 +257,10 @@
     <string name="look_current">Current (monospace)</string>
     <string name="look_clean">Clean</string>
     <string name="look_compact">Compact</string>
+    <string name="spectrum_controls_setting">Spectrum buttons</string>
+    <string name="spectrum_controls_help">Show the BW, zoom and centre buttons over the spectrum. Off: only a small toggle stays, so the spectrum gets the room (pinch and double tap still zoom).</string>
+    <string name="cd_spectrum_controls_hide">Hide spectrum buttons</string>
+    <string name="cd_spectrum_controls_show">Show spectrum buttons</string>
     <string name="tuning_centre_setting">Centre tuning</string>
     <string name="tuning_centre_help">On: the view follows the dial and dragging tunes. Off (normal): the view stays and the marker moves inside it.</string>
     <string name="reduce_motion">Reduce motion</string>

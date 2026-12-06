@@ -92,7 +92,7 @@ fun SettingsScreen(vm: ReceiverViewModel, onOpenLog: () -> Unit, onOpenAbout: ()
 /** What the settings screen changes; the view model in the app, a no-op in previews. */
 interface SettingsActions {
     fun setDark(on: Boolean); fun setFollowSystemTheme(on: Boolean); fun setTypeLook(l: TypeLook); fun setColormap(i: Int)
-    fun setRange(lo: Float, hi: Float); fun autoRange(); fun setPeakHold(on: Boolean); fun setCentreTuning(on: Boolean); fun setStepHz(hz: Double)
+    fun setRange(lo: Float, hi: Float); fun autoRange(); fun setPeakHold(on: Boolean); fun setCentreTuning(on: Boolean); fun setSpectrumControls(on: Boolean); fun setStepHz(hz: Double)
     fun setHideUnused(on: Boolean); fun setOnlyCapable(on: Boolean); fun setSound(volume: Float, muted: Boolean); fun setReduceMotion(on: Boolean)
     fun setSpeakDecodes(on: Boolean); fun setHighContrast(on: Boolean)
     fun setDiscovery(on: Boolean); fun setMapConsent(v: Int); fun setVerbose(on: Boolean); fun setAutoStart(on: Boolean)
@@ -107,6 +107,7 @@ private fun vmSettingsActions(vm: ReceiverViewModel) = object : SettingsActions 
     override fun autoRange() = vm.autoRange()
     override fun setPeakHold(on: Boolean) = vm.setPeakHold(on)
     override fun setCentreTuning(on: Boolean) = vm.setCentreTuning(on)
+    override fun setSpectrumControls(on: Boolean) = vm.setSpectrumControls(on)
     override fun setStepHz(hz: Double) = vm.setStepHz(hz)
     override fun setHideUnused(on: Boolean) = vm.setHideUnused(on)
     override fun setOnlyCapable(on: Boolean) = vm.setOnlyCapable(on)
@@ -161,6 +162,9 @@ fun SettingsContent(
         },
         SettingItem(1, stringResource(R.string.tuning_centre_setting), "tuning centre center normal tap click") {
             SwitchRow(stringResource(R.string.tuning_centre_setting), ui.centreTuning, vm::setCentreTuning, help = stringResource(R.string.tuning_centre_help))
+        },
+        SettingItem(1, stringResource(R.string.spectrum_controls_setting), "spectrum buttons zoom bandwidth bw plus minus centre hide show layout") {
+            SwitchRow(stringResource(R.string.spectrum_controls_setting), ui.spectrumControls, vm::setSpectrumControls, help = stringResource(R.string.spectrum_controls_help))
         },
         SettingItem(1, stringResource(R.string.step), "step frequency raster") {
             val names = StepChoices.map { if (it == 0.0) stringResource(R.string.step_auto_plain) else stepText(it) }

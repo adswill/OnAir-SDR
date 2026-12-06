@@ -12,6 +12,12 @@ import io.github.adswill.onair.ui.modes.PickerRow
 import io.github.adswill.onair.ui.nav.BackStack
 import io.github.adswill.onair.ui.nav.DeepLink
 import io.github.adswill.onair.ui.nav.Dest
+import io.github.adswill.onair.ui.receiver.SpectrumControl.BW
+import io.github.adswill.onair.ui.receiver.SpectrumControl.CENTRE
+import io.github.adswill.onair.ui.receiver.SpectrumControl.TOGGLE
+import io.github.adswill.onair.ui.receiver.SpectrumControl.ZOOM_IN
+import io.github.adswill.onair.ui.receiver.SpectrumControl.ZOOM_OUT
+import io.github.adswill.onair.ui.receiver.SpectrumControl.ZOOM_RESET
 import io.github.adswill.onair.ui.receiver.autoStepHz
 import io.github.adswill.onair.ui.receiver.viewWindow
 import org.junit.Assert.assertEquals
@@ -144,5 +150,23 @@ class PrefsAndCreditsTest {
         assertEquals("", people[0].link); assertEquals("A thing", people[0].what)
         val sup = Credits.parseSupporters("// x\ninline constexpr const char* kSupporters[] = {\n    \"ikkim\",\n    // \"not me\"\n    \"Jacco de Jong / NL\",\n};\n")
         assertEquals(listOf("ikkim", "Jacco de Jong / NL"), sup)
+    }
+}
+
+class SpectrumControlsTest {
+    @Test fun collapsedKeepsOnlyReadoutAndToggle() {
+        assertEquals(listOf(BW, TOGGLE), io.github.adswill.onair.ui.receiver.spectrumControls(false, 200e3, false, true))
+        assertEquals(listOf(TOGGLE), io.github.adswill.onair.ui.receiver.spectrumControls(false, 0.0, false, true))
+    }
+    @Test fun collapsedStillOffersZoomReset() {
+        assertEquals(listOf(BW, ZOOM_RESET, TOGGLE), io.github.adswill.onair.ui.receiver.spectrumControls(false, 200e3, true, true))
+    }
+    @Test fun expandedIsTheFullRow() {
+        assertEquals(listOf(BW, ZOOM_OUT, ZOOM_IN, ZOOM_RESET, CENTRE, TOGGLE), io.github.adswill.onair.ui.receiver.spectrumControls(true, 200e3, true, true))
+    }
+    @Test fun splitStaysUsable() {
+        assertEquals(0.3f, io.github.adswill.onair.ui.receiver.clampSplit(0.05f), 0f)
+        assertEquals(0.8f, io.github.adswill.onair.ui.receiver.clampSplit(0.99f), 0f)
+        assertEquals(0.58f, io.github.adswill.onair.ui.receiver.clampSplit(0.58f), 0f)
     }
 }

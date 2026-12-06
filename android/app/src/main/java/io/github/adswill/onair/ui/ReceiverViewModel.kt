@@ -237,6 +237,8 @@ class ReceiverViewModel(app: Application) : AndroidViewModel(app) {
     fun setHideUnused(on: Boolean) = uiStore.update { it.copy(hideUnused = on) }
     fun setOnlyCapable(on: Boolean) = uiStore.update { it.copy(onlyCapable = on) }
     fun setCentreTuning(on: Boolean) = uiStore.update { it.copy(centreTuning = on) }
+    fun setSpectrumControls(on: Boolean) = uiStore.update { it.copy(spectrumControls = on) }
+    fun setLandscapeSplit(f: Float) = uiStore.update { it.copy(landscapeSplit = f.coerceIn(0.3f, 0.8f)) }
     fun setStepHz(hz: Double) = uiStore.update { it.copy(stepHz = hz) }
     fun setDiscovery(on: Boolean) = uiStore.update { it.copy(discoveryOptIn = on) }
     fun setTypeLook(l: TypeLook) = uiStore.update { it.copy(typeLook = l) }

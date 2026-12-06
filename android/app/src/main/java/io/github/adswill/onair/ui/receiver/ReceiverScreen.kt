@@ -6,6 +6,7 @@ package io.github.adswill.onair.ui.receiver
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -88,16 +89,28 @@ fun ReceiverScreen(vm: ReceiverViewModel, onModeClick: () -> Unit, onToggle: () 
     val sheet by vm.settings.collectAsStateWithLifecycle()
     val spectrum = @Composable { m: Modifier -> SpectrumWaterfall(vm, ui.centreTuning, m, onToggleCentre = { vm.setCentreTuning(!ui.centreTuning) }) }
     if (layout.twoPane) {
-        Row(modifier.fillMaxSize().background(p.window)) {
-            Column(Modifier.weight(0.58f).fillMaxHeight()) {
+        BoxWithConstraints(modifier.fillMaxSize().background(p.window)) {
+          val totalW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+          var split by remember(ui.landscapeSplit) { mutableFloatStateOf(clampSplit(ui.landscapeSplit)) }
+          Row(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(split).fillMaxHeight()) {
                 ReceiverHeader(vm, compact = layout.shortHeight, onModeClick = onModeClick, onToggle = onToggle)
                 spectrum(Modifier.weight(1f).fillMaxWidth())
                 SoundStrip(vm)
             }
             if (showPanels) {
-                Box(Modifier.width(1.dp).fillMaxHeight().background(p.border))
-                PanelHost(vm, Modifier.weight(0.42f).fillMaxHeight())
+                val splitDesc = stringResource(R.string.cd_split_handle)
+                // a draggable divider: the user gives the spectrum more or less of the width (#810)
+                Box(
+                    Modifier.width(20.dp).fillMaxHeight().background(p.window).semantics { contentDescription = splitDesc }
+                        .pointerInput(totalW) {
+                            detectHorizontalDragGestures(onDragEnd = { vm.setLandscapeSplit(split) }) { _, dx -> split = clampSplit(split + dx / totalW) }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) { Box(Modifier.width(4.dp).height(40.dp).clip(RoundedCornerShape(2.dp)).background(p.border)) }
+                PanelHost(vm, Modifier.weight(1f - split).fillMaxHeight())
             }
+          }
         }
     } else {
         Column(modifier.fillMaxSize().background(p.window)) {

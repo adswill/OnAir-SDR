@@ -231,6 +231,10 @@
     <string name="look_current">当前（等宽）</string>
     <string name="look_clean">简洁</string>
     <string name="look_compact">紧凑</string>
+    <string name="spectrum_controls_setting">频谱按钮</string>
+    <string name="spectrum_controls_help">在频谱上显示带宽、缩放和居中按钮。关：只保留一个小开关，频谱获得更多空间（双指缩放和双击仍可用）。</string>
+    <string name="cd_spectrum_controls_hide">隐藏频谱按钮</string>
+    <string name="cd_spectrum_controls_show">显示频谱按钮</string>
     <string name="tuning_centre_setting">居中调谐</string>
     <string name="tuning_centre_help">开：视图跟随频率，拖动即调谐。关（常规）：视图不动，标记在其中移动。</string>
     <string name="reduce_motion">减少动画</string>
