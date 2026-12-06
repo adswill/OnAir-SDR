@@ -201,7 +201,9 @@ void parseAps(Frame& f, const uint8_t* p, size_t n) {
         f.apsCounter = p[i];
         f.hasAps = true;
     } else if (f.apsType == 2) {   // acknowledgement
-        if (n >= i + 6) {
+        if (fc & 0x10) {   // ack format bit: an acknowledgement of an APS command carries only the counter
+            if (n > i) f.apsCounter = p[i];
+        } else if (n >= i + 6) {
             f.apsDestEp = p[i]; i += 1;
             f.apsCluster = le16(p + i); i += 2;
             f.apsProfile = le16(p + i); i += 2;

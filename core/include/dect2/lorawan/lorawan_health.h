@@ -22,6 +22,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "dect2/common/evict_oldest.h"
 
 namespace dect2 {
 
@@ -55,6 +56,7 @@ public:
     struct Finding { std::string kind, key, text; int severity = 0; };
     void add(const LwHealthFrame& f, std::vector<Finding>& out) {
         if (!f.crcOk) return;
+        trim();
         const int64_t h = (int64_t)std::floor(f.t / 3600);
         while (hours_.size() > 48 && hours_.begin()->first < h) hours_.erase(hours_.begin());
         Hour& hr = hours_[h];
@@ -110,6 +112,12 @@ private:
     std::map<std::string, std::deque<double>> joinTimes_;
     std::map<std::string, double> lastAlert_;
     int64_t lastHour_ = 0;
+    static constexpr size_t kMaxDevices = 5000;   // ids come from unauthenticated frames: capped, oldest dropped
+    void trim() {
+        evictOldest(dev_, kMaxDevices, [](const LwDeviceHealth& d) { return d.last; }, [this](const std::string& k) { joinTimes_.erase(k); });
+        if (joinTimes_.size() > kMaxDevices) joinTimes_.clear();
+        if (lastAlert_.size() > kMaxDevices) evictOldest(lastAlert_, kMaxDevices, [](double t) { return t; });
+    }
 
     void alert(std::vector<Finding>& out, double t, const char* kind, const std::string& key, int sev, const std::string& text) {
         const std::string k = std::string(kind) + "|" + key;

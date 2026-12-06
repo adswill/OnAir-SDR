@@ -4094,6 +4094,9 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_g5_fix tests/twoway_fix/test_g5_fix.cpp)   # G5 audit fixes: POCSAG page limits, voice key CSV ids, CDMA Sync Channel parser and receiver edges
   target_link_libraries(test_g5_fix PRIVATE dect2core)
   add_test(NAME g5_fix COMMAND test_g5_fix)
+  add_executable(test_g6_fix tests/smart_fix/test_g6_fix.cpp)   # G6 audit fixes: hostile NDEF records, SCADA noise and caps, tracker caps, W-MBus VIFE / 0xFD, LoRaWAN plans
+  target_link_libraries(test_g6_fix PRIVATE dect2core)
+  add_test(NAME g6_fix COMMAND test_g6_fix)
   # tests/<mode>/test_<mode>_*.cpp: one test program each; tools/<mode>tool.cpp: the mode's generator / receiver tool
   foreach(m ${DECT2_MODES})
     file(GLOB DECT2_MODE_TESTS CONFIGURE_DEPENDS tests/${m}/test_${m}_*.cpp)

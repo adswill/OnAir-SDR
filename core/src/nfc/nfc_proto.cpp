@@ -246,13 +246,15 @@ static NdefRecord parseRecord(const std::vector<uint8_t>& m, size_t& p, size_t e
     const uint8_t typeLen = m[p++];
     uint32_t payLen = 0;
     if (sr) { if (p >= end) return r; payLen = m[p++]; }
-    else { if (p + 4 > end) return r; payLen = (uint32_t)((m[p] << 24) | (m[p+1] << 16) | (m[p+2] << 8) | m[p+3]); p += 4; }
+    else { if (p + 4 > end) return r; payLen = ((uint32_t)m[p] << 24) | ((uint32_t)m[p+1] << 16) | ((uint32_t)m[p+2] << 8) | (uint32_t)m[p+3]; p += 4; }
     uint8_t idLen = 0;
     if (il) { if (p >= end) return r; idLen = m[p++]; }
-    if (p + typeLen > end) return r;
+    if (p > end || typeLen > end - p) { p = end; return r; }
     r.type.assign(m.begin() + p, m.begin() + p + typeLen); p += typeLen;
-    p += idLen;   // skip the ID
-    if (p + payLen > end) payLen = (uint32_t)(end - p);
+    if (idLen > end - p) { p = end; r.type.clear(); return r; }   // the ID runs past the record: nothing after it can be trusted
+    r.id.assign(m.begin() + p, m.begin() + p + idLen); p += idLen;
+    r.mb = (hdr & 0x80) != 0; r.me = (hdr & 0x40) != 0; r.cf = (hdr & 0x20) != 0;
+    if (payLen > end - p) payLen = (uint32_t)(end - p);
     r.payload.assign(m.begin() + p, m.begin() + p + payLen); p += payLen;
 
     if (r.tnf == 0x01 && r.type == "T" && !r.payload.empty()) {   // well-known text
@@ -260,7 +262,24 @@ static NdefRecord parseRecord(const std::vector<uint8_t>& m, size_t& p, size_t e
         const int langLen = status & 0x3F;
         if ((int)r.payload.size() >= 1 + langLen) {
             r.lang.assign(r.payload.begin() + 1, r.payload.begin() + 1 + langLen);
-            r.text.assign(r.payload.begin() + 1 + langLen, r.payload.end());
+            const auto tb = r.payload.begin() + 1 + langLen;
+            if (status & 0x80) {   // UTF-16 text (BOM decides the byte order, big-endian without one): re-encoded as UTF-8
+                bool le = false; auto q = tb;
+                if (r.payload.end() - q >= 2) { if (q[0] == 0xFF && q[1] == 0xFE) { le = true; q += 2; } else if (q[0] == 0xFE && q[1] == 0xFF) q += 2; }
+                std::string o;
+                while (r.payload.end() - q >= 2) {
+                    uint32_t cp = le ? (q[0] | (q[1] << 8)) : ((q[0] << 8) | q[1]); q += 2;
+                    if (cp >= 0xD800 && cp < 0xDC00 && r.payload.end() - q >= 2) {
+                        const uint32_t lo = le ? (q[0] | (q[1] << 8)) : ((q[0] << 8) | q[1]);
+                        if (lo >= 0xDC00 && lo < 0xE000) { cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00); q += 2; } else cp = 0xFFFD;
+                    } else if (cp >= 0xD800 && cp < 0xE000) cp = 0xFFFD;
+                    if (cp < 0x80) o += (char)cp;
+                    else if (cp < 0x800) { o += (char)(0xC0 | (cp >> 6)); o += (char)(0x80 | (cp & 0x3F)); }
+                    else if (cp < 0x10000) { o += (char)(0xE0 | (cp >> 12)); o += (char)(0x80 | ((cp >> 6) & 0x3F)); o += (char)(0x80 | (cp & 0x3F)); }
+                    else { o += (char)(0xF0 | (cp >> 18)); o += (char)(0x80 | ((cp >> 12) & 0x3F)); o += (char)(0x80 | ((cp >> 6) & 0x3F)); o += (char)(0x80 | (cp & 0x3F)); }
+                }
+                r.text = o;
+            } else r.text.assign(tb, r.payload.end());
         }
     } else if (r.tnf == 0x01 && r.type == "U" && !r.payload.empty()) {   // well-known URI
         r.uri = ndefUriPrefix(r.payload[0]);

@@ -16,6 +16,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "dect2/common/evict_oldest.h"
 
 namespace dect2 {
 
@@ -48,6 +49,7 @@ public:
 
     void add(const HomeNetFrame& f) {
         expireAcks(f.t);
+        trim();
         if (f.isAck) {   // f.src acknowledges a frame from f.dst
             for (auto it = pend_.begin(); it != pend_.end(); ++it)
                 if (it->src == f.dst && it->dst == f.src && (f.seq < 0 || it->seq < 0 || it->seq == f.seq)) { pend_.erase(it); break; }
@@ -89,6 +91,12 @@ private:
     std::map<std::string, std::pair<double, int>> first_;
     std::map<std::string, std::deque<Rec>> recent_;
     std::deque<Pend> pend_;
+    static constexpr size_t kMaxNodes = 5000;   // node ids come from the air: capped, the longest-silent dropped
+    void trim() {
+        evictOldest(nodes_, kMaxNodes, [](const HomeNetNode& n) { return n.lastT; },
+                    [this](const std::string& k) { gaps_.erase(k); first_.erase(k); recent_.erase(k); });
+        while (pend_.size() > kMaxNodes) pend_.pop_front();
+    }
     void expireAcks(double now) {
         while (!pend_.empty() && now - pend_.front().t > ackWindow) {
             auto it = nodes_.find(pend_.front().src); if (it != nodes_.end()) it->second.ackMissing++;

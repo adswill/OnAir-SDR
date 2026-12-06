@@ -260,6 +260,7 @@ struct HalowReceiver::Impl {
                 n.hasSsid = !f.ssid.empty(); n.hidden = f.ssid.empty(); n.ssid = f.ssid;
                 if (!f.ssid.empty()) {
                     const uint32_t cr = wifi::crc32(reinterpret_cast<const uint8_t*>(f.ssid.data()), f.ssid.size());
+                    if (ssidByComp.size() >= 4096) ssidByComp.clear();   // spoofed beacons: bounded
                     ssidByComp[cr] = f.ssid;
                     for (HlNet& o : tel.nets) if (!o.hasSsid && o.comp == cr) { o.ssid = f.ssid; o.hasSsid = true; }
                 }

@@ -21,6 +21,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include "dect2/common/evict_oldest.h"
 
 namespace dect2 {
 
@@ -64,6 +65,9 @@ public:
         while (!air_.empty() && air_.begin()->first < hourSlot - 48) air_.erase(air_.begin());
         totalAir_ += air;
         if (!f.crcOk || f.from.empty()) return;
+        evictOldest(nodes_, kMaxNodes, [](const MeshCensusNode& x) { return x.last; });
+        if (routersSeen_.size() > kMaxNodes) routersSeen_.clear();
+        if (types_.size() > 64 && !types_.count(f.type)) types_.clear();
         MeshCensusNode& n = nodes_[f.from];
         if (n.id.empty()) { n.id = f.from; n.first = f.t; }
         n.last = std::max(n.last, f.t);
@@ -133,6 +137,7 @@ private:
     std::set<std::pair<std::string, uint32_t>> seen_;
     std::deque<uint32_t> seenOrder_;
     std::set<std::string> routersSeen_;
+    static constexpr size_t kMaxNodes = 5000;   // node ids come from the air: capped, the longest-silent dropped
     std::map<int64_t, double> air_;
     std::array<uint64_t, 24> hourOfDay_{};
     std::array<uint64_t, 8> hopHist_{};
