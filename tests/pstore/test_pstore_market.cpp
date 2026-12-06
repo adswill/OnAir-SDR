@@ -332,7 +332,7 @@ int main() {
             {"package asks for more", [](Env& e) { e.fake.plugins["demo"].pkg = makePackage("demo", "1.0.0", {"record", "spawn-process"}); }, "permissions"},
             {"package of another kind", [](Env& e) { e.fake.plugins["demo"].pkg = makePackage("demo", "1.0.0", {"record"}, "demo.so", true, "panel-lite"); }, "kind"},
             {"other platform", [](Env& e) { e.fake.plugins["demo"].platforms = {"windows"}; }, "not available for linux"},
-            {"too-new minimum", [](Env& e) { e.fake.plugins["demo"].minOnAir = "9.0"; }, "needs OnAir 9.0"},
+            {"too-new minimum", [](Env& e) { e.fake.plugins["demo"].minOnAir = "9.0"; }, "needs OnAir SDR 9.0"},
             {"unknown permission", [](Env& e) { e.fake.plugins["demo"].perms = {"record", "root"}; }, "does not know"},
             {"withdrawn", [](Env& e) { e.fake.plugins["demo"].status = "pulled"; }, "withdrawn"},
             {"tampered page", [](Env& e) { e.fake.tamper = true; }, "signature"},

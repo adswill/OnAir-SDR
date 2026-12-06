@@ -42,7 +42,7 @@ int main() {
     CHECK(p.blocksOk >= 2 && !p.packets.empty(), "%llu packets", (unsigned long long)p.blocksOk);
     if (!p.packets.empty()) {
         const CatsPacketRow& r = p.packets[0];
-        CHECK(r.callsign == "TEST" && r.ssid == 1 && r.hasGps && std::fabs(r.lat - 52.25) < 1e-4 && r.comment == "OnAir test balloon", "packet fields %s-%d %.5f", r.callsign.c_str(), r.ssid, r.lat);
+        CHECK(r.callsign == "TEST" && r.ssid == 1 && r.hasGps && std::fabs(r.lat - 52.25) < 1e-4 && r.comment == "OnAir SDR test balloon", "packet fields %s-%d %.5f", r.callsign.c_str(), r.ssid, r.lat);
     }
     CHECK(e.droppedSamples() == 0, "dropped %llu", (unsigned long long)e.droppedSamples());
     e.stop();

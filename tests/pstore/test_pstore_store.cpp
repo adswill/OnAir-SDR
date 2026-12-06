@@ -198,7 +198,7 @@ int main() {
         auto r = e.store->install("abi2", true);
         CHECK(!r.ok && has(r.error, "interface version"), "wrong ABI refused: %s", r.error.c_str());
         r = e.store->install("future", true);
-        CHECK(!r.ok && has(r.error, "OnAir 9.0.0"), "too-new minimum version refused: %s", r.error.c_str());
+        CHECK(!r.ok && has(r.error, "OnAir SDR 9.0.0"), "too-new minimum version refused: %s", r.error.c_str());
         r = e.store->install("winonly", true);
         CHECK(!r.ok && has(r.error, "not available for"), "other platform refused: %s", r.error.c_str());
         // the same registry seen from a Windows computer

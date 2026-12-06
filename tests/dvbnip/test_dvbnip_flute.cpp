@@ -205,7 +205,7 @@ static void documentTests() {
 
     Sif s;
     CHECK(parseSif(buildSif(t.sif), s) && s.streams.size() == 1 && s.streams[0].uris == t.sif.streams[0].uris && s.streams[0].carrierId == 1021 &&
-          s.streams[0].applications.size() == 1 && s.providerName == "OnAir Test", "SIF");
+          s.streams[0].applications.size() == 1 && s.providerName == "OnAir SDR Test", "SIF");
     DvbiServiceList l;
     CHECK(parseServiceList(buildServiceList(t.list), l) && l.services.size() == 2 && l.name == "Test FTA" && l.services[0].uniqueId == "tag:test.example,2024:svc1" &&
           l.services[0].uri == "https://dvb.gw/test.example/one.mpd" && l.services[1].name == "Test Two" && l.services[0].sourceType == "urn:dvb:metadata:source:dvb-dash" &&

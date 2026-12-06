@@ -44,7 +44,7 @@ static void testDirect() {
     for (const auto& au : aus) pd.accessUnit(au.data(), (int)au.size());
     CHECK(pd.seq() == 1, "one picture expected, seq %llu", (unsigned long long)pd.seq());
     CHECK(sameImage(pd.slide()), "pixels differ");
-    CHECK(pd.slide().name == "OnAir test slide", "name '%s'", pd.slide().name.c_str());
+    CHECK(pd.slide().name == "OnAir SDR test slide", "name '%s'", pd.slide().name.c_str());
     CHECK(pd.label() == "OnAir Melody - test tune", "label '%s'", pd.label().c_str());
     const uint64_t s1 = pd.seq();
     for (const auto& au : aus) pd.accessUnit(au.data(), (int)au.size());   // the carousel: the same object again is not a new picture

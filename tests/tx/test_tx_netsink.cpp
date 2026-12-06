@@ -123,7 +123,7 @@ int main() {
     // the sources of the radio list: UDP and TCP on the default port, on this computer, no typing
     {
         const auto v = onAirTxDevices();
-        CHECK(v.size() == 2 && v[0].name == "OnAir TX (UDP)" && v[1].name == "OnAir TX (TCP)", "two OnAir TX sources");
+        CHECK(v.size() == 2 && v[0].name == "OnAir SDR TX (UDP)" && v[1].name == "OnAir SDR TX (TCP)", "two OnAir TX sources");
         CHECK(v.size() == 2 && v[0].nativeArgs == "udp:127.0.0.1:" + std::to_string(kTxNetPort) && v[1].nativeArgs == "127.0.0.1:" + std::to_string(kTxNetPort), "default address");
         CHECK(v.size() == 2 && v[0].board == "iqstream" && v[0].tunesAtDial() && v[1].tunesAtDial(), "tunes at the sender's dial");
     }
