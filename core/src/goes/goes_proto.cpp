@@ -268,11 +268,17 @@ struct Assembler::Impl {
             const size_t bps = (size_t)h.bpp / 8;
             const uint64_t npx = (uint64_t)h.columns * (uint64_t)h.lines;
             if (npx > (uint64_t)12000 * 12000) im.error = "raw picture too large";
-            else if (j.data.size() < npx * bps) im.error = "short raw picture";   // checked before anything is allocated
             else {
-                im.width = h.columns; im.height = h.lines; im.precision = h.bpp; im.ok = true;
-                im.pix.assign((size_t)npx, 0);
-                for (size_t i = 0; i < im.pix.size(); i++) im.pix[i] = bps == 2 ? (uint16_t)be16(j.data.data() + 2 * i) : j.data[i];
+                // a short picture keeps the rows that arrived (a weak pass still shows its picture); memory follows the data received, not the header
+                const uint64_t rowBytes = (uint64_t)h.columns * bps;
+                const uint64_t rows = std::min<uint64_t>((uint64_t)h.lines, j.data.size() / rowBytes);
+                im.ok = rows == (uint64_t)h.lines;
+                if (!im.ok) im.error = "short raw picture";
+                if (rows > 0) {
+                    im.width = h.columns; im.height = (int)rows; im.precision = h.bpp;
+                    im.pix.assign((size_t)(rows * h.columns), 0);
+                    for (size_t i = 0; i < im.pix.size(); i++) im.pix[i] = bps == 2 ? (uint16_t)be16(j.data.data() + 2 * i) : j.data[i];
+                }
             }
         } else im.error = "the picture is not JPEG 2000 and not raw";
         std::lock_guard<std::mutex> lk(p.mu);
