@@ -526,6 +526,7 @@ void testInstall() {
         CHECK(m.installBytes(zipStore({{"manifest.json", std::vector<uint8_t>(mf2.begin(), mf2.end())}, {base(gFake), libBytes}}), id, err), "update: %s", err.c_str());
         CHECK(fs::exists(pd / "data" / "keep.txt") && readAll((pd / "data" / "keep.txt").string()) == "saved", "update keeps the plugin's data folder");
         Entry e; m.find("fake", e);
+        { std::string pe; CHECK(probeLibrary(e.libraryPath, e.m, pe), "new build loads: %s", pe.c_str()); }
         CHECK(e.m.version == "1.3.0", "manifest refreshed after update");
         auto sv = m.settings("fake");
         CHECK(sv && sv->set("gain", "30") && sv->number("gain", -1) == 30, "settings follow the new manifest range");
@@ -533,7 +534,8 @@ void testInstall() {
         std::vector<uint8_t> badBytes(bad.begin(), bad.end());
         CHECK(m.installBytes(zipStore({{"manifest.json", std::vector<uint8_t>(mf2.begin(), mf2.end())}, {base(gFake), badBytes}}), id, err), "update with another build: %s", err.c_str());
         m.find("fake", e);
-        CHECK(!e.valid && e.error.find("ABI") != std::string::npos, "the updated library is the one loaded, not the cached old one: valid=%d '%s'", (int)e.valid, e.error.c_str());
+        std::string perr;
+        CHECK(!probeLibrary(e.libraryPath, e.m, perr) && perr.find("ABI") != std::string::npos, "the updated library is the one loaded, not the cached old one: '%s'", perr.c_str());
     }
     // G8-4: a file over the limit is refused by its size before it is read
     {
