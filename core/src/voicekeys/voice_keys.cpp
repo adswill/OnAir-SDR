@@ -144,7 +144,9 @@ std::vector<std::string> splitCsvLine(const std::string& line) {
 }
 long toLong(const std::string& s, long dflt) {
     if (s.empty()) return dflt;
-    try { return std::stol(s, nullptr, 0); } catch (...) { return dflt; }
+    // base 10, so "0100" is 100 and not octal 64; hexadecimal only when written with an explicit 0x
+    const bool hex = s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
+    try { return std::stol(s, nullptr, hex ? 16 : 10); } catch (...) { return dflt; }
 }
 } // namespace
 

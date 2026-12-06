@@ -45,8 +45,9 @@ const char* action(unsigned code) {
 bool klw(const uint8_t* p, size_t n, Message& m) {
     std::vector<uint8_t> loco;
     const uint8_t *command = nullptr, *parameter = nullptr;
+    if (n != 6 && n != 11 && n != 15 && n != 17) return false;   // every branch below reads inside these lengths only
     if (n == 6) { loco.assign(p, p + 2); command = p + 2; parameter = p + 4; }
-    else if (n == 11 || (n == 17 && (p[5] == 0xA1 || p[5] == 0xA2))) {
+    else if (n == 11 || (n == 17 && n > 5 && (p[5] == 0xA1 || p[5] == 0xA2))) {
         loco.assign(p, p + 4); command = p + 4; parameter = p + 9;
         if (p[6] == 0xAA && p[7] == 0xAA && p[8] == 0xA0 && n == 11) {
             loco.resize(2); m.extra = hex(p + 2, 2) + hex(p + 6, 3);

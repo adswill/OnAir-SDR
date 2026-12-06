@@ -169,12 +169,18 @@ void PocsagParser::clearCopies() { groups_.clear(); raw_.clear(); combinedMessag
 
 void PocsagParser::flush(std::vector<PagerMessage>& out) { hasTerm_ = false; finish(out); }
 
+namespace { constexpr size_t kMaxPageWords = 100;   // longest page kept open (about 285 characters)
+            constexpr int kMaxFailedRun = 8; }         // failed words in a row that close the page
+
 void PocsagParser::word(uint32_t raw, int slot, std::vector<PagerMessage>& out) {
     const PocsagWord c = pocsagClassify(raw);
     if (c.kind == PocsagWord::Failed) {
         // a message word we cannot repair keeps the page open: its 20 bits become a gap, filled in when a later message word arrives
         failed++;
-        if (have_) { damaged_ = true; gap_++; raw_.push_back(raw); }
+        if (have_) {
+            damaged_ = true; gap_++; raw_.push_back(raw);
+            if (gap_ > kMaxFailedRun || raw_.size() >= kMaxPageWords) { hasTerm_ = false; finish(out); }   // a noisy channel must not keep the page open for ever
+        }
         return;
     }
     if (c.fixed) fixed++; else ok++;
@@ -190,6 +196,7 @@ void PocsagParser::word(uint32_t raw, int slot, std::vector<PagerMessage>& out) 
         bits_.clear(); bad_.clear();
         raw_.assign(1, raw);
     } else if (have_) {
+        if (raw_.size() >= kMaxPageWords) { hasTerm_ = false; finish(out); return; }   // longest legal page: close it, the rest is not part of it
         raw_.push_back(raw);
         for (; gap_ > 0; gap_--) for (int i = 0; i < 20; i++) { bits_.push_back(0); bad_.push_back(1); }     // keeps the later bits where they belong
         for (int i = 19; i >= 0; i--) { bits_.push_back((uint8_t)((c.a >> i) & 1)); bad_.push_back(0); }
