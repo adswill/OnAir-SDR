@@ -44,7 +44,7 @@ bool decodePng(const uint8_t* d, size_t n, int& w, int& h, std::vector<uint8_t>&
         else if (!memcmp(type, "IEND", 4)) break;
         pos += 12 + (size_t)len;
     }
-    if (W == 0 || H == 0 || W > 16384 || H > 16384 || interlace > 1 || idat.size() < 2) return false;
+    if (W == 0 || H == 0 || W > 16384 || H > 16384 || (uint64_t)W * H > 4096ull * 4096ull || interlace > 1 || idat.size() < 2) return false;
     int chans;
     bool depthOk;
     switch (ctype) {

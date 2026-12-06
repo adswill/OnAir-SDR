@@ -30,7 +30,13 @@ uint8_t crc8Mux(const uint8_t* d, size_t n) {
     return crc;
 }
 
-int takeBits(const uint8_t* p, int& bitPos, int nbits) {
+// Reads past `limit` (in bits) fail: bitPos is pushed past the limit and 0 is returned, so callers
+// check `bp > limit` once at the end.
+int takeBits(const uint8_t* p, int& bitPos, int nbits, int limit = 0x3FFFFFFF) {
+    if (bitPos + nbits > limit) {
+        bitPos = limit + 1;
+        return 0;
+    }
     int v = 0;
     for (int i = 0; i < nbits; i++) {
         const int bi = bitPos++;
@@ -59,20 +65,22 @@ MfsHead parseMfs(const uint8_t* p, size_t n) {
                             (uint32_t)p[hdrLen + 2] << 8 | (uint32_t)p[hdrLen + 3];
     if (crc32Mpeg2(p, (size_t)hdrLen) != stored) return h;
     int bp = 40;
-    takeBits(p, bp, 5);
-    takeBits(p, bp, 5);
-    const int mfId = takeBits(p, bp, 6);
-    takeBits(p, bp, 2);
-    const int next = takeBits(p, bp, 1);
-    takeBits(p, bp, 3);
-    takeBits(p, bp, 2);
-    for (int i = 0; i < 6; i++) takeBits(p, bp, 4);
-    takeBits(p, bp, 4);
-    const int nsf = takeBits(p, bp, 4);
-    if (nsf < 1 || nsf > 15) return h;
+    const int lim = hdrLen * 8;
+    takeBits(p, bp, 5, lim);
+    takeBits(p, bp, 5, lim);
+    const int mfId = takeBits(p, bp, 6, lim);
+    takeBits(p, bp, 2, lim);
+    const int next = takeBits(p, bp, 1, lim);
+    takeBits(p, bp, 3, lim);
+    takeBits(p, bp, 2, lim);
+    for (int i = 0; i < 6; i++) takeBits(p, bp, 4, lim);
+    takeBits(p, bp, 4, lim);
+    const int nsf = takeBits(p, bp, 4, lim);
+    if (nsf < 1 || nsf > 15 || bp > lim) return h;
     int payload = 0;
-    for (int s = 0; s < nsf; s++) payload += takeBits(p, bp, 24);
-    if (next) takeBits(p, bp, 40);
+    for (int s = 0; s < nsf; s++) payload += takeBits(p, bp, 24, lim);
+    if (next) takeBits(p, bp, 40, lim);
+    if (bp > lim) return h;
     h.total = hdrLen + 4;
     h.mfId = mfId;
     h.payload = payload;
@@ -99,59 +107,64 @@ SubHead parseSub(const uint8_t* sf, size_t n) {
     const int startInd = (flags >> 7) & 1, vidInd = (flags >> 6) & 1, audInd = (flags >> 5) & 1;
     const int dataInd = (flags >> 4) & 1, extInd = (flags >> 3) & 1;
     int bp = 16;
-    if (startInd) h.startTime = (uint32_t)takeBits(sf, bp, 32);
+    const int lim = hdrLen * 8;
+    if (startInd) h.startTime = (uint32_t)takeBits(sf, bp, 32, lim);
     int nVid = 0, nAud = 0;
     if (vidInd) {
-        h.vidLen = takeBits(sf, bp, 21);
-        nVid = takeBits(sf, bp, 3);
+        h.vidLen = takeBits(sf, bp, 21, lim);
+        nVid = takeBits(sf, bp, 3, lim);
     }
     if (audInd) {
-        h.audLen = takeBits(sf, bp, 21);
-        nAud = takeBits(sf, bp, 3);
+        h.audLen = takeBits(sf, bp, 21, lim);
+        nAud = takeBits(sf, bp, 3, lim);
     }
     if (dataInd) {
-        h.dataLen = takeBits(sf, bp, 21);
-        takeBits(sf, bp, 3);
+        h.dataLen = takeBits(sf, bp, 21, lim);
+        takeBits(sf, bp, 3, lim);
     }
     if (extInd) {
         for (int i = 0; i < nVid; i++) {
-            const int algo = takeBits(sf, bp, 3);
+            const int algo = takeBits(sf, bp, 3, lim);
             if (i == 0) h.vidAlgo = algo;
-            const int br = takeBits(sf, bp, 1), disp = takeBits(sf, bp, 1), res = takeBits(sf, bp, 1),
-                      fr = takeBits(sf, bp, 1);
-            takeBits(sf, bp, 1);
-            if (br) takeBits(sf, bp, 16);
+            const int br = takeBits(sf, bp, 1, lim), disp = takeBits(sf, bp, 1, lim), res = takeBits(sf, bp, 1, lim),
+                      fr = takeBits(sf, bp, 1, lim);
+            takeBits(sf, bp, 1, lim);
+            if (br) takeBits(sf, bp, 16, lim);
             if (disp) {
-                takeBits(sf, bp, 6);
-                takeBits(sf, bp, 6);
-                takeBits(sf, bp, 3);
-                takeBits(sf, bp, 1);
+                takeBits(sf, bp, 6, lim);
+                takeBits(sf, bp, 6, lim);
+                takeBits(sf, bp, 3, lim);
+                takeBits(sf, bp, 1, lim);
             }
             if (res) {
-                takeBits(sf, bp, 4);
-                takeBits(sf, bp, 10);
-                takeBits(sf, bp, 10);
+                takeBits(sf, bp, 4, lim);
+                takeBits(sf, bp, 10, lim);
+                takeBits(sf, bp, 10, lim);
             }
             if (fr) {
-                takeBits(sf, bp, 4);
-                takeBits(sf, bp, 4);
+                takeBits(sf, bp, 4, lim);
+                takeBits(sf, bp, 4, lim);
             }
         }
         for (int j = 0; j < nAud; j++) {
-            const int algo = takeBits(sf, bp, 4);
+            const int algo = takeBits(sf, bp, 4, lim);
             if (j == 0) h.audAlgo = algo;
-            const int br = takeBits(sf, bp, 1), sr = takeBits(sf, bp, 1), desc = takeBits(sf, bp, 1);
-            takeBits(sf, bp, 1);
+            const int br = takeBits(sf, bp, 1, lim), sr = takeBits(sf, bp, 1, lim), desc = takeBits(sf, bp, 1, lim);
+            takeBits(sf, bp, 1, lim);
             if (br) {
-                takeBits(sf, bp, 14);
-                takeBits(sf, bp, 2);
+                takeBits(sf, bp, 14, lim);
+                takeBits(sf, bp, 2, lim);
             }
             if (sr) {
-                takeBits(sf, bp, 4);
-                takeBits(sf, bp, 4);
+                takeBits(sf, bp, 4, lim);
+                takeBits(sf, bp, 4, lim);
             }
-            if (desc) takeBits(sf, bp, 24);
+            if (desc) takeBits(sf, bp, 24, lim);
         }
+    }
+    if (bp > lim) {
+        h.vidLen = h.audLen = h.dataLen = 0;
+        return h;
     }
     h.ok = true;
     h.headerBytes = hdrLen + 4;
@@ -501,20 +514,22 @@ bool MfsToTs::feedFrame(const uint8_t* mfs, size_t n) {
 
     // Subframe lengths from the header bit-stream again (parseMfs only summed them).
     int bp = 40;
-    takeBits(mfs, bp, 5);
-    takeBits(mfs, bp, 5);
-    takeBits(mfs, bp, 6);
-    takeBits(mfs, bp, 2);
-    const int next = takeBits(mfs, bp, 1);
-    takeBits(mfs, bp, 3);
-    takeBits(mfs, bp, 2);
-    for (int i = 0; i < 6; i++) takeBits(mfs, bp, 4);
-    takeBits(mfs, bp, 4);
-    const int nsf = takeBits(mfs, bp, 4);
+    const int lim = (head.total - 4) * 8;
+    takeBits(mfs, bp, 5, lim);
+    takeBits(mfs, bp, 5, lim);
+    takeBits(mfs, bp, 6, lim);
+    takeBits(mfs, bp, 2, lim);
+    const int next = takeBits(mfs, bp, 1, lim);
+    takeBits(mfs, bp, 3, lim);
+    takeBits(mfs, bp, 2, lim);
+    for (int i = 0; i < 6; i++) takeBits(mfs, bp, 4, lim);
+    takeBits(mfs, bp, 4, lim);
+    const int nsf = takeBits(mfs, bp, 4, lim);
     std::vector<int> lens(nsf);
-    for (int s = 0; s < nsf; s++) lens[s] = takeBits(mfs, bp, 24);
-    if (next) takeBits(mfs, bp, 40);
+    for (int s = 0; s < nsf; s++) lens[s] = takeBits(mfs, bp, 24, lim);
+    if (next) takeBits(mfs, bp, 40, lim);
 
+        if (bp > lim) return false;
     const uint8_t* cur = mfs + head.total;
     bool tablesDue = false;
     for (int s = 0; s < nsf; s++) {
@@ -526,6 +541,10 @@ bool MfsToTs::feedFrame(const uint8_t* mfs, size_t n) {
             continue;
         }
         st_.subframes++;
+        if (sh.vidLen < 0 || sh.audLen < 0 || (int64_t)sh.vidLen + sh.audLen > (int64_t)L - sh.headerBytes) {
+            cur += L;   // lengths claim more than the subframe holds
+            continue;
+        }
         const uint8_t* body = cur + sh.headerBytes;
         const bool haveVid = sh.vidLen > 0 && (sh.vidAlgo < 0 || sh.vidAlgo == 1);
         const bool haveAud = sh.audLen > 0 && sh.audAlgo >= 0 && sh.audAlgo <= 2;
