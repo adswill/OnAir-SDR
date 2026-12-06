@@ -192,5 +192,5 @@ int main() {
         }
     }
     if (abiFails) return 1;
-    return golden::check("ais_proto_rs", dig, 0x83ee07b4ec42ad84ull, !e);
+    return golden::check("ais_proto_rs", dig, 0x5a7de9f4cc34f161ull, !e);
 }

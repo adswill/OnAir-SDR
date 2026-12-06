@@ -82,7 +82,7 @@ std::string baudotUnpack(uint64_t v, int n);
 // the 5 bit shortened Baudot of the aircraft operator designator (letters only)
 std::string baudot5Unpack(uint64_t v, int n);
 
-std::string countryOfMid(int mid);   // never empty: "MID nnn" when the MID is not in the table
+std::string countryOfMid(int mid);   // "MID nnn" when a MID of 201-775 is in no table, "" outside that range
 bool midInItuRange(int mid);         // 201..775, the ITU-R maritime identification digit range (noise filter for repaired words only)
 std::string protocolName(bool user, int code, std::string* type);
 std::string bitsToHex(const std::vector<uint8_t>& bits, int first, int last);   // bits first..last (1-based, inclusive), padded with zeros on the right to whole hex digits

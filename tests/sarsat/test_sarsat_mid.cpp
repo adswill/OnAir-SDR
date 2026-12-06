@@ -30,6 +30,7 @@ int main() {
     for (int mid : {355, 356, 357, 374, 359, 501, 607, 608, 618, 635}) CHECK(!countryOfMid(mid).empty() && countryOfMid(mid).compare(0, 4, "MID ") != 0, "MID %d", mid);
     // an unallocated MID is shown by number, never as an empty name
     CHECK(countryOfMid(299) == "MID 299", "299 is '%s'", countryOfMid(299).c_str());
+    CHECK(countryOfMid(1).empty() && countryOfMid(800).empty(), "no MID outside 201-775");
     CHECK(midInItuRange(201) && midInItuRange(775) && !midInItuRange(200) && !midInItuRange(776) && !midInItuRange(0), "ITU range");
 
     // a beacon of a MID that was missing decodes, with its country

@@ -147,7 +147,7 @@ std::string countryOfMid(int mid) {
     // beacon from a newly assigned MID must still show), it is shown as "MID nnn"
     const char* c = dect2::marine::midCountry(mid);
     if (c && *c) return c;
-    return "MID " + std::to_string(mid);
+    return midInItuRange(mid) ? "MID " + std::to_string(mid) : "";   // outside 201-775 no MID exists: nothing to name
 }
 
 std::string protocolName(bool user, int code, std::string* type) {
