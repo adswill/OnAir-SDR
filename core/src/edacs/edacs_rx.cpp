@@ -75,6 +75,12 @@ struct EdacsReceiver::Impl {
     uint64_t lastStart = 0;
     double lastGoodSec = -1e9, lastPub = 0;
     std::map<uint32_t, uint64_t> wordCount;
+    static constexpr size_t kWordCountMax = 4096;   // distinct words kept: a noisy channel makes endless new ones
+    void countWord(uint32_t w) {
+        auto it = wordCount.find(w);
+        if (it != wordCount.end()) it->second++;
+        else if (wordCount.size() < kWordCountMax) wordCount[w] = 1;
+    }
 
     // ---- message layer, voice channels
     edacs::Layout layout;
@@ -476,12 +482,7 @@ struct EdacsReceiver::Impl {
         handleFrame(bestA, okB ? bestB : 0, f.timeSec);
         if (tel.frames.size() >= kEdacsLogMax) tel.frames.pop_back();
         tel.frames.insert(tel.frames.begin(), f);
-        wordCount[bestA]++; if (okB) wordCount[bestB]++;
-        std::vector<EdacsWordCount> w;
-        for (auto& kv : wordCount) w.push_back({kv.first, kv.second});
-        std::sort(w.begin(), w.end(), [](const EdacsWordCount& a, const EdacsWordCount& b) { return a.count > b.count; });
-        if (w.size() > 24) w.resize(24);
-        tel.words = std::move(w);
+        countWord(bestA); if (okB) countWord(bestB);   // sorted only when the telemetry is read
         tel.blocksOk++;
         tel.dataValid = true;
         lastGoodSec = f.timeSec;
@@ -597,6 +598,12 @@ bool EdacsReceiver::telemetry(EdacsTelemetry& out, uint64_t lastSeq) {
     std::lock_guard<std::mutex> lk(p_->mu);
     if (p_->tel.seq <= lastSeq) return false;
     out = p_->tel;
+    std::vector<EdacsWordCount> w;
+    for (auto& kv : p_->wordCount) w.push_back({kv.first, kv.second});
+    const size_t top = std::min<size_t>(24, w.size());
+    std::partial_sort(w.begin(), w.begin() + (long)top, w.end(), [](const EdacsWordCount& a, const EdacsWordCount& b) { return a.count > b.count; });
+    w.resize(top);
+    out.words = std::move(w);
     return true;
 }
 void EdacsReceiver::setLogCallback(std::function<void(const std::string&)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->log = std::move(cb); }

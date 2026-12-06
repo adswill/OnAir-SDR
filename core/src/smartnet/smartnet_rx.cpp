@@ -84,6 +84,8 @@ struct SmartnetReceiver::Impl {
     std::unique_ptr<tpool::TrunkPool> pool;
     std::string recordDir;
     std::map<int, SmartnetPatch> patches;
+    static constexpr size_t kSitesMax = 256, kPatchesMax = 256;
+    static constexpr double kPatchAgeSec = 600;
 
     double timeSec() const { return (double)n / kWork; }
     double tuned() const { return centreHz > 0 ? centreHz + offHz : 0; }
@@ -185,11 +187,22 @@ struct SmartnetReceiver::Impl {
             else tel.smartZone = true;
             auto it = std::find_if(tel.sites.begin(), tel.sites.end(), [&](const SmartnetSiteRow& s) { return s.system == m.system && s.site == m.site; });
             SmartnetSiteRow s; s.system = m.system; s.site = m.site; s.band = m.band; s.features = m.features; s.controlHz = m.freqHz; s.adjacent = m.kind == Kind::AdjacentSite;
-            if (it != tel.sites.end()) *it = s; else tel.sites.push_back(s);
+            if (it != tel.sites.end()) *it = s;
+            else if (tel.sites.size() < kSitesMax) tel.sites.push_back(s);
             break;
         }
         case Kind::SystemStatus: if (m.opcode == 1) { tel.typeIIKnown = true; tel.typeII = m.typeII; } break;
-        case Kind::Patch: { SmartnetPatch p; p.tg = m.tg; p.member = m.dst; p.lastSec = timeSec(); patches[(m.tg << 16) ^ m.dst] = p; break; }
+        case Kind::Patch: {
+            SmartnetPatch p; p.tg = m.tg; p.member = m.dst; p.lastSec = timeSec();
+            const int key = (m.tg << 16) ^ m.dst;
+            for (auto it = patches.begin(); it != patches.end();) { if (timeSec() - it->second.lastSec > kPatchAgeSec) it = patches.erase(it); else ++it; }   // stale ones expire
+            if (patches.size() >= kPatchesMax && !patches.count(key)) {   // still full: drop the oldest
+                auto old = patches.begin();
+                for (auto it = patches.begin(); it != patches.end(); ++it) if (it->second.lastSec < old->second.lastSec) old = it;
+                patches.erase(old);
+            }
+            patches[key] = p; break;
+        }
         case Kind::PatchCancel: for (auto it = patches.begin(); it != patches.end();) { if (it->second.tg == m.tg) it = patches.erase(it); else ++it; } break;
         default: break;
         }
