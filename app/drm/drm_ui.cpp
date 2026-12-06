@@ -894,7 +894,7 @@ void receiver(App& a) {
     auto kf = [&](const char* k, const char* fmt, auto... v) { snprintf(b, sizeof b, fmt, v...); kvRow(a, k, b, 150); };
     sectionHeader(Ic::Chip, "Receiver");
     {
-        static const char* cf[] = {"off (all 48 kHz)", "10 kHz channel", "20 kHz channel"};
+        static const char* cf[] = {"automatic", "10 kHz channel", "20 kHz channel"};
         ImGui::TextDisabled("%s", tr("Channel filter")); ImGui::SameLine(150 * gUi);
         int v = S.chanFilter;
         ImGui::SetNextItemWidth(160 * gUi);
