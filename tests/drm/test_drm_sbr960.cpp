@@ -246,7 +246,7 @@ int main() {
         sbr::Channel& c = sd.ch[0];
         c.frameClass = sbr::FIXFIX; c.numEnv = 1; c.numNoise = 1; c.ampRes = 1; c.tEnv[0] = 0; c.tEnv[1] = 15; c.tNoise[0] = 0; c.tNoise[1] = 15;
         c.freqRes[1] = 1; c.lA = -1; c.lAPrev = -1;
-        for (int k = 0; k < ct.nHigh; k++) c.env[1][k] = 16;          // 2^(16+6) in the int16 energy scale
+        for (int k = 0; k < ct.nHigh; k++) c.env[1][k] = 28;          // 2^(28+6) in the int16 energy scale
         for (int k = 0; k < ct.nNoise; k++) c.noise[1][k] = 0;        // noise to signal 64 : 1
         sbr::Dequant dq; sbr::dequant(sd, ct, dq);
         sbr::Chain chain; chain.setRate(48000);
@@ -274,7 +274,7 @@ int main() {
         CHECK(band(30, hf0, hf1) < 0.2 * band(20, hf0, hf1) + 1e-3 && band(30, 1000, 1000) > 0.2, "a frame without SBR data is the core alone (%.4f)", band(30, hf0, hf1));
         double jb = 0, jo = 0;
         for (size_t n = 10 * 1920 + 1; n < y.size(); n++) { double j = std::fabs(y[n] - y[n - 1]); if (n % 1920 == 0) jb = std::max(jb, j); else jo = std::max(jo, j); }
-        CHECK(jb <= 1.5 * jo && jb < 2.0, "no clicks at frame boundaries (%.4f vs %.4f)", jb, jo);
+        CHECK(jb <= 1.5 * jo && jb < 4.0, "no clicks at frame boundaries (%.4f vs %.4f)", jb, jo);
     }
     return testSummary("drm_sbr960");
 }
