@@ -12246,3 +12246,317 @@ RadioReference...	RadioReference...
 Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.	Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.
 User name	User name
 ZIP code	ZIP code
+#name or channel name	#名称或频道名
+%-60s %10llu  %d/%d parts	%-60s %10llu  %d/%d 部分
+%.0f bursts/s   duty %.1f %%	%.0f 突发/秒   占空比 %.1f %%
+%d cell(s) have no combined control channel here: their cell broadcast channel, if any, is on another timeslot and cannot be read.	有 %d 个小区在此没有组合控制信道：它们的小区广播信道（如有）位于其他时隙，无法读取。
+%llu files complete, %llu incomplete, %llu failed. Saved in <data folder>/wxsat/%s/	完整 %llu 个文件，不完整 %llu 个，失败 %llu 个。保存在 <数据文件夹>/wxsat/%s/
+%s - %s  max %.0f°  %d:%02d  %s > %s	%s - %s  最大仰角 %.0f°  %d:%02d  %s > %s
+127.0.0.1: the receiver on this computer. Another computer: its address.	127.0.0.1：本机上的接收机。其他计算机：填它的地址。
+127.0.0.1: this computer only. 0.0.0.0: any computer on the network can connect.	127.0.0.1：仅本机。0.0.0.0：网络上的任何计算机都可以连接。
+16APSK packet bursts on a carrier of the grid at 1539.5625 MHz (as GMR-1 3G sends), for the blind measurement.	16APSK 分组突发，位于网格上 1539.5625 MHz 的载波上（与 GMR-1 3G 的发送方式相同），用于盲测。
+3G / 4G neighbours	3G / 4G 邻区
+3G FDD UARFCN %d: scrambling codes %s	3G FDD UARFCN %d：扰码 %s
+3G TDD UARFCN %d: cell parameters %s	3G TDD UARFCN %d：小区参数 %s
+3G neighbour (SI2ter): UARFCN %d	3G 邻区 (SI2ter)：UARFCN %d
+4G EARFCN %s%s	4G EARFCN %s%s
+A 3GPP narrowband cell (as Skylo uses on Thuraya-4) 625 kHz above 1540 MHz; needs 2 Msps or more.	3GPP 窄带小区（与 Thuraya-4 上的 Skylo 相同），位于 1540 MHz 之上 625 kHz 处；需要 2 Msps 或更高。
+A 5G cell 3.84 MHz wide at 1542.25 MHz (as NR-NTN would be); needs 10 Msps.	宽 3.84 MHz 的 5G 小区，位于 1542.25 MHz（与 NR-NTN 相同）；需要 10 Msps。
+A HackRF, RTL-SDR, Airspy or other USB radio plugged into this computer: the browser asks which one OnAir SDR may use	插在这台计算机上的 HackRF、RTL-SDR、Airspy 或其他 USB 电台：浏览器会询问允许 OnAir SDR 使用哪一台
+A QPSK carrier at 36 ksymbol/s off the channel grid, for the blind measurement.	偏离信道网格的 36 ksymbol/s QPSK 载波，用于盲测。
+A USB radio (HackRF, RTL-SDR...) is listed once you pick it with Add USB radio: the browser asks which one.	选择“添加 USB 电台”后，USB 电台（HackRF、RTL-SDR…）才会列出：浏览器会询问选用哪一台。
+A main carrier: accurate to a fraction of a ppm.	主载波：精度可达 ppm 的几分之一。
+A satellite in an inclined orbit moves north and south once a day: its broadcast latitude changes, and its frequency swings with it (Thuraya-2, also at 44 E, is inclined about 8 to 9 degrees: about 170 Hz each way from the UAE, 300 Hz from northern Europe), unless the network takes the Doppler out. Thuraya-4 is new and should hardly move. Record for a few hours; with two satellites in the capture the receiver's own drift cancels between them.	倾斜轨道上的卫星每天向北、向南各移动一次：它广播的纬度会变化，频率也随之摆动（同在东经 44 度的 Thuraya-2 倾角约 8 至 9 度：在阿联酋约上下各 170 Hz，在北欧约 300 Hz），除非网络已消除多普勒。Thuraya-4 是新卫星，几乎不会移动。请录制几个小时；若录制中有两颗卫星，接收机自身的漂移会在两者之间相互抵消。
+ARFCN %d: %llu blocks, %llu idle, %llu messages	ARFCN %d：%llu 个块，%llu 个空闲，%llu 条消息
+About BGAN	关于 BGAN
+Accessibility	无障碍
+Add USB radio (HackRF, RTL-SDR...)	添加 USB 电台（HackRF、RTL-SDR…）
+Add USB radio (HackRF, RTL-SDR…)	添加 USB 电台（HackRF、RTL-SDR…）
+Add USB radio...	添加 USB 电台…
+Add image	添加图片
+Add text	添加文字
+Aircraft heard only in replies to radar. Their address comes from the parity, so a damaged reply can show an aircraft that is not there.	仅在对雷达的应答中听到的飞机。它们的地址来自奇偶校验，因此损坏的应答可能显示出并不存在的飞机。
+All countries	所有国家
+Also send to	同时发送到
+Also send to a second device	同时发送到第二台设备
+Apart	间隔
+At	于
+Automatic|Always on|Off	自动|始终开启|关闭
+BACH alert bursts on the broadcast carrier: one alert (15 bursts) every 5 s.	广播载波上的 BACH 警报突发：每 5 秒一次警报（15 个突发）。
+BCCH slot / frame	BCCH 时隙 / 帧
+Background	背景
+Band III scan	Band III 扫描
+Band scan	频段扫描
+Base	基础
+Before / after (bits, hex)	之前 / 之后（比特，十六进制）
+Best matches	最佳匹配
+Bigger / smaller text	放大 / 缩小文字
+Border	边框
+Broadcast changes	广播变化
+Broadcast orbit against the almanac	广播轨道与历书对比
+Browse	浏览
+C4FM	C4FM
+CRC ok	CRC 正确
+Cell broadcast channel (SI4): type %d, timeslot %d, TSC %d, %s	小区广播信道 (SI4)：类型 %d，时隙 %d，TSC %d，%s
+Cell broadcast: public messages (warnings, area information) that a cell sends to every mobile. They are readable only on a cell whose control channel is combined with its SDCCH/4; a cell broadcast channel on another timeslot cannot be read.	小区广播：小区向每台手机发送的公共消息（警告、区域信息）。只有在控制信道与 SDCCH/4 组合的小区上才能读取；位于其他时隙的小区广播信道无法读取。
+Cell with code	带编码的小区
+Centre offset	中心偏移
+Channel spacing of the search. Automatic uses the mode's own (12.5 kHz for DMR). A carrier on a known channel is shown on that channel; otherwise the raster passes through the channel you are tuned to when it is a known one, else the absolute channel grid.	搜索的信道间隔。“自动”使用该模式自己的间隔（DMR 为 12.5 kHz）。位于已知信道上的载波显示在该信道上；否则，若当前调谐的是已知信道，则栅格经过该信道，否则使用绝对信道栅格。
+Click on OnAir SDR once more to choose the radio.	再次点击 OnAir SDR 以选择电台。
+Clips	片段
+Close Spike if it is open.	如果 Spike 已打开，请先关闭它。
+Close a pop-up or a window	关闭弹出框或窗口
+Code phase	码相位
+Copies everything on this page as text.	将本页的全部内容复制为文本。
+Cordless phones, 1.9 GHz	无绳电话，1.9 GHz
+Could not read this file as an MMSSTV template: 	无法将此文件作为 MMSSTV 模板读取：
+Counts bursts and duty cycle in the phone uplink bands inside the span. Radio activity only: nothing is decoded, no identities.	统计频谱范围内手机上行频段的突发数和占空比。仅为无线电活动：不解码任何内容，不涉及身份。
+DAB receiver	DAB 接收机
+DAB receiver, transmission mode I: null symbol and phase reference sync, DQPSK, fast information channel, EEP sub-channels, DAB+ superframes	DAB 接收机，传输模式 I：空符号和相位参考同步、DQPSK、快速信息信道、EEP 子信道、DAB+ 超帧
+Data (hex and ASCII)	数据（十六进制和 ASCII）
+Data (hex, or pulse widths in us)	数据（十六进制，或脉冲宽度，单位 us）
+Data rate (baud)	数据速率（波特）
+Decode only the signal you click on the waterfall (no threshold, so a weak signal works too); the skimmer adds no others	仅解码你在瀑布图上点击的信号（无阈值，因此弱信号也可以）；skimmer 不会添加其他信号
+Download Signal Hound's SDK from signalhound.com and install the library of your device (libbb_api, libsp_api or libsm_api) to /usr/local/lib as its notes explain, with its udev rule.	从 signalhound.com 下载 Signal Hound 的 SDK，并按其说明将你的设备所用的库（libbb_api、libsp_api 或 libsm_api）安装到 /usr/local/lib，同时安装其 udev 规则。
+Draw the station names over the waterfall too. Turn it off to keep the waterfall clear and the names on the spectrum.	也在瀑布图上绘制电台名称。关闭后瀑布图保持清爽，名称只显示在频谱上。
+Duty cycle per second over the last minute	最近一分钟内每秒的占空比
+Each row of the mode list shows the mode name and a short description. Both (default), only the title, or only the subtitle. Long text is cut with an ellipsis; hover a row to read all of it.	模式列表的每一行显示模式名称和简短说明。可选：两者都显示（默认）、仅标题或仅副标题。过长的文字以省略号截断；将鼠标悬停在某一行上可阅读全文。
+Eccentricity	偏心率
+Every digital voice mode (DMR, P25, NXDN, dPMR, D-STAR, Yaesu System Fusion, TETRA, M17) has the same monitor.\n\nScan and hold: one call is played at a time. With no hold, the first call heard is played and keeps the sound until it has been quiet for the hang time; then the next one may take over. Hold (in the card or a row) plays only that talkgroup until you release it.\n\nPriority: a call on the priority list takes the sound from any other call, and no other call takes it from a priority call.\n\nMute and allow: muted talkgroups and IDs are never played. With 'Play only the allow list' on, only the listed ones are.\n\nSquelch: frames with too many bit errors are not played. The error meter in the card shows the bit errors of the call.\n\nStatus: locked means a signal of the mode is being decoded. 'codec missing' means the voice codec plug-in is not installed: the calls are still listed. Install it with the ? button next to the codec line (Help > Voice codecs lists them all). Encrypted calls are shown as encrypted and are never decoded.\n\nConversations: the calls of a talkgroup (or the two radios of a private call) on one slot, grouped while the quiet between them stays under the gap you choose. Open a row to see every call with its talker, length, signal (bit errors) and recording; Play opens the recording in your sound player. Search and the filters narrow the list, Export CSV / JSON write it into the recordings folder (exports). Encrypted calls are listed as encrypted and have no audio.\n\nRecording: each played call becomes a WAV file and a JSON file of its details. The history keeps the last 1000 calls of this session and can be searched by talkgroup, ID, callsign, name or state.	所有数字语音模式（DMR、P25、NXDN、dPMR、D-STAR、Yaesu System Fusion、TETRA、M17）都使用相同的监听器。\n\n扫描与保持：一次只播放一路呼叫。未保持时，先听到的呼叫先播放，并一直占用声音，直到安静超过挂起时间；之后下一路呼叫才可接替。保持（在卡片或某一行中）则只播放该通话组，直到你解除保持。\n\n优先：优先列表中的呼叫可从任何其他呼叫手中夺取声音，而其他呼叫都不能从优先呼叫手中夺取声音。\n\n静音与允许：被静音的通话组和 ID 永远不会播放。开启“仅播放允许列表”后，只播放列表中的那些。\n\n静噪：误码过多的帧不会播放。卡片中的误码表显示该呼叫的误码数。\n\n状态：已锁定表示正在解码该模式的信号。“缺少编解码器”表示语音编解码器插件尚未安装：呼叫仍会列出。点击编解码器一行旁边的 ? 按钮进行安装（帮助 > 语音编解码器列出了全部）。加密呼叫显示为加密，永远不会被解码。\n\n会话：同一时隙上某个通话组（或私人呼叫的两部电台）的呼叫，只要它们之间的静默时间低于你选择的间隔，就归为一组。展开某一行可查看每路呼叫的讲话者、时长、信号（误码）和录音；“播放”会在你的音频播放器中打开录音。搜索和筛选可缩小列表范围，导出 CSV / JSON 会写入录音文件夹（exports）。加密呼叫列为加密，没有音频。\n\n录音：每路已播放的呼叫都会生成一个 WAV 文件和一个包含其详情的 JSON 文件。历史记录保留本次会话的最近 1000 路呼叫，可按通话组、ID、呼号、名称或状态搜索。
+Exact, if the radio reaches the frequency.	精确，前提是电台能到达该频率。
+Extended access barring: classes 0 - 9 barred mask 0x%03X, subcategory %d	扩展接入限制：0 - 9 类禁止掩码 0x%03X，子类别 %d
+FM data	FM 数据
+FSK deviation (Hz, 0 = default)	FSK 频偏（Hz，0 = 默认）
+Filters	筛选器
+Fits	适合
+Focus ring	焦点框
+For a virtual audio cable that another program (fldigi, WSJT-X, DSD) reads.	用于供其他程序（fldigi、WSJT-X、DSD）读取的虚拟音频线。
+Frame lock	帧锁定
+From a known carrier	来自已知载波
+GICB registers	GICB 寄存器
+GNSS minus baro	GNSS 减气压高度
+GPRS / EDGE: %s%s	GPRS / EDGE：%s%s
+GPRS power control: alpha code %d, T_AVG_W %d, T_AVG_T %d, N_AVG_I %d	GPRS 功率控制：alpha 码 %d，T_AVG_W %d，T_AVG_T %d，N_AVG_I %d
+GPRS: network mode of operation %d, T3168 code %d, T3192 code %d, DRX timer max %d, BS_CV_MAX %d	GPRS：网络工作模式 %d，T3168 码 %d，T3192 码 %d，DRX 定时器最大值 %d，BS_CV_MAX %d
+GPS check	GPS 检查
+GeoNetCast needs a C-band dish and 52 Msps or more, so most radios can only play a recording. Use File > Open recording, or Test signal.	GeoNetCast 需要 C 波段天线锅和 52 Msps 或更高的采样率，因此大多数电台只能回放录音。请使用 文件 > 打开录音，或测试信号。
+Gradient	渐变
+Header bar	标题栏
+Help for screen reader and keyboard users	屏幕阅读器和键盘用户帮助
+How fast OnAir SDR speaks. 1 is the voice's normal speed.	OnAir SDR 的语速。1 为该语音的正常速度。
+How loud OnAir SDR speaks, as a share of the system voice volume.	OnAir SDR 说话的音量，按系统语音音量的比例计。
+How many 31.25 kHz carriers of the capture are demodulated at once (the strongest first). More costs CPU.	同时解调采集中多少个 31.25 kHz 载波（先解最强的）。越多越占 CPU。
+How many random variations of fall rate, wind and start position are flown to draw the 50 and 95 percent circles. More is smoother but slower; 0 draws no circles. Typical 200.	飞行多少组落速、风和起始位置的随机变化来绘制 50% 和 95% 的圆圈。越多越平滑但越慢；0 表示不绘制圆圈。典型值 200。
+Import MMSSTV template (.mtm)...	导入 MMSSTV 模板 (.mtm)…
+Import codec files (.wasm or .zip)...	导入编解码器文件（.wasm 或 .zip）…
+Import notes	导入说明
+Imported in this browser:	已在此浏览器中导入：
+Inclination	倾角
+Install Spike from signalhound.com: it brings the USB driver and the API libraries, which OnAir SDR finds in Spike's folder.	从 signalhound.com 安装 Spike：它带有 USB 驱动和 API 库，OnAir SDR 会在 Spike 的文件夹中找到它们。
+Install the Signal Hound API	安装 Signal Hound API
+Journaline: text and menus ('news and information'), ETSI TS 102 979. Pick a service; the pages arrive in a carousel, so a page can take a while to show up. Packet mode services need no audio; for a station with Journaline in its PAD the audio plays as well.	Journaline：文字和菜单（“新闻与信息”），ETSI TS 102 979。选择一个服务；页面以轮播方式到达，因此某一页可能需要一段时间才会出现。分组模式服务不需要音频；若某电台的 PAD 中带有 Journaline，音频也会同时播放。
+Keep at minimum	保持最小
+Keep user data	保留用户数据
+Keyboard control	键盘控制
+Known public channels	已知公共频道
+Layers	图层
+Layouts	布局
+Learned sync	学习到的同步
+Length (fixed) or longest (variable)	长度（固定）或最长（可变）
+Let screen readers read the window	允许屏幕阅读器读取窗口
+LilyGO T-Embed CC1101 detected: the CC1101 (sub-GHz) radio and the nRF24 module are on this board.	检测到 LilyGO T-Embed CC1101：本板上有 CC1101（Sub-GHz）电台和 nRF24 模块。
+Look %.0f°, beamwidth %.0f°, noise gain %.1f dB	指向 %.0f°，波束宽度 %.0f°，噪声增益 %.1f dB
+MOBITEX: receive only, 8 kbit/s GMSK, the frequency is set in the tuning bar	MOBITEX：仅接收，8 kbit/s GMSK，频率在调谐栏中设置
+Measure	测量
+Measured %.5f MHz (%+.2f kHz from the channel)	测得 %.5f MHz（距信道 %+.2f kHz）
+Measuring...	测量中…
+Mode list: title and subtitle	模式列表：标题和副标题
+More cell parameters	更多小区参数
+Move between controls, change a slider or a list	在控件之间移动，调整滑块或列表
+Move through every control with Tab, Shift+Tab, the arrow keys, Space and Enter; Esc closes a pop-up. Automatic: on while Speak the interface is on. Always on, or off.	用 Tab、Shift+Tab、方向键、空格和回车逐个移动控件；Esc 关闭弹出框。“自动”：在“朗读界面”开启时启用。也可设为始终开启或关闭。
+Mute the speaker	静音扬声器
+NOAA-15, -18 and -19 stopped transmitting in 2025: this mode opens recordings. Use File > Open recording with the right sample rate, or Test signal.	NOAA-15、-18 和 -19 已于 2025 年停止发射：此模式可打开录音。请使用 文件 > 打开录音并选择正确的采样率，或使用测试信号。
+Names on the waterfall	瀑布图上的名称
+Needs an X-band dish, a down-converter and 40 Msps or more (RDAS is 30.72 Msym/s); recordings work too.	需要 X 波段天线锅、下变频器和 40 Msps 或更高的采样率（RDAS 为 30.72 Msym/s）；也可使用录音。
+Neighbour	邻区
+Neighbours it announces	它广播的邻区
+Network (to RX)	网络（到接收机）
+Network measurements only: no phone's identity or position is shown. The country / region names the network sends to phones are counted, never shown.	仅为网络测量：不显示任何手机的身份或位置。网络发给手机的国家 / 地区名称只计数，从不显示。
+Next / previous control	下一个 / 上一个控件
+Next window	下一个窗口
+No background	无背景
+No cellular uplink band inside the tuned span. Tune to GSM 900 (880 - 915 MHz), GSM 1800, or an LTE uplink.	调谐频谱范围内没有蜂窝上行频段。请调谐到 GSM 900（880 - 915 MHz）、GSM 1800 或 LTE 上行。
+No codec imported in this browser yet.	此浏览器中尚未导入编解码器。
+No combined cell found yet.	尚未找到组合小区。
+No message decoded yet	尚未解码任何消息
+No packets yet. Set the frequency, modulation and data rate of the transmitter, then press Listen.	还没有数据包。请设置发射机的频率、调制方式和数据速率，然后按“监听”。
+No stations yet: run the band scan.	还没有电台：请运行频段扫描。
+No text for PACTOR-IV	PACTOR-IV 无文本
+Not available with a converter in front of the radio.	电台前接有变频器时不可用。
+Not known to the decoder	解码器未知
+Off by default. Keeps the IP packets found in decoded forward-bearer data so you can save them as a pcap file. Only counts are shown here; nobody's content is displayed.	默认关闭。保留在解码的前向承载数据中找到的 IP 数据包，以便保存为 pcap 文件。这里只显示计数；不显示任何人的内容。
+Off: left channel = I, right = Q (for an SDR or a program that takes IQ). On: the real part on both channels (a plain audio signal).	关：左声道 = I，右声道 = Q（用于接收 IQ 的 SDR 或程序）。开：两个声道都输出实部（普通音频信号）。
+On the receiver choose the source OnAir SDR TX (UDP or TCP). The frequency above and the sample rate go with the signal.	在接收机上选择源 OnAir SDR TX（UDP 或 TCP）。上面的频率和采样率会一并传送。
+OnAir SDR drives the Signal Hound BB60, SP145 and SM200 through Signal Hound's API libraries, which come with Spike and with Signal Hound's SDK. OnAir SDR cannot include them.	OnAir SDR 通过 Signal Hound 的 API 库驱动 Signal Hound BB60、SP145 和 SM200，这些库随 Spike 和 Signal Hound 的 SDK 提供。OnAir SDR 无法内置它们。
+OnAir SDR says the item you reach with the Tab and arrow keys, the mode and the frequency out loud through the system voice (Windows speech, VoiceOver voice on macOS, speech-dispatcher on Linux). Works together with the keyboard: Tab, the arrow keys, Space and Enter. Ctrl+Alt+F says the frequency, Ctrl+Alt+M the mode, Ctrl+Alt+R the last decoded message. Off by default.	OnAir SDR 通过系统语音（Windows 语音、macOS 的 VoiceOver 语音、Linux 的 speech-dispatcher）把你用 Tab 和方向键到达的项目、模式和频率读出来。可与键盘配合使用：Tab、方向键、空格和回车。Ctrl+Alt+F 读出频率，Ctrl+Alt+M 读出模式，Ctrl+Alt+R 读出最后一条解码消息。默认关闭。
+Open Settings	打开设置
+Open the Signal Hound SDK download	打开 Signal Hound SDK 下载页
+Open the Spike download	打开 Spike 下载页
+Open the accessibility guide	打开无障碍指南
+Orbit radius	轨道半径
+Over	高于
+Over (now)	高于（当前）
+Over (reference time)	高于（参考时间）
+Over floor	高于底噪
+PACTOR-II (and PACTOR-III level 1) packets are decoded to text from the SCS protocol documents, but some bit-order conventions are assumed and no live signal has confirmed them yet. PACTOR-III levels 2 to 6 and PACTOR-IV show the physical layer only: carriers, symbols and frame structure. The coding of those is not implemented.	PACTOR-II（及 PACTOR-III 一级）数据包依据 SCS 协议文档解码为文本，但其中部分比特顺序约定是假设的，尚无实际信号加以确认。PACTOR-III 二至六级和 PACTOR-IV 只显示物理层：载波、符号和帧结构。它们的编码尚未实现。
+PLAY ON THE SOUND CARD	在声卡上播放
+Packet data, 8 kbit/s	分组数据，8 kbit/s
+Packet mode	分组模式
+Physical layer; PACTOR-II text unvalidated	物理层；PACTOR-II 文本未经验证
+Picture editor	图片编辑器
+Playing on the sound card	正在声卡上播放
+Plays the signal on a sound card or a virtual audio cable (left = I, right = Q), for a cable into another radio.	在声卡或虚拟音频线上播放信号（左 = I，右 = Q），用于通过线缆接入另一台电台。
+Plays the signal on the sound card, for a cable into another radio.	在声卡上播放信号，用于通过线缆接入另一台电台。
+Point a C-band dish (about 1.8 m or more) at JCSAT-2B with a 5150 MHz LNB and start: the receiver finds the carrier by itself. Full discs appear here, a channel at a time, every 10 to 30 minutes.	将 C 波段天线锅（约 1.8 米或更大）对准 JCSAT-2B，配 5150 MHz 高频头后启动：接收机会自动找到载波。完整的圆盘图像会逐个信道显示在这里，每 10 到 30 分钟一次。
+Point a dish (about 1.2 m or more) with an LNA at 1686.83 MHz at Meteosat-9, -10 or -11 and start: a disc takes 15 minutes and saves itself.	将天线锅（约 1.2 米或更大）加低噪放，指向 Meteosat-9、-10 或 -11 的 1686.83 MHz 后启动：一幅圆盘图像需要 15 分钟，并自动保存。
+Position policy	位置策略
+Press Follow the next pass, or start the receiver during a pass. Needs a dish on 1.7 GHz (about 1 m, following the satellite), an LNA at the feed and a fast radio.	按“跟踪下一次过境”，或在过境期间启动接收机。需要 1.7 GHz 天线锅（约 1 米，可跟踪卫星）、馈源处的低噪放和一台高速电台。
+Press a button or switch a checkbox	按下按钮或切换复选框
+Quick text	快捷文字
+RC link, 868 / 915 MHz	遥控链路，868 / 915 MHz
+Raw (broadcast only)	原始（仅广播）
+Raw pulse mode only receives.	原始脉冲模式仅接收。
+Receive only. Thuraya GMR-1 downlink: 31.25 kHz carriers, pi/4 QPSK at 23.4 ksym/s. Shown: what the network broadcasts to every terminal in the beam, and signalling that was sent in the clear. Never shown: voice, short messages, phone or subscriber identities. Ciphered blocks are counted, not decoded.	仅接收。Thuraya GMR-1 下行：31.25 kHz 载波，pi/4 QPSK，23.4 ksym/s。显示内容：网络向波束内所有终端广播的信息，以及以明文发送的信令。绝不显示：语音、短消息、手机或用户身份。加密块只计数，不解码。
+Receiver bandwidth (kHz)	接收机带宽（kHz）
+Repeat on two or three strong stations.	在两三个强台上重复进行。
+Rotation	旋转
+SEND TO RX	发送到接收机
+SI21: change mark %d, index %d of %d	SI21：变更标记 %d，索引 %d / %d
+SI2quater: index %d of %d, BA_IND %d, 3G_BA_IND %d	SI2quater：索引 %d / %d，BA_IND %d，3G_BA_IND %d
+SI2ter: index %d of %d, 3G change mark %d, Qsearch_I code %d	SI2ter：索引 %d / %d，3G 变更标记 %d，Qsearch_I 码 %d
+SI3: power offset %s, early classmark %s, SI2quater on %s BCCH, SI13 on %s BCCH	SI3：功率偏移 %s，早期 classmark %s，SI2quater 在 %s BCCH 上，SI13 在 %s BCCH 上
+SI4: CBQ3 %d	SI4：CBQ3 %d
+SI9 RACH control: max %d retransmissions, tx-integer code %d, %s, access classes barred: 0x%04X	SI9 RACH 控制：最多重传 %d 次，tx-integer 码 %d，%s，禁止的接入类别：0x%04X
+SI9 rest octets (not decoded): %s	SI9 余下八位组（未解码）：%s
+SafetyCast	SafetyCast
+Satellite phone, 1.5 GHz	卫星电话，1.5 GHz
+Save packets (pcap)...	保存数据包 (pcap)…
+Say each control as I reach it	到达每个控件时朗读它
+Say new decoded messages	朗读新解码的消息
+Say the frequency	朗读频率
+Say the last decoded message	朗读最后一条解码消息
+Say the mode	朗读模式
+Second output device	第二输出设备
+Second output volume (%)	第二输出音量（%）
+Segment	分段
+Send the editor picture	发送编辑器中的图片
+Sending to RX (TCP)	正在发送到接收机 (TCP)
+Sending to RX (UDP)	正在发送到接收机 (UDP)
+Sends the IQ over UDP or TCP to a receiver of OnAir SDR (on this computer or another): pick the source OnAir SDR TX there. The frequency and sample rate go along, so it tunes by itself.	通过 UDP 或 TCP 把 IQ 发送给 OnAir SDR 的接收机（在本机或另一台计算机上）：在那里选择源 OnAir SDR TX。频率和采样率会一并传送，因此它会自动调谐。
+Sends the signal over the network to a receiver of OnAir SDR: choose the source OnAir SDR TX there.	通过网络把信号发送给 OnAir SDR 的接收机：在那里选择源 OnAir SDR TX。
+Sends the sound of every mode to the output below as well as to the speaker: for a virtual audio cable that another program (fldigi, WSJT-X, DSD) reads.	除扬声器外，还把每个模式的声音发送到下面的输出：用于供其他程序（fldigi、WSJT-X、DSD）读取的虚拟音频线。
+Set volume to 100 %	将音量设为 100 %
+Shadow	阴影
+Show radar-only (Mode S) aircraft	显示仅雷达（Mode S）飞机
+Shows radio activity only, not who or what.	只显示无线电活动，不显示是谁或是什么。
+Signal Hound BB60, SP145 or SM200: a USB real-time spectrum analyser, with 27 to 40 MHz of live bandwidth.	Signal Hound BB60、SP145 或 SM200：USB 实时频谱分析仪，具有 27 至 40 MHz 的实时带宽。
+Signal Hound BB60, SP145 or SM200: a real-time spectrum analyser on USB 3 (a VSG60A: a signal generator, to transmit). Needs Signal Hound's API library.	Signal Hound BB60、SP145 或 SM200：USB 3 实时频谱分析仪（VSG60A：用于发射的信号发生器）。需要 Signal Hound 的 API 库。
+Signal Hound notes	Signal Hound 说明
+Signal Hound offers its APIs for Windows and Linux. On a Mac, use the analyser from a Windows or Linux computer.	Signal Hound 只提供 Windows 和 Linux 版 API。在 Mac 上，请从 Windows 或 Linux 计算机使用该分析仪。
+Signals that are not GMR-1 carriers	不是 GMR-1 载波的信号
+Silences the speaker while the sound goes to the second device.	声音送往第二设备时让扬声器静音。
+Simulcast (LSM)	同播 (LSM)
+Simulcast sites send the same signal from several towers; use this when C4FM decodes poorly	同播站点从多个塔台发送同一信号；当 C4FM 解码效果不佳时使用
+Single frequency	单频
+Slashed zero	带斜杠的零
+Smart home mesh, 900 MHz	智能家居 Mesh，900 MHz
+Speech speed	语速
+Speech volume (%)	语音音量（%）
+Sport sensors, 2.4 GHz	运动传感器，2.4 GHz
+Standard|Thick and bright	标准|粗而亮
+Start the receiver during a pass.	在过境期间启动接收机。
+Start the receiver while Arktika-M N1 or N2 is high in the sky (a dish or a good patch at 1703 MHz).	在 Arktika-M N1 或 N2 位于天空高处时启动接收机（1703 MHz 的天线锅或高增益贴片天线）。
+Station names on the waterfall	瀑布图上的电台名称
+Steps the radio across the whole Thuraya downlink band, 1525 - 1559 MHz, and stays on each part a while: every carrier and unknown signal there is found and measured. The events keep what was found.	让电台步进扫过整个 Thuraya 下行频段 1525 - 1559 MHz，并在每一部分停留一会儿：找到并测量那里的每个载波和未知信号。事件会保留所发现的内容。
+Surveys an FM range for carriers, then listens to each one and reads its name. About two minutes for 87 - 108 MHz.	在 FM 范围内搜寻载波，然后逐个收听并读取其名称。87 - 108 MHz 约需两分钟。
+Sweep the band	扫描频段
+Sync word value (decimal)	同步字数值（十进制）
+System info	系统信息
+Text of PACTOR-II packets (and PACTOR-III level 1). Bit-order details are assumed, not confirmed on a live signal.	PACTOR-II（及 PACTOR-III 一级）数据包的文本。比特顺序细节为假设，尚未在实际信号上确认。
+The CC1101 tunes 300-348, 387-464 and 779-928 MHz only.	CC1101 只能调谐 300-348、387-464 和 779-928 MHz。
+The IPv4 packets found, as a pcap file you can open in Wireshark	找到的 IPv4 数据包，保存为可用 Wireshark 打开的 pcap 文件
+The browser asks which USB radio OnAir SDR may use. Pick it there and it is added to this list.	浏览器会询问允许 OnAir SDR 使用哪一台 USB 电台。请在那里选择，它就会加入此列表。
+The browser keeps the files you pick (in its own storage, for this site): import them once. It needs the WebAssembly (.wasm) build of each codec, not the .so, .dylib or .dll of the desktop app.	浏览器会保存你选择的文件（存放在它自己的、属于本站点的存储中）：只需导入一次。它需要每个编解码器的 WebAssembly (.wasm) 版本，而不是桌面应用所用的 .so、.dylib 或 .dll。
+The device for the copy of the sound. Empty: the system's default output.	用于声音副本的设备。留空：系统默认输出。
+The frame around the control the keyboard is on. Thick and bright is 4 pixels wide and easy to see.	键盘当前所在控件周围的框。“粗而亮”宽 4 像素，很容易看到。
+The level of the copy. The speaker is not changed.	副本的电平。扬声器不受影响。
+The read-out keys and the main keys for use without a mouse.	朗读快捷键和无需鼠标时使用的主要按键。
+The signal is made at this rate. A mode that needs a wider signal than the card can play is not offered here: use the network or an IQ file.	信号按此速率生成。声卡无法播放所需更宽信号的模式不会在此提供：请使用网络或 IQ 文件。
+The volume of the signal on the cable. Keep it low enough that the radio on the other end is not overdriven.	线缆上信号的音量。请保持足够低，以免另一端的电台过载。
+This browser has no WebUSB. Use Chrome or Edge, or the OnAir SDR helper.	此浏览器不支持 WebUSB。请使用 Chrome 或 Edge，或 OnAir SDR 辅助程序。
+Title and subtitle|Title only|Subtitle only	标题和副标题|仅标题|仅副标题
+Tunes through the 38 Band III channels (5A to 13F) and lists the ensembles with their stations. Channels without DAB are left after 0.7 s, so it takes 30 s to a minute.	依次调谐 38 个 Band III 信道（5A 至 13F），并列出集合及其电台。没有 DAB 的信道在 0.7 秒后跳过，因此整个过程需要 30 秒到一分钟。
+Type the carrier's frequency first	请先输入载波频率
+UDP: sent to the address below, the receiver listens (start order does not matter). TCP: served on the address below, the receiver connects.	UDP：发送到下面的地址，接收机负责监听（启动顺序无关）。TCP：在下面的地址上提供服务，接收机来连接。
+USB radios: use Chrome or Edge (this browser has no WebUSB)	USB 电台：请使用 Chrome 或 Edge（此浏览器不支持 WebUSB）
+Uplink activity	上行活动
+Use default output	使用默认输出
+User data (counts only)	用户数据（仅计数）
+Vertical text	竖排文字
+View > Passes can start it at AOS and follow the Doppler.	视图 > 过境 可以在 AOS 时启动它并跟踪多普勒。
+VoiceOver, NVDA, Narrator and Orca can read every button, slider, list and text of the window, move to it and press it, and hear new decoded messages. It only works while a screen reader is running. On by default.	VoiceOver、NVDA、Narrator 和 Orca 可以读出窗口中的每个按钮、滑块、列表和文字，移动到它并按下它，并听到新解码的消息。只有在屏幕阅读器运行时才有效。默认开启。
+Volume of the sound you hear (the speaker button mutes). Only modes that play sound use it.	你听到的声音的音量（扬声器按钮可静音）。仅对播放声音的模式有效。
+Watch cellular uplink activity	监视蜂窝上行活动
+What works with VoiceOver, NVDA, Narrator and Orca, and how to report a problem.	哪些功能可配合 VoiceOver、NVDA、Narrator 和 Orca 使用，以及如何报告问题。
+While on, every change to the signal sets the cycle length back to the shortest one that fits	开启时，对信号的每次更改都会把周期长度重置为能容纳它的最短值
+While the sonde climbs, its own track is cut into 200 m layers and the wind of each layer is measured from how far it drifted. After the burst, the fall rate is fitted to the measured descent (a parachute falls faster in thin air), and the wind it drifts in now, from the newest fixes, replaces the ascent wind in the layers just below it, fading with depth. Climb rate, fall rate and drift are averaged over the "landing average" window (default 10 s), not taken from two neighbouring fixes. If the ascent was missed, an optional forecast fills the gaps. The path is then flown down to the ground, which is read from the terrain tiles if downloaded, else from the ground height you set. The circles come from flying a few hundred varied copies: half of them land inside the 50 percent circle, 95 percent inside the larger one.	探空仪上升时，其自身航迹被切成 200 米一层，每层的风由其漂移距离测得。爆裂之后，下降速率按实测下降过程拟合（降落伞在稀薄空气中下降更快），而它当前所处的风（取自最新定位）会取代紧邻其下各层的上升风，并随深度逐渐淡出。上升率、下降率和漂移取“着陆平均”窗口（默认 10 秒）内的平均值，而不是取相邻两个定位。若漏掉了上升段，可选的预报会补上缺口。然后把航迹一直飞行到地面；地面高度若已下载地形瓦片则从中读取，否则用你设定的地面高度。圆圈来自飞行几百条不同的副本：其中一半落在 50% 圆内，95% 落在较大的圆内。
+WiNRADiO G305e: a receiver used through its IF output (about 48 kHz wide). Windows only; needs the WRG305API library from the WiNRADiO application, see the ? in Radio settings.	WiNRADiO G305e：通过其中频输出使用的接收机（带宽约 48 kHz）。仅限 Windows；需要 WiNRADiO 应用中的 WRG305API 库，见“电台设置”中的 ?。
+WiNRADiO G39DDCe: a wideband receiver with a digital down-converter. Windows only; needs the G39DDCAPI library from the WiNRADiO application, see the ? in Radio settings.	WiNRADiO G39DDCe：带数字下变频器的宽带接收机。仅限 Windows；需要 WiNRADiO 应用中的 G39DDCAPI 库，见“电台设置”中的 ?。
+WiNRADiO G69DDCe: a wideband receiver (USB or network) with a digital down-converter. Windows only; needs the G69DDCAPI library from the WiNRADiO application, see the ? in Radio settings.	WiNRADiO G69DDCe：带数字下变频器的宽带接收机（USB 或网络）。仅限 Windows；需要 WiNRADiO 应用中的 G69DDCAPI 库，见“电台设置”中的 ?。
+With Speak the interface on, a new decoded message is read out, at most one every 3 seconds. Ctrl+Alt+R always reads the last one.	开启“朗读界面”时，新解码的消息会被读出，最多每 3 秒一条。Ctrl+Alt+R 始终读出最后一条。
+With Speak the interface on, the name and state of the control the keyboard moves to is read out. Off: only the frequency, the mode and decoded messages.	开启“朗读界面”时，会读出键盘所移到的控件的名称和状态。关闭：只读出频率、模式和解码消息。
+Works in Chrome and Edge	可在 Chrome 和 Edge 中使用
+a 5G NR cell	一个 5G NR 小区
+a made-up spot beam around 1540 MHz: broadcast carrier, paging, cell broadcast, calls and signalling	一个虚构的 1540 MHz 附近点波束：广播载波、寻呼、小区广播、呼叫和信令
+a packet carrier	一个分组载波
+agree	一致
+alert bursts	警报突发
+an NB-NTN cell	一个 NB-NTN 小区
+an unknown carrier	一个未知载波
+busiest timeslots per minute	每分钟最繁忙的时隙
+carrier heard	已听到载波
+carriers at once	个载波同时
+carriers found, looking for a broadcast carrier (FCCH)	已找到载波，正在寻找广播载波 (FCCH)
+cell access barred	小区禁止接入
+cell access open	小区开放接入
+channels (from the community catalog marcelverdult/meshcore-channels)	频道（来自社区目录 marcelverdult/meshcore-channels）
+could not open the device	无法打开设备
+counted minute by minute once a beam is decoded	波束解码后逐分钟计数
+d: diversity. Only broadcast neighbour lists; nothing about users.	d：分集。仅限广播的邻区列表；不涉及用户。
+datalink version	数据链路版本
+disagree	不一致
+frame	帧
+hopping	跳频
+listening (tune 1525 - 1559 MHz)	监听中（调谐 1525 - 1559 MHz）
+loose (an old almanac?)	偏差较大（历书过旧？）
+mute the speaker	静音扬声器
+needs the GPS broadcast channel and the almanac from the paging channel	需要 GPS 广播信道和来自寻呼信道的历书
+no broadcast carrier yet	尚无广播载波
+no cell broadcast message received yet	尚未收到小区广播消息
+no cell broadcast page yet	尚无小区广播页
+no packet decoded yet	尚未解码任何数据包
+no refusal or position check yet	尚无拒绝或位置检查
+none in the capture	采集中没有
+none: every beam broadcasts what it did in its first minute	无：每个波束广播的是它在第一分钟内所做的事
+nothing so far	目前没有
+packets ok	数据包正确
+pages + assignments per minute	每分钟寻呼 + 指配
+part %d of %zu: %.1f MHz (%.1f MHz wide each)	第 %d / %zu 部分：%.1f MHz（每部分宽 %.1f MHz）
+peak %.1f dBFS   average %.1f dBFS   floor %.1f dBFS	峰值 %.1f dBFS   平均 %.1f dBFS   底噪 %.1f dBFS
+quiet, floor %.1f dBFS	安静，底噪 %.1f dBFS
+search the directory	搜索目录
+seconds each	秒/个
+serial: %s, message code %d, update %d, %d page(s), seen %d time(s)%s%s	序列号：%s，消息码 %d，更新 %d，%d 页，已见 %d 次%s%s
+subtitles	字幕
+volume %.0f%%	音量 %.0f%%
+wheel: zoom, drag: move	滚轮：缩放，拖动：移动
