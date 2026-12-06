@@ -12559,3 +12559,8 @@ serial: %s, message code %d, update %d, %d page(s), seen %d time(s)%s%s	序列�
 subtitles	字幕
 volume %.0f%%	音量 %.0f%%
 wheel: zoom, drag: move	滚轮：缩放，拖动：移动
+Outlines each meteor ping (white) and each satellite echo (cyan, with its name) on the waterfall, so that both can be read together.	在瀑布图上框出每个流星回波（白色）和每个卫星回波（青色，并标注名称），便于同时查看两者。
+echoes: +-%.0f Hz around the beacon line, the last %.0f seconds (brighter = stronger over the background)	回波：信标线两侧 +-%.0f Hz，最近 %.0f 秒（越亮 = 高出背景越强）
+input: raw I/Q (complex baseband, no demodulation), analysis bandwidth %.1f kHz, FFT %d, %.1f Hz per column	输入：原始 I/Q（复基带，无解调），分析带宽 %.1f kHz，FFT %d，每列 %.1f Hz
+mark pings	标记流星回波
+mark satellites	标记卫星
