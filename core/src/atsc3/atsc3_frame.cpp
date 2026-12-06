@@ -204,7 +204,7 @@ std::vector<cf32> buildFrame(const FrameSetup& fs, const std::vector<FramePlp>& 
         if (buildFrameImpl(fs, *nextPlps, nullptr, nullptr, &next, nullptr, &bitsNext, true).empty()) return {};
     } else bitsNext = bitsThis;
     if (bitsNext.size() != bitsThis.size()) {
-        DIAG_DEBUG(582240, "An ATSC 3.0 frame cannot be built: the next frame's L1-Detail has %zu bits but this frame's has %zu, so the additional parity cannot be made and no frame is produced.", bitsNext.size(), bitsThis.size());
+        DIAG_DEBUG(582243, "An ATSC 3.0 frame cannot be built: the next frame's L1-Detail has %zu bits but this frame's has %zu, so the additional parity cannot be made and no frame is produced.", bitsNext.size(), bitsThis.size());
         return {};
     }
     std::vector<cf32> ap;
