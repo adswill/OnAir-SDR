@@ -3,7 +3,7 @@
 // The Skywave engine link. This program is also the fake engine: the client starts it again with --connect, and the environment
 // variable SKYWAVE_TEST_ROLE says how it behaves.
 #include "../../core/src/net/netcompat.h"
-#include "dect2/skywave/skywave_client.h"
+#include "dect2/skywave/skywave_source.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -85,6 +85,21 @@ int fakeEngine(const char* addr) {
         return 0;
     }
     if (role == "exit") return 0;
+    if (role == "source") {   // the virtual radio: every tune is answered with a block of IQ at that centre
+        do {
+            const size_t at = p.find("\"centerHz\":");
+            if (p.find("\"tune\"") == std::string::npos || at == std::string::npos) continue;
+            const double centre = atof(p.c_str() + at + 11);
+            std::vector<unsigned char> b(12 + 4096 * 4);
+            const uint32_t rate = 768000;
+            const int16_t v = centre > 10e6 ? 8192 : 16384;
+            memcpy(b.data(), &centre, 8);
+            memcpy(b.data() + 8, &rate, 4);
+            for (int i = 0; i < 4096; i++) memcpy(b.data() + 12 + 4 * i, &v, 2);
+            frame(s, 1, b.data(), b.size());
+        } while (readFrame(s, kind, p));
+        return 0;
+    }
     json(s, "this is not JSON");
     json(s, "{\"type\":\"stations\",\"list\":[{\"id\":\"a\",\"name\":\"Time\",\"freqHz\":10000000,\"onAir\":true}]}");
     json(s, "{\"type\":\"sites\",\"list\":[{\"id\":\"europe\",\"name\":\"Europe\",\"rtlPort\":7372}]}");
@@ -168,6 +183,27 @@ int main(int argc, char** argv) {
         CHECK(c.start(setup, err));
         CHECK(waitFor([&] { return c.snapshot().link == LinkState::Failed; }));
         CHECK(!c.snapshot().reason.empty() && !c.running());
+        c.stop();
+    }
+    // the virtual radio: starts the engine with the stored set-up, tunes it, delivers its samples
+    setEnv("SKYWAVE_TEST_ROLE", "source");
+    setStoredSetup(setup);
+    {
+        const DeviceInfo d = sourceDevice();
+        CHECK(d.board == "skywave" && d.noAutoGain() && d.tunesAtDial() && d.isSimulated());
+        const std::unique_ptr<IqSource> src = makeSkywaveSource();
+        IqRing ring(1u << 16);
+        TuneSettings t;
+        t.centerHz = 7100000; t.gainDb = 0;
+        cf32 x[1];
+        CHECK(src->start(t, ring, err) && c.running() && src->sampleRate() == 768000);
+        CHECK(waitFor([&] { return ring.available() >= 4096; }));
+        CHECK(ring.read(x, 1) == 1 && std::fabs(x[0].real() - 0.5f) < 0.01f);
+        t.centerHz = 14100000;
+        CHECK(src->retune(t, err));
+        CHECK(waitFor([&] { while (ring.read(x, 1) == 1) if (std::fabs(x[0].real() - 0.25f) < 0.01f) return true; return false; }));
+        src->stop();
+        CHECK(c.running());
         c.stop();
     }
     printf(fails ? "%d checks failed\n" : "skywave link: all checks passed\n", fails);
