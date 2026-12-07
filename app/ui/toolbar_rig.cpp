@@ -162,6 +162,15 @@ void netRadioWindow(App& a) {
         a.netAddErr.clear();
         if (netTypeSearches(t)) { a.netAddHost[0] = 0; startNetDiscovery(a); }   // its address comes from the answers
     }
+    ImGui::SameLine();
+    if (ImGui::SmallButton(tr("SimTX on this computer"))) {   // SimTX's receive bridge is an rtl_tcp server: Connect then adds it
+        a.netAddType = NetRadio::RtlTcp;
+        a.netAddPort = netRadioDefaultPort(NetRadio::RtlTcp);
+        snprintf(a.netAddHost, sizeof a.netAddHost, "%s", "127.0.0.1");
+        memset(a.netAddPass, 0, sizeof a.netAddPass);   // no share token left over from another server
+        a.netAddErr.clear();
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Receive from SimTX: in SimTX open the Receive tab and press Start RX, then press Connect here. SimTX's public receiver is argon.simtx.net, port 1240."));
     const bool argsType = a.netAddType == NetRadio::SoapyArgs;
     if (argsType) {
         snprintf(a.netAddHost, sizeof a.netAddHost, "%s", "custom");

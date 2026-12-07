@@ -166,6 +166,9 @@ void loadPayloadPrefs(TxUi& s) {
     snprintf(s.netHost, sizeof s.netHost, "%s", p.getS("tx.netHost", "127.0.0.1").c_str());
     s.netPort = std::max(1, std::min(65535, (int)p.getI("tx.netPort", kTxNetPort)));
     s.netRateHz = std::max(0.0, p.getD("tx.netRateHz", 0));
+    s.simtxRateHz = std::max(0.0, p.getD("tx.simtxRateHz", 0));
+    s.netSimtx = p.getB("tx.netSimtx", false);
+    s.simtxPort = std::max(1, std::min(65535, (int)p.getI("tx.simtxPort", 7355)));
     s.soundDevice = p.getS("tx.soundDevice", "");
     s.soundRateHz = std::max(8000, std::min(384000, (int)p.getI("tx.soundRateHz", 48000)));
     s.soundMono = p.getB("tx.soundMono", false);
@@ -225,6 +228,9 @@ TxRequest makeReq(const TxUi& s, const TxModeSpec& mode, bool carrier) {
     if (s.destKind == 1 && s.ifRateHz > 0) r.tune.sampleRate = s.ifRateHz;   // an IQ file: the rate the user chose
     if (s.destKind == 2 && s.netRateHz > 0) r.tune.sampleRate = s.netRateHz;   // the network: automatic (the signal's own rate) unless chosen
     if (s.destKind == 3) r.tune.sampleRate = s.soundRateHz;                    // a sound card: the card's rate
+    if (s.destKind == 2 && s.netSimtx) r.tune.sampleRate = txListenerRate(s.simtxRateHz, txMinRateHz(mode, TxRequest{}, true));   // SimTX has to be told the number; the panel shows the same one
+    r.basebandSink = s.destKind != 0;                  // the preview uses these; a session takes them from its sink
+    r.anyRate = s.destKind == 2 && s.netSimtx;
     r.tune.gainDb = s.gainDb;
     r.tune.ampOn = s.ampOn;
     r.tune.channel = s.txCh < 0 ? 0 : s.txCh;
@@ -381,7 +387,7 @@ bool startTx(App& a, TxUi& s, const DeviceInfo* radio, const TxModeSpec* mode, b
         s.sinkCounters = std::make_shared<TxSinkCounters>();
         if (toNet) {
             TxNetConfig nc;
-            nc.udp = s.netUdp; nc.host = s.netHost; nc.port = s.netPort; nc.modeId = mode->id ? mode->id : ""; nc.counters = s.sinkCounters;
+            nc.udp = s.netUdp; nc.host = s.netHost; nc.port = s.netSimtx ? s.simtxPort : s.netPort; nc.toListener = s.netSimtx; nc.modeId = mode->id ? mode->id : ""; nc.counters = s.sinkCounters;
             sink = makeNetTxSink(nc);
         } else {
             TxAudioConfig ac;
@@ -404,8 +410,8 @@ bool startTx(App& a, TxUi& s, const DeviceInfo* radio, const TxModeSpec* mode, b
     txIqStreamSetConfig(txIqStreamFromPrefs());
     txExternalPtt(a, s, true);   // the amplifier / sequencer first, then the radio's RF
     if (s.session.start(std::move(sink), req, lim, err)) {
-        s.sessionOut = toNet ? (s.netUdp ? tr("Sending to RX (UDP)") : tr("Sending to RX (TCP)")) : toSound ? tr("Playing on the sound card") : toSky ? tr("Sending into Skywave") : "";
-        s.radioName = toNet ? std::string("network ") + (s.netUdp ? "UDP " : "TCP ") + s.netHost + ":" + std::to_string(s.netPort) : toSky ? std::string("Skywave") : toSound ? std::string("sound card ") + (s.soundDevice.empty() ? "(default)" : s.soundDevice) : toFile ? std::string("IQ file ") + s.ifPathUsed : s.dryRun ? std::string(tr("test (no RF)")) : radio->name;
+        s.sessionOut = toNet ? (s.netSimtx ? tr("Sending to SimTX") : s.netUdp ? tr("Sending to RX (UDP)") : tr("Sending to RX (TCP)")) : toSound ? tr("Playing on the sound card") : toSky ? tr("Sending into Skywave") : "";
+        s.radioName = toNet ? std::string("network ") + (s.netSimtx ? "SimTX " : s.netUdp ? "UDP " : "TCP ") + s.netHost + ":" + std::to_string(s.netSimtx ? s.simtxPort : s.netPort) : toSky ? std::string("Skywave") : toSound ? std::string("sound card ") + (s.soundDevice.empty() ? "(default)" : s.soundDevice) : toFile ? std::string("IQ file ") + s.ifPathUsed : s.dryRun ? std::string(tr("test (no RF)")) : radio->name;
         s.modeName = mode->name; s.freqSent = req.tune.centerHz;
         s.fileNote = s.session.stats().fileNote;
         s.carrierOnly = carrier;

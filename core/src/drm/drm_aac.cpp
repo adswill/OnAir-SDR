@@ -254,7 +254,9 @@ Result parseChannel(BitIn& in, const uint8_t* d, Ics& s, bool second) {
             Sect sc;
             sc.cb = (int)in.get(5);
             int len = 0, inc;
-            do { inc = (int)in.get(secBits); len += inc; } while (inc == secEsc && !in.bad);
+            // virtual codebooks (VCB11): codebook 11 and 16 to 31 cover one band and no section length is sent
+            if (sc.cb == 11 || sc.cb >= 16) len = 1;
+            else do { inc = (int)in.get(secBits); len += inc; } while (inc == secEsc && !in.bad);
             sc.start = k; sc.end = k + len;
             if (in.bad || len == 0 || sc.end > s.maxSfb) return kDamaged;
             if (sc.cb == 12 || sc.cb == 13 || ((sc.cb == 14 || sc.cb == 15) && !second)) return kDamaged;
