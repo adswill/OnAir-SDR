@@ -158,9 +158,9 @@ void fillDemo(App& a) {
     sw::Snapshot& n = s.snap;
     if (n.revision) return;
     s.online = s.asked = true;
-    n.sites = {{"europe", "Europe, Netherlands", 52.9, 6.6, 7301}, {"mideast", "Middle East, Dubai", 25.1, 55.4, 7302}, {"namerica", "North America, Ohio", 40.0, -83.0, 7303},
-               {"samerica", "South America, Brazil", -15.8, -47.9, 7304}, {"africa", "Africa, Kenya", -1.3, 36.8, 7305}, {"sasia", "South Asia, India", 19.1, 72.9, 7306},
-               {"easia", "East Asia, Japan", 35.7, 139.7, 7307}, {"oceania", "Oceania, Australia", -31.9, 115.9, 7308}, {"arctic", "Arctic, Svalbard", 78.2, 15.6, 7309}};
+    n.sites = {{"namerica", "Boulder, USA", 40.02, -105.27, 7370}, {"samerica", "Brasilia, Brazil", -15.79, -47.88, 7371}, {"europe", "Enschede, Netherlands", 52.22, 6.89, 7372},   // as engine-host/src/sites.rs
+               {"africa", "Pretoria, South Africa", -25.75, 28.19, 7373}, {"mideast", "Doha, Qatar", 25.29, 51.53, 7374}, {"asia", "Nagoya, Japan", 35.18, 136.91, 7375},
+               {"seasia", "Bangkok, Thailand", 13.76, 100.50, 7376}, {"australia", "Alice Springs, Australia", -23.70, 133.88, 7377}, {"russia", "Novosibirsk, Russia", 55.03, 82.92, 7378}};
     n.rxSite = "mideast";
     s.setup.callsign = "A65KA"; s.setup.grid = "LL75pe"; s.setup.lat = 25.2; s.setup.lon = 55.3;
     n.revision = 1; n.link = sw::LinkState::Online; n.signedIn = n.canTransmit = true; n.playersOnline = 14; n.smeterDbm = -71;
