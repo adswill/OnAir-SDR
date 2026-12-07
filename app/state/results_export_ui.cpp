@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // GUI half of the results export (dialog + button); the pure half is results_export.cpp.
+#include "../ui/incognito_ui.h"
 #include "dect2/common/incognito.h"
 #include "results_export.h"
 #include "../app.h"
@@ -20,10 +21,12 @@ bool saveButton(const Table& t, const char* kind, std::string& note, const char*
     static const Fmt order[] = {Fmt::Csv, Fmt::Json, Fmt::Adif, Fmt::Kml, Fmt::Gpx, Fmt::GeoJson};
     clips::tableLog().observe(kind, t, (double)std::time(nullptr));   // radio clips: remembers what the table showed (rate limited inside)
     ImGui::PushID(id);
+    noSaveBegin();
     bool hit = iconFlat(Ic::Save, localize ? tr("Save results: CSV, JSON, ADIF logbook (ham modes), KML, GPX or GeoJSON (anything with positions)") : "Save results: CSV, JSON, ADIF logbook (ham modes), KML, GPX or GeoJSON (anything with positions)");
     const char* saveLabel = localize ? tr("Save results...") : "Save results...";
     sameLineIf(ImGui::CalcTextSize(saveLabel).x + 12 * gUi, -1.f);   // wraps in a narrow pane (the Simple views)
     if (ImGui::SmallButton(saveLabel)) hit = true;
+    noSaveEnd();
     sameLineIf(90 * gUi, -1.f);
     ImGui::SetNextItemWidth(90 * gUi);
     ImGui::Combo("##fmt", &fmt, "CSV\0JSON\0ADIF\0KML\0GPX\0GeoJSON\0");

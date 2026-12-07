@@ -1058,7 +1058,9 @@ static void simpleMenuBar(App& a) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(tr("Record"))) {
+        noSaveBegin();
         if (ImGui::MenuItem(tr("Record the radio signal (IQ)"))) toggleIqRecording(a);
+        noSaveEnd();
         toolById(a, T::Recordings);
         toolById(a, T::Scheduler);
         toolById(a, T::Backup);

@@ -4,6 +4,7 @@
 // ANT+ screens: the sensors heard (heart rate straps, bike sensors, power meters, footpods...), the selected sensor's value over time (the
 // heart rate with the beat count and R-R interval, power, speed, temperature), its pages (manufacturer, serial, battery) and the frame log.
 // Receive only: only the open broadcasts a watch hears, nothing is sent, paired or acknowledged.
+#include "../ui/incognito_ui.h"
 #include "dect2/common/incognito.h"
 #include "app.h"
 #include "dect2/ant/ant_proto.h"
@@ -187,7 +188,10 @@ void framesView(App& a) {
 // "Save TCX": every sensor's history as one Garmin TCX activity (the writer is dect2/ant/ant_tcx.h)
 void saveTcxButton(const App& a) {
     static std::string note;
-    if (ImGui::SmallButton(tr("Save TCX##anttcx"))) {
+    noSaveBegin();
+    const bool save = ImGui::SmallButton(tr("Save TCX##anttcx"));
+    noSaveEnd();
+    if (save) {
         const std::vector<dect2::tcx::Point> pts = dect2::tcx::pointsOf(a.rx.ant.devices);
         note.clear();
         if (pts.empty()) note = tr("no sensor data yet");
