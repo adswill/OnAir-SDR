@@ -18,6 +18,8 @@
 #include "dect2/hfdig/hfdig_sstv.h"
 #include "dect2/tv/videogen.h"
 #include "dect2/general/general_rx.h"
+#include "dect2/skywave/skywave_client.h"
+#include "dect2/skywave/skywave_tx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -158,7 +160,8 @@ void loadPayloadPrefs(TxUi& s) {
     s.meshNodeInfo = p.getB("tx.meshNodeInfo", true);
     s.offsetMhz = p.getD("tx.offsetMhz", 0);
     s.dryRun = p.getB("tx.dryRun", false);
-    s.destKind = std::max(0, std::min(3, (int)p.getI("tx.destKind", 0)));
+    s.destKind = std::max(0, std::min(4, (int)p.getI("tx.destKind", 0)));
+    if (s.destKind == 4 && !skyInstalled()) s.destKind = 0;
     s.netUdp = p.getB("tx.netUdp", true);
     snprintf(s.netHost, sizeof s.netHost, "%s", p.getS("tx.netHost", "127.0.0.1").c_str());
     s.netPort = std::max(1, std::min(65535, (int)p.getI("tx.netPort", kTxNetPort)));
@@ -324,12 +327,25 @@ TxRequest makeReq(const TxUi& s, const TxModeSpec& mode, bool carrier) {
     // the General receiver and AM broadcast (issue #660): "Same as the receiver" sends the modulation the receiver's demodulator is set to
     if (std::string(mode.id) == "general" && r.o("general.mod", 0) < 0.5) r.synth.modeOpt[0] = std::max(0, std::min(dect2::GenDemodCount - 1, generalApiDemod()));
     controlApply(s, r);   // the radio's filter, gain stages and calibration (tx_control_ui.cpp)
+    if (s.destKind == 4) { r.tune.offsetHz = 0; r.tune.sampleRate = 0; }       // Skywave: no transverter, no radio rate
     return r;
+}
+
+bool skyInstalled() {
+    static const bool yes = !dect2::skywave::Client::enginePath().empty();
+    return yes;
+}
+
+const char* skyBlocked() {
+    const dect2::skywave::Snapshot k = dect2::skywave::Client::instance().snapshot();
+    if (k.link != dect2::skywave::LinkState::Online) return tr("SKYWAVE NOT CONNECTED");
+    return k.canTransmit ? nullptr : tr("SKYWAVE: NOT ALLOWED TO TRANSMIT YET");
 }
 
 // Everything needed to press Start is there: a mode, and (unless this is a test) a radio that no receiver holds
 bool canStart(App&, TxUi& s, const DeviceInfo* radio, int conflict, const TxModeSpec* mode) {
     (void)s;
+    if (s.destKind == 4 && skyBlocked()) return false;
     return mode && (noRadio(s) || (radio && conflict == 0));
 }
 
@@ -337,8 +353,9 @@ bool startTx(App& a, TxUi& s, const DeviceInfo* radio, const TxModeSpec* mode, b
     s.error.clear();
     s.info.clear();
     const bool toFile = s.destKind == 1;
-    const bool toNet = s.destKind == 2, toSound = s.destKind == 3;
-    const bool noRf = toFile || toNet || toSound;   // none of these opens or claims a radio
+    const bool toNet = s.destKind == 2, toSound = s.destKind == 3, toSky = s.destKind == 4;
+    const bool noRf = toFile || toNet || toSound || toSky;   // none of these opens or claims a radio
+    if (toSky) if (const char* why = skyBlocked()) { s.error = why; return false; }
     if (!s.autoSampleRate && !noRf && (!std::isfinite(s.sampleRateMsps) || s.sampleRateMsps <= 0)) {
         s.error = tr("Manual TX sample rate must be greater than zero.");
         return false;
@@ -371,6 +388,8 @@ bool startTx(App& a, TxUi& s, const DeviceInfo* radio, const TxModeSpec* mode, b
             ac.device = s.soundDevice; ac.mono = s.soundMono; ac.level = s.soundLevel; ac.counters = s.sinkCounters;
             sink = makeAudioTxSink(ac);
         }
+    } else if (toSky) {   // the sky simulator: no radio, no claim, no map suspension
+        sink = dect2::skywave::makeSkywaveTxSink(req, plat::prefs().getD("sky.power", 100));
     } else if (s.dryRun) {   // no radio, no claim, no map suspension: the generator runs at the radio's rate into a paced null sink
         sink = makeNullTxSink();
         if (radio) lim = TxRateLimits{radio->txMinRateHz, radio->txMaxRateHz};
@@ -385,8 +404,8 @@ bool startTx(App& a, TxUi& s, const DeviceInfo* radio, const TxModeSpec* mode, b
     txIqStreamSetConfig(txIqStreamFromPrefs());
     txExternalPtt(a, s, true);   // the amplifier / sequencer first, then the radio's RF
     if (s.session.start(std::move(sink), req, lim, err)) {
-        s.sessionOut = toNet ? (s.netUdp ? tr("Sending to RX (UDP)") : tr("Sending to RX (TCP)")) : toSound ? tr("Playing on the sound card") : "";
-        s.radioName = toNet ? std::string("network ") + (s.netUdp ? "UDP " : "TCP ") + s.netHost + ":" + std::to_string(s.netPort) : toSound ? std::string("sound card ") + (s.soundDevice.empty() ? "(default)" : s.soundDevice) : toFile ? std::string("IQ file ") + s.ifPathUsed : s.dryRun ? std::string(tr("test (no RF)")) : radio->name;
+        s.sessionOut = toNet ? (s.netUdp ? tr("Sending to RX (UDP)") : tr("Sending to RX (TCP)")) : toSound ? tr("Playing on the sound card") : toSky ? tr("Sending into Skywave") : "";
+        s.radioName = toNet ? std::string("network ") + (s.netUdp ? "UDP " : "TCP ") + s.netHost + ":" + std::to_string(s.netPort) : toSky ? std::string("Skywave") : toSound ? std::string("sound card ") + (s.soundDevice.empty() ? "(default)" : s.soundDevice) : toFile ? std::string("IQ file ") + s.ifPathUsed : s.dryRun ? std::string(tr("test (no RF)")) : radio->name;
         s.modeName = mode->name; s.freqSent = req.tune.centerHz;
         s.fileNote = s.session.stats().fileNote;
         s.carrierOnly = carrier;
@@ -417,7 +436,7 @@ bool startTx(App& a, TxUi& s, const DeviceInfo* radio, const TxModeSpec* mode, b
             s.current.what = what;
         }
         if (!carrier) pushRecent(s, mode->id, s.freqMhz, s.gainDb);
-        a.engine.log(std::string(toNet ? "transmit to the network: " : toSound ? "transmit to the sound card: " : toFile ? "transmit into an IQ file: " : s.dryRun ? "transmit test (no RF): " : "transmit: ") + (carrier ? "carrier tune " : "") + mode->name + " on " + s.radioName + " at " + std::to_string(s.freqMhz) + " MHz");
+        a.engine.log(std::string(toSky ? "transmit into Skywave: " : toNet ? "transmit to the network: " : toSound ? "transmit to the sound card: " : toFile ? "transmit into an IQ file: " : s.dryRun ? "transmit test (no RF): " : "transmit: ") + (carrier ? "carrier tune " : "") + mode->name + " on " + s.radioName + " at " + std::to_string(s.freqMhz) + " MHz");
         return true;
     }
     s.error = err;
@@ -507,6 +526,17 @@ using namespace txui;
 
 bool& txViewFlag() { return ui().view; }
 bool txActive() { return ui().session.running(); }
+
+void txOpenSkywave() {
+    setView(View::Tx);
+    TxUi& s = ui();
+    if (!skyInstalled() || s.session.running() || s.pendingStart || s.schedArmed) return;
+    s.destKind = 4;
+    s.dryRun = false;
+    plat::basePrefs().setB("tx.dryRun", false);
+    plat::basePrefs().setI("tx.destKind", 4);
+    txArm(s, false);
+}
 
 void txShutdown() {
     TxUi& s = ui();

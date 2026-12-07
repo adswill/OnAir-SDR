@@ -1185,6 +1185,7 @@ void txTick(App& a);               // every frame: gives the radio back when a t
 void iptvShutdown();               // iptv_ui.cpp: stops the stream (the program's end)
 void txShutdown();                 // stops a running transmission (the radio goes quiet before it returns); the program's end
 bool txActive();
+void txOpenSkywave();              // shows the TX view with the destination "Skywave" chosen (nothing changes while a transmission runs)
 void savePrefs(const App& a);
 // manual notches (app/panels/notch_ui.cpp)
 std::vector<dect2::Notch> notchList(const App& a);
