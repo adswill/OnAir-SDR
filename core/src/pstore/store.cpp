@@ -38,7 +38,7 @@ bool writeAtomic(const fs::path& p, const std::string& data) {
     fs::create_directories(p.parent_path(), ec);
     const fs::path t = p.string() + ".tmp";
     { dect2::SaveStream f(t, std::ios::binary | std::ios::trunc); if (!f) return false; f << data; if (!f) return false; }
-    fs::rename(t, p, ec);
+    dect2::saveRename(t, p, ec);
     return !ec;
 }
 bool startsWith(const std::string& s, const char* p) { return s.compare(0, strlen(p), p) == 0; }
@@ -416,7 +416,7 @@ bool copyTree(const fs::path& from, const fs::path& to) {
     std::error_code ec;
     fs::remove_all(to, ec);
     fs::create_directories(to.parent_path(), ec);
-    fs::copy(from, to, fs::copy_options::recursive, ec);
+    dect2::saveCopy(from, to, fs::copy_options::recursive, ec);
     return !ec;
 }
 } // namespace

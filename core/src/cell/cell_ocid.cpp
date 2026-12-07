@@ -136,7 +136,7 @@ bool OcidCache::save(const std::string& path) const {
     }
     // std::rename fails on Windows when the target exists; std::filesystem::rename replaces it there too
     std::error_code ec;
-    std::filesystem::rename(tmp, path, ec);
+    dect2::saveRename(tmp, path, ec);
     return !ec;
 }
 

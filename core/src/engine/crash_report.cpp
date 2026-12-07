@@ -349,7 +349,7 @@ void rotateLog(const std::string& dir) {
     std::error_code ec;
     if (!fs::exists(cur, ec)) return;
     fs::remove(prev, ec);
-    fs::rename(cur, prev, ec);
+    dect2::saveRename(cur, prev, ec);
 }
 
 #ifdef _WIN32

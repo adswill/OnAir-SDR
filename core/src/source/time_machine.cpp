@@ -204,7 +204,7 @@ void TimeMachine::saveLoop(std::shared_ptr<Ring> r, std::string path, uint64_t s
             if (m) { const std::string j = sigmfMetaJson(i); fwrite(j.data(), 1, j.size(), m); fclose(m); }
             std::error_code ec;
             std::filesystem::remove(b.string() + ".sigmf-data", ec);
-            std::filesystem::create_hard_link(p, b.string() + ".sigmf-data", ec);
+            dect2::saveHardLink(p, b.string() + ".sigmf-data", ec);
         } catch (...) {}
     }
     {

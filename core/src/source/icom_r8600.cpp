@@ -389,7 +389,7 @@ bool importFirmwareFile(const std::string& path, std::string& where, std::string
         o.write(json.data(), (std::streamsize)json.size());
         if (!o) { err = "cannot write " + tmp; return false; }
     }
-    std::filesystem::rename(std::filesystem::path(reinterpret_cast<const char8_t*>(tmp.c_str())), std::filesystem::path(reinterpret_cast<const char8_t*>(where.c_str())), ec);
+    dect2::saveRename(std::filesystem::path(reinterpret_cast<const char8_t*>(tmp.c_str())), std::filesystem::path(reinterpret_cast<const char8_t*>(where.c_str())), ec);
     if (ec) { err = "cannot store " + where + ": " + ec.message(); return false; }
     return true;
 }

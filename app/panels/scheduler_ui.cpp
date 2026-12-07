@@ -251,7 +251,7 @@ void writeAll(const std::string& p, const std::string& t) {
     const std::string tmp = p + ".tmp";
     { dect2::SaveStream f(fs::path(tmp), std::ios::binary); f << t; }
     std::error_code ec;
-    fs::rename(fs::path(tmp), fs::path(p), ec);
+    dect2::saveRename(fs::path(tmp), fs::path(p), ec);
 }
 
 void load(App& a) {

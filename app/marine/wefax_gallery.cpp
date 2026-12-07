@@ -129,7 +129,7 @@ bool moveBase(const std::string& base, const fs::path& from, const fs::path& to)
     fs::create_directories(to, ec);
     bool ok = true;
     for (const char* ext : {".png", ".json"}) {
-        fs::rename(from / P(base + ext), to / P(base + ext), ec);
+        dect2::saveRename(from / P(base + ext), to / P(base + ext), ec);
         if (ec) ok = false;
     }
     return ok;
@@ -172,7 +172,7 @@ void rotateSaved(const std::string& base, int turns) {
     const fs::path tmp = P(folder()) / P(base + ".rot.png");
     if (!writeGreyPng(tmp, o)) { DIAG(198735, "Writing the rotated weather fax picture %s failed (the disk may be full), so the picture was not rotated.", base.c_str()); g.msg = "could not write the rotated picture"; return; }
     std::error_code ec;
-    fs::rename(tmp, png, ec);
+    dect2::saveRename(tmp, png, ec);
     if (ec) { DIAG(387132, "Replacing the weather fax picture %s with its rotated copy failed, so the picture was not rotated.", base.c_str()); fs::remove(tmp, ec); g.msg = "could not replace the picture"; return; }
     auto mi = g.meta.find(base);
     if (mi != g.meta.end()) { mi->second.width = o.width; mi->second.height = o.height; writeMeta(base); }
@@ -197,7 +197,7 @@ void phaseSaved(const std::string& base, int shift, bool automatic) {
     const fs::path tmp = P(folder()) / P(base + ".rot.png");
     if (!writeGreyPng(tmp, o)) { g.msg = "could not write the phased picture"; return; }
     std::error_code ec;
-    fs::rename(tmp, png, ec);
+    dect2::saveRename(tmp, png, ec);
     if (ec) { fs::remove(tmp, ec); g.msg = "could not replace the picture"; return; }
     g.thumbs.erase(base);
     g.bigBase.clear();                  // reloaded by the big view
@@ -236,7 +236,7 @@ void bigView(App&) {
         const std::string out = plat::saveFileDialog((g.sel + ".png").c_str());
         if (!out.empty()) {
             std::error_code ec;
-            fs::copy_file(P(folder()) / P(g.sel + ".png"), P(out), fs::copy_options::overwrite_existing, ec);
+            dect2::saveCopyFile(P(folder()) / P(g.sel + ".png"), P(out), fs::copy_options::overwrite_existing, ec);
             g.msg = ec ? "could not write " + out : "saved " + out;
         }
     }

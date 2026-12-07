@@ -244,7 +244,7 @@ bool saveFile(const std::string& path, const std::vector<Obs>& v) {
         for (const Obs& o : v) f << toLine(o) << '\n';
         if (!f) return false;
     }
-    return std::rename(tmp.c_str(), path.c_str()) == 0;
+    return dect2::saveRenameC(tmp.c_str(), path.c_str()) == 0;
 }
 std::string exportCsv(const std::vector<Obs>& v) {
     std::string s = "utc,freq_hz,band,source,snr_db,rx_lat,rx_lon,tx_lat,tx_lon,distance_km,bearing_deg,id\n";

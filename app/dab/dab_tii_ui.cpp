@@ -180,7 +180,7 @@ void importList(const std::string& path) {
     std::filesystem::create_directories(u8(S.ownFile).parent_path(), ec);
     const std::string tmp = S.ownFile + ".part";
     { dect2::SaveStream o(u8(tmp), std::ios::binary); o << merged; if (!o) { S.importMsg = "could not write " + S.ownFile; return; } }
-    std::filesystem::rename(u8(tmp), u8(S.ownFile), ec);
+    dect2::saveRename(u8(tmp), u8(S.ownFile), ec);
     if (ec) { S.importMsg = "could not write " + S.ownFile + ": " + ec.message(); return; }
     char b[200];
     snprintf(b, sizeof b, "imported %d new and %d updated transmitter(s) into your own list", st.added, st.replaced);
@@ -245,7 +245,7 @@ void startDownload(const std::string& cc) {
         const std::string tmp = sharedFile(job->country) + ".part";
         const bool ok = plat::fetchUrl(repoUrl() + "/dab-tii/" + job->country + ".csv", tmp, "OnAir/" ONAIR_VERSION);
         std::error_code ec;
-        if (ok) { std::filesystem::rename(u8(tmp), u8(sharedFile(job->country)), ec); job->state = ec ? 3 : 1; return; }
+        if (ok) { dect2::saveRename(u8(tmp), u8(sharedFile(job->country)), ec); job->state = ec ? 3 : 1; return; }
         std::filesystem::remove(u8(tmp), ec);
         const std::string probe = plat::cacheDir() + "/dab-tii-probe.part";
         const bool reach = plat::fetchUrl(repoUrl() + "/README.md", probe, "OnAir/" ONAIR_VERSION);

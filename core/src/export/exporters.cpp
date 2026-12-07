@@ -304,7 +304,7 @@ bool FileSink::put(const ExportItem& item) {
         if (!f) { err_ = "could not write " + path; return false; }
     }
     std::error_code ec;
-    std::filesystem::rename(u8file(tmp), u8file(path), ec);
+    dect2::saveRename(u8file(tmp), u8file(path), ec);
     if (ec) { std::filesystem::remove(u8file(tmp), ec); err_ = "could not write " + path; return false; }
     lastPath = path;
     return true;

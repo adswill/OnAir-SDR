@@ -78,7 +78,7 @@ bool writeAtomic(const std::string& path, const std::string& data, std::string& 
         f.flush();
         if (!f) { err = "writing " + path + " failed"; std::filesystem::remove(tmp, ec); return false; }
     }
-    std::filesystem::rename(tmp, p, ec);   // replaces an existing file; a crash never leaves half a plan
+    dect2::saveRename(tmp, p, ec);   // replaces an existing file; a crash never leaves half a plan
     if (ec) { err = "cannot replace " + path + ": " + ec.message(); std::filesystem::remove(tmp, ec); return false; }
     return true;
 }

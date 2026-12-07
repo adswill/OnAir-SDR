@@ -449,7 +449,7 @@ void startDownload(bool keplerpass = false, std::string customFile = {}, std::st
             const std::string path = dir + "/" + filename, part = path + ".part";
             if (plat::fetchUrl(url, part, "OnAir/" ONAIR_VERSION " (passes)")) {
                 const size_t got = dect2::parseTleText(readText(part)).size();
-                if (got > 0) { fs::rename(fsPath(part), fsPath(path), ec); if (!ec) { ok++; n += (int)got; } }
+                if (got > 0) { dect2::saveRename(fsPath(part), fsPath(path), ec); if (!ec) { ok++; n += (int)got; } }
             }
             fs::remove(fsPath(part), ec);
         }

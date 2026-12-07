@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/tv/epg.h"
 #include "dect2/tv/dvb_text.h"
 #include "dect2/tv/ts.h"
@@ -546,7 +547,7 @@ bool EpgDb::save(const std::string& path) const {
     fclose(f);
     std::error_code ec;
     if (!ok) { DIAG_ERROR(792533, "Writing the programme guide file %s failed (the disk may be full), so the guide is not saved.", tmp.c_str()); std::filesystem::remove(u8file(tmp), ec); return false; }
-    std::filesystem::rename(u8file(tmp), u8file(path), ec);
+    dect2::saveRename(u8file(tmp), u8file(path), ec);
     if (ec) DIAG_ERROR(319122, "The programme guide file %s could not be put in place (%s), so the guide is not saved.", path.c_str(), ec.message().c_str());
     return !ec;
 }

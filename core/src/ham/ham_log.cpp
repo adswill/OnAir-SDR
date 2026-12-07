@@ -356,7 +356,7 @@ bool Logbook::save(const std::string& path, std::string& err) const {
         if (!f) { DIAG(502881, "Writing the ham log file %s failed (the disk may be full), so the log was not saved.", tmp.c_str()); err = "cannot write " + tmp; return false; }
     }
     std::remove(path.c_str());   // Windows rename does not replace
-    if (std::rename(tmp.c_str(), path.c_str()) != 0) { DIAG(505353, "The ham log file %s could not be replaced by the new copy, so the changes were not saved.", path.c_str()); err = "cannot replace " + path; return false; }
+    if (dect2::saveRenameC(tmp.c_str(), path.c_str()) != 0) { DIAG(505353, "The ham log file %s could not be replaced by the new copy, so the changes were not saved.", path.c_str()); err = "cannot replace " + path; return false; }
     return true;
 }
 

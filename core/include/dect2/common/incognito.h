@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <system_error>
 
 namespace dect2::incognito {
 
@@ -41,6 +42,10 @@ inline bool mayWrite(const std::filesystem::path& p) {
     const auto rel = full.lexically_relative(base);
     return !ec && !rel.empty() && *rel.begin() != "..";
 }
+// SQLite writes by itself: a database outside the throwaway folder is kept in memory instead
+inline std::string sqlitePath(const std::string& utf8) {
+    return mayWrite(std::filesystem::path(std::u8string(utf8.begin(), utf8.end()))) ? utf8 : std::string(":memory:");
+}
 inline bool writeMode(const char* mode) { return std::strpbrk(mode, "wa+") != nullptr; }
 
 }  // namespace dect2::incognito
@@ -67,5 +72,34 @@ inline FILE* saveWfopen(const wchar_t* path, const wchar_t* mode) {
     return _wfopen(path, mode);
 }
 #endif
+
+// Copies, links and moves under the same rule. A move needs both ends inside: moving the user's own file into the throwaway folder would
+// delete it when the window closes.
+namespace incognito::detail {
+inline bool refuse(std::error_code& ec) { ec = std::make_error_code(std::errc::permission_denied); return false; }
+}
+inline bool saveCopyFile(const std::filesystem::path& from, const std::filesystem::path& to, std::error_code& ec) {
+    return incognito::mayWrite(to) ? std::filesystem::copy_file(from, to, ec) : incognito::detail::refuse(ec);
+}
+inline bool saveCopyFile(const std::filesystem::path& from, const std::filesystem::path& to, std::filesystem::copy_options o, std::error_code& ec) {
+    return incognito::mayWrite(to) ? std::filesystem::copy_file(from, to, o, ec) : incognito::detail::refuse(ec);
+}
+inline void saveCopy(const std::filesystem::path& from, const std::filesystem::path& to, std::filesystem::copy_options o, std::error_code& ec) {
+    if (incognito::mayWrite(to)) std::filesystem::copy(from, to, o, ec); else incognito::detail::refuse(ec);
+}
+inline void saveHardLink(const std::filesystem::path& from, const std::filesystem::path& to, std::error_code& ec) {
+    if (incognito::mayWrite(to)) std::filesystem::create_hard_link(from, to, ec); else incognito::detail::refuse(ec);
+}
+inline void saveRename(const std::filesystem::path& from, const std::filesystem::path& to, std::error_code& ec) {
+    if (incognito::mayWrite(from) && incognito::mayWrite(to)) std::filesystem::rename(from, to, ec); else incognito::detail::refuse(ec);
+}
+inline void saveRename(const std::filesystem::path& from, const std::filesystem::path& to) {
+    std::error_code ec;
+    saveRename(from, to, ec);
+    if (ec) throw std::filesystem::filesystem_error("rename", from, to, ec);
+}
+inline int saveRenameC(const char* from, const char* to) {   // std::rename
+    return incognito::mayWrite(from) && incognito::mayWrite(to) ? std::rename(from, to) : -1;
+}
 
 }  // namespace dect2

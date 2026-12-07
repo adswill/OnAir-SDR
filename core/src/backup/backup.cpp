@@ -466,7 +466,7 @@ static bool writeAtomicP(const fs::path& p, const std::string& data) {
         o.flush();
         if (!o) { o.close(); fs::remove(tmp, ec); return false; }
     }
-    fs::rename(tmp, p, ec);
+    dect2::saveRename(tmp, p, ec);
     if (ec) { fs::remove(tmp, ec); return false; }
     return true;
 }

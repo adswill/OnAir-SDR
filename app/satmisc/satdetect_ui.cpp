@@ -157,7 +157,7 @@ void saveHours() {
     std::filesystem::create_directories(hoursFile().parent_path(), ec);
     const std::filesystem::path tmp = hoursFile().string() + ".tmp";
     { dect2::SaveStream o(tmp, std::ios::binary | std::ios::trunc); o << S.hours.serialize(); if (!o) return; }
-    std::filesystem::rename(tmp, hoursFile(), ec);
+    dect2::saveRename(tmp, hoursFile(), ec);
     S.hours.clearDirty();
 }
 

@@ -414,7 +414,7 @@ InstallResult installIntoWireshark(const std::string& program, const std::string
     fs::create_directories(plug, ec);
     if (ec) { r.error = "cannot create " + u8s(plug) + ": " + ec.message(); return r; }
     const fs::path dst = ext / src.filename();
-    fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+    dect2::saveCopyFile(src, dst, fs::copy_options::overwrite_existing, ec);
     if (ec) { r.error = "cannot copy to " + u8s(dst) + ": " + ec.message(); return r; }
     fs::permissions(dst, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add, ec);
     const fs::path lua = plug / "onair.lua";

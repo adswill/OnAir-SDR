@@ -1,5 +1,6 @@
 // Debug report (debug_report.h). Files of the last capture are kept in <logDir>/debug-report until the next one; the zip is written
 // only when the user presses Save, to a file the user picks. Nothing here uses the network.
+#include "dect2/common/incognito.h"
 #include "debug_report.h"
 #include "report_problem.h"
 #include "sysinfo.h"
@@ -261,7 +262,7 @@ void capture(App& a, Trigger t, const std::string& existingDump, const std::stri
         if (!s.haveDump) s.dumpErr = err;
     } else {
         std::error_code ec;
-        fs::copy_file(u8path(existingDump), dmp, fs::copy_options::overwrite_existing, ec);
+        dect2::saveCopyFile(u8path(existingDump), dmp, fs::copy_options::overwrite_existing, ec);
         s.haveDump = !ec;
         if (ec) s.dumpErr = "could not copy " + existingDump + ": " + ec.message();
     }

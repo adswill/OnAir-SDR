@@ -48,7 +48,7 @@ void save() {
     fs::create_directories(file().parent_path(), ec);
     const fs::path tmp = file().string() + ".tmp";
     { dect2::SaveStream o(tmp, std::ios::binary | std::ios::trunc); o << G.st.serialize(); if (!o) return; }
-    fs::rename(tmp, file(), ec);
+    dect2::saveRename(tmp, file(), ec);
     G.st.clearDirty();
 }
 void load() {

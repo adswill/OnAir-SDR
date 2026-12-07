@@ -321,7 +321,7 @@ bool spiSave(const SpiStore& st, const std::string& dir, uint16_t eid) {
         f.write(txt.data(), (std::streamsize)txt.size());
         if (!f) { DIAG_DEBUG(338999, "Writing %zu bytes to the programme guide cache %s failed, so the old cache stays.", txt.size(), tmp.c_str()); return false; }
     }
-    fs::rename(tmp, path, ec);
+    dect2::saveRename(tmp, path, ec);
     if (ec) DIAG_DEBUG(550079, "The programme guide cache %s could not replace %s (%s), so the old cache stays.", tmp.c_str(), path.c_str(), ec.message().c_str());
     return !ec;
 }

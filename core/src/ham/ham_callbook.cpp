@@ -249,7 +249,7 @@ bool CallbookClient::store(const CallbookEntry& e) {   // under mu_
         if (!o) return false;
     }
     std::remove(path_.c_str());
-    return std::rename((path_ + ".tmp").c_str(), path_.c_str()) == 0;
+    return dect2::saveRenameC((path_ + ".tmp").c_str(), path_.c_str()) == 0;
 }
 
 CallbookEntry CallbookClient::local(const std::string& call, const std::vector<LogQso>* log) const {

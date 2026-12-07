@@ -376,9 +376,9 @@ bool HitLogFile::append(const HitRecord& h, std::string& err) const {
             fs::remove(hitLogRotatedName(path, keep), ec);
             for (int n = keep - 1; n >= 1; n--) {
                 const std::string from = hitLogRotatedName(path, n);
-                if (fs::exists(from, ec)) fs::rename(from, hitLogRotatedName(path, n + 1), ec);
+                if (fs::exists(from, ec)) dect2::saveRename(from, hitLogRotatedName(path, n + 1), ec);
             }
-            fs::rename(p, hitLogRotatedName(path, 1), ec);
+            dect2::saveRename(p, hitLogRotatedName(path, 1), ec);
         }
         if (ec) { err = "cannot rotate " + path + ": " + ec.message(); return false; }
     }

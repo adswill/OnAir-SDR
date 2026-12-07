@@ -235,7 +235,7 @@ std::string discardKeyFile(const std::string& path) {
     std::error_code ec;
     if (!std::filesystem::exists(path, ec)) return std::string();
     std::filesystem::remove(path + ".discarded", ec);
-    std::filesystem::rename(path, path + ".discarded", ec);
+    dect2::saveRename(path, path + ".discarded", ec);
     return ec ? "could not move the old key file aside: " + ec.message() : std::string();
 }
 

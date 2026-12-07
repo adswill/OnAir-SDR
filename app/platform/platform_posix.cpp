@@ -506,7 +506,7 @@ void makeDirs(const std::string& path) {
         if (i == path.size() || path[i] == '/' || path[i] == '\\') _wmkdir(wide(path.substr(0, i)).c_str());
 }
 
-bool replaceFile(const std::string& from, const std::string& to) { return MoveFileExW(wide(from).c_str(), wide(to).c_str(), MOVEFILE_REPLACE_EXISTING) != 0; }
+bool replaceFile(const std::string& from, const std::string& to) { return dect2::incognito::mayWrite(from) && dect2::incognito::mayWrite(to) && MoveFileExW(wide(from).c_str(), wide(to).c_str(), MOVEFILE_REPLACE_EXISTING) != 0; }
 
 std::string fileDialog(bool save, const char* name) {
     DialogScope blocked;
@@ -562,7 +562,7 @@ void makeDirs(const std::string& path) {
         if (i == path.size() || path[i] == '/') mkdir(path.substr(0, i).c_str(), 0755);
 }
 
-bool replaceFile(const std::string& from, const std::string& to) { return rename(from.c_str(), to.c_str()) == 0; }
+bool replaceFile(const std::string& from, const std::string& to) { return dect2::incognito::mayWrite(from) && dect2::incognito::mayWrite(to) && rename(from.c_str(), to.c_str()) == 0; }
 #endif
 
 std::filesystem::path fsPath(const std::string& p) { return std::filesystem::path(reinterpret_cast<const char8_t*>(p.c_str())); }   // a UTF-8 path
@@ -634,7 +634,7 @@ struct FilePrefs : Prefs {
         }
         {   // the last good file is kept as settings.conf.bak, read back when the main file is cut short
             std::string old;
-            if (prefstext::readText(fsPath(path), old) && prefstext::complete(old)) { std::error_code ec; std::filesystem::copy_file(fsPath(path), fsPath(path + ".bak"), std::filesystem::copy_options::overwrite_existing, ec); }
+            if (prefstext::readText(fsPath(path), old) && prefstext::complete(old)) { std::error_code ec; dect2::saveCopyFile(fsPath(path), fsPath(path + ".bak"), std::filesystem::copy_options::overwrite_existing, ec); }
         }
         if (replaceFile(tmp, path)) { dirty = false; webStoreFlush(); return; }
         // the replace was refused (a virus scanner, a sync client or a locked-folder policy holds the file): write the file in place, so a

@@ -73,7 +73,7 @@ bool writeFileAtomic(const fs::path& p, const std::string& data) {
     fs::create_directories(p.parent_path(), ec);
     const fs::path t = p.string() + ".tmp";
     { dect2::SaveStream f(t, std::ios::binary | std::ios::trunc); if (!f) return false; f << data; if (!f) return false; }
-    fs::rename(t, p, ec);
+    dect2::saveRename(t, p, ec);
     return !ec;
 }
 std::string sanitizeType(const std::string& t) {
@@ -549,9 +549,9 @@ bool Manager::installBytes(const std::vector<uint8_t>& zip, std::string& id, std
     { std::string mid; for (const auto& md : m.modes) stop(m.id, md.id); (void)mid; }
     { Entry old; if (find(m.id, old) && !old.libraryPath.empty()) evictLibrary(old.libraryPath); }
     evictLibrary((dest / m.libraryFile()).string());   // an update must run the new code, and Windows cannot delete a loaded DLL
-    { std::error_code de; if (fs::exists(dest / "data", de)) { fs::remove_all(tmp / "data", de); fs::rename(dest / "data", tmp / "data", de); } }   // the plugin's saved data survives the update
+    { std::error_code de; if (fs::exists(dest / "data", de)) { fs::remove_all(tmp / "data", de); dect2::saveRename(dest / "data", tmp / "data", de); } }   // the plugin's saved data survives the update
     fs::remove_all(dest, ec);
-    fs::rename(tmp, dest, ec);
+    dect2::saveRename(tmp, dest, ec);
     if (ec) { err = "cannot move the plugin into place: " + ec.message(); fs::remove_all(tmp, ec); return false; }
     id = m.id;
     scan();

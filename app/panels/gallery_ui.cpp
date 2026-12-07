@@ -531,7 +531,7 @@ void saveOriginal(const Item& it) {
     const std::string path = saveFileDialog((fileStamp(it.time) + "-" + fsafe(it.source) + ".png").c_str());
     if (path.empty()) return;
     std::error_code ec;
-    fs::copy_file(P(S.dir + "/" + it.id + ".png"), P(path), fs::copy_options::overwrite_existing, ec);
+    dect2::saveCopyFile(P(S.dir + "/" + it.id + ".png"), P(path), fs::copy_options::overwrite_existing, ec);
     S.msg = ec ? "could not write " + path : "saved " + path;
 }
 

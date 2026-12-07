@@ -467,7 +467,7 @@ bool writeAtomic(const fs::path& p, const std::string& body, std::string& err) {
         f.write(body.data(), (std::streamsize)body.size());
         if (!f) { err = "cannot write " + p.string(); return false; }
     }
-    fs::rename(tmp, p, ec);
+    dect2::saveRename(tmp, p, ec);
     if (ec) { err = "cannot write " + p.string() + ": " + ec.message(); return false; }
     return true;
 }

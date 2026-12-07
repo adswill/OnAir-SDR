@@ -42,7 +42,7 @@ bool writeFile(const std::filesystem::path& p, const std::string& data) {
         if (!f) { DIAG(926519, "Writing the results file %s.tmp failed (the disk may be full), so the results were not saved.", p.string().c_str()); return false; }
     }
     std::error_code ec;
-    std::filesystem::rename(tmp, p, ec);
+    dect2::saveRename(tmp, p, ec);
     if (ec) { std::filesystem::remove(tmp, ec); return false; }
     return true;
 }

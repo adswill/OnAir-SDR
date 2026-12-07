@@ -35,8 +35,8 @@ bool writeFile(const std::string& path, const std::string& body) {   // through 
     const std::string tmp = path + ".tmp";
     { dect2::SaveStream o(P(tmp), std::ios::binary); o << body; if (!o) return false; }
     std::error_code ec;
-    std::filesystem::rename(P(tmp), P(path), ec);
-    if (ec) { std::filesystem::remove(P(path), ec); std::filesystem::rename(P(tmp), P(path), ec); }
+    dect2::saveRename(P(tmp), P(path), ec);
+    if (ec) { std::filesystem::remove(P(path), ec); dect2::saveRename(P(tmp), P(path), ec); }
     return !ec;
 }
 bool writeLive(const dect2::SondeInfo& s) {

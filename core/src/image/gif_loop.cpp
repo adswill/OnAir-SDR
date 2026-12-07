@@ -85,7 +85,7 @@ bool gifWriteGray(const std::string& path, const std::vector<std::vector<uint8_t
     std::filesystem::create_directories(p.parent_path(), ec);
     const std::filesystem::path tmp = p.string() + ".tmp";
     { dect2::SaveStream f(tmp, std::ios::binary | std::ios::trunc); f.write((const char*)g.data(), (std::streamsize)g.size()); if (!f) { err = "cannot write " + path; return false; } }
-    std::filesystem::rename(tmp, p, ec);
+    dect2::saveRename(tmp, p, ec);
     if (ec) { err = ec.message(); return false; }
     return true;
 }

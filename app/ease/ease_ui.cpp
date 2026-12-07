@@ -210,7 +210,7 @@ void repeaterPicker(App& a, const char* mode) {
         if (!p.empty() && repRead(p)) {
             std::error_code ec;
             fs::create_directories(fs::u8path(plat::dataDir() + "/repeaters"), ec);
-            fs::copy_file(fs::u8path(p), fs::u8path(repPath()), fs::copy_options::overwrite_existing, ec);
+            dect2::saveCopyFile(fs::u8path(p), fs::u8path(repPath()), fs::copy_options::overwrite_existing, ec);
         }
     }
     ImGui::SameLine();

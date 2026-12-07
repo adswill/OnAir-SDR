@@ -246,7 +246,7 @@ bool writeAtomic(const std::string& path, const std::string& data, std::string* 
         f.flush();
         if (!f) { DIAG(571401, "Writing the memory channel file %s.tmp failed (the disk may be full), so the channels were not saved.", path.c_str()); if (err) *err = "write failed: " + path + ".tmp"; std::filesystem::remove(tmp, ec); return false; }
     }
-    std::filesystem::rename(tmp, p, ec);   // replaces an existing file
+    dect2::saveRename(tmp, p, ec);   // replaces an existing file
     if (ec) { DIAG(999339, "The memory channel file %s could not be replaced (%s), so the channels were not saved.", path.c_str(), ec.message().c_str()); if (err) *err = "cannot replace " + path + ": " + ec.message(); std::filesystem::remove(tmp, ec); return false; }
     return true;
 }
@@ -356,7 +356,7 @@ MemoryLoadReport MemoryBank::load(const std::string& path) {
     if (text.find_first_not_of(" \t\r\n") == std::string::npos) return rep;
     rep = fromJson(text);
     if (!rep.ok) {   // keep what could not be read: the next save would otherwise replace it with an empty file
-        std::filesystem::copy_file(u8file(path), u8file(path + ".corrupt"), std::filesystem::copy_options::overwrite_existing, ec);
+        dect2::saveCopyFile(u8file(path), u8file(path + ".corrupt"), std::filesystem::copy_options::overwrite_existing, ec);
         rep.log.push_back("the unreadable file was kept as " + path + ".corrupt");
     }
     return rep;

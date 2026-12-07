@@ -1,3 +1,4 @@
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/msgdb/msgdb.h"
 #include <sqlite3.h>
@@ -372,7 +373,7 @@ bool Db::open(const std::string& path, std::string* err) {
     close();
     std::lock_guard<std::mutex> lk(p_->mu);
     sqlite3* db = nullptr;
-    int rc = sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr);
+    int rc = sqlite3_open_v2(dect2::incognito::sqlitePath(path).c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr);
     if (rc != SQLITE_OK) {
         if (err) *err = db ? sqlite3_errmsg(db) : "out of memory";
         if (db) sqlite3_close(db);

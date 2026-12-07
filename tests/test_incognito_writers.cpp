@@ -72,6 +72,18 @@ int main() {
 
     // settings and logs of the window itself still work
     { SaveStream s(inside / "own"); s << 1; CHECK(s.good()); }
+    {   // copies, links, moves and SQLite
+        std::error_code ec;
+        const fs::path own = inside / "own", out = base / "out";
+        CHECK(!saveCopyFile(own, out, ec) && ec);
+        saveCopy(own, out, fs::copy_options::none, ec); CHECK(ec);
+        saveHardLink(own, out, ec); CHECK(ec);
+        saveRename(own, out, ec); CHECK(ec && fs::exists(own));
+        saveRename(out, inside / "taken", ec); CHECK(ec);
+        CHECK(saveRenameC(own.string().c_str(), out.string().c_str()) != 0 && !fs::exists(out));
+        CHECK(saveCopyFile(own, inside / "own2", ec) && !ec);
+        CHECK(incognito::sqlitePath(out.string()) == ":memory:" && incognito::sqlitePath(own.string()) == own.string());
+    }
 
     // and nothing changes outside incognito
     incognito::detail::gRoot.clear();

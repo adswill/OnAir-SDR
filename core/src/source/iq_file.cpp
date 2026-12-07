@@ -177,7 +177,7 @@ static bool convertPrivately(const std::string& src, const std::filesystem::path
     const std::string tmp = buf.data();
     if (!blue::convertToCf32(src, tmp, err)) { std::remove(tmp.c_str()); return false; }
     std::error_code ec;
-    std::filesystem::rename(tmp, target, ec);
+    dect2::saveRename(tmp, target, ec);
     if (ec) { DIAG_ERROR(383811, "The converted copy of the BLUE file could not be moved into place, so the file is not opened."); std::remove(tmp.c_str()); err = "cannot place the converted copy"; return false; }
     return true;
 #endif

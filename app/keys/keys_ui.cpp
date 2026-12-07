@@ -133,7 +133,7 @@ void lockNow() {
 void init() {
     if (S.inited) return;
     S.inited = true;
-    S.keychain = plat::installKeychainProvider();
+    if (!dect2::incognito::active()) S.keychain = plat::installKeychainProvider();   // the system keychain outlives the window
     vk::store().setLegalAccepted(plat::prefs().getB(kLegalPref, false));
     if (vk::store().legalAccepted()) tryLoad(std::string());
 }

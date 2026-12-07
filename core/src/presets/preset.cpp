@@ -369,9 +369,9 @@ bool saveStoreFile(const std::string& path, const Store& s, std::string& err) {
         f << storeText(s);
         if (!f) { err = "write failed"; return false; }
     }
-    if (std::rename(tmp.c_str(), path.c_str()) != 0) {
+    if (dect2::saveRenameC(tmp.c_str(), path.c_str()) != 0) {
         std::remove(path.c_str());   // Windows: rename does not replace
-        if (std::rename(tmp.c_str(), path.c_str()) != 0) { err = "cannot replace " + path; return false; }
+        if (dect2::saveRenameC(tmp.c_str(), path.c_str()) != 0) { err = "cannot replace " + path; return false; }
     }
     return true;
 }

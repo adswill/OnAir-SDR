@@ -111,7 +111,7 @@ bool installCsv(const std::string& apFile, const std::string& frFile, std::strin
         o << "# Imported by OnAir SDR from OurAirports (public domain). airports.csv sha256 " << h1 << "  airport-frequencies.csv sha256 " << h2 << "\n" << db->toTsv();
         if (!o) { DIAG(403092, "Writing the imported airport list %s failed (the folder may be read-only or the disk full), so the import was dropped.", tmp.c_str()); msg = "cannot write " + dst; return false; }
     }
-    fs::rename(fs::u8path(tmp), fs::u8path(dst), ec);
+    dect2::saveRename(fs::u8path(tmp), fs::u8path(dst), ec);
     if (ec) { msg = "cannot write " + dst; return false; }
     msg = std::to_string(r.airports) + " airports, " + std::to_string(r.freqs) + " frequencies. airports.csv SHA-256 " + h1 + ", airport-frequencies.csv SHA-256 " + h2;
     out = std::move(db);

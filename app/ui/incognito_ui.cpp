@@ -60,7 +60,7 @@ void incognitoBadge() {
                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
     ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
     ImGui::TextUnformatted(tr("INCOGNITO"));
-    if (ImGui::IsWindowHovered()) ImGui::SetTooltip("%s", tr("Nothing is kept: recording and saving are off, and settings, history and logs are thrown away when this window closes. It does not hide a radio transmission or your internet connection."));
+    if (ImGui::IsWindowHovered()) ImGui::SetTooltip("%s", tr("OnAir reaches only this computer and your local network; web links, other programs, plugins, casting and location are off. Recording and saving are off, and settings, history and logs are thrown away when this window closes. Your operating system and radio drivers may keep records of their own, and a radio transmission is not hidden."));
     // a refused link or program is said here for a few seconds, whichever button asked
     static unsigned seen = 0;
     static double until = 0;

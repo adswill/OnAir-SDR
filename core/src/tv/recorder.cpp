@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/tv/recorder.h"
 #include "dect2/tv/tvjson.h"
 #include "dect2/common/u8file.h"
@@ -183,7 +184,7 @@ bool RecSchedule::save(const std::string& path) const {
     const std::string tmp = path + ".tmp";
     if (!writeTextFile(tmp, toJson())) { DIAG_ERROR(175766, "The recording schedule file %s could not be written, so scheduled recordings are not saved.", path.c_str()); return false; }
     std::error_code ec;
-    fs::rename(u8file(tmp), u8file(path), ec);
+    dect2::saveRename(u8file(tmp), u8file(path), ec);
     if (ec) DIAG_ERROR(116972, "The recording schedule file %s could not be put in place (%s), so scheduled recordings are not saved.", path.c_str(), ec.message().c_str());
     return !ec;
 }
@@ -279,7 +280,7 @@ bool writeSidecar(const RecordingEntry& e) {
     const std::string tmp = path + ".tmp";
     if (!writeTextFile(tmp, dump(x))) { DIAG_ERROR(857067, "The recording information file %s could not be written, so the recording has no details file.", path.c_str()); return false; }
     std::error_code ec;
-    fs::rename(u8file(tmp), u8file(path), ec);
+    dect2::saveRename(u8file(tmp), u8file(path), ec);
     if (ec) DIAG_ERROR(687835, "The recording information file %s could not be put in place (%s), so the recording has no details file.", path.c_str(), ec.message().c_str());
     return !ec;
 }
@@ -370,9 +371,9 @@ bool exportRecording(const RecordingEntry& e, const std::string& destDir, std::s
     std::error_code ec;
     fs::create_directories(u8file(destDir), ec);
     const std::string dst = destDir + "/" + baseName(e.tsPath);
-    fs::copy_file(u8file(e.tsPath), u8file(dst), fs::copy_options::overwrite_existing, ec);
+    dect2::saveCopyFile(u8file(e.tsPath), u8file(dst), fs::copy_options::overwrite_existing, ec);
     if (ec) { DIAG_ERROR(483287, "Copying the recording %s to %s failed (%s), so it was not exported.", e.tsPath.c_str(), dst.c_str(), ec.message().c_str()); return false; }
-    for (auto& s : e.subtitleFiles) fs::copy_file(u8file(s), u8file(destDir + "/" + baseName(s)), fs::copy_options::overwrite_existing, ec);
+    for (auto& s : e.subtitleFiles) dect2::saveCopyFile(u8file(s), u8file(destDir + "/" + baseName(s)), fs::copy_options::overwrite_existing, ec);
     if (outPath) *outPath = dst;
     return true;
 }

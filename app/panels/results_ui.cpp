@@ -99,7 +99,7 @@ void appResultsSave(App& a, bool now) {
             f.write(blob.data(), (std::streamsize)blob.size());
             if (!f) continue;
         }
-        std::filesystem::rename(tmp, p, ec);
+        dect2::saveRename(tmp, p, ec);
         if (ec) { std::filesystem::remove(tmp, ec); continue; }
         gHash[s.name] = h;
     }

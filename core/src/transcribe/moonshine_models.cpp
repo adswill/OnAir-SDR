@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Moonshine model downloads: native catalog -> HTTPS curl -> CRC32C -> atomic publish.
 // No Python, shell, hardcoded CDN filename lists or user-supplied URLs required.
+#include "dect2/common/incognito.h"
 #include "dect2/transcribe/moonshine_models.h"
 #if defined(__linux__) && !defined(__ANDROID__)
 #include "moonshine_runtime_loader.h"
@@ -144,7 +145,7 @@ void MoonshineModelDownloader::run(std::string root, std::string language, int a
     }
     if (cancel_) { fail("cancelled"); return; }
     // Publish the folder only when every asset is checked; the scanner never sees partial models.
-    fs::rename(staging, target, ec);
+    dect2::saveRename(staging, target, ec);
     if (ec) { fail("cannot finish model installation: " + ec.message()); return; }
     state_ = State::Done;
 }

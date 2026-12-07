@@ -155,7 +155,7 @@ inline bool writeFile(const std::string& path, const Rules& r) {
         f.flush();
         if (!f) return false;
     }
-    fs::rename(u8path(tmp), u8path(path), ec);
+    dect2::saveRename(u8path(tmp), u8path(path), ec);
     if (!ec) return true;
     fs::remove(u8path(tmp), ec);
     dect2::SaveStream f(u8path(path), std::ios::binary | std::ios::trunc);

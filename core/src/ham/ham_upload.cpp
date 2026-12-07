@@ -161,7 +161,7 @@ bool HamUploader::save() {
         if (!o) return false;
     }
     std::remove(path_.c_str());
-    return std::rename((path_ + ".tmp").c_str(), path_.c_str()) == 0;
+    return dect2::saveRenameC((path_ + ".tmp").c_str(), path_.c_str()) == 0;
 }
 bool HamUploader::load(const std::string& path) {
     std::lock_guard<std::mutex> lk(mu_);

@@ -148,7 +148,7 @@ void save() {
     fs::create_directories(fs::path(plat::dataDir()), ec);
     const std::string p = settingsPath(), tmp = p + ".tmp";
     { dect2::SaveStream f(tmp, std::ios::binary | std::ios::trunc); f << vm::saveAllSettings(); }
-    fs::rename(tmp, p, ec);
+    dect2::saveRename(tmp, p, ec);
 }
 
 void open(const char* mode) { if (mode) S.mode = mode; S.open = true; }

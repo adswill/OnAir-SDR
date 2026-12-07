@@ -362,7 +362,7 @@ bool writeOwnerOnlyFile(const std::string& path, const std::string& data) {
     }
     if (!restrictToOwner(tmp, false)) { std::error_code ec; fs::remove(pathOf(tmp), ec); return false; }
     std::error_code ec;
-    fs::rename(pathOf(tmp), pathOf(path), ec);
+    dect2::saveRename(pathOf(tmp), pathOf(path), ec);
     if (ec) { fs::remove(pathOf(tmp), ec); return false; }
     return restrictToOwner(path, false);
 }

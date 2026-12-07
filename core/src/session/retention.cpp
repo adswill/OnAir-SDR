@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/session/retention.h"
 #include "dect2/common/diag.h"
 #include <algorithm>
@@ -136,8 +137,8 @@ bool moveToTrash(const std::string& path, const std::string& trashDir, int64_t n
     auto moveOne = [&](const fs::path& src) -> bool {
         fs::path dst = dir / src.filename();
         for (int k = 2; fs::exists(dst, ec) && k < 1000; k++) dst = dir / (src.stem().string() + "_" + std::to_string(k) + src.extension().string());
-        fs::rename(src, dst, ec);
-        if (ec) { fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec); if (!ec) fs::remove(src, ec); }
+        dect2::saveRename(src, dst, ec);
+        if (ec) { dect2::saveCopyFile(src, dst, fs::copy_options::overwrite_existing, ec); if (!ec) fs::remove(src, ec); }
         return !ec;
     };
     const bool ok = moveOne(p);

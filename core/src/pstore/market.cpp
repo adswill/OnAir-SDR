@@ -40,7 +40,7 @@ bool writeFile(const fs::path& p, const std::string& data, bool priv) {
     const fs::path t = p.string() + ".tmp";
     { dect2::SaveStream f(t, std::ios::binary | std::ios::trunc); if (!f) return false; f << data; if (!f) return false; }
     if (priv) fs::permissions(t, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace, ec);
-    fs::rename(t, p, ec);
+    dect2::saveRename(t, p, ec);
     return !ec;
 }
 bool isHexN(const std::string& s, size_t n) {
@@ -94,7 +94,7 @@ bool copyTree(const fs::path& from, const fs::path& to) {
     std::error_code ec;
     fs::remove_all(to, ec);
     fs::create_directories(to.parent_path(), ec);
-    fs::copy(from, to, fs::copy_options::recursive, ec);
+    dect2::saveCopy(from, to, fs::copy_options::recursive, ec);
     return !ec;
 }
 } // namespace

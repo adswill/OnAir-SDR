@@ -5,6 +5,7 @@
 // the issue filled in) and the "Shared data" view (a country's channels by city, which of them the last scan found). Nothing is sent by the
 // app; downloads happen only after a yes. The files live in github.com/adswill/OnAir-channels; DECT2_CHANNELDB_URL replaces the address
 // (a folder or file:// address works too, for tests). Core part: core/src/channels/channel_db.cpp.
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "../app.h"
 #include "dect2/channels/channel_db.h"
@@ -131,7 +132,7 @@ JobP fetchText(const std::string& rel, bool refresh) {
             if (!ok) {
                 const std::string tmp = cache.empty() ? std::string() : cache + ".part";
                 if (!tmp.empty() && plat::fetchUrl(base + "/" + rel, tmp, "OnAir") && readAll(tmp, j->text)) {
-                    fs::rename(u8(tmp), u8(cache), ec); ok = true;
+                    dect2::saveRename(u8(tmp), u8(cache), ec); ok = true;
                 } else { j->err = "could not download it"; if (!tmp.empty()) fs::remove(u8(tmp), ec); }
             }
         }

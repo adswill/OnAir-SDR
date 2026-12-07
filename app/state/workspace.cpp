@@ -63,7 +63,7 @@ void writeSession(bool clean, const Workspace& w) {
 #ifdef _WIN32
     std::remove(path.c_str());   // rename does not replace an existing file on Windows
 #endif
-    std::rename(tmp.c_str(), path.c_str());
+    dect2::saveRenameC(tmp.c_str(), path.c_str());
 }
 
 bool readSession(bool& clean, Workspace& w) {

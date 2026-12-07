@@ -246,7 +246,7 @@ bool PackManager::writeRecord(const Pack& p, const std::vector<PackFile>& files,
         for (size_t i = 0; i < files.size(); i++) o << files[i].rel << "\t" << hashes[i] << "\n";
         if (!o) return false;
     }
-    fs::rename(u8file(tmp), u8file(path), ec);
+    dect2::saveRename(u8file(tmp), u8file(path), ec);
     return !ec;
 }
 
@@ -317,7 +317,7 @@ void PackManager::run(Pack p) {
             hashes[i] = h;
         }
         fs::remove(u8file(dst), ec);
-        fs::rename(u8file(part), u8file(dst), ec);
+        dect2::saveRename(u8file(part), u8file(dst), ec);
         if (ec) { fail("cannot move " + f.rel + " into place: " + ec.message()); return; }
         done += sz; doneBytes_ = done; doneFiles_ = (long)i + 1;
         if (p.tiles && gapMs_ > 0) std::this_thread::sleep_for(std::chrono::milliseconds(gapMs_));

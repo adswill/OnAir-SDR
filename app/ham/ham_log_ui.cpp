@@ -243,7 +243,7 @@ void hamCountryUi() {
                     const std::string t = readCapped(tmp, rd, err);
                     ham::DxccDb probe;
                     if (!rd || !probe.loadCty(t, m)) { ok = false; if (m.empty()) m = "the download is not a country file"; }
-                    else { std::filesystem::rename(std::filesystem::u8path(tmp), std::filesystem::u8path(file), ec); if (ec) { ok = false; m = "cannot save the file"; } }
+                    else { dect2::saveRename(std::filesystem::u8path(tmp), std::filesystem::u8path(file), ec); if (ec) { ok = false; m = "cannot save the file"; } }
                 }
             } else m = "the download did not work (no network?)";
             if (!ok) { std::error_code ec; std::filesystem::remove(std::filesystem::u8path(tmp), ec); }

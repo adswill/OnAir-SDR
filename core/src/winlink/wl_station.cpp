@@ -63,7 +63,7 @@ bool Mailbox::save(Folder f, const B2Message& m, std::string* err) {
         o.write((const char*)b.data(), (std::streamsize)b.size());
         if (!o) { if (err) *err = "cannot write " + tmp; return false; }
     }
-    fs::rename(tmp, p, ec);
+    dect2::saveRename(tmp, p, ec);
     if (ec) { if (err) *err = ec.message(); return false; }
     return true;
 }
@@ -100,7 +100,7 @@ bool Mailbox::move(const std::string& mid, Folder from, Folder to) {
     if (!safeMid(mid)) return false;
     std::error_code ec;
     fs::create_directories(fs::path(dir_) / folderName(to), ec);
-    fs::rename(path(from, mid), path(to, mid), ec);
+    dect2::saveRename(path(from, mid), path(to, mid), ec);
     return !ec;
 }
 

@@ -56,7 +56,7 @@ std::string saveCopy(const char* mode, time_t t, const std::string& pngFile) {
     const std::string path = target(mode, t);
     if (path.empty()) return "";
     std::error_code ec;
-    fs::copy_file(P(pngFile), P(path), fs::copy_options::none, ec);
+    dect2::saveCopyFile(P(pngFile), P(path), fs::copy_options::none, ec);
     if (ec) { say(picsave::failText(folder(), false), true); return ""; }
     say(picsave::savedText(path), false, path);
     return path;

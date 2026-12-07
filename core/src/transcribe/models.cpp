@@ -1,3 +1,4 @@
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/transcribe/models.h"
 #include "dect2/common/u8file.h"
@@ -98,7 +99,7 @@ void ModelDownloader::run(SpeechModel m, std::string dir) {
     const std::string h = sha256File(part, &why);
     if (h != m.sha256) { std::filesystem::remove(u8file(part), ec); fail("the SHA-256 of the downloaded file does not match the expected one: deleted, not used"); return; }
     std::filesystem::remove(u8file(final), ec);
-    std::filesystem::rename(u8file(part), u8file(final), ec);
+    dect2::saveRename(u8file(part), u8file(final), ec);
     if (ec) { fail("cannot move the model into place: " + ec.message()); return; }
     done_ = m.bytes;
     state_ = State::Done;

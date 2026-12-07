@@ -121,7 +121,7 @@ std::string fromMb(int z, int x, int y) {   // the file of a tile of the MBTiles
     const bool w = fwrite(d.data(), 1, d.size(), f) == d.size();
     fclose(f);
     if (!w) { fs::remove(fsPath(part), ec); return std::string(); }
-    fs::rename(fsPath(part), fsPath(p), ec);
+    dect2::saveRename(fsPath(part), fsPath(p), ec);
     return !ec && exists(p) ? p : std::string();
 }
 
@@ -142,7 +142,7 @@ void moveTree(const std::string& from, const std::string& to) {
     if (!fs::exists(f, ec)) return;
     if (!fs::exists(t, ec)) {   // the usual case: a single rename
         fs::create_directories(t.parent_path(), ec);
-        fs::rename(f, t, ec);
+        dect2::saveRename(f, t, ec);
         if (!ec) return;
     }
     std::vector<fs::path> files;
@@ -154,8 +154,8 @@ void moveTree(const std::string& from, const std::string& to) {
         std::error_code e;
         if (fs::exists(d, e)) continue;
         fs::create_directories(d.parent_path(), e);
-        fs::rename(p, d, e);
-        if (e) { e.clear(); fs::copy_file(p, d, e); }   // on another disk
+        dect2::saveRename(p, d, e);
+        if (e) { e.clear(); dect2::saveCopyFile(p, d, e); }   // on another disk
     }
     fs::remove_all(f, ec);
 }
@@ -221,7 +221,7 @@ void run(int workerIndex) {
             const std::string url = tileurl::expand(tileTpl, z, x, y);
             const std::string part = path + ".part";
             if (!ec && fetchTile(url, part)) {
-                fs::rename(fsPath(part), fsPath(path), ec);
+                dect2::saveRename(fsPath(part), fsPath(path), ec);
                 ok = !ec && exists(path);
             }
             if (!ok) fs::remove(fsPath(part), ec);
@@ -675,7 +675,7 @@ void dlStart(std::vector<dect2::TileKey> list) {
             const std::string part = path + ".part";
             bool ok = false;
             if (!ec && fetchTile(url, part)) {
-                fs::rename(fsPath(part), fsPath(path), ec);
+                dect2::saveRename(fsPath(part), fsPath(path), ec);
                 ok = !ec && exists(path);
             }
             if (!ok) { fs::remove(fsPath(part), ec); dlFailed++; }
