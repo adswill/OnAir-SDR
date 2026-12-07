@@ -2747,3 +2747,7 @@ Not started: PACTOR-III levels 2 to 6 and PACTOR-IV channel coding.
 #758: the DTMB LDPC decoder has a 16-bit NEON path on ARM, 2.4 to 4.5 times faster than before, with the same frame error rate as the float decoder in the benchmark. dtmb_gpu on macOS has not been run yet.
 ## 2026-12-07 5.2 merge batch
 Into integ-52: fix52-issues (issue fixes and the 19 pull requests of main), PACTOR (f216b), CF-06AH (f214), HD Radio own station data (f165), DTMB LDPC (f758), f189, g1fix2, the sarsat_async test fix, and main. Open: dstar_sens failed once on x86-64 (8 dB: 678 of 764 frames, needs 90 percent).
+
+## 2026-12-08 - SSTV editor: quick text
+
+Text presets with live variables and saved user presets, reply template with the last received picture, outline, colour swatches, nine anchors, corner resize, undo and redo. test_ham_sstveditor and the gate pass.
