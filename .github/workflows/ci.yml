@@ -597,6 +597,16 @@ jobs:
         if: always()
         with: { name: linux-gl31-shot, path: "shot-gl31.png\ngl31.log", if-no-files-found: ignore }
 
+  # The click-through test of the real app (docs/UI-DRIVE.md): every mode opened, every search box typed into, the buttons pressed.
+  # Part of the required check "Linux x86_64". Not in a worker's auto run; macOS too on tags and nightly.
+  uidrive:
+    name: UI
+    needs: lint
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope == 'wide' || inputs.scope == 'full' }}
+    uses: ./.github/workflows/ui-drive.yml
+    with:
+      macos: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'schedule' }}
+
   # required check "Linux x86_64": passes when every shard of it passed
   # the compile parts are only for this run: deleted once every job that reads them has finished (they were 0.9 GB of the store)
   drop-parts:
@@ -612,7 +622,7 @@ jobs:
 
   gather-linux:
     name: Linux x86_64
-    needs: [linux-shards, gl31]
+    needs: [linux-shards, gl31, uidrive]
     if: ${{ !cancelled() }}   # a shard failing or skipped still fails this; a run replaced by a newer one has nothing to gather
     runs-on: ubuntu-24.04
     steps:
@@ -627,8 +637,10 @@ jobs:
       - name: Failed tests and the rerun command
         if: always()
         run: python3 tools/ci_failed.py --logs shard-logs --os linux --ref "${{ github.ref_name }}" | tee -a "$GITHUB_STEP_SUMMARY"
-      - run: |
-          echo '${{ toJSON(needs) }}' | python3 -c "import sys,json; r=json.load(sys.stdin); bad=[k for k,v in r.items() if v['result']!='success']; print('results',{k:v['result'] for k,v in r.items()}); sys.exit(1 if bad else 0)"
+      - env:
+          WORKER_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.scope != 'wide' && inputs.scope != 'full') && '1' || '' }}   # uidrive skipped on purpose there
+        run: |
+          echo '${{ toJSON(needs) }}' | python3 -c "import os,sys,json; r=json.load(sys.stdin); bad=[k for k,v in r.items() if v['result']!='success' and not (k=='uidrive' and v['result']=='skipped' and os.environ.get('WORKER_RUN'))]; print('results',{k:v['result'] for k,v in r.items()}); sys.exit(1 if bad else 0)"
 
   # required check "macOS arm64": passes when every shard of it passed
   gather-macos:

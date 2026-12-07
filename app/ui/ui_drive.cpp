@@ -340,12 +340,8 @@ ImGuiID modeListBox() {
     if (ImGuiID id = findLabel(label)) return id;
     if (gUi_ == Ui::Classic) { if (ImGuiID c = findLabel("##mode")) click(c); }
     else if (gUi_ == Ui::Touch) {
-        for (const Item& it : gLast)   // the mode button of the top bar says the mode's name
-            if (!it.disabled && it.kind == 0) {
-                bool isMode = false;
-                for (int i = 0; i < kNumModes; i++) if (shown(it.label) == kModes[i].name) { isMode = true; break; }
-                if (isMode) { click(it.id); break; }
-            }
+        for (const Item& it : gLast)   // the mode button of the top bar ("<mode>  v##modechip", touch_shell.cpp)
+            if (!it.disabled && it.label.find("##modechip") != std::string::npos) { click(it.id); break; }
     }
     wait(3);
     return findLabel(label);
