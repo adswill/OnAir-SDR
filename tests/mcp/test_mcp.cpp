@@ -601,6 +601,7 @@ static void testDcSpike() {
 // gives no SNR, as LRPT does before it locks.
 struct ChanHost : RemoteApiHost {
     bool satellite = false;
+    double clip = 0;
     int family = 61;
     double freqHz = 137.9e6;
     std::string statusJson() override {
@@ -622,7 +623,7 @@ struct ChanHost : RemoteApiHost {
             if (satellite && std::fabs(f - 137.9e6) <= 60e3) v = -77;    // LRPT, 8 dB over the noise
             d += (i ? "," : "") + std::to_string(v);
         }
-        return "{\"centerHz\":138100000,\"sampleRateHz\":3000000,\"rmsDbfs\":-45,\"clipFraction\":0,\"dbfs\":[" + d + "]}";
+        return "{\"centerHz\":138100000,\"sampleRateHz\":3000000,\"rmsDbfs\":-45,\"clipFraction\":" + std::to_string(clip) + ",\"dbfs\":[" + d + "]}";
     }
     bool start(int, std::string&) override { return true; }
     bool stop(std::string&) override { return true; }
@@ -648,6 +649,11 @@ static void testChannelLevel() {
           "an empty channel is called out though the window has a signal: %s", txt.substr(0, 800).c_str());
     r = c.call("get_decoder_state", obj(), &err, &txt);
     CHECK(!err && r.get("channel") && r.get("channel")->numOr("level_over_floor_db", 99) < 1, "get_decoder_state has the channel level: %s", txt.substr(0, 400).c_str());
+    // a clipping input (a HackRF at 102 dB next to strong stations): the clipping hint, not a verdict on the channel
+    h.clip = 0.4;
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    CHECK(!err && txt.find("clipping") != std::string::npos && txt.find("own channel") == std::string::npos, "no empty-channel hint while clipping: %s", txt.substr(0, 800).c_str());
+    h.clip = 0;
 
     // the satellite in the channel
     h.satellite = true;

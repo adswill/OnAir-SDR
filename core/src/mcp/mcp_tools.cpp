@@ -574,7 +574,7 @@ Json diagnose(ToolCtx& c, const Json& st, const Json& tel, const SpecInfo& sp) {
         else if (sp.rms > -12) add("The input level is very high (" + std::to_string((int)sp.rms) + " dBFS): lower the gain to avoid overload.");
         else if (sp.rms < -70 && !adcLevelCompensated()) add("The input level is very low (" + std::to_string((int)sp.rms) + " dBFS): raise the gain.");
     } else add("No spectrum yet: the radio is not delivering samples.");
-    const ChanLevel ch = sp.ok && !nothingInWindow ? channelLevel(c, st) : ChanLevel{};
+    const ChanLevel ch = sp.ok && !nothingInWindow && sp.clip <= 0.01 ? channelLevel(c, st) : ChanLevel{};   // a clipping input has no honest floor
     if (ch.ok && !(tel.isObj() && tel.boolOr("locked", false)) && ch.levelDb < 2 && ch.peakDb < 6) {
         char b[400];
         snprintf(b, sizeof b, "Nothing stands out of the noise in the mode's own channel (%.4f MHz, %.0f kHz wide: %.1f dB over the floor, strongest bin %.1f dB), "
@@ -1000,7 +1000,7 @@ std::vector<Tool> makeTools() {
         Tool t;
         t.name = "get_decoder_state"; t.title = "Decoder state";
         t.description = "What the running decoder reports: lock, SNR, quality and the mode's own live data (services, counters, latest decoded items). Large tables are left out and named; use get_messages for decoded text. "
-                        "'channel' measures the mode's own channel in the spectrum, also before the decoder locks: how far its median (level_over_floor_db) and its strongest bin (peak_over_floor_db) stand over the noise floor of the rest of the capture window (left out for modes without a channel width or one that fills the window).";
+                        "'channel' measures the mode's own channel in the spectrum, also before the decoder locks: how far its median (level_over_floor_db: lifted by a wide digital signal, hardly by a narrow line or an analogue FM carrier) and its strongest bin (peak_over_floor_db) stand over the noise floor of the rest of the capture window (left out for modes without a channel width or one that fills the window).";
         t.schema = Schema().done();
         t.readOnly = true; t.idempotent = true;
         t.fn = [](ToolCtx& c, const Json&) {
