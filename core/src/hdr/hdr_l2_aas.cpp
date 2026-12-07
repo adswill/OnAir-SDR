@@ -196,15 +196,17 @@ void L2Decoder::lot(int port, const uint8_t* buf, size_t len) {
         const std::string name = latin1(buf + 16, (size_t)(hdrlen - 16));
         char ex[40];
         snprintf(ex, sizeof ex, "%04d-%02d-%02d %02d:%02d", year, mon, mday, hour, min);
+        if (size > kLotMaxBytes) { lots_.erase(it); return; }   // too large to keep: refuse the file instead of truncating it
         if (L.info.size && (name != L.info.name || size != L.info.size || mime != L.info.mime || ex != L.info.expires)) {
             for (auto& f : L.frags) f.clear();     // a new file under the same id
             L.info.have = 0; L.info.complete = false;
             fresh = true;
         }
-        L.info.name = name; L.info.size = std::min<uint32_t>(size, kLotMaxBytes); L.info.mime = mime; L.info.expires = ex;
+        L.info.name = name; L.info.size = size; L.info.mime = mime; L.info.expires = ex;
         buf += hdrlen; len -= (size_t)hdrlen;
     }
     if (len > 4096) return;
+    if ((uint64_t)L.info.have + len > kLotMaxBytes) { lots_.erase(it); return; }   // fragments of an oversize file
     std::vector<uint8_t>& fr = L.frags[seq];
     if (fr.empty() && len) { fr.assign(buf, buf + len); L.info.have += (uint32_t)len; fresh = true; }
     if (fresh && L.info.size && !L.info.complete) {

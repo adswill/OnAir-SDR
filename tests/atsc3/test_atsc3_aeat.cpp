@@ -19,6 +19,9 @@ int main() {
     CHECK(a[0].issuer == "NWS" && a[0].eventCode == "TOR" && a[0].eventDesc == "Tornado warning" && a[0].text == "Take shelter now." && a[0].lang == "en" && a[0].priority == "4", "fields");
     CHECK(a[0].location == "048201; 048157", "both areas: %s", a[0].location.c_str());
     CHECK(a[1].type == "cancel" && a[1].text.empty(), "no text");
+    // A/331 spelling of the attributes (aeaId, aeaType)
+    auto b = parseAeat("<AEAT><AEA aeaId=\"x9\" aeaType=\"update\" issuer=\"I\"/></AEAT>");
+    CHECK(b.size() == 1 && b[0].id == "x9" && b[0].type == "update", "A/331 attribute names");
     CHECK(parseAeat("<SLT/>").empty() && parseAeat("garbage <<").empty(), "other documents");
     return testSummary("atsc3_aeat");
 }
