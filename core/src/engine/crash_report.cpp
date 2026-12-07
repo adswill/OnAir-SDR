@@ -69,6 +69,7 @@ bool gPrevCrashed = false;
 std::string gPrevReport;
 std::string gPrevDump;
 int gFailedStarts = 0;
+std::string gReportTxt;   // <dir>/<name>.txt (UTF-8)
 std::string gBootMark;   // <dir>/<name>.booting while a start is not yet finished (UTF-8)
 
 #ifdef _WIN32
@@ -270,6 +271,7 @@ void install(const char* name, const char* dir) {
     fs::create_directories(toPath(d), ec);
     const fs::path txt = toPath(d) / (base + ".txt");
     const fs::path stamp = toPath(d) / (base + ".started");
+    gReportTxt = fromPath(txt);
     gPrevCrashed = false;
     gPrevReport.clear();
     // a report newer than the last start means that run ended in a crash
@@ -325,6 +327,14 @@ bool lastRunCrashed(std::string& reportPath) {
 int failedStarts() { return gFailedStarts; }
 
 std::string lastCrashDump() { return gPrevDump; }
+
+std::string lastReportHead() {
+    if (gReportTxt.empty()) return {};
+    std::ifstream f(toPath(gReportTxt));
+    std::string line;
+    if (f) std::getline(f, line);
+    return line;
+}
 
 void startupDone() {
     if (gBootMark.empty()) return;
