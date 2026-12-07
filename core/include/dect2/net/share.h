@@ -21,7 +21,7 @@ struct ShareConfig {
     int port = 1234;             // 0: any free port (tests); config() then tells which
     bool lan = false;            // other computers may connect (else 127.0.0.1 only)
     std::string token;           // clients of other computers must send it first (OnAir's network radio does); made when empty and LAN is on. Programs on this computer need none
-    bool lanNoToken = false;     // advanced: LAN clients need no token (SDR#, SDR++, GQRX cannot send one): anyone on the network can listen
+    bool lanNoToken = true;      // LAN clients need no token (SDR#, SDR++, GQRX cannot send one): anyone on the network can listen. false: advanced, ask for it
     bool allowControl = false;   // frequency / gain / bias-tee commands of the clients are carried out
 };
 
