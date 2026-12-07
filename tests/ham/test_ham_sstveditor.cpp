@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // SSTV picture editor renderer: header colours, gradient text, slashed zero, rotation, a 1 px move, JSON round trip.
+#include "dect2/ham/ham_sstv.h"
 #include "dect2/ham/ham_sstv_editor.h"
 #include "dect2/ham/ham_sstv_fonts.h"
 #include <filesystem>
@@ -106,6 +107,20 @@ int main() {
         const uint8_t* e0 = &o[((size_t)101 * W + 120) * 3];                      // inside the top border
         CK(e0[0] == 0xFF && e0[1] == 0x80 && e0[2] == 0x00);
         CK(!memcmp(&o[((size_t)115 * W + 120) * 3], &base[((size_t)115 * W + 120) * 3], 3));   // inside: no placeholder
+    }
+    // PNG for the clipboard reads back as the same picture; pasted text counts only as an existing local picture file
+    {
+        const std::vector<uint8_t> png = pngBytes(W, H, a);
+        dect2::ham::SstvPicture p; std::string e2;
+        CK(dect2::ham::sstvDecodePicture(png, p, e2) && p.w == W && p.h == H && p.rgb == a);
+        const std::string file = "sstved paste test.png";
+        if (FILE* f = fopen(file.c_str(), "wb")) { fwrite(png.data(), 1, png.size(), f); fclose(f); }
+        CK(pastedPicturePath(file) == file);
+        CK(pastedPicturePath("  \"" + file + "\"\nsecond line") == file);
+        CK(pastedPicturePath("file://sstved%20paste%20test.png\r\n") == file);
+        CK(pastedPicturePath("https://example.com/x.png").empty());
+        CK(pastedPicturePath("no_such_file.png").empty());
+        std::remove(file.c_str());
     }
     return testSummary("ham_sstveditor");
 }

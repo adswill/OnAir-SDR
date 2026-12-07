@@ -12,6 +12,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#define STBI_WRITE_NO_STDIO
+#include "../../../third_party/stb/stb_image_write.h"   // compiled in ssdv_proto.cpp
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic push
@@ -418,6 +420,48 @@ std::string ppmBytes(int w, int h, const std::vector<uint8_t>& rgb) {
 
 // ---- JSON ----
 namespace J = dect2::automation::json;
+
+std::vector<uint8_t> pngBytes(int w, int h, const std::vector<uint8_t>& rgb) {
+    std::vector<uint8_t> out;
+    if (w <= 0 || h <= 0 || rgb.size() < (size_t)w * h * 3) return out;
+    stbi_write_png_to_func([](void* ctx, void* data, int n) {
+        auto* o = (std::vector<uint8_t>*)ctx;
+        o->insert(o->end(), (const uint8_t*)data, (const uint8_t*)data + n);
+    }, &out, w, h, 3, rgb.data(), w * 3);
+    return out;
+}
+
+bool isPictureName(const std::string& path) {
+    const auto dot = path.find_last_of('.');
+    if (dot == std::string::npos) return false;
+    std::string e = path.substr(dot + 1);
+    for (char& c : e) c = (char)(c >= 'A' && c <= 'Z' ? c + 32 : c);
+    return e == "png" || e == "jpg" || e == "jpeg" || e == "bmp" || e == "ppm" || e == "gif";
+}
+
+std::string pastedPicturePath(const std::string& text) {
+    std::string s = text.substr(0, text.find_first_of("\r\n"));
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.pop_back();
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.erase(s.begin());
+    if (s.size() >= 2 && (s.front() == '"' || s.front() == '\'') && s.back() == s.front()) s = s.substr(1, s.size() - 2);
+    if (s.rfind("file://", 0) == 0) {
+        s.erase(0, 7);
+        if (s.rfind("localhost/", 0) == 0) s.erase(0, 9);
+        std::string d;
+        auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
+        for (size_t i = 0; i < s.size(); i++) {
+            if (s[i] == '%' && i + 2 < s.size() && hex(s[i + 1]) >= 0 && hex(s[i + 2]) >= 0) { d += (char)(hex(s[i + 1]) * 16 + hex(s[i + 2])); i += 2; }
+            else d += s[i];
+        }
+        s = d;
+        if (s.size() > 2 && s[0] == '/' && s[2] == ':') s.erase(0, 1);   // file:///C:/x.png
+    }
+    if (!isPictureName(s)) return {};
+    FILE* f = u8fopen(s, "rb");
+    if (!f) return {};
+    fclose(f);
+    return s;
+}
 
 static J::Value col(uint32_t c) { return J::Value::number((double)c); }
 

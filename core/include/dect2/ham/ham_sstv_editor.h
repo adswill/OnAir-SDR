@@ -92,4 +92,11 @@ private:
 // PPM (P6) bytes of an RGB picture, for the transmitter's picture file
 std::string ppmBytes(int w, int h, const std::vector<uint8_t>& rgb);
 
+// The same picture as a PNG file (for the clipboard)
+std::vector<uint8_t> pngBytes(int w, int h, const std::vector<uint8_t>& rgb);
+// Pasted text as a local file: a path or file:// address (the first line of a list, quotes removed) that exists and has a picture's
+// extension. Empty otherwise; web addresses are not fetched.
+std::string pastedPicturePath(const std::string& text);
+bool isPictureName(const std::string& path);   // by the extension
+
 }  // namespace dect2::ham::sstved

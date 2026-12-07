@@ -8,13 +8,16 @@
 #include "../app.h"
 #include "../i18n/i18n.h"
 #include "../platform/platform.h"
+#include "../platform/clipimg.h"
 #include "tx_state.h"
+#include "dect2/ham/ham_sstv.h"
 #include "dect2/ham/ham_sstv_editor.h"
 #include "dect2/ham/ham_sstv_fonts.h"
 #include "dect2/ham/ham_sstv_mmsstv.h"
 #include "dect2/hfdig/hfdig_sstv.h"
 #include <algorithm>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -56,6 +59,8 @@ struct Editor {
     bool fontsRead = false;
     char fontFind[64] = {};
     std::string tryFont;                  // the font under the mouse in the list: shown on the picture before it is chosen
+    std::string note;                     // one line about the last paste or copy
+    bool noteBad = false;
 };
 
 Editor& E() { static Editor e; return e; }
@@ -173,6 +178,48 @@ void moveLayer(Editor& e, int dx, int dy) {
     e.dirty = true;
 }
 
+// A new picture: into the selected image layer, otherwise as the background.
+void usePicture(Editor& e, const std::string& path) {
+    if (e.sel >= 0 && e.sel < (int)e.lay.layers.size() && e.lay.layers[(size_t)e.sel].kind == ed::Layer::Image) e.lay.layers[(size_t)e.sel].path = path;
+    else e.lay.background = path;
+    e.rend.clearCaches();
+    e.dirty = true;
+}
+
+void say(Editor& e, const char* text, bool bad) { e.note = text; e.noteBad = bad; }
+
+void pastePicture(Editor& e) {
+    plat::ClipPicture c;
+    std::string path;
+    if (plat::clipboardPicture(c)) {
+        dect2::ham::SstvPicture pic;
+        std::string err;
+        if (!c.bytes.empty()) {
+            if (dect2::ham::sstvDecodePicture(c.bytes, pic, err)) {   // kept as a file: layouts refer to pictures by path
+                const std::string dir = plat::dataDir() + "/sstv_pictures";
+                std::error_code ec;
+                fs::create_directories(dir, ec);
+                const char* ext = c.bytes[0] == 0x89 ? ".png" : c.bytes[0] == 'B' ? ".bmp" : ".jpg";
+                static int n = 0;
+                const std::string p = dir + "/paste_" + std::to_string((long long)std::time(nullptr)) + "_" + std::to_string(n++) + ext;
+                if (writeFile(p, std::string(c.bytes.begin(), c.bytes.end()))) path = p;
+            }
+        } else {
+            path = ed::pastedPicturePath(c.text);
+        }
+    }
+    if (path.empty()) { say(e, tr("No picture on the clipboard"), true); return; }
+    usePicture(e, path);
+    e.note.clear();
+}
+
+void copyPicture(Editor& e, int W, int H) {
+    std::vector<uint8_t> rgb;
+    e.rend.render(e.lay, W, H, rgb);
+    if (plat::setClipboardPicture(W, H, rgb, ed::pngBytes(W, H, rgb))) say(e, tr("Copied"), false);
+    else say(e, tr("Could not copy the picture"), true);
+}
+
 void preview(Editor& e, int W, int H) {
     const float availW = std::min(ImGui::GetContentRegionAvail().x, 420.f);
     const float sc = availW / (float)W;
@@ -283,6 +330,17 @@ void sstvEditorPanel(TxUi& s, bool running) {
     ImGui::EndDisabled();
 
     preview(e, W, H);
+
+    if (ImGui::SmallButton(tr("Paste picture"))) pastePicture(e);
+    ImGui::SameLine();
+    if (ImGui::SmallButton(tr("Copy picture"))) copyPicture(e, W, H);
+    if (!e.note.empty()) {
+        ImGui::SameLine();
+        if (e.noteBad) ImGui::TextColored(kit::tokens().error, "%s", e.note.c_str());
+        else ImGui::TextUnformatted(e.note.c_str());
+    }
+    if (!ImGui::GetIO().WantTextInput && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V))
+        pastePicture(e);   // Cmd+V on macOS
 
     // header bar (the font list below sets tryFont again while the mouse is over a font)
     e.tryFont.clear();
