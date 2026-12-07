@@ -277,6 +277,16 @@ std::vector<ImGuiWindow*> openWindows() {
         if (w->WasActive && !w->Hidden && owner(w) == w && !(w->Flags & ImGuiWindowFlags_Tooltip)) out.push_back(w);
     return out;
 }
+// what is on screen, for the log of a failure
+std::string screenState() {
+    std::string s = "state: popups [";
+    for (const ImGuiPopupData& p : GImGui->OpenPopupStack) s += std::string(p.Window ? p.Window->Name : "(not drawn yet)") + "; ";
+    s += "] windows [";
+    for (ImGuiWindow* w : openWindows()) s += std::string(w->Name) + "; ";
+    s += std::string("] focused window ") + (GImGui->NavWindow ? GImGui->NavWindow->Name : "none");
+    if (const Item* it = GImGui->ActiveId ? byId(GImGui->ActiveId) : nullptr) s += ", active item " + keyOf(*it);
+    return s;
+}
 std::set<ImGuiID> windowIds() {
     std::set<ImGuiID> s;
     for (ImGuiWindow* w : openWindows()) s.insert(w->ID);
@@ -363,15 +373,15 @@ ImGuiID paletteBox() {
 void typeAll(const char* name, ImGuiID (*open)(), bool bigrams, bool names, bool walk) {
     say(std::string("search: ") + name);
     ImGuiID box = open();
-    if (!box) { fail(std::string("search: the ") + name + " search box did not open"); return; }
+    if (!box) { fail(std::string("search: the ") + name + " search box did not open"); say(screenState()); return; }
     std::vector<std::string> q = queries(bigrams);
     if (names) for (int i = 0; i < kNumModes; i++) q.push_back(kModes[i].name);
     size_t n = 0;
     for (const std::string& s : q) {
         box = open();
-        if (!box) { fail(std::string("search: the ") + name + " search box went away after \"" + q[n ? n - 1 : 0] + "\""); return; }
+        if (!box) { fail(std::string("search: the ") + name + " search box went away after \"" + q[n ? n - 1 : 0] + "\""); say(screenState()); return; }
         say(std::string("search: ") + name + ": \"" + s + "\"");
-        replaceText(box, s);
+        if (!replaceText(box, s)) say(std::string("search: ") + name + ": could not type, " + screenState());
         if (walk && n % 7 == 0) { press(ImGuiKey_DownArrow); press(ImGuiKey_DownArrow); press(ImGuiKey_UpArrow); press(ImGuiKey_PageDown); }
         n++;
     }
