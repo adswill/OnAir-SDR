@@ -48,9 +48,9 @@ void virtualCodebookFrame(int cb) {
     s.put((uint32_t)cb, 5);                  // band 0: no length follows
     s.put((uint32_t)cb, 5);                  // band 1
     s.put(0, 1); s.put(0, 1);                // two scale factor differences of 0 (the one bit code)
-    s.put(16, 14); s.put(4, 6);              // 16 bits of spectral data, longest code word 4
+    s.put(32, 14); s.put(4, 6);              // 32 bits of spectral data, longest code word 4
     const uint8_t crc = crcBits(s.b);        // covers the side information (there is no TNS data)
-    s.put(0, 16);                            // four code words of codebook 11 for the pair (0, 0): 0000
+    s.put(0, 32);                            // each band is 8 lines: eight code words of codebook 11 for the pair (0, 0), 0000 each
     while (s.b.size() < 96) s.put(0, 1);
     const std::vector<uint8_t> d = s.bytes();
     int status = -1;
