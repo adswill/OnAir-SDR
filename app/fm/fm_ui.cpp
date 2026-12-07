@@ -386,17 +386,12 @@ void fmRadioPanel(App& a) {
         row(Ic::Antenna, "Frequency", "%.1f MHz", a.freqMhz);
         if (live && fmTrim(fm.psName).empty() && !fm.rds.psPartial.empty()) row(Ic::Radio, "Station", "%s (receiving)", fm.rds.psPartial.c_str());   // the name so far, '_' not yet received
         else row(Ic::Radio, "Station", "%s", live && !fmTrim(fm.psName).empty() ? fmTrim(fm.psName).c_str() : "-");
-        if (live) {   // RadioText+: what is playing, as the station tags it
-            std::string artist, title;
-            for (const auto& t : fm.rds.rtPlus) { if (t.type == 4 || (t.type == 9 && artist.empty())) artist = t.text; if (t.type == 1) title = t.text; }
-            if (!title.empty() || !artist.empty()) row(Ic::Speaker, tr("Now playing"), "%s%s%s", artist.c_str(), !artist.empty() && !title.empty() ? " - " : "", title.c_str());
-            if (!fm.rds.ert.empty()) row(Ic::Wave, tr("Text (eRT)"), "%s", fm.rds.ert.c_str());
-        }
         row(Ic::Layers, "Programme", "%s", live && !fm.ptyText.empty() && fm.ptyText != "None" ? fm.ptyText.c_str() : "-");
-        if (live && fm.rdsSync && fm.ptyCode >= 0) {   // PTY code and the TP / TA / music-speech flags (#436)
-            row(Ic::Layers, tr("Type and flags"), "PTY %d%s%s%s  %s", fm.ptyCode, fm.ptyCode == 31 && !fm.rbds ? " (alarm)" : "", fm.trafficProgram ? "  TP" : "", fm.trafficAlert ? "  TA (announcement on air)" : "", fm.music ? tr("music") : tr("speech"));
+        {   // PTY code and the TP / TA / music-speech flags (#436). Always there: a row that comes and goes with RDS sync moves the controls (#853)
+            char fl[128] = "-";
+            if (live && fm.rdsSync && fm.ptyCode >= 0) snprintf(fl, sizeof fl, "PTY %d%s%s%s  %s", fm.ptyCode, fm.ptyCode == 31 && !fm.rbds ? " (alarm)" : "", fm.trafficProgram ? "  TP" : "", fm.trafficAlert ? "  TA (announcement on air)" : "", fm.music ? tr("music") : tr("speech"));
+            row(Ic::Layers, tr("Type and flags"), "%s", fl);
         }
-        if (live && fm.rbds && !fm.callSign.empty()) row(Ic::Radio, tr("Call letters"), "%s", fm.callSign.c_str());
         {
             char snd[64];
             if (!live) snprintf(snd, sizeof snd, "-");
@@ -413,29 +408,6 @@ void fmRadioPanel(App& a) {
             else snprintf(rds, sizeof rds, "%.0f %% blocks ok", fm.rdsBlockOkPct);
         }
         row(Ic::Wave, "RDS", "%s", rds);
-        if (live) {
-            std::string subTxt;
-            for (auto& c : fm.sub.rds2) if (c.synced) { char b[64]; snprintf(b, sizeof b, "%sRDS2 %.2f kHz (%.0f %%)", subTxt.empty() ? "" : ", ", c.carrierHz / 1e3, c.okPct); subTxt += b; }
-            static int scaSel = -1;
-            for (int i = 0; i < 2; i++) if (fm.sub.sca[i].present) { char b[64]; snprintf(b, sizeof b, "%sSCA %.0f kHz", subTxt.empty() ? "" : ", ", fm.sub.sca[i].carrierHz / 1e3); subTxt += b; }
-            if (!subTxt.empty()) row(Ic::Wave, tr("Subcarriers"), "%s", subTxt.c_str());
-            for (const auto& c : fm.sub.rds2) {   // RDS2 name and radio text, shown like the RDS ones
-                std::string t = fmTrim(c.ps);
-                if (!c.rt.empty()) t += (t.empty() ? "" : "  ") + c.rt;
-                if (c.synced && !t.empty()) row(Ic::Wave, tr("RDS2 text"), "%s", t.c_str());
-            }
-            if (fm.sub.sca[0].present || fm.sub.sca[1].present || scaSel >= 0) {
-                row(Ic::Speaker, tr("Listen to"), "%s", "");
-                ImGui::SameLine();
-                static const char* scaNames[] = {N_("the programme"), "SCA 67 kHz", "SCA 92 kHz"};
-                ImGui::SetNextItemWidth(140 * gUi);
-                if (ImGui::BeginCombo("##fmsca", scaSel < 0 ? tr(scaNames[0]) : scaNames[scaSel + 1])) {
-                    for (int i = -1; i < 2; i++) if (ImGui::Selectable(i < 0 ? tr(scaNames[0]) : scaNames[i + 1], scaSel == i)) { scaSel = i; a.engine.fm().setScaListen(i); }
-                    ImGui::EndCombo();
-                }
-            }
-        }
-        if (live && fm.equaliser) row(Ic::Wave, tr("Multipath"), "%s", tr("echo found, equaliser on"));
         row(Ic::Warning, "Traffic", "%s", !live ? "-" : fm.trafficAlert ? "ANNOUNCEMENT" : fm.trafficProgram ? "station (TP)" : "no");
         ImGui::TableNextRow(); ImGui::TableNextColumn(); iconInline(Ic::Wave, iconDim(), 0.9f); ImGui::SameLine(0, 5 * gUi); ImGui::TextDisabled("%s", tr("RDS standard")); ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-1);
@@ -502,6 +474,37 @@ void fmRadioPanel(App& a) {
         ImGui::SetNextItemWidth(-1);
         float vol = a.volume * 100.f;
         if (ImGui::SliderFloat("##fmvol", &vol, 0, 100, "%.0f %%")) a.volume = vol / 100.f;
+        // rows that exist only while the station sends them go below the controls, so those do not move (#853)
+        if (live) {   // RadioText+: what is playing, as the station tags it
+            std::string artist, title;
+            for (const auto& t : fm.rds.rtPlus) { if (t.type == 4 || (t.type == 9 && artist.empty())) artist = t.text; if (t.type == 1) title = t.text; }
+            if (!title.empty() || !artist.empty()) row(Ic::Speaker, tr("Now playing"), "%s%s%s", artist.c_str(), !artist.empty() && !title.empty() ? " - " : "", title.c_str());
+            if (!fm.rds.ert.empty()) row(Ic::Wave, tr("Text (eRT)"), "%s", fm.rds.ert.c_str());
+        }
+        if (live && fm.rbds && !fm.callSign.empty()) row(Ic::Radio, tr("Call letters"), "%s", fm.callSign.c_str());
+        if (live) {
+            std::string subTxt;
+            for (auto& c : fm.sub.rds2) if (c.synced) { char b[64]; snprintf(b, sizeof b, "%sRDS2 %.2f kHz (%.0f %%)", subTxt.empty() ? "" : ", ", c.carrierHz / 1e3, c.okPct); subTxt += b; }
+            static int scaSel = -1;
+            for (int i = 0; i < 2; i++) if (fm.sub.sca[i].present) { char b[64]; snprintf(b, sizeof b, "%sSCA %.0f kHz", subTxt.empty() ? "" : ", ", fm.sub.sca[i].carrierHz / 1e3); subTxt += b; }
+            if (!subTxt.empty()) row(Ic::Wave, tr("Subcarriers"), "%s", subTxt.c_str());
+            for (const auto& c : fm.sub.rds2) {   // RDS2 name and radio text, shown like the RDS ones
+                std::string t = fmTrim(c.ps);
+                if (!c.rt.empty()) t += (t.empty() ? "" : "  ") + c.rt;
+                if (c.synced && !t.empty()) row(Ic::Wave, tr("RDS2 text"), "%s", t.c_str());
+            }
+            if (fm.sub.sca[0].present || fm.sub.sca[1].present || scaSel >= 0) {
+                row(Ic::Speaker, tr("Listen to"), "%s", "");
+                ImGui::SameLine();
+                static const char* scaNames[] = {N_("the programme"), "SCA 67 kHz", "SCA 92 kHz"};
+                ImGui::SetNextItemWidth(140 * gUi);
+                if (ImGui::BeginCombo("##fmsca", scaSel < 0 ? tr(scaNames[0]) : scaNames[scaSel + 1])) {
+                    for (int i = -1; i < 2; i++) if (ImGui::Selectable(i < 0 ? tr(scaNames[0]) : scaNames[i + 1], scaSel == i)) { scaSel = i; a.engine.fm().setScaListen(i); }
+                    ImGui::EndCombo();
+                }
+            }
+        }
+        if (live && fm.equaliser) row(Ic::Wave, tr("Multipath"), "%s", tr("echo found, equaliser on"));
         ImGui::EndTable();
     }
     ImGui::Spacing();
