@@ -31,7 +31,8 @@ inline void ookScatterPanel(const std::vector<dect2::ookscatter::Burst>& bursts,
     if (ImGui::SmallButton(tr("Copy CSV"))) ImGui::SetClipboardText(csv(pts).c_str());
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Copy every (on, off) pair in microseconds as CSV."));
     if (pts.empty()) { ImGui::TextDisabled("%s", tr("no pulses yet")); return; }
-    ImGui::Text(tr("%d points, %zu cluster(s), encoding: %s"), res.points, res.clusters.size(), tr(res.guess.c_str()));
+    const char* encoding = res.guess == "unknown" ? tr("unknown") : res.guess == "PWM" ? tr("PWM") : res.guess == "PPM" ? tr("PPM") : res.guess == "Manchester" ? tr("Manchester") : res.guess.c_str();
+    ImGui::Text(tr("%d points, %zu cluster(s), encoding: %s"), res.points, res.clusters.size(), encoding);
     float lo, hi;
     range(pts, lo, hi);
     const float W = std::min(ImGui::GetContentRegionAvail().x, 420 * gUi), H = 220 * gUi, pad = 34 * gUi;
