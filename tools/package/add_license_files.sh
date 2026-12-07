@@ -13,3 +13,4 @@ cp "$REPO/LICENSE" "$DEST/LICENSE"
 cp "$REPO/THIRD_PARTY.md" "$DEST/THIRD_PARTY.md"
 cp "$REPO/docs/LICENSE-NOTICES-BINARIES.md" "$DEST/LICENSE-NOTICES-BINARIES.md"
 cp "$REPO"/LICENSES/*.txt "$DEST/LICENSES/"
+cp "$REPO/skywave-engine/CRATE_NOTICES.txt" "$DEST/SKYWAVE-ENGINE-CRATES.txt"   # notices of the crates in skywave-engine
