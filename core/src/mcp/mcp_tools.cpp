@@ -159,6 +159,49 @@ SpecTop specTop(const SpecInfo& s) {
     return t;
 }
 
+// The current mode's own channel (its width from the mode table, around the tuned frequency) against the noise floor of the rest of the
+// capture window: the median of the channel's bins (a wide signal lifts it, a lone interference line does not) and its strongest bin.
+// It tells an agent whether anything is where the decoder listens, which the decoder cannot say before it locks (its SNR is often missing
+// until then) and the strongest peak of the window cannot either (any other line in the window hides an empty channel). ok is false when
+// the mode has no channel width in the table, the channel fills most of the window (no floor left to compare with) or lies near its edges.
+struct ChanLevel { bool ok = false; double centreHz = 0, widthHz = 0, levelDb = 0, peakDb = 0; };
+ChanLevel channelLevel(ToolCtx& c, const Json& st) {
+    ChanLevel L;
+    if (!st.boolOr("running", false)) return L;
+    const ModeTuning* mt = modeTuning((int)st.numOr("family", -1));
+    const double f = st.numOr("frequencyHz", 0), rate = st.numOr("sampleRateHz", 0), bw = mt ? mt->bandwidthMhz * 1e6 : 0;
+    if (bw <= 0 || f <= 0 || rate <= 0 || bw > 0.4 * rate) return L;
+    const SpecInfo sp = spectrum(c, (int)std::clamp(std::ceil(8 * rate / bw), 256.0, 4096.0));
+    const size_t n = sp.db.size();
+    if (!sp.ok || sp.rateHz <= 0 || n < 16) return L;
+    const double bin = sp.rateHz / (double)n, edge = 0.45 * sp.rateHz, chOff = f - sp.centreHz;
+    if (std::fabs(chOff) + bw / 2 > edge) return L;
+    const SpecTop stp = specTop(sp);
+    std::vector<float> ch, rest;
+    for (size_t i = 0; i < n; i++) {
+        const double off = ((double)i + 0.5) * bin - sp.rateHz / 2;
+        if (std::fabs(off) > edge || (i >= stp.dcLo && i <= stp.dcHi)) continue;   // the radio's filter edges and its DC spike count for neither
+        (std::fabs(off - chOff) <= bw / 2 ? ch : rest).push_back(sp.db[i]);
+    }
+    if (ch.size() < 2 || rest.size() < 8) return L;
+    auto median = [](std::vector<float> v) { std::nth_element(v.begin(), v.begin() + (long)(v.size() / 2), v.end()); return (double)v[v.size() / 2]; };
+    const double floor = median(rest);
+    L.ok = true;
+    L.centreHz = f;
+    L.widthHz = bw;
+    L.levelDb = median(ch) - floor;
+    L.peakDb = *std::max_element(ch.begin(), ch.end()) - floor;
+    return L;
+}
+Json channelJson(const ChanLevel& L) {
+    Json o = Json::object();
+    o.setNum("frequency_mhz", std::round(L.centreHz) / 1e6);
+    o.setNum("width_khz", std::round(L.widthHz / 100) / 10);
+    o.setNum("level_over_floor_db", std::round(L.levelDb * 10) / 10);
+    o.setNum("peak_over_floor_db", std::round(L.peakDb * 10) / 10);
+    return o;
+}
+
 void needSpectrumWait(ToolCtx& c, SpecInfo& s, int bins, double sec) {
     const double t0 = nowS();
     for (;;) {
@@ -514,6 +557,7 @@ Json diagnose(ToolCtx& c, const Json& st, const Json& tel, const SpecInfo& sp) {
     const std::vector<ModeRow> rows = modeRows(c);
     for (const ModeRow& r : rows) if (r.family == (int)st.numOr("family", -1) && (r.sub.empty() || r.sub == st.strOr("sub"))) { if (r.maxMhz > r.minMhz) { if (f / 1e6 < r.minMhz - 1e-6 || f / 1e6 > r.maxMhz + 1e-6) add("The frequency " + std::to_string(f / 1e6) + " MHz is outside the usual band of " + r.name + " (" + std::to_string(r.minMhz) + " - " + std::to_string(r.maxMhz) + " MHz): check the frequency."); } break; }
     (void)mt;
+    bool nothingInWindow = false;
     if (sp.ok) {
         if (sp.clip > 0.01) add("The input is clipping (" + std::to_string((int)(sp.clip * 100)) + " % of samples at full scale): lower the gain, or an attenuator may be needed.");
         std::vector<float> s = sp.db;
@@ -524,11 +568,20 @@ Json diagnose(ToolCtx& c, const Json& st, const Json& tel, const SpecInfo& sp) {
         if (onlyDc && tel.isObj() && tel.boolOr("locked", false))
             add("The decoder reports a lock, but the only strong line in the capture window is the radio's own DC spike on the exact tuned centre: "
                 "it is probably locked onto that, not onto a station. Use scan_band or identify_signal to find a real signal.");
-        if (top - floor < 6) add("There is no signal standing out of the noise in the capture window (strongest peak only " + std::to_string((int)(top - floor)) + " dB over the floor" +
+        nothingInWindow = top - floor < 6;
+        if (nothingInWindow) add("There is no signal standing out of the noise in the capture window (strongest peak only " + std::to_string((int)(top - floor)) + " dB over the floor" +
                                  (onlyDc ? ", the radio's DC spike on the centre left out" : "") + "): wrong frequency, an antenna problem, or the gain is too low.");
         else if (sp.rms > -12) add("The input level is very high (" + std::to_string((int)sp.rms) + " dBFS): lower the gain to avoid overload.");
         else if (sp.rms < -70 && !adcLevelCompensated()) add("The input level is very low (" + std::to_string((int)sp.rms) + " dBFS): raise the gain.");
     } else add("No spectrum yet: the radio is not delivering samples.");
+    const ChanLevel ch = sp.ok && !nothingInWindow && sp.clip <= 0.01 ? channelLevel(c, st) : ChanLevel{};   // a clipping input has no honest floor
+    if (ch.ok && !(tel.isObj() && tel.boolOr("locked", false)) && ch.levelDb < 2 && ch.peakDb < 6) {
+        char b[400];
+        snprintf(b, sizeof b, "Nothing stands out of the noise in the mode's own channel (%.4f MHz, %.0f kHz wide: %.1f dB over the floor, strongest bin %.1f dB), "
+                 "though there are signals elsewhere in the capture window: the station is not on this frequency or not transmitting now, or it is too weak "
+                 "for this antenna and gain.", ch.centreHz / 1e6, ch.widthHz / 1e3, ch.levelDb, ch.peakDb);
+        add(b);
+    }
     if (tel.isObj()) {
         const Json* q = tel.get("quality");
         if (q && q->isObj() && q->has("marginDb") && q->numOr("marginDb", 0) < 0)
@@ -946,15 +999,19 @@ std::vector<Tool> makeTools() {
     {
         Tool t;
         t.name = "get_decoder_state"; t.title = "Decoder state";
-        t.description = "What the running decoder reports: lock, SNR, quality and the mode's own live data (services, counters, latest decoded items). Large tables are left out and named; use get_messages for decoded text.";
+        t.description = "What the running decoder reports: lock, SNR, quality and the mode's own live data (services, counters, latest decoded items). Large tables are left out and named; use get_messages for decoded text. "
+                        "'channel' measures the mode's own channel in the spectrum, also before the decoder locks: how far its median (level_over_floor_db: lifted by a wide digital signal, hardly by a narrow line or an analogue FM carrier) and its strongest bin (peak_over_floor_db) stand over the noise floor of the rest of the capture window (left out for modes without a channel width or one that fills the window).";
         t.schema = Schema().done();
         t.readOnly = true; t.idempotent = true;
         t.fn = [](ToolCtx& c, const Json&) {
             uint64_t seq = 0;
             const Json tel = hostJson(c.host.telemetryJson(seq));
             Json o = Json::object();
+            const Json st = status(c);
             o.set("status", statusSummary(c));
             o.set("decoder", trimmedTelemetry(tel));
+            const ChanLevel ch = channelLevel(c, st);
+            if (ch.ok) o.set("channel", channelJson(ch));
             return o;
         };
         add(t);
@@ -1062,7 +1119,7 @@ std::vector<Tool> makeTools() {
     {
         Tool t;
         t.name = "get_receiver_health"; t.title = "Receiver health (why it is not decoding)";
-        t.description = "SNR, lock, signal level, clipping, load, and a list of plain-language hints about why the decoder is not decoding (wrong frequency, too much or too little gain, sample rate too low, no signal, overload ...).";
+        t.description = "SNR, lock, signal level, clipping, load, the level in the mode's own channel ('channel', as in get_decoder_state), and a list of plain-language hints about why the decoder is not decoding (wrong frequency, too much or too little gain, sample rate too low, no signal in the window or in the channel, overload ...).";
         t.schema = Schema().done();
         t.readOnly = true; t.idempotent = true;
         t.fn = [](ToolCtx& c, const Json&) {
@@ -1075,6 +1132,8 @@ std::vector<Tool> makeTools() {
             if (const Json* v = tel.get("snrDb")) o.set("snr_db", *v);
             if (const Json* v = tel.get("quality")) o.set("quality", *v);
             if (sp.ok) { o.setNum("input_level_dbfs", std::round(sp.rms * 10) / 10); o.setNum("clip_fraction", sp.clip); }
+            const ChanLevel ch = channelLevel(c, st);
+            if (ch.ok) o.set("channel", channelJson(ch));
             o.set("hints", diagnose(c, st, tel, sp));
             return o;
         };

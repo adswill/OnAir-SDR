@@ -98,10 +98,10 @@ All frequencies are in MHz. Every tool has a typed JSON schema (`tools/list`).
 | `scan_band` | signals in a range: centre, bandwidth, SNR, power, best guess and alternatives with confidence. Ranges wider than the capture are covered in hops (at most 40). The radio's own DC spike at the centre of each hop is not listed: `dc_spike_left_out_mhz` names the hop centres where a narrow line was left out (blind within `dc_spike_guard_khz`); a range that fits in half the capture is tuned beside it, so it has no blind spot |
 | `identify_signal` | what the signal at a frequency is: modulation, bandwidth, symbol rate, ranked candidate modes with evidence |
 | `auto_decode` | find and decode in one call: scan around a frequency or range, identify, pick the mode (a `mode` hint such as `drm` is preferred; tried blind when nothing is identified), switch the decoder, tune onto the signal, wait for the lock (30 s by default); returns what locked, the decoder state, and hints when it did not |
-| `get_decoder_state` | the decoder's live state (lock, SNR, quality, the mode's own data); large tables are named, not sent |
+| `get_decoder_state` | the decoder's live state (lock, SNR, quality, the mode's own data); large tables are named, not sent; `channel`: how far the mode's own channel stands over the noise floor of the capture window, also before a lock |
 | `get_messages` | decoded messages since a cursor: pager text, ADS-B aircraft, AIS vessels, ACARS, APRS ... (the app keeps a message stream; the headless server does not yet, it answers with the decoder state) |
 | `get_spectrum` | centre, span, noise floor, strongest peaks with width, optionally the bins; the DC spike on the centre is not a peak (`dc_spike_over_floor_db`) |
-| `get_receiver_health` | SNR, lock, level, clipping, load and plain-language hints on why nothing decodes |
+| `get_receiver_health` | SNR, lock, level, clipping, load, the level in the mode's own channel and plain-language hints on why nothing decodes (also when the channel is empty but other signals are in the window) |
 | `start_recording`, `stop_recording`, `get_recording_status` | IQ recording (app and server) or audio (app); it stops by itself after `max_seconds` (default 60, at most 3600) so a forgotten recording cannot fill the disk; file name only, never the folder |
 | `search_frequencies` | the frequency database by words, mode, region |
 | `get_band_plan` | what the built-in band plans say about a frequency |

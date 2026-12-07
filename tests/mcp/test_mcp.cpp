@@ -595,6 +595,83 @@ static void testDcSpike() {
           "a wide station tuned onto the centre stays a signal: %s", txt.substr(0, 300).c_str());
 }
 
+// ---------------------------------------------------------------- the level in the mode's own channel
+// Meteor-M LRPT (150 kHz channel, the radio tuned 200 kHz above it) at 3 Msps: flat noise, the DC spike on the radio's centre, a narrow
+// interference line elsewhere in the window, and optionally the 120 kHz wide satellite signal in the channel. The decoder is not locked and
+// gives no SNR, as LRPT does before it locks.
+struct ChanHost : RemoteApiHost {
+    bool satellite = false;
+    double clip = 0;
+    int family = 61;
+    double freqHz = 137.9e6;
+    std::string statusJson() override {
+        return "{\"running\":true,\"frequencyHz\":" + std::to_string(freqHz) + ",\"sampleRateHz\":3000000,\"family\":" + std::to_string(family) + ",\"mode\":\"Meteor-M LRPT\"}";
+    }
+    std::string devicesJson() override { return "[]"; }
+    std::string modesJson() override { return "[]"; }
+    std::string telemetryJson(uint64_t& seq) override { seq = 1; return "{\"locked\":false,\"snrDb\":null}"; }
+    std::string spectrumJson(int bins, uint64_t& seq) override {
+        seq = 1;
+        const int n = bins > 0 ? bins : 512;
+        const double centre = 138.1e6, rate = 3e6, bin = rate / n;
+        std::string d;
+        for (int i = 0; i < n; i++) {
+            const double f = centre - rate / 2 + (i + 0.5) * bin;
+            double v = -85 + 0.5 * std::sin(i * 1.7);
+            if (std::fabs(f - centre) < bin) v = -55;                    // the DC spike
+            if (std::fabs(f - 137.5e6) < bin) v = -60;                   // a local interference line, 25 dB over the noise
+            if (satellite && std::fabs(f - 137.9e6) <= 60e3) v = -77;    // LRPT, 8 dB over the noise
+            d += (i ? "," : "") + std::to_string(v);
+        }
+        return "{\"centerHz\":138100000,\"sampleRateHz\":3000000,\"rmsDbfs\":-45,\"clipFraction\":" + std::to_string(clip) + ",\"dbfs\":[" + d + "]}";
+    }
+    bool start(int, std::string&) override { return true; }
+    bool stop(std::string&) override { return true; }
+    bool setMode(int, const std::string&, std::string&) override { return true; }
+    bool setFrequencyHz(double, std::string&) override { return true; }
+    bool setSampleRateHz(double, std::string&) override { return true; }
+    bool setGainDb(double, std::string&) override { return true; }
+};
+
+static void testChannelLevel() {
+    ChanHost h;
+    Server s(h, nullptr);
+    Client c{s};
+    bool err = false;
+    std::string txt;
+    // empty channel, an interference line elsewhere: before, the health check found "no problem"
+    Json r = c.call("get_receiver_health", obj(), &err, &txt);
+    const Json* ch = r.get("channel");
+    CHECK(!err && ch && std::fabs(ch->numOr("frequency_mhz", 0) - 137.9) < 1e-6 && std::fabs(ch->numOr("width_khz", 0) - 150) < 0.1,
+          "health measures the mode's channel: %s", txt.substr(0, 400).c_str());
+    CHECK(ch && std::fabs(ch->numOr("level_over_floor_db", 99)) < 1 && ch->numOr("peak_over_floor_db", 99) < 3, "an empty channel is at the floor: %s", txt.substr(0, 400).c_str());
+    CHECK(txt.find("own channel") != std::string::npos && txt.find("No problem found") == std::string::npos,
+          "an empty channel is called out though the window has a signal: %s", txt.substr(0, 800).c_str());
+    r = c.call("get_decoder_state", obj(), &err, &txt);
+    CHECK(!err && r.get("channel") && r.get("channel")->numOr("level_over_floor_db", 99) < 1, "get_decoder_state has the channel level: %s", txt.substr(0, 400).c_str());
+    // a clipping input (a HackRF at 102 dB next to strong stations): the clipping hint, not a verdict on the channel
+    h.clip = 0.4;
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    CHECK(!err && txt.find("clipping") != std::string::npos && txt.find("own channel") == std::string::npos, "no empty-channel hint while clipping: %s", txt.substr(0, 800).c_str());
+    h.clip = 0;
+
+    // the satellite in the channel
+    h.satellite = true;
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    ch = r.get("channel");
+    CHECK(!err && ch && ch->numOr("level_over_floor_db", 0) > 6 && ch->numOr("level_over_floor_db", 0) < 10, "a signal in the channel lifts its level: %s", txt.substr(0, 400).c_str());
+    CHECK(txt.find("own channel") == std::string::npos, "with a signal in the channel the hint is not given: %s", txt.substr(0, 800).c_str());
+
+    // no channel to measure: a mode without a width in the table, a channel outside the window
+    h.family = 7;
+    r = c.call("get_decoder_state", obj(), &err, &txt);
+    CHECK(!err && !r.has("channel"), "no channel for a mode without a channel width: %s", txt.substr(0, 300).c_str());
+    h.family = 61;
+    h.freqHz = 139.55e6;
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    CHECK(!err && !r.has("channel") && txt.find("own channel") == std::string::npos, "no channel at the edge of the window: %s", txt.substr(0, 300).c_str());
+}
+
 static void testSnippets() {
     const std::string d = snippetClaudeDesktop("/Applications/OnAir.app/Contents/MacOS/onair-server", "", "");
     Json j;
@@ -612,6 +689,7 @@ int main() {
     testJson();
     testSnippets();
     testDcSpike();
+    testChannelLevel();
     ConfigFile cfg;
     cfg.set("device", "test");
     cfg.set("mode", "fm");
