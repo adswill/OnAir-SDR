@@ -180,7 +180,7 @@ void ensureRunning(ToolCtx& c) {
 Json statusSummary(ToolCtx& c) {
     Json s = status(c);
     Json o = Json::object();
-    for (const char* k : {"running", "device", "deviceKind", "family", "mode", "modeId", "sub", "frequencyHz", "sampleRateHz", "gainDb", "gainMinDb", "gainMaxDb", "agc", "error", "loadPct", "droppedSamples"})
+    for (const char* k : {"running", "device", "deviceKind", "family", "mode", "modeId", "sub", "frequencyHz", "sampleRateHz", "gainDb", "gainMinDb", "gainMaxDb", "ampAllowed", "ampOn", "agc", "error", "loadPct", "droppedSamples"})
         if (const Json* v = s.get(k)) o.set(k, *v);
     if (s.has("frequencyHz")) o.setNum("frequencyMhz", s.numOr("frequencyHz", 0) / 1e6);
     return o;
@@ -529,6 +529,13 @@ Json diagnose(ToolCtx& c, const Json& st, const Json& tel, const SpecInfo& sp) {
         else if (sp.rms > -12) add("The input level is very high (" + std::to_string((int)sp.rms) + " dBFS): lower the gain to avoid overload.");
         else if (sp.rms < -70 && !adcLevelCompensated()) add("The input level is very low (" + std::to_string((int)sp.rms) + " dBFS): raise the gain.");
     } else add("No spectrum yet: the radio is not delivering samples.");
+    // A HackRF at the top of its gain with the +14 dB amplifier off: only the user may allow the amplifier (a strong signal nearby can damage it)
+    const double gain = st.numOr("gainDb", NAN), gainMax = st.numOr("gainMaxDb", NAN);
+    if (st.strOr("deviceKind") == "hackrf" && st.has("ampOn") && !st.boolOr("ampOn", false) && gain >= gainMax - 2 && !(tel.isObj() && tel.boolOr("locked", false)) &&
+        sp.ok && sp.clip < 0.001 && sp.rms < -20)
+        add("The HackRF is at the top of its gain without the +14 dB amplifier (" + std::to_string((int)gainMax) + " dB) and the amplifier is " +
+            (st.boolOr("ampAllowed", false) ? "off" : "not allowed") + ". Only the user can allow it (the 'amp' setting of the server or the amp switch of the app): "
+            "a strong transmitter nearby can damage it, so ask them, or improve the antenna instead.");
     if (tel.isObj()) {
         const Json* q = tel.get("quality");
         if (q && q->isObj() && q->has("marginDb") && q->numOr("marginDb", 0) < 0)
@@ -584,7 +591,8 @@ std::vector<Tool> makeTools() {
     {
         Tool t;
         t.name = "get_status"; t.title = "Receiver status";
-        t.description = "The receiver's state: running or not, radio, mode, frequency, sample rate, gain, and any error.";
+        t.description = "The receiver's state: running or not, radio, mode, frequency, sample rate, gain, and any error. "
+                        "For a HackRF also its +14 dB amplifier: ampAllowed (only the user can allow it, in the server's settings) and ampOn (the gain split switches it on near the top of the range).";
         t.schema = Schema().done();
         t.readOnly = true; t.idempotent = true;
         t.fn = [](ToolCtx& c, const Json&) { return statusSummary(c); };
@@ -598,7 +606,7 @@ std::vector<Tool> makeTools() {
         t.schema = Schema()
                        .add("device", prop("integer", "Radio index from list_radios. Stops the receiver and starts it on that radio."))
                        .add("sample_rate_msps", prop("number", "Sample rate in megasamples per second; 0 = automatic."))
-                       .add("gain_db", prop("number", "Total gain in dB (turns the AGC off)."))
+                       .add("gain_db", prop("number", "Total gain in dB (turns the AGC off). A HackRF goes to 102 dB, or 116 dB with its amplifier when the user has allowed it (get_status: ampAllowed)."))
                        .add("auto_gain", prop("boolean", "Turn automatic gain on or off."))
                        .add("bandwidth_khz", prop("number", "Channel bandwidth in kHz (where the mode supports it)."))
                        .add("capture_bandwidth_khz", prop("number", "Custom capture bandwidth of the current mode in kHz: any positive width (the radio's sample rate and filter follow it); 0 = the mode's own bandwidth."))

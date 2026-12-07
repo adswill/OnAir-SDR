@@ -89,7 +89,7 @@ All frequencies are in MHz. Every tool has a typed JSON schema (`tools/list`).
 | Tool | What it does |
 |---|---|
 | `list_radios` | the radios and sources (index, name, kind, ranges); the built-in test signal is one of them |
-| `get_status` | running, radio, mode, frequency, sample rate, gain, errors |
+| `get_status` | running, radio, mode, frequency, sample rate, gain, errors; for a HackRF whether its +14 dB amplifier is allowed (`ampAllowed`, only the user can allow it) and on (`ampOn`) |
 | `set_radio` | radio by index (restarts), sample rate, gain, auto gain, bandwidth, frequency |
 | `tune` | tune to a frequency (starts the receiver if stopped) |
 | `start_receiver`, `stop_receiver` | start (optionally on a radio index) and stop |
@@ -120,6 +120,7 @@ An AI should say "ambiguous" or "unknown" when the identifier says so, not guess
 ## Notes and limits
 
 * One receiver at a time; the assistant shares the app's radio with you. Scanning retunes the radio and starts a capture of the signal identifier; if you use Identify in the window at the same moment the two can step on each other.
+* A HackRF's +14 dB amplifier is never switched on by the assistant: the user allows it (`amp` in the server's settings, the amp switch in the app), since a strong transmitter nearby can damage it. `get_receiver_health` says when the gain is at the top without it.
 * The radio's own DC spike (HackRF, RTL-SDR: a narrow line on the exact tuned centre) is not reported as a signal by `scan_band`, `get_spectrum` or `get_receiver_health`; the health check says so when a decoder reports a lock while that spike is the only strong line.
 * On the test signal the radio produces the signal of the **currently selected mode**, whatever the frequency, so a test of "find DRM" needs the test radio in a mode that generates the signal (the end-to-end test uses DRM).
 * The headless server keeps no message stream yet (`get_messages` falls back to the decoder state); it records IQ only (audio needs the app).

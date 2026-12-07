@@ -530,6 +530,10 @@ std::string ServerHost::statusJson() {
              jsonNum(d ? (d->isGeneric() ? d->gainMaxDb : d->kind == DeviceInfo::HackRF ? (cfg_.flag("amp", false) ? 116 : 102) : 0) : 0).c_str(), (unsigned long long)e_.droppedSamples(), (double)e_.sampleLoss().loadPct);
     std::string meshJ;   // Mesh (LoRa): frames saved by undoing sample jumps since the program started (RxFrame::jumpsFixed)
     if (m.family == 22) meshJ = ",\"meshJumpFrames\":" + std::to_string((unsigned long long)e_.mesh().framesWithJumpsFixed());
+    if (d && d->kind == DeviceInfo::HackRF) {   // the +14 dB amplifier: allowed only by the user ("amp" in the settings), switched on by the gain split
+        const bool allowed = cfg_.flag("amp", false), on = run ? tune_.ampOn : hackrfGain(*d, gainDb_, allowed).amp;
+        meshJ += std::string(",\"ampAllowed\":") + (allowed ? "true" : "false") + ",\"ampOn\":" + (on ? "true" : "false");
+    }
     return std::string("{\"running\":") + (run ? "true" : "false") + ",\"wanted\":" + (wantRun_ ? "true" : "false") + ",\"deviceIndex\":" + std::to_string(devIdx_) + ",\"device\":\"" +
            jsonEscape(d ? d->name : "") + "\",\"deviceKind\":\"" + (d ? kindName(d->kind) : "unknown") + "\",\"family\":" + std::to_string(m.family) + ",\"mode\":\"" + jsonEscape(m.name) +
            "\",\"modeId\":\"" + jsonEscape(m.id) + "\",\"sub\":" + (m.sub.empty() ? "null" : "\"" + jsonEscape(m.sub) + "\"") + ",\"demod\":\"" + demodName(demod_) + "\",\"error\":\"" + jsonEscape(err_) + "\"" + meshJ + b;
@@ -558,7 +562,9 @@ std::string ServerHost::devicesJson() {
         if (i) o += ',';
         o += "{\"index\":" + std::to_string(i) + ",\"name\":\"" + jsonEscape(d.name) + "\",\"kind\":\"" + kindName(d.kind) + "\",\"board\":\"" + jsonEscape(d.board) + "\"";
         if (d.kind != DeviceInfo::File) o += ",\"serial\":\"" + jsonEscape(d.serial) + "\"";
-        o += ",\"minRateHz\":" + jsonNum(d.minRateHz) + ",\"maxRateHz\":" + jsonNum(d.maxRateHz) + ",\"gainMinDb\":" + jsonNum(d.gainMinDb) + ",\"gainMaxDb\":" + jsonNum(d.gainMaxDb) +
+        const bool hackrf = d.kind == DeviceInfo::HackRF;   // its stages are not in DeviceInfo: the total range as get_status gives it (statusJson)
+        const double gMin = hackrf ? 0 : d.gainMinDb, gMax = hackrf ? (cfg_.flag("amp", false) ? 116 : 102) : d.gainMaxDb;
+        o += ",\"minRateHz\":" + jsonNum(d.minRateHz) + ",\"maxRateHz\":" + jsonNum(d.maxRateHz) + ",\"gainMinDb\":" + jsonNum(gMin) + ",\"gainMaxDb\":" + jsonNum(gMax) +
              ",\"minFreqHz\":" + jsonNum(d.minFreqHz) + ",\"maxFreqHz\":" + jsonNum(d.maxFreqHz) + ",\"selected\":" + (devIdx_ == (int)i ? "true" : "false") + "}";
     }
     return o + "]";
