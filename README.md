@@ -2,7 +2,7 @@
 
 <h1 align="center">OnAir SDR</h1>
 
-<p align="center"><b>Receive TV, radio, aircraft, ships, satellites, two-way radio, pagers, time signals and more: <!-- modecount -->410<!-- /modecount --> modes with one software-defined radio.</b><br>
+<p align="center"><b>Receive TV, radio, aircraft, ships, satellites, two-way radio, pagers, time signals and more: <!-- modecount -->411<!-- /modecount --> modes with one software-defined radio.</b><br>
 Free and open source, for macOS, Windows, Linux and Android.</p>
 
 <p align="center">
@@ -35,7 +35,7 @@ Free and open source, for macOS, Windows, Linux and Android.</p>
 
 OnAir turns a low-cost software-defined radio (a HackRF, an RTL-SDR, an Airspy and many others) into a receiver for most of what is on the air. Plug in an antenna, pick a mode, and watch the spectrum, the sync, the error correction and the decoded data.
 
-- <!-- modecount -->410<!-- /modecount --> modes in 36 groups, from TV and DAB to aircraft, ships, satellites, two-way radio, pagers and sensors.
+- <!-- modecount -->411<!-- /modecount --> modes in 36 groups, from TV and DAB to aircraft, ships, satellites, two-way radio, pagers and sensors.
 - Works with HackRF, RTL-SDR, Airspy, SDRplay, BladeRF, LimeSDR, USRP, Pluto and more, plus network radios, sound cards and Hamlib rigs.
 - Runs on macOS, Windows, Linux and Android. Free and open source (GPL-3.0-or-later).
 - A receiver first. It can also send test signals through a transmit-capable radio into a dummy load (off by default, behind a licence notice; see [Transmit](docs/TRANSMIT.md)).
@@ -79,7 +79,7 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 ## Modes
 
 <!-- MODES:START -->
-410 modes in 36 groups. Open a group to see every mode in it.
+411 modes in 36 groups. Open a group to see every mode in it.
 
 <details><summary><b>TV</b> (20 modes)</summary>
 
@@ -442,9 +442,10 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 
 </details>
 
-<details><summary><b>Radio Control & Drones</b> (10 modes)</summary>
+<details><summary><b>Radio Control & Drones</b> (11 modes)</summary>
 
 - **RC model PPM (72 MHz)** - RC model PPM: channel count and stick values
+- **Motorola DTR (900 MHz FHSS)** - DTR 900 MHz hopsets, dwell and hop map
 - **ExpressLRS** - ExpressLRS: open-source RC link
 - **MAVLink (SiK radio)** - MAVLink over SiK telemetry radios (ArduPilot, PX4)
 - **FrSky RC (D8 / D16)** - FrSky ACCST D8 / D16: 2.4 GHz RC link monitor, receive only

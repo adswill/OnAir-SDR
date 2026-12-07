@@ -122,6 +122,7 @@
 #include "dect2/sidewalk/sidewalk_tel.h"
 #include "dect2/p3i/p3i_tel.h"
 #include "dect2/thuraya/thuraya_tel.h"
+#include "dect2/dtr/dtr_tel.h"
 #include "dect2/lrfhss/lrfhss_tel.h"
 #include "dect2/auracast/auracast_tel.h"
 #include "dect2/muse/muse_tel.h"
@@ -299,6 +300,7 @@ struct RxTelemetry {
     MobitexTelemetry mobitexTel;   // valid when standard == 911 (MOBITEX, family 910, engine standard 912)   // valid when standard == 901 (CATS, family 900, engine standard 902)
     SidewalkTelemetry sidewalk;   // valid when standard == 906 (Amazon Sidewalk, family 905, engine standard 907)
     ThurayaTelemetry thuraya;   // valid when standard == 912 (Thuraya GMR-1, family 911, engine standard 913)
+    DtrTelemetry dtr;   // valid when standard == 913 (Motorola DTR hop follower, family 912, engine standard 914)
     P3iTelemetry p3i;   // valid when standard == 910 (PilotAware P3i, family 909, engine standard 911)
     DvbNipTelemetry dvbnip;   // valid when standard == 905 (DVB-NIP, family 904, engine standard 906)
     WhartTelemetry whart;   // valid when standard == 908 (WirelessHART, family 907, engine standard 909)

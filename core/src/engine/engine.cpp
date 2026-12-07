@@ -434,6 +434,7 @@ void Engine::applyReset() {
     rxSidewalk_.reset();
     rxP3i_.reset();
     rxThuraya_.reset();
+    rxDtr_.reset();
     rxDvbNip_.reset();
     rxLrfhss_.reset();
     rxAuracast_.reset();
@@ -623,6 +624,7 @@ void Engine::feedReceiver(int a, const cf32* x, size_t n) {
     if (a == 906) { rxSidewalk_.feed(x, n); return; }   // Amazon Sidewalk
     if (a == 910) { rxP3i_.feed(x, n); return; }   // PilotAware P3i
     if (a == 912) { rxThuraya_.feed(x, n); return; }   // Thuraya GMR-1
+    if (a == 913) { rxDtr_.feed(x, n); return; }   // Motorola DTR
     if (a == 905) { rxDvbNip_.feed(x, n); return; }   // DVB-NIP
     if (a == 904) { rxLrfhss_.feed(x, n); return; }   // LR-FHSS
     if (a == 903) { rxAuracast_.feed(x, n); return; }   // Auracast
@@ -835,6 +837,7 @@ void Engine::resetReceiver(int a) {
     case 906: rxSidewalk_.reset(); break;
     case 910: rxP3i_.reset(); break;
     case 912: rxThuraya_.reset(); break;
+    case 913: rxDtr_.reset(); break;
     case 905: rxDvbNip_.reset(); break;
     case 904: rxLrfhss_.reset(); break;
     case 903: rxAuracast_.reset(); break;

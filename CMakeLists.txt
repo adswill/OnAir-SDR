@@ -318,6 +318,7 @@ target_sources(dect2core PRIVATE core/src/backup/backup.cpp)   # Tools > Backup 
   list(APPEND DECT2_MODES lrfhss)   # LR-FHSS (family 903): core/src/lrfhss, tests/lrfhss
   list(APPEND DECT2_MODES cats)   # CATS balloon packet radio (#643): core/src/cats, tests/cats
   list(APPEND DECT2_MODES thuraya)   # Thuraya GMR-1 satellite phone downlink, 1525 - 1559 MHz (family 911, engine standard 913): core/src/thuraya, app/thuraya, tests/thuraya
+  list(APPEND DECT2_MODES dtr)   # Motorola DTR / CLR 900 MHz hop follower (family 912, engine standard 914): core/src/dtr, app/dtr, tests/dtr
   list(APPEND DECT2_MODES p3i)   # PilotAware P3i traffic awareness, 869.525 MHz (family 909, engine standard 911): core/src/p3i, tests/p3i
   list(APPEND DECT2_MODES muse)   # MUSE Hi-Vision (family 908, engine standard 910): core/src/muse, tests/muse
   list(APPEND DECT2_MODES crossfire)   # TBS Crossfire identification (family 906, engine standard 908): the receiver is rclink's, app/crossfire, tests/crossfire
@@ -2634,6 +2635,10 @@ if(DECT2_BUILD_TESTS)
     target_link_libraries(test_thuraya_mode PRIVATE dect2core)
     target_compile_definitions(test_thuraya_mode PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
     add_test(NAME thuraya_mode COMMAND test_thuraya_mode)
+    add_executable(test_dtr_mode tests/app/test_dtr_mode.cpp)   # Motorola DTR: tuning, mode row, engine / panel wiring
+    target_link_libraries(test_dtr_mode PRIVATE dect2core)
+    target_compile_definitions(test_dtr_mode PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
+    add_test(NAME dtr_mode COMMAND test_dtr_mode)
     add_executable(test_amss tests/amss/test_amss.cpp)   # AMSS: block code, service ID and label from a phase-modulated AM carrier
     target_link_libraries(test_amss PRIVATE dect2core)
     add_test(NAME amss COMMAND test_amss)
