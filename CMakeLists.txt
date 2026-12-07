@@ -1249,6 +1249,32 @@ if(DECT2_BUILD_APP)
   add_executable(dect2 ${APP_SOURCES})
   file(GLOB DECT2_SKYWAVE_APP_SRC CONFIGURE_DEPENDS app/skywave/*.cpp)
   target_sources(dect2 PRIVATE ${DECT2_SKYWAVE_APP_SRC})
+  # The Skywave engine (a Rust program from its own project), built and put next to the app when its folder is given.
+  # SKYWAVE_DEFAULT_SERVER in the environment of the build reaches cargo as it is; no address is kept here.
+  set(ONAIR_SKYWAVE_DIR "$ENV{ONAIR_SKYWAVE_DIR}" CACHE PATH "Folder of the Skywave engine project (empty: no engine)")
+  if(ONAIR_SKYWAVE_DIR AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
+    set(_sky_target "")
+    set(_sky_sub release)
+    if(WIN32 AND CMAKE_CROSSCOMPILING)
+      set(_sky_target --target x86_64-pc-windows-gnu)
+      set(_sky_sub x86_64-pc-windows-gnu/release)
+    endif()
+    set(_sky_bin skywave-engine)
+    if(WIN32)
+      set(_sky_bin skywave-engine.exe)
+    endif()
+    add_custom_target(skywave-engine
+      COMMAND cargo build --release ${_sky_target} --manifest-path "${ONAIR_SKYWAVE_DIR}/engine-host/Cargo.toml" --target-dir "${CMAKE_BINARY_DIR}/skywave-cargo"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/skywave-cargo/${_sky_sub}/${_sky_bin}" "${CMAKE_BINARY_DIR}/${_sky_bin}"
+      VERBATIM)
+    add_dependencies(dect2 skywave-engine)
+    add_custom_command(TARGET dect2 POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/${_sky_bin}" "$<TARGET_FILE_DIR:dect2>/${_sky_bin}" VERBATIM)
+    if(UNIX AND NOT APPLE)
+      include(GNUInstallDirs)
+      install(PROGRAMS "${CMAKE_BINARY_DIR}/${_sky_bin}" DESTINATION ${CMAKE_INSTALL_BINDIR})
+    endif()
+  endif()
   if(EMSCRIPTEN)
     set_target_properties(dect2 PROPERTIES SUFFIX ".html")   # dect2.html, dect2.js, dect2.wasm (Emscripten >= 3.1.58 emits no worker script)
   endif()
