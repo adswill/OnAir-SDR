@@ -72,7 +72,6 @@ protected:
             }
         rate_ = want;
         requested_ = s.sampleRate;
-        gain_ = (float)std::pow(10.0, std::min(std::max(s.gainDb, 0.0), 40.0) / 20.0);
         Client::instance().tune(s.centerHz, kSourceRateHz);
         return true;
     }
@@ -101,8 +100,6 @@ protected:
             std::vector<cf32>* out = &iq;
             if (!res.passthrough()) { up.clear(); res.process(iq.data(), iq.size(), up); out = &up; }
             mix(wide, voices, centre, outRate, unitsPerMilli, *out);
-            const float g = gain_.load();
-            for (cf32& v : *out) v *= g;
             push(out->data(), out->size());
         }
     }
@@ -150,7 +147,6 @@ protected:
     }
 
 private:
-    std::atomic<float> gain_{1.f};
     bool sim_ = false;
 };
 

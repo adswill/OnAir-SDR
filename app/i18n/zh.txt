@@ -12810,3 +12810,4 @@ Date, UTC	日期和 UTC
 Reply with last picture	用上一张图片回复
 Outline	描边
 Save as preset	存为预设
+Talk and listen with other people over a simulated sky, without a radio	在模拟的天波上与他人通话和收听，无需电台
