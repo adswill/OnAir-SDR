@@ -689,7 +689,11 @@ void wiresTab() {
             bool vc = ImGui::InputDouble("V##s", &mag, 0, 0, "%.2f");
             ImGui::SameLine(); ImGui::SetNextItemWidth(60 * gUi);
             vc |= ImGui::InputDouble("deg##s", &ph, 0, 0, "%.0f");
-            if (vc) { s.volts = std::polar(std::max(mag, 1e-6), ph * ad::kPi / 180); ch = true; }
+            if (vc) {   // an extreme value made the voltage "not a number", and the next edit then aborted in std::polar
+                if (!std::isfinite(mag)) mag = 1;
+                if (!std::isfinite(ph)) ph = 0;
+                s.volts = std::polar(std::clamp(mag, 1e-6, 1e9), std::fmod(ph, 360.0) * ad::kPi / 180); ch = true;
+            }
             ImGui::SameLine();
             if (ImGui::SmallButton("x")) { m.sources.erase(m.sources.begin() + i); ch = true; ImGui::PopID(); break; }
             ImGui::PopID();
