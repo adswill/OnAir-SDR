@@ -322,7 +322,7 @@ int main() {
         auto bad = parseKrakenDoaLine("{\"doa\": 10, \"confidence\": 1e9, \"latitude\": 123, \"longitude\": 25}");
         CHECK(bad.ok && !bad.hasPos && bad.confidence <= 1.0, "out-of-range latitude dropped, confidence clamped (%g)", bad.confidence);
         CHECK(parseKrakenDoaLine("1, 40, 700").confidence <= 1.0, "csv confidence clamped");
-        CHECK(!parseKrakenDoaLine("") && !parseKrakenDoaLine("{\"x\":1}").ok, "empty and unknown lines");
+        CHECK(!parseKrakenDoaLine("").ok && !parseKrakenDoaLine("{\"x\":1}").ok, "empty and unknown lines");
     }
     printf(fails ? "df: %d FAILED\n" : "df: all passed\n", fails);
     return fails ? 1 : 0;
