@@ -13,7 +13,6 @@ namespace dect2::incognito {
 bool begin(std::string& error);
 bool active();
 std::string root();              // UTF-8; empty when not active
-std::string userCodecFolder();   // the codec folder as it was before begin(): codecs stay readable from the real folder
 void end();                      // deletes the folder (also runs by itself when the program exits)
 void removeStale();              // deletes the folders left behind by incognito runs that crashed; those still running are kept
 

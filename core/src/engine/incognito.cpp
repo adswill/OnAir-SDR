@@ -24,7 +24,7 @@ namespace dect2::incognito {
 namespace {
 
 constexpr const char* kPrefix = "onair-incognito-";
-std::string gRoot, gCodecs;
+std::string gRoot;
 
 std::string utf8(const fs::path& p) { const auto s = p.u8string(); return std::string(s.begin(), s.end()); }
 fs::path toPath(const std::string& s) { return fs::path(reinterpret_cast<const char8_t*>(s.c_str())); }
@@ -121,7 +121,6 @@ bool abandoned(const fs::path& dir) {
 
 bool active() { return !gRoot.empty(); }
 std::string root() { return gRoot; }
-std::string userCodecFolder() { return gCodecs; }
 
 void removeStale() {
     std::error_code ec;
@@ -155,7 +154,7 @@ bool begin(std::string& error) {
     if (!lockFolder(dir)) { error = "the throwaway folder could not be locked: " + utf8(dir); return false; }
 
     const RealDirs real = realDirs();
-    gCodecs = codec::userCodecDir();
+    const std::string codecs = codec::userCodecDir();   // before the environment moves
     const fs::path home = dir / "home", data = dir / "data", config = dir / "config", cache = dir / "cache", temp = dir / "tmp";
     for (const fs::path& d : {home, data, config, cache, temp}) {
         fs::create_directories(d, ec);
@@ -198,6 +197,7 @@ bool begin(std::string& error) {
     setEnv("XDG_STATE_HOME", dir / "state");
 #endif
     setEnv("DECT2_DATA_DIR", data);
+    setEnv("ONAIR_USER_CODEC_DIR", toPath(codecs));
     gRoot = utf8(dir);
     static const bool registered = std::atexit(end) == 0;
     (void)registered;
