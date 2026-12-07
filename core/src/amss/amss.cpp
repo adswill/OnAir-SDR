@@ -146,7 +146,8 @@ void AmssDecoder::feed(const std::complex<float>* x, size_t n) {
     if (!ok_) return;
     const size_t L = lpTaps_.size();
     for (size_t i = 0; i < n; i++) {
-        acc_ += x[i];
+        // a NaN or Inf sample would poison the PLL phase for good: count it as silence
+        acc_ += std::isfinite(x[i].real()) && std::isfinite(x[i].imag()) ? x[i] : std::complex<float>(0, 0);
         if (++accN_ < d1_) continue;
         const std::complex<float> z = acc_ / (float)d1_;
         acc_ = {0, 0};

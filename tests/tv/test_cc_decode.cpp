@@ -25,6 +25,25 @@ int main() {
         Tx t; t.ctl(0x20); t.text("GOOD"); t.d[t.d.size() - 2] ^= 0x01; t.pair(0x1C, 0x2C); t.ctl(0x2F); CaptionDecoder d; d.feed(t.d.data(), (int)t.d.size() / 3, 1.0); Tx u; u.ctl(0x2F); d.feed(u.d.data(), (int)u.d.size() / 3, 2.0);
         CHECK(!d.cues().empty() && d.cues()[0].text.find("GO") != std::string::npos, "parity");
     }
+    {   // CC2 text must not run into the CC1 line
+        Tx t; t.ctl(0x20); t.text("GOOD"); t.pair(0x1C, 0x20); t.pair(0x1C, 0x20); t.text("OTHER"); t.ctl(0x2F);
+        CaptionDecoder d; d.feed(t.d.data(), (int)t.d.size() / 3, 1.0); Tx u; u.ctl(0x2C); d.feed(u.d.data(), (int)u.d.size() / 3, 3.0);
+        CHECK(d.cues().size() == 1 && d.cues()[0].text == "GOOD", "CC2 text kept out of CC1: '%s'", d.cues().empty() ? "" : d.cues()[0].text.c_str());
+    }
+    {   // Text mode (0x14 0x2A) text is not caption text; back to caption mode it is
+        Tx t; t.ctl(0x20); t.text("CAPS"); t.ctl(0x2A); t.text("STORM WARNING"); t.ctl(0x20); t.text("ER"); t.ctl(0x2F);
+        CaptionDecoder d; d.feed(t.d.data(), (int)t.d.size() / 3, 1.0); Tx u; u.ctl(0x2C); d.feed(u.d.data(), (int)u.d.size() / 3, 3.0);
+        CHECK(d.cues().size() == 1 && d.cues()[0].text == "CAPSER", "Text-mode text kept out of the caption: '%s'", d.cues().empty() ? "" : d.cues()[0].text.c_str());
+    }
+    {   // the cue lists stay bounded over a long run, and the newest cue still shows
+        CaptionDecoder d; char w[16];
+        for (int i = 0; i < 1500; i++) {
+            Tx t; t.ctl(0x20); t.ctl(0x2E); snprintf(w, sizeof w, "CUE%05d", i); t.text(w); t.ctl(0x2F); Tx e; e.ctl(0x2C);
+            d.feed(t.d.data(), (int)t.d.size() / 3, i * 5.0); d.feed(e.d.data(), (int)e.d.size() / 3, i * 5.0 + 3);
+        }
+        CHECK(d.cues().size() < 300 && d.cues().size() > 50 && d.cues().back().text == "CUE01499", "cue list bounded: %zu", d.cues().size());
+        CHECK(d.at(1499 * 5.0 + 1) == "CUE01499", "newest cue shown: '%s'", d.at(1499 * 5.0 + 1).c_str());
+    }
     {   // 708: service 1 text across a packet, a CR closes the line; window commands skipped
         std::vector<uint8_t> b = {0x98, 0, 0, 0, 0, 0, 0, 'C', 'a', 'p', 't', 'i', 'o', 'n', 0x0D, 'L', 'i', 'n', 'e', 0x0D, 0x03};
         std::vector<uint8_t> pkt = {0x00};

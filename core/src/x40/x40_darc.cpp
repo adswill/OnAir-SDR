@@ -46,7 +46,7 @@ public:
         dec_.reset(); prev_ = cf32(1, 0); ph_ = 0; buf_.assign(2 * kTaps, cf32(0, 0)); pos_ = 0; cntD_ = 0; zprev_ = cf32(1, 0); mean_ = 0; cum_ = 0; incPrev_ = 0; nSamp_ = 0;
         for (auto& p : p_) p = Phase();
         for (int i = 0; i < kPhases; i++) p_[i].next = (double)(i + 1) / kPhases * spb_ + 4.0;
-        locked_ = false; lockP_ = 0; lockPol_ = 0; end_ = 0; miss_ = 0; nBic_ = nGood_ = nFix_ = nBad_ = nLost_ = 0; variant_ = 0; lvl_ = 0; rows_ = 0; havePrev_ = false; recent_.clear();
+        locked_ = false; lockP_ = 0; lockPol_ = 0; end_ = 0; miss_ = 0; nBic_ = nGood_ = nFix_ = nBad_ = nLost_ = 0; variant_ = 0; lvl_ = 0; rows_ = 0; bic_ = -1; havePrev_ = false; recent_.clear();
         energyAt_ = -1;
     }
     void feed(const cf32* x, size_t n) override {
@@ -110,12 +110,12 @@ private:
         }
         (void)incPrev_;
     }
-    int bicDist(uint32_t w16, int* pol) const {
-        int best = 99; *pol = 0;
+    int bicDist(uint32_t w16, int* pol, int* idx = nullptr) const {
+        int best = 99; *pol = 0; if (idx) *idx = 0;
         for (int k = 0; k < 4; k++) {
             const int d0 = popc((w16 ^ darc::kBic[k]) & 0xFFFF), d1 = popc((~w16 ^ darc::kBic[k]) & 0xFFFF);
-            if (d0 < best) { best = d0; *pol = 0; }
-            if (d1 < best) { best = d1; *pol = 1; }
+            if (d0 < best) { best = d0; *pol = 0; if (idx) *idx = k; }
+            if (d1 < best) { best = d1; *pol = 1; if (idx) *idx = k; }
         }
         return best;
     }
@@ -126,7 +126,7 @@ private:
         ph.cnt++;
         if (!locked_) {
             if (ph.cnt < 16) return;
-            int pol; if (bicDist(ph.w, &pol) > 1) return;
+            int pol, bi; if (bicDist(ph.w, &pol, &bi) > 1) return;
             nBic_++;
             if (out) out->energy();
             const int slot = (int)(ph.cnt % darc::kBlockBits);
@@ -138,15 +138,15 @@ private:
                 int lo = p, hi = p;
                 while (p - lo < kPhases - 1 && good(lo - 1)) lo--;
                 while (hi - p < kPhases - 1 - (p - lo) && good(hi + 1)) hi++;
-                locked_ = true; lockP_ = (((lo + hi) / 2) % kPhases + kPhases) % kPhases; lockPol_ = pol; end_ = ph.cnt; miss_ = 0;
+                locked_ = true; lockP_ = (((lo + hi) / 2) % kPhases + kPhases) % kPhases; lockPol_ = pol; end_ = ph.cnt; miss_ = 0; bic_ = bi;
             }
             return;
         }
         if (p != lockP_) return;
         if (ph.cnt == end_ + darc::kBodyBits) body(ph);
         if (ph.cnt == end_ + darc::kBlockBits) {
-            int pol; const int d = bicDist(ph.w, &pol);
-            if (d <= 3 && pol == lockPol_) { miss_ = 0; nBic_++; } else miss_++;
+            int pol, bi; const int d = bicDist(ph.w, &pol, &bi);
+            if (d <= 3 && pol == lockPol_) { miss_ = 0; nBic_++; bic_ = bi; } else { miss_++; bic_ = -1; }
             end_ += darc::kBlockBits;
             if (miss_ >= 6) { locked_ = false; nLost_++; for (auto& q : p_) q.run.fill(0); }
         }
@@ -160,6 +160,7 @@ private:
             if (q.cnt < end_ + darc::kBodyBits) continue;
             if (decodeWord(q, k > 0)) return;
         }
+        if (bic_ == 3) return;   // BIC4 marks a vertical-parity block, not an information block: its CRC does not apply, so it is not a bad block
         nBad_++;
         if (out) out->bad();
     }
@@ -218,7 +219,7 @@ private:
 
     Decimator dec_; std::vector<float> h_; std::vector<cf32> buf_;
     double r1_ = 1, rs_ = 1, spb_ = 1, winc_ = 0, ph_ = 0, mean_ = 0, cum_ = 0, incPrev_ = 0, energyAt_ = -1;
-    int d2_ = 1, pos_ = 0, cntD_ = 0, lockP_ = 0, lockPol_ = 0, miss_ = 0, nBic_ = 0, nGood_ = 0, nFix_ = 0, nBad_ = 0, nLost_ = 0, variant_ = 0, rows_ = 0;
+    int d2_ = 1, pos_ = 0, cntD_ = 0, lockP_ = 0, lockPol_ = 0, miss_ = 0, nBic_ = 0, nGood_ = 0, nFix_ = 0, nBad_ = 0, nLost_ = 0, variant_ = 0, rows_ = 0, bic_ = -1;   // bic_: index of the BIC that opened the block now being read
     uint64_t nSamp_ = 0, end_ = 0; bool locked_ = false, havePrev_ = false; float lvl_ = 0;
     cf32 prev_{1, 0}, zprev_{1, 0}; uint8_t prevBytes_[22] = {0}; Phase p_[kPhases]; std::vector<std::string> recent_;
 };

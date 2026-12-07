@@ -6,6 +6,7 @@
 namespace dect2 {
 
 namespace {
+constexpr double kKeepSec = 600;   // cues older than this behind the newest are dropped
 void utf8(std::string& o, uint32_t c) { if (c < 0x80) o += (char)c; else if (c < 0x800) { o += (char)(0xC0 | c >> 6); o += (char)(0x80 | (c & 63)); } else { o += (char)(0xE0 | c >> 12); o += (char)(0x80 | ((c >> 6) & 63)); o += (char)(0x80 | (c & 63)); } }
 uint32_t map608(uint8_t c) {
     switch (c) { case 0x2A: return 0xE1; case 0x5C: return 0xE9; case 0x5E: return 0xED; case 0x5F: return 0xF3; case 0x60: return 0xFA; case 0x7B: return 0xE7; case 0x7C: return 0xF7; case 0x7D: return 0xD1; case 0x7E: return 0xF1; case 0x7F: return 0x25A0; default: return c; }
@@ -28,6 +29,11 @@ void CaptionDecoder::emit(const std::string& text, double start, double end, boo
     if (is708) shown708_.push_back(c);
     else { shown608_.push_back(c); rolled608_.push_back(rollEnd_ ? 1 : 0); }
     cues_.push_back(std::move(c));
+    // keep only the last kKeepSec seconds of cues, so a decoder left running for days does not grow without bound
+    auto drop = [&](std::vector<SubCue>& v) { size_t k = 0; while (k < v.size() && v[k].end < end - kKeepSec) k++; if (k) v.erase(v.begin(), v.begin() + (long)k); return k; };
+    drop(cues_); drop(shown708_);
+    const size_t k608 = drop(shown608_);
+    if (k608) rolled608_.erase(rolled608_.begin(), rolled608_.begin() + (long)k608);
 }
 void CaptionDecoder::flushRow(double t) {
     if (!cur_.empty() && rowStart_ >= 0) emit(cur_, rowStart_, t);
@@ -91,7 +97,12 @@ void CaptionDecoder::pair608(uint8_t b1, uint8_t b2, double t) {
     if (b1 == last1_ && b2 == last2_ && b1 >= 0x10 && b1 <= 0x1F) { last1_ = last2_ = 0; return; }   // control codes are sent twice
     if (b1 >= 0x10 && b1 <= 0x1F) { last1_ = b1; last2_ = b2; } else { last1_ = last2_ = 0; }
     const int ch = (b1 & 0x08) ? 2 : 1;
+    if (b1 >= 0x10 && b1 <= 0x1F) {                 // the last control pair says which channel and mode the following text belongs to
+        curCh_ = ch;
+        if ((b1 & 0xF7) == 0x14 && b2 >= 0x20 && b2 <= 0x2F) textMode_ = b2 == 0x2A || b2 == 0x2B;   // text restart / resume text display
+    }
     if (b1 >= 0x20) {
+        if (curCh_ != 1 || textMode_) return;       // CC2 and Text-mode text must not run into the CC1 line
         std::string& to = mode_ == Pop ? nd_ : cur_;
         if (mode_ != Pop && cur_.empty()) rowStart_ = t;
         utf8(to, map608(b1)); if (b2 >= 0x20) utf8(to, map608(b2));
@@ -99,7 +110,7 @@ void CaptionDecoder::pair608(uint8_t b1, uint8_t b2, double t) {
     }
     if (ch != 1) return;
     const uint8_t c1 = b1 & 0xF7;                   // the command in channel 1 / 3 terms
-    if (c1 == 0x11 && b2 >= 0x30 && b2 <= 0x3F) { std::string& to = mode_ == Pop ? nd_ : cur_; if (mode_ != Pop && cur_.empty()) rowStart_ = t; utf8(to, special608(b2)); return; }
+    if (c1 == 0x11 && b2 >= 0x30 && b2 <= 0x3F) { if (textMode_) return; std::string& to = mode_ == Pop ? nd_ : cur_; if (mode_ != Pop && cur_.empty()) rowStart_ = t; utf8(to, special608(b2)); return; }
     if (c1 == 0x14) {
         switch (b2) {
         case 0x20: mode_ = Pop; break;

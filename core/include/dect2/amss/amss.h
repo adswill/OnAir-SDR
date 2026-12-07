@@ -56,6 +56,7 @@ public:
     // rate: sample rate of the complex baseband passed to feed(); it must be a multiple of 12 kHz (the general receiver
     // runs at 48 kHz times a power of two). Other rates leave the decoder idle.
     void reset(double rate);
+    bool rateSupported() const { return ok_; }   // false after reset() with a rate that is not a multiple of 12 kHz: feed() then decodes nothing
     void feed(const std::complex<float>* x, size_t n);
     AmssStatus status() const { return st_; }
 
