@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // "Share my radio" hardening, with real loopback / LAN-address sockets: at most 8 clients (the rest are closed at once), a client whose descriptor
-// is above 1024 still works (poll, not select), and a share on the LAN wants the token from clients of other computers: nothing is sent to a client
-// without it or with a wrong one, a silent one is dropped, the loopback client needs none, and "no token" (advanced) lets everyone in.
+// is above 1024 still works (poll, not select), and a LAN share is open by default; one set to ask for the token wants it from other computers: nothing is sent to a client
+// without it or with a wrong one, a silent one is dropped, the loopback client needs none, and "no token" (the default) lets everyone in.
 #include "../../core/src/net/tcp_client.h"
 #include "dect2/net/share.h"
 #include <chrono>
@@ -101,11 +101,19 @@ static void testToken(ShareServer& sh) {
     const std::string ip = lanAddress();
     if (ip.empty()) { printf("skipped: no LAN address\n"); return; }
     ShareConfig c; c.on = true; c.port = 0; c.lan = true;
+    unsigned char b[64];
+    {   // as it comes: open, so SDR#, SDR++ and GQRX can connect
+        sh.configure(c);
+        CHECK(sh.config().lanNoToken && sh.config().token.empty(), "a LAN share is open by default");
+        sock_t s = dial(ip, sh.config().port);
+        CHECK(gotWithin(s, b, sizeof b, 1500) == 12, "by default every client is greeted");
+        sockClose(s);
+    }
+    c.lanNoToken = false; c.port = sh.config().port;   // advanced: ask for the token
     sh.configure(c);
     ShareConfig cur = sh.config();
-    CHECK(cur.token.size() == 32 && !cur.lanNoToken, "a LAN share makes a token (%d)", (int)cur.token.size());
+    CHECK(cur.token.size() == 32 && !cur.lanNoToken, "a share that asks for a token makes one (%d)", (int)cur.token.size());
     const int port = cur.port;
-    unsigned char b[64];
     {   // no token: nothing is sent
         sock_t s = dial(ip, port);
         CHECK(s != kBadSock, "connect over the LAN address");
@@ -140,7 +148,7 @@ static void testToken(ShareServer& sh) {
         CHECK(k == -1, "a silent unauthenticated client is dropped (%lld)", k);
         sockClose(s);
     }
-    {   // advanced: no token at all
+    {   // switched off again: no token at all
         c.port = port; c.lanNoToken = true;
         sh.configure(c);
         sock_t s = dial(ip, sh.config().port);

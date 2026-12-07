@@ -445,8 +445,9 @@ void tabShare(App& a) {
     if (sc.lan) {
         ImGui::PushID("advshare");
         if (ImGui::TreeNode(trw("Advanced"))) {
-            sch |= ImGui::Checkbox(tr("Let SDR#, SDR++ and GQRX connect over the network (no token)"), &sc.lanNoToken);
-            if (sc.lanNoToken) ImGui::TextColored(pal::badRed(), "%s", tr("Anyone on this network can listen to the radio."));
+            bool needToken = !sc.lanNoToken;
+            if (ImGui::Checkbox(tr("Require a token from other computers"), &needToken)) { sc.lanNoToken = !needToken; sch = true; }
+            ImGui::TextDisabled("%s", needToken ? tr("Only OnAir can send the token: SDR#, SDR++ and GQRX cannot connect.") : tr("Anyone on this network can listen to the radio."));
             ImGui::TreePop();
         }
         ImGui::PopID();
@@ -591,7 +592,7 @@ void loadFeedPrefs(App& a) {
     for (const dect2::SondeUploadTarget& t : c.sondeTargets) any = any || t.enabled;
     if (any) dect2::Feeds::get().configure(c);
     dect2::ShareConfig& sc = a.share;
-    sc.on = d.getB("shareOn", false); sc.port = (int)d.getI("sharePort", sc.port); sc.lan = d.getI("shareLan", 0) != 0; sc.allowControl = d.getI("shareControl", 0) != 0; sc.token = d.getS("shareToken", ""); sc.lanNoToken = d.getI("shareNoToken", 0) != 0;
+    sc.on = d.getB("shareOn", false); sc.port = (int)d.getI("sharePort", sc.port); sc.lan = d.getI("shareLan", 0) != 0; sc.allowControl = d.getI("shareControl", 0) != 0; sc.token = d.getS("shareToken", ""); sc.lanNoToken = d.getI("shareNoToken", 1) != 0;
     if (sc.on) { dect2::ShareServer::get().configure(sc); sc.token = dect2::ShareServer::get().config().token; }
     remoteApiLoadPrefs(a);
     rotatorLoadPrefs();

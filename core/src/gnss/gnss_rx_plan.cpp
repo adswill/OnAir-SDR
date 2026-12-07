@@ -294,7 +294,8 @@ void GnssReceiver::Impl::planSearch() {
         stage = 0; stageRounds = r;
         // a long round for the weak satellites once a short one finds nothing new (a short round finds the strong ones, and the lost ones again, sooner)
         // after a short round that finds nothing new: a long one, then an extra long one (weak signals), then a short one again
-        if (newRound) longLevel = lastRoundHits == 0 ? (longLevel + 1) % 3 : 0;
+        // the 256 ms level (kXLongMs, 4f1ffbf9d) is not used with satellites locked: after a signal gap (gnss_gap) it left every satellite unfound for the rest of the run
+        if (newRound) longLevel = lastRoundHits == 0 ? (longLevel + 1) % 2 : 0;
         longRound = longLevel > 0;
         if (longLevel == 1) ms = kLongMs; else if (longLevel == 2) ms = kXLongMs;
     } else {

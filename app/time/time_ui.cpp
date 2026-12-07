@@ -132,8 +132,20 @@ void timeView(App& a) {
     // the received time, large
     ImGui::PushFont(a.mono, 30.f);
     if (t.timeValid) ImGui::TextColored(t.confirmed ? pal::okGreen() : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s UTC", utcText(t.utcNow).c_str());
+    else if (t.sysValid) ImGui::Text("%s UTC", utcText(t.sysUtc).c_str());
     else ImGui::TextDisabled("----.--.-- --:--:-- UTC");
     ImGui::PopFont();
+    if (t.sysValid) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s", t.sysCalibrated ? tr("Computer clock, with its second set by the station's ticks (right if the clock is within half a second)")
+                                                  : tr("Computer clock, not yet checked against the station"));
+        ImGui::PopTextWrapPos();
+        if (t.sysCalibrated) kvRow(a, tr("clock correction"), "%+.1f ms", -t.sysOffsetMs);
+    } else if (t.timeValid && t.station == Rwm) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s", tr("RWM sends no time of day: the date and minute are the computer's, the seconds are the station's"));
+        ImGui::PopTextWrapPos();
+    }
     if (t.timeValid && f.utcOffsetMin) {
         ImGui::SameLine(0, 12 * gUi);
         ImGui::AlignTextToFramePadding();
@@ -322,7 +334,7 @@ void list(App& a) {
     const dect2::TimeTelemetry& t = a.rx.timesig;
     ImGui::TextUnformatted(stationName(t.station));
     ImGui::PushFont(a.mono, 0);
-    ImGui::TextUnformatted(t.timeValid ? utcText(t.utcNow, false).c_str() : "--:--:--");
+    ImGui::TextUnformatted(t.timeValid ? utcText(t.utcNow, false).c_str() : t.sysValid ? utcText(t.sysUtc, false).c_str() : "--:--:--");
     if (t.clockValid) ImGui::Text("%+.1f ms", t.clockOffsetAvgMs);
     ImGui::PopFont();
 }
