@@ -1224,8 +1224,10 @@ struct TetraReceiver::Impl {
                 for (const auto& o : tel.cells)
                     if (&o != t && o.mcc == t->mcc && o.mnc == t->mnc && o.colourCode == t->colourCode && std::fabs(o.freqHz - t->mainHz) < dm) nearer = true;
                 const bool wasMain = t->isMain;
-                t->isMain = center <= 0 || dm < 8e3 || (dm < 60e3 && !nearer);
-                if (t->isMain) t->nominalHz = t->mainHz;
+                // a whole number of 25 kHz channels away is another carrier of the cell, not a clock error: it keeps its own frequency (#836)
+                const bool otherChannel = std::fabs(dm - 25e3 * std::round(dm / 25e3)) < 5e3;
+                t->isMain = center <= 0 || dm < 8e3 || (dm < 60e3 && !otherChannel && !nearer);
+                t->nominalHz = t->isMain ? t->mainHz : freq;
                 t->cfoHz = center > 0 ? freq - t->nominalHz : d.cfoHz;
                 if (t->isMain && !wasMain && center > 0 && dm >= 3e3) {
                     snprintf(b, sizeof b, "%s: heard %.1f kHz from the frequency the cell announces: the radio's frequency is about %.0f ppm off",
