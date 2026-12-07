@@ -341,6 +341,37 @@ bool Renderer::pictureSize(const std::string& path, int quarterTurns, int& w, in
     return true;
 }
 
+bool Renderer::resize(Layout& l, int w, int h) {
+    if (w <= 0 || h <= 0 || (l.canvasW == w && l.canvasH == h)) return false;
+    if (l.canvasW > 0 && l.canvasH > 0) {
+        const double sx = (double)w / l.canvasW, sy = (double)h / l.canvasH, s = std::min(sx, sy);
+        auto sc = [](int v, double k, int lo) { return std::max(lo, (int)std::lround(v * k)); };
+        for (Layer& y : l.layers) {
+            int bw = 0, bh = 0;
+            measure(y, bw, bh);
+            const double cx = (y.x + bw / 2.0) * sx, cy = (y.y + bh / 2.0) * sy;
+            // a picture that spanned an edge-to-edge width or height still does
+            if (y.kind == Layer::Image) {
+                y.w = sc(y.w, y.w >= l.canvasW ? sx : s, 1);
+                y.h = sc(y.h, y.h >= l.canvasH ? sy : s, 1);
+                if (y.borderW > 0) y.borderW = sc(y.borderW, s, 1);
+            } else {
+                y.sizePx = sc(y.sizePx, s, 4);
+                y.shadowDx = (int)std::lround(y.shadowDx * s);
+                y.shadowDy = (int)std::lround(y.shadowDy * s);
+            }
+            measure(y, bw, bh);
+            y.x = (int)std::lround(cx - bw / 2.0);
+            y.y = (int)std::lround(cy - bh / 2.0);
+        }
+        l.header.height = sc(l.header.height, s, 1);
+        l.header.sizePx = sc(l.header.sizePx, s, 4);
+    }
+    l.canvasW = w;
+    l.canvasH = h;
+    return true;
+}
+
 void Renderer::measure(const Layer& l, int& w, int& h) {
     if (l.kind == Layer::Image) { w = std::max(1, l.w); h = std::max(1, l.h); return; }
     p_->measureText(p_->font(l.fontPath, nullptr), l.text, l.sizePx, l.vertical, w, h);
@@ -549,6 +580,8 @@ std::string toJson(const Layout& l) {
     r.set("background", J::Value::string(l.background));
     r.set("backgroundColor", col(l.backgroundColor));
     r.set("backgroundAdjust", adjJson(l.bgAdj));
+    r.set("canvasW", J::Value::number(l.canvasW));
+    r.set("canvasH", J::Value::number(l.canvasH));
     J::Value h = J::Value::object();
     h.set("enabled", J::Value::boolean(l.header.enabled));
     h.set("text", J::Value::string(l.header.text));
@@ -606,6 +639,8 @@ bool fromJson(const std::string& json, Layout& out, std::string& err) {
     l.background = r.str("background");
     l.bgAdj = adjFrom(r.get("backgroundAdjust"), PicAdj::Fill);
     l.backgroundColor = c(r, "backgroundColor", l.backgroundColor);
+    l.canvasW = ci(r, "canvasW", 0, 0, 4000);
+    l.canvasH = ci(r, "canvasH", 0, 0, 4000);
     if (const J::Value* h = r.get("header")) {
         l.header.enabled = h->flag("enabled", true);
         l.header.text = h->str("text");

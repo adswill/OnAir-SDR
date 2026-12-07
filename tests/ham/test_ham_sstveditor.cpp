@@ -166,5 +166,24 @@ int main() {
         CK(back2.layers.size() == 1 && back2.layers[0].adj.fit == PicAdj::Stretch);
         std::remove(file.c_str());
     }
+    // another picture size: layers keep their relative place, and a round trip comes back
+    {
+        Layout ls2 = l;
+        Layer im; im.kind = Layer::Image; im.x = 220; im.y = 170; im.w = 80; im.h = 60;
+        ls2.layers.push_back(im);
+        CK(r.resize(ls2, 320, 256) && ls2.layers.back().x == 220);   // first size: taken, nothing moves
+        const Layout orig = ls2;
+        CK(!r.resize(ls2, 320, 256));
+        CK(r.resize(ls2, 640, 496));
+        const Layer& big = ls2.layers.back();
+        CK(std::abs((big.x + big.w / 2.0) - 520) <= 1 && std::abs((big.y + big.h / 2.0) - 200 * 496 / 256.0) <= 1);
+        CK(big.w > 150 && big.x + big.w <= 640 && big.y + big.h <= 496);
+        CK(ls2.layers[0].sizePx > orig.layers[0].sizePx);
+        Layout back3; std::string err3;
+        CK(fromJson(toJson(ls2), back3, err3) && back3.canvasW == 640 && back3.canvasH == 496);
+        CK(r.resize(ls2, 320, 256));
+        CK(std::abs(ls2.layers.back().x - 220) <= 2 && std::abs(ls2.layers.back().y - 170) <= 2 && std::abs(ls2.layers.back().w - 80) <= 2);
+        CK(std::abs(ls2.layers[0].sizePx - orig.layers[0].sizePx) <= 1);
+    }
     return testSummary("ham_sstveditor");
 }

@@ -67,6 +67,7 @@ struct Header {
 struct Layout {
     std::string background;           // picture file; empty = dark grey
     PicAdj bgAdj;
+    int canvasW = 0, canvasH = 0;     // the picture size the positions are for; 0 = not known yet
     uint32_t backgroundColor = 0x202020;
     Header header;
     std::vector<Layer> layers;        // drawn in order: the last one is on top
@@ -95,6 +96,9 @@ public:
     Box headerBounds(const Header& h, int w);
     // the text's own box size in pixels (unrotated)
     void measure(const Layer& l, int& w, int& h);
+    // Moves and scales the layers and header to another picture size: centres keep their relative place, text keeps its proportions.
+    // A layout without a size yet only takes this one. True when anything may have changed.
+    bool resize(Layout& l, int w, int h);
     // a picture file's size after `quarterTurns`; false when it cannot be read
     bool pictureSize(const std::string& path, int quarterTurns, int& w, int& h);
     // drops decoded pictures and fonts (after the files changed)

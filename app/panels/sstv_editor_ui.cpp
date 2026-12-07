@@ -380,6 +380,7 @@ void sstvEditorPanel(TxUi& s, bool running) {
     }
     ImGui::EndDisabled();
 
+    if (e.rend.resize(e.lay, W, H)) e.dirty = true;   // the SSTV mode changed
     if (!e.dropped.empty()) { usePicture(e, e.dropped); e.dropped.clear(); }
     preview(e, W, H);
     if (ImGui::IsItemVisible()) e.shownFrame = ImGui::GetFrameCount();
@@ -517,6 +518,7 @@ void sstvEditorPanel(TxUi& s, bool running) {
     if (c) e.dirty = true;
 
     // draw, show, write
+    if (e.rend.resize(e.lay, W, H)) e.dirty = true;   // a layout saved for another mode was just loaded
     static std::string shownFont;   // the font the picture was last drawn with while trying one
     if (e.dirty || !e.img || e.iw != W || e.ih != H || e.tryFont != shownFont) {
         std::vector<uint8_t> rgb;
