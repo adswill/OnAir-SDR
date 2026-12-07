@@ -33,6 +33,7 @@
 #include "dect2/dstar/dstar_ambe.h"
 #include "dect2/p25/p25_imbe.h"
 #include "dect2/codec/codec_import.h"
+#include "dect2/codec/codec_registry.h"
 #include <cstdio>
 #include <filesystem>
 #include "jni_radio.h"
@@ -541,6 +542,14 @@ FN(jstring, nativeCodecs)(JNIEnv* e, jobject, jstring dir) {
     // The mbelib / mbelib-neo loaders look once, on first use, and keep a miss: one that ran before the folder was known, or before the user
     // imported the library, never saw it until the app restarted (#683, #701). Look again now (a library already loaded is kept).
     dect2::nxdnAmbeRescan(); dect2::dstarAmbeRescan(); dect2::p25ImbeRescan();
+    // Speech codec plug-ins (onair-codec-<id>.so) are only used once registered. The desktop does that from its voice screens; the phone has
+    // none, so without this a plug-in shown as Installed never decoded a frame. The user accepted the patent and licence warning when
+    // importing (codecs_warning), and only files imported into this folder are looked at.
+    if (!d.empty())
+        dect2::codec::registerAcceptedPlugins({d}, [](const std::string&) { return true; }, [](const std::string& id, const dect2::codec::CodecLookup& r) {
+            if (!gB || r.status == dect2::codec::CodecStatus::NotInstalled) return;
+            gB->eng.log(r.status == dect2::codec::CodecStatus::Ready ? "Voice codec " + id + " is ready." : "No sound from the " + id + " voice codec: " + r.message);
+        });
     const bool ok = dect2::cdr::draRescan();
     std::string path, problem;
     dect2::cdr::draAvailable(&path, &problem);

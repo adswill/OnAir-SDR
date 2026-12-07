@@ -2747,3 +2747,9 @@ Not started: PACTOR-III levels 2 to 6 and PACTOR-IV channel coding.
 #758: the DTMB LDPC decoder has a 16-bit NEON path on ARM, 2.4 to 4.5 times faster than before, with the same frame error rate as the float decoder in the benchmark. dtmb_gpu on macOS has not been run yet.
 ## 2026-12-07 5.2 merge batch
 Into integ-52: fix52-issues (issue fixes and the 19 pull requests of main), PACTOR (f216b), CF-06AH (f214), HD Radio own station data (f165), DTMB LDPC (f758), f189, g1fix2, the sarsat_async test fix, and main. Open: dstar_sens failed once on x86-64 (8 dB: 678 of 764 frames, needs 90 percent).
+
+## 2026-12-07 Android: voice codec plug-ins were never used
+
+- The Android app showed imported `onair-codec-<id>.so` plug-ins as Installed but never registered them (only the desktop and the server did). `nativeCodecs` now registers them and logs why one cannot play.
+- A silent stand-in sound device on Android now writes a plain reason to the log.
+- Not checked on a phone.

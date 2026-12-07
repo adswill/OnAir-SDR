@@ -5,6 +5,7 @@
 // backend (audioout_native.cpp) cannot open the sound device, or when DECT2_AUDIO=miniaudio is set. If no sound device can be opened (a
 // headless machine, CI), a null device with correct timing is used so that playback and A/V sync still behave.
 #include "audioout_impl.h"
+#include "dect2/common/diag.h"
 #define MA_NO_DECODING
 #define MA_NO_ENCODING
 #define MA_NO_GENERATION
@@ -91,6 +92,10 @@ bool audioMiniaudioStart(AudioOut::Impl* I, int rate) {
         const ma_backend nullOnly[] = {ma_backend_null};
         if (!open(b, I, rate, nullOnly, 1)) { close(b); delete b; return false; }
     }
+#ifdef __ANDROID__
+    // the silent stand-in keeps the timing, but on a phone it must never pass for working sound
+    if (b->ctx.backend == ma_backend_null) DIAG(939312, "No sound: Android did not open an audio output (%d channels, %d Hz). Close other apps that use audio and start OnAir again.", I->channels, rate);
+#endif
     I->backend = b;
     return true;
 }
