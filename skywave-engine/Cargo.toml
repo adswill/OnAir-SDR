@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Kristijonas Adomaitis and OnAir Skywave contributors
+[package]
+name = "onair-skywave"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "OnAir Skywave: the simulated HF band behind OnAir's Skywave tab"
+
+[dependencies]
+tungstenite = { version = "0.24", optional = true, features = ["rustls-tls-webpki-roots"] }
+
+[features]
+# WebSocket transport (ws:// and wss://) for the bridge.
+ws = ["dep:tungstenite"]

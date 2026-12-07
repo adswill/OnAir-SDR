@@ -1,0 +1,30 @@
+[package]
+name = "skywave-engine"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Headless OnAir Skywave engine: the helper program behind OnAir's Skywave tab"
+
+[dependencies]
+onair-skywave = { path = "..", features = ["ws"] }
+serde_json = "1"
+# The device key of the guest sign-in.
+getrandom = "0.2"
+tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+# Small blocking HTTP(S) client (rustls) for the guest sign-in.
+ureq = { version = "2", default-features = false, features = ["tls"] }
+
+# Its own small workspace, like app/.
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
