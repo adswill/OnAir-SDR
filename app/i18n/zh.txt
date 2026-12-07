@@ -3167,7 +3167,6 @@ start the receiver to see the reports	启动接收机以查看报告
 No report yet. Tune the uplink band (401.7 to 402.1 MHz, centre 401.85 MHz) with 0.5 Msps or more: platforms send once every few minutes to once an hour, mostly at set times.	暂无报告。请以0.5 Msps或更高的采样率调谐上行频段（401.7至402.1 MHz，中心401.85 MHz）：平台每隔几分钟到每小时发送一次，多数在固定时刻。
 Platform	平台
 Data	数据
-Manchester	曼彻斯特
 NRZ	NRZ
 address	地址
 BCH check passed after correcting bit errors	纠正比特错误后BCH校验通过
@@ -11607,12 +11606,6 @@ PWM (pulse width, fixed bit period)	PWM（脉冲宽度调制，位周期固定�
 PPM (pulse position, the gap is the bit)	PPM（脉冲位置调制，以间隔时间表示比特）
 Manchester (half-bit %.0f us)	曼彻斯特编码（半比特时间 %.0f μs）
 PCM / NRZ-like (unit %.0f us)	PCM / NRZ 类编码（时间单位 %.0f μs）
-modulation type	调制方式
-timing	时序参数
-frame	数据帧
-repeats of this frame	此帧重复次数
-frames seen	已检测帧数
-short pulse %.0f us, long pulse %.0f us, bit period %.0f us	短脉冲 %.0f μs，长脉冲 %.0f μs，位周期 %.0f μs
-pulse %.0f us, short gap %.0f us, long gap %.0f us	脉冲宽度 %.0f μs，短间隔 %.0f μs，长间隔 %.0f μs
-half-bit %.0f us, bit rate %.0f bit/s	半比特时间 %.0f μs，比特率 %.0f bit/s
-unit %.0f us (%.0f baud if one unit is a bit)	时间单位 %.0f μs（若一个单位对应一位，则波特率为 %.0f Bd）
+PWM	PWM
+PPM	PPM
+Manchester	曼彻斯特编码
