@@ -65,10 +65,7 @@ bool ioSendAll(sock_t s, const void* d, size_t n) {
 long long ioRecv(sock_t s, void* d, size_t n) { return gTls ? (long long)tls::read(gTls, d, n) : sockRecv(s, d, n); }
 bool waitReadable(sock_t s, int ms) {
     if (gTls && tls::pending(gTls)) return true;
-    fd_set rd;
-    FD_ZERO(&rd); FD_SET(s, &rd);
-    timeval tv{ms / 1000, (ms % 1000) * 1000};
-    return select((int)s + 1, &rd, nullptr, nullptr, &tv) > 0;
+    return sockWait(s, false, ms) > 0;
 }
 void sockSendTimeout(sock_t s, int ms) {
 #ifdef _WIN32

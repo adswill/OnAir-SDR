@@ -9,6 +9,7 @@
 #include <cstring>
 
 namespace dect2::h2 {
+namespace { constexpr int kHandshakeMs = 8000; }   // TLS handshake: the server answers within a few round trips, on any network
 
 void appendFrame(std::vector<uint8_t>& out, uint8_t type, uint8_t flags, uint32_t stream, const uint8_t* p, size_t n) {
     out.push_back((uint8_t)(n >> 16)); out.push_back((uint8_t)(n >> 8)); out.push_back((uint8_t)n);
@@ -112,11 +113,12 @@ bool Client::open(const std::string& host, int port, std::string& err) {
     d.host = host;
     d.s = tcpConnect(host, port, 8000, err);
     if (d.s == kBadSock) return false;
-    sockRecvTimeout(d.s, 100);
+    sockRecvTimeout(d.s, kHandshakeMs);   // the handshake needs whole round trips: 100 ms fails on any distant network
     d.ctx = tls::makeClientCtx(err);
     if (!d.ctx) { close(); return false; }
     d.tc = tls::connect(d.ctx, d.s, host, err, true);
     if (!d.tc) { close(); return false; }
+    sockRecvTimeout(d.s, 100);
     std::vector<uint8_t> o;
     static const char kPreface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
     o.insert(o.end(), kPreface, kPreface + 24);
@@ -159,9 +161,7 @@ bool Client::pump(int waitMs, std::string& err) {
     if (!d.tc) { err = "not connected"; return false; }
     bool ready = tls::pending(d.tc);
     if (!ready && waitMs > 0) {
-        fd_set rd; FD_ZERO(&rd); FD_SET(d.s, &rd);
-        timeval tv{waitMs / 1000, (waitMs % 1000) * 1000};
-        ready = select((int)d.s + 1, &rd, nullptr, nullptr, &tv) > 0;
+        ready = sockWait(d.s, false, waitMs) > 0;
     }
     if (ready) {
         uint8_t buf[8192];

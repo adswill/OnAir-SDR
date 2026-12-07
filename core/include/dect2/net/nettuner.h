@@ -23,6 +23,7 @@ struct NetTunerConfig {
 struct NetTunerStats {
     bool running = false;
     int clients = 0;
+    int hlsPipelines = 0;   // HTTP Live Streaming pipelines running (each started by a keyed playlist request)
     uint64_t bytesSent = 0;
     int port = 0;
     std::string error;
