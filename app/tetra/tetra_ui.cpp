@@ -821,6 +821,16 @@ const ModeUi kTetraUi = {
     .command = command,
 };
 
+// #800: the program's end. gVoice (the user's codec plug-in) and gVoiceOut (a sound-card thread) are globals: left to the static destructors
+// the plug-in was unloaded after the rest of the program was gone, a crash on exit whenever TETRA had been used. Called once the receiver
+// has stopped, while everything is still alive.
+void tetraShutdown() {
+    gVoice.setPcmOut(nullptr);
+    gVoice.setCaptureEnd(nullptr);
+    gVoice.setCodec(nullptr);   // the plug-in's state is freed and its library closed here
+    gVoiceOut.stop();
+}
+
 // TETRA Direct Mode uses the same clear-speech path as TETRA: wire it, load the codec after the notice gate, and hand the sink over.
 dect2::tetra::SpeechFrameSink* tetraSharedVoiceSink(App& a) {
     wireVoice(a);

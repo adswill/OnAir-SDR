@@ -1155,6 +1155,7 @@ void wiresharkWindow(App& a);      // app/wirecap/wireshark_ui.cpp: one switch p
 void loadWiresharkPrefs(App& a);
 void saveWiresharkPrefs(const App& a);
 void echolinkWindow(App& a);       // app/echolink/echolink_ui.cpp: the EchoLink client window
+void tetraShutdown();              // tetra_ui.cpp: the TETRA voice codec plug-in is closed and its sound card stopped (the program's end, #800)
 void echolinkShutdown();           // its connection ends (BYE, log-out) and its sound cards close
 void feedsWindow(App& a);          // feeds_ui.cpp: the "Data feeds" window (View > Data feeds)
 void swarmWindow(App& a);          // swarm_ui.cpp: the "LAN swarm" window (View > LAN swarm)

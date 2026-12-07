@@ -306,6 +306,7 @@ static void shutdownApp(App& app, gfx::Backend* gfxBackend, GLFWwindow* window) 
     tvRecShutdown(app);   // the recordings that run are finished and closed before the receiver stops
     app.engine.stop();
     app.engine.flushResults();
+    tetraShutdown();   // #800: the codec plug-in closes before the program is torn down, not in a static destructor
     appResultsSave(app, true);
     dect2::sess::adaptersEndAll();   // open tracks end now, not at the next start
     dect2::sess::global().close();
