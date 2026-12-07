@@ -8,6 +8,7 @@
 #include <unistd.h>
 #endif
 #include "app.h"
+#include "ui/input_guard.h"
 #include "ui/ui2_internal.h"
 #include "adsb/adsb_map.h"
 #include "ui/contrast.h"
@@ -234,6 +235,7 @@ static void classicShell(App& a, ImVec2 disp) {
 
 // the windows over the interface (passes, images, scanner, tours, feeds, map, rotator) and the per-frame ticks of the shared services
 static void floatingWindows(App& a, ImVec2 disp) {
+    ui::closeStrayModals();   // #590: a modal drawn at a few pixels would swallow every click behind it (the wizard "reacts to hover, ignores clicks")
     passesWindow(a);
     soundCuesTick(a);
     schedulerWindow(a);

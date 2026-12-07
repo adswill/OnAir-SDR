@@ -197,11 +197,7 @@ void SpotFeeds::telnetLoop(int which) {
         int spots = 0;
         bool alive = true;
         while (alive && !quit_ && gen_ == gen) {
-            fd_set rd;
-            FD_ZERO(&rd);
-            FD_SET(s, &rd);
-            timeval tv{0, 250000};
-            const int n = select((int)s + 1, &rd, nullptr, nullptr, &tv);
+            const int n = sockWait(s, false, 250);
             if (n < 0) { alive = false; break; }
             if (n > 0) {
                 char buf[4096];

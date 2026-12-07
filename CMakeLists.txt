@@ -318,6 +318,7 @@ target_sources(dect2core PRIVATE core/src/backup/backup.cpp)   # Tools > Backup 
   list(APPEND DECT2_MODES lrfhss)   # LR-FHSS (family 903): core/src/lrfhss, tests/lrfhss
   list(APPEND DECT2_MODES cats)   # CATS balloon packet radio (#643): core/src/cats, tests/cats
   list(APPEND DECT2_MODES thuraya)   # Thuraya GMR-1 satellite phone downlink, 1525 - 1559 MHz (family 911, engine standard 913): core/src/thuraya, app/thuraya, tests/thuraya
+  list(APPEND DECT2_MODES dtr)   # Motorola DTR / CLR 900 MHz hop follower (family 912, engine standard 914): core/src/dtr, app/dtr, tests/dtr
   list(APPEND DECT2_MODES p3i)   # PilotAware P3i traffic awareness, 869.525 MHz (family 909, engine standard 911): core/src/p3i, tests/p3i
   list(APPEND DECT2_MODES muse)   # MUSE Hi-Vision (family 908, engine standard 910): core/src/muse, tests/muse
   list(APPEND DECT2_MODES crossfire)   # TBS Crossfire identification (family 906, engine standard 908): the receiver is rclink's, app/crossfire, tests/crossfire
@@ -1097,6 +1098,9 @@ if(DECT2_BUILD_APP)
   add_executable(test_setpos_guard tests/app/test_setpos_guard.cpp)   # #104: a pane ending on SetCursorPos grows instead of asserting
   target_link_libraries(test_setpos_guard PRIVATE imgui)
   add_test(NAME setpos_guard COMMAND test_setpos_guard)
+  add_executable(test_input_guard tests/app/test_input_guard.cpp)   # #590: an open modal drawn at a few pixels is closed so it cannot swallow clicks
+  target_link_libraries(test_input_guard PRIVATE imgui)
+  add_test(NAME input_guard COMMAND test_input_guard)
   add_executable(test_recdir tests/app/test_recdir.cpp app/state/recdir_core.cpp)   # the recordings folder: default, chosen, unwritable fallback, odd paths (docs/RECORDINGS-FOLDER.md)
   add_test(NAME recdir COMMAND test_recdir)
   add_executable(test_rec_tags tests/app/test_rec_tags.cpp app/state/rec_tags.cpp)   # recording tags and notes: parse, save/load, search (docs/RECORDING-TAGS.md)
@@ -2143,6 +2147,9 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_rtltcp_chunks tests/source/test_rtltcp_chunks.cpp)
   target_link_libraries(test_rtltcp_chunks PRIVATE dect2core)
   add_test(NAME native_rtltcp_chunks COMMAND test_rtltcp_chunks)
+  add_executable(test_callback_priority tests/source/test_callback_priority.cpp)
+  target_link_libraries(test_callback_priority PRIVATE dect2core)
+  add_test(NAME native_callback_priority COMMAND test_callback_priority)
   add_executable(test_nrspst tests/source/test_nrspst.cpp)
   target_link_libraries(test_nrspst PRIVATE dect2core)
   add_test(NAME native_nrspst COMMAND test_nrspst)
@@ -2227,6 +2234,11 @@ if(DECT2_BUILD_TESTS)
   target_sources(test_mb_gh666 PRIVATE core/src/dsp/dsp_compat.cpp)
   target_compile_definitions(test_mb_gh666 PRIVATE DECT2_PORTABLE)
   add_test(NAME mb_gh666 COMMAND test_mb_gh666)
+  add_executable(test_mb_continuous tests/modebuilder/test_mb_continuous.cpp)   # a broadcast carrier that never drops, on from sample 0, decodes for good
+  target_link_libraries(test_mb_continuous PRIVATE dect2_modebuilder)
+  target_sources(test_mb_continuous PRIVATE core/src/dsp/dsp_compat.cpp)
+  target_compile_definitions(test_mb_continuous PRIVATE DECT2_PORTABLE)
+  add_test(NAME mb_continuous COMMAND test_mb_continuous)
 
   # automations: expression language, rules engine, Lua sandbox, templates, recipes
   add_executable(test_automation tests/automation/test_automation.cpp)
@@ -2255,8 +2267,12 @@ if(DECT2_BUILD_TESTS)
   set_target_properties(fake_plugin_badabi PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/plugin-test RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/plugin-test)
   target_compile_definitions(fake_plugin_badabi PRIVATE FAKE_BADABI)
   target_include_directories(fake_plugin_badabi PRIVATE sdk/include)
-  add_dependencies(test_plugin fake_plugin fake_plugin_badabi)
-  add_test(NAME plugin COMMAND test_plugin $<TARGET_FILE:onair-plugin-host> ${CMAKE_BINARY_DIR}/plugins $<TARGET_FILE:fake_plugin> $<TARGET_FILE:fake_plugin_badabi>)
+  add_library(fake_plugin_shortvt SHARED tests/plugin/fake_plugin.cpp)
+  set_target_properties(fake_plugin_shortvt PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/plugin-test RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/plugin-test)
+  target_compile_definitions(fake_plugin_shortvt PRIVATE FAKE_SHORTVT)
+  target_include_directories(fake_plugin_shortvt PRIVATE sdk/include)
+  add_dependencies(test_plugin fake_plugin fake_plugin_badabi fake_plugin_shortvt)
+  add_test(NAME plugin COMMAND test_plugin $<TARGET_FILE:onair-plugin-host> ${CMAKE_BINARY_DIR}/plugins $<TARGET_FILE:fake_plugin> $<TARGET_FILE:fake_plugin_badabi> $<TARGET_FILE:fake_plugin_shortvt>)
   add_executable(test_audio_source tests/audio/test_audio_source.cpp)
   target_link_libraries(test_audio_source PRIVATE dect2core)
   add_test(NAME audio_source COMMAND test_audio_source)
@@ -2568,6 +2584,9 @@ if(DECT2_BUILD_TESTS)
     target_include_directories(test_mode_table_rows PRIVATE app)
     target_compile_definitions(test_mode_table_rows PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
     add_test(NAME mode_table_rows COMMAND test_mode_table_rows)
+    add_executable(test_ui_guard tests/app/test_ui_guard.cpp)   # #827: the startup guard's interface switch is undone after an update (app/ui/ui_guard_logic.h)
+    target_include_directories(test_ui_guard PRIVATE app)
+    add_test(NAME ui_guard COMMAND test_ui_guard)
     add_executable(test_sitor_mode tests/app/test_sitor_mode.cpp)   # SITOR is registered: mode table row, UI case, family count (app/hfdig/hfdig_sitor_ui.cpp)
     target_include_directories(test_sitor_mode PRIVATE app)
     target_compile_definitions(test_sitor_mode PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
@@ -2622,6 +2641,10 @@ if(DECT2_BUILD_TESTS)
     target_link_libraries(test_thuraya_mode PRIVATE dect2core)
     target_compile_definitions(test_thuraya_mode PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
     add_test(NAME thuraya_mode COMMAND test_thuraya_mode)
+    add_executable(test_dtr_mode tests/app/test_dtr_mode.cpp)   # Motorola DTR: tuning, mode row, engine / panel wiring
+    target_link_libraries(test_dtr_mode PRIVATE dect2core)
+    target_compile_definitions(test_dtr_mode PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
+    add_test(NAME dtr_mode COMMAND test_dtr_mode)
     add_executable(test_amss tests/amss/test_amss.cpp)   # AMSS: block code, service ID and label from a phase-modulated AM carrier
     target_link_libraries(test_amss PRIVATE dect2core)
     add_test(NAME amss COMMAND test_amss)
@@ -3073,6 +3096,9 @@ if(DECT2_BUILD_TESTS)
     target_compile_definitions(test_remote_api PRIVATE DECT2_TLS)
   endif()
   add_test(NAME remote_api COMMAND test_remote_api)
+  add_executable(test_share_server tests/net/test_share_server.cpp)   # share server: client cap, high descriptors, the LAN token
+  target_link_libraries(test_share_server PRIVATE dect2core)
+  add_test(NAME share_server COMMAND test_share_server)
   add_executable(test_api_policy tests/net/test_api_policy.cpp)
   target_link_libraries(test_api_policy PRIVATE dect2core)
   add_test(NAME api_policy COMMAND test_api_policy)
@@ -3091,6 +3117,9 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_swarm_ctl tests/net/test_swarm_ctl.cpp)
   target_link_libraries(test_swarm_ctl PRIVATE dect2core)
   add_test(NAME swarm_ctl COMMAND test_swarm_ctl)
+  add_executable(test_net_hardening tests/net/test_net_hardening.cpp)   # audit G9: tuner HLS key + caps + joinable threads, poll() for high descriptors, TLS handshake time
+  target_link_libraries(test_net_hardening PRIVATE dect2core)
+  add_test(NAME net_hardening COMMAND test_net_hardening)
   add_executable(test_webshare tests/webshare/test_webshare.cpp app/webshare/webshare_text.cpp)
   add_test(NAME webshare COMMAND test_webshare)
   add_executable(test_webshare_core tests/webshare/test_webshare_core.cpp app/webshare/webshare_core.cpp app/webshare/qr.cpp server/server_config.cpp)   # OnAir Web setup: settings, plan, decoders, step 2 state machine, QR
@@ -3548,6 +3577,9 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_atsc3_rxqueue tests/atsc3/test_atsc3_rxqueue.cpp)   # the live input queue: stalls drop whole frames, the receiver goes on
   target_link_libraries(test_atsc3_rxqueue PRIVATE dect2core)
   add_test(NAME atsc3_rxqueue COMMAND test_atsc3_rxqueue)
+  add_executable(test_atsc3_rx_lifecycle tests/atsc3/test_atsc3_rx_lifecycle.cpp)   # #650: selectService against stop/start of the receiver
+  target_link_libraries(test_atsc3_rx_lifecycle PRIVATE dect2core)
+  add_test(NAME atsc3_rx_lifecycle COMMAND test_atsc3_rx_lifecycle)
 
   add_executable(test_scan_radios tests/engine/test_scan_radios.cpp)
   target_link_libraries(test_scan_radios PRIVATE dect2core)

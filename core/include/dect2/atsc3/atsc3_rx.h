@@ -68,6 +68,8 @@ public:
     void setDecodeAllPlps(bool on);                     // decode every PLP, not only those of the chosen service and the signalling
     bool telemetry(Atsc3Telemetry& t, uint64_t lastSeq);
     void stop();
+    // test seam (#650): called by selectService and setDecodeAllPlps while they use the receiver, to hold them there
+    void setUseHookForTest(std::function<void()> f) { std::lock_guard<std::mutex> lk(rxMu_); useHook_ = std::move(f); }
 
 private:
     void start();
@@ -84,6 +86,8 @@ private:
     std::atomic<double> queueSec_{kQueueSeconds};
     std::atomic<bool> stop_{true}, blocking_{false}, paced_{false};
     std::thread worker_, pump_;
+    std::mutex rxMu_;                  // guards the rx_ pointer: selectService and setDecodeAllPlps come from the interface thread while stop/start replace the receiver (#650)
+    std::function<void()> useHook_;
     std::unique_ptr<atsc3::Atsc3Receiver> rx_;
     std::unique_ptr<atsc3::Atsc3Sync> sync_;
     std::function<void(const uint8_t*, size_t, double)> cb_;

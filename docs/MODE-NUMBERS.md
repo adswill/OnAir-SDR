@@ -168,6 +168,7 @@ Several branches picked numbers on their own; the later ones were moved (integ-3
 | Kenwood FleetSync | 347 | 349 | 348 | 218 (shared with the channelised voice modes) | feat42-fleetsync | 4.2; ID bursts only (fleet, unit), the rest of the burst is not published |
 | CATS | 900 | 902 | 901 | 900 | feat47-643c | 4.7; balloon packet radio (#643), 9600 bd 2-FSK, LDPC; simulated signals only |
 | Thuraya | 911 | 913 | 912 | 911 | feat51-thuraya | 5.1; GMR-1 satellite phone downlink 1525 - 1559 MHz: every carrier of a spot beam, system information, paging (identities not shown), assignments, cell broadcast, clear call setup; never voice, SMS or identities; kNumFamilies 912, kPollSeqSlots 912; simulated signals only |
+| Motorola DTR (900 MHz FHSS) | 912 | 914 | 913 | 912 | feat52-dtr | 5.2; license-free 900 MHz FHSS hop follower (500 channels, 10 hopsets): hopsets, dwell, hop rate, channel order, hop map; no decoding, no voice; simulated signals only |
 | MOBITEX | 910 | 912 | 911 | 910 | feat49-h-mobitex | 4.9; public packet data, 8 kbit/s 2-FSK in 12.5 kHz, receive only; simulated signals only |
 | Amazon Sidewalk | 905 | 907 | 906 | 905 | feat48-sidewalk | 4.8; sub-GHz FSK link headers only (beacons, message headers, hop sequence), payloads encrypted; simulated signals only |
 | DVB-NIP | 904 | 906 | 905 | 904 | feat48-dvbnip | 4.8; native IP over DVB-S2 (ETSI TS 103 876), FLUTE announcement and files; kNumFamilies 905, kPollSeqSlots 905; simulated signals only |

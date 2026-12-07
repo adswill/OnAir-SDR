@@ -579,8 +579,7 @@ options, decode into a float buffer, flush, delay, version, close); no structure
 What it decodes, by its own documentation and measurements: stereo and 5.1, including 5.1 sent as a two-channel core plus the A-CPL
 surround upmix and the A-SPX high band; every frame rate (29.97 and 25 fps streams come out at the right speed); 7.1 and immersive
 streams (5.1.4, 7.1.4, objects) mixed down by the stream's own coefficients to the 5.1 or stereo OnAir asks for; loudness normalisation to
--24 dB with the stream's dynamic range control. A comparison with the FFmpeg patch below, on 39 streams, is in its
-`docs/COMPARISON.md`: on 5.1 streams that use A-CPL the patch leaves the surround channels silent.
+-24 dB with the stream's dynamic range control. A comparison with the FFmpeg patch below, on 39 streams, found that on 5.1 streams that use A-CPL the patch leaves the surround channels silent.
 It decodes with a delay of 8 frames (about 0.27 s at 29.97 fps); OnAir times every frame back to the access unit it came from, so lip
 sync is kept.
 Checked in OnAir (`test_ac4` with a stand-in library for the loader and the time line; by hand with the real library): a US broadcaster's

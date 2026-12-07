@@ -319,6 +319,7 @@ struct GenOptions {
     double gapSymbols = 60;        // silence between frames (and before the first); 0: back to back, the carrier never drops (broadcast)
     Channel channel = Channel::None;   // fading, applied before the noise
     double phase = 0.7;            // carrier phase at the start (radians)
+    bool noLeadIn = false;         // no silence before the first frame and after the last: the carrier is on from sample 0 (broadcast)
     uint32_t seed = 1;
 };
 // a frame with random field contents, a valid length field and check value

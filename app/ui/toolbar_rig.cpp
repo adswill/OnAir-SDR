@@ -217,6 +217,12 @@ void netRadioWindow(App& a) {
                                          "for a sender that puts something of its own there."));
         }
     }
+    if (a.netAddType == NetRadio::RtlTcp) {
+        ImGui::SetNextItemWidth(200 * gUi);
+        ImGui::InputTextWithHint(tr("Share token"), tr("only for another OnAir's LAN share"), a.netAddPass, sizeof a.netAddPass, ImGuiInputTextFlags_Password);
+        helpHint(tr("About the share token"), tr("Another OnAir SDR that shares its radio on the network asks for a token; its Share dialog has a link to copy. Paste the link into Address and the "
+                                     "address, port and token are filled in. Leave this blank for rtl_tcp, SDR++ and every other server."));
+    }
     if (a.netAddType == NetRadio::KiwiSdr) {
         helpHint(tr("About KiwiSDR"), tr("KiwiSDR, Web-888 and UberSDR all speak the KiwiSDR protocol (UberSDR through its KiwiSDR-compatible endpoint), so they all connect here."));
         ImGui::SetNextItemWidth(200 * gUi);
@@ -250,6 +256,11 @@ void netRadioWindow(App& a) {
         r.type = (NetRadio::Type)a.netAddType;
         r.host = a.netAddHost;
         r.port = a.netAddPort;
+        if (a.netAddType == NetRadio::RtlTcp) {
+            r.remote = a.netAddPass;
+            NetRadio link;
+            if (parseShareLink(a.netAddHost, link)) { r.host = link.host; r.port = link.port; if (!link.remote.empty()) r.remote = link.remote; }
+        }
         auto pr = std::make_shared<App::NetProbe>();
         pr->radio = r;
         a.netAddProbe = pr;

@@ -18,9 +18,14 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <random>
+#if defined(__linux__) || defined(__ANDROID__)
+#include <sys/random.h>
+#endif
 #include <thread>
 #ifndef _WIN32
 #include <sys/select.h>
@@ -38,13 +43,38 @@ std::string wsFrame(int opcode, const std::string& p) { return netp::wsFrame(opc
 
 bool parseFlatJson(const std::string& t, std::map<std::string, JsonVal>& out) { return netp::parseFlatJson(t, out); }
 
-std::string remoteApiNewToken() {
+// Random bytes from the operating system's CSPRNG (a token must not come from a seedable generator). Windows: std::random_device is
+// BCryptGenRandom-backed there; the other systems use their own call and fall back to /dev/urandom.
+static bool osRandom(unsigned char* b, size_t n) {
+#if defined(__APPLE__)
+    arc4random_buf(b, n);
+    return true;
+#elif defined(__linux__) || defined(__ANDROID__)
+    size_t got = 0;
+    while (got < n) {
+        const long k = (long)getrandom(b + got, n - got, 0);
+        if (k < 0) { if (errno == EINTR) continue; break; }
+        got += (size_t)k;
+    }
+    if (got == n) return true;
+    FILE* f = fopen("/dev/urandom", "rb");
+    if (!f) return false;
+    const bool ok = fread(b, 1, n, f) == n;
+    fclose(f);
+    return ok;
+#else
     std::random_device rd;
-    std::seed_seq sq{rd(), rd(), rd(), rd(), (unsigned)std::chrono::steady_clock::now().time_since_epoch().count()};
-    std::mt19937_64 g(sq);
+    for (size_t i = 0; i < n; i++) b[i] = (unsigned char)(rd() & 0xFF);
+    return true;
+#endif
+}
+
+std::string remoteApiNewToken() {
+    unsigned char b[16] = {};   // 128 bits
+    if (!osRandom(b, sizeof b)) { std::random_device rd; for (auto& x : b) x = (unsigned char)(rd() & 0xFF); }
     static const char* hex = "0123456789abcdef";
     std::string s;
-    for (int i = 0; i < 24; i++) s.push_back(hex[g() & 15]);
+    for (unsigned char c : b) { s.push_back(hex[c >> 4]); s.push_back(hex[c & 15]); }
     return s;
 }
 
@@ -52,6 +82,9 @@ std::string remoteApiNewToken() {
 namespace {
 constexpr size_t kMaxConns = 16, kMaxWs = 8, kMaxWsFrame = 4096;
 constexpr int kRequestMs = 5000;
+constexpr int kFirstByteMs = 2000;   // a connection that sends nothing at all is dropped sooner than one that is slowly sending a request
+constexpr size_t kMaxPerPeer = 4;    // connections one LAN address may hold at once (loopback is exempt)
+constexpr int kLingerMs = 200;       // a refused connection is kept this long (non-blocking) so that the client sees the answer
 
 std::string lower(std::string s) { return dect2::str::lower(std::move(s)); }
 // The connection of this thread (every connection has a thread of its own): TLS when the server was given a certificate, else plain sockets
@@ -65,10 +98,7 @@ bool ioSendAll(sock_t s, const void* d, size_t n) {
 long long ioRecv(sock_t s, void* d, size_t n) { return gTls ? (long long)tls::read(gTls, d, n) : sockRecv(s, d, n); }
 bool waitReadable(sock_t s, int ms) {
     if (gTls && tls::pending(gTls)) return true;
-    fd_set rd;
-    FD_ZERO(&rd); FD_SET(s, &rd);
-    timeval tv{ms / 1000, (ms % 1000) * 1000};
-    return select((int)s + 1, &rd, nullptr, nullptr, &tv) > 0;
+    return sockWait(s, false, ms) > 0;
 }
 void sockSendTimeout(sock_t s, int ms) {
 #ifdef _WIN32
@@ -100,6 +130,8 @@ struct RemoteApiServer::Impl {
     RemoteApiConfig cfg, live;
     RemoteApiStatus st;
     std::vector<std::unique_ptr<Conn>> conns;
+    struct Lingering { sock_t s; std::chrono::steady_clock::time_point until; };
+    std::vector<Lingering> lingering;   // refused connections waiting to be closed (accept thread only)
     std::mutex hostMu;   // one call into the host at a time
     std::thread th;
     std::atomic<bool> quit{false};
@@ -113,6 +145,16 @@ struct RemoteApiServer::Impl {
         quit = false;
         std::lock_guard<std::mutex> lk(mu);
         st.listening = false; st.tls = false; st.httpClients = st.wsClients = 0;
+    }
+    void lingerStep(bool all) {   // drain (without blocking) and close the refused connections whose time is up
+        const auto now = std::chrono::steady_clock::now();
+        for (size_t i = 0; i < lingering.size();) {
+            char drain[2048];
+            sockSetNonBlocking(lingering[i].s, true);
+            while (sockRecv(lingering[i].s, drain, sizeof drain) > 0) {}
+            if (all || now >= lingering[i].until) { sockClose(lingering[i].s); lingering.erase(lingering.begin() + (long)i); }
+            else i++;
+        }
     }
     void reap() {   // under no lock: joins the connections that finished
         for (size_t i = 0; i < conns.size();) {
@@ -142,7 +184,10 @@ struct RemoteApiServer::Impl {
     bool readRequest(sock_t s, Request& rq) {
         std::string buf;
         const auto t0 = std::chrono::steady_clock::now();
-        auto late = [&] { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count() > kRequestMs; };
+        auto late = [&] {
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+            return ms > kRequestMs || (buf.empty() && ms > kFirstByteMs);
+        };
         size_t hdrEnd = 0;
         bool have = false;
         while (!have) {
@@ -251,7 +296,7 @@ struct RemoteApiServer::Impl {
         if (p == "/api/v1/spectrum") {
             int bins = 1024;
             const std::string b = queryParam(rq.query, "bins");
-            if (!b.empty()) bins = std::max(16, std::min(4096, atoi(b.c_str())));
+            if (!b.empty()) bins = apipol::clampInt(strtod(b.c_str(), nullptr), 16, 4096);
             getOnly([&] { return host.spectrumJson(bins, seq); });
             return;
         }
@@ -289,7 +334,7 @@ struct RemoteApiServer::Impl {
             const std::string sn = queryParam(rq.query, "since"), mx = queryParam(rq.query, "max");
             uint64_t cur = UINT64_MAX;
             if (!sn.empty()) { if (sn.size() > 18 || sn.find_first_not_of("0123456789") != std::string::npos) { sendErr(s, 400, "since must be a number"); return; } cur = strtoull(sn.c_str(), nullptr, 10); }
-            const size_t maxN = mx.empty() ? 100 : (size_t)std::max(1, std::min(500, atoi(mx.c_str())));
+            const size_t maxN = mx.empty() ? 100 : (size_t)apipol::clampInt(strtod(mx.c_str(), nullptr), 1, 500);
             std::vector<std::string> lines;
             bool gap = false, have;
             { std::lock_guard<std::mutex> lk(hostMu); have = host.eventsSince(cur, maxN, lines, gap); }
@@ -460,8 +505,8 @@ struct RemoteApiServer::Impl {
                 if (!parseFlatJson(pl, j)) { if (!sendText("{\"type\":\"error\",\"error\":\"send a flat JSON object like {\\\"spectrum\\\":true}\"}")) return; continue; }
                 if (j.count("telemetry") && j["telemetry"].kind == JsonVal::Bool) wantTel = j["telemetry"].b;
                 if (j.count("spectrum") && j["spectrum"].kind == JsonVal::Bool) wantSpec = j["spectrum"].b;
-                if (j.count("bins") && j["bins"].kind == JsonVal::Num) bins = std::max(16, std::min(2048, (int)j["bins"].num));
-                if (j.count("fps") && j["fps"].kind == JsonVal::Num) fps = std::max(1, std::min(30, (int)j["fps"].num));
+                if (j.count("bins") && j["bins"].kind == JsonVal::Num) bins = apipol::clampInt(j["bins"].num, 16, 2048);
+                if (j.count("fps") && j["fps"].kind == JsonVal::Num) fps = apipol::clampInt(j["fps"].num, 1, 30);
                 if (j.count("fmt") && j["fmt"].kind == JsonVal::Str) binSpec = j["fmt"].str == "u8";   // bytes instead of JSON: about a tenth of the bandwidth
                 if (j.count("events") && j["events"].kind == JsonVal::Bool) {
                     wantEv = j["events"].b;
@@ -475,7 +520,7 @@ struct RemoteApiServer::Impl {
                     std::lock_guard<std::mutex> lk(hostMu);
                     if (audioId >= 0) { host.audioClose(audioId); audioId = -1; }
                     if (j["audio"].b) {
-                        const int ar = j.count("arate") && j["arate"].kind == JsonVal::Num ? std::max(8000, std::min(48000, (int)j["arate"].num)) : 16000;
+                        const int ar = j.count("arate") && j["arate"].kind == JsonVal::Num ? apipol::clampInt(j["arate"].num, 8000, 48000) : 16000;
                         audioId = host.audioOpen(ar);
                         if (audioId < 0 && !sendText("{\"type\":\"error\",\"error\":\"this program has no audio to send\"}")) return;
                     }
@@ -608,7 +653,7 @@ struct RemoteApiServer::Impl {
         sockSetNonBlocking(ls, true);
         { std::lock_guard<std::mutex> lk(mu); st.listening = true; st.tls = tctx != nullptr; st.lastError.clear(); }
         while (!quit) {
-            if (waitReadable(ls, conns.empty() ? 250 : 50)) {   // idle: 4 wakeups a second (a new connection wakes select at once)
+            if (waitReadable(ls, conns.empty() && lingering.empty() ? 250 : 50)) {   // idle: 4 wakeups a second (a new connection wakes select at once)
                 sockaddr_in pa{}; socklen_t pl = sizeof pa;
                 const sock_t k = accept(ls, (sockaddr*)&pa, &pl);
                 if (k != kBadSock) {
@@ -617,20 +662,23 @@ struct RemoteApiServer::Impl {
                     { int one = 1; setsockopt(k, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one); }
 #endif
                     reap();
-                    if (conns.size() >= kMaxConns) {
+                    const bool lb = (ntohl(pa.sin_addr.s_addr) >> 24) == 127;
+                    size_t samePeer = 0;
+                    if (!lb) { char ab[INET_ADDRSTRLEN] = {0}; inet_ntop(AF_INET, &pa.sin_addr, ab, sizeof ab); for (auto& c2 : conns) if (!c2->done && c2->peer == ab) samePeer++; }
+                    if (conns.size() >= kMaxConns || samePeer >= kMaxPerPeer) {
                         rejected++;
                         const std::string r = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                         ioSendAll(k, r.data(), r.size());
                         // Closing with the client's request still unread resets the connection on Windows, and the reset throws the answer away:
-                        // end our side, read what the client sent (briefly), then close
+                        // end our side and close it a moment later, from the loop (the accept thread never waits on a refused client)
 #ifdef _WIN32
                         ::shutdown(k, SD_SEND);
 #else
                         ::shutdown(k, SHUT_WR);
 #endif
-                        sockRecvTimeout(k, 200);
-                        { char drain[2048]; for (int n = 0; n < 8 && sockRecv(k, drain, sizeof drain) > 0; n++) {} }
-                        sockClose(k);
+                        sockSetNonBlocking(k, true);
+                        if (lingering.size() < 64) lingering.push_back({k, std::chrono::steady_clock::now() + std::chrono::milliseconds(kLingerMs)});
+                        else sockClose(k);
                     } else {
                         auto cn = std::make_unique<Conn>();
                         cn->s = k;
@@ -642,7 +690,9 @@ struct RemoteApiServer::Impl {
                     }
                 }
             } else reap();
+            lingerStep(false);
         }
+        lingerStep(true);
         sockClose(ls);
         for (auto& c2 : conns) sockShutdown(c2->s);
         for (auto& c2 : conns) { if (c2->th.joinable()) c2->th.join(); sockClose(c2->s); }

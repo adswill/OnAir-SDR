@@ -53,9 +53,7 @@ public:
         freeaddrinfo(res);
         bool ok = rc == 0;
         if (!ok) {   // in progress: wait for writable, then check the socket error
-            fd_set wr; FD_ZERO(&wr); FD_SET(s, &wr);
-            timeval tv{timeoutMs / 1000, (timeoutMs % 1000) * 1000};
-            if (select((int)s + 1, nullptr, &wr, nullptr, &tv) > 0) {
+            if (sockWait(s, true, timeoutMs) > 0) {
                 int soerr = 0;
                 socklen_t sl = sizeof soerr;
                 getsockopt(s, SOL_SOCKET, SO_ERROR, (char*)&soerr, &sl);
@@ -109,9 +107,7 @@ private:
     bool fill(std::chrono::steady_clock::time_point deadline) {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
         if (left <= 0) return false;
-        fd_set rd; FD_ZERO(&rd); FD_SET(s_, &rd);
-        timeval tv{(long)(left / 1000), (int)((left % 1000) * 1000)};
-        if (select((int)s_ + 1, &rd, nullptr, nullptr, &tv) <= 0) return false;
+        if (sockWait(s_, false, (int)left) <= 0) return false;
         char buf[2048];
         const long long r = sockRecv(s_, buf, sizeof buf);
         if (r <= 0) return false;
@@ -360,9 +356,7 @@ std::vector<std::string> alpacaDiscover(int timeoutMs, const std::string& target
     for (;;) {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
         if (left <= 0) break;
-        fd_set rd; FD_ZERO(&rd); FD_SET(s, &rd);
-        timeval tv{(long)(left / 1000), (int)((left % 1000) * 1000)};
-        if (select((int)s + 1, &rd, nullptr, nullptr, &tv) <= 0) break;
+        if (sockWait(s, false, (int)left) <= 0) break;
         char buf[512];
         sockaddr_in from{};
         socklen_t fl = sizeof from;

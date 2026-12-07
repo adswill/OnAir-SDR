@@ -177,8 +177,18 @@ bool speechCodecGate(const char* id, std::unique_ptr<dect2::codec::SpeechCodec>&
     if (r.status == dect2::codec::CodecStatus::NoticeRequired) {
         const std::string popup = "Speech codec notice: " + codec;
         if (!gDismissed.count(codec) && !ImGui::IsPopupOpen(popup.c_str())) ImGui::OpenPopup(popup.c_str());
-        if (ImGui::BeginPopupModal(popup.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30);
+        {   // #829: AlwaysAutoResize with wrapped text measured 14x26 px on macOS (invisible, input blocked). Give it a real
+            // size and centre it on the main viewport (a popup opened inside a small pane would otherwise inherit that pane).
+            const ImGuiViewport* vp = ImGui::GetMainViewport();
+            const float fs = ImGui::GetFontSize();
+            const float w = std::max(fs * 20, std::min(fs * 34, vp->Size.x - fs * 2));
+            ImGui::SetNextWindowSize(ImVec2(w, 0), ImGuiCond_Always);
+            ImGui::SetNextWindowSizeConstraints(ImVec2(w, fs * 8), ImVec2(w, std::max(fs * 8, vp->Size.y - fs * 2)));
+            ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        }
+        if (ImGui::BeginPopupModal(popup.c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings)) {
+            ImGui::PushTextWrapPos(0);   // wrap at the window's edge
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { gDismissed.insert(codec); ImGui::CloseCurrentPopup(); }
             ImGui::TextWrapped("%s", dect2::codec::speechCodecNotice().c_str());
             ImGui::PopTextWrapPos();
             if (ImGui::Button("I accept")) {

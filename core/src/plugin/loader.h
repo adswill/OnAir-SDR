@@ -5,10 +5,14 @@
 #pragma once
 #include "dect2/plugin/host.h"
 #include "onair_plugin.h"
+#include <memory>
 
 namespace dect2::plugin {
 
-struct Lib { void* handle = nullptr; const OnAirPluginVTable* vt = nullptr; };
+// vt points at the host's own copy of the plugin's table, padded with NULLs past the plugin's struct_size (so no slot outside a short table is ever read).
+struct Lib { void* handle = nullptr; const OnAirPluginVTable* vt = nullptr; std::shared_ptr<const OnAirPluginVTable> own; std::string stamp; };
+// Closes and forgets a cached library (after an update, once its runners are stopped) so the next load reads the new file.
+void evictLibrary(const std::string& path);
 // Loads (once; libraries are never unloaded, an unload can run code of a plugin that has gone wrong) and checks the vtable against the manifest.
 bool loadLibrary(const std::string& path, const Manifest& m, Lib& out, std::string& err);
 

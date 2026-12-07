@@ -21,6 +21,8 @@ constexpr int kApiVersion = 1;
 constexpr size_t kMaxHeaderBytes = 8192, kMaxBodyBytes = 4096, kMaxPathBytes = 512, kMinTokenLen = 16, kMaxUdpLine = 1400, kMaxRigctlLine = 256;
 
 // ---- token
+// A number from a client (JSON double or text) clamped into [lo, hi]; NaN, infinities and huge values never reach an int cast.
+inline int clampInt(double v, int lo, int hi) { return v != v ? lo : v <= lo ? lo : v >= hi ? hi : (int)v; }
 bool tokenUsable(const std::string& t);                       // >= 16 printable characters without spaces
 bool tokenEqual(const std::string& a, const std::string& b);  // the time does not depend on where they differ (nor on the lengths up to 256)
 // The token a request carries: "Authorization: Bearer <t>" first, else ?token=<t> in the query string. Empty: none.

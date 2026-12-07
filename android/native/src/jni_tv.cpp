@@ -283,6 +283,7 @@ TFN(jboolean, nativeTvSelect)(JNIEnv* e, jobject, jstring pids) {
 // Copies whole packets (188 bytes each) into buf; waits up to timeoutMs for the first one. Returns the bytes copied (0 = none yet,
 // -1 = no service selected).
 TFN(jint, nativeTvRead)(JNIEnv* e, jobject, jbyteArray out, jint timeoutMs) {
+    if (!out) return 0;
     const jsize cap = e->GetArrayLength(out);
     const size_t want = (size_t)std::max<jsize>(0, cap) / kPkt;
     if (want == 0) return 0;

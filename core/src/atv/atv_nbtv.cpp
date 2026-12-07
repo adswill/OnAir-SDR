@@ -27,9 +27,19 @@ NbtvFormat nbtvStandard() { return NbtvFormat(); }
 
 NbtvFormat nbtvMechanical(int lines, double frameHz) {
     NbtvFormat f;
-    f.lines = std::max(24, std::min(240, lines));
+    f.lines = std::max(24, std::min(300, lines));
     f.frameHz = frameHz > 0 ? frameHz : 12.5;
     return f;
+}
+
+const NbtvSystem* nbtvSystems(int& count) {
+    static const NbtvSystem kSys[] = {
+        {"NBTV 32-line (standard)", 32, 12.5}, {"24-line", 24, 12.5}, {"Baird 30-line", 30, 12.5}, {"Telefunken 39-line", 39, 12.5},
+        {"48-line", 48, 12.5}, {"Marconi 50-line", 50, 12.5}, {"60-line", 60, 12.5}, {"80-line", 80, 12.5}, {"96-line", 96, 12.5},
+        {"120-line", 120, 12.5}, {"180-line", 180, 12.5}, {"Baird 240-line", 240, 25}, {"300-line", 300, 12.5},
+    };
+    count = (int)(sizeof kSys / sizeof kSys[0]);
+    return kSys;
 }
 
 float nbtvTestPicture(int pattern, double x, double y) {

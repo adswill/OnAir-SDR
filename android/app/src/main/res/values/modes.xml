@@ -534,6 +534,7 @@
         <item>RTK radio (RTCM3)</item>
         <item>DARC</item>
         <item>Thuraya</item>
+        <item>Motorola DTR (900 MHz FHSS)</item>
     </string-array>
     <string-array name="mode_blurbs">
         <item>DVB-T2 / DVB-T, detected automatically</item>
@@ -1030,6 +1031,7 @@
         <item>UHF RTK correction radios (typically 439 - 440 MHz, anywhere in 400 - 470 MHz; 12.5 or 25 kHz channels) that carry RTCM 3 differential GNSS corrections from a survey base station to the rovers in transparent mode: GMSK or 2-FSK at 9600 or 19200 bit/s and 4-FSK at 19200 bit/s, found by itself (both baud rates, 2-level and 4-level slicing, NRZ, NRZI and G3RUH-scrambled data, both polarities, all at once). Frames are found on any bit offset and accepted only with a valid CRC-24Q. Shows every message with its type name, the counts per type, the reference station ID, its position (ECEF and latitude / longitude / height from messages 1005 / 1006), the antenna and receiver text of 1007 / 1008 / 1033, the satellite and signal counts of the GPS, GLONASS, Galileo and BeiDou observation messages (MSM 1074 - 1127), ephemerides (1019, 1020), GLONASS biases (1230) and vendor messages (4072). Receive only. Not verified on a live signal (simulated signals only)</item>
         <item>DARC (Data Radio Channel), the data subcarrier some FM broadcasters carry at 76 kHz: 16 kbit/s MSK in the FM multiplex, in blocks of 288 bits each with a 14-bit CRC and error correction of one or two bits. Finds the block start by itself, in either polarity, and shows the service blocks (header, continuity, type and number), the short, long and block message channels with their raw bytes, and counts of good, corrected and bad blocks. Receive only. Simulated signals only</item>
         <item>Thuraya (GMR-1) satellite phone downlink, 1525 - 1559 MHz: every 31.25 kHz carrier of the capture at once. A spot beam\'s broadcast carrier gives the network, the satellite and beam positions, the neighbour beams, carrier lists and timers; paging (counts only), channel assignments, rejects and cell broadcast texts are decoded; traffic carriers show calls and data per timeslot, and call setup that was sent in the clear. Receive only: never voice, short messages or identities; ciphered blocks are counted, not decoded.</item>
+        <item>Motorola DTR / CLR license-free business radios, 902 - 928 MHz frequency hopping (500 channels in 10 hopsets of 50). A wide capture is cut into the 50 kHz grid channels; the screen shows which of the 10 hopsets are active, their dwell and hop rate, the channels seen, the order they were heard in and a hop map of time against channel, and tells simultaneous radios apart. Receive only: nothing is decoded and voice is never decoded. Only the channel grid is public, so everything else is measured, and it is tested on simulated signals only: please send an IQ recording.</item>
     </string-array>
     <string-array name="mode_subs">
         <item>T2 and T, automatic</item>
@@ -1526,6 +1528,7 @@
         <item>400 - 470 MHz</item>
         <item>FM data</item>
         <item>Satellite phone, 1.5 GHz</item>
+        <item>Frequency hopper, 902 - 928 MHz</item>
     </string-array>
     <string-array name="mode_keys">
         <item></item>
@@ -2022,5 +2025,6 @@
         <item>rtk rtcm rtcm3 rtcm 3 differential gnss gps base station rover correction survey 439 uhf radio gmsk 4fsk g3ruh crc24q msm 1005 1006 1033 trimble</item>
         <item>darc data radio channel fm 76 khz subcarrier msk 16 kbit/s multiplex japan broadcast vics traffic</item>
         <item>thuraya gmr-1 gmr1 satellite phone satphone l-band 1525 1559 1.5 ghz spot beam bcch fcch paging cell broadcast immediate assignment</item>
+        <item>motorola dtr clr 900 mhz 902 928 fhss frequency hopping hopset business radio license free ism spread spectrum hop map</item>
     </string-array>
 </resources>

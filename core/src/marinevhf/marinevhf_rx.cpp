@@ -63,7 +63,19 @@ struct Ctx {
     std::string recDir;
     std::atomic<int> playKey{-1};
     std::atomic<double> spanSec{0};
-    Act act[kMaxKeys];
+    // one slot per channel and side (2k: the ship frequency, 2k+1: the coast frequency of a duplex channel): the two carriers of a duplex channel
+    // are separate receivers, and sharing a slot let an idle ship carrier close the coast station's squelch flag and write silence into its audio (#614)
+    Act act[kMaxKeys * 2];
+    bool keyOpen(int k) const { return act[2 * k].open.load(std::memory_order_relaxed) != 0 || act[2 * k + 1].open.load(std::memory_order_relaxed) != 0; }
+    float keyLevel(int k) const {
+        float l = -200.f;
+        for (int s = 0; s < 2; s++) if (act[2 * k + s].open.load(std::memory_order_relaxed)) l = std::max(l, act[2 * k + s].level.load());
+        return l;
+    }
+    double keyMhz(int k) const {   // the frequency that is open, else the ship side
+        for (int s = 1; s >= 0; s--) if (act[2 * k + s].open.load(std::memory_order_relaxed) && act[2 * k + s].mhz.load() > 0) return act[2 * k + s].mhz.load();
+        return act[2 * k].mhz.load();
+    }
     std::function<void(int key, const float* x, size_t n)> audio;       // the sound card (called from a pool thread, only for the playing channel)
     std::function<void(const MarineVhfCall&)> callSink;                 // a finished transmission (pool thread)
     std::function<void(int number, char suffix, const float* x, size_t n)> tap;   // tests; set before the first feed, must be thread safe
@@ -92,12 +104,12 @@ public:
     }
     ~ChannelRx() {
         log_.closeAll(tSec_);
-        if (ctx_ && key_ >= 0 && key_ < kMaxKeys) { ctx_->act[key_].open = 0; ctx_->act[key_].level = -200.f; }
+        if (ctx_ && key_ >= 0 && key_ < kMaxKeys) { ctx_->act[slot()].open = 0; ctx_->act[slot()].level = -200.f; }
     }
     void configure(double) {}
-    void bind(Ctx* c, int key, int number, char suffix, double mhz) {
-        ctx_ = c; key_ = key; number_ = number; suffix_ = suffix; mhz_ = mhz;
-        if (key_ >= 0 && key_ < kMaxKeys) ctx_->act[key_].mhz = mhz;
+    void bind(Ctx* c, int key, int number, char suffix, double mhz, bool coast = false) {
+        ctx_ = c; key_ = key; number_ = number; suffix_ = suffix; mhz_ = mhz; coast_ = coast;
+        if (key_ >= 0 && key_ < kMaxKeys) ctx_->act[slot()].mhz = mhz;
     }
     bool telemetry(MarineVhfCarrierTel& out, uint64_t lastSeq) {
         std::lock_guard<std::mutex> lk(mu_);
@@ -149,8 +161,8 @@ private:
         if (rose && !callActive_) { callActive_ = true; callSpan_ = ctx_ ? ctx_->spanSec.load() : 0; }
         log_.update(tSec_, 0, open_, lvl);
         if (key_ >= 0 && key_ < kMaxKeys && ctx_) {
-            ctx_->act[key_].open = open_ ? 1 : 0;
-            ctx_->act[key_].level = (float)lvl;
+            ctx_->act[slot()].open = open_ ? 1 : 0;
+            ctx_->act[slot()].level = (float)lvl;
         }
         // the delayed, gated audio
         Blk b; b.a = blk_; b.gate = open_;
@@ -176,7 +188,8 @@ private:
         const float* p = b.gate ? b.a.data() : zeros.data();
         if (ctx_) {
             if (ctx_->tap && number_) ctx_->tap(number_, suffix_, p, kBlock);
-            if (key_ >= 0 && ctx_->audio && ctx_->playKey.load(std::memory_order_relaxed) == key_) ctx_->audio(key_, p, kBlock);
+            // the open side of a duplex channel alone feeds the sound card: the other side's silence would interleave with the speech
+            if (key_ >= 0 && ctx_->audio && ctx_->playKey.load(std::memory_order_relaxed) == key_ && (b.gate || (!coast_ && !ctx_->act[2 * key_ + 1].open.load(std::memory_order_relaxed)))) ctx_->audio(key_, p, kBlock);
         }
         if (callActive_) {
             if (b.gate && !recStarted_) recStarted_ = true;
@@ -215,6 +228,8 @@ private:
 
     Ctx* ctx_ = nullptr;
     int key_ = -1, number_ = 0;
+    bool coast_ = false;
+    int slot() const { return 2 * key_ + (coast_ ? 1 : 0); }
     char suffix_ = 0;
     double mhz_ = 0;
     marinevhf::CallLog log_;
@@ -300,10 +315,9 @@ struct MarineVhfReceiver::Impl {
         o.preRollSec = 0.25;
         o.setup = [](ChannelRx&) {};
         o.bind = [this](ChannelRx& rx, double absHz) {
-            int key = -1, number = 0; char suffix = 0; double mhz = 0;
+            int key = -1, number = 0; char suffix = 0; double mhz = 0; bool coast = false;
             if (absKnown.load()) {
                 const marinevhf::Region r = region();
-                bool coast = false;
                 const marinevhf::Channel* ch = marinevhf::findFrequency(r, absHz / 1e6, 0.0075, &coast);
                 if (ch) {
                     key = (int)(ch - &marinevhf::channels(r)[0]);
@@ -311,7 +325,7 @@ struct MarineVhfReceiver::Impl {
                     if (key >= kMaxKeys) key = -1;
                 }
             }
-            rx.bind(&ctx, key, number, suffix, mhz);
+            rx.bind(&ctx, key, number, suffix, mhz, coast);
         };
         o.clear = [](ChannelRx&) {};
         o.rowState = [](const MarineVhfCarrierTel& t) { return t.open ? 2 : 0; };
@@ -370,7 +384,7 @@ struct MarineVhfReceiver::Impl {
 
     void decide(double now) {   // under mu
         const int n = (int)std::min<size_t>(marinevhf::channels(region()).size(), kMaxKeys);
-        auto open = [&](int k) { return k >= 0 && k < n && ctx.act[k].open.load(std::memory_order_relaxed) != 0; };
+        auto open = [&](int k) { return k >= 0 && k < n && ctx.keyOpen(k); };
         const int r = scan.update(now, open);
         int play = -1;
         if (scanOn) play = r;
@@ -379,10 +393,10 @@ struct MarineVhfReceiver::Impl {
         else {   // automatic: the strongest open voice channel, sticky
             const auto& v = marinevhf::channels(region());
             int best = -1; float bl = -1e9f;
-            for (int k = 0; k < n; k++) if (open(k) && v[(size_t)k].voice() && ctx.act[k].level.load() > bl) { best = k; bl = ctx.act[k].level.load(); }
+            for (int k = 0; k < n; k++) if (open(k) && v[(size_t)k].voice() && ctx.keyLevel(k) > bl) { best = k; bl = ctx.keyLevel(k); }
             if (autoKey >= 0 && open(autoKey)) {
                 lastAutoOpen = now;
-                if (best >= 0 && bl > ctx.act[autoKey].level.load() + 6.f) autoKey = best;
+                if (best >= 0 && bl > ctx.keyLevel(autoKey) + 6.f) autoKey = best;
             } else if (autoKey < 0 || now - lastAutoOpen >= 1.0) autoKey = best;
             if (autoKey >= 0 && open(autoKey)) lastAutoOpen = now;
             play = autoKey;
@@ -563,7 +577,7 @@ bool MarineVhfReceiver::telemetry(MarineVhfTelemetry& out, uint64_t lastSeq) {
         t.playingKey = playKey;
         if (playKey >= 0 && (size_t)playKey < chs.size()) {
             t.playingNumber = chs[(size_t)playKey].number; t.playingSuffix = chs[(size_t)playKey].suffix;
-            t.playingMhz = I.ctx.act[playKey].mhz.load();
+            t.playingMhz = I.ctx.keyMhz(playKey);
         }
         std::vector<bool> inScan(chs.size(), false);
         {
@@ -595,8 +609,8 @@ bool MarineVhfReceiver::telemetry(MarineVhfTelemetry& out, uint64_t lastSeq) {
                 r.inScan = inScan[k];
                 r.playing = (int)k == playKey;
                 if (k < (size_t)kMaxKeys) {
-                    r.open = I.ctx.act[k].open.load() != 0;
-                    const double mhz = I.ctx.act[k].mhz.load();
+                    r.open = I.ctx.keyOpen((int)k);
+                    const double mhz = I.ctx.keyMhz((int)k);
                     if (r.open && mhz > 0) r.mhz = mhz;
                 }
                 if (byKey[k]) { r.active = byKey[k]->active || r.open; r.levelDb = byKey[k]->levelDb; }

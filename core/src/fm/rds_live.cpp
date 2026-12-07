@@ -167,9 +167,7 @@ std::string RdsLive::command(const std::string& lineIn) {
 // ---------------------------------------------------------------- command port
 namespace {
 bool waitReadable(sock_t s, int ms) {
-    fd_set rd; FD_ZERO(&rd); FD_SET(s, &rd);
-    timeval tv{ms / 1000, (ms % 1000) * 1000};
-    return select((int)s + 1, &rd, nullptr, nullptr, &tv) > 0;
+    return sockWait(s, false, ms) > 0;
 }
 }
 

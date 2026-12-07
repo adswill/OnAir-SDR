@@ -49,9 +49,7 @@ void setNonBlocking(sock_t s, bool nb) {
 #endif
 }
 bool waitFd(sock_t s, bool write, int ms) {
-    fd_set fs; FD_ZERO(&fs); FD_SET(s, &fs);
-    timeval tv{ms / 1000, (ms % 1000) * 1000};
-    return select((int)s + 1, write ? nullptr : &fs, write ? &fs : nullptr, nullptr, &tv) > 0;
+    return sockWait(s, write, ms) > 0;
 }
 int64_t nowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 }   // namespace

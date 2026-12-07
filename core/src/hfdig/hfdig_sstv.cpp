@@ -22,6 +22,7 @@
 #include "dect2/hfdig/hfdig_sstv.h"
 #include "dect2/hfdig/hfdig_gen.h"
 #include "hfdig_sstv_modes.h"
+#include "dect2/common/diag.h"
 #include "hfdig_usb.h"
 #include <algorithm>
 #include <atomic>
@@ -252,6 +253,7 @@ struct HfdigSstv::Impl {
             startRx(s, true, edge3 + 300 * 8, off);
             return true;
         }
+        DIAG(323238, "SSTV: VIS %d heard, mode not supported, so no picture is decoded for this header.", code);
         return false;
     }
 

@@ -532,14 +532,9 @@ struct M17Receiver::Impl {
             tel.packetsOk++;
             M17Message m;
             m.wallTime = tel.now.wallTime; m.src = tel.now.src; m.dst = tel.now.dst; m.can = tel.now.can < 0 ? 0 : tel.now.can;
-            if (pkt[0] == 0x05) {
-                size_t e = 1;
-                while (e < pkt.size() - 2 && pkt[e]) e++;
-                m.text = std::string((const char*)pkt.data() + 1, e - 1);
-                tel.now.type = "SMS";
-            } else {
-                char b[64]; snprintf(b, sizeof b, "packet type 0x%02X, %zu bytes", pkt[0], pkt.size() - 2); m.text = b;
-            }
+            std::string kind;
+            m.text = m17::packetText(pkt.data(), pkt.size() - 2, kind);
+            tel.now.type = kind == "SMS" ? "SMS" : kind;
             tel.now.text = m.text;
             tel.messages.insert(tel.messages.begin(), m);
             if (tel.messages.size() > kMaxMsgs) tel.messages.pop_back();

@@ -3199,3 +3199,20 @@ case 912: {
     { Table tb({"Sat Id", "First Sec", "Last Sec", "Lat Min", "Lat Max", "Lon Min", "Lon Max", "Rad Min"}); int n = 0; for (auto it = t.satTracks.rbegin(); it != t.satTracks.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.satId), cell(e.firstSec), cell(e.lastSec), cell(e.latMin), cell(e.latMax), cell(e.lonMin), cell(e.lonMax), cell(e.radMin)}); } if (n) addTable(o, "Sat Tracks", tb); }
     break;
 }
+case 913: {
+    const auto& t = rx.dtr; (void)t;
+    cardIf(o, "Cfo Hz", t.cfoHz);
+    cardIf(o, "Snr Db", t.snrDb);
+    cardIf(o, "Blocks Ok", t.blocksOk);
+    cardIf(o, "Blocks Bad", t.blocksBad);
+    cardIf(o, "Time Sec", t.timeSec);
+    cardIf(o, "Input Rate", t.inputRate);
+    cardIf(o, "Centre Hz", t.centreHz);
+    cardIf(o, "Cover Lo Mhz", t.coverLoMhz);
+    cardIf(o, "Cover Hi Mhz", t.coverHiMhz);
+    cardIf(o, "Channels Covered", t.channelsCovered);
+    cardIf(o, "Hopsets Active", t.hopsetsActive);
+    cardIf(o, "Freq Offset Hz", t.freqOffsetHz);
+    { Table tb({"T Sec", "Dur Ms", "Db", "Ch"}); int n = 0; for (auto it = t.map.rbegin(); it != t.map.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.tSec), cell(e.durMs), cell(e.db), cell(e.ch)}); } if (n) addTable(o, "Map", tb); }
+    break;
+}

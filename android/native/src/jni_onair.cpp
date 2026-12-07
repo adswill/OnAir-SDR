@@ -242,6 +242,7 @@ FN(jstring, nativeModeTable)(JNIEnv* e, jobject) {
 }
 
 FN(jstring, nativeSetMode)(JNIEnv* e, jobject, jint family, jstring subId) {
+    if (!gB) return mk(e, "");
     Bridge& b = *gB;
     std::lock_guard<std::mutex> lk(b.mu);
     const std::string sid = jstr(e, subId);
@@ -260,6 +261,7 @@ FN(jstring, nativeDeviceInfo)(JNIEnv* e, jobject, jint kind, jstring host, jint 
 // radio: "key=value;key=value" (the settings DeviceInfo lists), file: path (/proc/self/fd/N), fmt: 0 cs8, 1 cu8, 2 cf32, 3 ci16, 4 cu16
 FN(jstring, nativeStart)(JNIEnv* e, jobject, jint kind, jstring host, jint port, jstring path, jint fmt, jdouble fileRate, jdouble freqHz,
                          jdouble rate, jdouble gainDb, jboolean agc, jboolean bias, jstring radio) {
+    if (!gB) return mk(e, "");
     Bridge& b = *gB;
     std::lock_guard<std::mutex> lk(b.mu);
     if (b.eng.running()) b.eng.stop();
@@ -303,13 +305,15 @@ FN(jstring, nativeStart)(JNIEnv* e, jobject, jint kind, jstring host, jint port,
 }
 
 FN(void, nativeStop)(JNIEnv*, jobject) {
+    if (!gB) return;
     std::lock_guard<std::mutex> lk(gB->mu);
     gB->eng.stop();
 }
 FN(jboolean, nativeRunning)(JNIEnv*, jobject) { return gB && gB->eng.running(); }
-FN(jstring, nativeNote)(JNIEnv* e, jobject) { return mk(e, gB->eng.sourceNote()); }
+FN(jstring, nativeNote)(JNIEnv* e, jobject) { if (!gB) return mk(e, ""); return mk(e, gB->eng.sourceNote()); }
 
 FN(void, nativeRetune)(JNIEnv*, jobject, jdouble hz) {
+    if (!gB) return;
     Bridge& b = *gB;
     std::lock_guard<std::mutex> lk(b.mu);
     const bool moved = std::fabs(b.tune.centerHz - hz) > 1;
@@ -319,6 +323,7 @@ FN(void, nativeRetune)(JNIEnv*, jobject, jdouble hz) {
     if (b.eng.running()) { if (moved && b.std >= 6) b.eng.retuneReset(b.tune); else b.eng.retune(b.tune); }
 }
 FN(void, nativeSetGain)(JNIEnv*, jobject, jdouble db, jboolean agc) {
+    if (!gB) return;
     Bridge& b = *gB;
     std::lock_guard<std::mutex> lk(b.mu);
     b.tune.gainDb = db;
@@ -328,6 +333,7 @@ FN(void, nativeSetGain)(JNIEnv*, jobject, jdouble db, jboolean agc) {
     if (b.eng.running()) b.eng.retune(b.tune);
 }
 FN(void, nativeSetRadio)(JNIEnv* e, jobject, jstring radio, jboolean bias) {
+    if (!gB) return;
     Bridge& b = *gB;
     std::lock_guard<std::mutex> lk(b.mu);
     parseRadio(jstr(e, radio), b.tune.radio);
@@ -337,10 +343,13 @@ FN(void, nativeSetRadio)(JNIEnv* e, jobject, jstring radio, jboolean bias) {
 
 // meta: [centreHz, spanHz, rmsDbfs, clipFraction]. true when a new line was copied into out (max-decimated to out.size() bins)
 FN(jboolean, nativeSpectrum)(JNIEnv* e, jobject, jfloatArray out, jdoubleArray meta) {
+    if (!gB) return JNI_FALSE;
     Bridge& b = *gB;
+    if (!out || !meta || e->GetArrayLength(meta) < 4) return JNI_FALSE;
     SpectrumFrame f;
     if (!b.eng.latestSpectrum(f, b.specSeq)) return JNI_FALSE;
     b.specSeq = f.seq;
+    if (f.dbfs.empty()) return JNI_FALSE;
     const jsize m = e->GetArrayLength(out);
     std::vector<float> v((size_t)m);
     const size_t N = f.dbfs.size();
@@ -365,10 +374,11 @@ FN(jboolean, nativeSpectrum)(JNIEnv* e, jobject, jfloatArray out, jdoubleArray m
     return JNI_TRUE;
 }
 
-FN(jdouble, nativeGainNow)(JNIEnv*, jobject) { return gB->tune.gainDb; }
+FN(jdouble, nativeGainNow)(JNIEnv*, jobject) { if (!gB) return 0; return gB->tune.gainDb; }
 
 // the telemetry JSON of the active mode (rx_json header + the mode's cards and tables); empty when nothing new since the last call and !force
 FN(jstring, nativeTelemetry)(JNIEnv* e, jobject, jboolean force) {
+    if (!gB) return mk(e, "");
     Bridge& b = *gB;
     RxTelemetry rx;
     if (!b.eng.latestRx(rx, force ? 0 : b.rxSeq)) {
@@ -383,6 +393,7 @@ FN(jstring, nativeTelemetry)(JNIEnv* e, jobject, jboolean force) {
 
 // "total\nline\nline..." : the log lines after the first `since` ones
 FN(jstring, nativeLog)(JNIEnv* e, jobject, jlong since) {
+    if (!gB) return mk(e, "");
     size_t total = 0;
     auto lines = gB->eng.logSnapshot(total);
     std::string s = std::to_string(total);
@@ -391,7 +402,7 @@ FN(jstring, nativeLog)(JNIEnv* e, jobject, jlong since) {
     for (size_t i = from; i < lines.size(); i++) s += "\n" + lines[i];
     return mk(e, s);
 }
-FN(void, nativeClearResults)(JNIEnv*, jobject) { gB->eng.clearResults(gB->std); }
+FN(void, nativeClearResults)(JNIEnv*, jobject) { if (!gB) return; gB->eng.clearResults(gB->std); }
 
 // Verbose logging (Settings): extra diagnostic lines (USB transfer counts, stall restarts ...) into the core log
 FN(void, nativeSetVerbose)(JNIEnv*, jobject, jboolean on) { dect2::setVerboseLogging(on); }
@@ -404,6 +415,7 @@ template <class R> void pushSound(R& r, float v, bool mute) {
 }
 } // namespace
 FN(void, nativeSetVolume)(JNIEnv*, jobject, jfloat v, jboolean mute) {
+    if (!gB) return;
     Bridge& b = *gB;
     Engine& g = b.eng;
     // every receiver of the engine that plays sound (the desktop's mode screens push the slider to theirs): a mode without its screen on the phone still follows the slider
@@ -415,17 +427,19 @@ FN(void, nativeSetVolume)(JNIEnv*, jobject, jfloat v, jboolean mute) {
 }
 // general receiver: demod 0 NFM 1 WFM 2 AM 3 USB 4 LSB 5 CW, filter width (0 = default), squelch (auto or level dBFS)
 FN(void, nativeGeneral)(JNIEnv*, jobject, jint demod, jdouble widthHz, jboolean sqOn, jboolean sqAuto, jfloat sqDb) {
+    if (!gB) return;
     GeneralReceiver& g = gB->eng.general();
     g.setDemod(demod);
     if (widthHz > 0) g.setWidthHz(widthHz);
     g.setSquelch(sqOn, sqAuto, sqDb);
 }
 FN(void, nativeSetDtmbWidth)(JNIEnv*, jobject, jint mhz) { gDtmbWidth = mhz == 6 || mhz == 8 ? mhz : 0; }
-FN(void, nativeFmDeemphasis)(JNIEnv*, jobject, jdouble us) { gB->eng.fm().setDeemphasis(us); }
+FN(void, nativeFmDeemphasis)(JNIEnv*, jobject, jdouble us) { if (!gB) return; gB->eng.fm().setDeemphasis(us); }
 
 // IQ recording of the radio's raw samples (the core's IqRecorder: CS8 + SigMF meta). Returns "ok\t<path>" or "err\t<reason>".
 // Nothing is recorded unless the app asks; no network use. hasGeo only when the user allowed the location.
 FN(jstring, nativeRecStart)(JNIEnv* e, jobject, jstring dir, jstring hw, jboolean hasGeo, jdouble lat, jdouble lon, jlong maxBytes) {
+    if (!gB) return mk(e, "");
     Bridge& b = *gB;
     std::lock_guard<std::mutex> lk(b.mu);
     b.eng.setRecordSigmf(true);
@@ -440,14 +454,16 @@ FN(jstring, nativeRecStart)(JNIEnv* e, jobject, jstring dir, jstring hw, jboolea
 }
 // "active\tseconds\tbytes\tdropped\tcapReached\terror\tpath"
 FN(jstring, nativeRecStats)(JNIEnv* e, jobject) {
+    if (!gB) return mk(e, "");
     const RecordingStats r = gB->eng.recordingStats();
     return mk(e, std::string(r.active ? "1" : "0") + "\t" + std::to_string(r.seconds) + "\t" + std::to_string(r.bytes) + "\t" +
                      std::to_string(r.droppedSamples) + "\t" + (gB->eng.recordingCapReached() ? "1" : "0") + "\t" + r.error + "\t" + r.path);
 }
-FN(void, nativeRecStop)(JNIEnv*, jobject) { gB->eng.stopRecording(); }
+FN(void, nativeRecStop)(JNIEnv*, jobject) { if (!gB) return; gB->eng.stopRecording(); }
 
 // CDR (#463): the service whose DRA+ sound plays; -1 the first audio service, 0 none
 FN(void, nativeCdrListen)(JNIEnv*, jobject, jint serviceId) {
+    if (!gB) return;
     Bridge& b = *gB;
     b.cdrListen = serviceId < -1 ? -1 : serviceId;
     b.eng.cdr().setListen(b.cdrListen);
@@ -455,6 +471,7 @@ FN(void, nativeCdrListen)(JNIEnv*, jobject, jint serviceId) {
 // DRM data services (#645). The latest MOT slide show picture of any data service, only when newer than lastSeq: empty array when nothing new.
 // Bytes: u64 seq, u32 w, u32 h (little endian), u16 length + type ("image/JPEG" ...), u16 length + caption (UTF-8), then w * h pixels R G B A.
 FN(jbyteArray, nativeDrmSlide)(JNIEnv* e, jobject, jlong lastSeq) {
+    if (!gB) return nullptr;
     dect2::DrmReceiver& rx = gB->eng.drm();
     const dect2::DrmSlide* best = nullptr;
     dect2::DrmDataView views[4];
@@ -477,6 +494,7 @@ FN(jbyteArray, nativeDrmSlide)(JNIEnv* e, jobject, jlong lastSeq) {
 // One Journaline page: "" when the multiplex has no Journaline or the page has not arrived (yet); else "type\ttitle" then lines:
 // "L\ttarget\ttext" a menu link, "T\ttext" one line of a message or list item. type 1 menu, 2 text, 3 title only, 4 list. objectId < 0: the root.
 FN(jstring, nativeDrmJournaline)(JNIEnv* e, jobject, jint objectId) {
+    if (!gB) return mk(e, "");
     dect2::DrmReceiver& rx = gB->eng.drm();
     if (!rx.hasJournaline()) return mk(e, "");
     dect2::JlObject o;
@@ -492,6 +510,7 @@ FN(jstring, nativeDrmJournaline)(JNIEnv* e, jobject, jint objectId) {
 }
 // DRM services of the multiplex (#795 #516): one line per service "shortId\taudio(1/0)\tlabel\tcodec", and the one that plays is chosen with nativeDrmSelect.
 FN(jstring, nativeDrmServices)(JNIEnv* e, jobject) {
+    if (!gB) return mk(e, "");
     dect2::DrmTelemetry t;
     std::string s;
     if (gB->eng.drm().telemetry(t, 0))
@@ -504,6 +523,7 @@ FN(jstring, nativeDrmServices)(JNIEnv* e, jobject) {
 }
 // The DRM alarm / announcement line: "" when none (FAC alarm, SDC announcements switched on).
 FN(jstring, nativeDrmAlert)(JNIEnv* e, jobject) {
+    if (!gB) return mk(e, "");
     dect2::DrmTelemetry t;
     std::string s;
     if (gB->eng.drm().telemetry(t, 0) && (t.alarm || !t.announcements.empty())) {
@@ -512,7 +532,7 @@ FN(jstring, nativeDrmAlert)(JNIEnv* e, jobject) {
     }
     return mk(e, s);
 }
-FN(void, nativeDrmSelect)(JNIEnv*, jobject, jint shortId) { gB->eng.drm().selectService(shortId); }
+FN(void, nativeDrmSelect)(JNIEnv*, jobject, jint shortId) { if (!gB) return; gB->eng.drm().selectService(shortId); }
 // The app's codecs folder (files/codecs: the add-ons the user imported, docs/CODECS.md) and a new look for the DRA+ add-on.
 // Returns "found\tpath\tproblem" (found 1 or 0; problem empty when no library was found at all).
 FN(jstring, nativeCodecs)(JNIEnv* e, jobject, jstring dir) {

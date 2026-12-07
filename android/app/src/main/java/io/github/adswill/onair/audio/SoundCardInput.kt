@@ -23,6 +23,8 @@ import io.github.adswill.onair.usb.RadioNative
  * and closed by [stop] when it ends. Nothing is recorded to a file or sent anywhere. RECORD_AUDIO must have been granted (the UI asks).
  */
 class SoundCardInput(private val ctx: Context, val rate: Int = 48000) {
+    /** Each recording thread owns its generation: stop() ends only that one, and a restart can never revive an old loop (X2-7). */
+    @Volatile private var gen = 0
     @Volatile private var run = false
     private var thread: Thread? = null
 
@@ -30,8 +32,9 @@ class SoundCardInput(private val ctx: Context, val rate: Int = 48000) {
 
     /** "" when recording, else why not in plain words. Call it before the engine starts the source (the source wants the rate). */
     @SuppressLint("MissingPermission")   // checked by [permitted]
-    fun start(source: Int = MediaRecorder.AudioSource.UNPROCESSED): String {
+    @Synchronized fun start(source: Int = MediaRecorder.AudioSource.UNPROCESSED): String {
         if (run) return ""
+        thread?.join()   // a stop() that timed out: the old loop must have released its AudioRecord before a new one opens
         if (!permitted) return "OnAir SDR needs the microphone permission for the sound-card input. Allow it when asked, or in the phone's app settings."
         if (!RadioNative.loaded) return "The receiver library is missing"
         val fmt = AudioFormat.ENCODING_PCM_FLOAT
@@ -47,12 +50,13 @@ class SoundCardInput(private val ctx: Context, val rate: Int = 48000) {
         } ?: return "The phone did not open its sound input (another app may be recording)"
         RadioNative.nativeAudioConfigure(rate, 1.0)
         run = true
+        val mine = ++gen
         thread = Thread({
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
             val buf = FloatArray(rate / 50 * 2)   // 20 ms of stereo
             try {
                 rec.startRecording()
-                while (run) {
+                while (run && gen == mine) {
                     val n = rec.read(buf, 0, buf.size, AudioRecord.READ_BLOCKING)
                     if (n < 0) { AppLog.w("audio", "AudioRecord.read: $n"); break }
                     if (n > 0) RadioNative.nativeAudioPush(buf, n / 2)
@@ -68,9 +72,9 @@ class SoundCardInput(private val ctx: Context, val rate: Int = 48000) {
         return ""
     }
 
-    fun stop() {
+    @Synchronized fun stop() {
         run = false
-        thread?.join(500)
+        thread?.join()   // read() returns within one 20 ms block; a short timeout let a restart overlap the old AudioRecord
         thread = null
     }
 }

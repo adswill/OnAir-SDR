@@ -2,7 +2,7 @@
 
 View > Station health. One button ("Check station") stops the receiver, retunes the radio over a few fixed bands, measures them, and lists plain advice.
 Code: `core/src/sweep/station_health.cpp` (analysis, plain logic, tested on synthetic sweeps in `tests/sweep/test_station_health.cpp`),
-`app/panels/station_health_ui.cpp` (window, worker thread, report text in the interface language).
+`app/panels/station_ui.cpp` (window, worker thread, report text in the interface language).
 
 ## What it measures
 

@@ -363,11 +363,7 @@ public:
     // server sent nonsense. The wait is a select(), so a quiet server never leaves half a packet read.
     int readOne(int waitMs) {
         if (sock_ == kBadSock) return fail(-1);
-        fd_set rd;
-        FD_ZERO(&rd);
-        FD_SET(sock_, &rd);
-        timeval tv{waitMs / 1000, (waitMs % 1000) * 1000};
-        const int sel = select((int)sock_ + 1, &rd, nullptr, nullptr, &tv);
+        const int sel = sockWait(sock_, false, waitMs);
         if (sel == 0) return 0;
         if (sel < 0) return errno == EINTR ? 0 : fail(-1);
         unsigned char h[8];

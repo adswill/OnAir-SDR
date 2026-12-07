@@ -27,11 +27,22 @@ inline int sockClose(sock_t s) { return closesocket(s); }
 inline long long sockSend(sock_t s, const void* d, size_t n) { return send(s, (const char*)d, (int)n, 0); }
 inline long long sockSendTo(sock_t s, const void* d, size_t n, const sockaddr_in& to) { return sendto(s, (const char*)d, (int)n, 0, (const sockaddr*)&to, sizeof to); }
 inline long long sockRecv(sock_t s, void* d, size_t n) { return recv(s, (char*)d, (int)n, 0); }
+// Wait for a socket to become readable (or writable). >0 ready (an error or hang-up counts: the next call reports it), 0 timed out, <0 failed.
+// poll() instead of select(): select() overruns its fixed fd_set when the descriptor number is FD_SETSIZE or more, which a busy process reaches.
+inline int sockWait(sock_t s, bool write, int ms) {
+#ifdef _WIN32
+    WSAPOLLFD p{}; p.fd = s; p.events = write ? POLLWRNORM : POLLRDNORM;
+    return WSAPoll(&p, 1, ms);
+#else
+    pollfd p{}; p.fd = s; p.events = write ? POLLOUT : POLLIN;
+    int r;
+    do { r = poll(&p, 1, ms); } while (r < 0 && errno == EINTR);
+    return r;
+#endif
+}
 // 1 byte if one is waiting, 0 if the peer closed the connection, -1 if nothing is there yet
 inline long long sockPeekClosed(sock_t s) {
-    fd_set rd; FD_ZERO(&rd); FD_SET(s, &rd);
-    timeval tv{0, 0};
-    if (select(0, &rd, nullptr, nullptr, &tv) <= 0) return -1;
+    if (sockWait(s, false, 0) <= 0) return -1;
     char c; return recv(s, &c, 1, MSG_PEEK);   // peek: a byte of the next message must stay in the stream
 }
 inline void sockShutdown(sock_t s) { shutdown(s, SD_BOTH); }
@@ -42,7 +53,9 @@ inline void sockShutdownRead(sock_t s) { shutdown(s, SD_RECEIVE); }
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
+#include <poll.h>
 #include <unistd.h>
+#include <cerrno>
 #include <cstddef>
 namespace dect2 {
 using sock_t = int;
@@ -58,6 +71,19 @@ constexpr int kSendFlags = 0;
 inline long long sockSend(sock_t s, const void* d, size_t n) { return send(s, d, n, kSendFlags); }
 inline long long sockSendTo(sock_t s, const void* d, size_t n, const sockaddr_in& to) { return sendto(s, d, n, kSendFlags, (const sockaddr*)&to, sizeof to); }
 inline long long sockRecv(sock_t s, void* d, size_t n) { return recv(s, d, n, 0); }
+// Wait for a socket to become readable (or writable). >0 ready (an error or hang-up counts: the next call reports it), 0 timed out, <0 failed.
+// poll() instead of select(): select() overruns its fixed fd_set when the descriptor number is FD_SETSIZE or more, which a busy process reaches.
+inline int sockWait(sock_t s, bool write, int ms) {
+#ifdef _WIN32
+    WSAPOLLFD p{}; p.fd = s; p.events = write ? POLLWRNORM : POLLRDNORM;
+    return WSAPoll(&p, 1, ms);
+#else
+    pollfd p{}; p.fd = s; p.events = write ? POLLOUT : POLLIN;
+    int r;
+    do { r = poll(&p, 1, ms); } while (r < 0 && errno == EINTR);
+    return r;
+#endif
+}
 inline long long sockPeekClosed(sock_t s) { char c; return recv(s, &c, 1, MSG_DONTWAIT | MSG_PEEK); }   // peek: a byte of the next message must stay in the stream
 inline void sockShutdown(sock_t s) { shutdown(s, SHUT_RDWR); }
 inline void sockShutdownRead(sock_t s) { shutdown(s, SHUT_RD); }

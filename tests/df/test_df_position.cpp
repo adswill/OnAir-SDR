@@ -117,6 +117,19 @@ int main() {
         CHECK(!fixPositionRobust({a, b}).ok || fixPositionRobust({a, b}).inliers < 2, "lines meeting behind the stations");
         CHECK(!fixPosition({a}).ok, "one line gives no fix");
     }
+    // ---- zero or negative sigma is floored: the score and the gate stay finite
+    {
+        BearingLine a, b, c;
+        const double tla = 54.7, tlo = 25.4;
+        a.lat = 54.7; a.lon = 25.0; a.bearingDeg = 90; a.sigmaDeg = 0;
+        b.lat = 54.9; b.lon = 25.2; b.sigmaDeg = -2;
+        c.lat = 54.5; c.lon = 25.5; c.sigmaDeg = 1;
+        double d, az;
+        geodInverse(b.lat, b.lon, tla, tlo, d, az); b.bearingDeg = az;
+        geodInverse(c.lat, c.lon, tla, tlo, d, az); c.bearingDeg = az;
+        Fix f = fixPositionRobust({a, b, c});
+        CHECK(f.ok && std::isfinite(f.lat) && std::isfinite(f.lon) && f.inliers == 3 && distM(f.lat, f.lon, tla, tlo) < 500, "zero and negative sigma give a finite fix (%d inliers)", f.inliers);
+    }
     // ---- antimeridian
     {
         BearingLine a, b;

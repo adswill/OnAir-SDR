@@ -80,6 +80,7 @@ public:
         JNIEnv* e = env();
         if (!e || !ok_) { why = usacNoDecoderText(); return false; }
         jbyteArray a = e->NewByteArray(static_cast<jsize>(asc.size()));
+        if (!a) { e->ExceptionClear(); why = "out of memory"; return false; }
         e->SetByteArrayRegion(a, 0, static_cast<jsize>(asc.size()), reinterpret_cast<const jbyte*>(asc.data()));
         const std::string r = str(e, static_cast<jstring>(e->CallObjectMethod(obj_, mOpen_, a, rateHz, channels)));
         e->DeleteLocalRef(a);
@@ -92,6 +93,7 @@ public:
         JNIEnv* e = env();
         if (!e || !ok_) return Result::kError;
         jbyteArray a = e->NewByteArray(static_cast<jsize>(au.size()));
+        if (!a) { e->ExceptionClear(); return Result::kError; }
         e->SetByteArrayRegion(a, 0, static_cast<jsize>(au.size()), reinterpret_cast<const jbyte*>(au.data()));
         jshortArray out = static_cast<jshortArray>(e->CallObjectMethod(obj_, mDecode_, a));
         e->DeleteLocalRef(a);

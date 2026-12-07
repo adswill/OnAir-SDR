@@ -11432,7 +11432,6 @@ Station height (m)	电台高度（米）
 Station locator	电台网格定位
 Streamer mode: location and addresses hidden	直播模式：隐藏位置和地址
 Tektronix RSA306: a real-time spectrum analyser on USB 3, 9 kHz to 6.2 GHz. Needs Tektronix's RSA API library. Receive only.	Tektronix RSA306：USB 3 实时频谱分析仪，9 kHz 至 6.2 GHz。需要 Tektronix 的 RSA API 库。仅接收。
-Tektronix RSA306: a USB real-time spectrum analyser, 9 kHz to 6.2 GHz, with up to 40 MHz of live bandwidth.	Tektronix RSA306：USB 实时频谱分析仪，9 kHz 至 6.2 GHz，实时带宽最高 40 MHz。
 The background (sea) colour, grid, outline, text and tile tint of every map, with presets and a reset. The default look is unchanged until you pick a colour.	每张地图的背景（海洋）颜色、网格、轮廓、文字和图块色调，带预设和重置。选择颜色前，默认外观保持不变。
 The callsigns you entered for the ham uploads and services (PSKReporter, WSPRnet, SondeHub, Winlink, EchoLink, APRS, packet) and the rotator serial read as empty while Streamer mode is on, so nothing that needs them uploads or sends. Off by default. Typing in those fields while it is on does nothing; your saved values return when you turn it off.	直播模式开启时，您为业余无线电上传和服务（PSKReporter、WSPRnet、SondeHub、Winlink、EchoLink、APRS、数据包）输入的呼号，以及旋转器串口都显示为空，因此需要它们的上传或发送都不会进行。默认关闭。开启时在这些栏中输入不生效；关闭后会恢复您保存的值。
 The controller number that sets the HackRF LNA (0 to 40 dB in 8 dB steps).	设置 HackRF LNA 的控制器编号（0 至 40 dB，步进 8 dB）。
@@ -11451,7 +11450,6 @@ This computer, the minimum requirements and which video and audio formats work h
 tune on VFO band else zoom|tune only|zoom only	VFO 波段调谐，其他情况缩放|仅调谐|仅缩放
 Waterfall time smoothing (seconds)	瀑布图时间平滑（秒）
 WiNRADiO G33DDC: a direct-sampling receiver on USB 3 for long, medium and short wave up to 50 MHz, through the maker's library (Windows only). Receive only.	WiNRADiO G33DDC：USB 3 直采接收机，覆盖长波、中波和短波至 50 MHz，通过厂商库使用（仅 Windows）。仅接收。
-WiNRADiO G33DDC: a wideband USB receiver with a digital down-converter. Windows only; needs the G33DDCAPI library from the WiNRADiO application, see the ? in Radio settings.	WiNRADiO G33DDC：带数字下变频器的宽带 USB 接收机。仅 Windows；需要 WiNRADiO 应用中的 G33DDCAPI 库，参见电台设置中的 ?。
 Without modifiers, choose whether the wheel tunes by the step on the VFO band and zooms elsewhere, always tunes, or always zooms. Ctrl and Shift retain their usual zoom actions.	不加修饰键时，选择滚轮在 VFO 波段按步进调谐、在其他地方缩放，还是始终调谐或始终缩放。Ctrl 和 Shift 保留其常规缩放操作。
 %llu frames	%llu 帧
 listening on	正在监听
@@ -12458,7 +12456,6 @@ Set volume to 100 %	将音量设为 100 %
 Shadow	阴影
 Show radar-only (Mode S) aircraft	显示仅雷达（Mode S）飞机
 Shows radio activity only, not who or what.	只显示无线电活动，不显示是谁或是什么。
-Signal Hound BB60, SP145 or SM200: a USB real-time spectrum analyser, with 27 to 40 MHz of live bandwidth.	Signal Hound BB60、SP145 或 SM200：USB 实时频谱分析仪，具有 27 至 40 MHz 的实时带宽。
 Signal Hound BB60, SP145 or SM200: a real-time spectrum analyser on USB 3 (a VSG60A: a signal generator, to transmit). Needs Signal Hound's API library.	Signal Hound BB60、SP145 或 SM200：USB 3 实时频谱分析仪（VSG60A：用于发射的信号发生器）。需要 Signal Hound 的 API 库。
 Signal Hound notes	Signal Hound 说明
 Signal Hound offers its APIs for Windows and Linux. On a Mac, use the analyser from a Windows or Linux computer.	Signal Hound 只提供 Windows 和 Linux 版 API。在 Mac 上，请从 Windows 或 Linux 计算机使用该分析仪。
@@ -12585,3 +12582,13 @@ ELAD FDM-DUO: a short-wave transceiver whose USB I/Q port gives 192 kHz of spect
 Keys: R G Y B, arrows, Enter, Backspace, T. Buttons in the page can be clicked.	按键：R G Y B、方向键、回车、退格、T。页面中的按钮可以点击。
 Page text	页面文字
 no text on this page	此页面没有文字
+The mechanical or narrow-bandwidth system: each has its own line count. Custom lets you set the lines and the pictures a second.	机械或窄带电视系统：每种都有自己的行数。选择“自定义”可设置行数和每秒图像数。
+Copy share link	复制共享链接
+Paste it into Add network radio on the other OnAir. Other computers need the token.	在另一台 OnAir 的“添加网络电台”中粘贴它。其他计算机需要令牌。
+Require a token from other computers	要求其他计算机提供令牌
+Only OnAir can send the token: SDR#, SDR++ and GQRX cannot connect.	只有 OnAir 能发送令牌：SDR#、SDR++ 和 GQRX 无法连接。
+Anyone on this network can listen to the radio.	此网络上的任何人都可以收听该电台。
+Share token	共享令牌
+only for another OnAir's LAN share	仅用于另一台 OnAir 的局域网共享
+About the share token	关于共享令牌
+Another OnAir SDR that shares its radio on the network asks for a token; its Share dialog has a link to copy. Paste the link into Address and the address, port and token are filled in. Leave this blank for rtl_tcp, SDR++ and every other server.	在网络上共享其电台的另一台 OnAir SDR 会要求令牌；其共享对话框中有可复制的链接。将链接粘贴到“地址”中，地址、端口和令牌会自动填入。对于 rtl_tcp、SDR++ 和其他所有服务器，请留空。
