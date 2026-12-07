@@ -182,14 +182,30 @@ void DiversitySource::worker() {
                             realign_ = false; alignTries = 0;
                             state_ = "no common signal found yet: radio A passes through";
                         } else {
+                            // Samples at the same place in the two queues belong together, unless a radio lost some. Halfway through the tries,
+                            // assume it did and pair the newest samples of both instead (both radios deliver them at about the same moment).
+                            if (alignTries == 4) {
+                                auto& l = ch_[ch_[0].q.size() > ch_[1].q.size() ? 0 : 1].q;
+                                const size_t keep = std::min(ch_[0].q.size(), ch_[1].q.size());
+                                l.erase(l.begin(), l.begin() + (long)(l.size() - keep));
+                            }
                             // try another stretch of the stream
-                            for (int i = 0; i < 2; i++) ch_[(size_t)i].q.erase(ch_[(size_t)i].q.begin(), ch_[(size_t)i].q.begin() + (long)(kAlignN / 2));
+                            for (int i = 0; i < 2; i++) { auto& q = ch_[(size_t)i].q; q.erase(q.begin(), q.begin() + (long)std::min(q.size(), kAlignN / 2)); }
                         }
                     }
-                    // while waiting, keep the queues bounded (the radios deliver continuously)
-                    for (int i = 0; i < 2; i++) {
-                        auto& q = ch_[(size_t)i].q;
-                        if (q.size() > 3 * kAlignN) q.erase(q.begin(), q.begin() + (long)(q.size() - 2 * kAlignN));
+                    // While waiting, keep the queues bounded (the radios deliver continuously). The same number goes from both: dropping from
+                    // one alone would move the streams against each other, past what the alignment can find, when that radio's delivery is late.
+                    auto &a = ch_[0].q, &b = ch_[1].q;
+                    const size_t hi = std::max(a.size(), b.size()), lo = std::min(a.size(), b.size());
+                    if (hi > 3 * kAlignN) {
+                        const size_t d = std::min(hi - 2 * kAlignN, lo);
+                        a.erase(a.begin(), a.begin() + (long)d);
+                        b.erase(b.begin(), b.begin() + (long)d);
+                    }
+                    // further apart than a late delivery explains (2 s without samples is a stopped radio): samples were lost
+                    if (hi - lo > std::max(4 * kAlignN, (size_t)(2 * rate_))) {
+                        auto& l = a.size() > b.size() ? a : b;
+                        l.erase(l.begin(), l.begin() + (long)(hi - lo));
                     }
                 }
                 if (!realign_) {
@@ -203,11 +219,8 @@ void DiversitySource::worker() {
                         combining_ = ds.locked;
                         state_ = ds.locked ? "combining" : (aligned_ ? "aligned, locking on the signal" : "no common signal found yet: radio A passes through");
                     }
-                    // one queue runs far ahead of the other (a stalled USB link): the pairing of samples is no longer right, measure it again
-                    for (int i = 0; i < 2; i++) {
-                        auto& q = ch_[(size_t)i].q;
-                        if (q.size() > 4 * kAlignN) { q.erase(q.begin(), q.begin() + (long)(q.size() - kAlignN)); realign_ = true; alignTries = 0; }
-                    }
+                    // one queue runs far ahead of the other (a stalled USB link): the pairing may no longer be right, measure it again
+                    if (std::max(ch_[0].q.size(), ch_[1].q.size()) > 4 * kAlignN) { realign_ = true; alignTries = 0; }
                     // not locked for a while (a new signal, a retune the radios did not report, lost samples): look again, at most every 5 s
                     if (combining_) lastLockNs = now;
                     else if (now - lastLockNs > 5000000000LL) { realign_ = true; alignTries = 0; lastLockNs = now; }

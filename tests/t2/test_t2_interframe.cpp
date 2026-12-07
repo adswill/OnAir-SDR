@@ -38,6 +38,7 @@ static void run(const Cfg& c) {
     rx.setPlpCallback([&](const PlpResult& r) { std::lock_guard<std::mutex> k(mu); res.push_back(r); resCur.push_back(cur.load()); });
     std::map<int, std::map<int, std::vector<std::vector<uint8_t>>>> sent;   // plp -> frame (absolute index) the data comes out at -> baseband frames
     std::mt19937 rng(3); dect2::normal_distribution<float> nd(0.f, 1.f);
+    const auto began = std::chrono::steady_clock::now();
     std::vector<cf32> f;
     size_t groupBase = 0;
     const int span = c.pI * c.iJump, frames = c.groups * span;
@@ -79,7 +80,7 @@ static void run(const Cfg& c) {
         if (all) exact.insert(abs);
     }
     int listed = 0; for (auto& p : t.plpList) if (p.id == 1) listed = p.supported ? 1 : -1;
-    printf("%-28s want %d: %d results %d same %d bad, %zu exact, unsupported %zu\n", c.name, c.wantPlp, got, same, bad, exact.size(), t.unsupported.size());
+    printf("%-28s want %d: %d results %d same %d bad, %zu exact, unsupported %zu (%.1f s)\n", c.name, c.wantPlp, got, same, bad, exact.size(), t.unsupported.size(), std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count());
     if (c.overLimit) {
         CHECK(got == 0 && bad == 0, "%s: an over-limit PLP produced %d results (%d bad)", c.name, got, bad);
         CHECK(listed == -1, "%s: PLP list does not flag the PLP that exceeds M_TI", c.name);
