@@ -2735,3 +2735,8 @@ New mode Thuraya (Satellites; family 911, standard 913): receive only, every car
 
 The packet CRC now follows the SCS description (preset 0xFFFF, complemented, low byte first); the old byte order could not accept such a packet.
 PACTOR-III levels 2 to 6 and PACTOR-IV are still not decoded. No real recording confirms the chain.
+
+## 2026-12-07: PACTOR-II phase turn in the packet search (issues 216, 781)
+
+The packet search now finds a constant phase turn of each tone (levels 1 and 2), as the 45 / 225 degree steps of SCS require. Not confirmed on air.
+Not started: PACTOR-III levels 2 to 6 and PACTOR-IV channel coding.
