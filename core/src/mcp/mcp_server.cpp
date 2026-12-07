@@ -3,14 +3,17 @@
 
 // MCP server: JSON-RPC 2.0 dispatch (initialize, tools, resources, prompts, ping), the activity log, the rate limit, the stdio transport and the
 // streamable HTTP host. The tools are in mcp_tools.cpp.
+#include "dect2/common/thread_name.h"
 #include "dect2/engine/engine.h"
 #include "dect2/mcp/mcp.h"
 #include "mcp_internal.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <iostream>
+#include <thread>
 
 namespace dect2 {
 namespace mcp {
@@ -65,7 +68,42 @@ struct Server::Impl {
     double clientAt = -1e9;
     std::string clientName, protocol = "2025-06-18";
 
+    // A recording the assistant started stops by itself at its deadline: a model that forgets stop_recording, or a client that goes away,
+    // would otherwise fill the disk (IQ at a few Msps is tens of MB a second).
+    std::mutex recMu;
+    std::condition_variable recCv;
+    double recDeadline = 0;         // steady clock; 0: none
+    bool recQuit = false;
+    std::thread recThread;
+
     Impl(RemoteApiHost& h, Engine* e, Options o) : host(h), eng(e), opt(std::move(o)) {}
+    ~Impl() {
+        { std::lock_guard<std::mutex> lk(recMu); recQuit = true; }
+        recCv.notify_all();
+        if (recThread.joinable()) recThread.join();
+    }
+
+    void recordingLimit(double sec) {
+        std::lock_guard<std::mutex> lk(recMu);
+        recDeadline = sec > 0 ? steadyNow() + sec : 0;
+        if (sec > 0 && !recThread.joinable()) recThread = dect2::namedThread("onair-mcp-rec", [this] { recordingWatch(); });
+        recCv.notify_all();
+    }
+    void recordingWatch() {
+        std::unique_lock<std::mutex> lk(recMu);
+        while (!recQuit) {
+            if (recDeadline <= 0) { recCv.wait(lk); continue; }
+            const double left = recDeadline - steadyNow();
+            if (left > 0) { recCv.wait_for(lk, std::chrono::duration<double>(left)); continue; }
+            recDeadline = 0;
+            lk.unlock();
+            std::string err;
+            bool ok;
+            { std::lock_guard<std::mutex> tl(toolMu); ok = host.recordStop(err); }
+            record("start_recording", Json(), ok, ok ? "recording stopped by itself: max_seconds reached" : "could not stop the recording at max_seconds: " + err);
+            lk.lock();
+        }
+    }
 
     void record(const std::string& tool, const Json& args, bool ok, const std::string& outcome) {
         Activity a;
@@ -130,7 +168,7 @@ struct Server::Impl {
         if (!args.isNull() && !args.isObj()) return fail("arguments must be an object");
         if (!rateOk()) return fail("Rate limit: more than " + std::to_string(o.maxCallsPerMinute) + " tool calls in a minute. Wait a little.");
         std::lock_guard<std::mutex> tl(toolMu);
-        ToolCtx ctx{host, eng, o};
+        ToolCtx ctx{host, eng, o, [this](double sec) { recordingLimit(sec); }};
         try {
             Json out = tool->fn(ctx, args.isNull() ? Json::object() : args);
             std::string txt = out.dump();

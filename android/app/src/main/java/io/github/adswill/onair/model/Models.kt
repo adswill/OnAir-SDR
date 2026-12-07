@@ -34,12 +34,12 @@ enum class SourceKind(val code: Int) {
 
 /** Sample formats of a raw IQ file; [code] as the JNI bridge numbers them. */
 enum class FileFormat(val code: Int, val extensions: List<String>) {
-    CS8(0, listOf(".cs8", ".s8")), CU8(1, listOf(".cu8", ".u8", ".iq")), CF32(2, listOf(".cf32", ".fc32", ".cfile")),
-    CI16(3, listOf(".ci16", ".cs16", ".s16")), CU16(4, listOf(".cu16"));
+    CS8(0, listOf(".cs8", ".s8", ".sc8", ".ci8")), CU8(1, listOf(".cu8", ".u8", ".iq")), CF32(2, listOf(".cf32", ".fc32", ".cfile", "_fc.raw", "_cf32.iq", "_cf32.raw", "_cf32.bin")),
+    CI16(3, listOf(".ci16", ".cs16", ".s16", ".sc16", ".c16", "_cs16.iq", "_ci16.iq", "_sc16.iq", "_cs16.raw", "_cs16.bin")), CU16(4, listOf(".cu16"));
 
     companion object {
         fun of(code: Int): FileFormat = entries.firstOrNull { it.code == code } ?: CU8
-        fun guess(fileName: String): FileFormat? = fileName.lowercase().let { n -> entries.firstOrNull { f -> f.extensions.any { n.endsWith(it) } } }
+        fun guess(fileName: String): FileFormat? = fileName.lowercase().let { n -> entries.flatMap { f -> f.extensions.map { it to f } }.filter { n.endsWith(it.first) }.maxByOrNull { it.first.length }?.second }
         /** The sample rate a recording's name states ("..._10Msps_...", "2.4Msps", "250ksps"), in Hz; null when it states none. */
         fun rateFromName(fileName: String): Double? =
             Regex("""(\d+(?:[.,]\d+)?)\s*([mk])sps""", RegexOption.IGNORE_CASE).find(fileName)?.let { m ->

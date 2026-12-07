@@ -23,13 +23,13 @@ static const TetraCell* find(const TetraTelemetry& t, int cc) {
     return nullptr;
 }
 
-static TetraTelemetry run(int scene, double snrDb, double cfoHz, double ppm, double rate, int blocks) {
+static TetraTelemetry run(int scene, double snrDb, double cfoHz, double ppm, double rate, int blocks, double centreShiftHz = 0) {
     SynthConfig sc;
     sc.mode = 48; sc.snrDb = snrDb; sc.cfoHz = cfoHz; sc.sroPpm = ppm; sc.modeOpt[0] = scene;
     auto syn = makeTetraSynth(sc, rate);
     TetraReceiver rx;
     rx.configure(rate);
-    rx.setCenterHz(kTetraTestCentreHz);
+    rx.setCenterHz(kTetraTestCentreHz + centreShiftHz);
     const size_t chunk = (size_t)(rate * 0.05);
     std::vector<cf32> buf(chunk);
     uint64_t guard = 0;
@@ -94,6 +94,12 @@ int main() {
               "second carrier: %s", b ? "fields" : "not found");
         if (b) CHECK(b->neighbours.size() == 1 && std::fabs(b->neighbours[0].freqHz - 392.4125e6) < 1, "second carrier's neighbour");
         CHECK(t.cells.size() == 2, "%zu cells", t.cells.size());
+    }
+    // a second carrier of the cell, two channels above the announced main carrier, with the main one not received: its own frequency (#836)
+    {
+        const TetraTelemetry t = run(0, 30, 0, 0, 300e3, 2, 50e3);
+        const TetraCell* c = find(t, 5);
+        CHECK(c && !c->isMain && std::fabs(c->nominalHz - 392.4625e6) < 1e3, "second carrier listed at %.4f MHz", c ? c->nominalHz / 1e6 : 0.0);
     }
     // noise only: nothing
     {

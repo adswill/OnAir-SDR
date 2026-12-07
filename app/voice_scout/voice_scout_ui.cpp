@@ -125,8 +125,8 @@ void stop(App& a) {
         a.engine.wideAllSession().setVoiceAudioFocus(-1, 0);
         a.engine.wideAllSession().setListen(0);
         a.wideAllListen = 0;
-        a.engine.setVoiceScoutExclusiveAudio(false);
     }
+    a.engine.setVoiceScoutExclusiveAudio(false);   // also when the radio is already stopped (a mode switch): the mute outlives it (#845)
     if (H.listenManualId && a.engine.running()) a.engine.wideAllSession().remove(H.listenManualId);
     H.listenManualId = 0;
     H.listenManualHz = 0;

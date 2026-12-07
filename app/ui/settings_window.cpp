@@ -120,6 +120,12 @@ const std::map<std::string, Bind>& binds() {
         NB("updMirrorOn", a.updMirrorOn); SB("updMirror", a.updMirror);
         PS("staleVdl2", -1); PS("staleAcars", -1); PS("staleHfdl", -1); PS("staleAdsb", -1); PS("staleAis", -1); PS("staleUat", -1); PS("staleInmsat", -1); PS("staleCustomMin", 120);
         SB("udpHost", std::string(a.udpHost)); NB("udpPort", a.out.port); NB("udpRtp", a.out.rtp);
+        // rows read straight from the preferences by the code that uses them (#744: a row with no entry here is not shown)
+        SW_PB("modeKeepFreq", false); SW_PI("modeRowText", 0);
+        SW_PB("audioMirrorOn", false); SW_PT("audioMirrorDev"); SW_PF("audioMirrorVol", 100); SW_PB("audioMirrorMuteSpk", false);   // applied each frame by audioControlTick
+        SW_PB("mapMyLoc", true); SW_PB("mapMyLocRings", false);
+        m["mapMyLocRingList"] = Bind{nullptr, nullptr, [](App&) -> std::string { return plat::prefs().getS("mapMyLocRingList", "50,100,200"); },
+                                     [](App&, const std::string& v) { plat::prefs().setS("mapMyLocRingList", v); }};
         // ---- 4.0
         SW_PI("openIn", 0); SW_PI("startFreqMode", 0); SW_PF("startFreqMhz", 100); SW_PB("autoStartRx", false); SW_PB("reduceMotion", false); SW_PI("meterStyle", 0); SW_PB("screenReader", false); SW_PB("screenReaderTree", true); SW_PI("a11yKeyboard", 0); SW_PI("a11yFocusRing", 0); SW_PB("a11ySpeakFocus", true); SW_PB("a11ySpeakDecodes", true); SW_PF("a11ySpeechSpeed", 1.0); SW_PF("a11ySpeechVolume", 100); SW_PB("uiSimpleMenus", false); SW_PB("sliderWheel", true); SW_PF("viewSwitchScale", 1.0); SW_PB("streamerMode", false); SW_PB("streamerHideLocation", true); SW_PB("streamerHideCallsign", false); SW_PB("streamerHideNetwork", true); SW_PB("streamerHidePaths", true); SW_PI("sessionRestore", 0); SW_PI("confirmExit", 0);
         SW_PIA("adsbUnits", 0, adsbui::unitsFromPrefs()); SW_PIA("adsbSpeedUnit", 0, adsbui::unitsFromPrefs());

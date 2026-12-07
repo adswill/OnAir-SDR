@@ -333,7 +333,7 @@ void audioRecordUi(App& a, int part = 0) {
 void audioMonitorUi(App& a) {
     dect2::AudioMonitor& mon = a.engine.monitor();
     dect2::MonitorConfig c;
-    c.on = a.monOn; c.demod = dect2::hfDemodResolve(a.monDemod, a.freqMhz); c.volume = a.monVol; c.device = a.monDev; c.out2 = a.monOut2; c.device2 = a.monDev2;
+    c.on = a.monOn; c.demod = dect2::monitorDemodResolve(a.monDemod, a.freqMhz, a.family); c.volume = a.monVol; c.device = a.monDev; c.out2 = a.monOut2; c.device2 = a.monDev2;
     c.volume2 = a.monVol2; c.latencyMs = a.monLatency; c.yield = a.monYield; c.net = a.monNet; c.port = a.monPort; c.bindAll = a.monBindAll; c.wav = a.monWav;
     static std::string last;
     char key[512];

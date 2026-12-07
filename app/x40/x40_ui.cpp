@@ -45,6 +45,17 @@ using dect2::X40Plot;
 using dect2::X40Row;
 using dect2::X40Telemetry;
 
+// Apply the one numeric placeholder without treating translated text as a printf format.
+std::string x40FormatFloat0(const char* pattern, double value) {
+    char number[32];
+    std::snprintf(number, sizeof number, "%.0f", value);
+    std::string result = pattern ? pattern : "";
+    const std::string placeholder = "%.0f";
+    const size_t pos = result.find(placeholder);
+    if (pos != std::string::npos) result.replace(pos, placeholder.size(), number);
+    return result;
+}
+
 // The one plot helper of the measurement tools: every X40Plot (noise floor per band, Allan deviation, phase noise) is drawn here from the same data,
 // with the axis labels and units it carries, log axes if it asks, and the accent colour (several series fade by their order).
 void x40PlotDraw(const X40Plot& p, int id) {
@@ -181,7 +192,33 @@ template <int V> void tab(App& a) {
     if (!live<V>(a)) { ImGui::TextDisabled("%s", tr(a.engine.running() ? "starting" : "stopped")); return; }
     if constexpr (V == dect2::x40::VlfMsk) vlfNotify(a.rx.x40);
     const X40Telemetry& t = a.rx.x40;
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(t.headline.c_str()); ImGui::PopFont();
+    ImGui::PushFont(a.mono, 0);
+    if constexpr (V == dect2::x40::OokPulse) {
+        int seen = 0, bits = 0, repeats = 0;
+        float halfBit = 0, unit = 0;
+        char mod[96] = {}, data[160] = {};
+        char translatedMod[128] = {};
+        if (t.headline == "waiting for data") ImGui::TextUnformatted(tr("waiting for data"));
+        else if (t.headline == "no OOK frame yet") ImGui::TextUnformatted(tr("no OOK frame yet"));
+        else if (std::sscanf(t.headline.c_str(), "%d frames seen, none with a recognised pattern yet", &seen) == 1)
+            ImGui::Text(tr("%d frames seen, none with a recognised pattern yet"), seen);
+        else if (std::sscanf(t.headline.c_str(), "%95[^,], %d bits: %159[^,], repeated %d time(s)", mod, &bits, data, &repeats) == 4) {
+            const char* translated = mod[0] ? mod : ""; 
+            if (std::strcmp(mod, "PWM (pulse width, fixed bit period)") == 0) translated = tr("PWM (pulse width, fixed bit period)");
+            else if (std::strcmp(mod, "PPM (pulse position, the gap is the bit)") == 0) translated = tr("PPM (pulse position, the gap is the bit)");
+            if (std::sscanf(mod, "Manchester (half-bit %f us)", &halfBit) == 1) {
+                const std::string label = x40FormatFloat0(tr("Manchester (half-bit %.0f us)"), halfBit);
+                std::snprintf(translatedMod, sizeof translatedMod, "%s", label.c_str());
+                translated = translatedMod;
+            } else if (std::sscanf(mod, "PCM / NRZ-like (unit %f us)", &unit) == 1) {
+                const std::string label = x40FormatFloat0(tr("PCM / NRZ-like (unit %.0f us)"), unit);
+                std::snprintf(translatedMod, sizeof translatedMod, "%s", label.c_str());
+                translated = translatedMod;
+            }
+            ImGui::Text(tr("%s, %d bits: %s, repeated %d time(s)"), translated, bits, data, repeats);
+        } else ImGui::TextUnformatted(t.headline.c_str());
+    } else ImGui::TextUnformatted(t.headline.c_str());
+    ImGui::PopFont();
     if constexpr (V == dect2::x40::Evm) evmPanel(t);
     if constexpr (V == dect2::x40::OokPulse) {
         static OokScatterState scatter;
