@@ -2025,7 +2025,7 @@ Export occupancy CSV...	导出占用率为 CSV...
 Export persistent signals CSV...	导出持续信号为 CSV...
 Export picture...	导出图片...
 cannot write the picture	无法写入图片
-Run a sweep: every sweep adds a row to the survey. With "every" set to a few minutes it can run for hours in the background.	开始扫描：每次扫描会为调查增加一行。将“每隔”设为几分钟，可在后台运行数小时。
+Run a sweep: every sweep adds a row to the survey. With "every" set to a few minutes it can run for hours in the background.	每次扫频都会向调查记录添加一行。将“扫描间隔”设为几分钟后，便可让扫描在后台连续运行数小时。
 %zu sweeps over %.1f h	%zu 次扫描，历时 %.1f 小时
 since the previous survey: floor %+.1f dB, occupancy %+.1f%%, %zu new, %zu gone	自上次调查以来：底噪 %+.1f dB，占用率 %+.1f%%，新增 %zu，消失 %zu
 new %.4f MHz, %.0f%% of the time	新增 %.4f MHz，占时间 %.0f%%
@@ -11547,4 +11547,3 @@ Remove this station	删除此电台
 Remove saved station	删除已保存的电台
 Remove "%s" (%.1f MHz) from your saved stations?	确定从已保存的电台中删除“%s”（%.1f MHz）吗？
 Remove this saved station?	确定删除此电台吗？
-Run a sweep: every sweep adds a row to the survey. With \"every\" set to a few minutes it can run for hours in the background.	运行一次扫频就会向调查记录添加一行。将“扫描间隔”设为几分钟后，即可让它在后台连续运行数小时。
