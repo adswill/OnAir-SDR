@@ -246,13 +246,15 @@ int main(int argc, char** argv) {
         nbtvAudio("NBTV 32 lines audio file", nbtvStandard(), false);
         nbtvAudio("NBTV audio turned over", nbtvStandard(), true);
     }
-    if (want("named")) {   // every named mechanical system (issue 73): the decoder on a sound file, then three of them through the radio
+    if (want("named")) {   // every named mechanical system (issue 73): up to 60 lines as a sound file, more through the radio, and three more radio cases
         int n = 0; const NbtvSystem* sy = nbtvSystems(n);
         CHECK(n >= 13, "named systems: only %d in the list", n);
         for (int i = 0; i < n; i++) {
             const NbtvFormat f = sy[i].lines == 32 && sy[i].frameHz == 12.5 ? nbtvStandard() : nbtvMechanical(sy[i].lines, sy[i].frameHz);
             CHECK(f.valid() && f.lines == sy[i].lines, "%s: format not valid (%d lines)", sy[i].name, f.lines);
-            nbtvAudio(sy[i].name, f, false);
+            // a 48 kHz sound file carries up to about 60 lines (the video of more lines is wider than the file's band): the others go through the radio
+            if (f.lines <= 60) nbtvAudio(sy[i].name, f, false);
+            else if (f.lines < 240) nbtvRf(sy[i].name, f, false, 0, 3.0);
         }
         nbtvRf("Baird 240-line AM", nbtvMechanical(240, 25), false, 30e3, 3.0);
         nbtvRf("300-line AM", nbtvMechanical(300, 12.5), false, 0, 3.0);
