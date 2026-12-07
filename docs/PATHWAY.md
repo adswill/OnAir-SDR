@@ -2732,3 +2732,12 @@ New mode Thuraya (Satellites; family 911, standard 913): receive only, every car
 2026-12-07 Map pop-out (#242). The Map window joins Memory and Frequencies as an OS window of its own (Pop out button, own ImGui context, place kept in the "mapWin" setting); View > Reset layout now puts every popped-out window back and forgets its place (winplace::reset, tested in window_place). Docking itself is the app's own dock tree (vendored ImGui has no docking/viewports branch), so true multi-viewport was not adopted. The screen-reader tree already ignores other ImGui contexts (GImGui != gCtx) and only the main window owns the AccessKit adapter, so extra windows cannot touch it. Left: other panels (Passes has a full-screen mode, others hold Begin inside large functions), popping out dock boxes. Manual check: Pop out Map, drag to the second monitor, restart (it returns there), unplug the monitor (first screen), Reset layout, Windows with a screen reader running.
 
 2026-12-07 GitHub issues and pull requests. Merged 19 outside PRs (ruslanjan #814-#825, BG2GGF #842 #843 #849 #850 #852, venglin #846 #847) into main (751283019); #855 (AVS+ SD picture) waits for its author's sign-off. Fixed for 5.2: FM panel rows no longer move (#853), hidden settings shown (#744), airband channel rename and remove (#844), TETRA row frequency (#836), click on a spectrum name tunes (#834), CS16/CF32/CU8 recordings (#841), USRP B2xx with a damaged serial (#804), a receiver left muted after a mode switch (part of #845), Horus audio on USB (#835). Checked by gate, app build and targeted tests on CI; no hardware and not reproduced for #836 and #834. Left: full CI on main already fails 60+ tests; main lacks the 5.1 start-crash hotfix (4f1507696), which also covers the mode-search crash (#854, inferred); #723 auto gain on weak FM, #839, #830, #718, #746, Android #669 #741.
+## 2026-12-07: PACTOR-II packet CRC (issues 216, 781)
+
+The packet CRC now follows the SCS description (preset 0xFFFF, complemented, low byte first); the old byte order could not accept such a packet.
+PACTOR-III levels 2 to 6 and PACTOR-IV are still not decoded. No real recording confirms the chain.
+
+## 2026-12-07: PACTOR-II phase turn in the packet search (issues 216, 781)
+
+The packet search now finds a constant phase turn of each tone (levels 1 and 2), as the 45 / 225 degree steps of SCS require. Not confirmed on air.
+Not started: PACTOR-III levels 2 to 6 and PACTOR-IV channel coding.
