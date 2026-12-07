@@ -953,20 +953,20 @@ void dabScanTab(App& a) {
     App::DabScan& s = a.dabScan;
     dabCensusSection(a);
     const bool run = a.engine.running();
-    { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("Tunes through the 38 Band III channels (5A to 13F) and lists the ensembles with their stations. Channels without DAB are left after 0.7 s, so it takes 30 s to a minute."); ImGui::PopTextWrapPos(); }
+    { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("Tunes through the 38 Band III channels (5A to 13F) and lists the ensembles with their stations. Channels without DAB are left after 0.7 s, so it takes 30 s to a minute.")); ImGui::PopTextWrapPos(); }
     ImGui::Spacing();
     if (!s.running) {
         ImGui::BeginDisabled(!run);
-        if (iconButton(Ic::Scan, "Scan Band III", pal::remap(IM_COL32(32, 96, 140, 255)), pal::remap(IM_COL32(44, 124, 178, 255)))) {
+        if (iconButton(Ic::Scan, tr("Scan Band III"), pal::remap(IM_COL32(32, 96, 140, 255)), pal::remap(IM_COL32(44, 124, 178, 255)))) {
             s.running = true; s.idx = -1; s.t0 = 0; s.results.clear(); s.savedFreq = a.freqMhz;
             dabSelectStation(a, -1, false);
         }
         ImGui::EndDisabled();
-        if (!run) { ImGui::SameLine(); ImGui::TextDisabled("start the receiver first"); }
+        if (!run) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr("start the receiver first")); }
     } else {
-        if (iconButton(Ic::Stop, "Stop scan", IM_COL32(112, 48, 48, 255), IM_COL32(146, 62, 62, 255))) { s.running = false; dabTuneMhz(a, s.savedFreq); }   // back where it was (the radio too, not only the box)
+        if (iconButton(Ic::Stop, tr("Stop scan"), IM_COL32(112, 48, 48, 255), IM_COL32(146, 62, 62, 255))) { s.running = false; dabTuneMhz(a, s.savedFreq); }   // back where it was (the radio too, not only the box)
         ImGui::SameLine(0, 12 * gUi);
-        ImGui::TextDisabled("channel %d of %d", std::max(0, s.idx) + 1, kNumDabCh);
+        ImGui::TextDisabled(tr("channel %d of %d"), std::max(0, s.idx) + 1, kNumDabCh);
         ImGui::ProgressBar((float)(std::max(0, s.idx)) / kNumDabCh, ImVec2(220, ImGui::GetFrameHeight() - 6));
     }
     ImGui::Spacing();
@@ -979,8 +979,8 @@ void dabScanTab(App& a) {
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", note.c_str()); }
     }
     if (ImGui::BeginTable("dscan", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("Channel", ImGuiTableColumnFlags_WidthFixed, 90 * gUi); ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed, 80 * gUi);
-        ImGui::TableSetupColumn("Ensemble"); ImGui::TableSetupColumn("SNR", ImGuiTableColumnFlags_WidthFixed, 70 * gUi); ImGui::TableSetupColumn("Stations");
+        ImGui::TableSetupColumn(tr("Channel"), ImGuiTableColumnFlags_WidthFixed, 90 * gUi); ImGui::TableSetupColumn(tr("MHz"), ImGuiTableColumnFlags_WidthFixed, 80 * gUi);
+        ImGui::TableSetupColumn(tr("Ensemble")); ImGui::TableSetupColumn(tr("SNR"), ImGuiTableColumnFlags_WidthFixed, 70 * gUi); ImGui::TableSetupColumn(tr("Stations"));
         ImGui::TableHeadersRow();
         for (size_t i = 0; i < s.results.size(); i++) {
             const auto& r = s.results[i];
@@ -1000,7 +1000,7 @@ void dabScanTab(App& a) {
         }
         ImGui::EndTable();
     }
-    if (!s.running && s.results.empty()) ImGui::TextDisabled("no scan yet");
+    if (!s.running && s.results.empty()) ImGui::TextDisabled("%s", tr("no scan yet"));
 }
 
 // The scan state machine, called every frame
