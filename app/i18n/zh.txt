@@ -12596,3 +12596,16 @@ Computer clock, with its second set by the station's ticks (right if the clock i
 Computer clock, not yet checked against the station	电脑时钟，尚未与电台比对
 clock correction	时钟修正
 RWM sends no time of day: the date and minute are the computer's, the seconds are the station's	RWM 不发送时刻：日期和分钟来自电脑，秒来自电台
+* heard at the same time as another hopset: a separate radio. The radio ID to hop pattern link is unknown until recordings.	* 与另一个跳频组同时听到：是另一部电台。在有录音之前，电台 ID 与跳频图案的对应关系未知。
+Channels seen	已见信道
+Hop rate	跳频速率
+Hopset	跳频组
+Hopsets	跳频组列表
+Receive only. Motorola DTR / CLR hop follower: only the channel grid is public, so the dwell and hop rate are measured, not decoded. Tested on simulated signals only.	仅接收。Motorola DTR / CLR 跳频跟踪器：只有信道栅格是公开的，因此驻留时间和跳频速率是测量值，并非解码所得。仅用模拟信号测试过。
+Whole span (automatic). Simulated signals only: please send IQ recordings. Voice is not decoded.	整个带宽（自动）。仅限模拟信号：请发送 IQ 录音。不解码语音。
+no bursts heard yet	尚未听到突发
+no hopset heard yet	尚未听到跳频组
+simulated hopper (an assumption, not the real format)	模拟跳频发射机（是假设，并非真实格式）
+Frequency hopper, 902 - 928 MHz	跳频电台，902 - 928 MHz
+Fixed length0Variable length0Raw pulses (OOK remotes)0	固定长度0可变长度0原始脉冲（OOK 遥控器）0
+none015 of 16 bits016 of 16 bits030 of 32 bits0	无016 位中的 15 位016 位中的 16 位032 位中的 30 位0
