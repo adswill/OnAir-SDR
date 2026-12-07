@@ -168,7 +168,7 @@ Nothing on this branch has been compiled. A later session, on mains power:
      rate mismatch rejected
    - a phase-noise case in `test_synth_wide`: 5 slices with a Wiener phase of 30 Hz linewidth per radio; the mismatch with tracking on
      must be clearly better than with it off
-4. **Phase study** (section 6). Write `tests/dsp/study_synth_dvbt.cpp` (short default for ctest, full matrix by environment variable)
+4. **Phase study** (section 6). Write a phase study test in `tests/dsp/` (short default for ctest, full matrix by environment variable)
    and fill in sections 5 and 6 with the measured numbers.
 5. **UI.** Hidden isolated `--shot` of the Group radios window (no real radios: check the empty state and the "Pick at least 2 radios"
    path). Run `test_i18n`: the new strings are untranslated, which is a warning only.
