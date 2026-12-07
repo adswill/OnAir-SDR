@@ -48,7 +48,6 @@ void incognitoBadge() {
     if (!dect2::netgate::active()) return;
     const ImGuiViewport* v = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(ImVec2(v->Pos.x + v->Size.x * 0.5f, v->Pos.y + 2.0f), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
-    ImGui::SetNextWindowViewport(v->ID);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, pal::incognitoFill());
     ImGui::PushStyleColor(ImGuiCol_Text, pal::incognitoLabel());
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 2.0f));
