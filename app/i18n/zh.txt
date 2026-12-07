@@ -11583,3 +11583,6 @@ loading ...	正在加载……
 City	城市
 Network / ensemble	网络 / 复用组
 Your last scan	你上次的扫描结果
+Tunes through the 38 Band III channels (5A to 13F) and lists the ensembles with their stations. Channels without DAB are left after 0.7 s, so it takes 30 s to a minute.	依次扫描 Band III 的 38 个频道（5A 至 13F），并列出各个节目集及其电台。没有 DAB 信号的频道停留 0.7 秒后跳过，因此整个扫描约需 30 秒至 1 分钟。
+Scan Band III	扫描 Band III
+channel %d of %d	频道 %d / %d
