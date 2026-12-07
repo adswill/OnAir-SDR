@@ -5,6 +5,7 @@
 // compiled here as static functions), into an RGBA box of its own that is then rotated onto the picture.
 #include "dect2/ham/ham_sstv_editor.h"
 #include "dect2/ham/ham_sstv.h"
+#include "dect2/ham/ham_sstv_fonts.h"
 #include "dect2/automation/json_mini.h"
 #include "dect2/common/u8file.h"
 #include <algorithm>
@@ -35,11 +36,11 @@ struct Font {
     std::shared_ptr<const std::vector<uint8_t>> data;
     stbtt_fontinfo info{};
     bool ok = false;
-    bool load(std::shared_ptr<const std::vector<uint8_t>> d) {
+    bool load(std::shared_ptr<const std::vector<uint8_t>> d, int face = 0) {
         data = std::move(d);
         ok = false;
-        if (!data || data->empty()) return false;
-        const int off = stbtt_GetFontOffsetForIndex(data->data(), 0);
+        if (!data || data->size() < 12) return false;
+        const int off = stbtt_GetFontOffsetForIndex(data->data(), face);
         ok = off >= 0 && stbtt_InitFont(&info, data->data(), off) != 0;
         return ok;
     }
@@ -120,13 +121,16 @@ struct Renderer::Impl {
         if (it == fonts.end()) {
             auto f = std::make_shared<Font>();
             auto bytes = std::make_shared<std::vector<uint8_t>>();
-            if (FILE* fp = u8fopen(path, "rb")) {
+            std::string file;
+            int face = 0;
+            splitFontSpec(path, file, face);
+            if (FILE* fp = u8fopen(file, "rb")) {
                 uint8_t b[65536];
                 size_t n;
                 while ((n = fread(b, 1, sizeof b, fp)) > 0 && bytes->size() < (48u << 20)) bytes->insert(bytes->end(), b, b + n);
                 fclose(fp);
             }
-            if (!f->load(bytes)) f.reset();
+            if (!f->load(bytes, face)) f.reset();
             it = fonts.emplace(path, f).first;
         }
         if (it->second) return it->second.get();

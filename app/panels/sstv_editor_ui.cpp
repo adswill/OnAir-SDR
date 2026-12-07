@@ -10,6 +10,7 @@
 #include "../platform/platform.h"
 #include "tx_state.h"
 #include "dect2/ham/ham_sstv_editor.h"
+#include "dect2/ham/ham_sstv_fonts.h"
 #include "dect2/ham/ham_sstv_mmsstv.h"
 #include "dect2/hfdig/hfdig_sstv.h"
 #include <algorithm>
@@ -51,6 +52,10 @@ struct Editor {
     bool namesLoaded = false;
     std::string importErr;                // one line, empty when the last import worked
     std::vector<std::string> importNotes;
+    std::vector<ed::SystemFont> fonts;    // read once, the first time the editor is opened
+    bool fontsRead = false;
+    char fontFind[64] = {};
+    std::string tryFont;                  // the font under the mouse in the list: shown on the picture before it is chosen
 };
 
 Editor& E() { static Editor e; return e; }
@@ -114,6 +119,38 @@ std::string baseName(const std::string& p) {
     return k == std::string::npos ? p : p.substr(k + 1);
 }
 
+void readFonts(Editor& e) {
+    if (e.fontsRead) return;
+    e.fontsRead = true;
+    e.fonts = ed::listFonts(ed::systemFontDirs());
+}
+
+// installed fonts by name, with a search box
+bool fontCombo(Editor& e, std::string& spec) {
+    readFonts(e);
+    std::string cur = spec.empty() ? std::string(tr("Standard font")) : baseName(spec);
+    for (const auto& f : e.fonts)
+        if (f.spec == spec) cur = f.name;
+    bool ch = false;
+    ImGui::SetNextItemWidth(220 * gUi);
+    if (!ImGui::BeginCombo(tr("Font"), cur.c_str(), ImGuiComboFlags_HeightLarge)) return false;
+    if (ImGui::IsWindowAppearing()) { e.fontFind[0] = 0; ImGui::SetKeyboardFocusHere(); }
+    ImGui::InputTextWithHint("##fontfind", tr("Search fonts"), e.fontFind, sizeof e.fontFind);
+    auto lower = [](std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; };
+    const std::string want = lower(e.fontFind);
+    auto row = [&](const char* name, const std::string& v) {
+        ImGui::PushID(v.c_str());
+        if (ImGui::Selectable(name, spec == v)) { spec = v; ch = true; }
+        if (ImGui::IsItemHovered()) e.tryFont = v.empty() ? std::string("-") : v;
+        ImGui::PopID();
+    };
+    if (want.empty()) row(tr("Standard font"), std::string());
+    for (const auto& f : e.fonts)
+        if (want.empty() || lower(f.name).find(want) != std::string::npos) row(f.name.c_str(), f.spec);
+    ImGui::EndCombo();
+    return ch;
+}
+
 void addText(Editor& e, const std::string& t, int w, int h) {
     ed::Layer l;
     l.kind = ed::Layer::Text;
@@ -121,6 +158,9 @@ void addText(Editor& e, const std::string& t, int w, int h) {
     l.sizePx = std::max(12, h / 8);
     l.x = w / 8;
     l.y = h / 2 - l.sizePx / 2;
+    readFonts(e);
+    if (const int i = ed::defaultBoldFont(e.fonts); i >= 0) l.fontPath = e.fonts[(size_t)i].spec;
+    l.shadow = true;   // stays readable after SSTV noise
     e.lay.layers.push_back(l);
     e.sel = (int)e.lay.layers.size() - 1;
     e.dirty = true;
@@ -183,9 +223,10 @@ void textOptions(Editor& e, ed::Layer& l) {
     ImGui::SetNextItemWidth(120 * gUi);
     c |= ImGui::SliderInt(tr("Size"), &l.sizePx, 8, 120);
     c |= colorEdit(tr("Colour"), l.color);
-    ImGui::TextUnformatted(tr("Font file"));
-    c |= fileRow("##lfont", l.fontPath);
+    c |= fontCombo(e, l.fontPath);
     if (ImGui::TreeNode(trw("More"))) {
+        ImGui::TextUnformatted(tr("Other font file"));
+        c |= fileRow("##lfont", l.fontPath);
         c |= ImGui::Checkbox(tr("Shadow"), &l.shadow);
         if (l.shadow) { ImGui::SameLine(); c |= colorEdit("##shc", l.shadowColor); }
         c |= ImGui::Checkbox(tr("Gradient"), &l.gradient);
@@ -243,7 +284,8 @@ void sstvEditorPanel(TxUi& s, bool running) {
 
     preview(e, W, H);
 
-    // header bar
+    // header bar (the font list below sets tryFont again while the mouse is over a font)
+    e.tryFont.clear();
     ed::Header& h = e.lay.header;
     bool c = false;
     c |= ImGui::Checkbox(tr("Header bar"), &h.enabled);
@@ -363,12 +405,20 @@ void sstvEditorPanel(TxUi& s, bool running) {
     if (c) e.dirty = true;
 
     // draw, show, write
-    if (e.dirty || !e.img || e.iw != W || e.ih != H) {
+    static std::string shownFont;   // the font the picture was last drawn with while trying one
+    if (e.dirty || !e.img || e.iw != W || e.ih != H || e.tryFont != shownFont) {
         std::vector<uint8_t> rgb;
         e.rend.render(e.lay, W, H, rgb);
+        shownFont = e.tryFont;
+        std::vector<uint8_t> shown = rgb;   // what is sent never includes a font that is only being tried
+        if (!shownFont.empty() && e.sel >= 0 && e.sel < (int)e.lay.layers.size()) {
+            ed::Layout t = e.lay;
+            t.layers[(size_t)e.sel].fontPath = shownFont == "-" ? std::string() : shownFont;
+            e.rend.render(t, W, H, shown);
+        }
         if (!e.img || e.iw != W || e.ih != H) { delete e.img; e.img = gGfx->createImage(W, H, 0xFF000000u); e.iw = W; e.ih = H; }
         std::vector<uint32_t> px((size_t)W * (size_t)H);
-        for (size_t i = 0; i < px.size(); i++) px[i] = 0xFF000000u | rgb[i * 3] | ((uint32_t)rgb[i * 3 + 1] << 8) | ((uint32_t)rgb[i * 3 + 2] << 16);
+        for (size_t i = 0; i < px.size(); i++) px[i] = 0xFF000000u | shown[i * 3] | ((uint32_t)shown[i * 3 + 1] << 8) | ((uint32_t)shown[i * 3 + 2] << 16);
         e.img->update(0, 0, W, H, px.data());
         if (e.send && writeFile(e.outPath, ed::ppmBytes(W, H, rgb))) snprintf(s.file, sizeof s.file, "%s", e.outPath.c_str());
         writeFile(layoutDir() + "/_current.json", ed::toJson(e.lay));

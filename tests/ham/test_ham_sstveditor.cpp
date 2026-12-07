@@ -3,6 +3,8 @@
 
 // SSTV picture editor renderer: header colours, gradient text, slashed zero, rotation, a 1 px move, JSON round trip.
 #include "dect2/ham/ham_sstv_editor.h"
+#include "dect2/ham/ham_sstv_fonts.h"
+#include <filesystem>
 #include "../common/test_util.h"
 #include <cstdio>
 #include <fstream>
@@ -21,7 +23,32 @@ static std::shared_ptr<const std::vector<uint8_t>> readFont() {
 }
 static int inkCount(const std::vector<uint8_t>& a, const std::vector<uint8_t>& bg) { int n = 0; for (size_t i = 0; i < a.size(); i += 3) if (memcmp(&a[i], &bg[i], 3)) n++; return n; }
 
+static void fontList() {
+    namespace fs = std::filesystem;
+    const fs::path d = fs::temp_directory_path() / "onair_sstv_fonts_test";
+    fs::remove_all(d);
+    fs::create_directories(d);
+    const auto good = readFont();
+    CK(good != nullptr);
+    std::ofstream(d / "good.ttf", std::ios::binary).write((const char*)good->data(), (std::streamsize)good->size());
+    std::ofstream(d / "cut.ttf", std::ios::binary).write((const char*)good->data(), 2000);
+    std::ofstream(d / "junk.otf", std::ios::binary) << "this is not a font at all";
+    const auto f = listFonts({d.string(), (d / "missing").string()});
+    CK(f.size() == 1);
+    CK(!f.empty() && f[0].name.rfind("Inter", 0) == 0);
+    CK(defaultBoldFont(f) == 0 && defaultBoldFont({}) == -1);
+    CK(defaultBoldFont({{"A", "a", false}, {"Arial Bold", "b", true}}) == 1);
+    std::string p;
+    int face = -1;
+    splitFontSpec("/x/y.ttc#3", p, face);
+    CK(p == "/x/y.ttc" && face == 3);
+    splitFontSpec("/a#b/y.ttf", p, face);
+    CK(p == "/a#b/y.ttf" && face == 0);
+    fs::remove_all(d);
+}
+
 int main() {
+    fontList();
     Renderer r;
     CK(r.setDefaultFont(readFont()));
     const int W = 320, H = 256;
