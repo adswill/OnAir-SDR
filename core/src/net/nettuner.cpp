@@ -3,6 +3,7 @@
 
 #include "dect2/common/thread_name.h"
 #include "dect2/net/nettuner.h"
+#include "dect2/net/net_proto.h"
 #include "dect2/tv/hls.h"
 #include "dect2/common/platform.h"
 #include "netcompat.h"
@@ -43,7 +44,7 @@ std::string xmlEscape(const std::string& s) {
     }
     return o;
 }
-std::string jsonEscape(const std::string& s) {
+std::string tunerJsonEscape(const std::string& s) {
     std::string o;
     for (unsigned char c : s) {
         if (c == '"' || c == '\\') { o += '\\'; o += (char)c; }
@@ -215,7 +216,7 @@ struct NetTuner::Impl {
 
     bool authorised(const std::string& query) const {
         if (cfg.key.empty()) return true;
-        return query.find("key=" + cfg.key) != std::string::npos;
+        return netp::ctEqual(netp::queryParam(query, "key"), cfg.key);   // the whole parameter, not a piece of the query
     }
 
     static std::string respond(int code, const char* type, const std::string& body) {
@@ -348,14 +349,14 @@ struct NetTuner::Impl {
             x += "</tv>\n";
             reply(200, "application/xml", x);
         } else if (path == "/discover.json") {
-            reply(200, "application/json", "{\"FriendlyName\":\"" + jsonEscape(cfg.name) + "\",\"Manufacturer\":\"OnAir\",\"ModelNumber\":\"HDTC-2US\",\"FirmwareName\":\"hdhomerun_atsc\",\"FirmwareVersion\":\"20240101\",\"DeviceID\":\"0A1B2C3D\",\"DeviceAuth\":\"onair\",\"TunerCount\":1,\"BaseURL\":\"" + base + "\",\"LineupURL\":\"" + base + "/lineup.json\"}");
+            reply(200, "application/json", "{\"FriendlyName\":\"" + tunerJsonEscape(cfg.name) + "\",\"Manufacturer\":\"OnAir\",\"ModelNumber\":\"HDTC-2US\",\"FirmwareName\":\"hdhomerun_atsc\",\"FirmwareVersion\":\"20240101\",\"DeviceID\":\"0A1B2C3D\",\"DeviceAuth\":\"onair\",\"TunerCount\":1,\"BaseURL\":\"" + base + "\",\"LineupURL\":\"" + base + "/lineup.json\"}");
         } else if (path == "/lineup_status.json") {
             reply(200, "application/json", "{\"ScanInProgress\":0,\"ScanPossible\":0,\"Source\":\"Antenna\",\"SourceList\":[\"Antenna\"]}");
         } else if (path == "/lineup.json") {
             std::string j = "[";
             for (size_t i = 0; i < svc.size(); i++) {
                 if (i) j += ",";
-                j += "{\"GuideNumber\":\"" + std::to_string(svc[i]->lcn ? svc[i]->lcn : svc[i]->id) + "\",\"GuideName\":\"" + jsonEscape(svc[i]->name) + "\",\"URL\":\"" + base + "/stream/" + std::to_string(svc[i]->id) + keyQ + "\"}";
+                j += "{\"GuideNumber\":\"" + std::to_string(svc[i]->lcn ? svc[i]->lcn : svc[i]->id) + "\",\"GuideName\":\"" + tunerJsonEscape(svc[i]->name) + "\",\"URL\":\"" + base + "/stream/" + std::to_string(svc[i]->id) + keyQ + "\"}";
             }
             reply(200, "application/json", j + "]");
         } else if (path == "/" || path == "/index.html") {

@@ -102,6 +102,8 @@ struct FaxDecoder::State {
     static constexpr int kBins = 61;             // 200 .. 800 Hz in 10 Hz steps
     int toneKind = 0, toneRun = 0, toneMiss = 0, toneFired = 0, toneNone = 0;
     int64_t toneOnset = 0;
+    bool toneKeyed = false;                      // the tone is the carrier keyed between black and white
+    double toneTune = 0;                         // keyed start tone: mean of the discriminator minus the centre (the mistuning)
     double toneFSum = 0, toneRefF = 0;
 
     // Line lock and image.
@@ -437,6 +439,40 @@ struct FaxDecoder::State {
     }
 
     // ---- tone detector ----
+    // Looks for a tone line in the window in xw (mean removed, Hann weighted); returns the kind (1 start 300, 2 start 675, 3 stop 450),
+    // 0 when there is none. fTone and amp (the line's amplitude) come back for the caller.
+    int classifyWindow(double pwr, double& fTone, double& r, double& amp) const {
+        if (!(pwr > 1e-12)) return 0;
+        double mag[kBins];
+        int bp = 0;
+        for (int b = 0; b < kBins; b++) {
+            const float* c = &ctab[static_cast<size_t>(b) * Nw];
+            const float* s = &stab[static_cast<size_t>(b) * Nw];
+            float re = 0, im = 0;
+            for (int i = 0; i < Nw; i++) { re += xw[i] * c[i]; im += xw[i] * s[i]; }
+            mag[b] = std::sqrt(static_cast<double>(re) * re + static_cast<double>(im) * im);
+            if (mag[b] > mag[bp]) bp = b;
+        }
+        if (!(mag[bp] > 0)) return 0;
+        double delta = 0;
+        if (bp > 0 && bp < kBins - 1 && mag[bp - 1] > 0 && mag[bp + 1] > 0) {
+            const double l = std::log(mag[bp - 1]), c0 = std::log(mag[bp]), rr = std::log(mag[bp + 1]);
+            const double den = l - 2 * c0 + rr;
+            if (den < 0) delta = std::min(0.5, std::max(-0.5, 0.5 * (l - rr) / den));
+        }
+        fTone = 200.0 + 10.0 * (bp + delta);
+        // Hann window scalloping at a fractional bin offset: sinc(d) / (1 - d^2).
+        const double dd = std::fabs(delta);
+        const double g = dd < 1e-9 ? 1.0 : (std::sin(kPi * dd) / (kPi * dd)) / (1 - dd * dd);
+        amp = 2.0 * mag[bp] / (hannSum * g);
+        r = std::min(0.999, 0.5 * amp * amp / pwr);
+        if (r < 0.35) return 0;
+        if (std::fabs(fTone - 300) <= 55) return 1;
+        if (std::fabs(fTone - 675) <= 55) return 2;
+        if (std::fabs(fTone - 450) <= 55) return 3;
+        return 0;
+    }
+
     void toneBlock() {
         // Linearise the ring (oldest first) and remove the mean.
         double mean = 0;
@@ -453,35 +489,36 @@ struct FaxDecoder::State {
             xw[i] = v * hann[i];
         }
         pwr /= Nw;
-        double mag[kBins];
-        int bp = 0;
-        for (int b = 0; b < kBins; b++) {
-            const float* c = &ctab[static_cast<size_t>(b) * Nw];
-            const float* s = &stab[static_cast<size_t>(b) * Nw];
-            float re = 0, im = 0;
-            for (int i = 0; i < Nw; i++) { re += xw[i] * c[i]; im += xw[i] * s[i]; }
-            mag[b] = std::sqrt(static_cast<double>(re) * re + static_cast<double>(im) * im);
-            if (mag[b] > mag[bp]) bp = b;
-        }
-        int kind = 0;
-        double fTone = 0, r = 0;
-        if (pwr > 1e-12 && mag[bp] > 0) {
-            double delta = 0;
-            if (bp > 0 && bp < kBins - 1 && mag[bp - 1] > 0 && mag[bp + 1] > 0) {
-                const double l = std::log(mag[bp - 1]), c0 = std::log(mag[bp]), rr = std::log(mag[bp + 1]);
-                const double den = l - 2 * c0 + rr;
-                if (den < 0) delta = std::min(0.5, std::max(-0.5, 0.5 * (l - rr) / den));
-            }
-            fTone = 200.0 + 10.0 * (bp + delta);
-            // Hann window scalloping at a fractional bin offset: sinc(d) / (1 - d^2).
-            const double dd = std::fabs(delta);
-            const double g = dd < 1e-9 ? 1.0 : (std::sin(kPi * dd) / (kPi * dd)) / (1 - dd * dd);
-            const double amp = 2.0 * mag[bp] / (hannSum * g);
-            r = std::min(0.999, 0.5 * amp * amp / pwr);
-            if (r >= 0.35) {
-                if (std::fabs(fTone - 300) <= 55) kind = 1;
-                else if (std::fabs(fTone - 675) <= 55) kind = 2;
-                else if (std::fabs(fTone - 450) <= 55) kind = 3;
+        double fTone = 0, r = 0, amp = 0;
+        int kind = classifyWindow(pwr, fTone, r, amp);
+        double dTune = 0;
+        bool keyed = false;
+        if (kind == 0) {
+            // Real stations send the stop tone keyed: the carrier switches between black (1500 Hz) and white (2300 Hz) at 300, 450 or
+            // 675 Hz, so the audio has no line at 450 Hz. The discriminator output does (only the stop tone is looked for here: the phasing that follows the start tone finds the picture without it). A picture rarely swings full
+            // scale at one steady rate, so a line of at least 40 % of the black-to-white swing is needed here. The wide filter keeps the edges.
+            const int64_t a = nAud - Nw - base;
+            if (a >= 0 && static_cast<size_t>(a + Nw) < cumW.size()) {
+                double fm = 0;
+                for (int i = 0; i < Nw; i++) {
+                    const double f = cumW[static_cast<size_t>(a + i + 1)] - cumW[static_cast<size_t>(a + i)];
+                    xw[i] = static_cast<float>(f);
+                    fm += f;
+                }
+                fm /= Nw;
+                double pf = 0;
+                for (int i = 0; i < Nw; i++) {
+                    const float v = xw[i] - static_cast<float>(fm);
+                    pf += static_cast<double>(v) * v;
+                    xw[i] = v * hann[i];
+                }
+                pf /= Nw;
+                double fT = 0, rr = 0, am = 0;
+                const int k = classifyWindow(pf, fT, rr, am);
+                if (k == 3 && am >= 0.4 * (kWhiteHz - kBlackHz)) {
+                    kind = k; fTone = fT; r = rr; keyed = true;
+                    dTune = fm - kCentreHz;
+                }
             }
         }
         if (kind) {
@@ -493,6 +530,7 @@ struct FaxDecoder::State {
             toneRun++;
             toneMiss = 0;
             toneFSum += fTone;
+            if (keyed && toneKeyed) toneTune += (dTune - toneTune) / toneRun;
         } else if (kind != 0) {
             toneKind = kind;
             toneRun = 1;
@@ -501,6 +539,8 @@ struct FaxDecoder::State {
             toneFSum = fTone;
             toneRefF = fTone;
             toneNone = 0;
+            toneKeyed = keyed;
+            toneTune = dTune;
         } else if (toneRun > 0 && toneMiss < 1) {
             toneMiss++;
         } else {
@@ -516,7 +556,7 @@ struct FaxDecoder::State {
                 toneFired = toneKind;
                 const double fMean = toneFSum / toneRun;
                 if (toneKind == 3) onStopTone(toneOnset);
-                else onStartTone(toneKind, toneOnset, fMean - (toneKind == 1 ? 300.0 : 675.0));
+                else onStartTone(toneKind, toneOnset, toneKeyed ? 0.0 : fMean - (toneKind == 1 ? 300.0 : 675.0));
             }
         }
     }
@@ -597,7 +637,10 @@ struct FaxDecoder::State {
         if (st.state == 2) imageLines();
         else if (st.state == 1 && locked) phasingLines();
         if (st.state == 3 && rowIdx > 0 && imgW > 0) applyManual();   // the slant slider also straightens a finished picture
-        if ((st.state == 0 || st.state == 3) && !locked && nAud >= freeNext) freeSearch();
+        // While a stop tone is on (keyed, its edges look like lines) no new picture may start from it, nor from its history afterwards.
+        const bool stopTone = toneKind == 3 && (toneRun > 0 || toneFired == 3);
+        if (stopTone) freeFrom = nAud;
+        if ((st.state == 0 || st.state == 3) && !locked && !stopTone && nAud >= freeNext) freeSearch();
         st.width = imgW;
         st.blackHz = fbAvg;
     }
@@ -1180,6 +1223,7 @@ struct FaxAudioSource::State {
     int W;
     FaxImage chart;
     double tStart = 5, tPhase = 30, tStop = 5, tBlack = 10;
+    bool keyed = false;
     double secLen[6] = {0, 0, 0, 0, 0, 0};
     double spl = 0;
     int sec = 0;
@@ -1198,9 +1242,16 @@ struct FaxAudioSource::State {
         planned = true;
     }
 
+    // The stop tone is the carrier itself (a pure sine at 450 Hz) or, as stations send it, the carrier keyed between black and
+    // white at that rate. The start tones are always pure sines here.
+    double tone(double hz) const {
+        if (!keyed || hz != 450.0) return hz;
+        return std::fmod(pos * hz / fs, 1.0) < 0.5 ? kBlackHz : kWhiteHz;
+    }
+
     double freqNow() const {
         switch (sec) {
-        case 0: return ioc == 288 ? 675.0 : 300.0;
+        case 0: return tone(ioc == 288 ? 675.0 : 300.0);
         case 1: {
             const double lp = pos / spl;
             const double fr = lp - std::floor(lp);
@@ -1214,7 +1265,7 @@ struct FaxAudioSource::State {
             const int col = std::min(W - 1, static_cast<int>(fr * W));
             return kBlackHz + (kWhiteHz - kBlackHz) * chart.pix[static_cast<size_t>(row) * W + col] / 255.0;
         }
-        case 4: return 450.0;
+        case 4: return tone(450.0);
         default: return kBlackHz;
         }
     }
@@ -1238,6 +1289,8 @@ void FaxAudioSource::setTiming(double startToneS, double phasingS, double stopTo
     s_->tBlack = std::max(0.0, blackS);
     s_->planned = false;
 }
+
+void FaxAudioSource::setKeyedTones(bool on) { s_->keyed = on; }
 
 void FaxAudioSource::generate(float* audio, size_t n) {
     State& S = *s_;

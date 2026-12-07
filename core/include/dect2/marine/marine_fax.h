@@ -72,6 +72,9 @@ public:
     // and black after the stop tone; defaults 5, 30, 5, 10 (fldigi wefax.cxx sends the same stop and black times).
     // Call before the first generate().
     void setTiming(double startToneS, double phasingS, double stopToneS, double blackS);
+    // Send the stop tone the way stations do: the carrier keyed between black and white at the tone's rate
+    // (default: a pure audio tone). Call before the first generate().
+    void setKeyedTones(bool on);
 private:
     struct State;
     std::unique_ptr<State> s_;

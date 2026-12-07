@@ -100,6 +100,7 @@ bool Engine::retune(const TuneSettings& tune) {
         if (lastDev_.kind != DeviceInfo::File) rxZw_.setCenterHz(radioTune(tune).centerHz);
         rxZw_.setDialHz(tune.centerHz);
         if (lastDev_.kind != DeviceInfo::File) rxThuraya_.setDialFreqHz(tune.centerHz);   // Thuraya: carrier numbers
+        if (lastDev_.kind != DeviceInfo::File) rxDtr_.setDialFreqHz(tune.centerHz);   // DTR: which grid channels are in view
         if (lastDev_.kind != DeviceInfo::File) rxCd_.setCenterHz(radioTune(tune).centerHz);
         if (lastDev_.kind != DeviceInfo::File) rxWmb_.setCenterHz(radioTune(tune).centerHz);
         if (lastDev_.kind != DeviceInfo::File) rxDw_.setCenterHz(radioTune(tune).centerHz);
@@ -174,6 +175,7 @@ bool Engine::retuneReset(const TuneSettings& tune) {
         if (lastDev_.kind != DeviceInfo::File) rxZw_.setCenterHz(radioTune(tune).centerHz);
         rxZw_.setDialHz(tune.centerHz);
         if (lastDev_.kind != DeviceInfo::File) rxThuraya_.setDialFreqHz(tune.centerHz);   // Thuraya: carrier numbers
+        if (lastDev_.kind != DeviceInfo::File) rxDtr_.setDialFreqHz(tune.centerHz);   // DTR: which grid channels are in view
         if (lastDev_.kind != DeviceInfo::File) rxCd_.setCenterHz(radioTune(tune).centerHz);
         if (lastDev_.kind != DeviceInfo::File) rxWmb_.setCenterHz(radioTune(tune).centerHz);
         if (lastDev_.kind != DeviceInfo::File) rxDw_.setCenterHz(radioTune(tune).centerHz);

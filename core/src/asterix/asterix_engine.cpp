@@ -358,11 +358,7 @@ bool AsterixReceiver::startUdp(int port, bool lan, const std::string& group, std
     p.udpThread = std::thread([ip, s]() {
         std::vector<uint8_t> buf(65536);
         while (!ip->udpStop.load()) {
-            fd_set rd;
-            FD_ZERO(&rd);
-            FD_SET(s, &rd);
-            timeval tv{0, 200000};
-            const int r = ::select((int)s + 1, &rd, nullptr, nullptr, &tv);
+            const int r = sockWait(s, false, 200);
             if (r <= 0) continue;
             const long long n = ::recvfrom(s, (char*)buf.data(), (int)buf.size(), 0, nullptr, nullptr);
             if (n <= 0) continue;

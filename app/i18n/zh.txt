@@ -12591,3 +12591,12 @@ SEND TO SIMTX	发送到 SimTX
 Sends the signal into SimTX, which transmits it on its own frequency.	将信号送入 SimTX，由它在自己的频率上发射。
 SimTX on this computer	本机上的 SimTX
 Receive from SimTX: in SimTX open the Receive tab and press Start RX, then press Connect here. SimTX's public receiver is argon.simtx.net, port 1240.	从 SimTX 接收：在 SimTX 中打开 Receive 标签页并按 Start RX，然后在这里按“连接”。SimTX 的公共接收机是 argon.simtx.net，端口 1240。
+Copy share link	复制共享链接
+Paste it into Add network radio on the other OnAir. Other computers need the token.	在另一台 OnAir 的“添加网络电台”中粘贴它。其他计算机需要令牌。
+Require a token from other computers	要求其他计算机提供令牌
+Only OnAir can send the token: SDR#, SDR++ and GQRX cannot connect.	只有 OnAir 能发送令牌：SDR#、SDR++ 和 GQRX 无法连接。
+Anyone on this network can listen to the radio.	此网络上的任何人都可以收听该电台。
+Share token	共享令牌
+only for another OnAir's LAN share	仅用于另一台 OnAir 的局域网共享
+About the share token	关于共享令牌
+Another OnAir SDR that shares its radio on the network asks for a token; its Share dialog has a link to copy. Paste the link into Address and the address, port and token are filled in. Leave this blank for rtl_tcp, SDR++ and every other server.	在网络上共享其电台的另一台 OnAir SDR 会要求令牌；其共享对话框中有可复制的链接。将链接粘贴到“地址”中，地址、端口和令牌会自动填入。对于 rtl_tcp、SDR++ 和其他所有服务器，请留空。

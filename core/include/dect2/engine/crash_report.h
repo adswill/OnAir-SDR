@@ -20,6 +20,8 @@ bool lastRunCrashed(std::string& reportPath);
 
 // The dump (stacks of all threads, debug_dump.h) of the crash lastRunCrashed() found; empty when there is none.
 std::string lastCrashDump();
+// The first line of the newest crash report ("OnAir SDR 5.1 crashed: ..."), whether or not the last run crashed; empty when there is none.
+std::string lastReportHead();
 
 // Startup guard: install() also counts the previous starts in a row that ended (crash, hang, kill) before startupDone() was called.
 // The program can then start with safer settings instead of crashing the same way on every start.

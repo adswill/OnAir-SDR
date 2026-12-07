@@ -153,9 +153,7 @@ struct OutputManager::Impl {
         const std::string key = c.httpKey;
         hthread = std::thread([this, l, key] {
             while (hrun) {
-                fd_set rd; FD_ZERO(&rd); FD_SET(l, &rd);
-                timeval tv{0, 100000};
-                if (select((int)l + 1, &rd, nullptr, nullptr, &tv) <= 0) continue;
+                if (sockWait(l, false, 100) <= 0) continue;
                 sock_t c = accept(l, nullptr, nullptr);
                 if (c == kBadSock) continue;
                 // the request line and headers (at most 2 s, 4 KB)
@@ -163,9 +161,7 @@ struct OutputManager::Impl {
                 const auto t0 = Clock::now();
                 char b[512];
                 while (req.find("\r\n\r\n") == std::string::npos && req.size() < 4096 && Clock::now() - t0 < std::chrono::seconds(2)) {
-                    fd_set r2; FD_ZERO(&r2); FD_SET(c, &r2);
-                    timeval t2{0, 100000};
-                    if (select((int)c + 1, &r2, nullptr, nullptr, &t2) <= 0) continue;
+                    if (sockWait(c, false, 100) <= 0) continue;
                     const long long n = sockRecv(c, b, sizeof b);
                     if (n <= 0) break;
                     req.append(b, (size_t)n);
