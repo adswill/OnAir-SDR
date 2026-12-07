@@ -12764,3 +12764,7 @@ No picture on the clipboard	剪贴板中没有图片
 Could not copy the picture	无法复制图片
 Fill	填满
 Rotate 90	旋转 90°
+Date, UTC	日期和 UTC
+Reply with last picture	用上一张图片回复
+Outline	描边
+Save as preset	存为预设
