@@ -16,22 +16,23 @@ struct OokScatterState {
 
 inline void ookScatterPanel(const std::vector<dect2::ookscatter::Burst>& bursts, int current, OokScatterState& S) {
     using namespace dect2::ookscatter;
-    ImGui::TextUnformatted("On / off time scatter");
+    ImGui::TextUnformatted(tr("On / off time scatter"));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(110 * gUi);
-    const char* const kSel[] = {"Current burst", "Last N bursts", "All bursts"};
+    const char* const kSel[] = {tr("Current burst"), tr("Last N bursts"), tr("All bursts")};
     ImGui::Combo("##oksel", &S.sel, kSel, 3);
     if (S.sel == 1) { ImGui::SameLine(); ImGui::SetNextItemWidth(70 * gUi); ImGui::InputInt("##okn", &S.lastN, 0, 0); S.lastN = std::max(1, std::min(500, S.lastN)); }
     ImGui::SameLine();
-    ImGui::Checkbox("Log axes", &S.logScale);
+    ImGui::Checkbox(tr("Log axes"), &S.logScale);
     const Sel sel = S.sel == 0 ? Sel::Current : S.sel == 1 ? Sel::LastN : Sel::All;
     const std::vector<Pair> pts = collect(bursts, sel, S.lastN, current);
     const Result res = analyse(pts);
     ImGui::SameLine();
-    if (ImGui::SmallButton("Copy CSV")) ImGui::SetClipboardText(csv(pts).c_str());
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Copy every (on, off) pair in microseconds as CSV.");
-    if (pts.empty()) { ImGui::TextDisabled("no pulses yet"); return; }
-    ImGui::Text("%d points, %zu cluster(s), encoding: %s", res.points, res.clusters.size(), res.guess.c_str());
+    if (ImGui::SmallButton(tr("Copy CSV"))) ImGui::SetClipboardText(csv(pts).c_str());
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Copy every (on, off) pair in microseconds as CSV."));
+    if (pts.empty()) { ImGui::TextDisabled("%s", tr("no pulses yet")); return; }
+    const char* encoding = res.guess == "unknown" ? tr("unknown") : res.guess == "PWM" ? tr("PWM") : res.guess == "PPM" ? tr("PPM") : res.guess == "Manchester" ? tr("Manchester") : res.guess.c_str();
+    ImGui::Text(tr("%d points, %zu cluster(s), encoding: %s"), res.points, res.clusters.size(), encoding);
     float lo, hi;
     range(pts, lo, hi);
     const float W = std::min(ImGui::GetContentRegionAvail().x, 420 * gUi), H = 220 * gUi, pad = 34 * gUi;
@@ -52,8 +53,8 @@ inline void ookScatterPanel(const std::vector<dect2::ookscatter::Burst>& bursts,
         dl->AddText(ImVec2(px(v) - 8 * gUi, b.y + 2 * gUi), txt, t);
         dl->AddText(ImVec2(o.x + 2 * gUi, py(v) - 6 * gUi), txt, t);
     }
-    dl->AddText(ImVec2(b.x - 60 * gUi, b.y + 16 * gUi), txt, "on (us)");
-    dl->AddText(ImVec2(o.x + 2 * gUi, a.y - 2 * gUi), txt, "off");
+    dl->AddText(ImVec2(b.x - 60 * gUi, b.y + 16 * gUi), txt, tr("on time (us)"));
+    dl->AddText(ImVec2(o.x + 2 * gUi, a.y - 2 * gUi), txt, tr("off time (us)"));
     const ImU32 pal3[] = {IM_COL32(80, 170, 255, 200), IM_COL32(255, 170, 60, 200), IM_COL32(110, 220, 120, 200), IM_COL32(230, 100, 150, 200), IM_COL32(190, 140, 255, 200), IM_COL32(220, 220, 90, 200)};
     for (size_t i = 0; i < pts.size(); i++) {
         const int l = res.label[i];
@@ -65,5 +66,5 @@ inline void ookScatterPanel(const std::vector<dect2::ookscatter::Burst>& bursts,
         dl->AddText(ImVec2(px(c.onUs) + 5 * gUi, py(c.offUs) - 14 * gUi), IM_COL32(255, 255, 255, 230), t);
     }
     ImGui::Dummy(ImVec2(W, H));
-    for (const Cluster& c : res.clusters) ImGui::TextDisabled("on / off %s", clusterText(c).c_str());
+    for (const Cluster& c : res.clusters) ImGui::TextDisabled(tr("on / off %.0f / %.0f us (%d, jitter %.0f%%)"), c.onUs, c.offUs, c.n, 100.f * std::max(c.onJitter, c.offJitter));
 }

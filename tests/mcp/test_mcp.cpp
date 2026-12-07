@@ -8,11 +8,13 @@
 #include "../../core/src/net/tcp_client.h"
 #include "../../server/server_config.h"
 #include "../../server/server_host.h"
+#include "../../core/src/mcp/mcp_internal.h"
 #include "dect2/mcp/mcp.h"
 #include "dect2/net/remote_api.h"
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <sstream>
 #include <thread>
 using namespace dect2;
@@ -400,6 +402,33 @@ static void testActivityAndLimits(ServerHost& host, Server& s) {
     (void)host;
 }
 
+// ---------------------------------------------------------------- a recording the assistant started stops by itself
+static void testRecordingLimit(ServerHost& host, Server& s, const std::string& recDir) {
+    Client c{s};
+    bool err = false;
+    std::string txt;
+    (void)host;
+    c.call("start_receiver", obj(), &err, &txt);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    c.call("start_recording", obj().setStr("kind", "iq").setNum("max_seconds", 0.5), &err, &txt);
+    CHECK(err && txt.find("1 to 3600") != std::string::npos, "max_seconds is validated: %s", txt.c_str());
+    Json r = c.call("start_recording", obj().setStr("kind", "iq").setNum("max_seconds", 1), &err, &txt);
+    CHECK(!err && r.numOr("stops_by_itself_after_s", 0) == 1, "start_recording says when it stops: %s", txt.c_str());
+    const Json* rec = r.get("recording");
+    CHECK(rec && !rec->has("path") && rec->strOr("file").find_first_of("/\\") == std::string::npos && !rec->strOr("file").empty(),
+          "the recording is named, its folder is not shown: %s", txt.c_str());
+    c.call("start_recording", obj().setStr("kind", "iq"), &err, &txt);
+    CHECK(err && txt.find(recDir) == std::string::npos && txt.find_first_of("/\\") == std::string::npos, "a second start names no folder: %s", txt.c_str());
+    std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+    r = c.call("get_recording_status", obj(), &err, &txt);
+    CHECK(!err && r.get("recording") && !r.get("recording")->boolOr("recording", true), "the recording stopped by itself after max_seconds: %s", txt.c_str());
+    bool logged = false;
+    for (const Activity& a : s.activity()) if (a.outcome.find("max_seconds reached") != std::string::npos) logged = true;
+    CHECK(logged, "the automatic stop is in the activity log");
+    std::error_code ec;
+    std::filesystem::remove_all(recDir, ec);
+}
+
 static void testTxSwitch(ServerHost& host) {
     Options o;
     o.allowTx = true;
@@ -504,6 +533,68 @@ static void testHttp(Server& s) {
     srv.configure(RemoteApiConfig{});
 }
 
+// ---------------------------------------------------------------- the radio's DC spike is not a signal
+// A host whose spectrum is flat noise with a HackRF-like DC spike (about 4 kHz wide, 50 dB) on the centre, optionally a station elsewhere or a
+// wide one on the centre, and whose decoder says it is locked (an FM decoder does lock onto the spike).
+struct DcHost : RemoteApiHost {
+    bool station = false, wideOnCentre = false;
+    std::string statusJson() override { return "{\"running\":true,\"frequencyHz\":438600000,\"sampleRateHz\":4000000,\"family\":7,\"mode\":\"FM broadcast\"}"; }
+    std::string devicesJson() override { return "[]"; }
+    std::string modesJson() override { return "[]"; }
+    std::string telemetryJson(uint64_t& seq) override { seq = 1; return "{\"locked\":true,\"snrDb\":42}"; }
+    std::string spectrumJson(int bins, uint64_t& seq) override {
+        seq = 1;
+        const int n = bins > 0 ? bins : 512;
+        std::string d;
+        for (int i = 0; i < n; i++) {
+            double v = -85 + 0.5 * std::sin(i * 1.7);
+            if (std::abs(i - n / 2) <= 0 || i == n / 2 - 1) v = -35;            // the spike: two bins of 7.8 kHz at 512 bins
+            if (station && i >= n / 5 && i <= n / 5 + 2) v = -60;              // a narrow station about 1.2 MHz below the centre
+            if (wideOnCentre && std::abs(i - n / 2) <= 16) v = -40;            // a 250 kHz wide station tuned onto the centre
+            d += (i ? "," : "") + std::to_string(v);
+        }
+        return "{\"centerHz\":438600000,\"sampleRateHz\":4000000,\"rmsDbfs\":-32,\"clipFraction\":0,\"dbfs\":[" + d + "]}";
+    }
+    bool start(int, std::string&) override { return true; }
+    bool stop(std::string&) override { return true; }
+    bool setMode(int, const std::string&, std::string&) override { return true; }
+    bool setFrequencyHz(double, std::string&) override { return true; }
+    bool setSampleRateHz(double, std::string&) override { return true; }
+    bool setGainDb(double, std::string&) override { return true; }
+};
+
+static void testDcSpike() {
+    CHECK(dcSpikeAt(0, 4400, 4e6) && dcSpikeAt(3e3, 2e3, 4e6), "a narrow line on the centre is the DC spike");
+    CHECK(!dcSpikeAt(0, 15e3, 4e6), "a 15 kHz signal on the centre is not the spike");
+    CHECK(!dcSpikeAt(25e3, 2e3, 4e6), "a narrow line 25 kHz off the centre is not the spike");
+    CHECK(std::fabs(dcGuardHz(20e6) - 3 * 20e6 / 4096) < 1, "the guard follows the FFT bin at wide sample rates");
+
+    DcHost h;
+    Server s(h, nullptr);
+    Client c{s};
+    bool err = false;
+    std::string txt;
+    Json r = c.call("get_spectrum", obj(), &err, &txt);
+    CHECK(!err && r.get("peaks") && r.get("peaks")->arr.empty(), "the DC spike is not listed as a peak: %s", txt.substr(0, 300).c_str());
+    CHECK(r.numOr("dc_spike_over_floor_db", 0) > 40, "the DC spike is reported apart: %s", txt.substr(0, 300).c_str());
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    CHECK(!err && txt.find("DC spike") != std::string::npos && txt.find("No problem found") == std::string::npos,
+          "a lock with only the DC spike in view is called out: %s", txt.substr(0, 600).c_str());
+
+    h.station = true;
+    r = c.call("get_spectrum", obj(), &err, &txt);
+    CHECK(!err && r.get("peaks") && r.get("peaks")->arr.size() == 1 && std::fabs(r.get("peaks")->arr[0].numOr("frequency_mhz", 0) - 437.4) < 0.02,
+          "a real station is still a peak: %s", txt.substr(0, 300).c_str());
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    CHECK(!err && txt.find("locked onto that") == std::string::npos, "with a station in view the DC hint is not given: %s", txt.substr(0, 600).c_str());
+
+    h.station = false;
+    h.wideOnCentre = true;
+    r = c.call("get_spectrum", obj(), &err, &txt);
+    CHECK(!err && r.get("peaks") && !r.get("peaks")->arr.empty() && !r.has("dc_spike_over_floor_db"),
+          "a wide station tuned onto the centre stays a signal: %s", txt.substr(0, 300).c_str());
+}
+
 static void testSnippets() {
     const std::string d = snippetClaudeDesktop("/Applications/OnAir.app/Contents/MacOS/onair-server", "", "");
     Json j;
@@ -520,9 +611,12 @@ static void testSnippets() {
 int main() {
     testJson();
     testSnippets();
+    testDcSpike();
     ConfigFile cfg;
     cfg.set("device", "test");
     cfg.set("mode", "fm");
+    const std::string recDir = (std::filesystem::temp_directory_path() / "onair-test-mcp-rec").string();   // never the user's recordings folder
+    cfg.set("rec_dir", recDir);
     ServerHost host(cfg);
     host.init();
     Options o;
@@ -531,6 +625,7 @@ int main() {
     testProtocol(s);
     testToolList(s);
     testTools(host, s);
+    testRecordingLimit(host, s, recDir);
     testResourcesPrompts(s);
     testStdio(s);
     testHttp(s);

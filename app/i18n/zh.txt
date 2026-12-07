@@ -635,6 +635,22 @@ Drones, 2.4 / 5.8 GHz	无人机，2.4 / 5.8 GHz
 Elsewhere	其他地区
 Europe	欧洲
 FM radio	FM 广播
+Band scan	频段扫描
+Surveys an FM range for carriers, then listens to each one and reads its name. About two minutes for 87 - 108 MHz.	扫描指定的 FM 频率范围以查找载波，然后逐个收听并读取电台名称。扫描 87–108 MHz 约需两分钟。
+full RDS	完整 RDS
+Stay on each station until its whole name (also a scrolling one), the radio text and the PI code are in,\nup to 12 s per station instead of about 2 s (30 s while a scrolling name has not come round). A scan of a busy band then takes several minutes.	持续停留在每个电台，直到接收到完整的电台名称（包括滚动名称）、广播文本和 PI 码。每个电台最多等待 12 秒，而不是约 2 秒；如果滚动名称尚未完整循环，最多等待 30 秒。频率繁忙时，扫描可能需要数分钟。
+Scan FM band	扫描 FM 频段
+surveying the band, step %d of %d	正在扫描频段：第 %d 步，共 %d 步
+checking %.1f MHz (%d of %d)	正在检查 %.1f MHz（第 %d 个候选频点，共 %d 个）
+Radio text	广播文本
+no scan yet	尚未扫描
+%.1f MHz: co-channel interference, two stations alternate: %s	%.1f MHz：同频干扰，两个电台交替出现：%s
+%.1f MHz sits %.0f kHz from a station %.0f dB stronger: expect splatter and poor RDS.	%.1f MHz：距离附近电台 %.0f kHz，该电台强 %.0f dB；预计会出现邻道串扰，RDS 接收效果较差。
+Best heading %.0f deg, %.1f dB over the average, lobe about %.0f deg wide.	最佳方位角 %.0f°，比平均电平高 %.1f dB，主瓣宽度约 %.0f°。
+%zu readings; need 4 headings that go around the compass.	已记录 %zu 个读数；至少需要 4 个环绕完整方位的测量点。
+Save results: CSV, JSON, ADIF logbook (ham modes), KML, GPX or GeoJSON (anything with positions)	保存结果：CSV、JSON、ADIF 日志（业余无线电模式）、KML、GPX 或 GeoJSON（适用于包含位置信息的数据）
+Save results...	保存结果...
+saved 	已保存：
 Files: audio and IQ	音频与 IQ 录制文件
 Fill under the line	填充曲线下方
 Find "SDRplay API Service" and press Start (or Restart).	找到“SDRplay API Service”，点击启动（或重新启动）。
@@ -12283,7 +12299,6 @@ BACH alert bursts on the broadcast carrier: one alert (15 bursts) every 5 s.	广
 BCCH slot / frame	BCCH 时隙 / 帧
 Background	背景
 Band III scan	Band III 扫描
-Band scan	频段扫描
 Base	基础
 Before / after (bits, hex)	之前 / 之后（比特，十六进制）
 Best matches	最佳匹配
@@ -12474,7 +12489,6 @@ Start the receiver during a pass.	在过境期间启动接收机。
 Start the receiver while Arktika-M N1 or N2 is high in the sky (a dish or a good patch at 1703 MHz).	在 Arktika-M N1 或 N2 位于天空高处时启动接收机（1703 MHz 的天线锅或高增益贴片天线）。
 Station names on the waterfall	瀑布图上的电台名称
 Steps the radio across the whole Thuraya downlink band, 1525 - 1559 MHz, and stays on each part a while: every carrier and unknown signal there is found and measured. The events keep what was found.	让电台步进扫过整个 Thuraya 下行频段 1525 - 1559 MHz，并在每一部分停留一会儿：找到并测量那里的每个载波和未知信号。事件会保留所发现的内容。
-Surveys an FM range for carriers, then listens to each one and reads its name. About two minutes for 87 - 108 MHz.	在 FM 范围内搜寻载波，然后逐个收听并读取其名称。87 - 108 MHz 约需两分钟。
 Sweep the band	扫描频段
 Sync word value (decimal)	同步字数值（十进制）
 System info	系统信息
@@ -12591,3 +12605,121 @@ Share token	共享令牌
 only for another OnAir's LAN share	仅用于另一台 OnAir 的局域网共享
 About the share token	关于共享令牌
 Another OnAir SDR that shares its radio on the network asks for a token; its Share dialog has a link to copy. Paste the link into Address and the address, port and token are filled in. Leave this blank for rtl_tcp, SDR++ and every other server.	在网络上共享其电台的另一台 OnAir SDR 会要求令牌；其共享对话框中有可复制的链接。将链接粘贴到“地址”中，地址、端口和令牌会自动填入。对于 rtl_tcp、SDR++ 和其他所有服务器，请留空。
+Auto (stereo when the pilot is locked)	自动（导频锁定时启用立体声）
+Stereo (also on a weak pilot)	立体声（弱导频时也启用）
+Mono ignores the stereo part of the signal. On a weak station the stereo part carries most of the hiss, so mono sounds cleaner.\nStereo decodes the stereo part as soon as a pilot is there, even one too weak for Auto.	单声道模式会忽略信号中的立体声部分。信号较弱时，立体声部分通常带有较多嘶声，因此单声道听起来更干净。\n立体声模式只要检测到导频就会解码立体声部分，即使导频太弱、自动模式不会启用立体声也是如此。
+75 us (Americas)	75 微秒（美洲）
+50 us (Europe, Middle East)	50 微秒（欧洲、中东）
+75 us (Americas, South Korea)	75 微秒（美洲、韩国）
+Off (bright, for testing)	关闭（音色较亮，仅供测试）
+The treble boost the station adds before sending. Wrong setting: dull (75 on a 50 station) or harsh (the other way round) sound.\nOff: no de-emphasis, very bright on a broadcast station.	电台发射前对高音进行的提升。设置错误会导致声音发闷（50 微秒制式误设为 75 微秒）或刺耳（反之亦然）。\n关闭：不进行去加重，广播电台的声音会非常明亮。
+12 kHz	12 kHz
+8 kHz (softer)	8 kHz（声音较柔和）
+5 kHz (speech, weak stations)	5 kHz（语音／弱信号电台）
+The highest audio frequency kept. Narrower is less sharp and hides hiss on a weak station; full keeps all the treble.	保留的最高音频频率。带宽越窄，声音越不明亮，也越能抑制弱信号电台的嘶声；完整带宽则保留全部高音。
+below %d dB SNR	低于 %d dB 信噪比
+The sound is muted while the signal to noise ratio is below this: no loud hiss between stations or when a station fades.	当信噪比低于此阈值时自动静音，避免电台间隙或信号衰落时听到明显嘶声。
+Bass	低音
+Treble	高音
+Warm	温暖音色
+Warm: a gentle cut above 6 kHz (3 dB) for a station that sounds sharp or hissy. Bass and treble are off at 0 dB; with all three off the sound is unchanged.	温暖音色：对 6 kHz 以上的频率轻微衰减 3 dB，适合声音尖锐或嘶声较明显的电台。低音和高音在 0 dB 时均不调整；三项全部关闭时，声音保持原样。
+Sensors	传感器
+DEVICES	设备
+ISM sensors	ISM 传感器
+TPMS	胎压监测
+Remote	遥控器
+Energy	能源
+Supported	支持的设备
+315 MHz: tyre pressure sensors (Toyota PMV-107J, Schrader and others), garage door and gate remotes, alarm sensors (USA, Canada, Japan)	315 MHz：胎压传感器（Toyota PMV-107J、Schrader 等）、车库门和大门遥控器、报警传感器（美国、加拿大、日本）
+345 MHz: Honeywell and Vivint door, window and motion sensors (USA)	345 MHz：Honeywell 和 Vivint 门磁、窗磁及运动传感器（美国）
+390 MHz: garage door and gate remotes (USA)	390 MHz：车库门和大门遥控器（美国）
+433.92 MHz: weather stations, thermometers, remotes, doorbells, TPMS (Europe, Asia)	433.92 MHz：气象站、温度计、遥控器、门铃和胎压监测设备（欧洲、亚洲）
+868.3 MHz: Bresser, LaCrosse IT+, Fine Offset / Ecowitt (Europe); 868.95 MHz wireless M-Bus fits in the same band	868.3 MHz：Bresser、LaCrosse IT+、Fine Offset / Ecowitt（欧洲）；868.95 MHz 无线 M-Bus 也位于此频段
+868.95 MHz: wireless M-Bus T and C mode water, heat and gas meters	868.95 MHz：无线 M-Bus T/C 模式水表、热量表和燃气表
+915 MHz: weather stations and sensors in the Americas and Australia	915 MHz：美洲和澳大利亚使用的气象站及传感器
+Europe 868.40 (R1 / R2)	欧洲 868.40（R1 / R2）
+Europe 868.42 (R2)	欧洲 868.42（R2）
+Europe 869.85 (R1 / R2)	欧洲 869.85（R1 / R2）
+USA / Canada 908.40 (R1 / R2)	美国 / 加拿大 908.40（R1 / R2）
+USA / Canada 908.42 (R2)	美国 / 加拿大 908.42（R2）
+USA / Canada 916.00 (R3)	美国 / 加拿大 916.00（R3）
+Australia / NZ 921.40 (R1 / R2)	澳大利亚 / 新西兰 921.40（R1 / R2）
+Australia / NZ 919.80 (R2)	澳大利亚 / 新西兰 919.80（R2）
+Hong Kong 919.80	中国香港 919.80
+Israel 916.00	以色列 916.00
+India 865.20	印度 865.20
+Russia 869.00	俄罗斯 869.00
+Japan 922.50	日本 922.50
+Korea 920.90	韩国 920.90
+China 868.40	中国 868.40
+RC1 Europe 868.130	RC1 欧洲 868.130
+RC2 USA 902.200	RC2 美国 902.200
+RC3 / RC4 920.800	RC3 / RC4 920.800
+Tune to a Z-Wave channel (ITU-T G.9959): R1 9.6 kbit/s, R2 40 kbit/s, R3 100 kbit/s. Passive receive only.	调谐至 Z-Wave 信道（ITU-T G.9959）：R1 为 9.6 kbit/s，R2 为 40 kbit/s，R3 为 100 kbit/s。仅被动接收。
+Tune to a Sigfox uplink band: 192 kHz around the dial. Passive receive only.	调谐至 Sigfox 上行频段：以当前频率为中心接收 192 kHz 带宽。仅被动接收。
+Show only one kind of device.	仅显示一种设备类型。
+Forget the devices, the log and the unknown signals.	清除已发现的设备、日志和未知信号。
+Privacy: these are other people's devices. Only what they broadcast openly is shown (model, the ID it sends, its readings); nothing is looked up, combined or sent anywhere, and meter and Z-Wave S0 / S2 data is not decrypted. Tyre sensor IDs can follow a car: do not record or share them.	隐私说明：这些是其他人的设备。这里只显示设备主动公开广播的信息（型号、发送的 ID 和测量读数）；不会查询、关联或向任何地方发送数据，也不会解密表计数据或 Z-Wave S0 / S2 数据。胎压传感器 ID 可能随车辆移动，请勿记录或分享。
+Batt	电池
+Readings	读数
+RSSI	RSSI
+Z-Wave (ITU-T G.9959) frames, grouped by Home ID. Passive receive only: S0 and S2 traffic stays encrypted and is never decrypted.	Z-Wave（ITU-T G.9959）帧，按 Home ID 分组。仅被动接收：S0 和 S2 数据保持加密，不会被解密。
+no Z-Wave frames yet: tune to a Z-Wave channel with the Z-Wave menu	尚未收到 Z-Wave 帧：请通过 Z-Wave 菜单调谐至 Z-Wave 信道。
+PHY	物理层
+Last command	最后命令
+no payload (acknowledgement or empty frame)	无负载（确认帧或空帧）
+Sigfox uplinks (ultra-narrowband DBPSK, 100 or 600 bit/s) within 192 kHz of the dial; the Sigfox mode shows more. Passive receive only: payloads are often encrypted by the application; the CRC is checked, the authentication code is shown as received, never checked (the key is secret).	当前频率 192 kHz 范围内的 Sigfox 上行信号（超窄带 DBPSK，100 或 600 bit/s）；Sigfox 专用模式可显示更多信息。仅被动接收：负载通常由应用层加密；CRC 会进行校验，认证码仅按接收内容显示，不会验证（密钥为秘密信息）。
+the dial is not on a Sigfox band: use the Sigfox menu (868.130 / 902.200 / 920.800 MHz)	当前频率不在 Sigfox 频段内：请使用 Sigfox 菜单（868.130 / 902.200 / 920.800 MHz）。
+no Sigfox messages yet	尚未收到 Sigfox 消息
+Seq	序号
+Reps	重复次数
+MAC / CRC	MAC / CRC
+Copy the log, one packet per line.	复制日志，每个数据包占一行。
+Reading	读数
+Copy pulses	复制脉冲
+Copy the line code and every pulse / gap in microseconds, to report the device.	复制线路编码以及每个脉冲 / 间隔的微秒数，以便报告尚未解码的设备。
+select a signal on the left	请在左侧选择一个信号
+Bursts no protocol accepted. The line code is a guess from the pulse and gap lengths (PWM, PPM, Manchester, NRZ); copy a signal's pulses to report a device that is not decoded yet.	尚未识别出突发信号所使用的协议。线路编码是根据脉冲和间隔长度推测的（PWM、PPM、Manchester、NRZ）；可复制信号脉冲信息，以报告尚未解码的设备。
+The formats follow rtl_433 (GPL-2.0); each decoder names the rtl_433 device file it was written from (Z-Wave: ITU-T G.9959, not from rtl_433). A reading is shown only when its CRC or checksum passes (or, for the few without one, when the frame repeats).	这些格式遵循 rtl_433（GPL-2.0）；每个解码器都会标明其参考的 rtl_433 设备文件（Z-Wave 遵循 ITU-T G.9959，并非来自 rtl_433）。只有 CRC 或校验和通过时才显示读数；少数没有校验机制的协议，则需帧重复出现后才显示。
+rtl_433 file	rtl_433 文件
+start the receiver to hear the devices around you	启动接收机以接收周围设备的信号
+band	频段
+readings	条读数
+checked by	由以下解码器校验
+burst power	突发功率
+Home ID	Home ID
+pulses	个脉冲
+at	频率
+short	短
+long	长
+deviation	频偏
+shown	显示
+bursts detected	次突发检测
+unknown packets	个未知数据包
+decoded packets	个已解码数据包
+per bin	每个频点
+Z-Wave	Z-Wave
+Sigfox	Sigfox
+On / off time scatter	脉冲接通/关断时间散点图
+Current burst	当前突发
+Last N bursts	最近 N 个突发
+All bursts	全部突发
+Log axes	对数坐标轴
+Copy every (on, off) pair in microseconds as CSV.	将每组接通/关断时间（单位：微秒）复制为 CSV。
+no pulses yet	尚未检测到脉冲
+%d points, %zu cluster(s), encoding: %s	%d 个采样点，%zu 个聚类，编码方式：%s
+on time (us)	接通时间（μs）
+off time (us)	关断时间（μs）
+on / off %.0f / %.0f us (%d, jitter %.0f%%)	接通/关断：%.0f / %.0f μs（%d 个点，抖动 %.0f%%）
+%d frames seen, none with a recognised pattern yet	已检测到 %d 帧，尚未识别出符合特征的编码模式
+no OOK frame yet	尚未检测到 OOK 帧
+waiting for data	等待数据
+%s, %d bits: %s, repeated %d time(s)	%s，%d 位：%s，重复 %d 次
+PWM (pulse width, fixed bit period)	PWM（脉冲宽度调制，位周期固定）
+PPM (pulse position, the gap is the bit)	PPM（脉冲位置调制，以间隔时间表示比特）
+Manchester (half-bit %.0f us)	曼彻斯特编码（半比特时间 %.0f μs）
+PCM / NRZ-like (unit %.0f us)	PCM / NRZ 类编码（时间单位 %.0f μs）
+PWM	PWM
+PPM	PPM
+devices	台设备
+Sigfox messages	条 Sigfox 消息
