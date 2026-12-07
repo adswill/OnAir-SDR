@@ -134,6 +134,11 @@ class UsbRadioController(
             put(r.copy(status = UsbRadioStatus.FAILED, message = MSG_OPEN_FAILED))
             return
         }
+        if (c.fd < 0) {
+            c.close()
+            put(r.copy(status = UsbRadioStatus.FAILED, message = MSG_OPEN_FAILED))
+            return
+        }
         val dev = r.device.copy(serial = c.serial ?: r.device.serial)
         val ok = try { native.attach(dev, r.model.family.kind, c.fd, dev.serial ?: "") } catch (e: Exception) { log("attach failed: ${e.message}"); false }
         if (!ok) {

@@ -47,9 +47,11 @@ class AndroidUsbBackend(private val ctx: Context) : UsbBackend {
     override fun open(name: String): OpenedUsb? {
         val d = device(name) ?: return null
         val c: UsbDeviceConnection = try { um?.openDevice(d) } catch (e: Exception) { AppLog.e("usb", "openDevice failed", e); null } ?: return null
+        val fd = c.fileDescriptor
+        if (!isUsableFd(fd)) { c.close(); return null }   // -1 once the device vanished between openDevice and here
         val serial = try { c.serial } catch (_: Exception) { null }
         return object : OpenedUsb {
-            override val fd: Int = c.fileDescriptor
+            override val fd: Int = fd
             override val serial: String? = serial
             override fun close() = c.close()
         }
@@ -81,6 +83,9 @@ class AndroidUsbBackend(private val ctx: Context) : UsbBackend {
     }
 
     companion object {
+        /** A descriptor is usable when it is not negative (UsbDeviceConnection.getFileDescriptor returns -1 once the connection is gone). */
+        fun isUsableFd(fd: Int): Boolean = fd >= 0
+
         const val ACTION_PERMISSION = "io.github.adswill.onair.USB_PERMISSION"
 
         @Suppress("DEPRECATION")
