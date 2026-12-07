@@ -1071,6 +1071,7 @@ void GeneralReceiver::setNoiseRemover(bool on, float strength) { p_->nrSpk.setSt
 float GeneralReceiver::noiseRemoverVad() const { return p_->nrSpk.enabled() ? p_->nrSpk.vad() : 0.f; }
 void GeneralReceiver::setAudioFilters(double hpHz, double lpHz, double notchHz) { p_->afHp = (float)hpHz; p_->afLp = (float)lpHz; p_->afNotch = (float)notchHz; }
 void GeneralReceiver::setMuted(bool m) { p_->muted = m; }
+bool GeneralReceiver::muted() const { return p_->muted.load(); }
 void GeneralReceiver::setWfmMono(bool on) { p_->wfmMono = on; }
 void GeneralReceiver::setWfmStereoPath(bool on) { p_->wfmStereoOff = !on; }
 void GeneralReceiver::setStereoTap(std::function<void(const float*, const float*, size_t)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->stTapSet = std::move(cb); p_->stTapReq = true; }
