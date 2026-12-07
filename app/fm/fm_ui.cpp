@@ -573,7 +573,7 @@ void fmRadioPanel(App& a) {
         ImGui::PopFont();
         ImGui::SameLine(0, 10 * gUi);
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(!run ? "stopped" : !live ? "no station" : ps.empty() ? "reading name..." : ps.c_str());
+        ImGui::TextUnformatted(!run ? tr("stopped") : !live ? tr("no station") : ps.empty() ? tr("reading name...") : ps.c_str());
         if (live && !fm.radioText.empty()) { ImGui::PushTextWrapPos(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX()); ImGui::TextDisabled("%s", fm.radioText.c_str()); ImGui::PopTextWrapPos(); }
         ImGui::EndChild();
         ImGui::Spacing();
