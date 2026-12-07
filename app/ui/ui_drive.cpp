@@ -18,6 +18,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -27,6 +28,9 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+#ifndef _WIN32
+#include <pthread.h>
+#endif
 
 namespace uidrive {
 namespace {
@@ -59,6 +63,9 @@ std::vector<Event> gEvents;
 std::atomic<long> gFrames{0};
 std::string gStep = "start";
 std::mutex gStepMu;
+#ifndef _WIN32
+pthread_t gMain;                            // the frame loop's thread: a hang is reported with its stack
+#endif
 
 // ---- counters and failures
 long gClicks = 0, gActivated = 0, gQueries = 0, gModesOpened = 0, gModesStarted = 0;
@@ -357,6 +364,30 @@ enum class Ui { New, Classic, Touch };
 Ui gUi_ = Ui::New;
 const char* uiName() { return gUi_ == Ui::New ? "new" : gUi_ == Ui::Classic ? "classic" : "touch"; }
 
+// What is scrolled out of view is not drawn: every scrolling area goes down a step at a time until the item shows
+ImGuiID findScrolled(const std::string& label) {
+    if (ImGuiID id = findLabel(label)) return id;
+    std::vector<ImGuiWindow*> areas;
+    for (ImGuiWindow* w : GImGui->Windows) if (w->WasActive && !w->Hidden && w->ScrollMax.y > 0) areas.push_back(w);
+    for (ImGuiWindow* w : areas) {
+        const float was = w->Scroll.y, step = std::max(40.f, w->InnerRect.GetHeight() * 0.75f);
+        for (float y = 0;; y += step) {
+            ImGui::SetScrollY(w, std::min(y, w->ScrollMax.y));
+            wait(2);
+            if (ImGuiID id = findLabel(label)) return id;
+            if (y >= w->ScrollMax.y) break;
+        }
+        ImGui::SetScrollY(w, was);
+    }
+    return 0;
+}
+void scrollTops() {
+    for (ImGuiWindow* w : GImGui->Windows) if (w->WasActive && !w->Hidden && w->ScrollMax.y > 0) ImGui::SetScrollY(w, 0);
+    wait(2);
+}
+// Start without a radio: the app picks the first radio it finds, and a runner has a network transmitter entry that never starts
+void useTestSignal() { if (!gApp->engine.running()) gApp->devIdx = 0; }
+
 // the search box of the interface's own mode list, opened when it is not on screen
 ImGuiID modeListBox() {
     const char* label = gUi_ == Ui::New ? "##modeside" : gUi_ == Ui::Classic ? "##modeq" : "##tmodeq";
@@ -365,6 +396,19 @@ ImGuiID modeListBox() {
     else if (gUi_ == Ui::Touch) {
         for (const Item& it : gLast)   // the mode button of the top bar ("<mode>  v##modechip", touch_shell.cpp)
             if (!it.disabled && it.label.find("##modechip") != std::string::npos) { click(it.id); break; }
+    } else {   // the side panel: the list may be below the bottom of a short window
+        if (ImGuiID id = findScrolled(label)) return id;
+        // the General screen keeps the list in a folding section, and hides its side panel in a narrow window
+        ImGuiID head = findScrolled(trw("Mode"));
+        if (!head) if (ImGuiID b = findLabel("##gsidebtn")) {
+            click(b);
+            wait(3);
+            if (ImGuiID id = findScrolled(label)) return id;
+            head = findScrolled(trw("Mode"));
+        }
+        if (head) click(head);
+        wait(3);
+        return findScrolled(label);
     }
     wait(3);
     return findLabel(label);
@@ -442,6 +486,8 @@ void scenarioSearch() {
 void startStopAndTabs(const ModeDef& m) {
     App& a = *gApp;
     const std::string start = tr("Start"), stop = tr("Stop");
+    useTestSignal();
+    scrollTops();
     ImGuiID go = 0;
     for (const Item& it : gLast) if (!it.disabled && (shown(it.label) == start)) { go = it.id; break; }
     if (go) {
@@ -616,6 +662,8 @@ void scenarioButtons(int shard, int shards) {
     }
     // the receiver running on the test signal, and the main screen's controls again
     say("buttons: with the receiver running");
+    useTestSignal();
+    scrollTops();
     if (clickShown(tr("Start"))) {
         wait(60);
         Crawl r;
@@ -631,6 +679,7 @@ void scenarioButtons(int shard, int shards) {
             say("buttons: layout " + std::to_string(v));
             gApp->uiVariant = v;
             wait(10);
+            useTestSignal();
             if (clickShown(tr("Start"))) wait(20);
             Crawl l;
             l.budget = 60;
@@ -694,6 +743,10 @@ void watchdog() {
             std::string at;
             { std::lock_guard<std::mutex> lk(gStepMu); at = gStep; }
             note("HANG: no frame for " + std::to_string(still) + " s, at: " + at);
+#ifndef _WIN32
+            pthread_kill(gMain, SIGABRT);   // the crash report then shows where the frame loop is stuck
+            std::this_thread::sleep_for(std::chrono::seconds(20));
+#endif
             std::abort();
         }
     }
@@ -717,6 +770,10 @@ void start(App& a) {
     a.touchUi = gUi_ == Ui::Touch;
     a.muted = true;
     a.volume = 0;
+#ifndef _WIN32
+    gMain = pthread_self();
+#endif
+    useTestSignal();
     ImGui::GetIO().ConfigInputTrickleEventQueue = false;   // the script spaces its events over frames itself
     std::thread(watchdog).detach();
     std::thread(script).detach();

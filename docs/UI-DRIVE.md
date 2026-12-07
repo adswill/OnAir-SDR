@@ -37,7 +37,7 @@ Settings, data and logs go under the output folder, web requests go to a dead pr
 - File dialogs and the things behind them (opening a recording, importing a file), web pages, downloads, updates, uploads, sign-ins.
 - Buttons it leaves alone on purpose: quit, restart, install, transmit, delete-all, interface and language switches.
 - Dragging and the mouse wheel: tuning by dragging, resizing panels, moving windows. (`--drag-selftest` and `--dockselftest` cover a little.)
-- Sliders and number fields are not moved or typed into.
+- Sliders are not moved.
 - Windows pulled out onto a second screen, other languages, other display scales (see `ui-shots.yml` for layout).
 - Plugins and codecs the user installs; the Android app and the web version.
 - It does not judge what is drawn: a wrong or overlapping screen passes.
