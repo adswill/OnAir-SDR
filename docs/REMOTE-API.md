@@ -72,7 +72,7 @@ One JSON object per message (WebSocket, `/events`, UDP):
 {"v":1,"type":"pager.message","time":1760000000.5,"mode":"POCSAG","freqHz":153350000,"fields":{"text":"hello","address":1234}}
 ```
 
-`type` is the automation event type (see `docs/automations.md`); `fields` depends on the type. A line over 1399 bytes is sent without `fields` and with
+`type` is the automation event type; `fields` depends on the type. A line over 1399 bytes is sent without `fields` and with
 `"truncated":true`. The ring behind `/events` keeps the last 512 messages.
 
 ## UDP output

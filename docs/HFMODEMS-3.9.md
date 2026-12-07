@@ -41,7 +41,7 @@ Commands end in a carriage return (CR). OnAir uses only commands that appear in 
 - Commands used: `INITIALIZE`, `MYCALL <call>`, `PROTOCOLMODE ARQ`, `ARQBW <200|500|1000|2000><MAX|FORCE>`, `LISTEN TRUE|FALSE`, `ARQCALL <call> <repeats 2-15>`, `DISCONNECT`, `ABORT`, `VERSION` (only the Test connection).
 - Messages handled: `CONNECTED <call> <bw>`, `DISCONNECTED`, `BUFFER <n>`, `BUSY TRUE|FALSE`, `PTT TRUE|FALSE`, `PENDING`, `CANCELPENDING`, `REJECTEDBW`, `REJECTEDBUSY`, `STATUS <text>` (a text with FAILED ends a call), `FAULT <text>`, `NEWSTATE`, `TARGET`, `VERSION <text>`.
 - Data port frames, modem to host: 2-byte big-endian length (counts the tag and the bytes), a 3-letter tag, the bytes. `ARQ` frames are session data; `IDF` and `ERR` frames are logged and dropped. Host to modem: the 2-byte length, then the bytes, no tag. OnAir sends at most 1024 bytes per frame.
-- Sources: ardopcf `docs/Host_Interface_Commands.md` (https://github.com/pflarue/ardop, MIT licence); the ARDOP specification and TNC interface documents in that repository's `docs/refs`; the data-port framing was read from wl2k-go `transport/ardop` (https://github.com/la5nta/wl2k-go, MIT licence).
+- Sources: ardopcf host interface command documentation (https://github.com/pflarue/ardop, MIT licence); the ARDOP specification and TNC interface documents in that repository's `docs/refs`; the data-port framing was read from wl2k-go `transport/ardop` (https://github.com/la5nta/wl2k-go, MIT licence).
 
 ### VARA HF and VARA FM
 
@@ -58,7 +58,7 @@ Commands end in a carriage return (CR). OnAir uses only commands that appear in 
 
 - Control port 8300, data port 8301 (base port, base + 1, `-p <base_port>`), CR-terminated, raw data port. "VARA-compatible TCP TNC interface": the same commands as above, with `OK` / `WRONG` answers.
 - Differences OnAir follows: `COMPRESSION` is a no-op, so it is not sent; `P2P` is a no-op, so it is not sent; `BW2750` is accepted and behaves as `BW2300` today; `DISCONNECT` answers `DISCONNECTED` at once and the air side ends afterwards; a call can last up to 300 s, so the default connect timeout is 330 s; `SN <value>` and `BITRATE (<code>) <bps> BPS` are reported by the modem and shown.
-- Source: Mercury `docs/TNC.md` and the README (https://github.com/Rhizomatica/mercury, GPL-3.0-or-later). OnAir does not link or include any Mercury code. The `hermes-modem` repository and the HERMES documentation were not read for this work.
+- Source: Mercury TNC documentation and the README (https://github.com/Rhizomatica/mercury, GPL-3.0-or-later). OnAir does not link or include any Mercury code. The `hermes-modem` repository and the HERMES documentation were not read for this work.
 
 ## Use
 
