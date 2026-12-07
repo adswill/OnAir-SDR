@@ -108,10 +108,10 @@ const std::vector<cf32>& phaseReferenceSymbol() {
 std::vector<TxService> defaultServices() {
     std::vector<TxService> v;
     TxService a;
-    a.sid = 0xCE01; a.label = "OnAir SDR Tones 1"; a.subId = 1; a.bitrate = 48; a.sampleRate = 48000; a.leftHz = 1000; a.rightHz = 3000;
+    a.sid = 0xCE01; a.label = "OnAir SDR Tone 1"; a.subId = 1; a.bitrate = 48; a.sampleRate = 48000; a.leftHz = 1000; a.rightHz = 3000;
     v.push_back(a);
     TxService b;
-    b.sid = 0xCE02; b.label = "OnAir SDR Tones 2"; b.subId = 2; b.bitrate = 32; b.sampleRate = 32000; b.leftHz = 2000; b.rightHz = 500;
+    b.sid = 0xCE02; b.label = "OnAir SDR Tone 2"; b.subId = 2; b.bitrate = 32; b.sampleRate = 32000; b.leftHz = 2000; b.rightHz = 500;
     v.push_back(b);
     TxService c;
     c.sid = 0xCE03; c.label = "OnAir SDR Melody"; c.subId = 3; c.bitrate = 64; c.sampleRate = 48000; c.melody = true;

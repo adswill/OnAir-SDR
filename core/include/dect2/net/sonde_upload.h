@@ -48,7 +48,7 @@ struct SondeUploadTiming {
 };
 
 namespace sondeup {
-// "user DG9BFC-10 pass 12345 vers OnAir 3.9\r\n"; an empty pass is sent as -1
+// "user DG9BFC-10 pass 12345 vers OnAir-SDR 3.9\r\n"; an empty pass is sent as -1
 std::string loginLine(const std::string& call, const std::string& pass);
 // APRS position text: "5240.87N" / "00848.27E" (hundredths of minutes, carry handled, N / E for zero)
 std::string latText(double lat);

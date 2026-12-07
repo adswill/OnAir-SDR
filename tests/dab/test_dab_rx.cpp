@@ -158,7 +158,7 @@ static void checkEnsemble(const Result& r, const dabgen::TxConfig& tc, const cha
     const DabEnsemble& e = r.ens;
     CHECK(r.tel.state == 2, "%s: not locked (state %d)", what, r.tel.state);
     CHECK(e.valid && e.eid == 0xCE15, "%s: ensemble id %04X valid %d", what, e.eid, e.valid);
-    CHECK(e.label == "OnAir DAB", "%s: ensemble label \"%s\"", what, e.label.c_str());
+    CHECK(e.label == "OnAir SDR DAB", "%s: ensemble label \"%s\"", what, e.label.c_str());
     const auto& svc = tx.config().services;
     CHECK(e.services.size() == svc.size(), "%s: %zu services, expected %zu", what, e.services.size(), svc.size());
     for (size_t i = 0; i < svc.size(); i++) {
