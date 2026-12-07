@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/map/scroll_zoom.h"
 #include "dect2/common/thread_name.h"
 #include "adsb_map.h"
@@ -53,7 +54,7 @@ bool fetchTile(const std::string& url, const std::string& part) {
     const plat::HttpResult r = plat::httpCall("GET", url, "", "", {}, kUserAgent, 12, 4u << 20);
     if (r.status == 403 || r.status == 429) { blockedCode = r.status; return false; }
     if (r.status != 200 || r.body.size() < 100) return false;
-    FILE* f = fopen(part.c_str(), "wb");
+    FILE* f = dect2::saveFopen(part.c_str(), "wb");
     if (!f) return false;
     const bool ok = fwrite(r.body.data(), 1, r.body.size(), f) == r.body.size();
     fclose(f);
@@ -115,7 +116,7 @@ std::string fromMb(int z, int x, int y) {   // the file of a tile of the MBTiles
     std::error_code ec;
     fs::create_directories(fsPath(p).parent_path(), ec);
     const std::string part = p + ".part";
-    FILE* f = fopen(part.c_str(), "wb");
+    FILE* f = dect2::saveFopen(part.c_str(), "wb");
     if (!f) return std::string();
     const bool w = fwrite(d.data(), 1, d.size(), f) == d.size();
     fclose(f);

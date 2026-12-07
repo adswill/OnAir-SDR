@@ -3,6 +3,7 @@
 
 // AIS vessel log: every MMSI ever heard with its last name and type, unique vessels per day and per hour, the farthest per class, kept on
 // disk (core: dect2/common/seen_store.h; bands are the classes: 0 class A, 1 class B, 2 the others).
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "ais/ais_seen_ui.h"
 #include "dect2/ais/ais_tel.h"
@@ -46,7 +47,7 @@ void save() {
     std::error_code ec;
     fs::create_directories(file().parent_path(), ec);
     const fs::path tmp = file().string() + ".tmp";
-    { std::ofstream o(tmp, std::ios::binary | std::ios::trunc); o << G.st.serialize(); if (!o) return; }
+    { dect2::SaveStream o(tmp, std::ios::binary | std::ios::trunc); o << G.st.serialize(); if (!o) return; }
     fs::rename(tmp, file(), ec);
     G.st.clearDirty();
 }
@@ -116,7 +117,7 @@ void aisSeenView(App& a) {
     if (!receiverLocationSet()) ImGui::TextColored(ImVec4(0.95f, 0.6f, 0.25f, 1), "%s", tr("Set the receiver position for distances (Tuner, Locate)."));
     if (ImGui::Button(tr("Days CSV...##aisseen"))) {
         const std::string p = saveFileDialog("ais-days.csv");
-        if (!p.empty()) { std::ofstream o(fs::path(reinterpret_cast<const char8_t*>(p.c_str())), std::ios::binary); o << dect2::seenDaysCsv(G.st); G.note = o ? tr("saved") : tr("could not write the file"); }
+        if (!p.empty()) { dect2::SaveStream o(fs::path(reinterpret_cast<const char8_t*>(p.c_str())), std::ios::binary); o << dect2::seenDaysCsv(G.st); G.note = o ? tr("saved") : tr("could not write the file"); }
     }
     if (!G.note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", G.note.c_str()); }
     recordsPanel();

@@ -5,6 +5,7 @@
 // favourites, the programme guide (XMLTV), and the player with its usual controls. OnAir only plays: it ships no channels (docs/IPTV.md).
 // The bytes are fetched by dect2::iptv::Stream (HTTP(S), HLS, UDP / RTP) and go to the Player as transport stream packets, the same way a
 // recording does (tvrec_ui.cpp).
+#include "dect2/common/incognito.h"
 #include "../panels/tv_dolby_text.h"
 #include "app.h"
 #include "dect2/common/png.h"
@@ -96,7 +97,7 @@ std::string readAll(const std::string& p) {
     std::stringstream ss; ss << f.rdbuf();
     return ss.str();
 }
-void writeAll(const std::string& p, const std::string& d) { std::ofstream f(u8file(p), std::ios::binary); f << d; }
+void writeAll(const std::string& p, const std::string& d) { dect2::SaveStream f(u8file(p), std::ios::binary); f << d; }
 int64_t nowUtc() { return (int64_t)std::time(nullptr); }
 
 void saveState() {

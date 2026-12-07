@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "dect2/common/diag.h"
 #include "wefax_gallery.h"
@@ -62,7 +63,7 @@ bool readFile(const fs::path& p, std::string& out) {
     return true;
 }
 bool writeFile(const fs::path& p, const std::string& s) {
-    std::ofstream f(p, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(p, std::ios::binary | std::ios::trunc);
     if (!f) return false;
     f << s;
     return (bool)f;

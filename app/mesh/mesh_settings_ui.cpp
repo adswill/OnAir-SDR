@@ -4,6 +4,7 @@
 // Mesh (LoRa) settings: band plan and region, protocols and presets, channel keys, the custom LoRa setting of each entry,
 // and the MeshCore preset list (with its optional refresh from the internet).
 // Split from mesh_ui.cpp; the shared state is declared in mesh_internal.h.
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "mesh_internal.h"
 #include "dect2/mesh/mesh_channel_url.h"
@@ -460,7 +461,7 @@ void settingsView(App& a) {
             if (!path.empty()) {
                 std::vector<dect2::MeshChannelKey> ks;
                 for (const auto& k : S.keys) ks.push_back({k.proto, k.name, k.secret});
-                std::ofstream f(std::filesystem::u8path(path), std::ios::binary);
+                dect2::SaveStream f(std::filesystem::u8path(path), std::ios::binary);
                 f << dect2::meshKeysFormat(ks);
                 keysFileMsg = f ? std::to_string(ks.size()) + " key(s) exported to " + path : "could not write " + path;
             }

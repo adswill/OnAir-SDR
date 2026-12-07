@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/packs/packs.h"
 #include <algorithm>
@@ -240,7 +241,7 @@ bool PackManager::writeRecord(const Pack& p, const std::vector<PackFile>& files,
     fs::create_directories(u8file(metaDir()), ec);
     const std::string path = recPath(metaDir(), p.id), tmp = path + ".part";
     {
-        std::ofstream o(u8file(tmp), std::ios::binary | std::ios::trunc);
+        dect2::SaveStream o(u8file(tmp), std::ios::binary | std::ios::trunc);
         o << (long long)std::time(nullptr) << "\t" << bytes << "\t" << (p.root == Root::Cache ? "cache" : "data") << "\n";
         for (size_t i = 0; i < files.size(); i++) o << files[i].rel << "\t" << hashes[i] << "\n";
         if (!o) return false;

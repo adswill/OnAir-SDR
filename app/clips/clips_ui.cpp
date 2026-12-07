@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Radio clips dialog: choose a range on the history bar (or a preset), choose what goes in, save a folder + zip, copy the Discord text.
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "clips_ui.h"
 #include "../ui/typography.h"
@@ -146,7 +147,7 @@ std::string saveSnapshot(App& a, double now) {
     const std::string path = plat::saveFileDialog(snapshotFileName(cap).c_str());
     if (path.empty()) return "";
     const std::vector<uint8_t> png = encodePng(im.rgba.data(), im.w, im.h);
-    std::ofstream o(dect2::u8file(path), std::ios::binary);
+    dect2::SaveStream o(dect2::u8file(path), std::ios::binary);
     o.write((const char*)png.data(), (std::streamsize)png.size());
     o.flush();
     return o ? std::string(tr("Saved")) + " " + path : std::string(tr("Could not write the file.")) + " " + path;

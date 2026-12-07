@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // KAVB for the engine: see kavb_live.h.
+#include "dect2/common/incognito.h"
 #include "dect2/kavb/kavb_live.h"
 #include "dect2/kavb/kavb_av.h"
 #include "dect2/kavb/kavb_rx.h"
@@ -69,7 +70,7 @@ struct KavbLiveReceiver::Impl {
     KavbTelemetry pub;
     std::function<void(const std::string&)> log;
     std::string outPath;
-    std::ofstream out;
+    dect2::SaveStream out;
 
     double now() const { return rate > 0 ? (double)samples / rate : 0.0; }
 

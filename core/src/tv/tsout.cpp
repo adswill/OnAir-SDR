@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/tv/tsout.h"
 
@@ -52,9 +53,9 @@ FILE* openForWriting(const std::string& path) {
     if (n <= 0) return nullptr;
     std::wstring w((size_t)n, L'\0');
     MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, &w[0], n);
-    return _wfopen(w.c_str(), L"wb");
+    return dect2::saveWfopen(w.c_str(), L"wb");
 #else
-    return fopen(path.c_str(), "wb");
+    return dect2::saveFopen(path.c_str(), "wb");
 #endif
 }
 }

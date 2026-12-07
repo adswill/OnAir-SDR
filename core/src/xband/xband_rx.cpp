@@ -1,4 +1,5 @@
 // See xband_rx.h. Link parameters from SatDump's pipelines (GPL-3.0, Copyright Aang23 and contributors); code written for OnAir.
+#include "dect2/common/incognito.h"
 #include "dect2/common/bits.h"
 #include "dect2/xband/xband_rx.h"
 #include "dect2/xband/xband_proto.h"
@@ -342,7 +343,7 @@ struct XbandReceiver::Impl {
     int prevI = 0, prevQ = 0, nrzPrev = 0;
     hrpt::Viterbi vit;
     wxsat::Deframer def;
-    std::ofstream caduOut;
+    dect2::SaveStream caduOut;
     std::mutex caduMu;
     std::vector<uint8_t> frameTmp;
 

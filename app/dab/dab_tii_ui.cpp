@@ -16,6 +16,7 @@
 // in any list is listed with the reason, and can optionally be shared (the issue form of the repository, the user types where it stands).
 // Another list (an export of heard transmitters with the positions filled in, a regional list) can be imported into the own file; the
 // format is in docs/dab-transmitters.md, the parsing in dab_txlist.h.
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "app.h"
 #include "../adsb/adsb_map.h"
@@ -178,7 +179,7 @@ void importList(const std::string& path) {
     std::error_code ec;
     std::filesystem::create_directories(u8(S.ownFile).parent_path(), ec);
     const std::string tmp = S.ownFile + ".part";
-    { std::ofstream o(u8(tmp), std::ios::binary); o << merged; if (!o) { S.importMsg = "could not write " + S.ownFile; return; } }
+    { dect2::SaveStream o(u8(tmp), std::ios::binary); o << merged; if (!o) { S.importMsg = "could not write " + S.ownFile; return; } }
     std::filesystem::rename(u8(tmp), u8(S.ownFile), ec);
     if (ec) { S.importMsg = "could not write " + S.ownFile + ": " + ec.message(); return; }
     char b[200];
@@ -454,7 +455,7 @@ void dabTiiCollect(App& a) {
 // the ensemble and level. Positions from qt-dab's list (not ours to pass on) and approximate ones (a main identifier's reference) are left empty.
 static void exportHeard() {
     const std::string path = plat::dataDir() + "/dab-heard-" + std::to_string((long long)time(nullptr)) + ".csv";
-    std::ofstream o(u8(path));
+    dect2::SaveStream o(u8(path));
     if (!o) { S.exportMsg = "could not write " + path; return; }
     o << "eid,main,sub,lat,lon,site,power_kw,channel_mhz,ensemble,level_db\n";
     int left = 0;

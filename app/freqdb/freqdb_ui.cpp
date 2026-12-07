@@ -4,6 +4,7 @@
 // The Frequencies panel: the built-in frequency database (core/include/dect2/channels/freq_db.h, data/frequencies) and the user's own entries.
 // A window (View > Frequencies, Ctrl+Shift+F), an optional tab of the main screen, and the "Known frequencies" drop-down of the Tuner panel.
 // Tuning goes through the Memory panel's recall (memory_options.h), so the mode is switched and its tuning applied exactly as a recalled memory does.
+#include "dect2/common/incognito.h"
 #include "airband/airport_ui.h"
 #include "dect2/common/diag.h"
 #include "../memory/memory_options.h"
@@ -58,7 +59,7 @@ void saveUser() {
     std::error_code ec;
     const std::string path = userFile(), tmp = path + ".tmp";
     {
-        std::ofstream f(dect2::u8file(tmp), std::ios::binary);
+        dect2::SaveStream f(dect2::u8file(tmp), std::ios::binary);
         f << dect2::freqExportJson(u.user);
         if (!f) { DIAG(419776, "Writing the frequency list %s failed (the folder may be read-only or the disk full), so your entries were not saved.", path.c_str()); say(std::string(tr("Could not save ")) + path, true); return; }
     }
@@ -393,12 +394,12 @@ void panelBody(App& a) {
     ImGui::BeginDisabled(u.user.empty());
     if (ImGui::Button(tr("Export CSV..."))) {
         const std::string p = saveFileDialog("onair-frequencies.csv");
-        if (!p.empty()) { std::ofstream f(dect2::u8file(p), std::ios::binary); f << dect2::freqExportCsv(u.user); say(f ? std::string(tr("Exported to ")) + p : std::string(tr("Could not save ")) + p, !f); }
+        if (!p.empty()) { dect2::SaveStream f(dect2::u8file(p), std::ios::binary); f << dect2::freqExportCsv(u.user); say(f ? std::string(tr("Exported to ")) + p : std::string(tr("Could not save ")) + p, !f); }
     }
     ImGui::SameLine();
     if (ImGui::Button(tr("Export JSON..."))) {
         const std::string p = saveFileDialog("onair-frequencies.json");
-        if (!p.empty()) { std::ofstream f(dect2::u8file(p), std::ios::binary); f << dect2::freqExportJson(u.user); say(f ? std::string(tr("Exported to ")) + p : std::string(tr("Could not save ")) + p, !f); }
+        if (!p.empty()) { dect2::SaveStream f(dect2::u8file(p), std::ios::binary); f << dect2::freqExportJson(u.user); say(f ? std::string(tr("Exported to ")) + p : std::string(tr("Could not save ")) + p, !f); }
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Exports your own entries (not the built-in ones)"));
@@ -407,7 +408,7 @@ void panelBody(App& a) {
         const std::vector<FreqEntry> rows = resultsNow();
         const std::string p = rows.empty() ? std::string() : saveFileDialog("onair-search-results.csv");
         if (rows.empty()) say(tr("Nothing to export: no row matches the search."), true);
-        else if (!p.empty()) { std::ofstream f(dect2::u8file(p), std::ios::binary); f << dect2::freqExportCsv(rows); say(f ? std::string(tr("Exported to ")) + p : std::string(tr("Could not save ")) + p, !f); }
+        else if (!p.empty()) { dect2::SaveStream f(dect2::u8file(p), std::ios::binary); f << dect2::freqExportCsv(rows); say(f ? std::string(tr("Exported to ")) + p : std::string(tr("Could not save ")) + p, !f); }
     }
     if (ImGui::IsItemHovered()) wrapTooltip(380 * gUi, tr("Saves the rows now in the table (with the search and the filters applied, built-in and yours) as a CSV file. Import and the Memory panel read it back."));
     ImGui::SameLine(0, 12 * gUi); ImGui::TextDisabled(tr("%zu built in, %zu yours"), u.nBuiltin, u.user.size());

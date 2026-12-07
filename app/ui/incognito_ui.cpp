@@ -14,6 +14,9 @@
 #include "dect2/common/incognito.h"
 #include "dect2/net/netgate.h"
 
+// the reason the core gives when a recorder refuses (dect2::incognito::kNoSave), listed for the translation files
+[[maybe_unused]] static const char* const kNoSaveText = N_("Recording and saving are off in incognito.");
+
 void incognitoArgs(int& argc, char** argv) {
     int n = 1;
     bool wanted = false;
@@ -56,7 +59,7 @@ void incognitoBadge() {
                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
     ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
     ImGui::TextUnformatted(tr("INCOGNITO"));
-    if (ImGui::IsWindowHovered()) ImGui::SetTooltip("%s", tr("Settings, history and logs of this window are thrown away when it closes. Recordings and files you save are kept. It does not hide a radio transmission or your internet connection."));
+    if (ImGui::IsWindowHovered()) ImGui::SetTooltip("%s", tr("Nothing is kept: recording and saving are off, and settings, history and logs are thrown away when this window closes. It does not hide a radio transmission or your internet connection."));
     ImGui::End();
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(2);

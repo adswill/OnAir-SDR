@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/drm/drm_afs.h"
 #include "dect2/drm/drm_msg.h"
 #include "dect2/common/diag.h"
@@ -184,7 +185,7 @@ std::vector<DrmBookEntry> DrmStationBook::newestFirst() const {
 }
 
 bool DrmStationBook::save(const std::string& path) const {
-    std::ofstream f(path);
+    dect2::SaveStream f(path);
     if (!f) { DIAG(733185, "The DRM station book %s could not be opened for writing, so the stations heard are not saved.", path.c_str()); return false; }
     f << "OnAirDrmBook1\n";
     for (const auto& kv : e_) {

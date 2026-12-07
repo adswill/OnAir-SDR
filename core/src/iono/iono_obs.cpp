@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/iono/iono_obs.h"
 
 #include <algorithm>
@@ -238,7 +239,7 @@ bool loadFile(const std::string& path, std::vector<Obs>& out) {
 bool saveFile(const std::string& path, const std::vector<Obs>& v) {
     const std::string tmp = path + ".tmp";
     {
-        std::ofstream f(tmp, std::ios::trunc);
+        dect2::SaveStream f(tmp, std::ios::trunc);
         if (!f) return false;
         for (const Obs& o : v) f << toLine(o) << '\n';
         if (!f) return false;

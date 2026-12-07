@@ -1,6 +1,7 @@
 // Icom IC-R8600 I/Q: the plain logic (icom_r8600.h). No libusb here.
 // Protocol: ibelinp/ic-r8600-usb-iq (MIT, Pieter Ibelings 2026) and the SoapySDR module of Pawel "Topol" Topolski (MIT, "Topol in collaboration
 // with AI"); see THIRD_PARTY.md.
+#include "dect2/common/incognito.h"
 #include "dect2/source/icom_r8600.h"
 #include "dect2/engine/updater.h"
 #include "native_common.h"
@@ -384,7 +385,7 @@ bool importFirmwareFile(const std::string& path, std::string& where, std::string
     std::filesystem::create_directories(std::filesystem::path(reinterpret_cast<const char8_t*>(where.c_str())).parent_path(), ec);
     const std::string tmp = where + ".tmp";
     {
-        std::ofstream o(std::filesystem::path(reinterpret_cast<const char8_t*>(tmp.c_str())), std::ios::binary | std::ios::trunc);
+        dect2::SaveStream o(std::filesystem::path(reinterpret_cast<const char8_t*>(tmp.c_str())), std::ios::binary | std::ios::trunc);
         o.write(json.data(), (std::streamsize)json.size());
         if (!o) { err = "cannot write " + tmp; return false; }
     }

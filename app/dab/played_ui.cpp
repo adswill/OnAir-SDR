@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Played list and broadcast events: see played_ui.h. Core: dect2/dab/played_log.h.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "dab/played_ui.h"
 #include "dect2/automation/engine.h"
@@ -46,7 +47,7 @@ void append(const dect2::PlayedItem& p) {
     const bool fresh = !fs::exists(fp, ec);
     std::string csv = dect2::playedCsv({p});
     if (!fresh) csv = csv.substr(csv.find('\n') + 1);
-    std::ofstream o(fp, std::ios::binary | std::ios::app);
+    dect2::SaveStream o(fp, std::ios::binary | std::ios::app);
     o << csv;
 }
 std::string clock(int64_t t) { const time_t tt = (time_t)t; struct tm l = *localtime(&tt); char b[24]; std::strftime(b, sizeof b, "%d.%m %H:%M", &l); return b; }
@@ -90,7 +91,7 @@ void playedPanel(App& a, const char* id) {
     if (ImGui::Button(tr("Save CSV..."))) {
         const std::string p = saveFileDialog("played.csv");
         std::vector<dect2::PlayedItem> v(rows.rbegin(), rows.rend());
-        if (!p.empty()) { std::ofstream o(fs::path(reinterpret_cast<const char8_t*>(p.c_str())), std::ios::binary); o << dect2::playedCsv(v); P.note = o ? tr("saved") : tr("could not write the file"); }
+        if (!p.empty()) { dect2::SaveStream o(fs::path(reinterpret_cast<const char8_t*>(p.c_str())), std::ios::binary); o << dect2::playedCsv(v); P.note = o ? tr("saved") : tr("could not write the file"); }
     }
     ImGui::SameLine();
     ImGui::TextDisabled(tr("%zu songs (kept in %s)"), rows.size(), (plat::dataDir() + "/played").c_str());

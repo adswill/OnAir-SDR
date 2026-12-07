@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/plugin/host.h"
 #include "dect2/automation/engine.h"
 #include "dect2/automation/json_mini.h"
@@ -70,7 +71,7 @@ bool writeFileAtomic(const fs::path& p, const std::string& data) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
     const fs::path t = p.string() + ".tmp";
-    { std::ofstream f(t, std::ios::binary | std::ios::trunc); if (!f) return false; f << data; if (!f) return false; }
+    { dect2::SaveStream f(t, std::ios::binary | std::ios::trunc); if (!f) return false; f << data; if (!f) return false; }
     fs::rename(t, p, ec);
     return !ec;
 }
@@ -538,7 +539,7 @@ bool Manager::installBytes(const std::vector<uint8_t>& zip, std::string& id, std
         if (!z.read(e, data, err)) { fs::remove_all(tmp, ec); return false; }
         const fs::path target = tmp / rel;
         fs::create_directories(target.parent_path(), ec);
-        std::ofstream o(target, std::ios::binary | std::ios::trunc);
+        dect2::SaveStream o(target, std::ios::binary | std::ios::trunc);
         o.write((const char*)data.data(), (std::streamsize)data.size());
         if (!o) { err = "cannot write " + rel; fs::remove_all(tmp, ec); return false; }
     }

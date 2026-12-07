@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/presets/preset.h"
 #include "dect2/engine/retired_modes.h"
 #include <algorithm>
@@ -363,7 +364,7 @@ bool loadStoreText(const std::string& text, Store& out, std::string& err) {
 bool saveStoreFile(const std::string& path, const Store& s, std::string& err) {
     const std::string tmp = path + ".tmp";
     {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        dect2::SaveStream f(tmp, std::ios::binary | std::ios::trunc);
         if (!f) { err = "cannot write " + tmp; return false; }
         f << storeText(s);
         if (!f) { err = "write failed"; return false; }

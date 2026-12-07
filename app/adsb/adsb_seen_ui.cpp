@@ -3,6 +3,7 @@
 
 // ADS-B over days and years (graphs1090, Virtual Radar Server "first seen"): the store of every airframe ever heard, daily records, the all-time
 // outline per altitude band, the adsb.first_ever event and the History view. Core: dect2/common/seen_store.h.
+#include "dect2/common/incognito.h"
 #include "adsb_internal.h"
 #include "dect2/automation/engine.h"
 #include "dect2/common/seen_store.h"
@@ -45,7 +46,7 @@ void save() {
     std::error_code ec;
     fs::create_directories(file().parent_path(), ec);
     const fs::path tmp = file().string() + ".tmp";
-    { std::ofstream o(tmp, std::ios::binary | std::ios::trunc); o << G.st.serialize(); if (!o) return; }
+    { dect2::SaveStream o(tmp, std::ios::binary | std::ios::trunc); o << G.st.serialize(); if (!o) return; }
     fs::rename(tmp, file(), ec);
     G.st.clearDirty();
 }
@@ -115,7 +116,7 @@ void seenView(App& a) {
     ImGui::RadioButton(tr("30 days"), &G.chart, 30); ImGui::SameLine(); ImGui::RadioButton(tr("365 days"), &G.chart, 365); ImGui::SameLine();
     if (ImGui::Button(tr("Save CSV...##adsbseen"))) {
         const std::string p = saveFileDialog("adsb-days.csv");
-        if (!p.empty()) { std::ofstream o(fs::path(reinterpret_cast<const char8_t*>(p.c_str())), std::ios::binary); o << dect2::seenDaysCsv(G.st); G.note = o ? tr("saved") : tr("could not write the file"); }
+        if (!p.empty()) { dect2::SaveStream o(fs::path(reinterpret_cast<const char8_t*>(p.c_str())), std::ios::binary); o << dect2::seenDaysCsv(G.st); G.note = o ? tr("saved") : tr("could not write the file"); }
     }
     if (!G.note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", G.note.c_str()); }
     const auto& d = G.st.days();

@@ -5,6 +5,7 @@
 // This file is the window, the App's receivers as the pool's radios (AppRx), and the feed from the P25 control channel. Receive only. Voice sound and
 // per-call audio need the user-installed vocoder add-on; without it the calls are still logged and a JSON file is kept for each. Encrypted calls are
 // never followed. The tick runs every frame from the window function, shut or not.
+#include "dect2/common/incognito.h"
 #include "../app.h"
 #include "i18n/i18n.h"
 #include "platform/platform.h"
@@ -140,7 +141,7 @@ std::string readAll(const std::string& p) {
     std::stringstream ss; ss << f.rdbuf();
     return ss.str();
 }
-void writeAll(const std::string& p, const std::string& t) { std::ofstream f(std::filesystem::u8path(p), std::ios::binary); f << t; }
+void writeAll(const std::string& p, const std::string& t) { dect2::SaveStream f(std::filesystem::u8path(p), std::ios::binary); f << t; }
 
 tp::TrunkPool& pool() {
     if (!S.pool) {

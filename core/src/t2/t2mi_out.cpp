@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "../net/netcompat.h"   // netgate: incognito
 #include "dect2/t2/t2mi_out.h"
 #include "dect2/common/diag.h"
@@ -138,7 +139,7 @@ bool T2Export::configure(const T2ExportConfig& c) {
     lastIdx_ = -1;
     if (c.file.empty() && c.udpHost.empty()) return true;
     if (!c.file.empty()) {
-        f_ = fopen(c.file.c_str(), "wb");
+        f_ = dect2::saveFopen(c.file.c_str(), "wb");
         if (!f_) { DIAG_ERROR(109831, "The T2-MI output file %s could not be opened for writing, so T2-MI output is not started.", c.file.c_str()); err_ = "cannot open " + c.file; return false; }
     }
     if (!c.udpHost.empty()) {

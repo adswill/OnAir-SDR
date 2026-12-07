@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/fastscan/record.h"
 #include "dect2/common/threadpool.h"
 #include "dect2/common/u8file.h"
@@ -232,6 +233,7 @@ bool RecorderBank::recording(uint64_t key) const {
 }
 
 bool RecorderBank::start(uint64_t key, double freqHz, const std::string& modeKey, std::time_t now) {
+    if (!dect2::incognito::maySave()) return false;
     std::lock_guard<std::mutex> g(m_);
     if (rate_ <= 0 || s_.dir.empty()) return false;
     for (const auto& r : recs_) if (r->key == key) return true;

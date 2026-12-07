@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/cell/cell_ocid.h"
 #include <algorithm>
@@ -122,7 +123,7 @@ bool OcidCache::load(const std::string& path) {
 bool OcidCache::save(const std::string& path) const {
     const std::string tmp = path + ".tmp";
     {
-        std::ofstream f(tmp, std::ios::trunc);
+        dect2::SaveStream f(tmp, std::ios::trunc);
         if (!f) { DIAG(109542, "The cell lookup cache file %s could not be created, so the cache was not saved.", tmp.c_str()); return false; }
         char b[256];
         for (const auto& kv : m_) {

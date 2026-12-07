@@ -4,6 +4,7 @@
 // The Watchlists window (View > Watchlists): lists of aircraft, ships, APRS call signs, frequencies and words, and how to be told when one is heard
 // (desktop notification, sound, ntfy, Telegram bot, webhook), with a rate limit and quiet hours. The matching is in core/src/watchlist; this file is
 // the window, the saved file and the sink that shows the alerts and sends the web requests. Tokens are written to the file only, never to a log.
+#include "dect2/common/incognito.h"
 #include <algorithm>
 #include "dect2/common/diag.h"
 #include <set>
@@ -129,7 +130,7 @@ void save() {
     fs::create_directories(fs::path(reinterpret_cast<const char8_t*>(dir().c_str())), ec);
     const std::string path = dir() + "/watchlists.json";
     {
-        std::ofstream o(dect2::u8file(path), std::ios::binary | std::ios::trunc);
+        dect2::SaveStream o(dect2::u8file(path), std::ios::binary | std::ios::trunc);
         o << wl::toJson(S.lists, S.set);
         if (!o) DIAG(965633, "Writing the watchlist file %s failed (the folder may be read-only or the disk full), so the latest changes were not saved.", path.c_str());
     }
@@ -241,7 +242,7 @@ void listsTab() {
                 for (const wl::List& l : S.lists) if (wl::isPlaneAlertList(l) && l.enabled) on.insert(l.name);
                 S.lists.erase(std::remove_if(S.lists.begin(), S.lists.end(), [](const wl::List& l) { return wl::isPlaneAlertList(l); }), S.lists.end());
                 for (wl::List l : wl::planeAlertLists(v)) { l.enabled = on.count(l.name) != 0; S.lists.push_back(l); }
-                std::ofstream c(fs::path(reinterpret_cast<const char8_t*>((plat::dataDir() + "/plane-alert-db.csv").c_str())), std::ios::binary);
+                dect2::SaveStream c(fs::path(reinterpret_cast<const char8_t*>((plat::dataDir() + "/plane-alert-db.csv").c_str())), std::ios::binary);
                 c << ss.str();   // the ADS-B table shows the categories from this copy
                 S.note = std::to_string(v.size()) + " aircraft imported; switch on the categories you want alerts for";
                 S.dirty = true;

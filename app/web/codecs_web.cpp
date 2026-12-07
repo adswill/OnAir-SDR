@@ -4,6 +4,7 @@
 // Browser build: Settings > Codecs imports the user's codec files. A page has no folder to put files in, so the files the user picks
 // (.wasm modules, or a .zip of them) are copied into the codecs folder of the browser store (/onair/codecs, IndexedDB): they stay
 // there across reloads, one import per browser. OnAir never downloads or ships a codec: the user builds or obtains it (docs/CODECS.md).
+#include "dect2/common/incognito.h"
 #include "codecs_web.h"
 
 #ifdef __EMSCRIPTEN__
@@ -124,7 +125,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int onair_codec_selftest(const char* id) {
 extern "C" EMSCRIPTEN_KEEPALIVE int onair_web_put_codec(const char* name, const uint8_t* data, int n) {
     mkdir(kDir, 0755);
     const std::string path = std::string(kDir) + "/" + std::filesystem::path(name).filename().string();
-    FILE* f = fopen(path.c_str(), "wb");
+    FILE* f = dect2::saveFopen(path.c_str(), "wb");
     if (!f) return 0;
     const size_t w = fwrite(data, 1, (size_t)n, f);
     fclose(f);

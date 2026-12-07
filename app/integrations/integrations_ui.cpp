@@ -5,6 +5,7 @@
 // JSON-lines file. Everything is off until the user switches a sink on and types the broker / address; no server is ever contacted by default.
 // The password and token are written to integrations/integrations.json (owner-only) and never to a log or the status text. The work is in
 // core/src/integrations; this file is the window, the saved file and the web post.
+#include "dect2/common/incognito.h"
 #include "../app.h"
 #include "dect2/common/diag.h"
 #include "dect2/automation/engine.h"
@@ -53,7 +54,7 @@ void save() {
     fs::create_directories(fs::path(reinterpret_cast<const char8_t*>(dir().c_str())), ec);
     const std::string path = dir() + "/integrations.json";
     {
-        std::ofstream o(dect2::u8file(path), std::ios::binary | std::ios::trunc);
+        dect2::SaveStream o(dect2::u8file(path), std::ios::binary | std::ios::trunc);
         o << ig::toJson(S.set);
         if (!o) DIAG(604326, "Writing the integrations file %s failed (the folder may be read-only or the disk full), so the latest settings were not saved.", path.c_str());
     }

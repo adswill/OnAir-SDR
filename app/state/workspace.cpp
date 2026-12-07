@@ -5,6 +5,7 @@
 // The saved list is the prefs key "workspaces" (one record per line); the last session is dataDir()/last-session.txt:
 //   line 1: "clean 0" while running, "clean 1" after a normal exit
 //   line 2: the record of the session (the same fields as a workspace)
+#include "dect2/common/incognito.h"
 #include "workspace.h"
 #include "workspace_record.h"
 #include "dect2/engine/retired_modes.h"
@@ -55,7 +56,7 @@ std::string sessionPath() { return plat::dataDir() + "/last-session.txt"; }
 
 void writeSession(bool clean, const Workspace& w) {
     const std::string path = sessionPath(), tmp = path + ".tmp";
-    FILE* f = fopen(tmp.c_str(), "wb");
+    FILE* f = dect2::saveFopen(tmp.c_str(), "wb");
     if (!f) return;
     fprintf(f, "clean %d\n%s\n", clean ? 1 : 0, encodeRecord(w).c_str());
     fclose(f);

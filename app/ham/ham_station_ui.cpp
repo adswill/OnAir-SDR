@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The 4.0 station layer of the Ham view: see ham_station_ui.h.
+#include "dect2/common/incognito.h"
 #include "ham_station_ui.h"
 #include "ham_ops_ui.h"
 #include "../ui/view_switch.h"
@@ -29,7 +30,7 @@ std::string readAll(const std::string& p, bool& ok) {
     return ss.str();
 }
 bool writeAll(const std::string& p, const std::string& s) {
-    std::ofstream f(p, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(p, std::ios::binary | std::ios::trunc);
     f << s;
     return (bool)f;
 }

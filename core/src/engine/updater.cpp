@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/diag.h"
 #include "dect2/engine/updater.h"
@@ -1088,7 +1089,7 @@ bool Updater::apply(bool restart, std::string* err) {
         std::remove(result.c_str());
         const std::string script = dir + "\\apply.cmd";
         {
-            std::ofstream o(script, std::ios::binary);
+            dect2::SaveStream o(script, std::ios::binary);
             // the paths come from the system in the ANSI code page; the script is UTF-8
             auto utf8 = [](const std::string& a) {
                 if (a.empty()) return a;
@@ -1138,7 +1139,7 @@ bool Updater::apply(bool restart, std::string* err) {
         const bool ai = kind_ == InstallKind::LinuxAppImage;
         const std::string target = mac ? exe_.substr(0, exe_.find(".app/Contents/MacOS/") + 4) : ai ? exe_ : dirOf(dirOf(exe_));
         const std::string script = dir + "/apply.sh";
-        std::ofstream o(script);
+        dect2::SaveStream o(script);
         o << "#!/bin/sh\n"
           << "PID=$1; TARGET=\"$2\"; NEW=\"$3\"; RESTART=$4; LAUNCH=\"$5\"\n"
           << "i=0; while kill -0 \"$PID\" 2>/dev/null && [ $i -lt 240 ]; do sleep 0.5; i=$((i+1)); done\n"

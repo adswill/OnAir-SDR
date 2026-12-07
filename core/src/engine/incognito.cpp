@@ -24,7 +24,6 @@ namespace dect2::incognito {
 namespace {
 
 constexpr const char* kPrefix = "onair-incognito-";
-std::string gRoot;
 
 std::string utf8(const fs::path& p) { const auto s = p.u8string(); return std::string(s.begin(), s.end()); }
 fs::path toPath(const std::string& s) { return fs::path(reinterpret_cast<const char8_t*>(s.c_str())); }
@@ -119,8 +118,6 @@ bool abandoned(const fs::path& dir) {
 
 }  // namespace
 
-bool active() { return !gRoot.empty(); }
-std::string root() { return gRoot; }
 
 void removeStale() {
     std::error_code ec;
@@ -128,7 +125,7 @@ void removeStale() {
     if (ec) return;
     for (fs::directory_iterator it(tmp, fs::directory_options::skip_permission_denied, ec), last; !ec && it != last; it.increment(ec)) {
         const fs::path p = it->path();
-        if (utf8(p.filename()).rfind(kPrefix, 0) != 0 || utf8(p) == gRoot || !abandoned(p)) continue;
+        if (utf8(p.filename()).rfind(kPrefix, 0) != 0 || utf8(p) == detail::gRoot || !abandoned(p)) continue;
         std::error_code e2;
         fs::remove_all(p, e2);
     }
@@ -198,7 +195,7 @@ bool begin(std::string& error) {
 #endif
     setEnv("DECT2_DATA_DIR", data);
     setEnv("ONAIR_USER_CODEC_DIR", toPath(codecs));
-    gRoot = utf8(dir);
+    detail::gRoot = utf8(dir);
     static const bool registered = std::atexit(end) == 0;
     (void)registered;
     return true;
@@ -216,8 +213,8 @@ void end() {
     close(gLock);
     gLock = -1;
 #endif
-    fs::remove_all(toPath(gRoot), ec);   // what is still open goes at the next start (removeStale)
-    // gRoot stays set: anything written from here on must still count as incognito
+    fs::remove_all(toPath(detail::gRoot), ec);   // what is still open goes at the next start (removeStale)
+    // detail::gRoot stays set: anything written from here on must still count as incognito
 }
 
 }  // namespace dect2::incognito

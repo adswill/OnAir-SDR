@@ -5,6 +5,7 @@
 // event (the engine's trigger hook), saves the clip from the Rewind memory when a window has ended (so the seconds before the first match are in it and the
 // post-trigger seconds keep extending while matches keep coming), adds the SigMF annotation, writes the audio around the event when the radio plays it,
 // applies the disk limit and keeps the list (recordings/triggered/triggered.tsv). Off by default; it needs the Rewind memory on.
+#include "dect2/common/incognito.h"
 #include "../app.h"
 #include "i18n/i18n.h"
 #include "platform/platform.h"
@@ -108,7 +109,7 @@ void load() {
 void saveList() {
     std::error_code ec;
     fs::create_directories(dect2::u8file(folder()), ec);
-    std::ofstream o(dect2::u8file(folder() + "/triggered.tsv"), std::ios::trunc);
+    dect2::SaveStream o(dect2::u8file(folder() + "/triggered.tsv"), std::ios::trunc);
     if (!o) { DIAG(528406, "The list of triggered recordings could not be written to %s, so it will be empty after a restart.", folder().c_str()); return; }
     for (const Entry& e : S.list) o << e.time << '\t' << clean(e.mode) << '\t' << clean(e.rule) << '\t' << clean(e.text) << '\t' << clean(e.path) << '\t' << clean(e.audio) << '\t' << e.bytes << '\n';
 }
@@ -134,7 +135,7 @@ std::string localStamp(double t) {
 }
 
 bool writeWav(const std::string& path, const std::vector<int16_t>& s, int rate) {
-    FILE* f = fopen(dect2::u8file(path).string().c_str(), "wb");
+    FILE* f = dect2::saveFopen(dect2::u8file(path).string().c_str(), "wb");
     if (!f) return false;
     auto u32 = [&](uint32_t v) { fwrite(&v, 4, 1, f); };
     auto u16 = [&](uint16_t v) { fwrite(&v, 2, 1, f); };
@@ -172,7 +173,7 @@ void finish(App& a, const dect2::TimeMachineStats& st) {
         std::stringstream ss; ss << mi.rdbuf(); mi.close();
         const double rate = st.storedRateHz > 0 ? st.storedRateHz : 1;
         const std::string out = tg::sigmfAddTriggerAnnotations(ss.str(), c, rate, (uint64_t)std::max(0.0, st.lastSeconds * rate));
-        std::ofstream mo(dect2::u8file(metaPath), std::ios::trunc);
+        dect2::SaveStream mo(dect2::u8file(metaPath), std::ios::trunc);
         if (mo) mo << out; else DIAG(641027, "The SigMF file %s of a triggered recording could not be updated with the trigger, so the clip has no annotation.", metaPath.c_str());
     }
     dect2::AudioClipRing& ring = dect2::AudioClipRing::instance();

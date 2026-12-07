@@ -3,6 +3,7 @@
 
 // Sub-GHz sensors screens: the live list of sensors with a history graph, the message log, the unknown signal analyser with a flex decoder editor,
 // and the decoder list. Receive only. The decoders are rtl_433's (docs/SENSORS-3.7.md says which ones are supported and how far they were tested).
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "ease/ease_ui.h"
 #include "dect2/sensors/sensors_re.h"
@@ -187,7 +188,7 @@ std::string ago(int64_t now, int64_t t) {
 }
 
 void writeFile(const std::string& path, const std::string& text, std::string& note) {
-    std::ofstream f(path, std::ios::binary);
+    dect2::SaveStream f(path, std::ios::binary);
     if (!f) { note = std::string(tr("Could not write")) + ": " + path; return; }
     f << text;
     note = std::string(tr("Saved")) + ": " + path;
@@ -682,7 +683,7 @@ std::filesystem::path archFile() { return std::filesystem::path(reinterpret_cast
 void archSave() {
     std::error_code ec;
     std::filesystem::create_directories(archFile().parent_path(), ec);
-    std::ofstream o(archFile(), std::ios::binary | std::ios::trunc);
+    dect2::SaveStream o(archFile(), std::ios::binary | std::ios::trunc);
     o << AR.ar.serialize();
     AR.ar.clearDirty();
 }

@@ -4,6 +4,7 @@
 // A user-chosen data folder (issue #383): <default data folder>/datadir.txt holds the path of the folder to use instead. The pointer stays in the
 // default folder because that is the one place OnAir can find before it knows anything else. DECT2_DATA_DIR still wins over it.
 #pragma once
+#include "dect2/common/incognito.h"
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -31,7 +32,7 @@ inline bool writeDataDirPointer(const std::string& defaultDir, const std::string
     const std::filesystem::path p = dataDirPath(defaultDir + "/datadir.txt");
     if (path.empty()) { std::filesystem::remove(p, ec); return true; }
     std::filesystem::create_directories(dataDirPath(path), ec);
-    std::ofstream f(p, std::ios::trunc);
+    dect2::SaveStream f(p, std::ios::trunc);
     if (!f) return false;
     f << path << "\n";
     return (bool)f;

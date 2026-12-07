@@ -43,6 +43,7 @@ android_generated() {
 }
 
 step "incognito network gate" python3 tools/gate/netgate_check.py
+step "incognito file writes" python3 tools/gate/incognito_write_check.py
 step "shell syntax" shell_syntax
 step "workflow YAML" workflow_yaml
 step "python syntax" python_syntax

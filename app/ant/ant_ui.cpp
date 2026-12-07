@@ -4,6 +4,7 @@
 // ANT+ screens: the sensors heard (heart rate straps, bike sensors, power meters, footpods...), the selected sensor's value over time (the
 // heart rate with the beat count and R-R interval, power, speed, temperature), its pages (manufacturer, serial, battery) and the frame log.
 // Receive only: only the open broadcasts a watch hears, nothing is sent, paired or acknowledged.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "dect2/ant/ant_proto.h"
 #include "dect2/ant/ant_rx.h"
@@ -193,7 +194,7 @@ void saveTcxButton(const App& a) {
         else {
             const std::string p = saveFileDialog(("ant-" + resexp::stamp() + ".tcx").c_str());
             if (!p.empty()) {
-                std::ofstream o(dect2::u8file(p), std::ios::binary);
+                dect2::SaveStream o(dect2::u8file(p), std::ios::binary);
                 o << dect2::tcx::build(pts);
                 o.flush();
                 note = o ? tr("saved") : tr("could not write the file");

@@ -220,7 +220,7 @@ std::string saveToFile(const std::string& path, const std::string& passphrase) {
     const std::string err = encryptStore(store().list(), master, passphrase, fileBytes);
     std::fill(master.begin(), master.end(), (uint8_t)0);
     if (!err.empty()) return err;
-    std::ofstream o(path, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream o(path, std::ios::binary | std::ios::trunc);
     if (!o) return "could not open " + path + " for writing";
     o.write(fileBytes.data(), (std::streamsize)fileBytes.size());
     const bool wrote = (bool)o;

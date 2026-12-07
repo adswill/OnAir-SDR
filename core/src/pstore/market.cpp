@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The community plugin marketplace client (see core/include/dect2/pstore/market.h and docs/PLUGIN-MARKETPLACE-4.0.md).
+#include "dect2/common/incognito.h"
 #include "dect2/pstore/market.h"
 #include "dect2/automation/json_mini.h"
 #include "dect2/plugin/zip.h"
@@ -37,7 +38,7 @@ bool writeFile(const fs::path& p, const std::string& data, bool priv) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
     const fs::path t = p.string() + ".tmp";
-    { std::ofstream f(t, std::ios::binary | std::ios::trunc); if (!f) return false; f << data; if (!f) return false; }
+    { dect2::SaveStream f(t, std::ios::binary | std::ios::trunc); if (!f) return false; f << data; if (!f) return false; }
     if (priv) fs::permissions(t, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace, ec);
     fs::rename(t, p, ec);
     return !ec;

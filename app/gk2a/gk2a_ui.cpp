@@ -3,6 +3,7 @@
 
 // GK-2A LRIT (family 230) and HRIT (family 231) screens: the xRIT product list (full-disk pictures per channel put together from their
 // segments, schedule and additional-data text), the receiver details, a "why not decoding" line, and the KMA decryption keys.
+#include "dect2/common/incognito.h"
 #include "ui/kit/mode_panel.h"
 #include "app.h"
 #include "ease/ease_ui.h"
@@ -87,7 +88,7 @@ std::shared_ptr<Product> selected(const State& s, const Gk2aTelemetry& t) {
 }
 
 bool writeFile(const std::string& path, const uint8_t* d, size_t n) {
-    std::ofstream o(std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), std::ios::binary);
+    dect2::SaveStream o(std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), std::ios::binary);
     if (!o) return false;
     o.write((const char*)d, (std::streamsize)n);
     return (bool)o;

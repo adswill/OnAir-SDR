@@ -4,6 +4,7 @@
 // Decoded results that outlive mode switches, retunes, restarts and the program itself (engine.h: clearResults ... refreshIdle).
 // Every receiver keeps its lists through reset() and configure(); here they are cleared on the user's Clear, and saved to and loaded
 // from one file per receiver (results_io.h format: a file of another build fails its signature check and is discarded).
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/engine/engine.h"
 #include "dect2/results/results_io.h"
@@ -35,7 +36,7 @@ bool writeFile(const std::filesystem::path& p, const std::string& data) {
     std::filesystem::path tmp = p;
     tmp += ".tmp";
     {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        dect2::SaveStream f(tmp, std::ios::binary | std::ios::trunc);
         if (!f) { DIAG(716622, "The results file %s.tmp could not be created, so the results were not saved.", p.string().c_str()); return false; }
         f.write(data.data(), (std::streamsize)data.size());
         if (!f) { DIAG(926519, "Writing the results file %s.tmp failed (the disk may be full), so the results were not saved.", p.string().c_str()); return false; }

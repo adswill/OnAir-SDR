@@ -6,6 +6,7 @@
 // size. A viewer with zoom and pan, contrast stretch, gamma, histogram equalise, invert, false-colour presets, and for passes with a ground
 // track an equirectangular map projection (graticule, coastlines, borders; saved as PNG with a world file, or as GeoTIFF), tone curves,
 // colour palettes, a histogram, crop to the visible part, and a mosaic that stitches several projected passes into one map.
+#include "dect2/common/incognito.h"
 #include "../app.h"
 #include "dect2/common/diag.h"
 #include "gallery.h"
@@ -117,7 +118,7 @@ fs::path P(const std::string& s) { return fs::path(reinterpret_cast<const char8_
 std::string clean(std::string s) { for (char& c : s) if (c == '\t' || c == '\n' || c == '\r') c = ' '; return s; }
 
 void saveIndex() {
-    std::ofstream f(P(S.dir + "/index.tsv"), std::ios::trunc);
+    dect2::SaveStream f(P(S.dir + "/index.tsv"), std::ios::trunc);
     for (const Item& it : S.items)
         f << it.id << '\t' << clean(it.key) << '\t' << clean(it.source) << '\t' << clean(it.sat) << '\t' << clean(it.detail) << '\t' << (long long)it.time << '\t'
           << it.w << '\t' << it.h << '\t' << it.planeMask << '\t' << it.lpt << '\t' << it.swathKm << '\t' << it.bytes << '\n';
@@ -290,7 +291,7 @@ void publish(const std::string& key, const std::string& source, double unixTime,
             it.planeMask |= 1 << c; it.bytes += fileSize(base + "_c" + std::to_string(c) + ".png");
         }
     if (meta.track.size() >= 2) {
-        std::ofstream f(P(base + ".trk"));
+        dect2::SaveStream f(P(base + ".trk"));
         f << meta.linesPerTrack << ' ' << meta.swathKm << '\n';
         for (const auto& p : meta.track) f << p.lat << ' ' << p.lon << '\n';
         it.lpt = meta.linesPerTrack; it.swathKm = meta.swathKm;
@@ -345,7 +346,7 @@ void publishFile(const std::string& key, const std::string& source, double t, co
     }
     const std::string tmp = plat::cacheDir() + "/gallery_in.img";
     {
-        std::ofstream f(P(tmp), std::ios::binary | std::ios::trunc);
+        dect2::SaveStream f(P(tmp), std::ios::binary | std::ios::trunc);
         f.write(reinterpret_cast<const char*>(bytes.data()), (std::streamsize)bytes.size());
     }
     std::vector<uint32_t> px;
@@ -494,7 +495,7 @@ void saveMapPng(View& v, const std::string& name) {
     const std::string path = saveFileDialog(name.c_str());
     if (path.empty()) return;
     bool ok = gfx::writePng(path.c_str(), m.rgba.data(), m.w, m.h);
-    if (ok) { std::ofstream f(P(stemOf(path) + ".pgw"), std::ios::trunc); f << worldFile(m); }
+    if (ok) { dect2::SaveStream f(P(stemOf(path) + ".pgw"), std::ios::trunc); f << worldFile(m); }
     v.msg = ok ? "saved " + path + " and its .pgw world file" : "could not write " + path;
 }
 
@@ -505,7 +506,7 @@ void saveGeoTiffFile(View& v, const std::string& name) {
     if (t.empty()) { v.msg = "could not make the GeoTIFF"; return; }
     const std::string path = saveFileDialog(name.c_str());
     if (path.empty()) return;
-    std::ofstream f(P(path), std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(P(path), std::ios::binary | std::ios::trunc);
     f.write(reinterpret_cast<const char*>(t.data()), (std::streamsize)t.size());
     v.msg = f ? "saved " + path + " (map without the overlays, transparent where the pass did not reach)" : "could not write " + path;
 }

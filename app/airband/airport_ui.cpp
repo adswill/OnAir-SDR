@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The airport search of the airband panel (see airport_ui.h).
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/diag.h"
 #include "airband/airport_ui.h"
@@ -106,7 +107,7 @@ bool installCsv(const std::string& apFile, const std::string& frFile, std::strin
     fs::create_directories(fs::u8path(dirPath()), ec);
     const std::string tmp = dirPath() + "/airports.tsv.part", dst = dirPath() + "/airports.tsv";
     {
-        std::ofstream o(fs::u8path(tmp), std::ios::binary);
+        dect2::SaveStream o(fs::u8path(tmp), std::ios::binary);
         o << "# Imported by OnAir SDR from OurAirports (public domain). airports.csv sha256 " << h1 << "  airport-frequencies.csv sha256 " << h2 << "\n" << db->toTsv();
         if (!o) { DIAG(403092, "Writing the imported airport list %s failed (the folder may be read-only or the disk full), so the import was dropped.", tmp.c_str()); msg = "cannot write " + dst; return false; }
     }

@@ -4,6 +4,7 @@
 // The new interface: the shell around the body (menu bar, top bar with the mode combo and summary, bottom bar, the
 // mode list and side bar, the status line and the log console).
 // Split from ui2.cpp; the shared declarations are in ui2_internal.h.
+#include "dect2/common/incognito.h"
 #include "view_switch.h"
 #include "streamer.h"
 #include "transcribe/transcribe_app.h"
@@ -371,7 +372,7 @@ void sideLogBody(App& a) {
     const std::vector<std::string> all = a.engine.logSnapshot(nl);
     if (ImGui::SmallButton(tr("Save log..."))) {   // the lines shown below, as a text file to send with a bug report
         const std::string path = saveFileDialog("onair-log.txt");
-        if (!path.empty()) { if (FILE* f = fopen(path.c_str(), "wb")) { for (const std::string& l : all) { fputs(l.c_str(), f); fputc('\n', f); } fclose(f); } }
+        if (!path.empty()) { if (FILE* f = dect2::saveFopen(path.c_str(), "wb")) { for (const std::string& l : all) { fputs(l.c_str(), f); fputc('\n', f); } fclose(f); } }
     }
     ImGui::BeginChild("##logc", ImVec2(0, std::max(40.f * gUi, ImGui::GetContentRegionAvail().y - 4 * gUi)), ImGuiChildFlags_Borders);
     size_t n = 0;

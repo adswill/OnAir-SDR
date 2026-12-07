@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Pagers screens: lamps for the signal, the sync and the two protocols; the message list with a filter; the statistics per speed.
+#include "dect2/common/incognito.h"
 #include "../d40/d40_ui.h"
 #include "dect2/common/diag.h"
 #include "dect2/common/time_fmt.h"
@@ -90,7 +91,7 @@ int baudMask() {
 std::string aliasPath() { return plat::dataDir() + "/pager_aliases.csv"; }
 
 void saveAliases() {
-    std::ofstream f(aliasPath(), std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(aliasPath(), std::ios::binary | std::ios::trunc);
     if (f) f << S.aliases.exportCsv();
 }
 
@@ -595,7 +596,7 @@ void capcodeView(App& a) {
         if (ImGui::Button(tr("Export names..."))) {
             const std::string p = saveFileDialog("pager-capcodes.csv");
             if (!p.empty()) {
-                std::ofstream f(p, std::ios::binary | std::ios::trunc);
+                dect2::SaveStream f(p, std::ios::binary | std::ios::trunc);
                 if (f) { f << S.aliases.exportCsv(); S.aliasNote = std::string(tr("Saved")) + ": " + p; } else { DIAG(383284, "Writing the pager alias file %s failed (the folder may be read-only), so the aliases were not exported.", p.c_str()); S.aliasNote = tr("Could not write the file"); }
             }
         }

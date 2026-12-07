@@ -6,6 +6,7 @@
 // probe responses, FILS discovery), and the channels view. The band selector, channel list and hop scan are in wifi_ui_scan.cpp, the channel
 // occupancy chart in wifi_ui_charts.cpp.
 // Passive: only the beacons, probe responses and FILS discovery frames access points broadcast openly are read; nothing is sent, probed, joined or decrypted.
+#include "dect2/common/incognito.h"
 #include "dect2/common/time_fmt.h"
 #include "wifi_ui_int.h"
 #include "ui/ui_common.h"
@@ -110,7 +111,7 @@ void saveWigle(App& a) {
         }
         const std::string p = saveFileDialog(("wifi-" + resexp::stamp() + ".csv").c_str());
         if (!p.empty()) {
-            std::ofstream o(dect2::u8file(p), std::ios::binary);
+            dect2::SaveStream o(dect2::u8file(p), std::ios::binary);
             o << dect2::wifi::toWigleCsv(rows);
             note = o ? tr("saved") : tr("could not write the file");
         }

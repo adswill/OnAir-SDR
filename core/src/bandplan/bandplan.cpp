@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Band plans: model, validation, JSON / CSV reading and writing, the built-in plans and the user's registry. See bandplan.h and docs/band-plans.md.
+#include "dect2/common/incognito.h"
 #include "dect2/bandplan/bandplan.h"
 #include "../channels/memory_json.h"
 #include "dect2/common/u8file.h"
@@ -71,7 +72,7 @@ bool writeAtomic(const std::string& path, const std::string& data, std::string& 
     std::error_code ec;
     if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path(), ec);
     {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        dect2::SaveStream f(tmp, std::ios::binary | std::ios::trunc);
         if (!f) { err = "cannot write " + path; return false; }
         f.write(data.data(), (std::streamsize)data.size());
         f.flush();

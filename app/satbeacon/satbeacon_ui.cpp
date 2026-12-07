@@ -1,6 +1,7 @@
 // TV sat beacon decoder screens: the carrier (level, C/N0, offset, drift, the other narrow lines, the spectrum of the capture) and the telemetry (the subcarrier tones,
 // the spectrum of the carrier's phase modulation, the bit rate, the frames recovered with the frame length and template learned from their repetition).
 // A beacon is an unmodulated or phase-modulated carrier from a geostationary satellite; the frame layout of a given satellite is not decoded, only recovered as bits.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "dect2/satbeacon/satbeacon_live.h"
 #include "dect2/satbeacon/satbeacon_tel.h"
@@ -194,7 +195,7 @@ void exportButtons(App& a) {
     const dect2::SbTelemetry& t = a.rx.satbeacon;
     auto save = [&](const char* name, const std::string& body) {
         const std::string path = plat::dataDir() + "/" + name;
-        std::ofstream f(path, std::ios::binary);
+        dect2::SaveStream f(path, std::ios::binary);
         if (f) { f << body; S.saved = path; } else S.saved.clear();
     };
     if (ImGui::Button(tr("Save CSV"))) save("tv_sat_beacon_decoded.csv", dect2::sbExportCsv(t));

@@ -4,6 +4,7 @@
 // The Carousels view of the TV data tab (DTMB and the DVB TV modes): the DSM-CC carousels with progress, their files, "Save all files", and a preview of the selected file:
 // text as text, PNG/JPEG as a picture, MHEG-5 files as the parsed object tree and, for a Scene, a static drawing (experimental: no real broadcast stream was available;
 // nothing is executed and the interactive links are not followed).
+#include "dect2/common/incognito.h"
 #include "../app.h"
 #include "dect2/common/png.h"
 #include "dect2/tv/mheg.h"
@@ -49,7 +50,7 @@ bool decodeAny(const std::vector<uint8_t>& b, int& w, int& h, std::vector<uint32
     }
     if (b.size() > 4 && b[0] == 0xFF && b[1] == 0xD8) {
         const std::string tmp = plat::cacheDir() + "/carousel_view.img";
-        { std::ofstream f(tmp, std::ios::binary | std::ios::trunc); f.write((const char*)b.data(), (std::streamsize)b.size()); }
+        { dect2::SaveStream f(tmp, std::ios::binary | std::ios::trunc); f.write((const char*)b.data(), (std::streamsize)b.size()); }
         return plat::decodeImage(tmp, w, h, px) && w > 0 && h > 0 && w <= 8192 && h <= 8192;
     }
     return false;

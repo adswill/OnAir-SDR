@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/export/exporters.h"
 #include "dect2/common/u8file.h"
 #include <algorithm>
@@ -296,7 +297,7 @@ bool FileSink::put(const ExportItem& item) {
     const std::string path = dir_.empty() ? name : dir_ + "/" + name;
     const std::string tmp = path + ".tmp";
     {
-        std::ofstream f(u8file(tmp), std::ios::binary);
+        dect2::SaveStream f(u8file(tmp), std::ios::binary);
         if (!f) { err_ = "could not write " + path; return false; }
         f.write(item.data.data(), (std::streamsize)item.data.size());
         f.flush();

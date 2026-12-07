@@ -3,6 +3,7 @@
 
 // "Live Google Earth...": the selected sonde as a KML file that is rewritten every 5 seconds, and once a small NetworkLink KML that makes
 // Google Earth reload it. Both go to the exports folder (data folder / exports). The KML is built by core (dect2/sonde/sonde_kml.h).
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "dect2/engine/updater.h"
 #include "dect2/sonde/sonde_kml.h"
@@ -32,7 +33,7 @@ std::string linkFile() { return folder() + "/OnAir-sonde-network-link.kml"; }
 
 bool writeFile(const std::string& path, const std::string& body) {   // through a temporary file, so Google Earth never reads half of it
     const std::string tmp = path + ".tmp";
-    { std::ofstream o(P(tmp), std::ios::binary); o << body; if (!o) return false; }
+    { dect2::SaveStream o(P(tmp), std::ios::binary); o << body; if (!o) return false; }
     std::error_code ec;
     std::filesystem::rename(P(tmp), P(path), ec);
     if (ec) { std::filesystem::remove(P(path), ec); std::filesystem::rename(P(tmp), P(path), ec); }

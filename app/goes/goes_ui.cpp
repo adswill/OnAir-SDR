@@ -5,6 +5,7 @@
 // selected product in the Products tab: an image that grows as its lines arrive (Rice and plain images; JPEG / GIF once complete) or
 // its text (EMWIN ZIP files unpacked); Save, and Save automatically into <data folder>/goes/. The receiver's state and the constellation.
 // A dish (about 1 m, or a grid) with an LNA at the feed is needed: a note says so while nothing is received.
+#include "dect2/common/incognito.h"
 #include "dect2/goes/emwin_parse.h"
 #include "ui/kit/mode_panel.h"
 #include "app.h"
@@ -70,7 +71,7 @@ void loadState() {
 
 // good frames as 1024 byte CADUs (sync word, then the derandomised 1020 bytes), the file other decoders write too: compare or feed it back
 std::mutex gCaduMu;
-std::ofstream gCadu;
+dect2::SaveStream gCadu;
 void setCaduSaving(App& a, bool on) {
     {
         std::lock_guard<std::mutex> lk(gCaduMu);
@@ -115,7 +116,7 @@ std::shared_ptr<Product> selected(const GoesTelemetry& t) {
 
 // ---------------------------------------------------------------- saving
 bool writeFile(const std::string& path, const uint8_t* d, size_t n) {
-    std::ofstream o(std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), std::ios::binary);
+    dect2::SaveStream o(std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), std::ios::binary);
     if (!o) return false;
     o.write((const char*)d, (std::streamsize)n);
     return (bool)o;

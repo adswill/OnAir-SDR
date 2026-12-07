@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The plugin store client (see core/include/dect2/pstore/store.h and docs/PLUGIN-MARKETPLACE-3.9.md).
+#include "dect2/common/incognito.h"
 #include "dect2/pstore/store.h"
 #include "dect2/automation/json_mini.h"
 #include "dect2/mesh/mesh_crypto.h"
@@ -36,7 +37,7 @@ bool writeAtomic(const fs::path& p, const std::string& data) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
     const fs::path t = p.string() + ".tmp";
-    { std::ofstream f(t, std::ios::binary | std::ios::trunc); if (!f) return false; f << data; if (!f) return false; }
+    { dect2::SaveStream f(t, std::ios::binary | std::ios::trunc); if (!f) return false; f << data; if (!f) return false; }
     fs::rename(t, p, ec);
     return !ec;
 }

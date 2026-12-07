@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/common/u8file.h"
 #include "dect2/common/diag.h"
 #include "dect2/source/iq_file.h"
@@ -327,7 +328,7 @@ const char* sigmfDatatype(FileFormat fmt, bool be) {
 
 bool writeSigmfMeta(const std::string& metaPath, FileFormat fmt, bool be, double rate, double center, uint64_t sampleStart,
                     const std::string& description, std::string& err) {
-    std::ofstream f(fsPath(metaPath), std::ios::binary);
+    dect2::SaveStream f(fsPath(metaPath), std::ios::binary);
     if (!f) { DIAG_ERROR(873979, "The SigMF meta file %s could not be created, so the recording has no meta file.", metaPath.c_str()); err = "cannot create " + metaPath; return false; }
     const std::string b = filesp::sigmfToolMeta(sigmfDatatype(fmt, be), rate, center, sampleStart, description);   // the text: files_proto.cpp (C++) or the Rust crate onair_files
     f << b;

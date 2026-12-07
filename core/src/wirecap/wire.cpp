@@ -3,6 +3,7 @@
 
 // Wireshark output: the hub (wire.h). One worker thread does all file and socket work, so a decoder only ever copies a packet into a queue.
 // It runs only while at least one switch is on: with all off there is no thread, no open port and no file.
+#include "dect2/common/incognito.h"
 #include "dect2/wirecap/wire.h"
 #include "../net/netcompat.h"
 #include <algorithm>
@@ -74,7 +75,7 @@ struct Client {
 };
 
 struct FileState {
-    std::ofstream f;
+    dect2::SaveStream f;
     std::string path, error;
     uint64_t written = 0;
     bool open = false, full = false;
@@ -417,7 +418,7 @@ InstallResult installIntoWireshark(const std::string& program, const std::string
     if (ec) { r.error = "cannot copy to " + u8s(dst) + ": " + ec.message(); return r; }
     fs::permissions(dst, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add, ec);
     const fs::path lua = plug / "onair.lua";
-    std::ofstream f(lua, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(lua, std::ios::binary | std::ios::trunc);
     f << luaDissectors();
     f.close();
     if (!f) { r.error = "cannot write " + u8s(lua); return r; }

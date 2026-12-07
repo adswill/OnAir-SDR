@@ -8,6 +8,7 @@
 // Nothing here waits on the UI thread: every file wait, process start and network request runs in a job thread with a time limit and a cancel flag, the
 // window only reads the state those jobs leave behind. Everything runs as child programs with logs under <data>/webshare/, so closing OnAir ends the sharing.
 // Docs: docs/ONAIR-WEB-SHARING.md and docs/ONAIR-WEB.md.
+#include "dect2/common/incognito.h"
 #include "webshare.h"
 #include "webshare_core.h"
 #include "qr.h"
@@ -97,7 +98,7 @@ std::string slurp(const fs::path& p, size_t maxBytes = 1 << 20) {
 void writeFile(const fs::path& p, const std::string& text, bool secret) {
     std::error_code ec;
     {
-        std::ofstream f(p, std::ios::trunc | std::ios::binary);
+        dect2::SaveStream f(p, std::ios::trunc | std::ios::binary);
         f << text;
     }
     if (secret) fs::permissions(p, fs::perms::owner_read | fs::perms::owner_write, ec);

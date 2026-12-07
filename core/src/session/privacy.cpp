@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/session/privacy.h"
 #include "dect2/mesh/mesh_crypto.h"
 #include <chrono>
@@ -354,7 +355,7 @@ bool makeOwnerOnlyDir(const std::string& path) {
 bool writeOwnerOnlyFile(const std::string& path, const std::string& data) {
     const std::string tmp = path + ".tmp";
     {
-        std::ofstream out(pathOf(tmp), std::ios::binary | std::ios::trunc);
+        dect2::SaveStream out(pathOf(tmp), std::ios::binary | std::ios::trunc);
         if (!out) { DIAG(182907, "The private file %s could not be created, so its contents were not saved.", tmp.c_str()); return false; }
         out.write(data.data(), (std::streamsize)data.size());
         if (!out) { DIAG(843346, "Writing the private file %s failed (the disk may be full), so its contents were not saved.", tmp.c_str()); return false; }

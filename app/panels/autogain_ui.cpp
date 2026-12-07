@@ -9,6 +9,7 @@
 // "Auto" is a.agcOn (so everything that turns the AGC off when the user touches a gain, the remote API's "agc", --agc, still works); Optimise
 // once and Safe start run once and leave the result (with Undo). The amp and the antenna power are never switched unless the user allowed the
 // amp in the popup ("Let auto gain switch the amp", saved per radio as before: agcamp.<radio>).
+#include "dect2/common/incognito.h"
 #include "../ui/kit/kit.h"
 #include "../app.h"
 #include "../ui/panel_layout.h"
@@ -485,7 +486,7 @@ void autogainSetTrace(const char* path) {
     AgUi& s = forRx(1);   // the debug trace follows the first receiver
     if (s.trace) { fclose(s.trace); s.trace = nullptr; }
     if (!path || !*path) return;
-    s.trace = fopen(path, "w");
+    s.trace = dect2::saveFopen(path, "w");
     if (s.trace) { fprintf(s.trace, "%s\n", ag::AutoGainController::traceHeader()); fflush(s.trace); }
 }
 

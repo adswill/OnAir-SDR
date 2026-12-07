@@ -12756,7 +12756,8 @@ A PNG or JPEG of at most 64 KB, sent as the first programme's picture. Empty: th
 The logo must be a PNG or JPEG file of at most 64 KB: the built-in logo is sent.	台标必须是不超过 64 KB 的 PNG 或 JPEG 文件：将发送内置台标。
 New incognito window	新建无痕窗口
 INCOGNITO	无痕模式
-Settings, history and logs of this window are thrown away when it closes. Recordings and files you save are kept. It does not hide a radio transmission or your internet connection.	此窗口的设置、历史记录和日志会在关闭时丢弃。录制内容和你保存的文件会保留。它无法隐藏无线电发射，也无法隐藏你的网络连接。
+Nothing is kept: recording and saving are off, and settings, history and logs are thrown away when this window closes. It does not hide a radio transmission or your internet connection.	不保留任何内容：录制和保存已关闭，本窗口的设置、历史和日志会在关闭时删除。它不会隐藏无线电发射或你的网络连接。
+Recording and saving are off in incognito.	无痕模式下已关闭录制和保存。
 Skywave (simulated radio)	天波（模拟电台）
 SKYWAVE NOT CONNECTED	Skywave 未连接
 SKYWAVE: NOT ALLOWED TO TRANSMIT YET	Skywave：暂时不允许发射

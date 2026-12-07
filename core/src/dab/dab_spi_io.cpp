@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // DAB SPI: the data group -> store decoder with the acquisition progress, the XMLTV exporter and the per-ensemble cache. See dab_spi.h.
+#include "dect2/common/incognito.h"
 #include "dect2/dab/dab_spi.h"
 #include "dect2/common/diag.h"
 #include <algorithm>
@@ -315,7 +316,7 @@ bool spiSave(const SpiStore& st, const std::string& dir, uint16_t eid) {
     const std::string path = cachePath(dir, eid), tmp = path + ".tmp";
     const std::string txt = st.serialize();
     {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        dect2::SaveStream f(tmp, std::ios::binary | std::ios::trunc);
         if (!f) { DIAG_DEBUG(304514, "The programme guide cache %s could not be created, so the guide of this ensemble is not kept for next time.", tmp.c_str()); return false; }
         f.write(txt.data(), (std::streamsize)txt.size());
         if (!f) { DIAG_DEBUG(338999, "Writing %zu bytes to the programme guide cache %s failed, so the old cache stays.", txt.size(), tmp.c_str()); return false; }

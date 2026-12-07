@@ -6,6 +6,7 @@
 // Demodulator: the burst is rotated to zero frequency; each bit is two half-bit vector sums, and the angle between them (Manchester phase modulation of
 // +-1.1 rad turns the carrier phase by +2.2 rad between the halves of a bit, whatever the carrier phase is) gives the bit. Bit timing, bit rate (+-1 %) and
 // polarity are found by sliding the 24 sync bits over the burst; the best candidates are decoded and the one the BCH check repairs with the fewest changes wins.
+#include "dect2/common/incognito.h"
 #include "dect2/sarsat/sarsat_rx.h"
 #include "dect2/sarsat/sarsat_tel.h"
 #include "dect2/sarsat/sgb_rx.h"
@@ -433,7 +434,7 @@ bool writeBasebandWav(const std::string& path, const std::vector<cf32>& y, doubl
     float peak = 0;
     for (const cf32& v : y) peak = std::max(peak, std::max(std::fabs(v.real()), std::fabs(v.imag())));
     const float g = peak > 0 ? 0.9f / peak : 1.f;
-    FILE* fp = std::fopen(path.c_str(), "wb");
+    FILE* fp = dect2::saveFopen(path.c_str(), "wb");
     if (!fp) return false;
     auto u32 = [&](uint32_t v) { uint8_t b[4] = {(uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24)}; return std::fwrite(b, 1, 4, fp) == 4; };
     auto u16 = [&](uint16_t v) { uint8_t b[2] = {(uint8_t)v, (uint8_t)(v >> 8)}; return std::fwrite(b, 1, 2, fp) == 2; };

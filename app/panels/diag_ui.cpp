@@ -3,6 +3,7 @@
 
 // Radio problems where the user looks: the listing error, a failed start, a frequency the radio cannot tune and the USB hints, all under the
 // radio picker, plus a "Copy diagnostics" button that puts what a bug report needs on the clipboard.
+#include "dect2/common/incognito.h"
 #include "dect2/common/u8file.h"
 #include "dect2/source/gain.h"
 #include "dect2/audio/audio_rec.h"
@@ -480,7 +481,7 @@ bool writeZip(const std::string& path, const std::vector<std::pair<std::string, 
     out += dir;
     put32(out, 0x06054b50); put16(out, 0); put16(out, 0); put16(out, nEntries); put16(out, nEntries);
     put32(out, (uint32_t)dir.size()); put32(out, dirOff); put16(out, 0);
-    std::ofstream o(std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(path.data()), path.size())), std::ios::binary);
+    dect2::SaveStream o(std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(path.data()), path.size())), std::ios::binary);
     o.write(out.data(), (std::streamsize)out.size());
     return (bool)o;
 }

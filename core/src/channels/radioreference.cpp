@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // RadioReference import. See radioreference.h.
+#include "dect2/common/incognito.h"
 #include "dect2/channels/radioreference.h"
 #include "dect2/common/xmlmini.h"
 #include <algorithm>
@@ -220,7 +221,7 @@ RrTransport rrCurlTransport() {
         const char* t = getenv("TMPDIR"); if (!t) t = getenv("TEMP"); if (!t) t = "/tmp";
         const std::string stem = std::string(t) + "/onair_rr_" + std::to_string((long long)time(nullptr)) + "_" + std::to_string(rand());
         const std::string outF = stem + ".out", codeF = stem + ".code", inF = stem + ".in";
-        { std::ofstream f(inF, std::ios::binary); f << body; }   // the request holds the password: a private temp file, removed below, never argv
+        { dect2::SaveStream f(inF, std::ios::binary); f << body; }   // the request holds the password: a private temp file, removed below, never argv
         std::string cfg = "silent\nshow-error\nproto = \"=https\"\nmax-time = 45\nconnect-timeout = 15\nmax-filesize = 8388608\n";
         cfg += "url = \"" + url + "\"\nheader = \"Content-Type: text/xml; charset=utf-8\"\nheader = \"SOAPAction: " + action + "\"\nheader = \"User-Agent: OnAir-radioreference\"\n";
         cfg += "data-binary = \"@" + inF + "\"\noutput = \"" + outF + "\"\nwrite-out = \"%output{" + codeF + "}%{http_code}\"\n";

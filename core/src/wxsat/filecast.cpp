@@ -1,4 +1,5 @@
 // File broadcasts on DVB-S2 (filecast.h). Formats from SatDump (GPL-3.0, Copyright Aang23 and contributors); code written for OnAir; see THIRD_PARTY.md.
+#include "dect2/common/incognito.h"
 #include "dect2/wxsat/filecast.h"
 #include "dect2/dvbs/dvbs_ip.h"
 #include "dect2/goes/goes_proto.h"
@@ -484,7 +485,7 @@ struct FilecastLayer::Impl {
         const std::filesystem::path base(reinterpret_cast<const char8_t*>((d + "/" + sub).c_str()));
         std::filesystem::create_directories(base, ec);
         const std::filesystem::path f = base / std::filesystem::path(reinterpret_cast<const char8_t*>(clean.c_str()));
-        std::ofstream o(f, std::ios::binary);
+        dect2::SaveStream o(f, std::ios::binary);
         if (!o) { note("could not write " + d + "/" + sub + "/" + clean); return ""; }
         o.write(reinterpret_cast<const char*>(p), (std::streamsize)n);
         return o ? d + "/" + sub + "/" + clean : "";

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "rec_tags.h"
 #include <algorithm>
 #include <cctype>
@@ -77,7 +78,7 @@ bool load(const std::string& dir, Store& out) {
 
 bool save(const std::string& dir, const Store& s) {
     const auto path = std::filesystem::path(dir) / fileName();
-    std::ofstream f(path, std::ios::trunc);
+    dect2::SaveStream f(path, std::ios::trunc);
     if (!f) return false;
     f << "# OnAir SDR recording tags and notes: file name, tags, note (tab separated)\n";
     for (const auto& kv : s) {

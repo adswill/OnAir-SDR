@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The Ham logbook: see ham_log.h.
+#include "dect2/common/incognito.h"
 #include "dect2/ham/ham_log.h"
 #include "dect2/ham/ham.h"
 #include "dect2/geo/maidenhead.h"
@@ -349,7 +350,7 @@ bool Logbook::load(const std::string& path, std::string& err) {
 bool Logbook::save(const std::string& path, std::string& err) const {
     const std::string tmp = path + ".tmp";
     {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        dect2::SaveStream f(tmp, std::ios::binary | std::ios::trunc);
         if (!f) { err = "cannot write " + tmp; return false; }
         f << exportAdif();
         if (!f) { DIAG(502881, "Writing the ham log file %s failed (the disk may be full), so the log was not saved.", tmp.c_str()); err = "cannot write " + tmp; return false; }

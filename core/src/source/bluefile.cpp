@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/source/bluefile.h"
 #include "dect2/common/diag.h"
 #include "dect2/common/u8file.h"
@@ -253,6 +254,7 @@ size_t Reader::read(cf32* dst, size_t n) {
 // ------------------------------------------------------------------ writer
 
 bool Writer::open(const std::string& path, const WriteSpec& s, std::string& err) {
+    if (!dect2::incognito::maySave()) { err = dect2::incognito::kNoSave; return false; }
     std::string e;
     close(e);
     if (!strchr("BILFD", s.kind)) { DIAG_ERROR(984492, "The BLUE writer was asked for an unsupported sample type, so the recording does not start."); err = "BLUE writer: unsupported sample type"; return false; }

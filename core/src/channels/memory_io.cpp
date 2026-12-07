@@ -3,6 +3,7 @@
 
 // MemoryBank files: JSON (the saved file and an export), CSV (spreadsheets, other programs), the import of simple "frequency,name" lists and of
 // an SDR++ Frequency Manager export, and the atomic save. The format is documented in memory_bank.h and in app/memory/README.md.
+#include "dect2/common/incognito.h"
 #include "dect2/channels/memory_bank.h"
 #include "dect2/common/u8file.h"
 #include "memory_json.h"
@@ -239,7 +240,7 @@ bool writeAtomic(const std::string& path, const std::string& data, std::string* 
     std::error_code ec;
     if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path(), ec);
     {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        dect2::SaveStream f(tmp, std::ios::binary | std::ios::trunc);
         if (!f) { DIAG(369684, "The temporary memory channel file %s.tmp could not be created, so the channels were not saved.", path.c_str()); if (err) *err = "cannot write " + path + ".tmp"; return false; }
         f.write(data.data(), (std::streamsize)data.size());
         f.flush();

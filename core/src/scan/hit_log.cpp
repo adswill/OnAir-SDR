@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/scan/hit_log.h"
 #include <algorithm>
 #include <cctype>
@@ -381,7 +382,7 @@ bool HitLogFile::append(const HitRecord& h, std::string& err) const {
         }
         if (ec) { err = "cannot rotate " + path + ": " + ec.message(); return false; }
     }
-    std::ofstream f(p, std::ios::binary | std::ios::app);
+    dect2::SaveStream f(p, std::ios::binary | std::ios::app);
     if (!f) { err = "cannot open " + path; return false; }
     f << line;
     f.flush();

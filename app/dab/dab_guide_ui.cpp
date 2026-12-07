@@ -5,6 +5,7 @@
 // service of the ensemble (a packet mode sub-channel decoded next to the playing station), loads and saves the per-ensemble cache, and gives the station
 // logos of the carousel to the logo cache. The Guide tab shows the progress of the acquisition, a services x time grid, a search, a details pane with the
 // description and picture, and the XMLTV export. Now and next of a station come from dabSpiNowText().
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "dect2/common/timecompat.h"
 #include "dect2/dab/dab_spi.h"
@@ -217,7 +218,7 @@ std::string exportXmltv(App& a, Guide& g) {
     char nm[64];
     snprintf(nm, sizeof nm, "/dab-guide-%04x.xml", (unsigned)g.eid);
     const std::string path = dir + nm;
-    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(path, std::ios::binary | std::ios::trunc);
     if (!f) return "";
     const std::string x = a.engine.dabSpi().store().toXmltv();
     f.write(x.data(), (std::streamsize)x.size());

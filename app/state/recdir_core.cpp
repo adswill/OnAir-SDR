@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "recdir.h"
 #include <cstdint>
 #include <filesystem>
@@ -16,7 +17,7 @@ bool writable(const std::string& dir) {
     fs::create_directories(P(dir), ec);
     if (!fs::is_directory(P(dir), ec)) return false;
     const fs::path t = P(dir) / ".onair_write_test";
-    { std::ofstream f(t, std::ios::binary); if (!f) return false; f << 'x'; if (!f) return false; }
+    { dect2::SaveStream f(t, std::ios::binary); if (!f) return false; f << 'x'; if (!f) return false; }
     fs::remove(t, ec);
     return true;
 }

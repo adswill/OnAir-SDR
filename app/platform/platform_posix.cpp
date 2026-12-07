@@ -3,6 +3,7 @@
 
 // Linux and Windows services. Linux: dialogs through zenity/kdialog, settings in ~/.config/onair/settings.conf.
 // Windows: the standard Open/Save dialogs, settings in %APPDATA%\\OnAir\\settings.conf.
+#include "dect2/common/incognito.h"
 #include "platform.h"
 #include "dect2/net/netgate.h"
 #include "dect2/common/diag.h"
@@ -59,7 +60,7 @@ bool fetchUrlWeb(const std::string& url, const std::string& file) {
     q.failOnHttpError = true;
     const dect2::WebHttpReply w = dect2::webHttp(q);
     if (w.rc != 0) return false;
-    std::ofstream o(file, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream o(file, std::ios::binary | std::ios::trunc);
     return (bool)o.write(w.body.data(), (std::streamsize)w.body.size());
 }
 
@@ -140,7 +141,7 @@ static bool postImpl(const std::string& url, const std::string& json, const std:
     };
 #ifdef _WIN32
     {
-        FILE* f = _wfopen(wide(file).c_str(), L"wb");
+        FILE* f = dect2::saveWfopen(wide(file).c_str(), L"wb");
         if (!f) return false;
         fwrite(json.data(), 1, json.size(), f);
         fclose(f);
@@ -166,7 +167,7 @@ static bool postImpl(const std::string& url, const std::string& json, const std:
     return rc == 0;
 #else
     {
-        FILE* f = fopen(file.c_str(), "wb");
+        FILE* f = dect2::saveFopen(file.c_str(), "wb");
         if (!f) return false;
         fwrite(json.data(), 1, json.size(), f);
         fclose(f);
@@ -189,10 +190,10 @@ bool postRequest(const std::string& url, const std::string& body, const std::str
     const std::string bodyFile = cacheDir() + "/postr_" + std::to_string(n) + ".dat", hdrFile = cacheDir() + "/postr_" + std::to_string(n) + ".hdr";
     auto put = [](const std::string& path, const std::string& data, bool priv) {
 #ifdef _WIN32
-        FILE* f = _wfopen(wide(path).c_str(), L"wb");
+        FILE* f = dect2::saveWfopen(wide(path).c_str(), L"wb");
         (void)priv;
 #else
-        FILE* f = fopen(path.c_str(), "wb");
+        FILE* f = dect2::saveFopen(path.c_str(), "wb");
         if (f && priv) fchmod(fileno(f), 0600);
 #endif
         if (!f) return false;
@@ -247,7 +248,7 @@ HttpResult httpRequest(const std::string& method, const std::string& url, const 
     const std::string to = std::to_string(std::max(1, timeoutSec));
 #ifdef _WIN32
     if (post) {
-        FILE* f = _wfopen(wide(inFile).c_str(), L"wb");
+        FILE* f = dect2::saveWfopen(wide(inFile).c_str(), L"wb");
         if (!f) { r.net = 4; r.detail = "cannot write a temporary file"; return r; }
         fwrite(body.data(), 1, body.size(), f);
         fclose(f);
@@ -279,7 +280,7 @@ HttpResult httpRequest(const std::string& method, const std::string& url, const 
     if (post) DeleteFileW(wide(inFile).c_str());
 #else
     if (post) {
-        FILE* f = fopen(inFile.c_str(), "wb");
+        FILE* f = dect2::saveFopen(inFile.c_str(), "wb");
         if (!f) { r.net = 4; r.detail = "cannot write a temporary file"; return r; }
         fwrite(body.data(), 1, body.size(), f);
         fclose(f);
@@ -340,10 +341,10 @@ HttpResult httpCall(const std::string& method, const std::string& url, const std
     }
     auto put = [](const std::string& path, const std::string& data, bool priv) {
 #ifdef _WIN32
-        FILE* f = _wfopen(wide(path).c_str(), L"wb");
+        FILE* f = dect2::saveWfopen(wide(path).c_str(), L"wb");
         (void)priv;
 #else
-        FILE* f = fopen(path.c_str(), "wb");
+        FILE* f = dect2::saveFopen(path.c_str(), "wb");
         if (f && priv) fchmod(fileno(f), 0600);
 #endif
         if (!f) return false;
@@ -668,7 +669,7 @@ void showFatalError(const char* title, const char* text) {
     // the message is also kept in ~/.config/onair/startup-error.txt and shown in a dialog when there is a desktop and no terminal.
     const std::string dir = configDir();
     makeDirs(dir);
-    if (FILE* f = fopen((dir + "/startup-error.txt").c_str(), "w")) { fprintf(f, "%s: %s\n", title, text); fclose(f); }
+    if (FILE* f = dect2::saveFopen((dir + "/startup-error.txt").c_str(), "w")) { fprintf(f, "%s: %s\n", title, text); fclose(f); }
     const bool desktop = (getenv("DISPLAY") && *getenv("DISPLAY")) || (getenv("WAYLAND_DISPLAY") && *getenv("WAYLAND_DISPLAY"));
     if (!desktop || isatty(STDERR_FILENO) || getenv("ONAIR_NO_DIALOG")) return;
     const std::string t = shellQuote(title), m = shellQuote(text);
@@ -683,7 +684,7 @@ void showFatalError(const char* title, const char* text) {
 
 #ifdef _WIN32
 std::string openFileDialog() { return fileDialog(false, nullptr); }
-std::string saveFileDialog(const char* name) { return fileDialog(true, name); }
+std::string saveFileDialog(const char* name) { return dect2::incognito::maySave() ? fileDialog(true, name) : std::string(); }
 // The shell's folder browser (#442: Tools > Images > Choose... did nothing on Windows, this returned nothing). The new-style dialog needs COM on
 // this thread; a thread that has it already (S_FALSE, or another apartment) is left as it is.
 std::string openFolderDialog() {
@@ -719,6 +720,7 @@ std::string openFileDialog() {
 }
 
 std::string saveFileDialog(const char* name) {
+    if (!dect2::incognito::maySave()) return {};
     DialogScope blocked;
     if (haveProgram("zenity")) return capture("zenity --file-selection --save --confirm-overwrite --filename=" + shellQuote(name) + " 2>/dev/null");
     if (haveProgram("kdialog")) return capture("kdialog --getsavefilename " + shellQuote(name) + " 2>/dev/null");

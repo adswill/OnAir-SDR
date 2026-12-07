@@ -4,6 +4,7 @@
 // Optional log of the WebSocket text traffic between OnAir and SDRconnect (nRSP-ST source): one timestamped line per message sent or received,
 // plus open/close events. Off by default (Settings > Advanced > Log SDRconnect websocket traffic). IQ (binary frames) is never logged.
 #pragma once
+#include "dect2/common/incognito.h"
 #include <chrono>
 #include <cstdio>
 #include <ctime>
@@ -28,7 +29,7 @@ inline void line(const char* dir, const std::string& text) {
     State& s = state();
     std::lock_guard<std::mutex> lk(s.mu);
     if (!s.on) return;
-    if (!s.f) { s.f = fopen(s.path.c_str(), "a"); if (!s.f) { s.on = false; return; } }
+    if (!s.f) { s.f = dect2::saveFopen(s.path.c_str(), "a"); if (!s.f) { s.on = false; return; } }
     using namespace std::chrono;
     const auto now = system_clock::now();
     const std::time_t t = system_clock::to_time_t(now);

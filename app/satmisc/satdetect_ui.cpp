@@ -3,6 +3,7 @@
 
 // Screens of the satellite carrier and burst detector modes (core/src/satmisc). One screen, driven by the system table: it says plainly what each
 // system is and what is not known about it. Elements come from the same folder as the tracker's.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "dect2/satmisc/sat_elements.h"
 #include "dect2/satmisc/satdetect_live.h"
@@ -155,7 +156,7 @@ void saveHours() {
     std::error_code ec;
     std::filesystem::create_directories(hoursFile().parent_path(), ec);
     const std::filesystem::path tmp = hoursFile().string() + ".tmp";
-    { std::ofstream o(tmp, std::ios::binary | std::ios::trunc); o << S.hours.serialize(); if (!o) return; }
+    { dect2::SaveStream o(tmp, std::ios::binary | std::ios::trunc); o << S.hours.serialize(); if (!o) return; }
     std::filesystem::rename(tmp, hoursFile(), ec);
     S.hours.clearDirty();
 }

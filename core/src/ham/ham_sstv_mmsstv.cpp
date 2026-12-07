@@ -13,6 +13,7 @@
 //   title:  [ver>=1: int type, [v2 colVert], 4 colours, [v3 and type 4: string sound], (type 3: bitmap)]
 //   picture:[ver>=1: int type, [v2 shape], [v4 adjust], [v5 transPoint], (type != 0: bitmap), (shape 5: polygon)]
 //   bitmap: int w, int h, (w and h != 0: a BMP file)    string: int length, bytes
+#include "dect2/common/incognito.h"
 #include "dect2/ham/ham_sstv_mmsstv.h"
 #include <algorithm>
 #include <cctype>
@@ -242,7 +243,7 @@ int writeMmsstvPictures(MmsstvImport& imp, const std::string& dir, const std::st
     for (const MmsstvPicture& p : imp.pictures) {
         if (p.layerIndex < 0 || (size_t)p.layerIndex >= imp.layout.layers.size()) continue;
         const std::string path = dir + "/" + prefix + std::to_string(p.layerIndex) + ".bmp";
-        std::ofstream f(path, std::ios::binary);
+        dect2::SaveStream f(path, std::ios::binary);
         if (!f) continue;
         f.write((const char*)p.bmp.data(), (std::streamsize)p.bmp.size());
         if (!f) continue;

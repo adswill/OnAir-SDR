@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Callsign lookup for the QSO panel (4.0): see ham_callbook.h.
+#include "dect2/common/incognito.h"
 #include "dect2/ham/ham_callbook.h"
 #include "dect2/common/xmlmini.h"
 #include <algorithm>
@@ -242,7 +243,7 @@ bool CallbookClient::store(const CallbookEntry& e) {   // under mu_
     cache_[upper(e.call)] = e;
     if (path_.empty()) return true;
     {
-        std::ofstream o(path_ + ".tmp", std::ios::trunc);
+        dect2::SaveStream o(path_ + ".tmp", std::ios::trunc);
         for (const auto& kv : cache_) o << callbookCacheLine(kv.second) << '\n';
         o.flush();
         if (!o) return false;

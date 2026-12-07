@@ -1,4 +1,5 @@
 // SSDV receiver, see ssdv_rx.h
+#include "dect2/common/incognito.h"
 #include "dect2/ssdv/ssdv_rx.h"
 #include "dect2/ssdv/wenet_tel.h"
 #include "dect2/ssdv/ssdv_proto.h"
@@ -296,7 +297,7 @@ struct SsdvReceiver::Impl {
         char name[96];
         std::snprintf(name, sizeof name, "/%s-%d-%s%s.jpg", im.call.c_str(), im.imageId, ts, im.as.complete() ? "" : "-partial");
         const std::string path = saveDir + name;
-        std::ofstream f(std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), std::ios::binary);
+        dect2::SaveStream f(std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), std::ios::binary);
         if (!f) return;
         f.write(reinterpret_cast<const char*>(im.jpeg->data()), (std::streamsize)im.jpeg->size());
         if (!im.savedPath.empty() && im.savedPath != path) { std::error_code e2; std::filesystem::remove(std::filesystem::path(reinterpret_cast<const char8_t*>(im.savedPath.c_str())), e2); }

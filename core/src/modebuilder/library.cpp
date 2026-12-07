@@ -3,6 +3,7 @@
 
 // Mode Builder library: the example definitions (data/modes/*.json, compiled in by CMake as generated/modebuilder_examples.inc) and the
 // user's saved definitions in a folder.
+#include "dect2/common/incognito.h"
 #include "dect2/modebuilder/modebuilder.h"
 #include "dect2/common/u8file.h"
 #include <algorithm>
@@ -51,7 +52,7 @@ bool writeText(const std::string& path, const std::string& text, std::string& er
     fs::path tmp = p;
     tmp += ".tmp";
     {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        dect2::SaveStream f(tmp, std::ios::binary | std::ios::trunc);
         if (!f) { err = "cannot write " + path; return false; }
         f << text;
         if (!f) { err = "cannot write " + path; return false; }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/net/map_guard.h"
 #include "dect2/ham/ham_upload.h"
 #include "../net/netcompat.h"
@@ -148,7 +149,7 @@ size_t HamUploader::pendingCount() const {
 bool HamUploader::save() {
     if (path_.empty()) return true;
     {
-        std::ofstream o(path_ + ".tmp", std::ios::trunc);
+        dect2::SaveStream o(path_ + ".tmp", std::ios::trunc);
         for (const UpItem& i : q_) {
             o << clean(adifRecord(i.q));
             for (int k = 0; k < kUpServices; k++) o << '\t' << i.s[k].st << ':' << i.s[k].attempts << ':' << i.s[k].nextTry << ':' << clean(i.s[k].reason);

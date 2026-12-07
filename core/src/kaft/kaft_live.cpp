@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // KAFT for the engine: see kaft_live.h.
+#include "dect2/common/incognito.h"
 #include "dect2/kaft/kaft_live.h"
 #include "dect2/kaft/kaft_frame.h"
 #include "dect2/kaft/kaft_rx.h"
@@ -153,7 +154,7 @@ struct KaftLiveReceiver::Impl {
             if (path.empty()) {
                 f.note = "could not find a free file name";
             } else {
-                std::ofstream o(path, std::ios::binary);
+                dect2::SaveStream o(path, std::ios::binary);
                 o.write((const char*)data.data(), (std::streamsize)data.size());
                 o.close();
                 if (o.fail()) { f.note = "could not write " + path; std::error_code e2; fs::remove(path, e2); }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "presets_app.h"
 #include "../app.h"
 #include "../platform/platform.h"
@@ -182,7 +183,7 @@ void toolbarButton(App& a) {
             if (ImGui::MenuItem(tr("Copy with my location"))) ImGui::SetClipboardText(exportText(*p, ExportOptions{true}).c_str());
             if (ImGui::MenuItem(tr("Save as a file"))) {
                 const std::string path = plat::dataDir() + "/" + suggestedFileName(*p);
-                std::ofstream f(path, std::ios::binary);
+                dect2::SaveStream f(path, std::ios::binary);
                 f << exportText(*p);
                 msg = std::string(tr("Saved ")) + path;
             }

@@ -283,6 +283,7 @@ std::string openFolderDialog() {
 }
 
 std::string saveFileDialog(const char* name) {
+    if (!dect2::incognito::maySave()) return {};
     DialogScope blocked;
     NSSavePanel* p = [NSSavePanel savePanel];
     p.nameFieldStringValue = [NSString stringWithUTF8String:name];

@@ -4,6 +4,7 @@
 // Which modes the mode lists show: the rules are plain strings and sets (no ImGui, no mode table), so they are unit-tested.
 // Modes and groups are named by their text, never by number. Hidden modes stay reachable: by search (tagged "hidden"), --mode, --pick and deep links.
 #pragma once
+#include "dect2/common/incognito.h"
 #include "mode_groups.h"
 #include <algorithm>
 #include <cctype>
@@ -148,7 +149,7 @@ inline bool writeFile(const std::string& path, const Rules& r) {
     if (u8path(path).has_parent_path()) fs::create_directories(u8path(path).parent_path(), ec);
     const std::string text = toText(r), tmp = path + ".tmp";
     {
-        std::ofstream f(u8path(tmp), std::ios::binary | std::ios::trunc);
+        dect2::SaveStream f(u8path(tmp), std::ios::binary | std::ios::trunc);
         if (!f) return false;
         f << text;
         f.flush();
@@ -157,7 +158,7 @@ inline bool writeFile(const std::string& path, const Rules& r) {
     fs::rename(u8path(tmp), u8path(path), ec);
     if (!ec) return true;
     fs::remove(u8path(tmp), ec);
-    std::ofstream f(u8path(path), std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(u8path(path), std::ios::binary | std::ios::trunc);
     if (!f) return false;
     f << text;
     f.flush();

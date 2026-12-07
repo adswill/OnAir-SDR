@@ -3,6 +3,7 @@
 
 // General receiver (see general_rx.h): one channel of the band mixed down, filtered, demodulated (NFM, WFM, AM, USB, LSB, CW),
 // squelched and played; optionally recorded to WAV, one file per transmission.
+#include "dect2/common/incognito.h"
 #include "dect2/general/general_rx.h"
 #include "dect2/general/am_proc.h"
 #include "dect2/amss/amss.h"
@@ -481,7 +482,7 @@ struct GeneralReceiver::Impl {
     Mp3Enc mp3; bool mp3On = false; bool recMp3 = false;   // MP3 through LAME when it is installed
     bool recFlac = false; std::vector<std::string> recTags;   // format and tags of the per-transmission files
     void openFile(const std::string& path, bool asFlac, bool asMp3 = false) {   // with wavMu held; wav is null when it failed
-        wav = fopen(path.c_str(), "wb");
+        wav = dect2::saveFopen(path.c_str(), "wb");
         flacOn = false; mp3On = false;
         if (!wav) return;
         if (asMp3) { mp3On = mp3.begin(wav, (uint32_t)kGeneralAudioRate, 64, recTags); if (!mp3On) { fclose(wav); wav = nullptr; } return; }
@@ -884,7 +885,7 @@ struct GeneralReceiver::Impl {
             char rate[32];
             snprintf(rate, sizeof rate, "_%.0fk.cf32", demodRate / 1000.0);
             iq += rate;
-            iqFile = fopen(iq.c_str(), "wb");
+            iqFile = dect2::saveFopen(iq.c_str(), "wb");
             if (iqFile) { iqPath = iq; iqThis = true; }
         }
         const double pr = std::clamp(txPreRoll.load(), 0.0, 3.0);
@@ -902,7 +903,7 @@ struct GeneralReceiver::Impl {
     void appendCsv(double sec, const std::string& path) {   // with wavMu held
         if (!txCsv.load() || txIso.empty()) return;
         const std::string cp = txDir + "/transmissions.csv";
-        FILE* f = fopen(cp.c_str(), "ab+");
+        FILE* f = dect2::saveFopen(cp.c_str(), "ab+");
         if (!f) return;
         if (fseek(f, 0, SEEK_END) == 0 && ftell(f) == 0)
             fputs("time,frequency_hz,mode,duration_s,path\n", f);

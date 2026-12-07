@@ -1,4 +1,5 @@
 // Winlink station: mailbox, gateway list, Telnet link, and the session runner. See wl_station.h.
+#include "dect2/common/incognito.h"
 #include "dect2/winlink/wl_station.h"
 #include "../net/tcp_client.h"
 
@@ -57,7 +58,7 @@ bool Mailbox::save(Folder f, const B2Message& m, std::string* err) {
     const std::vector<uint8_t> b = encodeMessage(m);
     const std::string p = path(f, mid), tmp = p + ".tmp";
     {
-        std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+        dect2::SaveStream o(tmp, std::ios::binary | std::ios::trunc);
         if (!o) { if (err) *err = "cannot write " + tmp; return false; }
         o.write((const char*)b.data(), (std::streamsize)b.size());
         if (!o) { if (err) *err = "cannot write " + tmp; return false; }
@@ -114,7 +115,7 @@ bool Mailbox::savePartial(const B2Proposal& p, const std::vector<uint8_t>& held)
     std::error_code ec;
     fs::create_directories(fs::path(dir_) / "partial", ec);
     const fs::path f = fs::path(dir_) / "partial" / (p.mid + ".part");
-    std::ofstream o(f, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream o(f, std::ios::binary | std::ios::trunc);
     if (!o) return false;
     o << "OnAirPartial1 " << p.code << ' ' << p.size << ' ' << p.csize << '\n';
     o.write((const char*)held.data(), (std::streamsize)held.size());

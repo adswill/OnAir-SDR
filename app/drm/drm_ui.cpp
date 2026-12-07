@@ -3,6 +3,7 @@
 
 // DRM screens: the Radio tab (the band presets, short wave and the VHF bands of DRM+, now playing, text message, time, signal summary), the services
 // list, status lamps, the analysis plots (FAC / SDC / MSC cells, channel, SNR), the Receiver tab with all telemetry and the options of the test signal.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "dect2/ease/ease.h"
 #include <memory>
@@ -522,7 +523,7 @@ void pollFetch() {
         std::string err;
         if (ds::parsePage(T.job->html, ns, err)) {
             T.s = std::move(ns);
-            std::ofstream f(std::filesystem::u8path(cachePath()), std::ios::binary | std::ios::trunc);
+            dect2::SaveStream f(std::filesystem::u8path(cachePath()), std::ios::binary | std::ios::trunc);
             f << T.job->html;
             T.fileDate = fileDateOf(cachePath());
             T.msg = tr("Schedule updated.");

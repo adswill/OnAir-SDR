@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // One WAV (16 bit mono) and one JSON sidecar per call (see trunkpool.h). Windows: no gmtime_r / localtime_r, no POSIX calls.
+#include "dect2/common/incognito.h"
 #include "dect2/trunkpool/trunkpool.h"
 #include <algorithm>
 #include <cctype>
@@ -75,6 +76,7 @@ void CallRecorder::header() {
 }
 
 bool CallRecorder::begin(const std::string& dir, const CallMeta& m, std::string* err) {
+    if (!dect2::incognito::maySave()) { if (err) *err = dect2::incognito::kNoSave; return false; }
     finish(nullptr);
     if (dir.empty()) { if (err) *err = "no recording folder"; return false; }
     std::error_code ec;
