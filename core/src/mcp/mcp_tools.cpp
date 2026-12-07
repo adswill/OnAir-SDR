@@ -592,7 +592,7 @@ std::vector<Tool> makeTools() {
         Tool t;
         t.name = "get_status"; t.title = "Receiver status";
         t.description = "The receiver's state: running or not, radio, mode, frequency, sample rate, gain, and any error. "
-                        "For a HackRF also its +14 dB amplifier: ampAllowed (only the user can allow it, in the server's settings) and ampOn (the gain split switches it on near the top of the range).";
+                        "For a HackRF also its +14 dB amplifier: ampAllowed (the user's setting; only the user can change it) and ampOn (whether it is on now; in onair-server an allowed amplifier is on at every gain, which then counts its 14 dB).";
         t.schema = Schema().done();
         t.readOnly = true; t.idempotent = true;
         t.fn = [](ToolCtx& c, const Json&) { return statusSummary(c); };
@@ -606,7 +606,7 @@ std::vector<Tool> makeTools() {
         t.schema = Schema()
                        .add("device", prop("integer", "Radio index from list_radios. Stops the receiver and starts it on that radio."))
                        .add("sample_rate_msps", prop("number", "Sample rate in megasamples per second; 0 = automatic."))
-                       .add("gain_db", prop("number", "Total gain in dB (turns the AGC off). A HackRF goes to 102 dB, or 116 dB with its amplifier when the user has allowed it (get_status: ampAllowed)."))
+                       .add("gain_db", prop("number", "Total gain in dB (turns the AGC off). A HackRF goes from 0 to 102 dB, or from 14 to 116 dB with its amplifier when the user has allowed it (get_status: ampAllowed, ampOn)."))
                        .add("auto_gain", prop("boolean", "Turn automatic gain on or off."))
                        .add("bandwidth_khz", prop("number", "Channel bandwidth in kHz (where the mode supports it)."))
                        .add("capture_bandwidth_khz", prop("number", "Custom capture bandwidth of the current mode in kHz: any positive width (the radio's sample rate and filter follow it); 0 = the mode's own bandwidth."))

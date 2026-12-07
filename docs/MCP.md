@@ -89,7 +89,7 @@ All frequencies are in MHz. Every tool has a typed JSON schema (`tools/list`).
 | Tool | What it does |
 |---|---|
 | `list_radios` | the radios and sources (index, name, kind, ranges); the built-in test signal is one of them |
-| `get_status` | running, radio, mode, frequency, sample rate, gain, errors; for a HackRF whether its +14 dB amplifier is allowed (`ampAllowed`, only the user can allow it) and on (`ampOn`) |
+| `get_status` | running, radio, mode, frequency, sample rate, gain, errors; for a HackRF whether its +14 dB amplifier is allowed (`ampAllowed`, only the user can allow it) and on now (`ampOn`; the server keeps an allowed amplifier on at every gain, so its range is 14 to 116 dB) |
 | `set_radio` | radio by index (restarts), sample rate, gain, auto gain, bandwidth, frequency |
 | `tune` | tune to a frequency (starts the receiver if stopped) |
 | `start_receiver`, `stop_receiver` | start (optionally on a radio index) and stop |
