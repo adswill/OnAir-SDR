@@ -522,7 +522,7 @@ static int appMain(int argc, char** argv) {
 
     ImGui_ImplGlfw_InitForOther(window, true);
     webUiInit(window);   // the browser build: canvas, clipboard, keys (empty elsewhere)
-    glfwSetDropCallback(window, [](GLFWwindow*, int n, const char** paths) { if (n > 0 && !vgQueueDrop(n, paths)) wbQueueDrop(paths[0]); });   // a recording dropped on the window: the Signal workbench opens it
+    glfwSetDropCallback(window, [](GLFWwindow*, int n, const char** paths) { if (n > 0 && !sstvEditorQueueDrop(n, paths) && !vgQueueDrop(n, paths)) wbQueueDrop(paths[0]); });   // a recording dropped on the window: the Signal workbench opens it
 #ifndef __EMSCRIPTEN__
     watchMonitors();
 #endif

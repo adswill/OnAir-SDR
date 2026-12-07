@@ -61,6 +61,8 @@ struct Editor {
     std::string tryFont;                  // the font under the mouse in the list: shown on the picture before it is chosen
     std::string note;                     // one line about the last paste or copy
     bool noteBad = false;
+    int shownFrame = -10;                 // the last frame the editor's picture was on screen (drops go to it only then)
+    std::string dropped;                  // a picture dropped on the window, used by the next frame
 };
 
 Editor& E() { static Editor e; return e; }
@@ -329,7 +331,9 @@ void sstvEditorPanel(TxUi& s, bool running) {
     }
     ImGui::EndDisabled();
 
+    if (!e.dropped.empty()) { usePicture(e, e.dropped); e.dropped.clear(); }
     preview(e, W, H);
+    if (ImGui::IsItemVisible()) e.shownFrame = ImGui::GetFrameCount();
 
     if (ImGui::SmallButton(tr("Paste picture"))) pastePicture(e);
     ImGui::SameLine();
@@ -486,3 +490,11 @@ void sstvEditorPanel(TxUi& s, bool running) {
 }
 
 }  // namespace txui
+
+bool sstvEditorQueueDrop(int n, const char** paths) {
+    txui::Editor& e = txui::E();
+    if (!ImGui::GetCurrentContext() || ImGui::GetFrameCount() - e.shownFrame > 1) return false;
+    for (int i = 0; i < n; i++)
+        if (dect2::ham::sstved::isPictureName(paths[i])) { e.dropped = paths[i]; return true; }
+    return false;
+}
