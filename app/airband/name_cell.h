@@ -19,7 +19,7 @@ inline NameAct nameCell(std::string& label, int row, int& editing, bool& editFoc
         // channel. Before, the field stayed open after a click elsewhere and the row could then not be removed or edited (#148).
         ImGui::SetNextItemWidth(width);
         if (editFocus) ImGui::SetKeyboardFocusHere();
-        ImGui::InputText("##ed", buf, cap);
+        ImGui::InputText("##ed", buf, cap, ImGuiInputTextFlags_AutoSelectAll);   // reopening the same field kept the old cursor, so typing appended
         if (ImGui::IsItemActive()) editFocus = false;
         if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) act = NameAct::Remove;
         else if (ImGui::IsItemDeactivated()) {
