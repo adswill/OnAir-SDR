@@ -4,6 +4,7 @@
 // A DRM recording whose station is not at the centre, opened as the app opens it (the tune box on the recording's centre): the engine must find the
 // station, move the box to it and decode it. The layout is that of a real capture that stayed silent: 1.024 Msps cs8, centre 1213457.6 Hz, a mode A
 // 20 kHz station with its reference at 907 kHz. A station that is at the centre must leave the box alone. Real time: about 30 s.
+#include "dect2/drm/drm_find.h"
 #include "dect2/drm/drm_gen.h"
 #include "dect2/engine/engine.h"
 #include "dect2/engine/modes.h"
@@ -94,13 +95,17 @@ Run play(const std::string& path, double seconds) {
 }  // namespace
 
 int main() {
+    // mode A 20 kHz with its reference on 0 Hz occupies -4583..14583; a strong one is measured wider, and must still round to its own kHz
+    for (double spread : {0.0, 250.0, 500.0, 700.0})
+        CHECK(std::fabs(drmReferenceFromBlock(-4583 - spread, 14583 + spread)) < 400, "20 kHz block %.0f Hz wider each side: reference %.0f Hz", spread,
+              drmReferenceFromBlock(-4583 - spread, 14583 + spread));
     const std::string off = "drm_filevfo_off.cs8", mid = "drm_filevfo_mid.cs8";
     CHECK(writeRecording(off, kStation - kCentre, 12), "write the recording with the station off centre");
     CHECK(writeRecording(mid, 0, 6), "write the recording with the station at the centre");
 
     const Run a = play(off, 45);
     printf("  off centre: box moved to %.1f Hz, locked %d, mode %c %.1f kHz\n", a.autoHz, (int)a.locked, a.drm.modeName, a.drm.bandwidthKhz);
-    CHECK(std::fabs(a.autoHz - kStation) < 1500, "the tune box goes to the station: %.1f Hz", a.autoHz);
+    CHECK(std::fabs(a.autoHz - kStation) < 1, "the tune box goes to the station's own kHz: %.1f Hz", a.autoHz);
     CHECK(a.locked && a.drm.mode == 0 && a.drm.occupancy == 5, "the station decodes: locked %d mode %d occupancy %d", (int)a.locked, a.drm.mode, a.drm.occupancy);
 
     const Run b = play(mid, 30);
