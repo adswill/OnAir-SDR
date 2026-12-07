@@ -59,6 +59,7 @@ public:
     struct Impl;
 
 private:
+    void reopenIfDead();
     static void bitstreamStop(Impl* I);
     std::unique_ptr<Impl> p_;
     int rate_ = 48000;

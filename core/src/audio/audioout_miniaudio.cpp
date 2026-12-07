@@ -94,7 +94,9 @@ bool audioMiniaudioStart(AudioOut::Impl* I, int rate) {
     }
 #ifdef __ANDROID__
     // the silent stand-in keeps the timing, but on a phone it must never pass for working sound
-    if (b->ctx.backend == ma_backend_null) DIAG(939312, "No sound: Android did not open an audio output (%d channels, %d Hz). Close other apps that use audio and start OnAir again.", I->channels, rate);
+    I->silentDevice = b->ctx.backend == ma_backend_null;
+    if (!I->silentDevice) DIAG(731946, "The sound output is open through %s with %d channels at %d Hz.", ma_get_backend_name(b->ctx.backend), I->channels, rate);
+    else DIAG(939312, "No sound: Android did not open an audio output (%d channels, %d Hz). Close other apps that use audio and start OnAir again.", I->channels, rate);
 #endif
     I->backend = b;
     return true;
