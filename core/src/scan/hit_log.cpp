@@ -371,9 +371,9 @@ bool HitLogFile::append(const HitRecord& h, std::string& err) const {
     if (ec) size = 0;
     ec.clear();
     if (maxBytes > 0 && size > 0 && size + line.size() > maxBytes) {
-        if (keep <= 0) fs::remove(p, ec);
+        if (keep <= 0) dect2::saveRemove(p, ec);
         else {
-            fs::remove(hitLogRotatedName(path, keep), ec);
+            dect2::saveRemove(hitLogRotatedName(path, keep), ec);
             for (int n = keep - 1; n >= 1; n--) {
                 const std::string from = hitLogRotatedName(path, n);
                 if (fs::exists(from, ec)) dect2::saveRename(from, hitLogRotatedName(path, n + 1), ec);

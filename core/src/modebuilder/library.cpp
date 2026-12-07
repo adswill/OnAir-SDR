@@ -58,7 +58,7 @@ bool writeText(const std::string& path, const std::string& text, std::string& er
         if (!f) { err = "cannot write " + path; return false; }
     }
     dect2::saveRename(tmp, p, ec);
-    if (ec) { fs::remove(p, ec); dect2::saveRename(tmp, p, ec); }
+    if (ec) { dect2::saveRemove(p, ec); dect2::saveRename(tmp, p, ec); }
     if (ec) { err = "cannot write " + path + ": " + ec.message(); return false; }
     return true;
 }

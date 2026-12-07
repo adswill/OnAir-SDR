@@ -765,7 +765,7 @@ void Updater::loadResult() {
     if (!f) return;
     const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     f.close();
-    std::remove(path.c_str());   // shown once
+    dect2::saveRemoveC(path.c_str());   // shown once
     const UpdateResult r = parseUpdateResult(text);
     std::lock_guard<std::mutex> lk(mu_);
     st_.lastResult = r;
@@ -881,7 +881,7 @@ int Updater::fetchWithFallback(const std::string& url, std::string* body, const 
     if (!mirrorEnabled(mirror_)) return rc;
     const std::string m = mirrorUrl(mirror_.tmpl, url, insecure_);
     if (m.empty()) return rc == 0 ? 1 : rc;
-    if (!outFile.empty()) std::remove(outFile.c_str());
+    if (!outFile.empty()) dect2::saveRemoveC(outFile.c_str());
     if (body) body->clear();
     const int rc2 = fetch(m, body, outFile, maxTime, maxBytes, tick);
     if (rc2 == 0 && body && body->empty()) return 22;
@@ -1002,17 +1002,17 @@ void Updater::runDownload() {
         std::lock_guard<std::mutex> lk(mu_);
         st_.done = sz;
     });
-    if (cancel_) { setPhase(Phase::Failed, "cancelled"); std::remove(file_.c_str()); return; }
-    if (rc != 0) { DIAG(391291, "Downloading the update package %s failed with the transfer code %d, so the partial file is removed.", r.version.c_str(), rc); setPhase(Phase::Failed, curlError(rc, "the download")); std::remove(file_.c_str()); return; }
+    if (cancel_) { setPhase(Phase::Failed, "cancelled"); dect2::saveRemoveC(file_.c_str()); return; }
+    if (rc != 0) { DIAG(391291, "Downloading the update package %s failed with the transfer code %d, so the partial file is removed.", r.version.c_str(), rc); setPhase(Phase::Failed, curlError(rc, "the download")); dect2::saveRemoveC(file_.c_str()); return; }
     std::string err;
     {
         std::ifstream f(file_, std::ios::binary | std::ios::ate);
         const uint64_t sz = f ? (uint64_t)f.tellg() : 0;
-        if (r.size && sz != r.size) { DIAG_ERROR(790016, "The downloaded update file has %llu bytes instead of the listed %llu, so it is deleted and not installed.", (unsigned long long)sz, (unsigned long long)r.size); setPhase(Phase::Failed, "the downloaded file has the wrong size (" + std::to_string(sz) + " of " + std::to_string(r.size) + " bytes): not installing it"); std::remove(file_.c_str()); return; }
+        if (r.size && sz != r.size) { DIAG_ERROR(790016, "The downloaded update file has %llu bytes instead of the listed %llu, so it is deleted and not installed.", (unsigned long long)sz, (unsigned long long)r.size); setPhase(Phase::Failed, "the downloaded file has the wrong size (" + std::to_string(sz) + " of " + std::to_string(r.size) + " bytes): not installing it"); dect2::saveRemoveC(file_.c_str()); return; }
     }
     const std::string got = sha256File(file_, &err);
     if (got.empty()) { setPhase(Phase::Failed, err.empty() ? "the download is missing" : err); return; }
-    if (r.sha256.size() == 64 && got != r.sha256) { DIAG_ERROR(368149, "The downloaded update file does not match its listed checksum, so it is deleted and not installed."); setPhase(Phase::Failed, "the downloaded file does not match its checksum: not installing it"); std::remove(file_.c_str()); return; }
+    if (r.sha256.size() == 64 && got != r.sha256) { DIAG_ERROR(368149, "The downloaded update file does not match its listed checksum, so it is deleted and not installed."); setPhase(Phase::Failed, "the downloaded file does not match its checksum: not installing it"); dect2::saveRemoveC(file_.c_str()); return; }
     { std::lock_guard<std::mutex> lk(mu_); st_.done = st_.total = std::max<uint64_t>(st_.total, st_.done); }
     setPhase(Phase::Preparing);
     if (!prepare(file_, err)) { DIAG(652262, "Preparing the downloaded update for installation failed (%s), so it is not installed.", err.c_str()); setPhase(Phase::Failed, err); return; }
@@ -1059,8 +1059,8 @@ bool Updater::prepare(const std::string& file, std::string& err) {
         // the new AppImage is copied next to the old one (same volume, so that swapping them is a rename); it has to be a real AppImage
         if (!looksLikeAppImage(file)) { err = "the downloaded file is not an AppImage: not installing it"; return false; }
         const std::string stage = exe_ + ".new";
-        std::remove(stage.c_str());
-        if (runCommand("cp " + shq(file) + " " + shq(stage)) != 0 || !fileExists(stage)) { err = "the new version could not be written next to the installed one (no permission to write in " + dirOf(exe_) + "?)"; std::remove(stage.c_str()); return false; }
+        dect2::saveRemoveC(stage.c_str());
+        if (runCommand("cp " + shq(file) + " " + shq(stage)) != 0 || !fileExists(stage)) { err = "the new version could not be written next to the installed one (no permission to write in " + dirOf(exe_) + "?)"; dect2::saveRemoveC(stage.c_str()); return false; }
 #ifndef _WIN32
         chmod(stage.c_str(), 0755);
 #endif
@@ -1096,7 +1096,7 @@ bool Updater::apply(bool restart, std::string* err) {
         // the file sits in a folder the user can write to and is about to run with administrator rights: look at it once more
         if (sum.size() == 64 && sha256File(staged_) != sum) return fail("Update not installed: the downloaded file changed after it was checked");
         const std::string result = updateResultPath();
-        std::remove(result.c_str());
+        dect2::saveRemoveC(result.c_str());
         const std::string script = dir + "\\apply.cmd";
         {
             dect2::SaveStream o(script, std::ios::binary);

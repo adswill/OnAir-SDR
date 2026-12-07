@@ -63,7 +63,7 @@ void tvLogoSet(const std::string& service, const std::string& src) {
 
 void tvLogoClear(const std::string& service) {
     std::error_code ec;
-    std::filesystem::remove(dect2::u8file(tvLogoPath(service)), ec);
+    dect2::saveRemove(dect2::u8file(tvLogoPath(service)), ec);
     auto it = gTvLogos.find(service);
     if (it != gTvLogos.end()) { delete it->second.img; gTvLogos.erase(it); }
 }

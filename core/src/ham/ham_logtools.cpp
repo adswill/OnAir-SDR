@@ -200,7 +200,7 @@ std::string logBackup(const std::string& logPath, const std::string& dir, double
     if (ec) { DIAG(529503, "Copying the ham log %s to the backup folder %s failed (%s), so no backup was made.", logPath.c_str(), dir.c_str(), ec.message().c_str()); err = "cannot copy the log: " + ec.message(); return ""; }
     if (keep > 0) {
         const auto all = logBackups(dir);
-        for (size_t i = (size_t)keep; i < all.size(); i++) fs::remove(all[i], ec);
+        for (size_t i = (size_t)keep; i < all.size(); i++) dect2::saveRemove(all[i], ec);
     }
     err.clear();
     return dst;

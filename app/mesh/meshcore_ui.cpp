@@ -96,7 +96,7 @@ void save() {
 #ifndef _WIN32
     chmod(tmp.c_str(), 0600);   // the private key: for this user only
 #endif
-    std::remove(path.c_str());
+    dect2::saveRemoveC(path.c_str());
     dect2::saveRenameC(tmp.c_str(), path.c_str());
     D.dirty = false;
     D.lastSave = mono();

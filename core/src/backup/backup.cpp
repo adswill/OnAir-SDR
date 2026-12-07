@@ -464,10 +464,10 @@ static bool writeAtomicP(const fs::path& p, const std::string& data) {
         if (!o) return false;
         o.write(data.data(), (std::streamsize)data.size());
         o.flush();
-        if (!o) { o.close(); fs::remove(tmp, ec); return false; }
+        if (!o) { o.close(); dect2::saveRemove(tmp, ec); return false; }
     }
     dect2::saveRename(tmp, p, ec);
-    if (ec) { fs::remove(tmp, ec); return false; }
+    if (ec) { dect2::saveRemove(tmp, ec); return false; }
     return true;
 }
 bool writeFileAtomic(const std::string& path, const std::string& data) { return writeAtomicP(u8file(path), data); }

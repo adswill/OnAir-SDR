@@ -61,7 +61,7 @@ void writeSession(bool clean, const Workspace& w) {
     fprintf(f, "clean %d\n%s\n", clean ? 1 : 0, encodeRecord(w).c_str());
     fclose(f);
 #ifdef _WIN32
-    std::remove(path.c_str());   // rename does not replace an existing file on Windows
+    dect2::saveRemoveC(path.c_str());   // rename does not replace an existing file on Windows
 #endif
     dect2::saveRenameC(tmp.c_str(), path.c_str());
 }

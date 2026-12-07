@@ -232,7 +232,7 @@ RrTransport rrCurlTransport() {
 #else
         FILE* p = popen("curl --config - >/dev/null 2>&1", "w");
 #endif
-        if (!p) { std::remove(inF.c_str()); r.err = "curl not available"; return r; }
+        if (!p) { dect2::saveRemoveC(inF.c_str()); r.err = "curl not available"; return r; }
         fwrite(cfg.data(), 1, cfg.size(), p);
         pclose(p);
         std::ifstream cf(codeF), of(outF, std::ios::binary);
@@ -240,7 +240,7 @@ RrTransport rrCurlTransport() {
         r.status = atoi(code.c_str());
         std::ostringstream ss; ss << of.rdbuf(); r.body = ss.str();
         if (!r.status) r.err = "connection failed";
-        std::remove(outF.c_str()); std::remove(codeF.c_str()); std::remove(inF.c_str());
+        dect2::saveRemoveC(outF.c_str()); dect2::saveRemoveC(codeF.c_str()); dect2::saveRemoveC(inF.c_str());
         return r;
 #endif
     };

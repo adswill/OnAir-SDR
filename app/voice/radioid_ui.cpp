@@ -60,7 +60,7 @@ void startDownload(RadioIdKind k) {
             ok = install(k, tmp, msg);
             if (ok) { dect2::saveRename(fs::u8path(tmp), fs::u8path(savedPath(k)), ec); if (ec) { msg += " (could not keep a copy for the next start)"; } }
         }
-        fs::remove(fs::u8path(tmp), ec);
+        dect2::saveRemove(fs::u8path(tmp), ec);
         { std::lock_guard<std::mutex> lk(s.mu); s.msg = msg; if (ok) s.info = msg; }
         s.job = ok ? 2 : 3;
     });
@@ -124,7 +124,7 @@ void section(RadioIdKind k) {
         ImGui::BeginDisabled(n == 0);
         if (ImGui::Button(tr("Unload##rid"))) {
             dect2::radioIdInstall(k, nullptr);
-            std::error_code ec; fs::remove(fs::u8path(savedPath(k)), ec);
+            std::error_code ec; dect2::saveRemove(fs::u8path(savedPath(k)), ec);
             s.info.clear();
         }
         ImGui::EndDisabled();

@@ -84,21 +84,21 @@ void ModelDownloader::run(SpeechModel m, std::string dir) {
     std::error_code ec;
     std::filesystem::create_directories(u8file(dir), ec);
     const std::string final = speechModelPath(dir, m), part = final + ".part";
-    std::filesystem::remove(u8file(part), ec);
+    dect2::saveRemove(u8file(part), ec);
     const std::string url = base_.empty() ? speechModelUrl(m) : base_ + m.file;
     const int rc = curlDownloadFile(url, part, m.bytes + (m.bytes >> 6), 3 * 3600, cancel_, [&] {
         std::error_code e2;
         const auto sz = std::filesystem::file_size(u8file(part), e2);
         if (!e2) done_ = sz;
     });
-    if (rc != 0) { std::filesystem::remove(u8file(part), ec); fail(curlDownloadError(rc)); return; }
+    if (rc != 0) { dect2::saveRemove(u8file(part), ec); fail(curlDownloadError(rc)); return; }
     state_ = State::Verifying;
     const auto sz = std::filesystem::file_size(u8file(part), ec);
-    if (ec || sz != m.bytes) { std::filesystem::remove(u8file(part), ec); fail("the downloaded file has the wrong size: not used"); return; }
+    if (ec || sz != m.bytes) { dect2::saveRemove(u8file(part), ec); fail("the downloaded file has the wrong size: not used"); return; }
     std::string why;
     const std::string h = sha256File(part, &why);
-    if (h != m.sha256) { std::filesystem::remove(u8file(part), ec); fail("the SHA-256 of the downloaded file does not match the expected one: deleted, not used"); return; }
-    std::filesystem::remove(u8file(final), ec);
+    if (h != m.sha256) { dect2::saveRemove(u8file(part), ec); fail("the SHA-256 of the downloaded file does not match the expected one: deleted, not used"); return; }
+    dect2::saveRemove(u8file(final), ec);
     dect2::saveRename(u8file(part), u8file(final), ec);
     if (ec) { fail("cannot move the model into place: " + ec.message()); return; }
     done_ = m.bytes;

@@ -151,10 +151,10 @@ void enforceLimit() {
     for (const std::string& p : tg::planEviction(files, S.set.maxClips, S.set.maxBytes)) {
         std::error_code ec;
         for (const Entry& e : S.list) if (e.path == p) {
-            fs::remove(dect2::u8file(p), ec);
-            fs::remove(dect2::u8file(fs::path(p).replace_extension(".sigmf-meta").string()), ec);
-            fs::remove(dect2::u8file(fs::path(p).replace_extension(".sigmf-data").string()), ec);
-            if (!e.audio.empty()) fs::remove(dect2::u8file(e.audio), ec);
+            dect2::saveRemove(dect2::u8file(p), ec);
+            dect2::saveRemove(dect2::u8file(fs::path(p).replace_extension(".sigmf-meta").string()), ec);
+            dect2::saveRemove(dect2::u8file(fs::path(p).replace_extension(".sigmf-data").string()), ec);
+            if (!e.audio.empty()) dect2::saveRemove(dect2::u8file(e.audio), ec);
         }
         S.list.erase(std::remove_if(S.list.begin(), S.list.end(), [&](const Entry& e) { return e.path == p; }), S.list.end());
     }

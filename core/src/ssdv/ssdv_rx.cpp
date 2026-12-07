@@ -300,7 +300,7 @@ struct SsdvReceiver::Impl {
         dect2::SaveStream f(std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), std::ios::binary);
         if (!f) return;
         f.write(reinterpret_cast<const char*>(im.jpeg->data()), (std::streamsize)im.jpeg->size());
-        if (!im.savedPath.empty() && im.savedPath != path) { std::error_code e2; std::filesystem::remove(std::filesystem::path(reinterpret_cast<const char8_t*>(im.savedPath.c_str())), e2); }
+        if (!im.savedPath.empty() && im.savedPath != path) { std::error_code e2; dect2::saveRemove(std::filesystem::path(reinterpret_cast<const char8_t*>(im.savedPath.c_str())), e2); }
         im.savedPath = path; im.savedRev = im.rev; im.saved = true;
     }
 

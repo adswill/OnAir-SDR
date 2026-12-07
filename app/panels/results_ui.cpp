@@ -74,7 +74,7 @@ void appResultsLoad(App& a) {
         if (s.load(a, blob)) { gHash[s.name] = dect2::results::detail::fnv1a(blob); continue; }
         f.close();
         std::error_code ec;
-        std::filesystem::remove(p, ec);
+        dect2::saveRemove(p, ec);
         a.engine.log(std::string("results: the saved ") + s.name + " list is from another version and was discarded");
     }
 }
@@ -100,7 +100,7 @@ void appResultsSave(App& a, bool now) {
             if (!f) continue;
         }
         dect2::saveRename(tmp, p, ec);
-        if (ec) { std::filesystem::remove(tmp, ec); continue; }
+        if (ec) { dect2::saveRemove(tmp, ec); continue; }
         gHash[s.name] = h;
     }
 }

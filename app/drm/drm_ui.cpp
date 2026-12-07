@@ -503,7 +503,7 @@ void startFetch() {
         std::string html;
         if (ok) { std::ifstream f(std::filesystem::u8path(tmp), std::ios::binary); std::stringstream ss; ss << f.rdbuf(); html = ss.str(); }
         std::error_code ec;
-        std::filesystem::remove(std::filesystem::u8path(tmp), ec);
+        dect2::saveRemove(std::filesystem::u8path(tmp), ec);
         std::lock_guard<std::mutex> lk(job->mu);
         if (!ok || html.empty()) { job->msg = "the download did not work (offline, or the site did not answer)"; job->state = 3; return; }
         job->html = std::move(html);

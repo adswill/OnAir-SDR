@@ -340,7 +340,7 @@ std::string lastReportHead() {
 void startupDone() {
     if (gBootMark.empty()) return;
     std::error_code ec;
-    fs::remove(toPath(gBootMark), ec);
+    dect2::saveRemove(toPath(gBootMark), ec);
     gFailedStarts = 0;
 }
 
@@ -348,7 +348,7 @@ void rotateLog(const std::string& dir) {
     const fs::path cur = toPath(dir) / "onair.log", prev = toPath(dir) / "onair-prev.log";
     std::error_code ec;
     if (!fs::exists(cur, ec)) return;
-    fs::remove(prev, ec);
+    dect2::saveRemove(prev, ec);
     dect2::saveRename(cur, prev, ec);
 }
 

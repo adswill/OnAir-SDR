@@ -248,7 +248,7 @@ bool CallbookClient::store(const CallbookEntry& e) {   // under mu_
         o.flush();
         if (!o) return false;
     }
-    std::remove(path_.c_str());
+    dect2::saveRemoveC(path_.c_str());
     return dect2::saveRenameC((path_ + ".tmp").c_str(), path_.c_str()) == 0;
 }
 

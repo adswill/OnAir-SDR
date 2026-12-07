@@ -664,7 +664,7 @@ struct SarsatReceiver::Impl {
         snprintf(name, sizeof name, "sarsat-%04d%02d%02d-%02d%02d%02d-%03llu-c%+.0fHz-%s.wav", g.tm_year + 1900, g.tm_mon + 1, g.tm_mday, g.tm_hour, g.tm_min, g.tm_sec,
                  (unsigned long long)(n % 1000), offHz + carrier, hexId.empty() ? "undecoded" : hexId.c_str());
         const std::string path = dir + "/" + name;
-        if (!writeBasebandWav(path, y, sarsat::kFs)) { std::remove(path.c_str()); if (log) log("COSPAS-SARSAT: the baseband file could not be written to " + dir); return; }
+        if (!writeBasebandWav(path, y, sarsat::kFs)) { dect2::saveRemoveC(path.c_str()); if (log) log("COSPAS-SARSAT: the baseband file could not be written to " + dir); return; }
         std::lock_guard<std::mutex> lk(ex->mu);
         ex->count++; ex->last = path;
     }

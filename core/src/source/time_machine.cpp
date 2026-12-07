@@ -189,7 +189,7 @@ void TimeMachine::saveLoop(std::shared_ptr<Ring> r, std::string path, uint64_t s
     if (r->cancel.load() && err.empty()) err = "cancelled";
     if (f) { if (fclose(f) != 0 && err.empty()) err = "cannot write " + path; }
     if (err.empty() && !written) err = "no samples were saved";
-    if (!err.empty() && f) { std::error_code ec; std::filesystem::remove(dect2::u8file(path), ec); }
+    if (!err.empty() && f) { std::error_code ec; dect2::saveRemove(dect2::u8file(path), ec); }
     if (err.empty() && sigmf) {
         try {
             const std::filesystem::path p = dect2::u8file(path);
@@ -203,7 +203,7 @@ void TimeMachine::saveLoop(std::shared_ptr<Ring> r, std::string path, uint64_t s
             FILE* m = dect2::saveFopen(dect2::u8file(b.string() + ".sigmf-meta").string().c_str(), "wb");
             if (m) { const std::string j = sigmfMetaJson(i); fwrite(j.data(), 1, j.size(), m); fclose(m); }
             std::error_code ec;
-            std::filesystem::remove(b.string() + ".sigmf-data", ec);
+            dect2::saveRemove(b.string() + ".sigmf-data", ec);
             dect2::saveHardLink(p, b.string() + ".sigmf-data", ec);
         } catch (...) {}
     }

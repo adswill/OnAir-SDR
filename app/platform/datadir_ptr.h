@@ -30,7 +30,7 @@ inline std::string readDataDirPointer(const std::string& defaultDir) {
 inline bool writeDataDirPointer(const std::string& defaultDir, const std::string& path) {
     std::error_code ec;
     const std::filesystem::path p = dataDirPath(defaultDir + "/datadir.txt");
-    if (path.empty()) { std::filesystem::remove(p, ec); return true; }
+    if (path.empty()) { dect2::saveRemove(p, ec); return true; }
     std::filesystem::create_directories(dataDirPath(path), ec);
     dect2::SaveStream f(p, std::ios::trunc);
     if (!f) return false;

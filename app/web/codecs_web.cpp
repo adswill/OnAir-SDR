@@ -165,7 +165,7 @@ bool importButtons() {
             ImGui::PushID(f.c_str());
             if (ImGui::SmallButton(tr("Remove"))) {
                 std::error_code ec;
-                std::filesystem::remove(std::filesystem::path(kDir) / f, ec);
+                dect2::saveRemove(std::filesystem::path(kDir) / f, ec);
                 webStoreFlushNow();
                 appcodec::speechCodecRescanAll();
                 changed = true;

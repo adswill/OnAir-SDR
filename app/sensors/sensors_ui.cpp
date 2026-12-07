@@ -635,7 +635,7 @@ void pwsTick(App& a) {
             const bool ok = plat::fetchUrl(wuUrl, tmp, std::string("OnAir/") + ONAIR_VERSION);
             std::ifstream f(tmp); std::string reply; std::getline(f, reply);
             out += ok && reply.find("success") != std::string::npos ? "Weather Underground: sent" : "Weather Underground: not accepted (" + reply.substr(0, 60) + ")";
-            std::remove(tmp.c_str());
+            dect2::saveRemoveC(tmp.c_str());
         }
         if (!cw.empty()) { std::string err; const bool ok = dect2::pwsCwopSend(call, pass, cw, err); out += (out.empty() ? "" : "; ") + std::string(ok ? "CWOP: sent" : "CWOP: " + err); }
         { std::lock_guard<std::mutex> lk(st->mu); st->text = out; }

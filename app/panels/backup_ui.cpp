@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "backup_ui.h"
 #include "dect2/common/diag.h"
 #include "../i18n/i18n.h"
@@ -227,7 +228,7 @@ void autoTick(App&) {
     plat::prefs().setD("backup.last", (double)now);
     std::vector<std::string> names;
     for (fs::directory_iterator it(dect2::u8file(backupsDir()), ec), e; !ec && it != e; it.increment(ec)) names.push_back(it->path().filename().generic_string());
-    for (const std::string& n : bk::autoBackupsToDelete(names, s.keep)) fs::remove(dect2::u8file(backupsDir() + "/" + n), ec);
+    for (const std::string& n : bk::autoBackupsToDelete(names, s.keep)) dect2::saveRemove(dect2::u8file(backupsDir() + "/" + n), ec);
 }
 
 // ---- restore ----

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The spot feeds of the Ham screen (4.0): see ham_net.h.
+#include "dect2/common/incognito.h"
 #include "dect2/net/netgate.h"
 #include "dect2/ham/ham_net.h"
 #include "../net/tcp_client.h"
@@ -103,7 +104,7 @@ HttpGet curlGet() {
         std::ostringstream ss; ss << of.rdbuf(); r.body = ss.str();
         cf.close(); of.close();
         if (!r.status) { DIAG(368161, "The ham network request got no HTTP answer from the server, so the lookup failed."); r.err = "connection failed"; }
-        std::remove(outF.c_str()); std::remove(codeF.c_str());
+        dect2::saveRemoveC(outF.c_str()); dect2::saveRemoveC(codeF.c_str());
         return r;
     };
 }

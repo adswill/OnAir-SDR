@@ -18,7 +18,7 @@ bool writable(const std::string& dir) {
     if (!fs::is_directory(P(dir), ec)) return false;
     const fs::path t = P(dir) / ".onair_write_test";
     { dect2::SaveStream f(t, std::ios::binary); if (!f) return false; f << 'x'; if (!f) return false; }
-    fs::remove(t, ec);
+    dect2::saveRemove(t, ec);
     return true;
 }
 }  // namespace

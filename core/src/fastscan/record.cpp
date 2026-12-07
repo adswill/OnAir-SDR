@@ -188,7 +188,7 @@ uint64_t trimRecordingFolder(const std::string& dir, uint64_t budget) {
     }
     uint64_t total = 0;
     for (const auto& x : files) total += x.bytes;
-    for (size_t i : pickDeletions(files, budget)) { std::error_code e2; if (fs::remove(files[i].path, e2)) total -= files[i].bytes; }
+    for (size_t i : pickDeletions(files, budget)) { std::error_code e2; if (dect2::saveRemove(files[i].path, e2)) total -= files[i].bytes; }
     return total;
 }
 

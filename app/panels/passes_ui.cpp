@@ -451,7 +451,7 @@ void startDownload(bool keplerpass = false, std::string customFile = {}, std::st
                 const size_t got = dect2::parseTleText(readText(part)).size();
                 if (got > 0) { dect2::saveRename(fsPath(part), fsPath(path), ec); if (!ec) { ok++; n += (int)got; } }
             }
-            fs::remove(fsPath(part), ec);
+            dect2::saveRemove(fsPath(part), ec);
         }
         std::string m = !ok ? (custom ? "Custom TLE download failed (network or invalid TLE)" : keplerpass ? "Keplerpass download failed (check network or TLE format)" : std::string(tr("the download failed (no network, or Celestrak refused)")))
                             : std::string(custom ? "Custom source: downloaded " : keplerpass ? "Keplerpass: downloaded " : (std::string(tr("downloaded")) + " ")) + std::to_string(n) + " TLEs";
@@ -973,7 +973,7 @@ void tleSection(App& a) {
             ImGui::SameLine();
             if (ImGui::SmallButton(tr("Delete"))) {
                 std::error_code ec;
-                fs::remove(fsPath(tleDir() + "/" + item.first), ec);
+                dect2::saveRemove(fsPath(tleDir() + "/" + item.first), ec);
                 S.customSources.erase(S.customSources.begin() + (std::ptrdiff_t)i);
                 saveCustomSources();
                 loadTles();
@@ -1022,7 +1022,7 @@ void tleSection(App& a) {
             }
         }
         ImGui::SameLine();
-        if (ImGui::Button(tr("Forget pasted TLEs"))) { std::error_code ec; fs::remove(fsPath(tleDir() + "/" + kPasted), ec); loadTles(); S.msg = "pasted TLEs removed"; }
+        if (ImGui::Button(tr("Forget pasted TLEs"))) { std::error_code ec; dect2::saveRemove(fsPath(tleDir() + "/" + kPasted), ec); loadTles(); S.msg = "pasted TLEs removed"; }
     }
     if (ImGui::TreeNode(trw("Amateur satellites"))) {
         int del = -1;

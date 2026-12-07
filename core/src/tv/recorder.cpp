@@ -357,12 +357,12 @@ std::vector<RecordingEntry> listRecordings(const std::string& dir) {
 bool deleteRecording(const RecordingEntry& e) {
     std::error_code ec;
     bool ok = true;
-    if (!e.tsPath.empty()) { fs::remove(u8file(e.tsPath), ec); if (ec) ok = false; }
+    if (!e.tsPath.empty()) { dect2::saveRemove(u8file(e.tsPath), ec); if (ec) ok = false; }
     const std::string sc = e.sidecarPath.empty() ? e.tsPath + ".json" : e.sidecarPath;
-    fs::remove(u8file(sc), ec);
+    dect2::saveRemove(u8file(sc), ec);
     for (auto& s : e.subtitleFiles) {
         if (dirName(s) != dirName(e.tsPath)) continue;
-        fs::remove(u8file(s), ec);
+        dect2::saveRemove(u8file(s), ec);
     }
     return ok;
 }

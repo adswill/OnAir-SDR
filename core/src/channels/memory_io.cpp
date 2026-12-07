@@ -244,10 +244,10 @@ bool writeAtomic(const std::string& path, const std::string& data, std::string* 
         if (!f) { DIAG(369684, "The temporary memory channel file %s.tmp could not be created, so the channels were not saved.", path.c_str()); if (err) *err = "cannot write " + path + ".tmp"; return false; }
         f.write(data.data(), (std::streamsize)data.size());
         f.flush();
-        if (!f) { DIAG(571401, "Writing the memory channel file %s.tmp failed (the disk may be full), so the channels were not saved.", path.c_str()); if (err) *err = "write failed: " + path + ".tmp"; std::filesystem::remove(tmp, ec); return false; }
+        if (!f) { DIAG(571401, "Writing the memory channel file %s.tmp failed (the disk may be full), so the channels were not saved.", path.c_str()); if (err) *err = "write failed: " + path + ".tmp"; dect2::saveRemove(tmp, ec); return false; }
     }
     dect2::saveRename(tmp, p, ec);   // replaces an existing file
-    if (ec) { DIAG(999339, "The memory channel file %s could not be replaced (%s), so the channels were not saved.", path.c_str(), ec.message().c_str()); if (err) *err = "cannot replace " + path + ": " + ec.message(); std::filesystem::remove(tmp, ec); return false; }
+    if (ec) { DIAG(999339, "The memory channel file %s could not be replaced (%s), so the channels were not saved.", path.c_str(), ec.message().c_str()); if (err) *err = "cannot replace " + path + ": " + ec.message(); dect2::saveRemove(tmp, ec); return false; }
     return true;
 }
 } // namespace

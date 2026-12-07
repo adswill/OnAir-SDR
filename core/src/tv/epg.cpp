@@ -546,7 +546,7 @@ bool EpgDb::save(const std::string& path) const {
     const bool ok = fwrite(j.data(), 1, j.size(), f) == j.size();
     fclose(f);
     std::error_code ec;
-    if (!ok) { DIAG_ERROR(792533, "Writing the programme guide file %s failed (the disk may be full), so the guide is not saved.", tmp.c_str()); std::filesystem::remove(u8file(tmp), ec); return false; }
+    if (!ok) { DIAG_ERROR(792533, "Writing the programme guide file %s failed (the disk may be full), so the guide is not saved.", tmp.c_str()); dect2::saveRemove(u8file(tmp), ec); return false; }
     dect2::saveRename(u8file(tmp), u8file(path), ec);
     if (ec) DIAG_ERROR(319122, "The programme guide file %s could not be put in place (%s), so the guide is not saved.", path.c_str(), ec.message().c_str());
     return !ec;

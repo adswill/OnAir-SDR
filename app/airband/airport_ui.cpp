@@ -133,7 +133,7 @@ void startDownload() {
                   plat::fetchUrl("https://davidmegginson.github.io/ourairports-data/airport-frequencies.csv", f, "OnAir");
         if (!ok) msg = "the download did not work (offline, or too slow): download the two files yourself and use Import CSV";
         else ok = installCsv(a, f, msg, db);
-        fs::remove(fs::u8path(a), ec); fs::remove(fs::u8path(f), ec); fs::remove(fs::u8path(d), ec);
+        dect2::saveRemove(fs::u8path(a), ec); dect2::saveRemove(fs::u8path(f), ec); dect2::saveRemove(fs::u8path(d), ec);
         { std::lock_guard<std::mutex> lk(S.mu); S.jobMsg = msg; S.fresh = std::move(db); }
         S.job = ok ? 2 : 3;
     });
@@ -414,7 +414,7 @@ void airportSection(App& a, const std::function<void(const std::vector<dect2::Ai
         flowNext(6 * gUi);
         if (ImGui::Button(tr("Back to built-in##aptback"))) {
             std::error_code ec;
-            fs::remove(fs::u8path(dirPath() + "/airports.tsv"), ec);
+            dect2::saveRemove(fs::u8path(dirPath() + "/airports.tsv"), ec);
             S.user.reset(); S.hits.clear(); S.sel = -1; S.lastQuery = "\x01"; say(tr("Using the built-in table again."));
         }
     }

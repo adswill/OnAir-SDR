@@ -150,11 +150,11 @@ void load() {
 
 void rmFiles(const Item& it) {
     std::error_code ec;
-    fs::remove(P(S.dir + "/" + it.id + ".png"), ec);
-    fs::remove(P(S.dir + "/" + it.id + "_t.png"), ec);
-    fs::remove(P(S.dir + "/" + it.id + "_e.png"), ec);
-    fs::remove(P(S.dir + "/" + it.id + ".trk"), ec);
-    for (int c = 0; c < 6; c++) fs::remove(P(S.dir + "/" + it.id + "_c" + std::to_string(c) + ".png"), ec);
+    dect2::saveRemove(P(S.dir + "/" + it.id + ".png"), ec);
+    dect2::saveRemove(P(S.dir + "/" + it.id + "_t.png"), ec);
+    dect2::saveRemove(P(S.dir + "/" + it.id + "_e.png"), ec);
+    dect2::saveRemove(P(S.dir + "/" + it.id + ".trk"), ec);
+    for (int c = 0; c < 6; c++) dect2::saveRemove(P(S.dir + "/" + it.id + "_c" + std::to_string(c) + ".png"), ec);
 }
 
 void dropItemAt(size_t i) {

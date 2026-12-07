@@ -279,7 +279,7 @@ void TranscriptStore::rewriteLocked() {
     fclose(f);
     std::error_code ec;
     dect2::saveRename(u8file(tmp), u8file(path_), ec);
-    if (ec) std::filesystem::remove(u8file(tmp), ec);
+    if (ec) dect2::saveRemove(u8file(tmp), ec);
 }
 
 bool TranscriptStore::attachFile(const std::string& path, std::string* err) {

@@ -122,7 +122,7 @@ inline bool dvbcScanListSave(const std::string& path, const std::vector<CableCha
     const bool wrote = fwrite(s.data(), 1, s.size(), fp) == s.size();
     const bool closed = fclose(fp) == 0;
     if (!wrote || !closed || dect2::saveRenameC(tmp.c_str(), path.c_str()) != 0) {
-        std::remove(tmp.c_str());
+        dect2::saveRemoveC(tmp.c_str());
         return false;
     }
     return true;

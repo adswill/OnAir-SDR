@@ -107,7 +107,7 @@ bool Mailbox::move(const std::string& mid, Folder from, Folder to) {
 bool Mailbox::remove(Folder f, const std::string& mid) {
     if (!safeMid(mid)) return false;
     std::error_code ec;
-    return fs::remove(path(f, mid), ec);
+    return dect2::saveRemove(path(f, mid), ec);
 }
 
 bool Mailbox::savePartial(const B2Proposal& p, const std::vector<uint8_t>& held) {
@@ -142,7 +142,7 @@ std::vector<uint8_t> Mailbox::loadPartial(const B2Proposal& p) {
 void Mailbox::removePartial(const std::string& mid) {
     if (dir_.empty() || !safeMid(mid)) return;
     std::error_code ec;
-    fs::remove(fs::path(dir_) / "partial" / (mid + ".part"), ec);
+    dect2::saveRemove(fs::path(dir_) / "partial" / (mid + ".part"), ec);
 }
 
 std::vector<std::string> Mailbox::partials() const {

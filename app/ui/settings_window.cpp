@@ -325,7 +325,7 @@ void profilesRow(App& a) {
     else {
         if (ImGui::Button(tr("Yes, delete it"))) {
             std::error_code ec;
-            std::filesystem::remove(u8p(profileDir() + "/" + names[(size_t)U.profSel] + kProfileExt), ec);
+            dect2::saveRemove(u8p(profileDir() + "/" + names[(size_t)U.profSel] + kProfileExt), ec);
             if (cur == names[(size_t)U.profSel]) plat::prefs().setS("settingsProfile", "");
             U.status = ec ? tr("Could not delete it") : tr("Profile deleted");
             U.profSel = -1; U.profDelAsk = false;

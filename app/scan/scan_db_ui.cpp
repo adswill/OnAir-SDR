@@ -133,7 +133,7 @@ JobP fetchText(const std::string& rel, bool refresh) {
                 const std::string tmp = cache.empty() ? std::string() : cache + ".part";
                 if (!tmp.empty() && plat::fetchUrl(base + "/" + rel, tmp, "OnAir") && readAll(tmp, j->text)) {
                     dect2::saveRename(u8(tmp), u8(cache), ec); ok = true;
-                } else { j->err = "could not download it"; if (!tmp.empty()) fs::remove(u8(tmp), ec); }
+                } else { j->err = "could not download it"; if (!tmp.empty()) dect2::saveRemove(u8(tmp), ec); }
             }
         }
         j->state = ok ? 1 : 2;

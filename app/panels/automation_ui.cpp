@@ -666,7 +666,7 @@ void recipesPopup() {
 void deleteSelected() {
     if (S.sel < 0 || S.sel >= (int)S.items.size()) return;
     std::error_code ec;
-    fs::remove(pth(dirPath() + "/" + idOf(S.items[(size_t)S.sel]) + ".json"), ec);
+    dect2::saveRemove(pth(dirPath() + "/" + idOf(S.items[(size_t)S.sel]) + ".json"), ec);
     S.items.erase(S.items.begin() + S.sel);
     S.sel = -1; S.deleteAsk = -1; S.dirty = true;
 }

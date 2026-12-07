@@ -76,10 +76,10 @@ bool writeAtomic(const std::string& path, const std::string& data, std::string& 
         if (!f) { err = "cannot write " + path; return false; }
         f.write(data.data(), (std::streamsize)data.size());
         f.flush();
-        if (!f) { err = "writing " + path + " failed"; std::filesystem::remove(tmp, ec); return false; }
+        if (!f) { err = "writing " + path + " failed"; dect2::saveRemove(tmp, ec); return false; }
     }
     dect2::saveRename(tmp, p, ec);   // replaces an existing file; a crash never leaves half a plan
-    if (ec) { err = "cannot replace " + path + ": " + ec.message(); std::filesystem::remove(tmp, ec); return false; }
+    if (ec) { err = "cannot replace " + path + ": " + ec.message(); dect2::saveRemove(tmp, ec); return false; }
     return true;
 }
 
@@ -599,7 +599,7 @@ bool Registry::remove(const std::string& id, std::string& err) {
     if (it == plans_.end()) { err = "no such band plan"; return false; }
     if (it->builtin) { err = "the built-in plans cannot be deleted"; return false; }
     std::error_code ec;
-    std::filesystem::remove(u8file(dir_ + "/" + id + ".json"), ec);
+    dect2::saveRemove(u8file(dir_ + "/" + id + ".json"), ec);
     if (ec) { err = "cannot delete the file: " + ec.message(); return false; }
     plans_.erase(it);
     return true;

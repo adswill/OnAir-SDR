@@ -123,7 +123,7 @@ std::string CallRecorder::finish(const CallMeta* final) {
     std::fclose(f);
     f_ = nullptr;
     std::error_code ec;
-    if (empty) { std::filesystem::remove(dect2::u8file(wav), ec); path_.clear(); return ""; }
+    if (empty) { dect2::saveRemove(dect2::u8file(wav), ec); path_.clear(); return ""; }
     CallMeta m = final ? *final : meta_;
     m.audioSec = seconds();
     const std::string json = metaJson(m, wav);

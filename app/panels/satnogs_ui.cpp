@@ -106,8 +106,8 @@ void startDownload() {
                 msg = ok ? std::to_string(nt) + " transmitters" : "could not save the lists";
             }
         }
-        fs::remove(fsPath(d + "/satellites.part"), ec);
-        fs::remove(fsPath(d + "/transmitters.part"), ec);
+        dect2::saveRemove(fsPath(d + "/satellites.part"), ec);
+        dect2::saveRemove(fsPath(d + "/transmitters.part"), ec);
         { std::lock_guard<std::mutex> lk(gMu); gMsg = msg; }
         gDlOk = ok;
         gDl = 2;

@@ -370,7 +370,7 @@ bool saveStoreFile(const std::string& path, const Store& s, std::string& err) {
         if (!f) { err = "write failed"; return false; }
     }
     if (dect2::saveRenameC(tmp.c_str(), path.c_str()) != 0) {
-        std::remove(path.c_str());   // Windows: rename does not replace
+        dect2::saveRemoveC(path.c_str());   // Windows: rename does not replace
         if (dect2::saveRenameC(tmp.c_str(), path.c_str()) != 0) { err = "cannot replace " + path; return false; }
     }
     return true;

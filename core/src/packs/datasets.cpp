@@ -535,9 +535,9 @@ bool importFolder(const Descriptor& d, const std::string& folder, Validation& v,
 bool resetToBundled(const std::string& id, std::string& err) {
     if (gDir.empty() || !safeId(id)) { err = "bad dataset id"; return false; }
     std::error_code ec;
-    fs::remove(dirOf(id) / "override.dat", ec);
-    fs::remove(dirOf(id) / "meta.txt", ec);
-    fs::remove(dirOf(id), ec);
+    dect2::saveRemove(dirOf(id) / "override.dat", ec);
+    dect2::saveRemove(dirOf(id) / "meta.txt", ec);
+    dect2::saveRemove(dirOf(id), ec);
     return true;
 }
 

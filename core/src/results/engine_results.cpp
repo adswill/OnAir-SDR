@@ -43,7 +43,7 @@ bool writeFile(const std::filesystem::path& p, const std::string& data) {
     }
     std::error_code ec;
     dect2::saveRename(tmp, p, ec);
-    if (ec) { std::filesystem::remove(tmp, ec); return false; }
+    if (ec) { dect2::saveRemove(tmp, ec); return false; }
     return true;
 }
 
@@ -179,7 +179,7 @@ int Engine::loadResults(const std::string& dir) {
         if (!readFile(p, blob)) continue;
         if (s.load(blob)) { n++; resHash_[s.name] = results::detail::fnv1a(blob); continue; }
         std::error_code ec;
-        std::filesystem::remove(p, ec);
+        dect2::saveRemove(p, ec);
         log(std::string("results: the saved ") + s.name + " list is from another version and was discarded");
     }
     refreshIdle();

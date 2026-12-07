@@ -5,6 +5,7 @@
 // import (file or folder, validated with a preview first), export, reset to bundled, and an opt-in update check.
 // Nothing is fetched by itself: "Check for updates" and "Install" are clicks, only from sources the user listed (shown right above the button),
 // never in offline mode, and every download is checked against the sha256 and size of the signed-off manifest entry. Logic: core/src/packs/datasets.cpp.
+#include "dect2/common/incognito.h"
 #include "../app.h"
 #include "../ui/ui_common.h"
 #include "dect2/common/u8file.h"
@@ -162,7 +163,7 @@ void installWorker(UpdateOffer o, std::vector<std::string> sources) {
         if (rc != 0) { DIAG(159662, "Downloading the dataset %s failed (code %d), so nothing was installed.", o.entry.url.c_str(), rc); err = rc == -1 ? "cancelled" : "download failed"; break; }
         std::string body;
         if (!readFile(tmp, body, 64u << 20)) { DIAG(573759, "The downloaded dataset file %s could not be read back, so nothing was installed.", tmp.c_str()); err = "unreadable download"; break; }
-        std::remove(tmp.c_str());
+        dect2::saveRemoveC(tmp.c_str());
         if (!verifyDownload(o.entry, body, err)) { DIAG(142327, "The downloaded dataset %s failed its checksum check (%s), so nothing was installed.", o.entry.id.c_str(), err.c_str()); err = "checksum: " + err + " (nothing was installed)"; break; }
         Validation v;
         if (!importText(*d, body, o.entry.url, o.entry.version, v, err)) break;

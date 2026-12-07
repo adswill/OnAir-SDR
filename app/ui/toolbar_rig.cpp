@@ -4,6 +4,7 @@
 // Radios added by address: the Network radios window (PlutoSDR by IP, rtl_tcp, SoapyRemote, SpyServer, Hermes Lite 2,
 // Red Pitaya) and the Hamlib rigs window (model search, serial port, baud rate), plus following a rig's dial.
 // Split from toolbar.cpp.
+#include "dect2/common/incognito.h"
 #include "dect2/audio/audioin.h"
 #include "dect2/common/thread_name.h"
 #include "../app.h"
@@ -585,7 +586,7 @@ static void kiwiStartFetch(App& a) {
         std::stringstream ss;
         ss << in.rdbuf();
         in.close();
-        std::remove(tmp.c_str());
+        dect2::saveRemoveC(tmp.c_str());
         f->list = parseKiwiList(ss.str().substr(0, 32u << 20));
         f->ok = !f->list.empty();
         if (!f->ok) f->err = "parse";

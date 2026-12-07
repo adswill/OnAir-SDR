@@ -272,8 +272,8 @@ bool SessionDb::open(const std::string& path, std::string* err, OpenInfo* info, 
     const std::string moved = path + ".corrupt-" + std::to_string(nowMsReal());
     dect2::saveRename(pathOf(path), pathOf(moved), ec);
     if (ec) return false;
-    fs::remove(pathOf(path + "-wal"), ec);
-    fs::remove(pathOf(path + "-shm"), ec);
+    dect2::saveRemove(pathOf(path + "-wal"), ec);
+    dect2::saveRemove(pathOf(path + "-shm"), ec);
     if (!p_->openFile(path, err, &created, ownerOnly)) { p_->closeAll(); return false; }
     oi.created = true;
     oi.quarantined = true;

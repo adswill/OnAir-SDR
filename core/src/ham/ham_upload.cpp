@@ -132,7 +132,7 @@ UpTransport curlTransport() {
         r.status = atoi(code.c_str());
         std::ostringstream ss; ss << of.rdbuf(); r.body = ss.str();
         if (!r.status) { DIAG(172369, "The log upload request got no HTTP answer from the server, so the upload failed."); r.err = "connection failed"; }
-        std::remove(outF.c_str()); std::remove(codeF.c_str());
+        dect2::saveRemoveC(outF.c_str()); dect2::saveRemoveC(codeF.c_str());
         return r;
     };
 }
@@ -160,7 +160,7 @@ bool HamUploader::save() {
         o.flush();
         if (!o) return false;
     }
-    std::remove(path_.c_str());
+    dect2::saveRemoveC(path_.c_str());
     return dect2::saveRenameC((path_ + ".tmp").c_str(), path_.c_str()) == 0;
 }
 bool HamUploader::load(const std::string& path) {

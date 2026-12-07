@@ -521,7 +521,7 @@ struct Hub::Impl {
             std::ifstream probe(j.path, std::ios::binary | std::ios::ate);
             if (probe && (long long)probe.tellg() > (long long)j.maxMegabytes * 1024 * 1024) {
                 probe.close();
-                std::remove((j.path + ".1").c_str());
+                dect2::saveRemoveC((j.path + ".1").c_str());
                 dect2::saveRenameC(j.path.c_str(), (j.path + ".1").c_str());
             }
         }

@@ -917,8 +917,8 @@ struct GeneralReceiver::Impl {
         closeWav();
         txFile = false; iqThis = false;
         if (openSec < txMinSec) {
-            std::remove(path.c_str());
-            if (!iq.empty()) std::remove(iq.c_str());
+            dect2::saveRemoveC(path.c_str());
+            if (!iq.empty()) dect2::saveRemoveC(iq.c_str());
             return;
         }
         txKept++;

@@ -510,7 +510,7 @@ void tab(App& a) {
             if (ImGui::Button("Refresh##iptvrf")) { const std::string s = S.lists[S.cur].src; loadPlaylistAsync(s, !iptv::parseUrl(s).ok); }
             ImGui::SameLine();
             if (ImGui::Button("Remove##iptvrm")) {
-                std::error_code ec; std::filesystem::remove(u8file(dir() + "/pl_" + hashHex(S.lists[S.cur].src) + ".m3u"), ec);
+                std::error_code ec; dect2::saveRemove(u8file(dir() + "/pl_" + hashHex(S.lists[S.cur].src) + ".m3u"), ec);
                 S.lists.erase(S.lists.begin() + S.cur); S.cur = -1; S.channels.clear(); S.dirty = true; saveState();
             }
         }

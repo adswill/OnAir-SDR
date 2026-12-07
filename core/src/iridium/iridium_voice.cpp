@@ -101,7 +101,7 @@ struct IridiumVoice::Impl {
         for (int16_t s : k.pcm) u16(uint16_t(s));
         const bool wrote = fflush(f) == 0 && !ferror(f);
         fclose(f);
-        if (!wrote) { std::remove(path.c_str()); k.c.warning = "The recording could not be written (disk full?): " + path; return; }
+        if (!wrote) { dect2::saveRemoveC(path.c_str()); k.c.warning = "The recording could not be written (disk full?): " + path; return; }
         k.c.file = path;
         k.c.wallEnd = int64_t(std::time(nullptr));
     }

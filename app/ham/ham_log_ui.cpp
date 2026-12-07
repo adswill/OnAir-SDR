@@ -246,7 +246,7 @@ void hamCountryUi() {
                     else { dect2::saveRename(std::filesystem::u8path(tmp), std::filesystem::u8path(file), ec); if (ec) { ok = false; m = "cannot save the file"; } }
                 }
             } else m = "the download did not work (no network?)";
-            if (!ok) { std::error_code ec; std::filesystem::remove(std::filesystem::u8path(tmp), ec); }
+            if (!ok) { std::error_code ec; dect2::saveRemove(std::filesystem::u8path(tmp), ec); }
             std::lock_guard<std::mutex> lk(dl->m);
             dl->running = false; dl->done = true; dl->ok = ok; dl->msg = m;
         }).detach();

@@ -318,7 +318,7 @@ StudioLoopback studioLoopback(const TxModeSpec& m, const StudioSignal& s, double
     if (!fp) { d.summary = "cannot write the temporary file"; return d; }
     const bool wrote = fwrite(s.iq.data(), sizeof(cf32), s.iq.size(), fp) == s.iq.size();
     fclose(fp);
-    if (!wrote) { fs::remove(path, ec); d.summary = "cannot write the temporary file"; return d; }
+    if (!wrote) { dect2::saveRemove(path, ec); d.summary = "cannot write the temporary file"; return d; }
     Engine e;
     DeviceInfo dev; dev.kind = DeviceInfo::File; dev.name = "TX studio";
     const ModeTuning* mt = modeTuning(m.stdMode);
@@ -328,7 +328,7 @@ StudioLoopback studioLoopback(const TxModeSpec& m, const StudioSignal& s, double
     t.bandwidthMhz = m.stdMode == 3 || m.stdMode == 6 ? 6 : m.stdMode == 4 ? 1.536 : m.stdMode == 0 ? 8 : mt ? mt->bandwidthMhz : 8;
     FileOptions fo; fo.path = path; fo.format = FileFormat::CF32; fo.sampleRate = s.rateHz; fo.loop = true;
     e.setStandard(m.stdMode == 0 ? m.variant : m.stdMode);
-    if (!e.start(dev, t, fo)) { fs::remove(path, ec); d.summary = "the receiver did not start"; return d; }
+    if (!e.start(dev, t, fo)) { dect2::saveRemove(path, ec); d.summary = "the receiver did not start"; return d; }
     d.ran = true;
     const bool needServices = m.stdMode == 0 || m.stdMode == 3 || m.stdMode == 6 || m.stdMode == 8 || m.stdMode == 9;   // TV modes carry a transport stream
     RxTelemetry rx;
@@ -353,7 +353,7 @@ StudioLoopback studioLoopback(const TxModeSpec& m, const StudioSignal& s, double
         if (d.locked && (d.services || !needServices)) break;
     }
     e.stop();
-    fs::remove(path, ec);
+    dect2::saveRemove(path, ec);
     char b[160];
     const bool cut = cancel && cancel->load();
     snprintf(b, sizeof b, "%s: lock %s, SNR %.1f dB, %llu blocks%s", cut ? "cancelled" : d.locked ? "decoded" : "NOT decoded", d.locked ? "yes" : "no", d.snrDb,

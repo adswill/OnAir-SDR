@@ -414,7 +414,7 @@ bool inspectPackage(const std::vector<uint8_t>& zip, const std::string& hostVers
 }
 bool copyTree(const fs::path& from, const fs::path& to) {
     std::error_code ec;
-    fs::remove_all(to, ec);
+    dect2::saveRemoveAll(to, ec);
     fs::create_directories(to.parent_path(), ec);
     dect2::saveCopy(from, to, fs::copy_options::recursive, ec);
     return !ec;
@@ -461,14 +461,14 @@ Result Store::install(const std::string& id, bool confirmedNative, const std::fu
     std::string installedId;
     auto rollBack = [&](const std::string& reason) {
         std::error_code ec;
-        if (backedUp) { fs::remove_all(live, ec); copyTree(backup, live); p_->mgr->scan(); }
+        if (backedUp) { dect2::saveRemoveAll(live, ec); copyTree(backup, live); p_->mgr->scan(); }
         r.error = "Not installed: " + reason + (backedUp ? " The previous version was kept." : "");
         return r;
     };
     if (!p_->mgr->installBytes(pkg, installedId, err)) return rollBack(err + ".");
     plugin::Entry now;
     if (!p_->mgr->find(id, now) || !now.valid || now.m.version != l.version) return rollBack("the installed plugin did not check out.");
-    { std::error_code ec; fs::remove_all(backup, ec); }
+    { std::error_code ec; dect2::saveRemoveAll(backup, ec); }
     {
         std::lock_guard<std::mutex> lk(p_->mu);
         p_->installed[id] = Installed{l.version, l.review, nowIso()};

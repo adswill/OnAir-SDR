@@ -157,7 +157,7 @@ struct KaftLiveReceiver::Impl {
                 dect2::SaveStream o(path, std::ios::binary);
                 o.write((const char*)data.data(), (std::streamsize)data.size());
                 o.close();
-                if (o.fail()) { f.note = "could not write " + path; std::error_code e2; fs::remove(path, e2); }
+                if (o.fail()) { f.note = "could not write " + path; std::error_code e2; dect2::saveRemove(path, e2); }
                 else { f.saved = true; f.path = path; f.note = "saved"; }
             }
         }

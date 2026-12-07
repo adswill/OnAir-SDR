@@ -101,7 +101,7 @@ void MoonshineModelDownloader::run(std::string root, std::string language, int a
     std::error_code ec;
     const fs::path target = u8file(root + "/" + name);
     const fs::path staging = u8file(root + "/." + name + ".download");
-    auto fail = [&](const std::string& msg) { fs::remove_all(staging, ec); { std::lock_guard<std::mutex> lk(mu_); error_ = msg; } state_ = State::Failed; };
+    auto fail = [&](const std::string& msg) { dect2::saveRemoveAll(staging, ec); { std::lock_guard<std::mutex> lk(mu_); error_ = msg; } state_ = State::Failed; };
     MoonshineLibraries libraries;
     if (!libraries.open(root)) { fail("Moonshine/ONNX Runtime unavailable: " + libraries.error); return; }
     void* library = libraries.moonshine;
@@ -123,7 +123,7 @@ void MoonshineModelDownloader::run(std::string root, std::string language, int a
     fs::create_directories(u8file(root), ec);
     if (ec) { fail("cannot create models folder: " + ec.message()); return; }
     if (fs::exists(target, ec)) { fail("model folder already exists; remove or rename it to reinstall"); return; }
-    fs::remove_all(staging, ec);
+    dect2::saveRemoveAll(staging, ec);
     fs::create_directories(staging, ec);
     if (ec) { fail("cannot create temporary model folder: " + ec.message()); return; }
     uint64_t finished = 0;

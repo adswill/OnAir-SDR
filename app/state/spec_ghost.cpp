@@ -121,7 +121,7 @@ int prune(const std::string& dir, int keep) {
     if (keep <= 0) return 0;
     const auto all = list(dir);
     int gone = 0;
-    for (size_t i = (size_t)keep; i < all.size(); i++) { std::error_code ec; if (fs::remove(all[i].path, ec)) gone++; }
+    for (size_t i = (size_t)keep; i < all.size(); i++) { std::error_code ec; if (dect2::saveRemove(all[i].path, ec)) gone++; }
     return gone;
 }
 

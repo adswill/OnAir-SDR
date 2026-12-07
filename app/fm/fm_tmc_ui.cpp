@@ -160,7 +160,7 @@ void fmTmcPanel(App& a) {
         ImGui::SameLine();
         if (ImGui::Button(tr("Remove all"))) {
             std::error_code ec;
-            std::filesystem::remove_all(dect2::u8file(tmcFolder()), ec);
+            dect2::saveRemoveAll(dect2::u8file(tmcFolder()), ec);
             reload();
             gMsg = tr("The TMC files were removed from the settings folder.");
         }

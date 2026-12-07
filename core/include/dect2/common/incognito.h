@@ -3,6 +3,7 @@
 
 // Incognito: everything OnAir writes goes to a throwaway folder that is deleted when the program ends (at the next start after a crash).
 #pragma once
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
@@ -101,5 +102,21 @@ inline void saveRename(const std::filesystem::path& from, const std::filesystem:
 inline int saveRenameC(const char* from, const char* to) {   // std::rename
     return incognito::mayWrite(from) && incognito::mayWrite(to) ? std::rename(from, to) : -1;
 }
+
+// Deletes under the same rule: nothing of the user's goes in incognito (retention clean-up, "delete" buttons, old logs).
+inline bool saveRemove(const std::filesystem::path& p, std::error_code& ec) {
+    return incognito::mayWrite(p) ? std::filesystem::remove(p, ec) : incognito::detail::refuse(ec);
+}
+inline bool saveRemove(const std::filesystem::path& p) { return incognito::mayWrite(p) && std::filesystem::remove(p); }
+inline std::uintmax_t saveRemoveAll(const std::filesystem::path& p, std::error_code& ec) {
+    if (incognito::mayWrite(p)) return std::filesystem::remove_all(p, ec);
+    incognito::detail::refuse(ec);
+    return 0;
+}
+inline std::uintmax_t saveRemoveAll(const std::filesystem::path& p) { return incognito::mayWrite(p) ? std::filesystem::remove_all(p) : 0; }
+inline int saveRemoveC(const char* path) { return incognito::mayWrite(path) ? std::remove(path) : -1; }   // std::remove, unlink
+#ifdef _WIN32
+inline int saveDeleteW(const wchar_t* path) { return incognito::mayWrite(path) ? (_wremove(path) == 0) : 0; }   // DeleteFileW
+#endif
 
 }  // namespace dect2

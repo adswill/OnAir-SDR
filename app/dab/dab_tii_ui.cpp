@@ -246,10 +246,10 @@ void startDownload(const std::string& cc) {
         const bool ok = plat::fetchUrl(repoUrl() + "/dab-tii/" + job->country + ".csv", tmp, "OnAir/" ONAIR_VERSION);
         std::error_code ec;
         if (ok) { dect2::saveRename(u8(tmp), u8(sharedFile(job->country)), ec); job->state = ec ? 3 : 1; return; }
-        std::filesystem::remove(u8(tmp), ec);
+        dect2::saveRemove(u8(tmp), ec);
         const std::string probe = plat::cacheDir() + "/dab-tii-probe.part";
         const bool reach = plat::fetchUrl(repoUrl() + "/README.md", probe, "OnAir/" ONAIR_VERSION);
-        std::filesystem::remove(u8(probe), ec);
+        dect2::saveRemove(u8(probe), ec);
         job->state = reach ? 2 : 3;
     }).detach();
 }

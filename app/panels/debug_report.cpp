@@ -245,7 +245,7 @@ std::string gatherLog(App& a, bool lastRun) {
 void clearDir(const fs::path& dir) {
     std::error_code ec;
     fs::create_directories(dir, ec);
-    for (const char* f : {"dump.dmp", "screenshot.png"}) fs::remove(dir / f, ec);
+    for (const char* f : {"dump.dmp", "screenshot.png"}) dect2::saveRemove(dir / f, ec);
 }
 
 // everything but the screenshot (taken by the main loop at the end of this frame) and the answers
@@ -522,7 +522,7 @@ void debugReportFrame(App& a) {
         if (!s.open) {
             capture(a, Trigger::Hang, gHangPath, "");
             std::error_code ec;
-            fs::remove(u8path(gHangPath), ec);
+            dect2::saveRemove(u8path(gHangPath), ec);
         }
     }
     if (dect2::crash::failedStarts() == 0 && ImGui::GetFrameCount() > 120 && gBeat.load() == 0) gBeat.store(now);   // the watchdog acts once the program is up
@@ -531,7 +531,7 @@ void debugReportFrame(App& a) {
     if (s.lastRunPending && gCrashNote.empty() && !s.open && ImGui::GetFrameCount() > 30) {   // after the crash note has been closed
         s.lastRunPending = false;
         capture(a, s.lastRunTrigger, s.lastRunDump, s.lastRunTrigger == Trigger::Crash ? s.lastRunText : std::string());
-        if (s.lastRunTrigger == Trigger::HangLastRun) { std::error_code ec; fs::remove(u8path(s.lastRunDump), ec); }
+        if (s.lastRunTrigger == Trigger::HangLastRun) { std::error_code ec; dect2::saveRemove(u8path(s.lastRunDump), ec); }
     }
     if (ctrlD() && !s.open) s.pendingCapture = true;   // not while the window is open: that would throw the answers away
     if (s.pendingCapture) {

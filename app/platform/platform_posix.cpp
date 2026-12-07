@@ -161,9 +161,9 @@ static bool postImpl(const std::string& url, const std::string& json, const std:
     GetExitCodeProcess(pi.hProcess, &rc);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
-    DeleteFileW(wide(file).c_str());
+    dect2::saveDeleteW(wide(file).c_str());
     readReply();
-    if (reply) DeleteFileW(wide(outFile).c_str());
+    if (reply) dect2::saveDeleteW(wide(outFile).c_str());
     return rc == 0;
 #else
     {
@@ -176,9 +176,9 @@ static bool postImpl(const std::string& url, const std::string& json, const std:
     const std::string cmd = "curl -fsSL --max-time 12 -A " + q(userAgent) +
                             " -H 'Content-Type: application/json' --data-binary @" + q(file) + " -o " + (reply ? q(outFile) : std::string("/dev/null")) + " " + q(url) + " 2>/dev/null";
     const int rc = system(cmd.c_str());
-    std::remove(file.c_str());
+    dect2::saveRemoveC(file.c_str());
     readReply();
-    if (reply) std::remove(outFile.c_str());
+    if (reply) dect2::saveRemoveC(outFile.c_str());
     return rc == 0;
 #endif
 }
@@ -224,15 +224,15 @@ bool postRequest(const std::string& url, const std::string& body, const std::str
         CloseHandle(pi.hProcess);
         ok = rc == 0;
     }
-    DeleteFileW(wide(bodyFile).c_str());
-    DeleteFileW(wide(hdrFile).c_str());
+    dect2::saveDeleteW(wide(bodyFile).c_str());
+    dect2::saveDeleteW(wide(hdrFile).c_str());
     return ok;
 #else
     auto q = [](const std::string& s) { std::string o = "'"; for (char c : s) { if (c == '\'') o += "'\\''"; else o += c; } return o + "'"; };
     const std::string cmd = "curl -fsSL --max-time 12 -A " + q(userAgent) + " -H @" + q(hdrFile) + " --data-binary @" + q(bodyFile) + " -o /dev/null " + q(url) + " 2>/dev/null";
     const int rc = system(cmd.c_str());
-    std::remove(bodyFile.c_str());
-    std::remove(hdrFile.c_str());
+    dect2::saveRemoveC(bodyFile.c_str());
+    dect2::saveRemoveC(hdrFile.c_str());
     return rc == 0;
 #endif
 }
@@ -274,10 +274,10 @@ HttpResult httpRequest(const std::string& method, const std::string& url, const 
         std::string o;
         FILE* f = _wfopen(wide(path).c_str(), L"rb");
         if (f) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0 && o.size() < cap) o.append(b, n); fclose(f); }
-        DeleteFileW(wide(path).c_str());
+        dect2::saveDeleteW(wide(path).c_str());
         return o;
     };
-    if (post) DeleteFileW(wide(inFile).c_str());
+    if (post) dect2::saveDeleteW(wide(inFile).c_str());
 #else
     if (post) {
         FILE* f = dect2::saveFopen(inFile.c_str(), "wb");
@@ -295,10 +295,10 @@ HttpResult httpRequest(const std::string& method, const std::string& url, const 
         std::string o;
         FILE* f = fopen(path.c_str(), "rb");
         if (f) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0 && o.size() < cap) o.append(b, n); fclose(f); }
-        std::remove(path.c_str());
+        dect2::saveRemoveC(path.c_str());
         return o;
     };
-    if (post) std::remove(inFile.c_str());
+    if (post) dect2::saveRemoveC(inFile.c_str());
 #endif
     const std::string hdr = slurp(hdrFile, 16384);
     if (!head) r.body = slurp(outFile, 65536);
@@ -376,11 +376,11 @@ HttpResult httpCall(const std::string& method, const std::string& url, const std
         std::string o;
         FILE* f = _wfopen(wide(path).c_str(), L"rb");
         if (f) { char b[16384]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0 && o.size() <= cap) o.append(b, n); fclose(f); }
-        DeleteFileW(wide(path).c_str());
+        dect2::saveDeleteW(wide(path).c_str());
         return o;
     };
-    if (send) DeleteFileW(wide(inFile).c_str());
-    DeleteFileW(wide(hdrIn).c_str());
+    if (send) dect2::saveDeleteW(wide(inFile).c_str());
+    dect2::saveDeleteW(wide(hdrIn).c_str());
 #else
     auto q = [](const std::string& s) { std::string o = "'"; for (char c : s) { if (c == '\'') o += "'\\''"; else o += c; } return o + "'"; };
     const std::string cmd = "curl -sS -L --max-redirs 4 --proto =https --max-time " + to + " -A " + q(userAgent) + " -X " + method + " -H @" + q(hdrIn) +
@@ -391,11 +391,11 @@ HttpResult httpCall(const std::string& method, const std::string& url, const std
         std::string o;
         FILE* f = fopen(path.c_str(), "rb");
         if (f) { char b[16384]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0 && o.size() <= cap) o.append(b, n); fclose(f); }
-        std::remove(path.c_str());
+        dect2::saveRemoveC(path.c_str());
         return o;
     };
-    if (send) std::remove(inFile.c_str());
-    std::remove(hdrIn.c_str());
+    if (send) dect2::saveRemoveC(inFile.c_str());
+    dect2::saveRemoveC(hdrIn.c_str());
 #endif
     const std::string h = slurp(hdrOut, 65536);
     r.body = slurp(outFile, maxReply);
@@ -628,7 +628,7 @@ struct FilePrefs : Prefs {
         for (auto& c : channels) { std::ostringstream o; o << "channel=" << c.freqMhz << "|" << c.bwMhz << "|" << clean(c.name) << "|" << clean(c.mode) << "|" << c.snrDb << "|" << c.nServices << "|" << (c.favourite ? 1 : 0) << "\n"; body += o.str(); }
         body += std::string(prefstext::kEndKey) + "=1\n";
         if (!prefstext::writeChecked(fsPath(tmp), body)) {   // a full disk or a refused write: the old file stays as it is
-            std::error_code ec; std::filesystem::remove(fsPath(tmp), ec);
+            std::error_code ec; dect2::saveRemove(fsPath(tmp), ec);
             fprintf(stderr, "settings: cannot write %s (the old file is kept; the changes stay in memory and are tried again)\n", tmp.c_str());
             return;
         }

@@ -128,8 +128,8 @@ void mcRefresh() {
         const std::string tmp = mcFile() + ".part";
         std::vector<dect2::MeshCorePresetEntry> v;
         bool ok = plat::fetchUrl("https://api.meshcore.nz/api/v1/config", tmp, std::string("OnAir/") + ONAIR_VERSION) && dect2::loadMeshCorePresetFile(tmp, v);
-        if (ok) { std::remove(mcFile().c_str()); ok = dect2::saveRenameC(tmp.c_str(), mcFile().c_str()) == 0; }
-        if (!ok) std::remove(tmp.c_str());
+        if (ok) { dect2::saveRemoveC(mcFile().c_str()); ok = dect2::saveRenameC(tmp.c_str(), mcFile().c_str()) == 0; }
+        if (!ok) dect2::saveRemoveC(tmp.c_str());
         S.mcFetch = ok ? 2 : 3;
     });
 }

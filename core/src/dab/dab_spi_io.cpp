@@ -363,7 +363,7 @@ void spiCleanCache(const std::string& dir, int64_t, int maxAgeDays, size_t maxFi
     for (size_t i = 0; i < files.size(); i++) {
         const auto age = std::chrono::duration_cast<std::chrono::hours>(now - files[i].first).count();
         if (i >= maxFiles || age > (long long)maxAgeDays * 24) {
-            fs::remove(files[i].second, ec);
+            dect2::saveRemove(files[i].second, ec);
             if (ec) DIAG_DEBUG_EVERY(777298, 60.0, "The old programme guide cache file %s could not be removed (%s), so it stays on disk.", files[i].second.string().c_str(), ec.message().c_str());
         }
 

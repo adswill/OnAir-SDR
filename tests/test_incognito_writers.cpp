@@ -85,10 +85,28 @@ int main() {
         CHECK(incognito::sqlitePath(out.string()) == ":memory:" && incognito::sqlitePath(own.string()) == own.string());
     }
 
+    {   // deletes: only inside the throwaway folder
+        std::error_code ec;
+        const fs::path keep = outside / "keep";
+        fs::create_directories(keep / "sub");
+        incognito::detail::gRoot.clear();
+        { SaveStream s(keep / "sub" / "rec.wav"); s << 1; }
+        incognito::detail::gRoot = inside.string();
+        const fs::path rec = keep / "sub" / "rec.wav";
+        CHECK(!saveRemove(rec, ec) && ec);
+        CHECK(!saveRemove(rec));
+        CHECK(saveRemoveC(rec.string().c_str()) != 0);
+        CHECK(saveRemoveAll(keep, ec) == 0 && ec);
+        CHECK(saveRemoveAll(inside / ".." / "users") == 0);
+        CHECK(fs::exists(rec));
+        CHECK(saveRemove(inside / "own2", ec) && !ec && !fs::exists(inside / "own2"));
+    }
+
     // and nothing changes outside incognito
     incognito::detail::gRoot.clear();
     netgate::set(false);
     { SaveStream s(outside / "normal"); s << 1; CHECK(s.good()); }
+    CHECK(saveRemove(outside / "normal"));
 
     fs::remove_all(base);
     return fails ? 1 : 0;

@@ -373,7 +373,7 @@ bool convertToCf32(const std::string& src, const std::string& dstPath, std::stri
         ok = fwrite(buf.data(), sizeof(cf32), n, o) == n;
     }
     if (fclose(o) != 0) ok = false;
-    if (!ok) { DIAG_ERROR(812921, "Writing the converted BLUE copy %s failed (the disk may be full), so the copy is removed.", dstPath.c_str()); err = "writing " + dstPath + " failed (disk full?)"; std::error_code ec; std::filesystem::remove(u8file(dstPath), ec); }
+    if (!ok) { DIAG_ERROR(812921, "Writing the converted BLUE copy %s failed (the disk may be full), so the copy is removed.", dstPath.c_str()); err = "writing " + dstPath + " failed (disk full?)"; std::error_code ec; dect2::saveRemove(u8file(dstPath), ec); }
     return ok;
 }
 

@@ -198,7 +198,7 @@ void IqRecorder::linkSigmfData() {
         curSigmfPath_ = base.string() + ".sigmf-meta";
         sigmfWhen_ = sigmfUtcNow();
         std::error_code ec;   // the same data under the name IQEngine looks for: a hard link, no second copy
-        std::filesystem::remove(base.string() + ".sigmf-data", ec);
+        dect2::saveRemove(base.string() + ".sigmf-data", ec);
         dect2::saveHardLink(p, base.string() + ".sigmf-data", ec);
     } catch (...) { curSigmfPath_.clear(); }
 }

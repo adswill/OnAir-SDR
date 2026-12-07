@@ -360,10 +360,10 @@ bool writeOwnerOnlyFile(const std::string& path, const std::string& data) {
         out.write(data.data(), (std::streamsize)data.size());
         if (!out) { DIAG(843346, "Writing the private file %s failed (the disk may be full), so its contents were not saved.", tmp.c_str()); return false; }
     }
-    if (!restrictToOwner(tmp, false)) { std::error_code ec; fs::remove(pathOf(tmp), ec); return false; }
+    if (!restrictToOwner(tmp, false)) { std::error_code ec; dect2::saveRemove(pathOf(tmp), ec); return false; }
     std::error_code ec;
     dect2::saveRename(pathOf(tmp), pathOf(path), ec);
-    if (ec) { fs::remove(pathOf(tmp), ec); return false; }
+    if (ec) { dect2::saveRemove(pathOf(tmp), ec); return false; }
     return restrictToOwner(path, false);
 }
 
