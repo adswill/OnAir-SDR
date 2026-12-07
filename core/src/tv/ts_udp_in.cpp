@@ -187,7 +187,7 @@ bool tsUdpOpen(const std::string& spec, std::function<void(uint8_t*)>& out, std:
     a.sin_family = AF_INET;
     a.sin_port = htons((uint16_t)port);
     a.sin_addr.s_addr = multicast ? htonl(INADDR_ANY) : ia.s_addr;
-    if (bind(L->sock, (sockaddr*)&a, sizeof a) != 0) {
+    if (dect2::netgate::bind(L->sock, (sockaddr*)&a, sizeof a) != 0) {
         err = "cannot listen on UDP port " + std::to_string(port) + " (is another program using it?)";
         return false;
     }

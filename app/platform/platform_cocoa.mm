@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "platform.h"
+#include "dect2/net/netgate.h"
 #include "datadir_ptr.h"
 #include "cjk_order.h"
 #include <algorithm>
@@ -113,12 +114,14 @@ bool decodeImage(const std::string& path, int& w, int& h, std::vector<uint32_t>&
 }
 
 bool fetchUrl(const std::string& url, const std::string& file, const std::string& userAgent) {
+    if (!dect2::netgate::urlAllowed(url)) return false;   // incognito
     auto q = [](const std::string& s) { std::string o = "'"; for (char c : s) { if (c == '\'') o += "'\\''"; else o += c; } return o + "'"; };
     const std::string cmd = "curl -fsSL --max-time 12 -A " + q(userAgent) + " -o " + q(file) + " " + q(url) + " 2>/dev/null";
     return system(cmd.c_str()) == 0;
 }
 
 static bool postImpl(const std::string& url, const std::string& json, const std::string& userAgent, std::string* reply) {
+    if (!dect2::netgate::urlAllowed(url)) return false;   // incognito
     @autoreleasepool {
         NSURL* u = [NSURL URLWithString:[NSString stringWithUTF8String:url.c_str()]];
         if (!u) return false;
@@ -141,6 +144,7 @@ static bool postImpl(const std::string& url, const std::string& json, const std:
 }
 
 bool postRequest(const std::string& url, const std::string& body, const std::string& contentType, const std::vector<std::string>& headers, const std::string& userAgent) {
+    if (!dect2::netgate::urlAllowed(url)) return false;   // incognito
     @autoreleasepool {
         NSURL* u = [NSURL URLWithString:[NSString stringWithUTF8String:url.c_str()]];
         if (!u) return false;
@@ -171,6 +175,7 @@ bool postRequest(const std::string& url, const std::string& body, const std::str
 }
 
 HttpResult httpRequest(const std::string& method, const std::string& url, const std::string& body, const std::string& userAgent, int timeoutSec) {
+    if (!dect2::netgate::urlAllowed(url)) return {0, 2, "", "incognito: nothing is sent"};   // incognito
     HttpResult r;
     @autoreleasepool {
         NSURL* u = [NSURL URLWithString:[NSString stringWithUTF8String:url.c_str()]];
@@ -208,6 +213,7 @@ HttpResult httpRequest(const std::string& method, const std::string& url, const 
 }
 HttpResult httpCall(const std::string& method, const std::string& url, const std::string& body, const std::string& contentType,
                     const std::vector<std::string>& headers, const std::string& userAgent, int timeoutSec, size_t maxReply) {
+    if (!dect2::netgate::urlAllowed(url)) return {0, 2, "", "incognito: nothing is sent"};   // incognito
     HttpResult r;
     if (url.compare(0, 8, "https://") != 0) { r.net = 4; r.detail = "only https:// addresses are used"; return r; }
     @autoreleasepool {

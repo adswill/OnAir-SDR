@@ -120,7 +120,7 @@ sock_t listenOn(const std::string& addr, int port, int& boundPort, std::string& 
     sockaddr_in a{};
     a.sin_family = AF_INET; a.sin_port = htons((uint16_t)port);
     if (inet_pton(AF_INET, addr.empty() ? "127.0.0.1" : addr.c_str(), &a.sin_addr) != 1) { err = "bad bind address \"" + addr + "\""; sockClose(s); return kBadSock; }
-    if (bind(s, (sockaddr*)&a, sizeof a) != 0 || listen(s, 4) != 0) { err = "port " + std::to_string(port) + " is in use or not allowed"; sockClose(s); return kBadSock; }
+    if (dect2::netgate::bind(s, (sockaddr*)&a, sizeof a) != 0 || listen(s, 4) != 0) { err = "port " + std::to_string(port) + " is in use or not allowed"; sockClose(s); return kBadSock; }
     socklen_t l = sizeof a;
     if (getsockname(s, (sockaddr*)&a, &l) == 0) boundPort = ntohs(a.sin_port);
     nonBlock(s);

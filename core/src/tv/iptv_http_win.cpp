@@ -5,6 +5,7 @@
 // documented WinHTTP API; needs a test on Windows (the CI build compiles and links it).
 #ifdef _WIN32
 #include "dect2/tv/iptv.h"
+#include "dect2/net/netgate.h"
 #include <windows.h>
 #include <winhttp.h>
 #include <chrono>
@@ -34,6 +35,7 @@ public:
 }
 
 std::unique_ptr<HttpBody> httpOpenPlatform(const std::string& url, const HttpOptions& o, HttpResult& r, bool& handled) {
+    if (!dect2::netgate::urlAllowed(url)) { handled = false; return nullptr; }   // incognito: the built-in client, whose connections are gated
     handled = true;
     const std::wstring wu = wide(url);
     URL_COMPONENTS uc{}; uc.dwStructSize = sizeof uc;

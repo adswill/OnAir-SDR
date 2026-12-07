@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "../net/netcompat.h"   // netgate: incognito
 #include "dect2/t2/t2mi_out.h"
 #include "dect2/common/diag.h"
 #include <cstring>
@@ -152,7 +153,7 @@ bool T2Export::configure(const T2ExportConfig& c) {
         setsockopt((int)sock_, SOL_SOCKET, SO_BROADCAST, (const char*)&yes, sizeof yes);
         sockaddr_in sa{};
         sa.sin_family = AF_INET; sa.sin_port = htons((uint16_t)c.udpPort); sa.sin_addr = a;
-        if (connect((int)sock_, (sockaddr*)&sa, sizeof sa) != 0) { DIAG_ERROR(349995, "The UDP address %s port %d could not be reached for T2-MI output, so T2-MI output is not started.", c.udpHost.c_str(), (int)c.udpPort); err_ = "cannot reach the UDP address"; close(); return false; }
+        if (dect2::netgate::connect((int)sock_, (sockaddr*)&sa, sizeof sa) != 0) { DIAG_ERROR(349995, "The UDP address %s port %d could not be reached for T2-MI output, so T2-MI output is not started.", c.udpHost.c_str(), (int)c.udpPort); err_ = "cannot reach the UDP address"; close(); return false; }
     }
     active_ = true;
     return true;

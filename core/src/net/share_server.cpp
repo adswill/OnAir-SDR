@@ -105,7 +105,7 @@ struct ShareServer::Impl {
         a.sin_family = AF_INET;
         a.sin_addr.s_addr = htonl(c.lan ? INADDR_ANY : INADDR_LOOPBACK);
         a.sin_port = htons((uint16_t)c.port);
-        if (c.port < 0 || c.port > 65535 || bind(ls, (sockaddr*)&a, sizeof a) != 0 || listen(ls, 8) != 0) {
+        if (c.port < 0 || c.port > 65535 || dect2::netgate::bind(ls, (sockaddr*)&a, sizeof a) != 0 || listen(ls, 8) != 0) {
             std::lock_guard<std::mutex> lk(mu);
             st.lastError = "cannot listen on TCP port " + std::to_string(c.port) + " (in use by another program?)";
             sockClose(ls);

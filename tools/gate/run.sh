@@ -42,6 +42,7 @@ android_generated() {
       || { echo "android generated files out of date: in android/ run python3 tools/gen_modes.py and python3 tools/gen_results_map.py, then commit"; return 1; }
 }
 
+step "incognito network gate" python3 tools/gate/netgate_check.py
 step "shell syntax" shell_syntax
 step "workflow YAML" workflow_yaml
 step "python syntax" python_syntax

@@ -48,7 +48,7 @@ struct Link {
             netInit();
             addrinfo hints{}; hints.ai_family = AF_INET; hints.ai_socktype = SOCK_DGRAM;
             addrinfo* res = nullptr;
-            if (getaddrinfo(c.host.c_str(), std::to_string(c.port).c_str(), &hints, &res) != 0 || !res) { err = "cannot find the address " + c.host; return false; }
+            if (dect2::netgate::resolve(c.host.c_str(), std::to_string(c.port).c_str(), &hints, &res) != 0 || !res) { err = "cannot find the address " + c.host; return false; }
             std::memcpy(&to, res->ai_addr, sizeof to); freeaddrinfo(res);
             sock = socket(AF_INET, SOCK_DGRAM, 0);
             if (sock == kBadSock) { err = "cannot open a UDP socket"; return false; }

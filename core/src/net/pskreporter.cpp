@@ -180,7 +180,7 @@ struct PskReporter::Impl {
         netInit();
         addrinfo hints{}; hints.ai_family = AF_INET; hints.ai_socktype = SOCK_DGRAM;
         addrinfo* res = nullptr;
-        if (getaddrinfo(cfg.host.c_str(), std::to_string(cfg.port).c_str(), &hints, &res) != 0 || !res) { st.lastError = "cannot find " + cfg.host; if (res) freeaddrinfo(res); return false; }
+        if (dect2::netgate::resolve(cfg.host.c_str(), std::to_string(cfg.port).c_str(), &hints, &res) != 0 || !res) { st.lastError = "cannot find " + cfg.host; if (res) freeaddrinfo(res); return false; }
         memcpy(&to, res->ai_addr, sizeof to); freeaddrinfo(res);
         sock = socket(AF_INET, SOCK_DGRAM, 0);
         if (sock == kBadSock) { st.lastError = "cannot open a socket"; return false; }

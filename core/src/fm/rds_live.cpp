@@ -190,13 +190,13 @@ bool RdsLive::listen(int port, bool lan, const std::string& token, std::string& 
     sock_t t = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;
     if (t != kBadSock) setsockopt(t, SOL_SOCKET, SO_REUSEADDR, (const char*)&one, sizeof one);
-    if (u == kBadSock || t == kBadSock || bind(u, (sockaddr*)&a, sizeof a) != 0) { err = "cannot listen on the RDS command port"; if (u != kBadSock) sockClose(u); if (t != kBadSock) sockClose(t); return false; }
+    if (u == kBadSock || t == kBadSock || dect2::netgate::bind(u, (sockaddr*)&a, sizeof a) != 0) { err = "cannot listen on the RDS command port"; if (u != kBadSock) sockClose(u); if (t != kBadSock) sockClose(t); return false; }
     if (port == 0 || true) {
         // the TCP side uses the number the UDP side got (port 0 asks for any free one)
         socklen_t l = sizeof a;
         getsockname(u, (sockaddr*)&a, &l);
     }
-    if (bind(t, (sockaddr*)&a, sizeof a) != 0 || ::listen(t, 4) != 0) { err = "cannot listen on the RDS command port (TCP)"; sockClose(u); sockClose(t); return false; }
+    if (dect2::netgate::bind(t, (sockaddr*)&a, sizeof a) != 0 || ::listen(t, 4) != 0) { err = "cannot listen on the RDS command port (TCP)"; sockClose(u); sockClose(t); return false; }
     I.udp = u; I.tcp = t; I.port = ntohs(a.sin_port); I.token = token; I.run = true;
     I.th = std::thread([this, u, t, token] {
         Impl& I = *p_;
@@ -227,7 +227,7 @@ bool RdsLive::listen(int port, bool lan, const std::string& token, std::string& 
                             pos = e + 1;
                         }
                     }
-                    if (!reply.empty()) { reply += "\n"; sendto(u, reply.data(), (int)reply.size(), 0, (sockaddr*)&from, fl); }
+                    if (!reply.empty()) { reply += "\n"; dect2::netgate::sendTo(u, reply.data(), reply.size(), 0, (sockaddr*)&from, fl); }
                 }
             }
             if (FD_ISSET(t, &rd)) {

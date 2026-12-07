@@ -121,7 +121,7 @@ struct Hub::Impl {
         a.sin_family = AF_INET;
         a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);      // this computer only
         a.sin_port = htons((uint16_t)wc.streamPort);
-        if (bind(s, (sockaddr*)&a, sizeof a) != 0 || listen(s, 8) != 0) { sockClose(s); return; }
+        if (dect2::netgate::bind(s, (sockaddr*)&a, sizeof a) != 0 || listen(s, 8) != 0) { sockClose(s); return; }
         setNonBlocking(s);
         listener = s;
         socklen_t al = sizeof a;
@@ -148,7 +148,7 @@ struct Hub::Impl {
             udpTo.sin_port = htons((uint16_t)wc.gsmtapPort);
             addrinfo hints{}, *res = nullptr;
             hints.ai_family = AF_INET; hints.ai_socktype = SOCK_DGRAM;
-            if (getaddrinfo(wc.gsmtapHost.c_str(), nullptr, &hints, &res) == 0 && res) {
+            if (dect2::netgate::resolve(wc.gsmtapHost.c_str(), nullptr, &hints, &res) == 0 && res) {
                 udpTo.sin_addr = ((sockaddr_in*)res->ai_addr)->sin_addr;
                 udp = socket(AF_INET, SOCK_DGRAM, 0);
                 if (udp != kBadSock) { setNonBlocking(udp); udpOk = true; }

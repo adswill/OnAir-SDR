@@ -4,6 +4,7 @@
 // Linux and Windows services. Linux: dialogs through zenity/kdialog, settings in ~/.config/onair/settings.conf.
 // Windows: the standard Open/Save dialogs, settings in %APPDATA%\\OnAir\\settings.conf.
 #include "platform.h"
+#include "dect2/net/netgate.h"
 #include "dect2/common/diag.h"
 #include "prefs_text.h"
 #include "datadir_ptr.h"
@@ -94,6 +95,7 @@ HttpResult httpCallWeb(const std::string& method, const std::string& url, const 
 #endif
 
 bool fetchUrl(const std::string& url, const std::string& file, const std::string& userAgent) {
+    if (!dect2::netgate::urlAllowed(url)) return false;   // incognito
 #if defined(__EMSCRIPTEN__)
     return fetchUrlWeb(url, file);
 #endif
@@ -122,6 +124,7 @@ bool fetchUrl(const std::string& url, const std::string& file, const std::string
 
 // reply: when not null, the response body goes there (up to 64 KB)
 static bool postImpl(const std::string& url, const std::string& json, const std::string& userAgent, std::string* reply) {
+    if (!dect2::netgate::urlAllowed(url)) return false;   // incognito
     static std::atomic<unsigned> counter{0};   // the map upload and the automations' webhooks may post at the same time
     const std::string file = cacheDir() + "/post_" + std::to_string(counter++ % 1000) + ".json";
     const std::string outFile = file + ".out";
@@ -180,6 +183,7 @@ static bool postImpl(const std::string& url, const std::string& json, const std:
 }
 
 bool postRequest(const std::string& url, const std::string& body, const std::string& contentType, const std::vector<std::string>& headers, const std::string& userAgent) {
+    if (!dect2::netgate::urlAllowed(url)) return false;   // incognito
     static std::atomic<unsigned> counter{0};
     const unsigned n = counter++ % 1000;
     const std::string bodyFile = cacheDir() + "/postr_" + std::to_string(n) + ".dat", hdrFile = cacheDir() + "/postr_" + std::to_string(n) + ".hdr";
@@ -234,6 +238,7 @@ bool postRequest(const std::string& url, const std::string& body, const std::str
 
 // curl exit codes: 6 host not found, 7 cannot connect, 28 timed out, 35/51/58/60 TLS
 HttpResult httpRequest(const std::string& method, const std::string& url, const std::string& body, const std::string& userAgent, int timeoutSec) {
+    if (!dect2::netgate::urlAllowed(url)) return {0, 2, "", "incognito: nothing is sent"};   // incognito
     static std::atomic<unsigned> counter{0};
     HttpResult r;
     const std::string base = cacheDir() + "/http_" + std::to_string(counter++ % 1000);
@@ -317,6 +322,7 @@ HttpResult httpRequest(const std::string& method, const std::string& url, const 
 }
 HttpResult httpCall(const std::string& method, const std::string& url, const std::string& body, const std::string& contentType,
                     const std::vector<std::string>& headers, const std::string& userAgent, int timeoutSec, size_t maxReply) {
+    if (!dect2::netgate::urlAllowed(url)) return {0, 2, "", "incognito: nothing is sent"};   // incognito
 #if defined(__EMSCRIPTEN__)
     return httpCallWeb(method, url, body, contentType, headers, timeoutSec, maxReply);
 #endif

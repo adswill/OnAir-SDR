@@ -77,7 +77,7 @@ static sock_t makeSock(bool tcp, const sockaddr_in& to) {
 #else
         timeval tv{0, 300000}; setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char*)&tv, sizeof tv);
 #endif
-        if (connect(s, (const sockaddr*)&to, sizeof to) != 0) { sockClose(s); return kBadSock; }
+        if (dect2::netgate::connect(s, (const sockaddr*)&to, sizeof to) != 0) { sockClose(s); return kBadSock; }
     }
     return s;
 }

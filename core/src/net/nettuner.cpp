@@ -400,7 +400,7 @@ bool NetTuner::start(const NetTunerConfig& c) {
 #endif
     sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons((uint16_t)c.port);
     a.sin_addr.s_addr = htonl(c.localOnly ? INADDR_LOOPBACK : INADDR_ANY);
-    if (bind(s, (sockaddr*)&a, sizeof a) < 0 || listen(s, 16) < 0) { p_->error = "port " + std::to_string(c.port) + " is not available"; sockClose(s); return false; }
+    if (dect2::netgate::bind(s, (sockaddr*)&a, sizeof a) < 0 || listen(s, 16) < 0) { p_->error = "port " + std::to_string(c.port) + " is not available"; sockClose(s); return false; }
     p_->lsock = s; p_->running = true;
     if (!kBrowserNoNet) p_->acceptor = dect2::namedThread("onair-nettune", [this] { p_->acceptLoop(); });
     p_->eng.setPacketTap([this](const uint8_t* pk, size_t n, const TsSnapshot* sn, double secs) { p_->tap(pk, n, sn, secs); });

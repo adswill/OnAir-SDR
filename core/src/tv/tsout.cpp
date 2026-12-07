@@ -144,7 +144,7 @@ struct OutputManager::Impl {
         a.sin_family = AF_INET;
         a.sin_addr.s_addr = htonl(c.httpLan ? INADDR_ANY : INADDR_LOOPBACK);
         a.sin_port = htons((uint16_t)c.httpPort);
-        if (bind(l, (sockaddr*)&a, sizeof a) != 0 || ::listen(l, 8) != 0) { st.error = "HTTP server: cannot listen on port " + std::to_string(c.httpPort); DIAG_ERROR(100458, "The built-in HTTP stream server could not listen on port %d (it may be in use), so the stream is not served.", c.httpPort); sockClose(l); return; }
+        if (dect2::netgate::bind(l, (sockaddr*)&a, sizeof a) != 0 || ::listen(l, 8) != 0) { st.error = "HTTP server: cannot listen on port " + std::to_string(c.httpPort); DIAG_ERROR(100458, "The built-in HTTP stream server could not listen on port %d (it may be in use), so the stream is not served.", c.httpPort); sockClose(l); return; }
         socklen_t al = sizeof a;
         getsockname(l, (sockaddr*)&a, &al);
         hsock = l;
