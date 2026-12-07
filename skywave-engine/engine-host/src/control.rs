@@ -823,13 +823,25 @@ mod tests {
 
     #[test]
     fn a_refused_guest_is_told_why() {
-        use std::io::{Read, Write};
+        use std::io::{BufRead, Read, Write};
         for (status, word) in [(409, "in use"), (429, "too many")] {
             let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let url = format!("ws://{}/ws", srv.local_addr().unwrap());
             let t = std::thread::spawn(move || {
                 let (mut s, _) = srv.accept().unwrap();
-                let _ = s.read(&mut [0; 1024]);
+                // Closing with unread request bytes resets the connection, which can lose the answer.
+                let mut r = std::io::BufReader::new(&s);
+                let (mut line, mut len) = (String::new(), 0);
+                while line != "\r\n" {
+                    line.clear();
+                    assert!(r.read_line(&mut line).unwrap() > 0, "request ended early");
+                    if let Some((k, v)) = line.split_once(':') {
+                        if k.eq_ignore_ascii_case("content-length") {
+                            len = v.trim().parse().unwrap();
+                        }
+                    }
+                }
+                r.read_exact(&mut vec![0; len]).unwrap();
                 write!(s, "HTTP/1.1 {status} No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
             });
             assert!(guest_token(&url, "T1AAA", None).unwrap_err().contains(word));
