@@ -198,6 +198,7 @@ struct WebServer::Impl {
             if (headEnd != std::string::npos) break;
             if (buf.size() > kMaxHttpHead) { replyErr(io, 431, "request head too large"); return false; }
             const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+            if (quit) return false;   // stop(): on Windows shutdown() does not make the socket readable, so look at the flag
             if (ms > 5000) { replyErr(io, 408, "request timeout"); return false; }
             if (!io.readable(100)) continue;
             char b[2048];
@@ -246,6 +247,7 @@ struct WebServer::Impl {
         r.body = buf.substr(headEnd + 4);
         while (r.body.size() < len) {
             const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+            if (quit) return false;   // stop(): on Windows shutdown() does not make the socket readable, so look at the flag
             if (ms > 5000) { replyErr(io, 408, "request timeout"); return false; }
             if (!io.readable(100)) continue;
             char b[2048];

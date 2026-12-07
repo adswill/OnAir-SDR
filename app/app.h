@@ -1140,6 +1140,7 @@ void modeBuilderFrame(App& a);    // modebuilder_ui.cpp, every frame: lists the 
 void modeBuilderOpenText(const std::string& json);   // modebuilder_ui.cpp: opens the Mode Builder with this definition (Protocol lab > Export)
 bool customModeSink(const float* iq, size_t nComplex, double rate);   // modebuilder_ui.cpp: the samples of a running custom mode (true: taken)
 void txStudioWindow(App& a);   // tx_studio.cpp: Tools > TX studio (a.txStudioOpen); no radio, nothing is transmitted
+bool sstvEditorQueueDrop(int n, const char** paths);   // sstv_editor_ui.cpp: a picture dropped while the SSTV picture editor is on screen
 bool vgQueueDrop(int n, const char** paths);   // videogen_ui.cpp: files dropped on the window; true when the Digital video generator is open and took them
 void videoGenWindow(App& a);   // videogen_ui.cpp: Tools > Digital video generator (a.videoGenOpen); stands alone, no link to the receiver or transmitter
 void pluginRegister(App& a);       // plugin/plugin_app.cpp: discovery and the tunings of the plugin rows; first thing in the frame
@@ -1176,6 +1177,9 @@ bool& hamViewFlag();               // the Ham view (third choice of the switch, 
 bool& scanViewFlag();              // the Scan view (fourth choice; app/scan/scan_view.cpp); app/ui/view_switch.h keeps exactly one view
 void hamPanel(App& a);             // app/ham/ham_ui.cpp
 void scanPanel(App& a);            // app/scan/scan_view.cpp: the Scan view body (tab bar)
+bool& skyViewFlag();               // the Skywave view (app/skywave/skywave_view.h)
+void skyPanel(App& a);
+void skyTick(App& a);
 void txDevOpen(App& a, const char* modeId, bool dryRun);   // dev flags --tx / --txdry <mode id>: open the TX view on a signal, optionally with the test (no RF) running
 void txTopBar(App& a, ImVec2 disp);   // tx_panel.cpp: the top bar of the TX view (run button, frequency digits, link to RX, presets, output meter, level)
 void txPanel(App& a);              // the guided transmit panel (tx_panel.cpp): status header, 1 Signal, 2 Settings, 3 Preview and send; fills the main area in TX view
@@ -1185,6 +1189,7 @@ void txTick(App& a);               // every frame: gives the radio back when a t
 void iptvShutdown();               // iptv_ui.cpp: stops the stream (the program's end)
 void txShutdown();                 // stops a running transmission (the radio goes quiet before it returns); the program's end
 bool txActive();
+void txOpenSkywave();              // shows the TX view with the destination "Skywave" chosen (nothing changes while a transmission runs)
 void savePrefs(const App& a);
 // manual notches (app/panels/notch_ui.cpp)
 std::vector<dect2::Notch> notchList(const App& a);

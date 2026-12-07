@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Outbound feed targets (feed_targets.h): one thread, a bounded queue, a socket per enabled target.
+#include "dect2/net/map_guard.h"
 #include "dect2/net/feed_targets.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/timecompat.h"
@@ -238,16 +239,19 @@ bool FeedTargets::wantAdsb() const { return impl_->anyAdsb.load(std::memory_orde
 bool FeedTargets::wantAis() const { return impl_->anyAis.load(std::memory_order_relaxed); }
 
 void FeedTargets::adsbBeast(const std::string& f) {
+    if (mapguard::simulatedNow()) return;   // invented by a simulated radio (net/map_guard.h)
     Impl& I = *impl_;
     { std::lock_guard<std::mutex> lk(I.mu); if (I.q.size() >= kMaxQueue) return; I.q.push_back({FeedKind::AdsbBeast, f}); }
     I.cv.notify_one();
 }
 void FeedTargets::adsbSbs(const std::string& f) {
+    if (mapguard::simulatedNow()) return;   // invented by a simulated radio (net/map_guard.h)
     Impl& I = *impl_;
     { std::lock_guard<std::mutex> lk(I.mu); if (I.q.size() >= kMaxQueue) return; I.q.push_back({FeedKind::AdsbSbs, f}); }
     I.cv.notify_one();
 }
 void FeedTargets::ais(const std::vector<std::string>& v) {
+    if (mapguard::simulatedNow()) return;   // invented by a simulated radio (net/map_guard.h)
     Impl& I = *impl_;
     { std::lock_guard<std::mutex> lk(I.mu); for (const std::string& s : v) { if (I.q.size() >= kMaxQueue) break; I.q.push_back({FeedKind::AisNmea, s + "\r\n"}); } }
     I.cv.notify_one();

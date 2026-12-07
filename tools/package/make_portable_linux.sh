@@ -13,6 +13,7 @@ mkdir -p "$D/bin" "$D/lib" "$D/lib/ffmpeg"
 cp $B/dect2 "$D/bin/onair"; cp $B/dect2cli "$D/bin/onair-cli"; cp $B/dect2scan "$D/bin/onair-scan"
 cp $B/onair-server "$D/bin/onair-server"   # the headless server (OnAir Web)
 cp $B/onair-extcap "$D/bin/onair-extcap"   # Wireshark capture interface (docs/WIRESHARK-3.8.md)
+[ ! -f $B/skywave-engine ] || cp $B/skywave-engine "$D/bin/skywave-engine"   # Skywave engine (ONAIR_SKYWAVE_DIR)
 SKIP='linux-vdso|ld-linux|/libc\.so|/libm\.so|/libdl\.so|/libpthread\.so|/librt\.so|/libutil\.so|/libresolv\.so|/libstdc\+\+|/libgcc_s|/libGL|/libEGL|/libOpenGL|/libX|/libxcb|/libwayland|/libdrm|/libasound|/libpulse|/libudev|/libdbus|/libsystemd|/libxkbcommon|/libffi|/libgbm|/libva'
 # (FFmpeg goes to lib/ffmpeg: the programs load it only from there)
 FFLIB='^lib(avcodec|avformat|avutil|avdevice|avfilter|swscale|swresample|postproc)\.so'

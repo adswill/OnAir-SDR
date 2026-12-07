@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // PSK Reporter: the IPFIX encoder (templates, record round trip, size limit), the batcher (dedupe, interval) and the validators.
+#include "dect2/net/map_guard.h"
 #include "dect2/net/pskreporter.h"
 #include <cstdio>
 #include <set>
@@ -113,6 +114,13 @@ int main() {
         PskReporter::get().flushNowForTest(1700000400);
         Decoded d1;
         CHECK(sent.size() == 1 && decodePacket(sent[0].data(), sent[0].size(), d1) && d1.spots.size() == 1 && d1.spots[0].freqHz == 14075234 && d1.spots[0].snr == -3, "single band");
+        // heard on a simulated radio (Skywave): never reported
+        sent.clear();
+        dect2::mapguard::simBegin();
+        PskReporter::get().spot("FT8", 1500, -3.f, "K1SIM", "FN31");
+        PskReporter::get().flushNowForTest(1700000800);
+        CHECK(sent.empty(), "a spot from a simulated radio was sent");
+        dect2::mapguard::reset();
         PskReporter::get().setSenderForTest(nullptr);
         PskReporter::get().stop();
     }

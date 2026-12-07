@@ -25,6 +25,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp $BUILD/dect2 "$APP/Contents/MacOS/OnAir"
 cp $BUILD/onair-extcap "$APP/Contents/MacOS/onair-extcap"   # Wireshark capture interface (docs/WIRESHARK-3.8.md)
+[ ! -f $BUILD/skywave-engine ] || cp $BUILD/skywave-engine "$APP/Contents/MacOS/skywave-engine"   # Skywave engine (ONAIR_SKYWAVE_DIR)
 cp $BUILD/onair-server "$APP/Contents/MacOS/onair-server"   # the headless server for OnAir Web (docs/headless-server.md); bundle_macos.py gives it the same libraries
 mkdir -p "$APP/Contents/Resources/web"; cp -R web/onair-web "$APP/Contents/Resources/web/"   # the OnAir Web browser page (onair-server looks in ../Resources/web/onair-web)
 cp -R web/onair-app "$APP/Contents/Resources/web/"   # OnAir Web 3.9 (onair-server looks in ../Resources/web/onair-app)
