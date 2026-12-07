@@ -12754,3 +12754,4 @@ The artist in the first programme's song data.	第一套节目歌曲信息中的
 Logo image	台标图片
 A PNG or JPEG of at most 64 KB, sent as the first programme's picture. Empty: the built-in logo.	不超过 64 KB 的 PNG 或 JPEG，作为第一套节目的图片发送。留空：使用内置台标。
 The logo must be a PNG or JPEG file of at most 64 KB: the built-in logo is sent.	台标必须是不超过 64 KB 的 PNG 或 JPEG 文件：将发送内置台标。
+Skywave (simulated radio)	天波（模拟电台）
