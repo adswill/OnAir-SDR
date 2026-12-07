@@ -155,9 +155,8 @@ void AudioOut::Impl::render(float* out, uint32_t nFrames) {
     uint32_t n = 0;
     if (playing) {
         n = (uint32_t)std::min<uint64_t>(avail, nFrames);
-        const float master = gMasterVolume.load(std::memory_order_relaxed);
-        const bool silent = muted.load() || gMasterMuted.load(std::memory_order_relaxed) || kForceMute;
-        const float vol = silent ? 0.f : volumeTaper(master >= 0.f ? master : volume.load());
+        const float vol = kForceMute ? 0.f : volumeTaper(effectiveVolume(volume.load(), muted.load(),
+            gMasterVolume.load(std::memory_order_relaxed), gMasterMuted.load(std::memory_order_relaxed)));
         const size_t mask = frames - 1;
         for (uint32_t i = 0; i < n; i++) {
             const size_t k = (size_t)((rd + i) & mask) * (size_t)C;

@@ -19,6 +19,11 @@ inline float volumeTaper(float pos) {
     return std::pow(10.f, kVolumeFloorDb * (1.f - pos) / 20.f);
 }
 
+// The slider position an output plays at: a master volume (AudioOut::setMasterSound, negative = none) replaces its own, either mute silences it.
+inline float effectiveVolume(float own, bool ownMuted, float master, bool masterMuted) {
+    return ownMuted || masterMuted ? 0.f : master >= 0.f ? master : own;
+}
+
 // Make-up gain after the volume (linear; Settings > Audio "Loudness boost"). The leveller brings loud audio down to kNominalRmsDb, so even with the
 // slider at 100 % the sound was quiet (about -23 dBFS RMS): the boost lifts it, and softLimit() below keeps the peaks from clipping.
 constexpr float kDefaultBoostDb = 9.f, kMaxBoostDb = 24.f;
