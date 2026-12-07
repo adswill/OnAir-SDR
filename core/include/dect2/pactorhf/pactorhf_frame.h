@@ -6,12 +6,12 @@
 // Facts from the SCS technical descriptions "The PACTOR-2 Protocol" (1996), "The PACTOR-3 Protocol" (2004) and "PACTOR-2/3/4 Advanced Data
 // Compression" (2018), all downloadable from https://www.scs-pactor.com: convolutional code K = 9, G1 = 111101011, G2 = 101110001, puncturing
 // vectors 1 / 1 / 1011 / 10100110101011 (levels 1 .. 4), block interleaver with depth 16 / 8 / 4 / 2, packet = data field + status byte + CRC-16
-// CCITT + 8 flush bits, 72 (standard cycle) or 320 (data cycle) pulses on each of the two tones, status byte with the packet counter and the
+// CCITT (preset 0xFFFF, complemented, low byte first) + 8 flush bits, 72 (standard cycle) or 320 (data cycle) pulses on each of the two tones, status byte with the packet counter and the
 // data type (ASCII, Huffman, PMC German / English, normal or case-swapped), the 0x1D run-length code and the Huffman / PMC decoder tables.
 //
 // What the descriptions do not say (so it is an assumption, tried as a set of hypotheses): which end of a generator polynomial is the newest
 // bit, the order of the bits of a byte, how the coded bits are dealt out over the pulses and the two tones, the phase-step labelling (natural
-// or Gray), the CRC preset. `FrameHyp` names them; the default is the most usual choice of each.
+// or Gray), whether the CRC runs reflected (as in HDLC / X.25) or not. `FrameHyp` names them; the default is the most usual choice of each.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -25,7 +25,7 @@ struct FrameHyp {
     bool polyRev = false;    // generator polynomial written oldest-bit-first (true) or newest-bit-first (false)
     bool msbFirst = false;   // bits of a byte on the air: most significant first (true) or the least significant first (false)
     bool toneMajor = false;  // coded bits: both tones of a pulse in turn (false) or the first half of the packet on tone 0 (true)
-    bool crcInv = false;     // CRC sent inverted
+    bool crcMsb = false;     // transmit side only: CRC polynomial run most significant bit first instead of reflected (the decoder takes both)
 };
 
 struct P2Level { int sl, order, bps, depth, punctLen; const char* punct; };
@@ -59,7 +59,9 @@ std::string p2Decompress(const std::vector<uint8_t>& field, int type);
 std::vector<uint8_t> p2Compress(const std::string& text, int type, size_t len, size_t* used = nullptr);
 
 // ---- channel coding
-uint16_t crc16ccitt(const uint8_t* p, size_t n);
+// the packet CRC as sent: CCITT polynomial, preset 0xFFFF, complemented ("The PACTOR-4 Protocol", section 5: "same as P3", low byte first).
+// Reflected (X.25) by default; msbFirst selects the unreflected form.
+uint16_t p2Crc(const uint8_t* p, size_t n, bool msbFirst = false);
 // the two tone streams (phase-step index per pulse) of one packet; `field` is the data field (exactly p2DataBytes)
 void p2Encode(const std::vector<uint8_t>& field, uint8_t status, int sl, bool dataMode, const FrameHyp& h, std::vector<uint8_t> tone[2]);
 // decode one packet from the two tone streams (each at least p2Pulses long); true when the CRC matches

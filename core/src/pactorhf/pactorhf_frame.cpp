@@ -81,13 +81,16 @@ const char* dataTypeName(int t) {
     return n[t & 7];
 }
 
-uint16_t crc16ccitt(const uint8_t* p, size_t n) {
+uint16_t p2Crc(const uint8_t* p, size_t n, bool msbFirst) {
     uint16_t c = 0xFFFF;
     for (size_t i = 0; i < n; i++) {
-        c ^= (uint16_t)((uint16_t)p[i] << 8);
-        for (int k = 0; k < 8; k++) c = (c & 0x8000) ? (uint16_t)((c << 1) ^ 0x1021) : (uint16_t)(c << 1);
+        c ^= msbFirst ? (uint16_t)((uint16_t)p[i] << 8) : (uint16_t)p[i];
+        for (int k = 0; k < 8; k++) {
+            if (msbFirst) c = (c & 0x8000) ? (uint16_t)((c << 1) ^ 0x1021) : (uint16_t)(c << 1);
+            else c = (c & 1) ? (uint16_t)((c >> 1) ^ 0x8408) : (uint16_t)(c >> 1);
+        }
     }
-    return c;
+    return (uint16_t)~c;
 }
 
 // ------------------------------------------------------------------------------------------------ compression
@@ -221,9 +224,8 @@ void p2Encode(const std::vector<uint8_t>& field, uint8_t status, int sl, bool dm
     std::vector<uint8_t> body = field;
     body.resize((size_t)p2DataBytes(sl, dm), (uint8_t)kIdle);
     body.push_back(status);
-    uint16_t c = crc16ccitt(body.data(), body.size());
-    if (h.crcInv) c = (uint16_t)~c;
-    body.push_back((uint8_t)(c >> 8)); body.push_back((uint8_t)(c & 0xFF));
+    const uint16_t c = p2Crc(body.data(), body.size(), h.crcMsb);
+    body.push_back((uint8_t)(c & 0xFF)); body.push_back((uint8_t)(c >> 8));
     std::vector<uint8_t> info = toBits(body, h.msbFirst);
     info.resize(info.size() + 8, 0);   // flush
     unsigned m1, m2; masks(h, m1, m2);
@@ -323,9 +325,8 @@ bool p2Decode(const uint8_t* t0, const uint8_t* t1, int sl, bool dm, const Frame
     std::vector<uint8_t> bytes((size_t)ib / 8 - 1);   // the last byte of the information bits is the flush
     for (size_t i = 0; i < bytes.size() * 8; i++) if (bits[i]) bytes[i / 8] |= (uint8_t)(h.msbFirst ? 0x80 >> (i % 8) : 1u << (i % 8));
     const size_t nb = bytes.size();
-    const uint16_t rx = (uint16_t)((bytes[nb - 2] << 8) | bytes[nb - 1]);
-    const uint16_t cc = crc16ccitt(bytes.data(), nb - 2);
-    if (rx != cc && rx != (uint16_t)~cc) return false;
+    const uint16_t rx = (uint16_t)(bytes[nb - 2] | (bytes[nb - 1] << 8));
+    if (rx != p2Crc(bytes.data(), nb - 2) && rx != p2Crc(bytes.data(), nb - 2, true)) return false;
     out.ok = true; out.sl = sl; out.dataMode = dm; out.errors = errs;
     out.status = bytes[nb - 3];
     out.seq = out.status & 3; out.type = (out.status >> 2) & 7;

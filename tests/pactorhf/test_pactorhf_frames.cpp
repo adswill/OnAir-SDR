@@ -54,6 +54,18 @@ int main() {
         CHECK(pactorhf::p2DataBytes(0, false) == 5 && pactorhf::p2DataBytes(9, false) == 59 && pactorhf::p2DataBytes(-3, true) == 36, "p2DataBytes clamp");
         CHECK(pactorhf::p2Level(0).sl == 1 && pactorhf::p2Level(7).sl == 4, "p2Level clamp");
     }
+    {   // the CRC as SCS describes it: preset 0xFFFF, complemented. The published check values of CRC-16/X-25 and CRC-16/GENIBUS
+        const uint8_t d[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
+        CHECK(pactorhf::p2Crc(d, 9) == 0x906E, "X.25 check value: %04X", pactorhf::p2Crc(d, 9));
+        CHECK(pactorhf::p2Crc(d, 9, true) == 0xD64E, "unreflected check value: %04X", pactorhf::p2Crc(d, 9, true));
+        for (bool msb : {false, true}) {   // either polynomial direction on air is accepted
+            pactorhf::FrameHyp h; h.crcMsb = msb;
+            std::vector<uint8_t> field(5, 'A'), tone[2];
+            pactorhf::p2Encode(field, 0, 1, false, h, tone);
+            pactorhf::P2Packet p;
+            CHECK(pactorhf::p2Decode(tone[0].data(), tone[1].data(), 1, false, pactorhf::FrameHyp(), p) && p.text == "AAAAA", "CRC direction %d", (int)msb);
+        }
+    }
     for (const auto& k : cs) {
         PactorHfGenConfig c; c.variant = 2; c.frames = true; c.sl = k.sl; c.order = pactorhf::p2Level(k.sl).order; c.dataMode = k.data; c.dataType = k.type;
         c.text = msg; c.snrDb = k.snr; c.cfoHz = k.cfo;
