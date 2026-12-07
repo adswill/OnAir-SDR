@@ -209,7 +209,7 @@ void txPanelBox(App& a) {
 void chatAndLog() {
     State& s = st();
     if (!ImGui::BeginTabBar("##skytabs")) return;
-    if (ImGui::BeginTabItem(tr("Chat"))) {
+    if (ImGui::BeginTabItem(trw("Chat"))) {
         const float inputH = ImGui::GetFrameHeightWithSpacing();
         ImGui::BeginChild("##skychatlines", ImVec2(0, -inputH));
         for (const auto& c : s.snap.chat) {
@@ -226,7 +226,7 @@ void chatAndLog() {
         }
         ImGui::EndTabItem();
     }
-    if (ImGui::BeginTabItem(tr("Log"))) {
+    if (ImGui::BeginTabItem(trw("Log"))) {
         ImGui::BeginChild("##skyloglines");
         for (auto it = s.log.rbegin(); it != s.log.rend(); ++it) {
             ImGui::TextDisabled("%s", it->time.c_str()); ImGui::SameLine();

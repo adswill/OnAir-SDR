@@ -70,7 +70,7 @@ bool goOnAir(App& a) {
     if (!sw::Client::instance().start(s.setup, s.error)) return false;
     refreshDevices(a);
     const int dev = skywaveDevice(a);
-    if (dev < 0) { sw::Client::instance().stop(); s.error = "The Skywave radio is not available."; return false; }
+    if (dev < 0) { sw::Client::instance().stop(); s.error = N_("The Skywave radio is not available."); return false; }
     if (a.engine.running()) a.engine.stop();
     skyViewFlag() = false;   // selectMode acts on the receiver, not on this view
     selectMode(a, 55, nullptr);

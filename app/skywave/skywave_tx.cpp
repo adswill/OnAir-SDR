@@ -96,7 +96,7 @@ void sendCw(App& a, const std::string& text) {
         for (char c : text) {
             if (gAbort) break;
             if (c == ' ') { wait(4); continue; }
-            const std::string code = dect2::morseOf((char)std::toupper((unsigned char)c));
+            const std::string code = dect2::insight::morseOf((char)std::toupper((unsigned char)c));
             for (char e : code) {
                 if (gAbort) break;
                 if (!demo) sw::Client::instance().txKey(true);

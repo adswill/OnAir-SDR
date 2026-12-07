@@ -12783,3 +12783,9 @@ Open in RX tab	在接收页打开
 Connect to Skywave?	连接到 Skywave？
 You need to connect to use Skywave.	需要连接才能使用 Skywave。
 Skywave	天波
+Broadcast	广播
+Utility	公用业务
+Vertical	垂直天线
+Connecting	正在连接
+Offline	离线
+The Skywave radio is not available.	Skywave 电台不可用。

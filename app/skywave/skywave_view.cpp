@@ -44,7 +44,7 @@ void setupScreen(App& a) {
     };
     label(tr("Antenna")); pick("##ant", s.setup.antenna, antIds, ants);
     label(tr("Local noise")); pick("##noise", s.setup.noise, noiseIds, noises);
-    if (ImGui::TreeNode(tr("Advanced"))) {
+    if (ImGui::TreeNode(trw("Advanced"))) {
         float h = (float)s.setup.antennaHeightM, az = (float)s.setup.antennaAzimuthDeg;
         label(tr("Antenna height")); if (ImGui::SliderFloat("##h", &h, 2, 40, "%.0f m")) s.setup.antennaHeightM = h;
         label(tr("Antenna direction")); if (ImGui::SliderFloat("##az", &az, 0, 359, "%.0f deg")) s.setup.antennaAzimuthDeg = az;
@@ -138,6 +138,7 @@ void header(App& a) {
     ImGui::SameLine(); ImGui::SetCursorPosY(rowY);
     if (ImGui::Button(tr("Station"))) s.editStation = true;
     ImGui::SetCursorPosY(y + line * 2.2f);
+    ImGui::Dummy(ImVec2(0, 0));
 }
 
 void bandRow(App& a) {
@@ -244,7 +245,9 @@ void skyPanel(App& a) {
     }
     if (s.declined) {
         ImGui::TextDisabled("%s", tr("You need to connect to use Skywave."));
+        ImGui::PushID("again");
         if (ImGui::Button(tr("Connect"))) s.declined = false;
+        ImGui::PopID();
         return;
     }
     if (!s.online || s.editStation) { setupScreen(a); return; }
