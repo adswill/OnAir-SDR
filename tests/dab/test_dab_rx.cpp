@@ -305,7 +305,7 @@ static void testSnr() {
     for (size_t k = 0; k < snrs.size(); k++) {
         const double snr = snrs[k];
         const Result& r = runs[k];
-        bool labels = r.ens.valid && r.ens.label == "OnAir DAB" && r.ens.services.size() == 4;
+        bool labels = r.ens.valid && r.ens.label == "OnAir SDR DAB" && r.ens.services.size() == 4;
         for (const auto& kv : r.ens.services) labels &= !kv.second.label.empty();
         jprintf("  %5.1f   %-6s %6.1f%%   %-8s  %-6s  %llu / %llu\n", snr, r.tel.state == 2 ? "yes" : "no", 100 * fibRatio(r), r.ens.valid ? "yes" : "no", labels ? "all" : "no", (unsigned long long)r.st.auOk,
                (unsigned long long)r.st.auBad);
