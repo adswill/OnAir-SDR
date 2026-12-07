@@ -2741,3 +2741,5 @@ PACTOR-III levels 2 to 6 and PACTOR-IV are still not decoded. No real recording 
 
 The packet search now finds a constant phase turn of each tone (levels 1 and 2), as the 45 / 225 degree steps of SCS require. Not confirmed on air.
 Not started: PACTOR-III levels 2 to 6 and PACTOR-IV channel coding.
+## 2026-12-07 CF-06-AH radiosonde frames repaired with their Reed-Solomon parity (feat52-f214)
+#214: a CF-06-AH frame that fails its CRC is now corrected with the first block's RS(255,249) code (up to 3 wrong bytes), as in zilog80's cf06ht03mod.c, and must then pass the CRC. The rest of the GTH / CF-06 layout was compared with the current upstream (including the 2026-07 PTU changes) and matches. Test sonde_gth, generated frames only: still no recording of a GTH or CF-06 sonde. The report of 2026-11-22 was made with 4.4.0, before CF-06-AH decoding existed. The transmitter baseband output asked for in the same issue is TX studio's save to IQ file.
