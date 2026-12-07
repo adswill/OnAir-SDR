@@ -244,6 +244,7 @@ struct Host : RemoteApiHost {
             auto num = [&](const char* k, double& out) { auto it = body.find(k); if (it == body.end() || it->second.kind != JsonVal::Num) return false; out = it->second.num; return true; };
             auto flag = [&](const char* k, bool& out) { auto it = body.find(k); if (it == body.end() || it->second.kind != JsonVal::Bool) return false; out = it->second.b; return true; };
             if (s.session.running()) { e = "already transmitting: stop it first"; return false; }
+            txui::loadPayloadPrefs(s);   // the saved destination and station texts, also when the Transmit window was never opened
             txui::ensureTxMode(a, s);
             std::string id;
             if (str("mode", id)) {
