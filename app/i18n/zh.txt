@@ -938,7 +938,7 @@ LNB	LNB
 LoRa, 433.175 MHz	LoRa, 433.175 MHz
 LoRa, 433.775 MHz	LoRa, 433.775 MHz
 ONAIR	ONAIR
-SNR	SNR
+SNR	信噪比
 SRO	SRO
 TR	TR
 WSJT, 1.8366 MHz	WSJT, 1.8366 MHz
@@ -11509,3 +11509,40 @@ Bass	低音
 Treble	高音
 Warm	温暖音色
 Warm: a gentle cut above 6 kHz (3 dB) for a station that sounds sharp or hissy. Bass and treble are off at 0 dB; with all three off the sound is unchanged.	温暖音色：对 6 kHz 以上的频率轻微衰减 3 dB，适合声音尖锐或嘶声较明显的电台。低音和高音在 0 dB 时均不调整；三项全部关闭时，声音保持原样。
+Band scan	频段扫描
+Surveys an FM range for carriers, then listens to each one and reads its name. About two minutes for 87 - 108 MHz.	扫描指定 FM 频段，查找载波，然后逐个调谐并读取电台名称。扫描 87–108 MHz 约需两分钟。
+full RDS	完整 RDS
+Stay on each station until its whole name (also a scrolling one), the radio text and the PI code are in,\nup to 12 s per station instead of about 2 s (30 s while a scrolling name has not come round). A scan of a busy band then takes several minutes.	在每个电台上停留，直到完整接收其名称（包括滚动台名）、电台文本和 PI 码。
+每个电台最多停留 12 秒，而不是约 2 秒；滚动台名尚未完整循环时最多停留 30 秒。电台密集的频段可能需要数分钟才能扫描完成。
+Scan FM band	扫描 FM 频段
+surveying the band, step %d of %d	正在扫描频段，第 %d 步，共 %d 步
+checking %.1f MHz (%d of %d)	正在检测 %.1f MHz（%d / %d）
+no scan yet	尚未扫描
+Radio text	电台文本
+PI code	PI 码
+Tune down one step (%.1f MHz). Hold for a continuous change.	向下调整一个步进（%.1f MHz）。按住可连续调整。
+Tune up one step (%.1f MHz). Hold for a continuous change.	向上调整一个步进（%.1f MHz）。按住可连续调整。
+Stations found by the band scan (Scan tab).\nType a frequency in the box on the left to tune by hand: %.1f - %.0f MHz.	频段扫描发现的电台（扫描选项卡）。
+也可以在左侧输入框中手动输入频率进行调谐：%.1f–%.0f MHz。
+run the band scan to list stations	运行频段扫描以列出电台
+FM stations	FM 电台
+Saved stations	已保存的电台
+Save station	保存电台
+Save %.1f MHz%s to the library.\nYou can rename it; click a saved station to tune to it.	将 %.1f MHz%s 保存到电台库。
+您可以修改名称；点击已保存的电台即可调谐到该频率。
+ with its RDS name	（附带 RDS 名称）
+ (then type a name)	（之后可手动输入名称）
+No saved stations yet. Tune to a station and press Save station.	尚未保存电台。请先调谐到某个电台，然后点击“保存电台”。
+Search saved stations	搜索已保存的电台
+no saved station matches the search	没有符合搜索条件的已保存电台
+Click to tune to %.1f MHz.	点击以调谐到 %.1f MHz。
+Click to rename; right-click to remove.	点击可重命名；右键单击可删除。
+Run the band scan (Scan tab) to list stations.	运行“扫描”选项卡中的频段扫描以列出电台。
+No stations listed yet. Start the receiver and run the band scan in the Scan tab.	尚未列出电台。请先启动接收机，再打开“扫描”选项卡运行频段扫描。
+Save results: CSV, JSON, ADIF logbook (ham modes), KML, GPX or GeoJSON (anything with positions)	保存结果：CSV、JSON、ADIF 日志（业余无线电模式）、KML、GPX 或 GeoJSON（包含位置信息的数据）
+Save results...	保存结果...
+Could not write: 	无法写入：
+%.1f MHz: co-channel interference, two stations alternate: %s	%.1f MHz：检测到同频干扰，两个电台交替出现：%s
+%.1f MHz sits %.0f kHz from a station %.0f dB stronger: expect splatter and poor RDS.	%.1f MHz 附近，距其 %.0f kHz 处有一个强 %.0f dB 的电台：可能出现邻道干扰并影响 RDS。
+Best heading %.0f deg, %.1f dB over the average, lobe about %.0f deg wide.	最佳方向 %.0f°，比平均电平高 %.1f dB，主瓣宽约 %.0f°。
+%zu readings; need 4 headings that go around the compass.	已记录 %zu 个读数；至少需要 4 个覆盖完整方位的方向。

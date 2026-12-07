@@ -46,15 +46,16 @@ static std::string fmStationLabel(const App::FmScan::Res& r) {
 bool fmFrequencyCombo(App& a) {
     bool changed = false;
     if (freqStepArrow("##fmdn", ImGuiDir_Left)) { a.freqMhz = fmRound(a.freqMhz - fmStepMhz()); changed = true; }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Tune down one step (%.1f MHz). Hold for a continuous change.", fmStepMhz());
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Tune down one step (%.1f MHz). Hold for a continuous change."), fmStepMhz());
     ImGui::SameLine(0, 2 * gUi);
     if (freqStepArrow("##fmup", ImGuiDir_Right)) { a.freqMhz = fmRound(a.freqMhz + fmStepMhz()); changed = true; }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Tune up one step (%.1f MHz). Hold for a continuous change.", fmStepMhz());
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Tune up one step (%.1f MHz). Hold for a continuous change."), fmStepMhz());
     ImGui::SameLine(0, 8 * gUi);
     char lbl[64];
     int cur = -1;
     for (size_t i = 0; i < a.fmScan.results.size(); i++) if (a.fmScan.results[i].found && std::fabs(a.fmScan.results[i].mhz - a.freqMhz) < 0.05) cur = (int)i;
-    snprintf(lbl, sizeof lbl, cur >= 0 ? "%s" : "Stations", cur >= 0 ? fmStationLabel(a.fmScan.results[(size_t)cur]).c_str() : "");
+    const std::string stationListLabel = cur >= 0 ? fmStationLabel(a.fmScan.results[(size_t)cur]) : tr("FM stations");
+    snprintf(lbl, sizeof lbl, "%s", stationListLabel.c_str());
     ImGui::SetNextItemWidth(std::min(190 * gUi, ImGui::GetContentRegionAvail().x));   // no wider than the side panel
     if (ImGui::BeginCombo("##fmsta", lbl)) {
         bool any = false;
@@ -64,13 +65,13 @@ bool fmFrequencyCombo(App& a) {
             any = true;
             if (ImGui::Selectable(fmStationLabel(r).c_str(), (int)i == cur)) { a.freqMhz = r.mhz; changed = true; }
         }
-        if (!any) ImGui::TextDisabled("run the band scan to list stations");
+        if (!any) ImGui::TextDisabled("%s", tr("run the band scan to list stations"));
         ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered()) {
         double lo = 87.5, hi = 108.0;
         fmBandRange(a, lo, hi);
-        ImGui::SetTooltip("Stations found by the band scan (Scan tab).\nType a frequency in the box on the left to tune by hand: %.1f - %.0f MHz.", lo, hi);
+        ImGui::SetTooltip(tr("Stations found by the band scan (Scan tab).\nType a frequency in the box on the left to tune by hand: %.1f - %.0f MHz."), lo, hi);
     }
     if (changed) a.freqMhz = fmRound(a.freqMhz);
     return changed;
@@ -278,8 +279,8 @@ static void fmSavedPanel(App& a) {
     fmSavedValidateEdit(a.fmSavedEdit, (int)a.fmSaved.size());
     FmSavedEdit& S = a.fmSavedEdit;
 
-    sectionHeader(Ic::Star, "Saved stations");
-    if (iconButton(Ic::Save, "Save station", pal::remap(IM_COL32(32, 96, 140, 255)), pal::remap(IM_COL32(44, 124, 178, 255)))) {
+    sectionHeader(Ic::Star, tr("Saved stations"));
+    if (iconButton(Ic::Save, tr("Save station"), pal::remap(IM_COL32(32, 96, 140, 255)), pal::remap(IM_COL32(44, 124, 178, 255)))) {
         FmSavedStation st;
         st.mhz = a.freqMhz;
         st.name = rdsName;   // the RDS name if one is coming in, otherwise empty for the user to fill in
@@ -289,13 +290,13 @@ static void fmSavedPanel(App& a) {
         S.focus = true; S.filter[0] = '\0';      // clear any search so the new entry is visible
         savePrefs(a);
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Save %.1f MHz%s to the library.\nYou can rename it; click a saved station to tune to it.", a.freqMhz, !rdsName.empty() ? " with its RDS name" : " (then type a name)");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Save %.1f MHz%s to the library.\nYou can rename it; click a saved station to tune to it."), a.freqMhz, !rdsName.empty() ? tr(" with its RDS name") : tr(" (then type a name)"));
 
-    if (a.fmSaved.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("No saved stations yet. Tune to a station and press Save station."); ImGui::PopTextWrapPos(); return; }
+    if (a.fmSaved.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("No saved stations yet. Tune to a station and press Save station.")); ImGui::PopTextWrapPos(); return; }
 
     ImGui::SameLine(0, 8 * gUi);
     ImGui::SetNextItemWidth(-1);
-    ImGui::InputTextWithHint("##fmsavedsearch", "Search saved stations", S.filter, sizeof S.filter);
+    ImGui::InputTextWithHint("##fmsavedsearch", tr("Search saved stations"), S.filter, sizeof S.filter);
 
     auto matches = [&](const FmSavedStation& st) -> bool { return fmSavedMatches(st, S.filter); };
     int shown = 0; for (const auto& st : a.fmSaved) if (matches(st)) shown++;
@@ -303,10 +304,10 @@ static void fmSavedPanel(App& a) {
     const float h = std::min(170.f * gUi, std::max(rowH, shown * rowH + 8));
     ImGui::BeginChild("##fmsaved", ImVec2(0, h), ImGuiChildFlags_Borders);
     auto askDelete = [&](int i) { S.confirmDel = i; S.askConfirm = true; };   // route every delete through the confirmation dialog
-    if (!shown) ImGui::TextDisabled("no saved station matches the search");
+    if (!shown) ImGui::TextDisabled("%s", tr("no saved station matches the search"));
     else if (ImGui::BeginTable("fmsavedtbl", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed, 52 * gUi);
-        ImGui::TableSetupColumn("Station");
+        ImGui::TableSetupColumn(tr("Station"));
         ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
         for (size_t i = 0; i < a.fmSaved.size(); i++) {
             FmSavedStation& st = a.fmSaved[i];
@@ -317,7 +318,7 @@ static void fmSavedPanel(App& a) {
             char fl[16]; snprintf(fl, sizeof fl, "%.1f", st.mhz);
             const bool sel = std::fabs(st.mhz - a.freqMhz) < 0.05;
             if (ImGui::Selectable(fl, sel) && S.editing != (int)i && !a.fmScan.running) fmTune(a, st.mhz);
-            if (ImGui::IsItemHovered() && S.editing != (int)i) ImGui::SetTooltip("Click to tune to %.1f MHz.", st.mhz);
+            if (ImGui::IsItemHovered() && S.editing != (int)i) ImGui::SetTooltip(tr("Click to tune to %.1f MHz."), st.mhz);
             ImGui::TableNextColumn();   // name: click to rename, right-click to remove
             if (S.editing == (int)i) {
                 ImGui::SetNextItemWidth(-1);
@@ -331,7 +332,7 @@ static void fmSavedPanel(App& a) {
                 if (st.name.empty()) ImGui::TextDisabled("(click to name)"); else ImGui::TextUnformatted(st.name.c_str());
                 if (ImGui::IsItemClicked()) { S.editing = (int)i; S.focus = true; snprintf(S.name, sizeof S.name, "%s", st.name.c_str()); }
                 if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) askDelete((int)i);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to rename; right-click to remove.");
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Click to rename; right-click to remove."));
             }
             ImGui::TableNextColumn();   // remove
             if (iconFlat(Ic::Cross, "Remove this station")) askDelete((int)i);
@@ -576,13 +577,13 @@ void fmRadioPanel(App& a) {
         if (live && !fm.radioText.empty()) { ImGui::PushTextWrapPos(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX()); ImGui::TextDisabled("%s", fm.radioText.c_str()); ImGui::PopTextWrapPos(); }
         ImGui::EndChild();
         ImGui::Spacing();
-        sectionHeader(Ic::Radio, "Stations");
+        sectionHeader(Ic::Radio, tr("FM stations"));
         ImGui::BeginChild("##fmstations", ImVec2(0, 0));
         size_t found = 0;
         for (const auto& r : a.fmScan.results) if (r.found) found++;
-        if (!found) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("Run the band scan (Scan tab) to list stations."); ImGui::PopTextWrapPos(); }
+        if (!found) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("Run the band scan (Scan tab) to list stations.")); ImGui::PopTextWrapPos(); }
         else if (ImGui::BeginTable("fmst", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
-            ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed, 52 * gUi); ImGui::TableSetupColumn("Station"); ImGui::TableSetupColumn("SNR", ImGuiTableColumnFlags_WidthFixed, 44 * gUi);
+            ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed, 52 * gUi); ImGui::TableSetupColumn(tr("Station")); ImGui::TableSetupColumn(tr("SNR"), ImGuiTableColumnFlags_WidthFixed, 44 * gUi);
             for (size_t i = 0; i < a.fmScan.results.size(); i++) {
                 const auto& r = a.fmScan.results[i];
                 if (!r.found) continue;
@@ -652,14 +653,14 @@ void fmRadioTab(App& a) {
         for (auto& s : steps) { ImGui::SameLine(0, 6 * gUi); if (ImGui::Button(s.l)) fmTune(a, a.freqMhz + s.d); }
     }
     ImGui::Spacing();
-    sectionHeader(Ic::Radio, "Stations");
+    sectionHeader(Ic::Radio, tr("FM stations"));
     size_t found = 0;
     for (const auto& r : a.fmScan.results) if (r.found) found++;
-    if (!found) { { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("No stations listed yet. Start the receiver and run the band scan in the Scan tab."); ImGui::PopTextWrapPos(); } return; }
+    if (!found) { { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("No stations listed yet. Start the receiver and run the band scan in the Scan tab.")); ImGui::PopTextWrapPos(); } return; }
     if (ImGui::BeginTable("fmsta", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 34 * gUi); ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed, 80 * gUi);
-        ImGui::TableSetupColumn("Station"); ImGui::TableSetupColumn("Type"); ImGui::TableSetupColumn("SNR", ImGuiTableColumnFlags_WidthFixed, 70 * gUi);
-        ImGui::TableSetupColumn("Sound", ImGuiTableColumnFlags_WidthFixed, 70 * gUi);
+        ImGui::TableSetupColumn(tr("Station")); ImGui::TableSetupColumn(tr("Type")); ImGui::TableSetupColumn(tr("SNR"), ImGuiTableColumnFlags_WidthFixed, 70 * gUi);
+        ImGui::TableSetupColumn(tr("Sound"), ImGuiTableColumnFlags_WidthFixed, 70 * gUi);
         ImGui::TableHeadersRow();
         for (size_t i = 0; i < a.fmScan.results.size(); i++) {
             const auto& r = a.fmScan.results[i];
@@ -668,13 +669,13 @@ void fmRadioTab(App& a) {
             ImGui::TableNextRow(ImGuiTableRowFlags_None, 26);
             ImGui::TableNextColumn();
             ImGui::PushID((int)i);
-            if (iconFlat(Ic::Play, "Listen to this station", sel) && !a.fmScan.running) fmTune(a, r.mhz);
+            if (iconFlat(Ic::Play, tr("Listen to this station"), sel) && !a.fmScan.running) fmTune(a, r.mhz);
             ImGui::PopID();
             ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); ImGui::Text("%.1f", r.mhz);
             ImGui::TableNextColumn(); ImGui::TextUnformatted(r.name.empty() ? "-" : r.name.c_str());
             ImGui::TableNextColumn(); ImGui::TextDisabled("%s", r.pty.c_str());
             ImGui::TableNextColumn(); ImGui::Text("%.0f dB", r.snr);
-            ImGui::TableNextColumn(); ImGui::TextDisabled("%s", r.stereo ? "stereo" : "mono");
+            ImGui::TableNextColumn(); ImGui::TextDisabled("%s", r.stereo ? tr("stereo") : tr("mono"));
         }
         ImGui::EndTable();
     }
@@ -785,37 +786,37 @@ void fmScanTab(App& a) {
     {
         ImGui::BeginDisabled(s.running);
         float flo = (float)lo, fhi = (float)hi;
-        if (ImGui::InputFloat("from MHz", &flo, 0.1f, 1.0f, "%.1f")) { lo = flo; plat::prefs().setD("fmScanLoMhz", lo); plat::prefs().flush(); }
+        if (ImGui::InputFloat(tr("from MHz"), &flo, 0.1f, 1.0f, "%.1f")) { lo = flo; plat::prefs().setD("fmScanLoMhz", lo); plat::prefs().flush(); }
         ImGui::SameLine();
-        if (ImGui::InputFloat("to MHz", &fhi, 0.1f, 1.0f, "%.1f")) { hi = fhi; plat::prefs().setD("fmScanHiMhz", hi); plat::prefs().flush(); }
+        if (ImGui::InputFloat(tr("to MHz"), &fhi, 0.1f, 1.0f, "%.1f")) { hi = fhi; plat::prefs().setD("fmScanHiMhz", hi); plat::prefs().flush(); }
         fmScanPrefsRange(lo, hi);
         ImGui::EndDisabled();
     }
     {
         bool full = fmScanFullRds();
         ImGui::BeginDisabled(s.running);
-        if (ImGui::Checkbox("full RDS", &full)) { plat::prefs().setB("fmScanFullRds", full); plat::prefs().flush(); }
+        if (ImGui::Checkbox(tr("full RDS"), &full)) { plat::prefs().setB("fmScanFullRds", full); plat::prefs().flush(); }
         ImGui::EndDisabled();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Stay on each station until its whole name (also a scrolling one), the radio text and the PI code are in,\nup to 12 s per station instead of about 2 s (30 s while a scrolling name has not come round). A scan of a busy band then takes several minutes.");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Stay on each station until its whole name (also a scrolling one), the radio text and the PI code are in,\nup to 12 s per station instead of about 2 s (30 s while a scrolling name has not come round). A scan of a busy band then takes several minutes."));
     }
     ImGui::Spacing();
     if (!s.running) {
         ImGui::BeginDisabled(!run);
-        if (iconButton(Ic::Scan, "Scan FM band", pal::remap(IM_COL32(32, 96, 140, 255)), pal::remap(IM_COL32(44, 124, 178, 255)))) {
+        if (iconButton(Ic::Scan, tr("Scan FM band"), pal::remap(IM_COL32(32, 96, 140, 255)), pal::remap(IM_COL32(44, 124, 178, 255)))) {
             fmScanBeginRange(s);
             s.running = true; s.phase = 0; s.idx = -1; s.t0 = 0; s.results.clear(); s.cand.clear(); s.savedFreq = a.freqMhz;
         }
         ImGui::EndDisabled();
-        if (!run) { ImGui::SameLine(); ImGui::TextDisabled("start the receiver first"); }
+        if (!run) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr("start the receiver first")); }
     } else {
-        if (iconButton(Ic::Stop, "Stop scan", IM_COL32(112, 48, 48, 255), IM_COL32(146, 62, 62, 255))) { s.running = false; fmTune(a, s.savedFreq); }
+        if (iconButton(Ic::Stop, tr("Stop scan"), IM_COL32(112, 48, 48, 255), IM_COL32(146, 62, 62, 255))) { s.running = false; fmTune(a, s.savedFreq); }
         ImGui::SameLine(0, 12 * gUi);
         float frac;
         if (s.phase == 0) {
-            { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("surveying the band, step %d of %d", std::max(0, s.idx) + 1, s.surveyHops); ImGui::PopTextWrapPos(); }
+            { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("surveying the band, step %d of %d"), std::max(0, s.idx) + 1, s.surveyHops); ImGui::PopTextWrapPos(); }
             frac = 0.2f * (float)std::max(0, s.idx) / std::max(1, s.surveyHops);
         } else {
-            { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("checking %.1f MHz (%d of %d)", s.idx >= 0 && s.idx < (int)s.cand.size() ? s.cand[(size_t)s.idx] : 0.0, s.idx + 1, (int)s.cand.size()); ImGui::PopTextWrapPos(); }
+            { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("checking %.1f MHz (%d of %d)"), s.idx >= 0 && s.idx < (int)s.cand.size() ? s.cand[(size_t)s.idx] : 0.0, s.idx + 1, (int)s.cand.size()); ImGui::PopTextWrapPos(); }
             frac = 0.2f + 0.8f * (float)std::max(0, s.idx) / std::max<size_t>(1, s.cand.size());
         }
         ImGui::ProgressBar(frac, ImVec2(220, ImGui::GetFrameHeight() - 6));
@@ -833,10 +834,10 @@ void fmScanTab(App& a) {
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", note.c_str()); }
     }
     if (ImGui::BeginTable("fmscan", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed, 80 * gUi); ImGui::TableSetupColumn("Station"); ImGui::TableSetupColumn("Type");
-        ImGui::TableSetupColumn("SNR", ImGuiTableColumnFlags_WidthFixed, 70 * gUi); ImGui::TableSetupColumn("Sound", ImGuiTableColumnFlags_WidthFixed, 70 * gUi);
-        ImGui::TableSetupColumn("RDS", ImGuiTableColumnFlags_WidthFixed, 50 * gUi); ImGui::TableSetupColumn("PI", ImGuiTableColumnFlags_WidthFixed, 50 * gUi);
-        ImGui::TableSetupColumn("Radio text");
+        ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed, 80 * gUi); ImGui::TableSetupColumn(tr("Station")); ImGui::TableSetupColumn(tr("Type"));
+        ImGui::TableSetupColumn(tr("SNR"), ImGuiTableColumnFlags_WidthFixed, 70 * gUi); ImGui::TableSetupColumn(tr("Sound"), ImGuiTableColumnFlags_WidthFixed, 70 * gUi);
+        ImGui::TableSetupColumn("RDS", ImGuiTableColumnFlags_WidthFixed, 50 * gUi); ImGui::TableSetupColumn(tr("PI code"), ImGuiTableColumnFlags_WidthFixed, 50 * gUi);
+        ImGui::TableSetupColumn(tr("Radio text"));
         ImGui::TableHeadersRow();
         for (size_t i = 0; i < s.results.size(); i++) {
             const auto& r = s.results[i];
@@ -851,14 +852,14 @@ void fmScanTab(App& a) {
             if (!r.psText.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", r.psText.c_str());   // a scrolling name, all its parts
             ImGui::TableNextColumn(); ImGui::TextDisabled("%s", r.pty.c_str());
             ImGui::TableNextColumn(); ImGui::Text("%.0f dB", r.snr);
-            ImGui::TableNextColumn(); ImGui::TextDisabled("%s", r.stereo ? "stereo" : "mono");
-            ImGui::TableNextColumn(); ImGui::TextDisabled("%s", r.rds ? "yes" : "-");
+            ImGui::TableNextColumn(); ImGui::TextDisabled("%s", r.stereo ? tr("stereo") : tr("mono"));
+            ImGui::TableNextColumn(); ImGui::TextDisabled("%s", r.rds ? tr("yes") : "-");
             ImGui::TableNextColumn(); if (r.pi) ImGui::TextDisabled("%04X", r.pi);
             ImGui::TableNextColumn(); ImGui::TextDisabled("%s", r.rt.c_str());
         }
         ImGui::EndTable();
     }
-    if (!s.running && s.results.empty()) ImGui::TextDisabled("no scan yet");
+    if (!s.running && s.results.empty()) ImGui::TextDisabled("%s", tr("no scan yet"));
 }
 
 void fmScanStep(App& a) {

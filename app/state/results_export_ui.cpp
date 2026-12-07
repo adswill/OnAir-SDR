@@ -19,9 +19,9 @@ bool saveButton(const Table& t, const char* kind, std::string& note, const char*
     static const Fmt order[] = {Fmt::Csv, Fmt::Json, Fmt::Adif, Fmt::Kml, Fmt::Gpx, Fmt::GeoJson};
     clips::tableLog().observe(kind, t, (double)std::time(nullptr));   // radio clips: remembers what the table showed (rate limited inside)
     ImGui::PushID(id);
-    bool hit = iconFlat(Ic::Save, "Save results: CSV, JSON, ADIF logbook (ham modes), KML, GPX or GeoJSON (anything with positions)");
-    sameLineIf(ImGui::CalcTextSize("Save results...").x + 12 * gUi, -1.f);   // wraps in a narrow pane (the Simple views)
-    if (ImGui::SmallButton("Save results...")) hit = true;
+    bool hit = iconFlat(Ic::Save, tr("Save results: CSV, JSON, ADIF logbook (ham modes), KML, GPX or GeoJSON (anything with positions)"));
+    sameLineIf(ImGui::CalcTextSize(tr("Save results...")).x + 12 * gUi, -1.f);   // wraps in a narrow pane (the Simple views)
+    if (ImGui::SmallButton(tr("Save results..."))) hit = true;
     sameLineIf(90 * gUi, -1.f);
     ImGui::SetNextItemWidth(90 * gUi);
     ImGui::Combo("##fmt", &fmt, "CSV\0JSON\0ADIF\0KML\0GPX\0GeoJSON\0");
@@ -47,7 +47,7 @@ bool saveButton(const Table& t, const char* kind, std::string& note, const char*
     std::ofstream o(dect2::u8file(path), std::ios::binary);
     o << render(w, typed ? pf : f);
     o.flush();
-    note = o ? "saved " + path : "could not write " + path;
+    note = o ? std::string(tr("Saved: ")) + path : std::string(tr("Could not write: ")) + path;
     return true;
 }
 

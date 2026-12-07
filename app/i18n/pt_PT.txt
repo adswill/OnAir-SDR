@@ -3678,3 +3678,41 @@ Spectrum detail: fine	Detalhe do espectro: fino
 Spectrum detail: finest	Detalhe do espectro: muito fino
 How finely the narrowband spectrum and waterfall are resolved: fine has half the bin width of normal, finest a quarter, so CW and digital carriers stand out and close stations separate. Costs a little more CPU, and the lock restarts when you change it.	Com que finura o espetro de banda estreita e a cascata são resolvidos: fino tem metade da largura de bin do normal, muito fino um quarto, assim as portadoras CW e digitais destacam-se e as estações próximas separam-se. Usa um pouco mais de CPU e o bloqueio reinicia quando se altera.
 Put back	Encaixar de volta
+Band scan	Band scan
+Surveys an FM range for carriers, then listens to each one and reads its name. About two minutes for 87 - 108 MHz.	Surveys an FM range for carriers, then listens to each one and reads its name. About two minutes for 87 - 108 MHz.
+full RDS	full RDS
+Stay on each station until its whole name (also a scrolling one), the radio text and the PI code are in,\nup to 12 s per station instead of about 2 s (30 s while a scrolling name has not come round). A scan of a busy band then takes several minutes.	Stay on each station until its whole name (also a scrolling one), the radio text and the PI code are in,
+up to 12 s per station instead of about 2 s (30 s while a scrolling name has not come round). A scan of a busy band then takes several minutes.
+Scan FM band	Scan FM band
+surveying the band, step %d of %d	surveying the band, step %d of %d
+checking %.1f MHz (%d of %d)	checking %.1f MHz (%d of %d)
+no scan yet	no scan yet
+Radio text	Radio text
+PI code	PI code
+Tune down one step (%.1f MHz). Hold for a continuous change.	Tune down one step (%.1f MHz). Hold for a continuous change.
+Tune up one step (%.1f MHz). Hold for a continuous change.	Tune up one step (%.1f MHz). Hold for a continuous change.
+Stations found by the band scan (Scan tab).\nType a frequency in the box on the left to tune by hand: %.1f - %.0f MHz.	Stations found by the band scan (Scan tab).
+Type a frequency in the box on the left to tune by hand: %.1f - %.0f MHz.
+run the band scan to list stations	run the band scan to list stations
+FM stations	FM stations
+Saved stations	Saved stations
+Save station	Save station
+Save %.1f MHz%s to the library.\nYou can rename it; click a saved station to tune to it.	Save %.1f MHz%s to the library.
+You can rename it; click a saved station to tune to it.
+ with its RDS name	 with its RDS name
+ (then type a name)	 (then type a name)
+No saved stations yet. Tune to a station and press Save station.	No saved stations yet. Tune to a station and press Save station.
+Search saved stations	Search saved stations
+no saved station matches the search	no saved station matches the search
+Click to tune to %.1f MHz.	Click to tune to %.1f MHz.
+Click to rename; right-click to remove.	Click to rename; right-click to remove.
+Run the band scan (Scan tab) to list stations.	Run the band scan (Scan tab) to list stations.
+No stations listed yet. Start the receiver and run the band scan in the Scan tab.	No stations listed yet. Start the receiver and run the band scan in the Scan tab.
+Save results: CSV, JSON, ADIF logbook (ham modes), KML, GPX or GeoJSON (anything with positions)	Save results: CSV, JSON, ADIF logbook (ham modes), KML, GPX or GeoJSON (anything with positions)
+Save results...	Save results...
+Saved: 	Saved: 
+Could not write: 	Could not write: 
+%.1f MHz: co-channel interference, two stations alternate: %s	%.1f MHz: co-channel interference, two stations alternate: %s
+%.1f MHz sits %.0f kHz from a station %.0f dB stronger: expect splatter and poor RDS.	%.1f MHz sits %.0f kHz from a station %.0f dB stronger: expect splatter and poor RDS.
+Best heading %.0f deg, %.1f dB over the average, lobe about %.0f deg wide.	Best heading %.0f deg, %.1f dB over the average, lobe about %.0f deg wide.
+%zu readings; need 4 headings that go around the compass.	%zu readings; need 4 headings that go around the compass.
