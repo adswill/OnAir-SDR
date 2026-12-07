@@ -12755,3 +12755,9 @@ Logo image	台标图片
 A PNG or JPEG of at most 64 KB, sent as the first programme's picture. Empty: the built-in logo.	不超过 64 KB 的 PNG 或 JPEG，作为第一套节目的图片发送。留空：使用内置台标。
 The logo must be a PNG or JPEG file of at most 64 KB: the built-in logo is sent.	台标必须是不超过 64 KB 的 PNG 或 JPEG 文件：将发送内置台标。
 Skywave (simulated radio)	天波（模拟电台）
+SKYWAVE NOT CONNECTED	Skywave 未连接
+SKYWAVE: NOT ALLOWED TO TRANSMIT YET	Skywave：暂时不允许发射
+Sending into Skywave	正在发送到 Skywave
+The signal goes into the Skywave HF sky simulator: no radio is needed and nothing is sent on air.	信号进入 Skywave 短波天波模拟器：无需电台，也不会向空中发射任何信号。
+Connect in the Skywave view first.	请先在 Skywave 视图中连接。
+SEND INTO SKYWAVE	发送到 Skywave

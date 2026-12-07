@@ -5,6 +5,8 @@
 #include "../../core/src/net/netcompat.h"
 #include "dect2/skywave/skywave_source.h"
 #include "dect2/tx/tx.h"
+#include "dect2/skywave/skywave_client.h"
+#include "dect2/skywave/skywave_tx.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -114,6 +116,26 @@ int fakeEngine(const char* addr) {
         } while (readFrame(s, kind, p));
         return 0;
     }
+    if (role == "tx") {   // reports each txStart as it came, and of each IQ frame the tone's turn per sample
+        while (readFrame(s, kind, p)) {
+            std::string seen;
+            if (kind == 3) {
+                std::vector<int16_t> v(p.size() / 2);
+                memcpy(v.data(), p.data(), v.size() * 2);
+                double re = 0, im = 0;
+                for (size_t i = 2; i + 1 < v.size(); i += 2) {
+                    re += (double)v[i] * v[i - 2] + (double)v[i + 1] * v[i - 1];
+                    im += (double)v[i + 1] * v[i - 2] - (double)v[i] * v[i - 1];
+                }
+                seen = "iq " + std::to_string(std::atan2(im, re)) + " " + std::to_string(v.size() / 2);
+            } else if (p.find("\"txStart\"") != std::string::npos) {
+                for (char c : p) { if (c == '"' || c == '\\') seen += '\\'; seen += c; }
+            } else if (p.find("\"quit\"") != std::string::npos) return 0;
+            else continue;
+            json(s, "{\"type\":\"chat\",\"from\":\"engine\",\"text\":\"" + seen + "\"}");
+        }
+        return 0;
+    }
     json(s, "this is not JSON");
     json(s, "{\"type\":\"stations\",\"list\":[{\"id\":\"a\",\"name\":\"Time\",\"freqHz\":10000000,\"onAir\":true}]}");
     json(s, "{\"type\":\"sites\",\"list\":[{\"id\":\"europe\",\"name\":\"Europe\",\"rtlPort\":7372}]}");
@@ -190,6 +212,63 @@ int main(int argc, char** argv) {
         CHECK(waitFor([&] { return c.snapshot().chat.back().text == "160"; }));
         c.stop();
         CHECK(!c.running() && c.snapshot().link == LinkState::Off);
+    }
+    {   // the transmit destination
+        setEnv("SKYWAVE_TEST_ROLE", "tx");
+        c.tune(7100000, 384000);
+        CHECK(c.start(setup, err));
+        CHECK(waitFor([&] { return c.snapshot().link == LinkState::Online && c.snapshot().chat.size() >= 1; }) || c.snapshot().link == LinkState::Online);
+        const auto said = [&](const char* what) {
+            for (const ChatLine& l : c.snapshot().chat) if (l.text.find(what) != std::string::npos) return l.text;
+            return std::string();
+        };
+        // a narrow mode: the generator puts the tone below the radio's centre, Skywave gets it centred on the dial
+        TxRequest r;
+        r.modeId = "cw";
+        const TxModeSpec* m = txModeById("cw");
+        CHECK(m != nullptr);
+        TxTune t;
+        t.centerHz = 7030000;
+        t.offsetHz = txModeTuneOffsetHz(*m);   // as the session does
+        t.sampleRate = 480000;
+        auto sink = skywave::makeSkywaveTxSink(r, 5000);
+        CHECK(sink->open(t, err) && sink->basebandOnly() && sink->sampleRate() == 480000);
+        CHECK(waitFor([&] { return !said("txStart").empty(); }));
+        const std::string start = said("txStart");
+        CHECK(start.find("\"freqHz\":7030000") != std::string::npos && start.find("\"sampleRate\":48000") != std::string::npos);
+        CHECK(start.find("\"powerW\":1500") != std::string::npos && start.find("\"wide\":false") != std::string::npos);
+        std::vector<cf32> x(19200, cf32(0.f, 0.f));
+        const size_t before = c.snapshot().chat.size();
+        CHECK(sink->write(x.data(), x.size(), err));   // silence: nothing goes out
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        CHECK(c.snapshot().chat.size() == before);
+        const double toneHz = 700 - txModeTuneOffsetHz(*m);
+        for (size_t i = 0; i < x.size(); i++) x[i] = 0.5f * std::polar(1.f, (float)std::remainder(6.283185307179586 * toneHz * (double)i / 480000, 6.283185307179586));
+        CHECK(sink->write(x.data(), x.size(), err));
+        CHECK(waitFor([&] { return !said("iq ").empty(); }));
+        double turn = 0;
+        int n = 0;
+        CHECK(sscanf(said("iq ").c_str(), "iq %lf %d", &turn, &n) == 2);
+        CHECK(std::fabs(turn * 48000 / 6.283185307179586 - 700) < 10 && n > 1700 && n < 1950);
+        sink->close();
+        // wide: only the settings travel
+        r.modeId = "dvbs";
+        r.callsign = "N0CALL";
+        t = TxTune{};
+        t.centerHz = 2400100000.0;
+        t.sampleRate = 2e6;
+        sink = skywave::makeSkywaveTxSink(r, 100);
+        CHECK(sink->open(t, err));
+        CHECK(waitFor([&] { return !said("\"wide\":true").empty(); }));
+        CHECK(said("\"wide\":true").find("\"callsign\":\"N0CALL\"") != std::string::npos);
+        sink->close();
+        // over the band's width: refused, in plain words
+        t.centerHz = 14100000;
+        err.clear();
+        sink = skywave::makeSkywaveTxSink(r, 100);
+        CHECK(!sink->open(t, err) && err.find("wide") != std::string::npos);
+        c.stop();
+        CHECK(!skywave::makeSkywaveTxSink(r, 100)->open(t, err));
     }
     for (const char* role : {"oversize", "exit"}) {
         setEnv("SKYWAVE_TEST_ROLE", role);
