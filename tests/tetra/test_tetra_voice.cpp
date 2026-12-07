@@ -243,6 +243,23 @@ int main() {
         {   Sink k; int res = 0; const CarrierDecode d = capture(false, false, k, res);
             CHECK(k.calls == 0 && d.voicePassed == 0 && d.voiceNotDecoded > 0, "no set-up heard: nothing reaches the sink"); }
     }
+    {   // #800: dropping the codec frees it at once (the program's end closes the plug-in while everything else is alive, not in a static
+        // destructor), and a sink left without codec or outputs takes frames without a crash
+        struct Probe final : dect2::codec::SpeechCodec {
+            int* alive; explicit Probe(int* a) : alive(a) { ++*alive; } ~Probe() override { --*alive; }
+            int sampleRate() const override { return 8000; }
+            std::vector<int16_t> decode(const std::vector<uint8_t>&) override { return std::vector<int16_t>(160, 1); }
+        };
+        int alive = 0;
+        dect2::tetra::TetraVoiceSink v;
+        v.setPcmOut([](const int16_t*, size_t, int) {});
+        v.setCodec(std::make_unique<Probe>(&alive));
+        CHECK(alive == 1 && v.hasCodec(), "the codec is held");
+        v.setPcmOut(nullptr); v.setCaptureEnd(nullptr); v.setCodec(nullptr);
+        CHECK(alive == 0 && !v.hasCodec(), "the codec is freed the moment it is dropped (%d alive)", alive);
+        const std::vector<uint8_t> frame(137, 0);
+        v.onCodedFrame(frame.data(), frame.size()); v.onMissingBurst(); v.onCaptureEnd();
+    }
     printf(fails ? "tetra voice: %d FAILED\n" : "tetra voice: all passed\n", fails);
     return fails ? 1 : 0;
 }
