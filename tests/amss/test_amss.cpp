@@ -10,6 +10,7 @@
 #include <complex>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <random>
 #include <string>
 #include <vector>
@@ -125,6 +126,15 @@ int main() {
     check(on.serviceId == kService, "AMSS at 30 dB SNR: the service identifier is output");
     check(on.label == kLabel, "AMSS at 30 dB SNR: the label is output");
 
+    // non-finite samples must not poison the carrier loop for good
+    {
+        std::vector<std::complex<float>> bad = carrier(bits, true, 30.0);
+        const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+        for (size_t i = 2000; i < 2004; i++) bad[i] = {nan, i == 2001 ? inf : nan};
+        const AmssStatus st = decode(bad);
+        check(st.locked && st.label == kLabel, "AMSS with NaN/Inf samples in the input: still locks and outputs the label");
+    }
+    { AmssDecoder d; d.reset(kRate); AmssDecoder e; e.reset(44100.0); check(d.rateSupported() && !e.rateSupported(), "AMSS: an input rate that is not a multiple of 12 kHz is reported as unsupported"); }
     const AmssStatus off = decode(carrier(bits, false, 30.0));
     check(!off.locked && off.serviceId == 0 && off.label.empty(), "plain AM carrier: no service identifier and no label");
 

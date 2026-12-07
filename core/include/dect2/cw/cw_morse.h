@@ -20,6 +20,10 @@ namespace cw {
 
 // ".-" -> "A"; prosigns as "<AR>", "<SK>", "<BT>", "<KN>", "<AS>", "<HH>", "<SOS>"; nullptr when not in the table
 const char* decodeSymbol(const std::string& code);
+// The set the letters are read in. Latin (default) has the ITU extension letters (a-umlaut, a-acute, e-acute, n-tilde, o-umlaut, u-umlaut, "ch");
+// the others read a letter code in the national alphabet (UTF-8 text) and leave figures, punctuation and prosigns as they are.
+enum class Charset { Latin = 0, Cyrillic, Greek, Wabun };
+const char* decodeSymbol(const std::string& code, Charset cs);
 // the code of one character or prosign token ("A", "<AR>"); "" when not in the table
 std::string encodeSymbol(const std::string& tok);
 // a text cut into tokens: characters, "<XX>" prosigns, and " " for a word space (lower case is taken as upper case)
@@ -48,6 +52,7 @@ public:
     // the 2-means starts from the shortest and the longest mark instead of the 25 % and 90 % points: a one-letter ident such as G (dash dash dot) has
     // a dash at the 25 % point, which merges the dots into the dashes. Off for CW, whose texts have both kinds of mark in the usual ratio.
     bool seedExtremes = false;
+    Charset charset = Charset::Latin;   // the alphabet the letters are read in (Advanced setting)
     // > 0: a key-up is a word space only from this many dots on, whatever the character gap looks like. A beacon ident such as QQ is sent with
     // loose letter spacing (six dots), which the adaptive threshold takes for a word space; between idents the gap is many seconds. 0 for CW.
     double minWordDots = 0;

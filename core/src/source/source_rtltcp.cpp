@@ -94,7 +94,8 @@ bool rtlTcpGreeting(const unsigned char* hdr, std::string& magic, bool& other) {
     other = g.other;
     return true;
 }
-bool rtlTcpThroughputOf(const std::string& addr, dect2::RtlTcpThroughput& out) {
+bool rtlTcpThroughputOf(const std::string& addrIn, dect2::RtlTcpThroughput& out) {
+    const std::string addr = addrIn.substr(0, addrIn.find('#'));   // nativeArgs may carry "#token"
     std::lock_guard<std::mutex> lk(gStatMu);
     const auto it = gStat.find(addr);
     if (it == gStat.end()) return false;
@@ -108,9 +109,23 @@ void rtlTcpNoteServer(const std::string& addr, bool other) {
 
 static bool isLoopbackHost(const std::string& h) { return h == "localhost" || h == "::1" || h == "[::1]" || h.compare(0, 4, "127.") == 0; }
 
+// A shared radio on another computer wants its token first: command 0xF0, four characters each (the last group padded with zeros)
+bool rtlTcpSendToken(long long sock, const std::string& token) {
+    const sock_t s = (sock_t)sock;
+    for (size_t i = 0; i < token.size(); i += 4) {
+        unsigned char c[5] = {0xF0, 0, 0, 0, 0};
+        for (size_t j = 0; j < 4 && i + j < token.size(); j++) c[1 + j] = (unsigned char)token[i + j];
+        if (!sockSendAll(s, c, sizeof c)) return false;
+    }
+    return true;
+}
+
 class RtlTcpSource : public NativeSource {
 public:
-    explicit RtlTcpSource(std::string addr) : addr_(std::move(addr)) {}
+    explicit RtlTcpSource(std::string addr) : addr_(std::move(addr)) {
+        const size_t h = addr_.find('#');   // "host:port#token": the token of a shared radio (never logged: addr_ is without it)
+        if (h != std::string::npos) { token_ = addr_.substr(h + 1); addr_.resize(h); }
+    }
     ~RtlTcpSource() override { stop(); }
 
 protected:
@@ -129,6 +144,7 @@ protected:
             sock_ = k;
             if (openCancelled()) { DIAG_DEBUG(658042, "The connection to the rtl_tcp server %s was cancelled while it was being made, so the open stops.", addr_.c_str()); err = "rtl_tcp: stopped"; return false; }
         }
+        if (!token_.empty() && !rtlTcpSendToken(sock_, token_)) { err = "rtl_tcp: the connection to " + addr_ + " dropped"; return false; }
         sockRecvTimeout(sock_, kGreetingMs);
         unsigned char hdr[12];
         if (!sockRecvAll(sock_, hdr, sizeof hdr)) { DIAG_ERROR(196786, "The rtl_tcp server %s accepted the connection but sent no greeting, so the source stays closed (another client may have it).", addr_.c_str()); err = "rtl_tcp: " + addr_ + " connected but sent no greeting (another client may have it)"; return false; }
@@ -311,7 +327,7 @@ private:
         push(conv_.data(), n);
     }
 
-    std::string addr_;
+    std::string addr_, token_;
     sock_t sock_ = kBadSock;
     std::mutex sendMu_;
     int tuner_ = kTunerUnknown;
@@ -329,15 +345,16 @@ private:
 };
 
 // The entry of an rtl_tcp server at host:port
-DeviceInfo rtlTcpDevice(const std::string& host, int port) {
+DeviceInfo rtlTcpDevice(const std::string& host, int port, const std::string& token) {
     DeviceInfo d;
     d.kind = DeviceInfo::Native;
     d.board = "rtltcp";
     const bool v6 = host.find(':') != std::string::npos;
-    d.nativeArgs = (v6 ? "[" + host + "]" : host) + ":" + std::to_string(port);
-    d.serial = d.nativeArgs;
-    d.name = "rtl_tcp " + d.nativeArgs + " (network)";
-    setCaps(d, noted(d.nativeArgs));
+    const std::string addr = (v6 ? "[" + host + "]" : host) + ":" + std::to_string(port);
+    d.nativeArgs = token.empty() ? addr : addr + "#" + token;   // the source splits the token off again; it is not part of the name
+    d.serial = addr;
+    d.name = "rtl_tcp " + addr + " (network)";
+    setCaps(d, noted(addr));
     d.gainMinDb = 0; d.gainMaxDb = 49.6;
     d.hasBiasTee = true;   // rtl_tcp of the RTL-SDR Blog library (command 0x0e); other servers ignore it
     d.settings = {choiceSetting("server", "Server radio",
@@ -374,7 +391,7 @@ void applyRadioOptionCaps(DeviceInfo& d, const TuneSettings& t) {
     if (d.kind == DeviceInfo::Native && d.board == "openwebrx") { native::openWebRxCaps(d); return; }
     if (d.kind == DeviceInfo::Native && d.board == "sdrpp") { native::sdrppCaps(d); return; }          // its rates, gain and controls as last seen
     if (d.kind != DeviceInfo::Native || d.board != "rtltcp") return;
-    native::setCaps(d, radioOption(t, "server", "auto") == "other" || native::noted(d.nativeArgs), radioOption(t, "anyrate", "0") == "1");
+    native::setCaps(d, radioOption(t, "server", "auto") == "other" || native::noted(d.serial), radioOption(t, "anyrate", "0") == "1");
 }
 bool rtlTcpThroughput(const std::string& addr, RtlTcpThroughput& out) { return native::rtlTcpThroughputOf(addr, out); }   // declared in dect2/net/netradio.h
 } // namespace dect2

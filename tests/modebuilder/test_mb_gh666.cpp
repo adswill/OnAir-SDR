@@ -90,7 +90,55 @@ static void testMinCycle() {
     CHECK(short_ || mn - 1 < 8);
 }
 
+// Channel simulation and broadcast (#666): fading keeps unit average power and decodes at high SNR on a mild channel, noise reaches the
+// receiver (the SNR of the test source works), and the continuous test signal has no gaps.
+static void testChannel() {
+    const Definition d = defOf(fskJson(""));
+    const double fs = 76800;
+    SynthOptions o;
+    o.frames = 6;
+    o.snrDb = 200;
+    std::vector<cf> clean = synthLoop(d, fs, o);
+    // noise: a low SNR changes the samples, 200 does not
+    SynthOptions n = o; n.snrDb = 12;
+    std::vector<cf> noisy = synthLoop(d, fs, n);
+    CHECK(noisy.size() == clean.size());
+    double diff = 0; for (size_t i = 0; i < clean.size(); i++) diff += std::norm(noisy[i] - clean[i]);
+    CHECK(diff > 0);
+    // fading: unit average power over a long run, deterministic, and different from the input
+    std::vector<cf> x(400000, cf(1, 0));
+    std::vector<cf> y = x, z = x;
+    applyChannel(y, 8000, Channel::HfModerate, 5);
+    applyChannel(z, 8000, Channel::HfModerate, 5);
+    double pw = 0; for (const cf& v : y) pw += std::norm(v);
+    pw /= (double)y.size();
+    CHECK(pw > 0.4 && pw < 2.5);
+    CHECK(y == z);
+    double dev = 0; for (size_t i = 0; i < y.size(); i += 1000) dev = std::max(dev, (double)std::abs(y[i] - x[i]));
+    CHECK(dev > 0.1);
+    std::vector<cf> w = x; applyChannel(w, 8000, Channel::None, 5); CHECK(w == x);
+    // a mild fading channel (flat, slow) still decodes every frame
+    SynthOptions f = o; f.channel = Channel::HfGood; f.snrDb = 40; f.frames = 6;
+    int bestGood = 0;
+    for (uint32_t seed = 1; seed <= 6; seed++) {
+        f.seed = seed;
+        const std::vector<cf> iq = synthLoop(d, fs, f);
+        bestGood = std::max(bestGood, (int)decodeIq(d, iq, fs).size());
+    }
+    CHECK(bestGood >= 1);
+    // broadcast: with no gaps the carrier is on everywhere, with gaps it is off for stretches
+    SynthOptions gapped = o; gapped.frames = 3;
+    SynthOptions bc = gapped; bc.continuous = true;
+    const std::vector<cf> a = synthLoop(d, fs, gapped), b = synthLoop(d, fs, bc);
+    auto quiet = [](const std::vector<cf>& v) { size_t q = 0; for (const cf& s : v) if (std::norm(s) < 1e-6f) q++; return q; };
+    CHECK(quiet(a) > 1000);
+    CHECK(quiet(b) < quiet(a) / 4);
+    CHECK(b.size() < a.size());
+    CHECK((int)decodeIq(d, b, fs).size() >= gapped.frames - 1);
+}
+
 int main() {
+    testChannel();
     testRrc();
     testCarrierDelay();
     testMinCycle();

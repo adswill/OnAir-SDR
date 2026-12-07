@@ -141,7 +141,6 @@ It does this:
 
 The lint already reads these call forms. The helpers arrive with the first module of each language.
 
-**Kotlin**: `android/.../diag/Diag.kt`, on top of `AppLog`.
 
 ```kotlin
 object Diag {
@@ -168,8 +167,6 @@ diag_debug!(358927, "The FIG 0/1 subchannel list is {} bits, longer than its {} 
 ```
 
 `$code:literal` and `$fmt:literal` make a non-literal a compile error. `diag!` and `diag_text!` follow the same pattern.
-
-**Python** (tools): `tools/diag.py`.
 
 ```python
 def diag(code: int, msg: str, *args) -> None:      # to stderr

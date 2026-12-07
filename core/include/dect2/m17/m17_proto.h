@@ -25,6 +25,11 @@ uint16_t crc16(const uint8_t* d, size_t n);                 // poly 0x5935, init
 uint64_t encodeCallsign(const std::string& cs);             // up to 9 characters of " A-Z0-9-/."; "@ALL" -> broadcast
 std::string decodeCallsign(uint64_t v);                     // "@ALL", "" for 0, "#<hex>" outside the base-40 range
 
+// The payload of a packet-mode transmission: d[0] is the protocol byte, n counts the bytes without the CRC. AX.25 (0x01) and APRS (0x02)
+// go through the AX.25 / APRS parsers; SMS (0x05) is the text; every other protocol shows its name, its length, the bytes in hex and as ASCII.
+// kind: "AX.25", "APRS", "SMS", "raw" ...
+std::string packetText(const uint8_t* d, size_t n, std::string& kind);
+
 uint32_t golayEncode(uint16_t data12);                      // data in bits 23..12, check bits 11..1, parity bit 0
 bool golayDecode(uint32_t cw, uint16_t& data12, int& errs);  // up to 3 errors corrected; false when more are seen
 

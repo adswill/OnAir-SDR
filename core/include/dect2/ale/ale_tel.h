@@ -4,6 +4,7 @@
 // HF ALE receiver telemetry, shared by the receiver and the UI.
 // The first members are copied into RxTelemetry (history plot, top bar): keep them and their meaning.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -46,6 +47,22 @@ struct AleStation {
 
 constexpr size_t kAleKeep = 500;        // events kept
 constexpr size_t kAleWordKeep = 400;    // words kept
+constexpr size_t kAleStationKeep = 400; // stations kept (an address is Golay-corrected air data and can be noise)
+constexpr size_t kAleNetKeep = 100;     // nets learned from the answers heard
+
+// Record a call from `address`: the station goes to the front (newest first, no sort), the list is cut to kAleStationKeep.
+inline AleStation& aleNoteStation(std::vector<AleStation>& st, const std::string& address) {
+    auto it = std::find_if(st.begin(), st.end(), [&](const AleStation& s) { return s.address == address; });
+    if (it == st.end()) { st.insert(st.begin(), AleStation()); st.front().address = address; }
+    else std::rotate(st.begin(), it, it + 1);
+    if (st.size() > kAleStationKeep) st.resize(kAleStationKeep);
+    return st.front();
+}
+inline void aleLearnNet(std::vector<std::string>& nets, const std::string& n) {
+    if (std::find(nets.begin(), nets.end(), n) != nets.end()) return;
+    nets.push_back(n);
+    if (nets.size() > kAleNetKeep) nets.erase(nets.begin(), nets.begin() + (nets.size() - kAleNetKeep));
+}
 
 struct AleTelemetry {
     uint64_t seq = 0;

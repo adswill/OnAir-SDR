@@ -109,6 +109,7 @@ const std::set<std::string>& restrictedKnownKinds() {
     "sidewalk",     // 4.8: Amazon Sidewalk FSK link; blocked until the owner approves it for web listeners
     "p3i",          // 4.8: PilotAware P3i traffic awareness; blocked until the owner approves it for web listeners
     "thuraya",      // 5.1: Thuraya GMR-1 satellite phone downlink; blocked until the owner approves it for web listeners
+    "dtr",          // 5.2: Motorola DTR 900 MHz hop follower (simulated signals only); blocked until the owner approves it for web listeners
     "auracast",     // 4.8: Auracast (LE Audio broadcast); blocked until the owner approves it for web listeners
     "lrfhss",   // 4.8: LR-FHSS (LoRa satellite uplink); blocked until the owner approves it for web listeners
     "whart",        // 4.8: WirelessHART monitor; blocked until the owner approves it for web listeners
@@ -304,7 +305,9 @@ bool FailLimiter::blocked(const std::string& ip, double now) {
 void FailLimiter::fail(const std::string& ip, double now) {
     if (t_.size() > 4096) {   // bounded: drop the entries that are no longer blocking
         for (auto it = t_.begin(); it != t_.end();) { if (it->second.until <= now && now - it->second.first > 60) it = t_.erase(it); else ++it; }
-        if (t_.size() > 4096) t_.clear();
+        // still full: drop only entries that are not blocking now; a block is never forgotten to make room
+        if (t_.size() > 4096) for (auto it = t_.begin(); it != t_.end();) { if (it->second.until <= now) it = t_.erase(it); else ++it; }
+        if (t_.size() > 4096 && t_.find(ip) == t_.end()) return;   // every slot is an active block: this address is not tracked
     }
     E& e = t_[ip];
     if (now - e.first > 60) { e.n = 0; e.first = now; }

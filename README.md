@@ -2,7 +2,7 @@
 
 <h1 align="center">OnAir SDR</h1>
 
-<p align="center"><b>Receive TV, radio, aircraft, ships, satellites, two-way radio, pagers, time signals and more: <!-- modecount -->410<!-- /modecount --> modes with one software-defined radio.</b><br>
+<p align="center"><b>Receive TV, radio, aircraft, ships, satellites, two-way radio, pagers, time signals and more: <!-- modecount -->411<!-- /modecount --> modes with one software-defined radio.</b><br>
 Free and open source, for macOS, Windows, Linux and Android.</p>
 
 <p align="center">
@@ -12,7 +12,7 @@ Free and open source, for macOS, Windows, Linux and Android.</p>
   <a href="https://github.com/adswill/OnAir-SDR/issues?q=is%3Aissue+is%3Aclosed"><img src="https://img.shields.io/github/issues-closed/adswill/OnAir-SDR?color=success&label=issues%20closed" alt="Issues closed"></a>
   <a href="https://github.com/adswill/OnAir-SDR/pulls?q=is%3Apr+is%3Aclosed"><img src="https://img.shields.io/github/issues-pr-closed/adswill/OnAir-SDR?color=success&label=pull%20requests%20closed" alt="Pull requests closed"></a>
   <a href="https://github.com/adswill/OnAir-SDR/actions/workflows/ci.yml"><img src="https://github.com/adswill/OnAir-SDR/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://app.codacy.com/gh/adswill/OnAir-SDR/dashboard?branch=0.2.7"><img src="https://img.shields.io/badge/code%20quality-A-brightgreen?logo=codacy" alt="Code quality: Codacy grade A"></a> <!-- swap for the dynamic badge: Codacy > Repository settings > General > Badges (Markdown) -->
+  <a href="https://app.codacy.com/gh/adswill/OnAir-SDR/dashboard?branch=main"><img src="https://img.shields.io/badge/code%20quality-A-brightgreen?logo=codacy" alt="Code quality: Codacy grade A"></a> <!-- swap for the dynamic badge: Codacy > Repository settings > General > Badges (Markdown) -->
   <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-lightgrey" alt="Platforms">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-orange" alt="License: GPL-3.0"></a>
   <a href="https://on-air.dev"><img src="https://img.shields.io/badge/website-on--air.dev-1b232b" alt="Website"></a>
@@ -23,7 +23,6 @@ Free and open source, for macOS, Windows, Linux and Android.</p>
   <a href="https://on-air.dev"><b>Website</b></a> &nbsp;·&nbsp;
   <a href="https://on-air.dev/docs/"><b>Docs</b></a> &nbsp;·&nbsp;
   <a href="https://github.com/adswill/OnAir-SDR/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
-  <a href="https://github.com/adswill/OnAir-SDR/releases/download/v0.2.7/OnAir_promo_v0.2.7.mp4"><b>Overview video</b></a> &nbsp;·&nbsp;
   <a href="https://discord.gg/ptxkzCuzR"><b>Discord</b></a> &nbsp;·&nbsp;
   <a href="https://files.on-air.dev"><b>Signal samples</b></a> &nbsp;·&nbsp;
   <a href="https://map.on-air.dev"><b>Live map</b></a> &nbsp;·&nbsp;
@@ -36,7 +35,7 @@ Free and open source, for macOS, Windows, Linux and Android.</p>
 
 OnAir turns a low-cost software-defined radio (a HackRF, an RTL-SDR, an Airspy and many others) into a receiver for most of what is on the air. Plug in an antenna, pick a mode, and watch the spectrum, the sync, the error correction and the decoded data.
 
-- <!-- modecount -->410<!-- /modecount --> modes in 35 groups, from TV and DAB to aircraft, ships, satellites, two-way radio, pagers and sensors.
+- <!-- modecount -->411<!-- /modecount --> modes in 36 groups, from TV and DAB to aircraft, ships, satellites, two-way radio, pagers and sensors.
 - Works with HackRF, RTL-SDR, Airspy, SDRplay, BladeRF, LimeSDR, USRP, Pluto and more, plus network radios, sound cards and Hamlib rigs.
 - Runs on macOS, Windows, Linux and Android. Free and open source (GPL-3.0-or-later).
 - A receiver first. It can also send test signals through a transmit-capable radio into a dummy load (off by default, behind a licence notice; see [Transmit](docs/TRANSMIT.md)).
@@ -71,7 +70,7 @@ No radio? Open an IQ recording through the *IQ recording file* source (cs8, cu8,
 
 | Kind | Radios |
 |---|---|
-| **USB radios** | HackRF One / Pro (the reference radio), RTL-SDR, Airspy R2 / Mini / HF+, HydraSDR, SDRplay RSP, BladeRF, LimeSDR, USRP, PlutoSDR, Fobos, RX888, RFNM, DXpatrol, Icom IC-R8600 and more |
+| **USB radios** | HackRF One / Pro (the reference radio), RTL-SDR, Airspy R2 / Mini / HF+, HydraSDR, SDRplay RSP, BladeRF, LimeSDR, USRP, PlutoSDR, Fobos, RX888, RFNM, DXpatrol (as an RTL-SDR), Icom IC-R8600 and more |
 | **Network radios** | rtl_tcp, SpyServer, SDR++ server, SoapyRemote, KiwiSDR, TCI, IQ stream (TCP / UDP), Hermes Lite 2, Red Pitaya |
 | **Other** | Sound cards and Hamlib rigs |
 
@@ -80,7 +79,7 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 ## Modes
 
 <!-- MODES:START -->
-410 modes in 36 groups. Open a group to see every mode in it.
+411 modes in 36 groups. Open a group to see every mode in it.
 
 <details><summary><b>TV</b> (20 modes)</summary>
 
@@ -443,9 +442,10 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 
 </details>
 
-<details><summary><b>Radio Control & Drones</b> (10 modes)</summary>
+<details><summary><b>Radio Control & Drones</b> (11 modes)</summary>
 
 - **RC model PPM (72 MHz)** - RC model PPM: channel count and stick values
+- **Motorola DTR (900 MHz FHSS)** - DTR 900 MHz hopsets, dwell and hop map
 - **ExpressLRS** - ExpressLRS: open-source RC link
 - **MAVLink (SiK radio)** - MAVLink over SiK telemetry radios (ArduPilot, PX4)
 - **FrSky RC (D8 / D16)** - FrSky ACCST D8 / D16: 2.4 GHz RC link monitor, receive only

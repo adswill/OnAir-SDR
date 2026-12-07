@@ -115,6 +115,22 @@ int main() {
         if (s.hasPos) CHECK(std::fabs(o.lat - s.lat) < 2e-5 && std::fabs(o.lon - s.lon) < 2e-5, "position %.5f %.5f", o.lat, o.lon);
     }
 
+    // two real over-the-air bursts from the CNES transmitters (issue #397, F4MLV): normal mode and self-test, system beacons (beacon type 7)
+    {
+        struct Real { const char* hex; const char* id; int tac, serial; double lat, lon; };
+        const Real reals[2] = {
+            {"BFFFA18C38C95C7BF00BD8DE00000000001FFFF0FFFF7FFFEF068A6AEAFB31B", "9C77FFFA18CF00000000000", 65534, 8588, 43.56052, 1.48087},
+            {"3FFFE1A738C95C7BE00BD8BE00000000001FFFF0FFFF7FFFEF0470400A448FD", "9C77FFFE1A7F00000000000", 65535, 8615, 43.56049, 1.48080}};
+        for (const Real& r : reals) {
+            std::vector<uint8_t> w;
+            for (int i = 2; i < 252; i++) w.push_back((uint8_t)((std::stoi(std::string(1, r.hex[i / 4]), nullptr, 16) >> (3 - i % 4)) & 1));   // 2 pad bits first
+            Beacon o;
+            CHECK(sgbCorrect(w) == 0 && sgbDecode(w, o), "real burst %s does not decode", r.id);
+            CHECK(o.hexId == r.id && o.tac == r.tac && o.serial == r.serial && o.mid == 227 && o.country.find("France") != std::string::npos, "real burst ids %s %d %d %s", o.hexId.c_str(), o.tac, o.serial, o.country.c_str());
+            CHECK(o.beaconType == "System beacon" && o.testProto && o.hasPos && std::fabs(o.lat - r.lat) < 2e-5 && std::fabs(o.lon - r.lon) < 2e-5, "real burst type/pos %s %.5f %.5f", o.beaconType.c_str(), o.lat, o.lon);
+        }
+    }
+
     // the receiver
     const double rate = 256000;
     const double seconds = 4 * 4.0 + 3;   // four bursts of 1 s, 3 s apart, and the ring that has to fill

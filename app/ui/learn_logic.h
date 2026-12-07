@@ -98,13 +98,10 @@ inline const char* radioBlurb(const std::string& board, const std::string& name)
         {"rtl_tcp", N_("rtl_tcp: an RTL-SDR shared by another computer over the network.")},
         {"rtltcp", N_("rtl_tcp: an RTL-SDR shared by another computer over the network.")},
         {"iqstream", N_("IQ stream: the samples another program sends over the network. Receive only; the sender tunes its receiver.")},
-        {"rsa", N_("Tektronix RSA306: a USB real-time spectrum analyser, 9 kHz to 6.2 GHz, with up to 40 MHz of live bandwidth.")},
-        {"signalhound", N_("Signal Hound BB60, SP145 or SM200: a USB real-time spectrum analyser, with 27 to 40 MHz of live bandwidth.")},
         {"airspyhf", N_("Airspy HF+: a very sensitive receiver for long, medium and short wave and FM, up to 260 MHz.")},
         {"g39ddc", N_("WiNRADiO G39DDCe: a wideband receiver with a digital down-converter. Windows only; needs the G39DDCAPI library from the WiNRADiO application, see the ? in Radio settings.")},
         {"g69ddc", N_("WiNRADiO G69DDCe: a wideband receiver (USB or network) with a digital down-converter. Windows only; needs the G69DDCAPI library from the WiNRADiO application, see the ? in Radio settings.")},
         {"g305", N_("WiNRADiO G305e: a receiver used through its IF output (about 48 kHz wide). Windows only; needs the WRG305API library from the WiNRADiO application, see the ? in Radio settings.")},
-        {"g33ddc", N_("WiNRADiO G33DDC: a wideband USB receiver with a digital down-converter. Windows only; needs the G33DDCAPI library from the WiNRADiO application, see the ? in Radio settings.")},
         {"fobos", N_("Fobos SDR: a wideband receiver, 100 kHz to 6 GHz. Needs the radio's own library, see the ? in Radio settings.")},
         {"perseus", N_("Perseus: an HF receiver, 10 kHz to 40 MHz. Needs the libperseus-sdr library, see the ? in Radio settings.")},
         {"rfnm", N_("RFNM: a wideband radio board with one or two daughter boards, on USB or the network.")},
@@ -134,6 +131,7 @@ inline const char* radioBlurb(const std::string& board, const std::string& name)
         {"rsa", N_("Tektronix RSA306: a real-time spectrum analyser on USB 3, 9 kHz to 6.2 GHz. Needs Tektronix's RSA API library. Receive only.")},
         {"signalhound", N_("Signal Hound BB60, SP145 or SM200: a real-time spectrum analyser on USB 3 (a VSG60A: a signal generator, to transmit). Needs Signal Hound's API library.")},
         {"g33ddc", N_("WiNRADiO G33DDC: a direct-sampling receiver on USB 3 for long, medium and short wave up to 50 MHz, through the maker's library (Windows only). Receive only.")},
+        {"elad", N_("ELAD FDM-DUO: a short-wave transceiver whose USB I/Q port gives 192 kHz of spectrum. Receive only here; not yet tried on a real unit.")},
         {"hamlib", N_("A transceiver controlled over CAT, with its sound card for audio.")},
     };
     for (const R& r : k) if (b.find(r.key) != std::string::npos) return r.text;

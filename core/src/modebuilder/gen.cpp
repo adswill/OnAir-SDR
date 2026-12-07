@@ -147,7 +147,57 @@ static std::vector<uint8_t> cycleChips(const Definition& d, const std::vector<st
     return stage::lineEncode(all, d.line, d.nrziToggleOn);
 }
 
-// carrier offset, frequency error and phase, then noise (the SNR is in the channel bandwidth)
+const char* channelName(Channel c) {
+    switch (c) {
+        case Channel::Flat: return "flat fading";
+        case Channel::HfGood: return "HF good";
+        case Channel::HfModerate: return "HF moderate";
+        case Channel::HfPoor: return "HF poor";
+        default: return "none";
+    }
+}
+
+namespace {
+// one Rayleigh fading path: a sum of oscillators whose Doppler offsets are Gaussian (sigma = spread / 2), unit average power
+struct FadePath {
+    static constexpr int kN = 24;
+    double f[kN], ph[kN];
+    FadePath(uint32_t& rng, double spreadHz) {
+        for (int i = 0; i < kN; i++) { f[i] = 0.5 * spreadHz * gauss(rng); ph[i] = 2 * kPi * (double)(rng = rng * 1664525u + 1013904223u) / 4294967296.0; }
+    }
+    cf at(double t) const {
+        double re = 0, im = 0;
+        for (int i = 0; i < kN; i++) { const double a = 2 * kPi * f[i] * t + ph[i]; re += std::cos(a); im += std::sin(a); }
+        const double k = 1.0 / std::sqrt((double)kN);
+        return cf((float)(re * k), (float)(im * k));
+    }
+};
+}   // namespace
+
+void applyChannel(std::vector<cf>& x, double fs, Channel c, uint32_t seed) {
+    if (c == Channel::None || x.empty() || fs <= 0) return;
+    double delayMs = 0, spread = 1;
+    int paths = 2;
+    switch (c) {
+        case Channel::Flat: paths = 1; spread = 1; break;
+        case Channel::HfGood: delayMs = 0.5; spread = 0.1; break;
+        case Channel::HfModerate: delayMs = 1.0; spread = 0.5; break;
+        default: delayMs = 2.0; spread = 1.0; break;
+    }
+    uint32_t rng = seed ? seed * 2654435761u | 1 : 1;
+    const FadePath p1(rng, spread), p2(rng, spread);
+    const size_t dly = (size_t)std::lround(delayMs * 1e-3 * fs);
+    const std::vector<cf> src = x;
+    const float g = paths == 2 ? 0.70710678f : 1.f;
+    for (size_t n = 0; n < x.size(); n++) {
+        const double t = (double)n / fs;
+        cf y = src[n] * p1.at(t) * g;
+        if (paths == 2 && n >= dly) y += src[n - dly] * p2.at(t) * g;
+        x[n] = y;
+    }
+}
+
+// carrier offset, frequency error and phase, then fading, then noise (the SNR is in the channel bandwidth)
 static void carrierAndNoise(std::vector<cf>& out, const Definition& d, const GenOptions& o, double fs) {
     const size_t N = out.size();
     const double f0 = d.offsetHz + o.cfoHz;
@@ -159,6 +209,7 @@ static void carrierAndNoise(std::vector<cf>& out, const Definition& d, const Gen
         if (ph > kPi) ph -= 2 * kPi;
         if (ph < -kPi) ph += 2 * kPi;
     }
+    applyChannel(out, fs, o.channel, o.seed);
     if (o.snrDb < 200) {
         uint32_t rng = o.seed ? o.seed : 1;
         const double ps = 1.0;   // the carrier is at amplitude 1 (OOK / ASK: the on level)
@@ -173,7 +224,7 @@ std::vector<cf> generate(const Definition& d, const std::vector<std::vector<uint
     if (d.mod == Mod::OFDM) {
         // the block at its own rate (silence between frames), then to fs by linear interpolation
         const double fsO = d.ofdmSampleRate();
-        const size_t gap = (size_t)std::max(1.0, std::round(o.gapSymbols)) * (size_t)(d.ofdmFft + d.ofdmCp);
+        const size_t gap = (size_t)std::max(0.0, std::round(o.gapSymbols)) * (size_t)(d.ofdmFft + d.ofdmCp);
         std::vector<cf> blk(gap, cf(0, 0));
         for (const auto& f : frames) {
             const std::vector<cf> fr = ofdmFrame(d, f);
@@ -204,9 +255,14 @@ std::vector<cf> generate(const Definition& d, const std::vector<std::vector<uint
     }
     // symbols with -1 for silence
     std::vector<int> sym;
-    const int gap = std::max(1, (int)std::lround(o.gapSymbols));
+    const int gap = std::max(0, (int)std::lround(o.gapSymbols));
+    // broadcast (gap 0): the carrier comes on once and then never drops. The receiver measures its noise floor before the carrier
+    // arrives and opens the squelch / finds the symbol timing at that edge, so the stream starts after a short silence.
+    const int lead = gap == 0 ? 16 : gap;
+    bool first = true;
     auto emit = [&](std::vector<uint8_t> ch) {
-        for (int i = 0; i < gap; i++) sym.push_back(-1);
+        if (!(o.noLeadIn && first)) for (int i = 0, n = first ? lead : gap; i < n; i++) sym.push_back(-1);
+        first = false;
         while (ch.size() % (size_t)bps) ch.push_back(0);
         int acc = 0;   // DPSK phase
         for (size_t i = 0; i < ch.size(); i += (size_t)bps) {
@@ -220,7 +276,7 @@ std::vector<cf> generate(const Definition& d, const std::vector<std::vector<uint
     };
     if (d.cycleSymbols > 0) { if (!frames.empty()) emit(cycleChips(d, frames)); }   // one stream: the cycles follow each other without a gap
     else for (const auto& f : frames) emit(frameChips(d, f));
-    for (int i = 0; i < gap; i++) sym.push_back(-1);
+    if (!o.noLeadIn) for (int i = 0; i < gap; i++) sym.push_back(-1);
 
     const double Rs = d.symbolRate * (1 + o.clockPpm * 1e-6);
     const double sps = fs / Rs;
@@ -270,13 +326,23 @@ std::vector<cf> generate(const Definition& d, const std::vector<std::vector<uint
 }
 
 std::vector<cf> synthLoop(const Definition& d, double fs, int frames, uint32_t seed) {
-    uint32_t rng = seed | 1;
+    SynthOptions o;
+    o.frames = frames;
+    o.seed = seed;
+    return synthLoop(d, fs, o);
+}
+
+std::vector<cf> synthLoop(const Definition& d, double fs, const SynthOptions& o) {
+    uint32_t rng = o.seed | 1;
     std::vector<std::vector<uint8_t>> fr;
-    for (int i = 0; i < std::max(1, frames); i++) fr.push_back(randomFrame(d, rng));
+    for (int i = 0; i < std::max(1, o.frames); i++) fr.push_back(randomFrame(d, rng));
     GenOptions g;
     g.fs = fs;
-    g.snrDb = 200;
-    g.seed = seed;
+    g.snrDb = o.snrDb;
+    g.cfoHz = o.cfoHz;
+    g.channel = o.channel;
+    g.seed = o.seed;
+    if (o.continuous) g.gapSymbols = 0;
     return generate(d, fr, g);
 }
 

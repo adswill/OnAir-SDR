@@ -78,9 +78,9 @@ print(len(modes), 'modes', len(groups), 'groups')
 # Why a mode does less on a phone (ModeDef.note; the texts are R.string.mode_note_*, see ModeNotes.kt). Families of the desktop table:
 NOTE_DESKTOP, NOTE_PICTURE, NOTE_SOUND, NOTE_VOICE, NOTE_IMAGE, NOTE_AUTO = 1, 2, 3, 4, 5, 6
 FAMILY_NOTE = {999: NOTE_DESKTOP, 19999: NOTE_DESKTOP, 209: NOTE_DESKTOP}
-for f in (0, 1, 3, 4, 6, 7, 40, 154, 8, 47, 101): FAMILY_NOTE[f] = NOTE_PICTURE       # TV: FFmpeg is not in the Android build, analogue pictures have no panel
-for f in (2, 10, 21, 22): FAMILY_NOTE[f] = NOTE_SOUND                               # DAB+, DRM, HD Radio, CDR: their audio codecs are not in the build
-for f in (9, 38, 50, 180, 45, 46, 79, 31, 33, 128): FAMILY_NOTE[f] = NOTE_VOICE      # digital voice: user-installed codec plug-ins (not available on Android)
+# TV (group 0): no note. TvPanel plays the picture and sound (MediaCodec) and AnalogTvController the analogue pictures, so NOTE_PICTURE is retired (ModeNotesTest).
+for f in (2, 10, 21, 22): FAMILY_NOTE[f] = NOTE_SOUND                               # DAB+, DRM, HD Radio, CDR: DRM xHE-AAC is built in, DRA+ is an add-on, the rest needs what the phone decodes
+for f in (9, 38, 50, 180, 45, 46, 79, 31, 33, 128): FAMILY_NOTE[f] = NOTE_VOICE      # digital voice: user-installed codec plug-ins (Settings > Codecs imports them)
 for f in (15, 59, 60, 80, 230, 231, 232, 233, 234, 64, 235, 236, 206): FAMILY_NOTE[f] = NOTE_IMAGE   # pictures are decoded, the phone has no picture panel yet
 
 def note_of(m):

@@ -317,9 +317,8 @@
     <string name="battery_ok">Background running is allowed</string>
     <string name="battery_hint">Android may stop a long decode to save battery. Tap to let OnAir SDR keep running.</string>
     <string name="mode_note_desktop">Not available on Android: this needs the desktop program\'s own screens.</string>
-    <string name="mode_note_picture">Shows signal, lock and service information. No picture or TV sound on Android: the video decoders are not in this build.</string>
-    <string name="mode_note_sound">Shows signal and programme data. Compressed audio (DAB+, xHE-AAC, HD Radio) needs a codec that is not in this build.</string>
-    <string name="mode_note_voice">Calls and data are decoded. Voice needs a codec plug-in, which the Android app cannot load yet.</string>
+    <string name="mode_note_sound">Shows signal and programme data. Audio plays when the app or your phone can decode it: DRM xHE-AAC is built in, CDR needs the DRA+ add-on.</string>
+    <string name="mode_note_voice">Calls and data are decoded. Voice plays once you import a codec plug-in in Settings, Codecs.</string>
     <string name="mode_note_image">Picture data is decoded. The phone has no picture view yet, see the results for the progress.</string>
     <string name="mode_note_auto">On Android this opens the first receiver of the family; the automatic detector is on the desktop.</string>
     <string name="mode_note_heavy">Heavy: wideband, most phones cannot decode this in real time. It may lose lock or drop data.</string>

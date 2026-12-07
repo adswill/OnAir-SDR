@@ -114,5 +114,42 @@ int main() {
         CHECK(e.running(), "key flood handled");
         CHECK(e.render().ops[1].text == "Press red", "short text kept under the limit");
     }
+    {   // Hotspot / PushButton: arrows move the highlight, Select and a click raise IsSelected; the files come from a synthetic DSM-CC object carousel
+        const std::string g = "m";
+        auto hs = [&](int num, int tag, int x, int y) { return cons(2, tag, {ext(g, num), ints2(76, 100, 40), ints2(77, x, y)}); };
+        auto shown = [&](int num, const char* t, int y) { return cons(2, 29, {ext(g, num), ints2(76, 200, 30), ints2(77, 300, y), inl(t), ctxBool(56, false)}); };
+        const int kHighOn = 17, kSel = 21;
+        std::vector<MhegNode> items = {hs(1, 26, 50, 50), hs(2, 28, 300, 50), hs(3, 28, 50, 300),
+                                       shown(11, "Weather", 10), shown(12, "Stocks", 40), shown(13, "News", 70), shown(14, "Focus", 100),
+                                       link(21, g, integer(1), kSel, 0, false, {act(115, integer(11))}),
+                                       link(22, g, integer(2), kSel, 0, false, {act(115, integer(12))}),
+                                       link(23, g, integer(3), kSel, 0, false, {act(115, integer(13))}),
+                                       link(24, g, integer(2), kHighOn, 0, false, {act(115, integer(14))})};
+        std::vector<DsmccTestFile> cf = {{"a", mhegEncode(cons(2, 0, {ext("a", 0), cons(2, 5, {transitionTo("m")})}))},
+                                         {"m", mhegEncode(cons(2, 1, {ext(g, 0), cons(2, 8, items), ctxInt(51, 4), ints2(52, 720, 576)}))}};
+        DsmccCarousel car;
+        for (auto& sec : buildObjectCarousel(cf, 7, 64, true)) car.section(sec.data(), (int)sec.size());
+        std::map<std::string, std::vector<uint8_t>> m;
+        for (auto& f : car.files()) m[f.path] = f.data;
+        CHECK(m.count("a") && m.count("m"), "carousel download delivers the application files");
+        MhegEngine e(fetchFrom(m));
+        CHECK(e.start("a", 0) && e.scene() == "m", "application starts from the carousel files");
+        CHECK(e.render().interactive == 3, "three interactive items");
+        e.key(MhegKeys::Select); e.step(1);
+        CHECK(texts(e.render()).empty(), "Select without a highlight selects nothing");
+        e.key(MhegKeys::Right); e.step(2);   // first key highlights the first item
+        CHECK(e.render().focus == 1, "first arrow key highlights the first item");
+        e.key(MhegKeys::Right); e.step(3);
+        CHECK(e.render().focus == 2 && texts(e.render()) == "[Focus]", "Right moves to the item on the right, HighlightOn fires");
+        e.key(MhegKeys::Select); e.step(4);
+        CHECK(texts(e.render()) == "[Stocks][Focus]", "Select raises IsSelected on the highlighted item (%s)", texts(e.render()).c_str());
+        e.key(MhegKeys::Left); e.key(MhegKeys::Down); e.step(5);
+        CHECK(e.render().focus == 3, "Left then Down reaches the item below");
+        e.click(60, 60); e.step(6);
+        CHECK(e.render().focus == 1 && texts(e.render()).find("Weather") != std::string::npos, "a click selects the item under the pointer");
+        e.click(600, 500); e.step(7);
+        CHECK(e.render().focus == 1, "a click on empty space changes nothing");
+        CHECK(e.running(), "still running");
+    }
     return testSummary("mheg_engine");
 }

@@ -106,11 +106,7 @@ inline sock_t tcpConnect(const std::string& host, int port, int timeoutMs, std::
             const bool pending = errno == EINPROGRESS;
 #endif
             if (pending) {
-                fd_set wr, ex;
-                FD_ZERO(&wr); FD_SET(s, &wr);
-                FD_ZERO(&ex); FD_SET(s, &ex);
-                timeval tv{timeoutMs / 1000, (timeoutMs % 1000) * 1000};
-                const int n = select((int)s + 1, nullptr, &wr, &ex, &tv);
+                const int n = sockWait(s, true, timeoutMs);
                 if (n == 0) timedOut = true;
                 else if (n > 0) {
                     int soErr = 0;

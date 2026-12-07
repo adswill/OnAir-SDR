@@ -313,6 +313,75 @@ int main() {
         CHECK(closeCode(w.recv(400)) == 1003, "binary refused");
     }
     srv.stop();
+
+    // X3-10: a header that may only appear once is refused when it is sent twice
+    {
+        WebServer ds(hub);
+        WebServerConfig dc = c;
+        CHECK(ds.start(dc), "dup-header server start");
+        const int dp = ds.status().port;
+        CHECK(status(http(dp, "GET /web/v1/info HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: evil.example\r\n\r\n")) == 400, "duplicate Host refused");
+        CHECK(status(http(dp, "GET /web/v1/info HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://a\r\nOrigin: http://b\r\n\r\n")) == 400, "duplicate Origin refused");
+        CHECK(status(http(dp, "GET /web/v1/info HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: a\r\nAccept: b\r\n\r\n")) == 200, "a repeated ordinary header is fine");
+        ds.stop();
+    }
+    // X3-9: stop() does not leave a connection thread behind: a client that sits half-way through its request is woken and joined at once
+    {
+        WebServer ss(hub);
+        WebServerConfig sc = c;
+        CHECK(ss.start(sc), "stop-test server start");
+        sock_t stuck = dial(ss.status().port);
+        dect2::sockSend(stuck, "GET / HT", 8);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        const auto t0 = std::chrono::steady_clock::now();
+        ss.stop();
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(ms < 2000, "stop() with a stuck connection took %lld ms", (long long)ms);
+        CHECK(!ss.status().listening && ss.status().connections == 0, "stopped, no connection left (%d)", ss.status().connections);
+        dect2::sockClose(stuck);
+        // and it can start again on a fresh Impl state
+        CHECK(ss.start(sc), "restart after stop");
+        CHECK(status(get(ss.status().port, "/web/v1/info")) == 200, "serves after a restart");
+        ss.stop();
+    }
+    // X3-8: behind a trusted proxy every listener comes from loopback; the per-address cap counts the forwarded address instead
+    {
+        WebServer px(hub);
+        WebServerConfig pc = c;
+        pc.trustProxy = true; pc.maxConnPerIp = 2;
+        CHECK(px.start(pc), "proxy cap server start");
+        const int pp = px.status().port;
+        std::vector<sock_t> idle;   // six connections that have not sent their request yet: all from 127.0.0.1
+        for (int i = 0; i < 6; i++) idle.push_back(dial(pp));
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        auto info = [&](const char* xff) { return status(http(pp, std::string("GET /web/v1/info HTTP/1.1\r\nHost: pi.example.ts.net\r\nX-Forwarded-For: ") + xff + "\r\n\r\n")); };
+        CHECK(info("203.0.113.9") == 200, "listeners behind the proxy are not capped by the proxy's own address (%d)", info("203.0.113.9"));
+        for (sock_t k : idle) dect2::sockClose(k);
+        // two held WebSocket connections of one forwarded address, a third is refused with 429; another address is let in
+        auto wsHold = [&](const char* xff) {
+            sock_t k = dial(pp);
+            const std::string rq = std::string("GET /web/v1/ws HTTP/1.1\r\nHost: pi.example.ts.net\r\nOrigin: https://pi.example.ts.net\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                                "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nX-Forwarded-For: ") + xff + "\r\n\r\n";
+            dect2::sockSend(k, rq.data(), rq.size());
+            return k;
+        };
+        sock_t h1 = wsHold("198.51.100.7"), h2 = wsHold("198.51.100.7");
+        const std::string r1 = readFor(h1, 400, 12), r2 = readFor(h2, 400, 12);
+        CHECK(r1.find("101") != std::string::npos && r2.find("101") != std::string::npos, "two connections of one forwarded address are let in");
+        sock_t h3 = wsHold("198.51.100.7");
+        CHECK(status(readFor(h3, 500)) == 429, "the third connection of that forwarded address is refused");
+        CHECK(info("198.51.100.8") == 200, "another forwarded address is not affected");
+        dect2::sockClose(h1); dect2::sockClose(h2); dect2::sockClose(h3);
+        px.stop();
+    }
+    // X3-12: filling the failed-login table with other addresses does not lift a block
+    {
+        FailLimiter fl;
+        for (int i = 0; i < 5; i++) fl.fail("10.0.0.1", 100.0);
+        CHECK(fl.blocked("10.0.0.1", 101.0), "five failures block");
+        for (int i = 0; i < 6000; i++) fl.fail("192.0.2." + std::to_string(i), 101.0);
+        CHECK(fl.blocked("10.0.0.1", 102.0), "the block survives a flood of other addresses");
+    }
     fs::remove_all(tmp);
     return testSummary("web_server");
 }

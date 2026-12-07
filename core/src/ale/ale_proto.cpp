@@ -163,6 +163,16 @@ void Assembler::add(const Word& w) {
     open_ = true;
 }
 
+const char* cmdName(char k) {
+    switch (k) {   // the command letters the public ALE documents give (FED-STD-1045 / MIL-STD-188-141 family); others stay "CMD x"
+    case 'a': return "LQA";
+    case 'd': return "DTM data text message";
+    case 'r': return "LQA report";
+    case 't': return "Scheduling command";
+    default: return nullptr;
+    }
+}
+
 Call Assembler::finish() {
     close();
     Call c;
@@ -187,7 +197,9 @@ Call Assembler::finish() {
                 } else {
                     uint32_t v = 0;
                     for (size_t i = 1; i < f.text.size() && i < 3; i++) v = (v << 7) | (uint32_t)(f.text[i] & 0x7F);
-                    snprintf(b, sizeof b, "CMD %c 0x%04X", k, v);
+                    const char* nm = cmdName((char)k);
+                    if (nm) snprintf(b, sizeof b, "%s (CMD %c) 0x%04X", nm, k, v);
+                    else snprintf(b, sizeof b, "CMD %c 0x%04X", k, v);
                 }
                 addU(c.cmds, b);
             } else if (f.text != lastAmd) {   // an AMD text (once, however often it was repeated)

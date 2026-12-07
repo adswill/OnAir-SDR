@@ -130,9 +130,7 @@ struct RigctlServer::Impl {
         }
         sockSetNonBlocking(ls, true);
         while (!quit) {
-            fd_set rd; FD_ZERO(&rd); FD_SET(ls, &rd);
-            timeval tv{0, 50000};
-            if (select((int)ls + 1, &rd, nullptr, nullptr, &tv) > 0) {
+            if (sockWait(ls, false, 50) > 0) {
                 sockaddr_in pa{}; socklen_t pl = sizeof pa;
                 const sock_t k = accept(ls, (sockaddr*)&pa, &pl);
                 if (k != kBadSock) {

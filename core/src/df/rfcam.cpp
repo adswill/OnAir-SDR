@@ -123,13 +123,15 @@ CamResult analyse(const Frame& x, const Array& arr, double centerHz, double fs, 
         for (auto& v : r.a) v /= cnt;
         Options o = opt.df;
         o.compassOffsetDeg = opt.df.compassOffsetDeg;
+        o.snapshots = (int)std::min<double>(cnt, 1e9);
         br.res = estimate(r, arr, lam, o);
         const auto& ev = br.res.eigenvalues;
-        if (ev.size() >= 3) {
+        if (ev.size() >= 2) {
+            // noise from the eigenvalues past the dominant one (the second one for a 2-element array); the signal is what rises above it
             std::vector<double> rest(ev.begin() + 1, ev.end());
             std::sort(rest.begin(), rest.end());
             const double noise = std::max(rest[rest.size() / 2], 1e-30);
-            br.snrDb = 10 * std::log10(std::max(ev[0], 1e-30) / noise);
+            br.snrDb = 10 * std::log10(std::max(ev[0] - noise, 1e-30) / noise);
         }
         br.weight = std::clamp((br.snrDb - opt.minSnrDb) / 20.0, 0.0, 1.0);
         out.bands.push_back(std::move(br));

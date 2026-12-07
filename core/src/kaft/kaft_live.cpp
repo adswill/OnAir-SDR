@@ -103,6 +103,7 @@ struct KaftLiveReceiver::Impl {
     void newReceiver() {
         kaft::ReceiverConfig rc;
         rc.maxPayload = kMaxFileBytes;
+        rc.log = [this](const std::string& m) { say(m); };
         rcv = std::make_unique<kaft::Receiver>(rc);
     }
 

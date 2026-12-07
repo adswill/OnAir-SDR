@@ -32,6 +32,7 @@ public:
     bool flag(const std::string& key, bool def) const;
     std::map<std::string, std::string> all() const;
     void load(const std::map<std::string, std::string>& v);
+    std::string manifestVersion() const { return m_.version; }
 private:
     const Manifest m_;
     mutable std::mutex mu_;

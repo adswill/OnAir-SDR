@@ -501,7 +501,7 @@ static void refusalChecks() {
         fake.devs[0].model = 2;
         auto src = makeNativeSource(findRx888());
         std::string err;
-        CHECK(!src->start(s, ring, err) && err.find("OnAir drives those two only") != std::string::npos, "model 2: %s", err.c_str());
+        CHECK(!src->start(s, ring, err) && err.find("OnAir SDR drives those two only") != std::string::npos, "model 2: %s", err.c_str());
     }
     {   // unplugged between the list and the start
         fake.reset();

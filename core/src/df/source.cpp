@@ -1,4 +1,5 @@
 #include "dect2/df/source.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -70,7 +71,7 @@ static bool readMeta(const std::string& path, int& ch, double& fs, double& fc) {
         return true;
     };
     double v;
-    if (num("\"core:num_channels\"", v)) ch = (int)v;
+    if (num("\"core:num_channels\"", v)) ch = (v >= 1 && v <= 32 && v == std::floor(v)) ? (int)v : -1;   // -1: refused
     if (num("\"core:sample_rate\"", v)) fs = v;
     if (num("\"core:frequency\"", v)) fc = v;
     return true;
@@ -85,16 +86,19 @@ FileMultiChannelSource::FileMultiChannelSource(const std::string& path, int chan
         data = base + ".sigmf-data";
         int ch = 0; double f1 = 0, f2 = 0;
         if (readMeta(base + ".sigmf-meta", ch, f1, f2)) {
+            if (ch < 0) { n_ = 0; return; }   // a channel count outside 1..32 in the metadata: no source
             if (n_ <= 0 && ch > 0) n_ = ch;
             if (fs_ <= 0 && f1 > 0) fs_ = f1;
             if (fc_ <= 0 && f2 > 0) fc_ = f2;
         }
     }
+    if (n_ > 32) n_ = 0;
     if (n_ > 0) f_ = fopen(data.c_str(), "rb");
 }
 FileMultiChannelSource::~FileMultiChannelSource() { if (f_) fclose((FILE*)f_); }
 bool FileMultiChannelSource::read(Frame& out, size_t n) {
-    if (!f_ || n_ <= 0) return false;
+    if (!f_ || n_ <= 0 || n_ > 32) return false;
+    n = std::min<size_t>(n, 1u << 20);
     std::vector<float> buf(n * n_ * 2);
     size_t got = fread(buf.data(), sizeof(float) * 2 * n_, n, (FILE*)f_);
     if (!got) return false;
@@ -162,7 +166,7 @@ static bool jsonNum(const std::string& s, const char* key, double& v) {
     while (p < s.size() && (s[p] == ' ' || s[p] == '"')) p++;
     char* e = nullptr;
     v = strtod(s.c_str() + p, &e);
-    return e != s.c_str() + p;
+    return e != s.c_str() + p && std::isfinite(v);   // "nan" and "inf" parse with strtod and are not numbers here
 }
 
 ImportedBearing parseKrakenDoaLine(const std::string& line) {
@@ -178,7 +182,8 @@ ImportedBearing parseKrakenDoaLine(const std::string& line) {
         for (auto k : ck) if (jsonNum(line, k, v)) { r.confidence = v > 1.0 ? v / 100.0 : v; break; }
         const char* fk[] = {"freq", "frequency", "freq_hz", "center_freq"};
         for (auto k : fk) if (jsonNum(line, k, v)) { r.freqHz = v < 1e5 ? v * 1e6 : v; break; }
-        if (jsonNum(line, "latitude", r.latDeg) && jsonNum(line, "longitude", r.lonDeg)) r.hasPos = true;
+        if (jsonNum(line, "latitude", r.latDeg) && jsonNum(line, "longitude", r.lonDeg) && std::fabs(r.latDeg) <= 90.0 && std::fabs(r.lonDeg) <= 180.0) r.hasPos = true;
+        r.confidence = std::clamp(r.confidence, 0.0, 1.0);
         return r;
     }
     // CSV: skip a leading timestamp (first field, large number), then bearing, confidence
@@ -188,12 +193,15 @@ ImportedBearing parseKrakenDoaLine(const std::string& line) {
     while (std::getline(ss, tok, ',')) {
         char* e = nullptr;
         double x = strtod(tok.c_str(), &e);
-        if (e != tok.c_str()) f.push_back(x);
+        if (e != tok.c_str()) {
+            if (!std::isfinite(x)) return r;   // a nan or inf field makes the line unusable (skipping it would shift the columns)
+            f.push_back(x);
+        }
     }
     size_t i = (!f.empty() && f[0] > 1e8) ? 1 : 0;
     if (f.size() < i + 1) return r;
     r.bearingDeg = wrap360(f[i]); r.ok = true;
-    if (f.size() > i + 1) r.confidence = f[i + 1] > 1.0 ? f[i + 1] / 100.0 : f[i + 1];
+    if (f.size() > i + 1) r.confidence = std::clamp(f[i + 1] > 1.0 ? f[i + 1] / 100.0 : f[i + 1], 0.0, 1.0);
     return r;
 }
 

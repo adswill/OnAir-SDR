@@ -69,6 +69,7 @@ public:
     StartOptions o;
     Manifest man;
     pid_t pid = -1;
+    std::mutex pidMu;                    // guards pid: the watchdog kills and stop() reaps, so the number must not be reused in between
     int toChild = -1, fromChild = -1;
     std::atomic<int> st{(int)RunState::Starting};
     std::atomic<bool> stopping{false}, joined{false};
@@ -145,10 +146,11 @@ public:
         stopping = true;
         if (pid > 0 && st.load() == (int)RunState::Running) { std::vector<uint8_t> m; wirePut(m, Wire::ToChildQuit, {}); std::lock_guard<std::mutex> lk(mu); out.push_front(std::move(m)); cv.notify_all(); }
         // give a healthy helper a moment to leave, then end it
-        if (pid > 0) {
-            for (int i = 0; i < 50; i++) { int s; if (waitpid(pid, &s, WNOHANG) == pid) { pid = -1; break; } std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
-            if (pid > 0) { kill(pid, SIGKILL); int s; waitpid(pid, &s, 0); pid = -1; }
+        for (int i = 0; i < 50; i++) {
+            { std::lock_guard<std::mutex> pl(pidMu); if (pid <= 0) break; int s; if (waitpid(pid, &s, WNOHANG) == pid) { pid = -1; break; } }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
+        { std::lock_guard<std::mutex> pl(pidMu); if (pid > 0) { kill(pid, SIGKILL); int s; waitpid(pid, &s, 0); pid = -1; } }
         { std::lock_guard<std::mutex> lk(mu); cv.notify_all(); }
         if (toChild >= 0) { ::close(toChild); toChild = -1; }
         if (writer.joinable()) writer.join();
@@ -222,9 +224,10 @@ public:
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             bool hung = false;
             { std::lock_guard<std::mutex> lk(mu); hung = !pending.empty() && nowNs() - pending.front() > limit; }
-            if (hung && pid > 0) {
+            if (hung) {
                 fail(RunState::Hung, "the plugin stopped answering for more than " + std::to_string((int)o.watchdogSeconds) + " s; its helper process was killed");
-                kill(pid, SIGKILL);
+                std::lock_guard<std::mutex> pl(pidMu);
+                if (pid > 0) kill(pid, SIGKILL);   // under the lock: stop() may have reaped the child and the number may be free
                 return;
             }
         }

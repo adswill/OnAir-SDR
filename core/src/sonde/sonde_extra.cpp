@@ -244,7 +244,11 @@ private:
         if (dateY_ && o.hasTime) {
             struct tm tmv; std::memset(&tmv, 0, sizeof tmv);
             tmv.tm_year = dateY_ - 1900; tmv.tm_mon = dateM_ - 1; tmv.tm_mday = dateD_; tmv.tm_hour = f[4]; tmv.tm_min = f[5]; tmv.tm_sec = f[6];
+#ifdef _WIN32
+            o.unixTime = (double)_mkgmtime(&tmv);
+#else
             o.unixTime = (double)timegm(&tmv);
+#endif
         }
         // 5.0 (#733): the T and RH words some sondes send are empty or out of range; the calibrated temperature comes from the raw ADC reading and the
         // NTC and ADC polynomials sent in config sub-frames 0 to 5 (get_ptu() in mp3h1mod.c, radiosonde_auto_rx, GPL-3.0, from zilog80's RS)
@@ -632,7 +636,12 @@ std::vector<uint8_t> imetSymbols(const SondeTruth& t) {
 
 // the date word of sub-frame 0xF: day, month and two-digit year as decimal digits (dd mm yy)
 static uint32_t mrzDateWord(double unixTime) {
-    time_t tt = (time_t)unixTime; struct tm g; gmtime_r(&tt, &g);
+    time_t tt = (time_t)unixTime; struct tm g;
+#ifdef _WIN32
+    gmtime_s(&g, &tt);
+#else
+    gmtime_r(&tt, &g);
+#endif
     return (uint32_t)(g.tm_mday * 10000 + (g.tm_mon + 1) * 100 + (g.tm_year + 1900) % 100);
 }
 

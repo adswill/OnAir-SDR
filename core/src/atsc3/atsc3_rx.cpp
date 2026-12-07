@@ -34,9 +34,12 @@ void Atsc3Rx::start() {
         DIAG_DEBUG(994974, "The ATSC 3.0 receiver was not started because no sample rate is set (%.0f), so it stays idle.", rate_);
         return;
     }
-    rx_.reset(new Atsc3Receiver());
-    rx_->remux().setRealtime(paced_);
-    sync_.reset(new Atsc3Sync(rate_, rx_.get()));
+    {
+        std::lock_guard<std::mutex> lk(rxMu_);
+        rx_.reset(new Atsc3Receiver());
+        rx_->remux().setRealtime(paced_);
+        sync_.reset(new Atsc3Sync(rate_, rx_.get()));
+    }
     sync_->setThreads(std::max(2, std::min(4, (int)std::thread::hardware_concurrency() / 2)));
     if (allPlps_) rx_->setDecodeAllPlps(true);
     if (guideOnly_) rx_->setGuideOnly(true);
@@ -59,6 +62,7 @@ void Atsc3Rx::stop() {
     if (sync_) sync_->flush();   // frames still being decoded on the worker threads reach the receiver before it is stopped
     if (rx_) rx_->stop();   // wakes the transport stream reader
     if (pump_.joinable()) pump_.join();
+    std::lock_guard<std::mutex> lk(rxMu_);   // a selectService that is running finishes before the receiver goes
     sync_.reset();
     rx_.reset();
 }
@@ -97,12 +101,16 @@ void Atsc3Rx::feed(const cf32* x, size_t n) {
 
 void Atsc3Rx::selectService(int id) {
     want_ = id;
+    std::lock_guard<std::mutex> lk(rxMu_);
+    if (rx_ && useHook_) useHook_();
     if (rx_ && id >= 0) rx_->selectService(id);
     if (rx_ && id < 0) rx_->setAutoSelect(true);
 }
 
 void Atsc3Rx::setDecodeAllPlps(bool on) {
     allPlps_ = on;
+    std::lock_guard<std::mutex> lk(rxMu_);
+    if (rx_ && useHook_) useHook_();
     if (rx_) rx_->setDecodeAllPlps(on);
 }
 

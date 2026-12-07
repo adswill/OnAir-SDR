@@ -34,6 +34,7 @@ struct Opts {
     double gain = 1.0;
     double fadeDepth = 0, fadeHz = 0.3;   // slow amplitude fading: envelope 1 + depth * sin, normalised to a mean of 1
     uint32_t noiseSeed = 7;
+    bool keyedTones = false;     // start and stop tones as stations send them: the carrier keyed black/white at the tone rate
 };
 
 // Mistuning of a USB signal shifts every tone by the same number of Hz; the source cannot do that itself, so the audio
@@ -68,6 +69,7 @@ inline std::vector<float> hilbertShift(const std::vector<float>& x, double fs, d
 inline std::vector<float> makeAudio(const Opts& o) {
     FaxAudioSource src(o.rate * (1.0 + o.ppm * 1e-6), o.ioc, o.lpm, o.lines, o.seed);
     src.setTiming(5, o.phasingS, 5, 1);
+    src.setKeyedTones(o.keyedTones);
     const double lineS = 60.0 / o.lpm;
     double secs = o.seconds > 0 ? o.seconds : 5 + std::round(o.phasingS * o.lpm / 60.0) * lineS + lineS + o.lines * lineS + 6.5;
     const size_t n = static_cast<size_t>(secs * o.rate);

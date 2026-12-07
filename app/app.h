@@ -161,7 +161,7 @@ using SavedChannel = plat::Channel;
 // parts of the window the tour points at
 enum WizTarget { TgNone = 0, TgSwitch, TgToolbar, TgMain, TgRight, TgConst, TgCount };
 
-constexpr int kNumFamilies = 912;   // App::family runs from 0 to kNumFamilies - 1
+constexpr int kNumFamilies = 913;   // App::family runs from 0 to kNumFamilies - 1
 constexpr int kShortwaveFamily = 212;   // Shortwave (engine standard 213): the general receiver with one-click HF decoders
 // The two modes that listen with the General receiver's screen (app/general): the General receiver and Shortwave
 inline bool isGeneralFamily(int f) { return f == 55 || f == kShortwaveFamily; }
@@ -353,7 +353,7 @@ struct App {
     int isdbtBwMhz = 0;       // ISDB-T channel width: 6 MHz (Japan, the Americas), 7, 8 MHz (the Maldives); 0 = automatic
     bool atvFm = false;       // analog TV: FM video as analog FPV links send it (20 Msps), not the amplitude modulated broadcast signal
     int atvNbtv = 0;          // analog TV: 0 television, 1 NBTV / mechanical TV on AM, 2 the same on narrow FM (the audio is the picture)
-    int atvNbtvLines = 32;    // NBTV / mechanical: lines (24 .. 240) and pictures a second; 32 at 12.5 is the NBTVA standard
+    int atvNbtvLines = 32;    // NBTV / mechanical: lines (24 .. 300) and pictures a second; 32 at 12.5 is the NBTVA standard
     float atvNbtvFps = 12.5f;
     bool identifyTool = false;   // the Identify tool (key I): a click or a drag on the spectrum identifies the signal instead of tuning (never saved)
     bool wideFollow = false;  // a trunking follower runs the whole-span bank for its granted channels only (Engine::setWideFollow); set by the mode, every frame
@@ -1155,6 +1155,7 @@ void wiresharkWindow(App& a);      // app/wirecap/wireshark_ui.cpp: one switch p
 void loadWiresharkPrefs(App& a);
 void saveWiresharkPrefs(const App& a);
 void echolinkWindow(App& a);       // app/echolink/echolink_ui.cpp: the EchoLink client window
+void tetraShutdown();              // tetra_ui.cpp: the TETRA voice codec plug-in is closed and its sound card stopped (the program's end, #800)
 void echolinkShutdown();           // its connection ends (BYE, log-out) and its sound cards close
 void feedsWindow(App& a);          // feeds_ui.cpp: the "Data feeds" window (View > Data feeds)
 void swarmWindow(App& a);          // swarm_ui.cpp: the "LAN swarm" window (View > LAN swarm)

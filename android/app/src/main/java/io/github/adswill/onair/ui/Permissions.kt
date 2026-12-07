@@ -19,7 +19,7 @@ import io.github.adswill.onair.diag.AppLog
  * Android version has it; anything else counts as granted, so callers never need version checks.
  *
  *  - NOTIFICATIONS (Android 13+): the foreground service's notification. Asked on the first start; the receiver runs either way.
- *  - RECORD_AUDIO: audio-input modes (sound card / microphone as a source). Not declared yet: the modes agent declares it with its mode.
+ *  - RECORD_AUDIO: audio-input modes (sound card / microphone as a source). Declared in the manifest (with FOREGROUND_SERVICE_MICROPHONE for the service).
  *  - LOCATION: direction finding and look angles later. Not declared yet.
  *  - USB radios use UsbManager.requestPermission per device, not a runtime permission: the USB agent adds it next to the device code.
  */

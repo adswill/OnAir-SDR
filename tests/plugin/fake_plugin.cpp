@@ -4,6 +4,7 @@
 // A fake plugin for the plugin tests. Its behaviour follows the mode id it is created with. Compiled twice: normally, and with FAKE_BADABI
 // (claims plugin ABI 99, which the host must refuse).
 #include "onair_plugin.h"
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -64,7 +65,10 @@ void process(void* p, const float*, uint32_t n, const OnAirIqMeta* m) {
 void configure(void* p, double c, double r) { auto* f = (F*)p; char t[64]; snprintf(t, sizeof t, "%.0f %.0f", c, r); f->h->result_log(f->h->ctx, t); }
 void onEvent(void* p, const OnAirEvent* e) { auto* f = (F*)p; f->h->result_log(f->h->ctx, e->type); }
 
-#ifdef FAKE_BADABI
+#ifdef FAKE_SHORTVT
+// struct_size ends exactly where process_iq begins: the process_iq slot is outside the table the plugin declared (it holds a real function in memory)
+const OnAirPluginVTable kVt = {offsetof(OnAirPluginVTable, process_iq), ONAIR_PLUGIN_ABI_VERSION, ONAIR_CAP_IQ_SINK, "fake", create, destroy, configure, process, nullptr, nullptr, nullptr};
+#elif defined(FAKE_BADABI)
 const OnAirPluginVTable kVt = {sizeof(OnAirPluginVTable), 99, ONAIR_CAP_IQ_SINK, "fake", create, destroy, configure, process, nullptr, nullptr, nullptr};
 #else
 const OnAirPluginVTable kVt = {sizeof(OnAirPluginVTable), ONAIR_PLUGIN_ABI_VERSION, ONAIR_CAP_IQ_SINK | ONAIR_CAP_EVENTS, "fake", create, destroy, configure, process, onEvent, nullptr, nullptr};

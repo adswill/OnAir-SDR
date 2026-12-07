@@ -3,9 +3,12 @@
 
 #include "dect2/common/thread_name.h"
 #include "dect2/net/nettuner.h"
+#include "dect2/net/net_proto.h"
 #include "dect2/tv/hls.h"
 #include "dect2/common/platform.h"
 #include "netcompat.h"
+#include "tcp_client.h"
+#include "worker_set.h"
 #include "dect2/common/timecompat.h"
 #ifndef _WIN32
 #include <ifaddrs.h>
@@ -21,6 +24,7 @@
 #include <memory>
 #include <mutex>
 #include <random>
+#include <set>
 #include <thread>
 #include <ctime>
 
@@ -28,6 +32,9 @@ namespace dect2 {
 
 namespace {
 constexpr size_t kMaxQueueBytes = 6u << 20;   // a client that falls this far behind loses its oldest data instead of stalling the receiver
+constexpr int kMaxConnections = 32;           // client threads at once: more are closed at once (a flood of idle connections would otherwise take every thread and descriptor)
+constexpr int kRequestTimeoutMs = 5000;       // a client has this long, in all, to send its request line and headers
+constexpr size_t kMaxHls = 4;                 // HLS pipelines at once (each is a thread and a 6 MiB queue)
 constexpr size_t kCatchUpBytes = 1u << 20;    // more than this waiting for a client: its pacing is switched off until it has caught up
 
 std::string xmlEscape(const std::string& s) {
@@ -37,7 +44,7 @@ std::string xmlEscape(const std::string& s) {
     }
     return o;
 }
-std::string jsonEscape(const std::string& s) {
+std::string tunerJsonEscape(const std::string& s) {
     std::string o;
     for (unsigned char c : s) {
         if (c == '"' || c == '\\') { o += '\\'; o += (char)c; }
@@ -82,6 +89,9 @@ struct NetTuner::Impl {
     std::atomic<bool> running{false};
     sock_t lsock = kBadSock;
     std::thread acceptor;
+    WorkerSet workers;                   // the connection threads: joined in stop()
+    std::mutex cmu;                      // connFds
+    std::set<sock_t> connFds;            // sockets of the connection threads that are open, so stop() can wake every one of them
     mutable std::mutex mu;               // clients_, error
     std::list<std::shared_ptr<Client>> clients;
     std::atomic<uint64_t> sent{0};
@@ -100,6 +110,11 @@ struct NetTuner::Impl {
     std::mutex hmu;
     std::map<int, std::shared_ptr<HlsEntry>> hls;
 
+    void closeConn(sock_t fd) {
+        std::lock_guard<std::mutex> lk(cmu);   // under the lock: stop() never shuts down a descriptor number that has been closed and reused
+        connFds.erase(fd);
+        sockClose(fd);
+    }
     void dropHls(const std::shared_ptr<HlsEntry>& e) {
         e->quit = true;
         e->client->cv.notify_all();
@@ -113,11 +128,13 @@ struct NetTuner::Impl {
             if (idle || !running) { dropHls(it->second); it = hls.erase(it); } else ++it;
         }
     }
-    std::shared_ptr<HlsEntry> hlsFor(int sid) {
+    // create: only a keyed playlist request for a service that exists may start a pipeline; a segment request only finds one that is running
+    std::shared_ptr<HlsEntry> hlsFor(int sid, bool create) {
         std::lock_guard<std::mutex> lk(hmu);
         pruneHls();
         auto it = hls.find(sid);
         if (it != hls.end()) return it->second;
+        if (!create || !running || hls.size() >= kMaxHls) return nullptr;
         auto e = std::make_shared<HlsEntry>();
         e->client = std::make_shared<Client>();
         e->client->sid = sid;
@@ -155,12 +172,13 @@ struct NetTuner::Impl {
     }
 
     // /hls/<service>/index.m3u8 and the segments next to it
-    void serveHls(const std::string& path, const std::function<void(int, const char*, const std::string&)>& reply) {
+    void serveHls(const std::string& path, bool known, const std::function<void(int, const char*, const std::string&)>& reply) {
         const size_t slash = path.find('/', 5);
         if (slash == std::string::npos) { reply(404, "text/plain", "not found"); return; }
         const int sid = atoi(path.c_str() + 5);
         const std::string name = path.substr(slash + 1);
-        auto e = hlsFor(sid);
+        auto e = hlsFor(sid, name == "index.m3u8" && known);
+        if (!e) { reply(name == "index.m3u8" && known ? 503 : 404, "text/plain", name == "index.m3u8" && known ? "too many streams at once" : "not found"); return; }
         std::string body, type;
         // the first request starts the pipeline: give it time to produce the first segments
         for (int i = 0; i < 100 && running; i++) {
@@ -198,7 +216,7 @@ struct NetTuner::Impl {
 
     bool authorised(const std::string& query) const {
         if (cfg.key.empty()) return true;
-        return query.find("key=" + cfg.key) != std::string::npos;
+        return netp::ctEqual(netp::queryParam(query, "key"), cfg.key);   // the whole parameter, not a piece of the query
     }
 
     static std::string respond(int code, const char* type, const std::string& body) {
@@ -209,17 +227,28 @@ struct NetTuner::Impl {
 
     void serve(sock_t fd) {
         char buf[4096]; size_t have = 0;
+        sockRecvTimeout(fd, 1000);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kRequestTimeoutMs);
         while (have < sizeof buf - 1) {
             long long r = sockRecv(fd, buf + have, sizeof buf - 1 - have);
-            if (r <= 0) { sockClose(fd); return; }
+            if (r < 0 && running && std::chrono::steady_clock::now() < deadline) {
+#ifdef _WIN32
+                if (WSAGetLastError() == WSAETIMEDOUT) continue;
+#else
+                if (errno == EAGAIN || errno == EWOULDBLOCK) continue;
+#endif
+            }
+            if (r <= 0) { closeConn(fd); return; }
+            if (std::chrono::steady_clock::now() >= deadline) { closeConn(fd); return; }
             have += (size_t)r; buf[have] = 0;
             if (strstr(buf, "\r\n\r\n")) break;
         }
+        sockRecvTimeout(fd, 0);   // served: the long stream below only sends
         std::string req(buf, have);
         std::string path, query, host;
         {
             size_t s = req.find(' '), e = req.find(' ', s + 1);
-            if (s == std::string::npos || e == std::string::npos || req.compare(0, 3, "GET") != 0) { const std::string r = respond(404, "text/plain", "not found"); sendAll(fd, r.data(), r.size()); sockClose(fd); return; }
+            if (s == std::string::npos || e == std::string::npos || req.compare(0, 3, "GET") != 0) { const std::string r = respond(404, "text/plain", "not found"); sendAll(fd, r.data(), r.size()); closeConn(fd); return; }
             path = req.substr(s + 1, e - s - 1);
             size_t q = path.find('?');
             if (q != std::string::npos) { query = path.substr(q + 1); path.resize(q); }
@@ -229,7 +258,7 @@ struct NetTuner::Impl {
         }
         if (host.empty()) host = "127.0.0.1:" + std::to_string(cfg.port);
         const std::string keyQ = cfg.key.empty() ? "" : "?key=" + cfg.key;
-        auto reply = [&](int code, const char* type, const std::string& body) { std::string s = respond(code, type, body); sendAll(fd, s.data(), s.size()); sockClose(fd); };
+        auto reply = [&](int code, const char* type, const std::string& body) { std::string s = respond(code, type, body); sendAll(fd, s.data(), s.size()); closeConn(fd); };
         // the segment names of a stream contain a random token that only the (keyed) playlist reveals: players fetch them without the key
         const bool hlsSegment = path.rfind("/hls/", 0) == 0 && path.size() > 3 && path.compare(path.size() - 3, 3, ".ts") == 0;
         if (!hlsSegment && !authorised(query)) { reply(401, "text/plain", "a key is required"); return; }
@@ -239,7 +268,13 @@ struct NetTuner::Impl {
         for (const auto& s : snap.services) if (s.havePmt && (s.type == 1 || s.type == 2 || s.type == 3 || s.type == 0x0A || s.type == 0x11 || s.type == 0x16 || s.type == 0x19 || s.type == 0x1F)) svc.push_back(&s);
         const std::string base = "http://" + host;
 
-        if (path.rfind("/hls/", 0) == 0) { serveHls(path, reply); return; }
+        if (path.rfind("/hls/", 0) == 0) {
+            const int sid = atoi(path.c_str() + 5);
+            bool known = false;
+            for (const auto* s : svc) if (s->id == sid) known = true;
+            serveHls(path, known, reply);
+            return;
+        }
 
         if (path.rfind("/stream/", 0) == 0) {
             const int sid = atoi(path.c_str() + 8);
@@ -248,7 +283,7 @@ struct NetTuner::Impl {
             if (!found) { reply(404, "text/plain", "no such service (is the receiver locked?)"); return; }
             int one = 1; setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof one);
             const char* hdr = "HTTP/1.0 200 OK\r\nContent-Type: video/MP2T\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n";
-            if (!sendAll(fd, hdr, strlen(hdr))) { sockClose(fd); return; }
+            if (!sendAll(fd, hdr, strlen(hdr))) { closeConn(fd); return; }
             auto c = std::make_shared<Client>();
             c->fd = fd; c->sid = sid; c->filter.select(sid);
             { std::lock_guard<std::mutex> lk(mu); clients.push_back(c); }
@@ -287,7 +322,7 @@ struct NetTuner::Impl {
                 if (dead) break;
             }
             { std::lock_guard<std::mutex> lk(mu); clients.remove(c); }
-            sockClose(fd);
+            closeConn(fd);
             return;
         }
         if (path == "/lineup.m3u" || path == "/playlist.m3u") {
@@ -314,14 +349,14 @@ struct NetTuner::Impl {
             x += "</tv>\n";
             reply(200, "application/xml", x);
         } else if (path == "/discover.json") {
-            reply(200, "application/json", "{\"FriendlyName\":\"" + jsonEscape(cfg.name) + "\",\"Manufacturer\":\"OnAir\",\"ModelNumber\":\"HDTC-2US\",\"FirmwareName\":\"hdhomerun_atsc\",\"FirmwareVersion\":\"20240101\",\"DeviceID\":\"0A1B2C3D\",\"DeviceAuth\":\"onair\",\"TunerCount\":1,\"BaseURL\":\"" + base + "\",\"LineupURL\":\"" + base + "/lineup.json\"}");
+            reply(200, "application/json", "{\"FriendlyName\":\"" + tunerJsonEscape(cfg.name) + "\",\"Manufacturer\":\"OnAir\",\"ModelNumber\":\"HDTC-2US\",\"FirmwareName\":\"hdhomerun_atsc\",\"FirmwareVersion\":\"20240101\",\"DeviceID\":\"0A1B2C3D\",\"DeviceAuth\":\"onair\",\"TunerCount\":1,\"BaseURL\":\"" + base + "\",\"LineupURL\":\"" + base + "/lineup.json\"}");
         } else if (path == "/lineup_status.json") {
             reply(200, "application/json", "{\"ScanInProgress\":0,\"ScanPossible\":0,\"Source\":\"Antenna\",\"SourceList\":[\"Antenna\"]}");
         } else if (path == "/lineup.json") {
             std::string j = "[";
             for (size_t i = 0; i < svc.size(); i++) {
                 if (i) j += ",";
-                j += "{\"GuideNumber\":\"" + std::to_string(svc[i]->lcn ? svc[i]->lcn : svc[i]->id) + "\",\"GuideName\":\"" + jsonEscape(svc[i]->name) + "\",\"URL\":\"" + base + "/stream/" + std::to_string(svc[i]->id) + keyQ + "\"}";
+                j += "{\"GuideNumber\":\"" + std::to_string(svc[i]->lcn ? svc[i]->lcn : svc[i]->id) + "\",\"GuideName\":\"" + tunerJsonEscape(svc[i]->name) + "\",\"URL\":\"" + base + "/stream/" + std::to_string(svc[i]->id) + keyQ + "\"}";
             }
             reply(200, "application/json", j + "]");
         } else if (path == "/" || path == "/index.html") {
@@ -337,9 +372,12 @@ struct NetTuner::Impl {
         while (running) {
             sockaddr_in ca{}; socklen_t cl = (socklen_t)sizeof ca;
             sock_t fd = accept(lsock, (sockaddr*)&ca, &cl);
-            if (fd == kBadSock) { if (!running) break; continue; }
+            if (fd == kBadSock) { if (!running) break; std::this_thread::sleep_for(std::chrono::milliseconds(50)); continue; }   // a persistent accept error must not spin
+            workers.reap();
+            if (live >= kMaxConnections) { sockClose(fd); continue; }
+            { std::lock_guard<std::mutex> lk(cmu); connFds.insert(fd); }
             live++;
-            dect2::namedThread("onair-nettune-c", [this, fd] { serve(fd); live--; }).detach();
+            workers.spawn([this, fd] { dect2::setThreadName("onair-nettune-c"); serve(fd); live--; });
         }
     }
 };
@@ -378,7 +416,8 @@ void NetTuner::stop() {
     std::unique_lock<std::mutex> lk(p_->mu);
     for (auto& c : p_->clients) { sockShutdown(c->fd); c->cv.notify_all(); }
     lk.unlock();
-    for (int i = 0; i < 400 && p_->live > 0; i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    { std::lock_guard<std::mutex> l2(p_->cmu); for (sock_t fd : p_->connFds) sockShutdown(fd); }   // a connection still waiting for its request or its next chunk wakes up
+    p_->workers.joinAll();   // no time limit: a thread still running would touch p_ after the destructor has deleted it
 }
 
 NetTunerStats NetTuner::stats() const {
@@ -386,6 +425,7 @@ NetTunerStats NetTuner::stats() const {
     s.running = p_->running; s.port = p_->cfg.port; s.bytesSent = p_->sent;
     std::lock_guard<std::mutex> lk(p_->mu);
     s.clients = (int)p_->clients.size(); s.error = p_->error;
+    { std::lock_guard<std::mutex> lh(p_->hmu); s.hlsPipelines = (int)p_->hls.size(); }
     return s;
 }
 

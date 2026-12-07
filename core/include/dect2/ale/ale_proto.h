@@ -69,6 +69,8 @@ uint32_t lqaWord(int ber, int sinadDb, int mp);
 std::string trimAddress(const std::string& a);   // the '@' padding off (not of "@?@" or "@@?")
 
 // One transmission put together from its words
+const char* cmdName(char k);             // a CMD word's command letter as a name, or nullptr when not known
+
 struct Call {
     std::vector<std::string> to, thru;   // called addresses (TO), group members (THRU)
     std::string from;                    // the conclusion's address (TIS / TWS), else FROM

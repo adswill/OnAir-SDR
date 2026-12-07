@@ -244,6 +244,9 @@ struct ReceiverConfig {
     std::map<int, DecompressFn> decompressors;
     StepperConfig stepper;
     uint64_t maxPayload = 1ull << 31;
+    int maxHeldSessions = 2;                        // unfinished transfers kept for a resume; the oldest is dropped beyond this
+    uint64_t maxHeldBytes = 256ull << 20;           // and in total this many buffered bytes
+    std::function<void(const std::string&)> log;    // a cap was hit (optional)
 };
 class Receiver {
 public:
@@ -256,14 +259,18 @@ public:
     const std::string& fileName() const { return name_; }
     uint64_t bytesHeld() const { return have_.total(); }
     int heldSessions() const { return (int)held_.size(); }
+    uint64_t bufferedBytes() const { return buf_.size(); }   // the buffer grows as blocks arrive, not at OPEN
 private:
     struct Held {
         std::vector<uint8_t> buf;
         RangeSet have;
+        uint64_t seq = 0;
     };
+    void hold();
     std::vector<uint8_t> reject(uint8_t reason);
     ReceiverConfig cfg_;
     std::map<std::string, Held> held_;      // resumable sessions, key = hash(name, size, file hash)
+    uint64_t holdSeq_ = 0;
     std::string key_;
     enum class State { Idle, Accepted, Started, Done } state_ = State::Idle;
     uint16_t session_ = 0;

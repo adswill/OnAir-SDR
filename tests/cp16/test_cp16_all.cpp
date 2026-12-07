@@ -326,6 +326,9 @@ static void testShortPass() {
         {"BG1ABC", 2000000, 20, 4},
         {"\xE6\xB5\x8B\xE8\xAF\x95", 2000000, 10, 8},
         {"\xE6\x88\x91", 250000, 20, 4},                               // one character
+        {"\xE4\xBD\xA0\xE5\xA5\xBD", 8000000, 20, 4},         // a B2xx transmitter now runs at the receiver's rate (#677: 8 Msps, 4 Msps)
+        {"BG1ABC", 8000000, 20, 4},
+        {"\xE4\xBD\xA0\xE5\xA5\xBD", 4000000, 20, 4},
     };
     for (const SP& c : cases) {
         Cp16GenOptions o;

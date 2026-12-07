@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// "Share my radio": see dect2/net/share.h. One thread accepts, sends and reads commands with select(); the engine only converts and queues.
+// "Share my radio": see dect2/net/share.h. One thread accepts, sends and reads commands with poll() (no descriptor limit as with select());
+// the engine only converts and queues.
 #include "dect2/common/thread_name.h"
 #include "dect2/net/share.h"
+#include "dect2/net/remote_api.h"
 #include "netcompat.h"
 #include <cerrno>
 #include <chrono>
@@ -11,14 +13,34 @@
 #include <thread>
 #ifndef _WIN32
 #include <fcntl.h>
-#include <sys/select.h>
+#include <poll.h>
 #include <sys/time.h>
+#endif
+
+#ifdef _WIN32
+using pollfd = WSAPOLLFD;
 #endif
 
 namespace dect2 {
 
 namespace {
+// the greeting: "RTL0", tuner type 0 (not an RTL-SDR tuner: an OnAir client then takes any rate), 0 gains
+constexpr unsigned char kGreeting[12] = {'R', 'T', 'L', '0', 0, 0, 0, 0, 0, 0, 0, 0};
+constexpr size_t kMaxClients = 8;                // more are closed at once: each may queue kMaxPending
+constexpr int kAuthMs = 5000;                    // a LAN client must have sent its token by then
 constexpr size_t kMaxPending = 8u << 20;   // bytes waiting for one client: 8 MB is about 2 s of 2 Msps; more is thrown away
+int pollSockets(std::vector<pollfd>& v, int ms) {
+#ifdef _WIN32
+    return WSAPoll(v.data(), (ULONG)v.size(), ms);
+#else
+    return poll(v.data(), (nfds_t)v.size(), ms);
+#endif
+}
+bool tokenEq(const std::string& a, const std::string& b) {   // constant time
+    unsigned d = a.size() != b.size();
+    for (size_t i = 0; i < a.size() && i < b.size(); i++) d |= (unsigned char)a[i] ^ (unsigned char)b[i];
+    return d == 0;
+}
 bool wouldBlockNow() {
 #ifdef _WIN32
     return WSAGetLastError() == WSAEWOULDBLOCK;
@@ -47,7 +69,8 @@ void shareToU8(const cf32* x, size_t n, std::vector<unsigned char>& out) {
 }
 
 struct ShareServer::Impl {
-    struct Client { sock_t s = kBadSock; std::string name; std::string pending; unsigned char in[5] = {}; int inN = 0; };
+    struct Client { sock_t s = kBadSock; std::string name; std::string pending; unsigned char in[5] = {}; int inN = 0;
+                    bool authed = true; std::string tok; std::chrono::steady_clock::time_point since; };
     mutable std::mutex mu;
     ShareConfig cfg, live;
     std::vector<Client> clients;
@@ -95,63 +118,72 @@ struct ShareServer::Impl {
         }
         setNonBlock(ls);
         { std::lock_guard<std::mutex> lk(mu); st.listening = true; st.lastError.clear(); }
+        const bool needToken = c.lan && !c.token.empty() && !c.lanNoToken;
         while (!quit) {
-            fd_set rd, wr;
-            FD_ZERO(&rd); FD_ZERO(&wr);
-            FD_SET(ls, &rd);
-            sock_t mx = ls;
+            std::vector<pollfd> fds;
+            fds.push_back({ls, POLLIN, 0});
             bool anyClient = false;
             {
                 std::lock_guard<std::mutex> lk(mu);
                 anyClient = !clients.empty();
-                for (const Client& cl : clients) {
-                    FD_SET(cl.s, &rd);
-                    if (!cl.pending.empty()) FD_SET(cl.s, &wr);
-                    if (cl.s > mx) mx = cl.s;
-                }
+                for (const Client& cl : clients) fds.push_back({cl.s, (short)(POLLIN | (cl.pending.empty() ? 0 : POLLOUT)), 0});
             }
-            timeval tv{0, anyClient ? 20000 : 250000};   // nobody connected: 4 wakeups a second, a new connection wakes select at once
-            const int r = select((int)mx + 1, &rd, &wr, nullptr, &tv);
+            // nobody connected: 4 wakeups a second, a new connection wakes poll at once
+            const int r = pollSockets(fds, anyClient ? 20 : 250);
             if (r < 0) { if (wouldBlockNow()) continue; break; }
             std::lock_guard<std::mutex> lk(mu);
-            if (FD_ISSET(ls, &rd)) {
+            if (fds[0].revents & POLLIN) {
                 sockaddr_in pa{}; socklen_t pl = sizeof pa;
                 const sock_t k = accept(ls, (sockaddr*)&pa, &pl);
-                if (k != kBadSock) {
+                if (k != kBadSock && clients.size() >= kMaxClients) sockClose(k);   // a full house: the rest are turned away at once
+                else if (k != kBadSock) {
                     setNonBlock(k);
 #ifdef SO_NOSIGPIPE
                     { int one = 1; setsockopt(k, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one); }
 #endif
                     Client cl;
                     cl.s = k;
+                    cl.since = std::chrono::steady_clock::now();
                     char ip[64] = "?";
                     inet_ntop(AF_INET, &pa.sin_addr, ip, sizeof ip);
                     cl.name = std::string(ip) + ":" + std::to_string(ntohs(pa.sin_port));
-                    // the greeting: "RTL0", tuner type 0 (not an RTL-SDR tuner: an OnAir client then takes any rate), 0 gains
-                    const unsigned char hdr[12] = {'R', 'T', 'L', '0', 0, 0, 0, 0, 0, 0, 0, 0};
-                    cl.pending.assign((const char*)hdr, sizeof hdr);
+                    // a client of another computer proves the token first (loopback clients are this computer's own programs)
+                    cl.authed = !needToken || (ntohl(pa.sin_addr.s_addr) >> 24) == 127;
+                    if (cl.authed) cl.pending.assign((const char*)kGreeting, sizeof kGreeting);
                     clients.push_back(std::move(cl));
                     publishClients();
                 }
             }
             bool changed = false;
+            const size_t polled = fds.size() - 1;   // the clients that were in the poll set (a new one is only looked at next round)
             for (size_t i = 0; i < clients.size();) {
                 Client& cl = clients[i];
                 bool dead = false;
-                if (FD_ISSET(cl.s, &rd)) {
+                const short rev = i < polled && fds[i + 1].fd == cl.s ? fds[i + 1].revents : (short)0;
+                if (!cl.authed && std::chrono::steady_clock::now() - cl.since > std::chrono::milliseconds(kAuthMs)) dead = true;
+                if (!dead && (rev & (POLLIN | POLLHUP | POLLERR))) {
                     unsigned char b[256];
                     const long long k = sockRecv(cl.s, b, sizeof b);
                     if (k == 0 || (k < 0 && !wouldBlockNow())) dead = true;
-                    else for (long long j = 0; j < k; j++) {
+                    else for (long long j = 0; j < k && !dead; j++) {
                         cl.in[cl.inN++] = b[j];
                         if (cl.inN == 5) {
                             cl.inN = 0;
+                            if (!cl.authed) {   // command 0xF0 carries four characters of the token (the last group is padded with zeros)
+                                if (cl.in[0] != 0xF0 || cl.tok.size() >= c.token.size()) { dead = true; break; }
+                                cl.tok.append((const char*)cl.in + 1, 4);
+                                if (cl.tok.size() >= c.token.size()) {
+                                    if (tokenEq(cl.tok.substr(0, c.token.size()), c.token)) { cl.authed = true; cl.pending.assign((const char*)kGreeting, sizeof kGreeting); }
+                                    else dead = true;
+                                }
+                                continue;
+                            }
                             if (live.allowControl && cmds.size() < 1000)
                                 cmds.push_back({cl.in[0], (uint32_t)cl.in[1] << 24 | (uint32_t)cl.in[2] << 16 | (uint32_t)cl.in[3] << 8 | cl.in[4]});
                         }
                     }
                 }
-                if (!dead && FD_ISSET(cl.s, &wr) && !cl.pending.empty()) {
+                if (!dead && (rev & POLLOUT) && !cl.pending.empty()) {
 #if defined(MSG_NOSIGNAL)
                     const int fl = MSG_NOSIGNAL;
 #else
@@ -181,7 +213,8 @@ void ShareServer::configure(const ShareConfig& cIn) {
     {
         std::lock_guard<std::mutex> lk(p.mu);
         const int cur = p.cfg.on && p.cfg.port == 0 ? p.live.port : p.cfg.port;   // port 0 was asked for: the one it got
-        restart = c.on != p.cfg.on || c.port != cur || c.lan != p.cfg.lan;
+        if (c.lan && c.token.empty() && !c.lanNoToken) c.token = p.cfg.token.empty() ? remoteApiNewToken() : p.cfg.token;   // a LAN share always has a token
+        restart = c.on != p.cfg.on || c.port != cur || c.lan != p.cfg.lan || c.token != p.cfg.token || c.lanNoToken != p.cfg.lanNoToken;
         if (!restart) c.port = p.cfg.port;
         p.cfg = c;
         p.live.allowControl = c.allowControl;
@@ -214,6 +247,7 @@ void ShareServer::offer(const cf32* x, size_t n) {
     if (!lk.owns_lock() || p.clients.empty()) return;   // the engine never waits for the network
     shareToU8(x, n, p.scratch);
     for (Impl::Client& c : p.clients) {
+        if (!c.authed) continue;
         if (c.pending.size() + p.scratch.size() > kMaxPending) { p.st.droppedBytes += p.scratch.size(); continue; }
         c.pending.append((const char*)p.scratch.data(), p.scratch.size());
     }
