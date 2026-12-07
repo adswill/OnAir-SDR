@@ -2751,3 +2751,9 @@ Into integ-52: fix52-issues (issue fixes and the 19 pull requests of main), PACT
 ## 2026-12-08 - SSTV editor: quick text
 
 Text presets with live variables and saved user presets, reply template with the last received picture, outline, colour swatches, nine anchors, corner resize, undo and redo. test_ham_sstveditor and the gate pass.
+
+## 2026-12-07 Android: voice codec plug-ins were never used
+
+- The Android app showed imported `onair-codec-<id>.so` plug-ins as Installed but never registered them (only the desktop and the server did). `nativeCodecs` now registers them and logs why one cannot play.
+- A silent stand-in sound device on Android now writes a plain reason to the log.
+- Not checked on a phone.

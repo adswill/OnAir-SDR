@@ -49,7 +49,7 @@ data class Settings(
     val colormap: Int = 4,
     val minDb: Float = -88f,
     val maxDb: Float = -25f,
-    val volume: Float = 0.8f,
+    val volume: Float = 1f,
     val muted: Boolean = false,
     val dark: Boolean = true,
     val peakHold: Boolean = true,

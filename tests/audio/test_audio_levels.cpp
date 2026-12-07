@@ -3,6 +3,8 @@
 
 // Sound level: the volume taper, the leveller, and the level each main mode hands to the output (measured on the synthetic signals, no sound is played).
 #include "dect2/audio/audiolevel.h"
+#include "dect2/audio/audioout.h"
+#include "../../core/src/audio/audioout_impl.h"
 #include "dect2/airband/airband_gen.h"
 #include "dect2/airband/airband_rx.h"
 #include "dect2/fm/fm_gen.h"
@@ -45,7 +47,24 @@ static void row(const char* name, const std::vector<float>& a, int rate) {
     CHECK(a100.rms <= kNominalRmsDb + 1.5, "%s: leveled to the nominal level (%.1f dBFS)", name, a100.rms);
 }
 
+// the phone's one slider: it reaches an output nobody told about it
+static float renderPeak(float own, float master, bool masterMute) {
+    AudioOut::setMasterSound(master, masterMute);
+    AudioOut::Impl im;
+    im.frames = 1024; im.ring.assign(2048, 0.25f); im.w = 512; im.startThreshold = 1; im.volume = own;
+    std::vector<float> out(512);
+    im.render(out.data(), 256);
+    float pk = 0;
+    for (float v : out) pk = std::max(pk, std::fabs(v));
+    AudioOut::setMasterSound(-1.f, false);
+    return pk;
+}
+
 int main() {
+    CHECK(renderPeak(1.f, -1.f, false) > 0.1f, "no master: the output plays");
+    CHECK(renderPeak(1.f, 0.f, false) == 0.f, "master volume 0 silences");
+    CHECK(renderPeak(1.f, 1.f, true) == 0.f, "master mute silences");
+    CHECK(renderPeak(0.f, 1.f, false) > 0.1f, "master volume replaces the output's own");
     // ---- taper
     CHECK(volumeTaper(0.f) == 0.f && volumeTaper(-1.f) == 0.f, "0 is silence");
     CHECK(std::fabs(volumeTaper(1.f) - 1.f) < 1e-6f && volumeTaper(2.f) == 1.f, "full is 0 dB");

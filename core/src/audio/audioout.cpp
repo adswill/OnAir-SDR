@@ -137,7 +137,14 @@ int AudioOut::writeIec(const int16_t* words, int frames) {
     return n;
 }
 
+namespace {
+std::atomic<float> gMasterVolume{-1.f};
+std::atomic<bool> gMasterMuted{false};
+}
+void AudioOut::setMasterSound(float volume, bool muted) { gMasterVolume = volume; gMasterMuted = muted; }
+
 void AudioOut::Impl::render(float* out, uint32_t nFrames) {
+    renders.fetch_add(1, std::memory_order_relaxed);
     if (flushReq.exchange(false)) { r.store(w.load()); playing = false; leveler.reset(); }
     const uint64_t wr = w.load(std::memory_order_acquire), rd = r.load(std::memory_order_relaxed);
     const uint64_t avail = wr - rd;
@@ -148,7 +155,9 @@ void AudioOut::Impl::render(float* out, uint32_t nFrames) {
     uint32_t n = 0;
     if (playing) {
         n = (uint32_t)std::min<uint64_t>(avail, nFrames);
-        const float vol = muted.load() || kForceMute ? 0.f : volumeTaper(volume.load());
+        const float master = gMasterVolume.load(std::memory_order_relaxed);
+        const bool silent = muted.load() || gMasterMuted.load(std::memory_order_relaxed) || kForceMute;
+        const float vol = silent ? 0.f : volumeTaper(master >= 0.f ? master : volume.load());
         const size_t mask = frames - 1;
         for (uint32_t i = 0; i < n; i++) {
             const size_t k = (size_t)((rd + i) & mask) * (size_t)C;
@@ -199,7 +208,11 @@ bool AudioOut::start(int rate, int channels) {
     p_->control.prepare(rate);
     { const int lat = AudioControlConfig::global().get().latencyMs; if (lat != 300) p_->startThreshold = std::max(480, rate / 1000 * lat); }   // the user's choice; modes that set their own threshold after start() keep it
     p_->vinv.prepare(rate);
-    if (!audioBackendStart(p_.get(), rate)) return false;
+    {
+        std::lock_guard<std::mutex> lk(p_->backendMx);
+        p_->stall.reset();
+        if (!audioBackendStart(p_.get(), rate)) return false;
+    }
     running_ = true;
     return true;
 }
@@ -207,14 +220,29 @@ bool AudioOut::start(int rate, int channels) {
 void AudioOut::stop() {
     if (!running_) return;
     if (bitstream_) bitstreamStop(p_.get());
-    else audioBackendStop(p_.get());
+    else { std::lock_guard<std::mutex> lk(p_->backendMx); audioBackendStop(p_.get()); running_ = false; }
     running_ = false;
     bitstream_ = false;
 }
 
 int AudioOut::deviceChannels(const std::string& name) { return audioDeviceChannels(name); }
 
+// Android only: a stream the system stopped (or never gave us) is opened again from the writer's thread.
+void AudioOut::reopenIfDead() {
+#ifdef __ANDROID__
+    if (!running_ || bitstream_) return;
+    if (!p_->stall.check(p_->renders.load(std::memory_order_relaxed), p_->silentDevice, nowMs())) return;
+    std::lock_guard<std::mutex> lk(p_->backendMx);
+    if (!running_) return;
+    DIAG(417263, "The sound output %s. Opening it again.", p_->silentDevice ? "is not open yet" : "stopped (Android changed or closed the audio stream)");
+    audioBackendStop(p_.get());
+    flush();
+    if (!audioBackendStart(p_.get(), rate_)) { DIAG(582914, "No sound: the audio output could not be opened again."); running_ = false; }
+#endif
+}
+
 int AudioOut::write(const float* s, int frames) {
+    reopenIfDead();
     const uint64_t w = p_->w.load(std::memory_order_relaxed), r = p_->r.load(std::memory_order_acquire);
     const int space = (int)(p_->frames - (w - r));
     const int n = std::min(frames, space);
