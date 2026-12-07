@@ -29,7 +29,7 @@ static_assert(sizeof(OnAirIqMeta) == 40 && sizeof(OnAirCell) == 32 && sizeof(OnA
 #endif
 
 namespace {
-std::string gHost, gExamples, gFake, gFakeBad;
+std::string gHost, gExamples, gFake, gFakeBad, gFakeShort;
 
 bool waitFor(const std::function<bool()>& f, double sec) {
     const auto t0 = Clock::now();
@@ -188,6 +188,10 @@ void testAbi() {
     CHECK(!probeLibrary(gFake, wrongId, err) && err.find("id") != std::string::npos, "library id must match manifest: %s", err.c_str());
     Manifest m2; parseManifest(manifestFor(base(gFakeBad)), m2, err);
     CHECK(!probeLibrary(gFakeBad, m2, err) && err.find("ABI") != std::string::npos, "library with wrong ABI refused: %s", err.c_str());
+    if (!gFakeShort.empty()) {   // G8-2: a slot past struct_size must read as NULL
+        Manifest m3; parseManifest(manifestFor(base(gFakeShort)), m3, err);
+        CHECK(!probeLibrary(gFakeShort, m3, err) && err.find("process_iq") != std::string::npos, "process_iq outside the declared table is not used: %s", err.c_str());
+    }
     CHECK(!probeLibrary("/nonexistent/lib.so", m, err), "missing library refused");
     CHECK(!probeLibrary(gHost, m, err), "executable without entry refused: %s", err.c_str());
     auto res = std::make_shared<Results>();
@@ -514,6 +518,31 @@ void testInstall() {
     CHECK(!m.installBytes({1, 2, 3, 4}, id, err), "garbage refused");
     std::string newer = manifestFor(base(gFake), ",\"minimum_onair\":\"9.9.9\"");
     CHECK(!m.installBytes(zipStore({{"manifest.json", std::vector<uint8_t>(newer.begin(), newer.end())}, {base(gFake), libBytes}}), id, err) && err.find("newer") != std::string::npos, "needs a newer OnAir: %s", err.c_str());
+    // G8-8/9/10: an update runs the new code, keeps data/, and refreshes the manifest and settings
+    {
+        const fs::path pd = env.dir / "plugins" / "fake";
+        writeFile(pd / "data" / "keep.txt", "saved");
+        std::string mf2 = manifestFor(base(gFake)); mf2.replace(mf2.find("1.2.3"), 5, "1.3.0"); mf2.replace(mf2.find("\"max\":10"), 8, "\"max\":50");
+        CHECK(m.installBytes(zipStore({{"manifest.json", std::vector<uint8_t>(mf2.begin(), mf2.end())}, {base(gFake), libBytes}}), id, err), "update: %s", err.c_str());
+        CHECK(fs::exists(pd / "data" / "keep.txt") && readAll((pd / "data" / "keep.txt").string()) == "saved", "update keeps the plugin's data folder");
+        Entry e; m.find("fake", e);
+        { std::string pe; CHECK(probeLibrary(e.libraryPath, e.m, pe), "new build loads: %s", pe.c_str()); }
+        CHECK(e.m.version == "1.3.0", "manifest refreshed after update");
+        auto sv = m.settings("fake");
+        CHECK(sv && sv->set("gain", "30") && sv->number("gain", -1) == 30, "settings follow the new manifest range");
+        const std::string bad = readAll(gFakeBad);
+        std::vector<uint8_t> badBytes(bad.begin(), bad.end());
+        CHECK(m.installBytes(zipStore({{"manifest.json", std::vector<uint8_t>(mf2.begin(), mf2.end())}, {base(gFake), badBytes}}), id, err), "update with another build: %s", err.c_str());
+        m.find("fake", e);
+        std::string perr;
+        CHECK(!probeLibrary(e.libraryPath, e.m, perr) && perr.find("ABI") != std::string::npos, "the updated library is the one loaded, not the cached old one: '%s'", perr.c_str());
+    }
+    // G8-4: a file over the limit is refused by its size before it is read
+    {
+        const fs::path big = env.dir / "big.zip";
+        { std::ofstream o(big, std::ios::binary); o.seekp((300u << 20) + 10); o.put('x'); }
+        CHECK(!m.installFile(big.string(), id, err) && err.find("large") != std::string::npos, "oversize file refused: %s", err.c_str());
+    }
     CHECK(!m.remove("nonexistent", err), "remove unknown");
     CHECK(m.remove("fake", err) && m.entries().empty(), "remove");
 }
@@ -592,7 +621,7 @@ void testExamples() {
 
 int main(int argc, char** argv) {
     if (argc < 5) { printf("usage: test_plugin <onair-plugin-host> <examples dir> <fake lib> <fake lib bad abi>\n"); return 2; }
-    gHost = argv[1]; gExamples = argv[2]; gFake = argv[3]; gFakeBad = argv[4];
+    gHost = argv[1]; gExamples = argv[2]; gFake = argv[3]; gFakeBad = argv[4]; if (argc > 5) gFakeShort = argv[5];
     testManifest();
     testResults();
     testZip();

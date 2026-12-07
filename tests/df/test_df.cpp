@@ -54,6 +54,24 @@ static double rmsErr(const Array& arr, Method m, double snr, int trials, int T =
 }
 
 int main() {
+    // ---- G8-3 / G8-7: hostile SigMF metadata and a mismatched array must not crash
+    {
+        const std::string base = std::string(tmpPath("g8df"));
+        { FILE* f = fopen((base + ".sigmf-meta").c_str(), "w"); fputs("{\"global\":{\"core:num_channels\": 2000000000, \"core:sample_rate\": 1e6}}", f); fclose(f); }
+        { FILE* f = fopen((base + ".sigmf-data").c_str(), "wb"); float z[16] = {}; fwrite(z, 4, 16, f); fclose(f); }
+        FileMultiChannelSource huge(base + ".sigmf-meta", 0, 0, 0);
+        Frame fr;
+        CHECK(!huge.ok() && !huge.read(fr, 4), "a channel count of 2e9 is refused");
+        { FILE* f = fopen((base + ".sigmf-meta").c_str(), "w"); fputs("{\"global\":{\"core:num_channels\": 2, \"core:sample_rate\": 1e6}}", f); fclose(f); }
+        FileMultiChannelSource two(base + ".sigmf-meta", 0, 0, 0);
+        CHECK(two.ok() && two.channels() == 2, "2 channels still accepted");
+        remove((base + ".sigmf-meta").c_str()); remove((base + ".sigmf-data").c_str());
+        Array a5 = Array::ula(5, LAM / 2, 90);
+        CMat r3(3);
+        CHECK(estimate(r3, a5, LAM, Options()).bearings.empty(), "array larger than the covariance gives an empty result");
+        CHECK(estimate(CMat(0), a5, LAM, Options()).bearings.empty(), "empty covariance gives an empty result");
+        CHECK(estimateCalibration(r3, a5, LAM, 0).empty(), "calibration with a mismatched array is empty");
+    }
     // ---- eigen solver reconstructs a random Hermitian matrix
     {
         Rng g(5);
