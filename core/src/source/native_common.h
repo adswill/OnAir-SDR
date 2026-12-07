@@ -6,6 +6,7 @@
 #pragma once
 #include "dect2/common/verbose_log.h"
 #include "dect2/common/thread_name.h"
+#include "dect2/common/platform.h"
 #include "dect2/source/source.h"
 #include "dect2/codec/codec_paths.h"
 #include "dect2/common/ring.h"
@@ -424,6 +425,18 @@ inline size_t scrubNonFinite(cf32* p, size_t n) {
     return bad;
 }
 
+// Radios whose driver library calls us on its own thread (SDRplay, Airspy, Airspy HF+ ...) deliver samples on a thread at normal priority,
+// and a busy computer then holds it up for a few ms every now and then: a gap in the signal and a pop in FM (#665). The first push from
+// a thread raises that thread like the USB radios' own reader threads (best effort). callbackRaises() counts the raises (tests).
+inline std::atomic<int>& callbackRaises() { static std::atomic<int> n{0}; return n; }
+inline void raiseCallbackThreadOnce() {
+    thread_local bool done = false;
+    if (done) return;
+    done = true;
+    callbackRaises()++;
+    setThreadPriority(ThreadPriority::Realtime);
+}
+
 class NativeSource : public IqSource {
 public:
     ~NativeSource() override = default;
@@ -520,7 +533,7 @@ protected:
         { std::lock_guard<std::mutex> lk(devMu_); interrupt(); }
         th_.join();
     }
-    void push(const cf32* p, size_t n) { if (ring_ && n) ring_->write(p, n); }
+    void push(const cf32* p, size_t n) { raiseCallbackThreadOnce(); if (ring_ && n) ring_->write(p, n); }
     // reports a rate below what the channel needs (the receiver may still work for narrower channels)
     void checkRate(double want, std::string& err) {
         if (rate_ < want * 0.97) {
