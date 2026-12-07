@@ -496,7 +496,7 @@ struct FaxDecoder::State {
         if (kind == 0) {
             // Real stations send the stop tone keyed: the carrier switches between black (1500 Hz) and white (2300 Hz) at 300, 450 or
             // 675 Hz, so the audio has no line at 450 Hz. The discriminator output does (only the stop tone is looked for here: the phasing that follows the start tone finds the picture without it). A picture rarely swings full
-            // scale at one steady rate, so a line of at least 25 % of the black-to-white swing is needed here. The wide filter keeps the edges.
+            // scale at one steady rate, so a line of at least 40 % of the black-to-white swing is needed here. The wide filter keeps the edges.
             const int64_t a = nAud - Nw - base;
             if (a >= 0 && static_cast<size_t>(a + Nw) < cumW.size()) {
                 double fm = 0;
@@ -515,8 +515,7 @@ struct FaxDecoder::State {
                 pf /= Nw;
                 double fT = 0, rr = 0, am = 0;
                 const int k = classifyWindow(pf, fT, rr, am);
-                { static int dbg = 0; if (pf > 2e3 && (dbg++ % 20) == 0) fprintf(stderr, "DBGKEY k=%d f=%.1f r=%.2f amp=%.1f pf=%.0f\n", k, fT, rr, am, pf); }
-                if (k == 3 && am >= 0.25 * (kWhiteHz - kBlackHz)) {
+                if (k == 3 && am >= 0.4 * (kWhiteHz - kBlackHz)) {
                     kind = k; fTone = fT; r = rr; keyed = true;
                     dTune = fm - kCentreHz;
                 }
@@ -638,7 +637,9 @@ struct FaxDecoder::State {
         if (st.state == 2) imageLines();
         else if (st.state == 1 && locked) phasingLines();
         if (st.state == 3 && rowIdx > 0 && imgW > 0) applyManual();   // the slant slider also straightens a finished picture
-        if ((st.state == 0 || st.state == 3) && !locked && nAud >= freeNext) freeSearch();
+        // While a stop tone is on (keyed, its edges look like lines) no new picture may start from it.
+        const bool stopTone = toneKind == 3 && (toneRun > 0 || toneFired == 3);
+        if ((st.state == 0 || st.state == 3) && !locked && !stopTone && nAud >= freeNext) freeSearch();
         st.width = imgW;
         st.blackHz = fbAvg;
     }
