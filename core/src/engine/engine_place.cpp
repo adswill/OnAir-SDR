@@ -3,6 +3,7 @@
 
 // Placing and configuring one receiver inside a running engine (configureReceiver, muteReceiver, placeReceiver...) and the
 // rules for which modes may run as the second receiver.
+#include "dect2/drm/drm_find.h"
 #include "dect2/engine/engine.h"
 #include "engine_internal.h"
 #include "dect2/source/converter.h"
@@ -99,6 +100,37 @@ void Engine::fileFollowVfo(const TuneSettings& t) {
     if (c <= 0) return;
     const double lim = 0.45 * r;
     setDecodeShiftHz(r > 0 ? std::min(lim, std::max(-lim, t.centerHz - c)) : 0.0);
+}
+
+// A DRM recording is mostly opened with the tune box on the recording's centre, and the station is often somewhere else in it: the
+// receiver then hears noise. While the box is still on the centre the finder looks at the whole recording; a station it proves away from the
+// centre, with none at the centre, gets the box.
+void Engine::drmSearchFile(const cf32* x, size_t n) {
+    if (activeStd_.load() != 11 || wideOn_.load()) return;   // DRM with one receiver
+    auto stop = [this] { drmSearch_ = false; drmSearchFind_.reset(); };
+    if (std::fabs(decodeShiftHz_.load()) > 600) { stop(); return; }   // a frequency was chosen: it stays
+    const double centre = fileCentreHz_.load();
+    if (!drmSearchFind_) {
+        drmSearchFind_ = std::make_shared<DrmFinder>();
+        drmSearchFind_->configure(rate_.load(), centre);
+    }
+    drmSearchFind_->feed(x, n);
+    std::vector<DrmSpanHit> hits;
+    if (!drmSearchFind_->takeChanged(hits) || hits.empty()) return;
+    const DrmSpanHit* best = nullptr;
+    for (const auto& h : hits) {
+        if (std::fabs(h.hz) < 25e3) { stop(); return; }   // the receiver at the centre already has this one in its band
+        if (!best || h.snrDb > best->snrDb) best = &h;
+    }
+    double hz = centre + best->hz;
+    if (best->widthHz < 40e3) hz = std::round(hz / 1e3) * 1e3;   // DRM30 channels are on whole kHz, the finder's figure is within a few hundred Hz
+    stop();
+    if (std::fabs(hz - centre) > 0.45 * rate_.load()) return;
+    setFileVfoHz(hz);
+    autoVfoHz_ = hz;
+    char b[160];
+    snprintf(b, sizeof b, "DRM: no station at the recording's centre, one found at %.3f kHz: tuned to it", hz / 1e3);
+    log(b);
 }
 
 void Engine::setFileVfoHz(double hz) {

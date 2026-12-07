@@ -232,6 +232,7 @@ static void devAutomation(App& app, DevOpts& o) {
         }
     }
     if (o.fileVfoMhz > 0 && fileVfoActive(app) && glfwGetTime() > 2.0) { fileSetVfo(app, o.fileVfoMhz); o.fileVfoMhz = 0; }
+    if (double hz = 0; app.engine.takeAutoVfo(hz)) { app.freqMhz = hz / 1e6; app.tune.centerHz = hz; app.peak.clear(); }   // the receiver found its station in a recording
     if (o.fmScanAuto && app.fmMode && app.engine.running() && glfwGetTime() > 3.0) {
         o.fmScanAuto = false;
         app.fmScan.running = true; app.fmScan.phase = 0; app.fmScan.idx = -1; app.fmScan.t0 = 0; app.fmScan.results.clear(); app.fmScan.cand.clear(); app.fmScan.savedFreq = app.freqMhz;
