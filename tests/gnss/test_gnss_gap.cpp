@@ -41,15 +41,23 @@ static void dropouts(CaseOut& out) {
         for (auto& rep : r.reports) if (rep.signalSecs > 28 && rep.signalSecs < 30 && rep.fix.valid) fixBefore = rep.signalSecs;
         // the number of channels lost in the log after the gap, and when the first satellite was locked again
         int noReason = 0;   // issue #189: every lost channel says why in the log
+        int syncDrops = 0, syncNoReason = 0;   // and every frame sync loss does too
         std::string firstLost;
+        for (auto& l : r.log) {
+            const size_t k = l.find(" frame sync lost");
+            if (k != std::string::npos) { syncDrops++; if (l.size() < k + 20 || l.compare(k + 16, 2, ": ") != 0) syncNoReason++; }
+        }
         for (auto& l : r.log)
             if (l.find(" lost") != std::string::npos || l.find("not confirmed") != std::string::npos) {
-                if (l.find("fix lost") != std::string::npos) continue;
+                if (l.find("fix lost") != std::string::npos || l.find("frame sync lost") != std::string::npos) continue;
                 lostAtGap++;
                 if (firstLost.empty()) firstLost = l;
                 if (l.find(": ") == std::string::npos) noReason++;
             }
         out.print("first lost channel: %s\n", firstLost.c_str());
+        out.print("frame sync losses in the log: %d\n", syncDrops);
+        CHECK(syncDrops >= 1, "the gap should drop the frame sync of at least one satellite with a log line");
+        CHECK(syncNoReason == 0, "%d frame sync losses without a reason in the log", syncNoReason);
         CHECK(noReason == 0, "%d lost channels without a reason in the log", noReason);
         // the time when 5 satellites had frame sync again after the gap: from the reports
         for (auto& rep : r.reports) {
