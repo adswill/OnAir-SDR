@@ -1,5 +1,6 @@
 // IP over DVB-S/S2 (see dvbs_ip.h). Adapted from DecSAT by Arclamp (CasualArclamp), GPL-3.0-or-later, https://github.com/CasualArclamp/DecSAT
 // (crates decsat-gse and decsat-ip), rewritten in C++.
+#include "dect2/common/u8file.h"
 #include "dect2/dvbs/dvbs_ip.h"
 #include "dect2/wirecap/wire.h"
 #include "dect2/wirecap/wire.h"
@@ -996,7 +997,7 @@ size_t IpStats::encryptedFlows() const {
 
 bool PcapWriter::open(const std::string& p) {
     close();
-    f_ = fopen(p.c_str(), "wb");
+    f_ = u8fopen(p, "wb");
     if (!f_) return false;
     path = p; packets = bytes = 0;
     const wire::Bytes hdr = wire::pcapFileHeader(wire::kLinkRaw, 65535);

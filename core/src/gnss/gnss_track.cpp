@@ -94,7 +94,8 @@ void GnssTracker::start(const GnssSignalSpec& sp, const uint8_t* chips, int prn_
     m2_ = m4_ = 0; cnInit_ = 0; cn0Db_ = cnSmooth_ = 0;
     lowCn0Epochs_ = lowLockEpochs_ = 0;
     std::memset(hist_, 0, sizeof hist_);
-    bitSync_ = frameSync_ = timeValid_ = false;
+    dropFrame("the channel was reset after the signal was lost");
+    bitSync_ = timeValid_ = false;
     bitHistTotal_ = 0; bitAcc_ = 0; bitCount_ = 0; bitsPushed_ = 0; bitsBase_ = 0;
     bits_.clear();
     framesOk_ = framesBad_ = 0; badInRow_ = 0; framesSinceSync_ = 0;
@@ -234,7 +235,7 @@ void GnssTracker::epoch(const GnssBand& band, int N, double startIdx) {
         // lock indicator: (I^2 - Q^2) / (I^2 + Q^2), averaged
         const double li = (I * I - Q * Q) / (I * I + Q * Q + 1e-12);
         lockIdx_ += (li - lockIdx_) * 0.01;
-        if (locked_epochs_ > 300 && lockIdx_ < 0.1) { lowLockEpochs_++; if (lowLockEpochs_ > 500) { phaseDrop_ = true; locked_ = false; pullEpochs_ = 0; fllErr_ = 1e3; lowLockEpochs_ = 0; bitSync_ = frameSync_ = false; std::memset(hist_, 0, sizeof hist_); bitHistTotal_ = 0; } }
+        if (locked_epochs_ > 300 && lockIdx_ < 0.1) { lowLockEpochs_++; if (lowLockEpochs_ > 500) { phaseDrop_ = true; locked_ = false; pullEpochs_ = 0; fllErr_ = 1e3; lowLockEpochs_ = 0; dropFrame("the phase lock stayed too weak for too long"); bitSync_ = false; std::memset(hist_, 0, sizeof hist_); bitHistTotal_ = 0; } }
         else lowLockEpochs_ = 0;
         if (cnInit_ >= 50 && locked_epochs_ > 1000) {
             if (cn0Db_ < 13.0) { if (++lowCn0Epochs_ > 5000) { lost_ = true; lostWhy_ = "signal faded (C/N0 under 13 dB for 5 s)"; } } else lowCn0Epochs_ = 0;
@@ -299,7 +300,7 @@ void GnssTracker::bitLayer(float I) {
             for (int i = 0; i < 20; i++) if (i != at && hist_[i] > second) second = hist_[i];
             if (best >= 12 && best >= 3 * second) {
                 bitSync_ = true; syncPhase_ = at; bitAcc_ = 0; bitCount_ = 0; firstBitEpoch_ = -1; bitsPushed_ = 0;
-                bits_.clear(); bitsBase_ = 0; frameSync_ = false; syncEpoch_ = ecount_;
+                bits_.clear(); bitsBase_ = 0; dropFrame("the bit stream restarted after a bit sync change"); syncEpoch_ = ecount_;
             }
         }
         return;
@@ -337,7 +338,7 @@ void GnssTracker::trySubframe() {
         for (int i = 0; i < 8; i++) v = v << 1 | b[i];
         if (v != kLnavPreamble && v != (~kLnavPreamble & 0xFF)) return;
     }
-    if (start < bitsBase_) { frameSync_ = false; return; }
+    if (start < bitsBase_) { dropFrame("fell behind the bit buffer"); return; }
     const uint8_t* b = &bits_[(size_t)(start - bitsBase_)];
     GnssSubframeEvent ev;
     const bool ok = lnavDecodeSubframeAuto(b, ev.sf) && lnavSubframeId(ev.sf) >= 1 && lnavSubframeId(ev.sf) <= 5 && lnavTowCount(ev.sf) < 100800;
@@ -346,7 +347,7 @@ void GnssTracker::trySubframe() {
             DIAG_DEBUG_EVERY(771925, 5.0, "A GPS subframe on PRN %d failed its parity or format checks (%d bad in a row, frame sync is dropped at 4), so it is discarded.", prn, (int)badInRow_ + 1);
             framesBad_++;
             lastSubframeBit_ += 300;
-            if (++badInRow_ >= 4) frameSync_ = false;
+            if (++badInRow_ >= 4) dropFrame("4 subframes in a row failed parity or format checks");
         }
         return;
     }
@@ -357,7 +358,7 @@ void GnssTracker::trySubframe() {
         // the clock count disagrees with an earlier subframe: this synchronisation is wrong
         DIAG_DEBUG_EVERY(913499, 5.0, "The time count in a GPS subframe on PRN %d disagrees with an earlier subframe, so the frame sync is dropped and searched for again.", prn);
         framesBad_++;
-        frameSync_ = false; timeValid_ = false; badInRow_ = 0;
+        dropFrame("the time count disagrees with an earlier subframe"); timeValid_ = false; badInRow_ = 0;
         return;
     }
     towAtEpoch0_ = t0;
@@ -448,7 +449,7 @@ void GnssTracker::sbasLayer(float I) {
         // nothing for four seconds: the bit pairs or the symbols are wrong
         DIAG_DEBUG_EVERY(211224, 5.0, "No SBAS message was found for four seconds on PRN %d (gap %d in a row, sync is dropped at 3), so the symbol pairing may be searched again.", prn, (int)badInRow_ + 1);
         framesBad_++;
-        if (++badInRow_ >= 3) { frameSync_ = false; pairOffset_ = -1; badInRow_ = 0; }
+        if (++badInRow_ >= 3) { dropFrame("3 SBAS messages in a row were missing or bad"); pairOffset_ = -1; badInRow_ = 0; }
     } else if (any) badInRow_ = 0;
 }
 
@@ -506,7 +507,7 @@ void GnssTracker::inavPart(int64_t p) {
     int ok = 0;
     for (int k = 0; k < 10; k++) ok += ((isym_[o + k] * inavPol_ < 0) ? 1 : 0) == kInavSync[k];
     if (ok < 8) {
-        if (++syncMiss_ >= 3) { nextPart_ = -1; bitSync_ = false; frameSync_ = false; return; }
+        if (++syncMiss_ >= 3) { nextPart_ = -1; bitSync_ = false; dropFrame("symbol sync missed 3 times in a row"); return; }
     } else syncMiss_ = 0;
     float soft[240];
     double m = 0;
@@ -521,7 +522,7 @@ void GnssTracker::inavPart(int64_t p) {
     ev.kind = GnssMsgInav;
     if (!inavCheckPage(evenBits_, bits, ev.word)) {
         framesBad_++;
-        if (++badInRow_ >= 6) { frameSync_ = false; }
+        if (++badInRow_ >= 6) { dropFrame("6 frames in a row failed their checks"); }
         return;
     }
     std::memcpy(ev.sar, bits + 58, 22);             // odd part: 2 + 16 + reserved 40 (OSNMA), then SAR
@@ -592,7 +593,7 @@ void GnssTracker::bdsLayer(float I) {
         }
         if (sync) {
             bitSync_ = true; bitAcc_ = 0; bitCount_ = 0; firstBitEpoch_ = -1; bitsPushed_ = 0;
-            bits_.clear(); bitsBase_ = 0; frameSync_ = false; syncEpoch_ = ecount_;
+            bits_.clear(); bitsBase_ = 0; dropFrame("the bit stream restarted after a bit sync change"); syncEpoch_ = ecount_;
         }
         return;
     }
@@ -627,7 +628,7 @@ void GnssTracker::bdsTrySubframe() {
         if (total < 300) return;
         start = total - 300;
     }
-    if (start < bitsBase_) { frameSync_ = false; return; }
+    if (start < bitsBase_) { dropFrame("fell behind the bit buffer"); return; }
     const uint8_t* b = &bits_[(size_t)(start - bitsBase_)];
     unsigned v = 0;
     for (int i = 0; i < 11; i++) v = v << 1 | b[i];
@@ -649,7 +650,7 @@ void GnssTracker::bdsTrySubframe() {
             DIAG_DEBUG_EVERY(899413, 5.0, "A BeiDou subframe on PRN %d failed its error correction or format checks (%d bad in a row, frame sync is dropped at 4), so it is discarded.", prn, (int)badInRow_ + 1);
             framesBad_++;
             lastSubframeBit_ += 300;
-            if (++badInRow_ >= 4) frameSync_ = false;
+            if (++badInRow_ >= 4) dropFrame("4 subframes in a row failed error correction or format checks");
         }
         return;
     }
@@ -660,7 +661,7 @@ void GnssTracker::bdsTrySubframe() {
     if (timeValid_ && std::fabs(gpsWrap(t0 - towAtEpoch0_)) > 2e-4) {
         DIAG_DEBUG_EVERY(135829, 5.0, "The time count in a BeiDou subframe on PRN %d disagrees with an earlier subframe, so the frame sync is dropped and searched for again.", prn);
         framesBad_++;
-        frameSync_ = false; timeValid_ = false; badInRow_ = 0;
+        dropFrame("the time count disagrees with an earlier subframe"); timeValid_ = false; badInRow_ = 0;
         return;
     }
     towAtEpoch0_ = t0;
@@ -689,7 +690,7 @@ void GnssTracker::gloLayer(float I) {
             for (int i = 0; i < 10; i++) if (i != at && hist_[i] > second) second = hist_[i];
             if (best >= 24 && best >= 3 * second) {
                 bitSync_ = true; syncPhase_ = at; bitAcc_ = 0; bitCount_ = 0; firstBitEpoch_ = -1;
-                gsym_.clear(); gsymBase_ = 0; gloNextTm_ = -1; gloTmMiss_ = 0; frameSync_ = false; syncEpoch_ = ecount_;
+                gsym_.clear(); gsymBase_ = 0; gloNextTm_ = -1; gloTmMiss_ = 0; dropFrame("the symbol stream restarted after a sync change"); syncEpoch_ = ecount_;
             } else if (bitHistTotal_ > 400) { std::memset(hist_, 0, sizeof hist_); bitHistTotal_ = 0; }
         }
         return;
@@ -724,7 +725,7 @@ void GnssTracker::gloTry() {
     if (last != gloNextTm_) return;
     const int p = tmMatch(last);
     if (p < 26 && p > 4) {
-        if (++gloTmMiss_ >= 3) { gloNextTm_ = -1; frameSync_ = false; return; }
+        if (++gloTmMiss_ >= 3) { gloNextTm_ = -1; dropFrame("GLONASS time mark missed 3 times in a row"); return; }
     } else gloTmMiss_ = 0;
     if (last - 199 >= gsymBase_) gloString(last - 199);
     gloNextTm_ += 200;
@@ -745,7 +746,7 @@ void GnssTracker::gloString(int64_t start) {
     const int m = (int)gloField(s, 84, 4);
     const int64_t startEpoch = firstBitEpoch_ + 10 * start;
     if (chk < 0 || m < 1 || m > 15) {
-        if (frameSync_) { framesBad_++; if (++badInRow_ >= 6) frameSync_ = false; }
+        if (frameSync_) { framesBad_++; if (++badInRow_ >= 6) dropFrame("6 strings in a row failed their checks"); }
         return;
     }
     // the time: string 1 says when its frame began (tk, the satellite's time of day); the others must fall where that puts them

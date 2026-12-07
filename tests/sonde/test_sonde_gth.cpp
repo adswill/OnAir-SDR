@@ -22,7 +22,8 @@ static SondeTruth truth() {
 
 // CF-06-AH generator (test only), written from the layout the decoder reads: marker AA AA at bytes 10-11, base 100 serial digits at 12-15, GPS
 // time of week (ms) at 16-19, int32 position and altitude, int16 velocities at 32-37 (up sent reversed), counter at 50, first CRC-16 over 12-51
-// stored big endian at 52-53. The CRC is a separate bitwise loop here, so the test does not reuse the decoder's function.
+// stored big endian at 52-53, then 6 Reed-Solomon bytes at 54-59. The CRC and the parity are separate loops here, so the test does not reuse the
+// decoder's functions.
 static uint16_t crc16Ref(const uint8_t* d, int n) {
     uint16_t r = 0;
     for (int i = 0; i < n; i++) {
@@ -30,6 +31,23 @@ static uint16_t crc16Ref(const uint8_t* d, int n) {
         for (int b = 0; b < 8; b++) r = (r & 0x8000) ? (uint16_t)((r << 1) ^ 0x1021) : (uint16_t)(r << 1);
     }
     return r;
+}
+
+// RS(255,249) over GF(256) / 0x11D with the roots alpha^1 .. alpha^6 (zilog80's RS_CF06): the remainder of data(x) x^6 by the generator
+static uint8_t gfMul(uint8_t a, uint8_t b) {
+    uint8_t r = 0;
+    while (b) { if (b & 1) r ^= a; a = (uint8_t)((a << 1) ^ ((a & 0x80) ? 0x1D : 0)); b >>= 1; }
+    return r;
+}
+static void cf06Parity(std::vector<uint8_t>& f) {
+    uint8_t g[7] = {1, 0, 0, 0, 0, 0, 0}, root = 1;   // highest degree first
+    for (int i = 0; i < 6; i++) { root = gfMul(root, 2); for (int j = i + 1; j > 0; j--) g[j] ^= gfMul(g[j - 1], root); }
+    uint8_t r[6] = {0, 0, 0, 0, 0, 0};
+    for (int i = 0; i < 42; i++) {
+        const uint8_t lead = (uint8_t)(f[12 + i] ^ r[0]);
+        for (int j = 0; j < 6; j++) r[j] = (uint8_t)((j < 5 ? r[j + 1] : 0) ^ gfMul(lead, g[j + 1]));
+    }
+    for (int j = 0; j < 6; j++) f[54 + j] = r[j];
 }
 
 static std::vector<uint8_t> cf06Frame(const SondeTruth& t, int frame, uint32_t sn) {
@@ -53,6 +71,7 @@ static std::vector<uint8_t> cf06Frame(const SondeTruth& t, int frame, uint32_t s
     p[45] = (uint8_t)frame;
     const uint16_t c = crc16Ref(p + 7, 40);
     p[47] = (uint8_t)(c >> 8); p[48] = (uint8_t)(c & 0xFF);
+    cf06Parity(f);
     return f;
 }
 
@@ -72,7 +91,7 @@ int main() {
         auto z = gthFrameBytes(truth(), 0, 0); SondeFix y;
         CHECK(!gthParseFrame(z.data(), z.size(), y), "a frame with serial 0 and counter 0 was accepted");
     }
-    {   // CF-06-AH: the generator's frame decodes, a damaged one and a wrong first CRC are refused
+    {   // CF-06-AH: the generator's frame decodes, up to 3 wrong bytes are repaired, 4 and a wrong first CRC are refused
         const std::vector<uint8_t> c = cf06Frame(t, 77, 12345678u);
         SondeFix v;
         CHECK(gthParseFrame(c.data(), c.size(), v), "the CF-06-AH frame was refused");
@@ -80,9 +99,17 @@ int main() {
         CHECK(std::fabs(v.lat - t.lat) < 1e-6 && std::fabs(v.lon - t.lon) < 1e-6 && std::fabs(v.altM - t.altM) < 0.002, "CF-06-AH position %.6f %.6f %.3f", v.lat, v.lon, v.altM);
         CHECK(std::fabs(v.hSpeed - t.hSpeed) < 0.02 && std::fabs(v.headingDeg - t.headingDeg) < 0.3 && std::fabs(v.vSpeed - t.vSpeed) < 0.02, "CF-06-AH velocity");
         CHECK(v.hasTime && std::fabs(v.unixTime - t.unixTime) < 0.01 && !v.hasTemp, "CF-06-AH time or PTU");
-        auto g = c; g[20] ^= 0x04; SondeFix x;
-        CHECK(!gthParseFrame(g.data(), g.size(), x), "a damaged CF-06-AH frame was accepted");
-        auto k = c; k[47 + 5] ^= 0x01; SondeFix y;
+        // data bytes, a CRC byte and a parity byte wrong, up to the 3 the code repairs
+        for (const auto& at : {std::vector<int>{20}, std::vector<int>{12, 33, 52}, std::vector<int>{16, 27, 59}}) {
+            auto g = c; for (int i : at) g[(size_t)i] ^= 0x5A;
+            SondeFix x;
+            CHECK(gthParseFrame(g.data(), g.size(), x) && x.serial == "CF06-12345678" && std::fabs(x.lat - t.lat) < 1e-6 && std::fabs(x.altM - t.altM) < 0.002,
+                  "CF-06-AH with %zu wrong bytes (first %d) was not repaired", at.size(), at[0]);
+        }
+        auto g = c; for (int i : {13, 20, 31, 44}) g[(size_t)i] ^= 0x5A;
+        SondeFix x;
+        CHECK(!gthParseFrame(g.data(), g.size(), x), "a CF-06-AH frame with 4 wrong bytes was accepted");
+        auto k = c; k[47 + 5] ^= 0x01; cf06Parity(k); SondeFix y;   // a valid code word whose CRC is wrong
         CHECK(!gthParseFrame(k.data(), k.size(), y), "a CF-06-AH frame with a wrong CRC was accepted");
     }
     {   // CF-06-AH on the stream decoder: the same preamble and sync, 109 bytes, one frame out

@@ -10,6 +10,9 @@
 #include "dect2/atv/atv_gen.h"
 #include "dect2/dab/dab_gen.h"
 #include "dect2/drm/drm_gen.h"
+#include "dect2/hdr/hdr_gen.h"
+#include <filesystem>
+#include <fstream>
 #include "dect2/ais/ais_proto.h"
 #include "dect2/airband/airband_rx.h"
 #include "dect2/ale/ale_gen.h"
@@ -717,6 +720,37 @@ std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& m, const TxReque
                 if (!r.services[i].empty()) tc.services[i].label = r.services[i].substr(0, 16);
         } else if (!r.name.empty() && !tc.services.empty()) tc.services[0].label = r.name.substr(0, 16);
         return makeDabSynth(tc, s, rate);
+    }
+
+    if (m.stdMode == 23) {   // HD Radio: station name, HD1's song title and artist, and its logo; an empty field keeps the demo content
+        constexpr size_t kLogoMax = 65536;   // the data carousel moves about 1 KB/s: a larger picture takes minutes to arrive
+        // the texts go on the air as ISO-8859-1, the panel types UTF-8; what Latin-1 has not becomes '?'
+        auto latin1 = [](const std::string& u, size_t max) {
+            std::string o;
+            for (size_t i = 0; i < u.size() && o.size() < max; i++) {
+                const unsigned char ch = (unsigned char)u[i];
+                if (ch < 0x80) o += (char)ch;
+                else if ((ch == 0xC2 || ch == 0xC3) && i + 1 < u.size()) o += (char)(((ch & 3) << 6) | ((unsigned char)u[++i] & 0x3F));
+                else if (ch >= 0xC0) o += '?';
+            }
+            return o;
+        };
+        HdrTestContent c = hdrTestContent();
+        if (!r.name.empty()) c.name = c.longName = c.programs[0].sigName = latin1(r.name, 12);
+        if (!r.text.empty()) c.programs[0].title = latin1(r.text, 120);
+        if (!r.dest.empty()) c.programs[0].artist = latin1(r.dest, 120);
+        if (!r.file.empty()) {
+            std::ifstream in(std::filesystem::u8path(r.file), std::ios::binary);
+            std::vector<uint8_t> b(kLogoMax + 1);
+            in.read(reinterpret_cast<char*>(b.data()), (std::streamsize)b.size());
+            b.resize((size_t)in.gcount());
+            const bool png = b.size() > 8 && b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
+            const bool jpeg = b.size() > 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF;
+            const bool ok = (png || jpeg) && b.size() <= kLogoMax;
+            if (ok) { c.logo = std::move(b); c.artName = png ? "logo.png" : "logo.jpg"; }
+            const_cast<TxRequest&>(r).fileNote = ok ? "" : "The logo must be a PNG or JPEG file of at most 64 KB: the built-in logo is sent.";
+        }
+        return makeHdrSynth(s, rate, c);
     }
 
     if (m.stdMode == 12) {   // DRM station label and text

@@ -10,6 +10,9 @@
 #include <cstring>
 #include <algorithm>
 #include <cmath>
+#include <cctype>
+#include <fstream>
+#include <sstream>
 #include <set>
 static int fails = 0;
 static void check(bool ok, const char* w) { if (!ok) { printf("FAIL: %s\n", w); fails++; } }
@@ -31,6 +34,31 @@ int main() {
     }
     check(!dup, "keys are unique"); check(inRange, "defaults inside their limits"); check(choiceOk, "choices and defaults agree"); check(tipOk, "label, category and help present");
     check(categories(t).size() >= 8, "categories");
+
+    // #744: the window hides a row that binds() has no entry for. Custom and Link rows draw themselves.
+    {
+        std::ifstream f(DECT2_SOURCE_DIR "/app/ui/settings_window.cpp", std::ios::binary);
+        std::stringstream ss; ss << f.rdbuf();
+        const std::string src = ss.str();
+        const size_t from = src.find("& binds() {"), to = src.find("return mm;", from);
+        check(from != std::string::npos && to != std::string::npos, "binds() found in settings_window.cpp");
+        const std::string body = from == std::string::npos ? std::string() : src.substr(from, to - from);
+        const std::set<std::string> exempt = {};   // rows meant to stay hidden
+        bool bound = true;
+        for (const Info& i : t) {
+            if (i.kind == Kind::Custom || i.kind == Kind::Link || exempt.count(i.key)) continue;
+            const std::string q = "\"" + std::string(i.key) + "\"";
+            bool has = body.find("m[" + q + "]") != std::string::npos;
+            for (size_t n = body.find("(" + q); !has && n != std::string::npos; n = body.find("(" + q, n + 1)) {
+                size_t b = n;   // the macro in front: NB, SB, PD, PS or SW_*
+                while (b > 0 && (std::isupper((unsigned char)body[b - 1]) || body[b - 1] == '_')) b--;
+                const std::string mac = body.substr(b, n - b);
+                has = mac == "NB" || mac == "SB" || mac == "PD" || mac == "PS" || mac.rfind("SW_", 0) == 0;
+            }
+            if (!has) { bound = false; printf("no binding: %s\n", i.key); }
+        }
+        check(bound, "every settings row has a binding");
+    }
 
     // search: every word, any category; empty query with a category is that category only
     auto in = [&](const std::vector<size_t>& v, const char* k) { for (size_t n : v) if (std::string(t[n].key) == k) return true; return false; };

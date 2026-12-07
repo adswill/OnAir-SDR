@@ -99,6 +99,7 @@ public:
 
     void setVolume(float v);                         // 0 .. 1
     void setMuted(bool m);
+    bool muted() const;
     void setAudioFilters(double hpHz, double lpHz, double notchHz);   // on the audio: high-pass, low-pass, notch (Hz; 0 = off)
     // Neural noise remover (RNNoise, speech only), after the audio filters: on/off and a dry/wet strength 0..1. Off by default; delays the audio
     // by about 20 ms while on. For NFM, WFM and AM voice; it damages SSB data, CW and music.

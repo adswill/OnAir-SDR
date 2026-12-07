@@ -1064,6 +1064,7 @@ private:
     std::atomic<bool> vfoSoundOn_{true};
     std::unique_ptr<AudioOut> vfoOut_;
     std::atomic<bool> hunterExclusiveAudio_{false};
+    int hunterMuted_ = -1;   // the active standard Hunter muted, -1 none
     std::mutex vfoOutMu_;
     void vfoFeed(const cf32* x, size_t n);
     void vfoCloseSound();

@@ -5,11 +5,12 @@
 // of a 5 byte preamble (AA), the sync 2D D4 63 and 101 data bytes, bits sent least significant first, a CRC-16 (reflected 0x1021, start value 0) over
 // the 97 bytes after the sync, little endian GPS position as 32 bit floats in radians. Frame layout from zilog80's RS demodulators
 // (cf06ht03mod.c, radiosonde_auto_rx demod/mod, GPL-3.0); this is our own code written from that format. The CF-06-AH (CF6) frame of the same file
-// is decoded from its first CRC-16 (the Reed-Solomon parity is not used): int32 position at 1e-7 degree and 1e-3 m, GPS time of week, velocities.
+// is checked by its first CRC-16, with its Reed-Solomon parity used to repair a frame that fails it: int32 position at 1e-7 degree and 1e-3 m, GPS time of week, velocities.
 // Validated on simulated frames only: no recording of a GTH sonde was available. Like the reference decoder this sends the
 // position and speed, and temperature, humidity and pressure when the fields hold plausible values (what each field means for the 2026 GTH6 batch is
 // not confirmed).
 #include "dect2/sonde/sonde_bits.h"
+#include "dect2/modebuilder/modebuilder.h"   // ReedSolomon
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -48,7 +49,7 @@ uint16_t cf06Crc(const uint8_t* d, int n) {
     return (uint16_t)rem;
 }
 
-bool cf06ParseFrame(const uint8_t* p, SondeFix& o) {   // p: the frame from byte 5 on, as in gthParseFrame
+bool cf06Fields(const uint8_t* p, SondeFix& o) {   // p: the frame from byte 5 on, as in gthParseFrame
     const uint16_t crcDat = (uint16_t)((p[47] << 8) | p[48]);
     if (crcDat != cf06Crc(p + 7, 40)) return false;
     uint32_t sn = 0;
@@ -68,6 +69,20 @@ bool cf06ParseFrame(const uint8_t* p, SondeFix& o) {   // p: the frame from byte
     o.headingDeg = std::atan2(vE, vN) * 180.0 / M_PI; if (o.headingDeg < 0) o.headingDeg += 360;
     o.hasTime = true; o.unixTime = utcOfDay((int)(sod / 3600), (int)std::fmod(sod / 60, 60), std::fmod(sod, 60), (int64_t)time(nullptr));
     return true;
+}
+
+// The first block of a CF-06-AH frame (40 data bytes and the CRC from byte 12, then 6 parity bytes) is a shortened RS(255,249) code word over
+// GF(256), polynomial 0x11D, first root alpha^1, highest degree first: up to 3 wrong bytes are repaired. A frame whose CRC is right is taken as
+// it is; a repaired one must still pass the CRC.
+bool cf06ParseFrame(const uint8_t* p, SondeFix& o) {
+    if (cf06Fields(p, o)) return true;
+    static const modebuilder::ReedSolomon rs(8, 0x11D, 255, 249, 1, 1);
+    std::vector<int> cw(p + 7, p + 7 + 48);
+    if (rs.decode(cw) <= 0) return false;
+    uint8_t q[kFrameLen - kOfs];
+    std::memcpy(q, p, sizeof q);
+    for (int i = 0; i < 48; i++) q[7 + i] = (uint8_t)cw[(size_t)i];
+    return cf06Fields(q, o);
 }
 
 uint64_t headerWord() {   // the first 64 bits on air: AA AA AA AA AA 2D D4 63, each byte least significant bit first (oldest bit in the top)

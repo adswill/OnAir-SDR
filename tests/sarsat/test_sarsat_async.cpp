@@ -11,12 +11,40 @@
 #include <chrono>
 #include <ctime>
 #include <cstdio>
+#include <cstdlib>
 #include <set>
 #include <string>
 #include <thread>
 #include <vector>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 using namespace dect2;
 #include "../common/test_util.h"
+
+// CPU time of this thread in ms, not wall time: a busy CI runner can park the thread for 100 ms in the middle of a feed, which says nothing about
+// the code. Windows thread times step by 15.6 ms, too coarse for a 40 ms limit, so there the thread's cycle count is used, scaled by a spin.
+static double threadMs() {
+#ifdef _WIN32
+    const auto cycles = [] { ULONG64 c = 0; QueryThreadCycleTime(GetCurrentThread(), &c); return (double)c; };
+    static const double perMs = [&] {
+        double best = 0;   // a preempted spin counts fewer cycles per ms: take the highest of several
+        for (int i = 0; i < 5; i++) {
+            const auto w0 = std::chrono::steady_clock::now();
+            const double c0 = cycles();
+            double ms = 0;
+            while (ms < 20) ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count();
+            best = std::max(best, (cycles() - c0) / ms);
+        }
+        return best;
+    }();
+    return cycles() / perMs;
+#else
+    timespec ts{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    return ts.tv_sec * 1e3 + ts.tv_nsec * 1e-6;
+#endif
+}
 
 static void run(double rate, bool wide, bool async, double& worstMs, long& worstAt, std::set<std::string>& ids) {
     SarsatReceiver rx;
@@ -33,21 +61,24 @@ static void run(double rate, bool wide, bool async, double& worstMs, long& worst
     worstMs = 0;
     worstAt = -1;
     long call = 0;
+    const bool unpaced = std::getenv("SARSAT_UNPACED") != nullptr;
     auto pump = [&](bool gen) {
         if (gen) syn->generate(buf.data(), buf.size()); else std::fill(buf.begin(), buf.end(), cf32(0, 0));
-        // CPU time of this thread, not wall time: a busy CI runner can park the thread for 100 ms in the middle of a feed, which says nothing about the code
-        const auto cpu = [] { timespec ts; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts); return ts.tv_sec * 1e3 + ts.tv_nsec * 1e-6; };
-        const double t0 = cpu();
+        const double t0 = threadMs();
         rx.feed(buf.data(), buf.size());
-        const double ms = cpu() - t0;
+        const double ms = threadMs() - t0;
         // the first calls set up buffers and FFT plans; the search runs over and over, so a search inside feed() still shows up later
         if (ms > 20.0) printf("  rate %.0f wide %d: feed call %ld took %.1f ms\n", rate, wide ? 1 : 0, call, ms);
         if (call++ >= 4 && ms > worstMs) { worstMs = ms; worstAt = call - 1; }
         SarsatTelemetry n;
         if (rx.telemetry(n, seq)) { seq = n.seq; t = n; }
+        // The signal is fed far faster than a radio delivers it, so a slow runner would drop searches. Waiting here, outside the timed call, makes
+        // the beacon count independent of the runner. SARSAT_UNPACED=1 turns the wait off, to see the drops.
+        if (!unpaced) while (rx.searchBusy()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     };
     for (double d = 0; d < 40.0 * rate; d += (double)buf.size()) pump(true);
     for (int k = 0; k < 40; k++) { std::this_thread::sleep_for(std::chrono::milliseconds(50)); pump(false); }   // the last results of the worker
+    printf("rate %.0f wide %d: %llu searches dropped%s\n", rate, wide ? 1 : 0, (unsigned long long)rx.searchesDropped(), unpaced ? " (unpaced)" : "");
     for (const SarsatEntry& e : t.log) ids.insert(e.b.hexId);
 }
 

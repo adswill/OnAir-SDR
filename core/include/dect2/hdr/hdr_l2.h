@@ -125,6 +125,7 @@ public:
     // the results: station, programs, data services, objects (the fields of HdrTelemetry from callSign on, plus the L2 counters)
     void fill(HdrTelemetry& t) const;
     bool lotBytes(int port, int lot, std::vector<uint8_t>& out) const;
+    void lot(int port, const uint8_t* p, size_t n);   // one received LOT fragment (public for the tests)
     uint64_t pciOk(int channel = 0) const { return pciOk_[chan(channel)]; }     // transfer frames with a good / bad header, per logical channel
     uint64_t pciBad(int channel = 0) const { return pciBad_[chan(channel)]; }
 
@@ -140,7 +141,6 @@ private:
     void aasPacket(uint16_t port, uint16_t seq, const uint8_t* p, size_t n);
     void id3(int program, const uint8_t* p, size_t n);
     void sig(const uint8_t* p, size_t n);
-    void lot(int port, const uint8_t* p, size_t n);
     void cccFrame(std::vector<uint8_t>& f, int channel);
     void sisDecode(const uint8_t* bits);
     Prog& prog(int n);

@@ -74,8 +74,7 @@ using namespace hdr;
 
 // ---------------------------------------------------------------- the station's Layer 2 content
 
-SisConfig sisConfig(bool mp3) {
-    const HdrTestContent& c = hdrTestContent();
+SisConfig sisConfig(const HdrTestContent& c, bool mp3) {
     SisConfig s;
     s.callSign = c.callSign; s.name = c.name; s.longName = c.longName; s.slogan = c.slogan; s.message = c.message;
     s.country = c.country; s.facilityId = c.facilityId;
@@ -86,9 +85,8 @@ SisConfig sisConfig(bool mp3) {
     return s;
 }
 
-const HdrTestContent::Prog& progInfo(int n) { return n < 2 ? hdrTestContent().programs[(size_t)n] : hdrTestContent().extended; }
-
 struct Content {
+    HdrTestContent info;
     bool mp3;
     SisEncoder sis;
     std::vector<uint8_t> psd[3];
@@ -99,8 +97,10 @@ struct Content {
     std::vector<std::vector<uint8_t>> frags;
     int pduSeq = 0, pktSeq[3] = {0, 0, 0}, p3Seq = 0;
 
-    explicit Content(bool extended) : mp3(extended), sis(sisConfig(extended)) {
-        const HdrTestContent& c = hdrTestContent();
+    const HdrTestContent::Prog& progInfo(int n) const { return n < 2 ? info.programs[(size_t)n] : info.extended; }
+
+    Content(const HdrTestContent& i, bool extended) : info(i), mp3(extended), sis(sisConfig(info, extended)) {
+        const HdrTestContent& c = info;
         std::vector<SigService> sv;
         SigService a;
         a.audio = true; a.number = 1; a.name = c.programs[0].sigName;
@@ -123,7 +123,8 @@ struct Content {
         sv.push_back(t);
         sig = sigTable(sv);
         LotFile f;
-        f.lot = c.artLot; f.name = c.artName; f.mime = kMimePng; f.bytes = hdrTestLogoPng();
+        f.lot = c.artLot; f.name = c.artName; f.bytes = c.logo.empty() ? hdrTestLogoPng() : c.logo;
+        f.mime = f.bytes[0] == 0xFF ? kMimeJpeg : kMimePng;
         frags = lotFragments(f, 0);
         for (auto& p : psd) p.push_back(0x7E);
         fixedHdlc.push_back(0x7E);
@@ -131,7 +132,7 @@ struct Content {
     void topPsd(int prog) {
         if (psd[prog].size() > 300) return;
         const HdrTestContent::Prog& p = progInfo(prog);
-        const HdrTestContent& c = hdrTestContent();
+        const HdrTestContent& c = info;
         const std::vector<uint8_t> tag = id3Tag(p.title, p.artist, p.album, p.genre, prog == 0 ? c.artLot : -1, kMimePrimaryImage);
         hdlcAppend(psd[prog], aasFrame(prog == 0 ? 0x5100 : (uint16_t)(0x5200 + prog), psdSeq[prog]++, tag));
     }
@@ -139,7 +140,7 @@ struct Content {
         while (fixedSub.size() < need) {
             if (fixedHdlc.size() < 255) {   // the carousel: the guide, then the logo
                 hdlcAppend(fixedHdlc, aasFrame(0x20, sigSeq++, sig));
-                for (const auto& fr : frags) hdlcAppend(fixedHdlc, aasFrame((uint16_t)hdrTestContent().artPort, lotSeq++, fr));
+                for (const auto& fr : frags) hdlcAppend(fixedHdlc, aasFrame((uint16_t)info.artPort, lotSeq++, fr));
             }
             fixedBlock(fixedHdlc, fixedSub);
         }
@@ -196,7 +197,7 @@ struct Content {
     // AM P3: HD1's enhanced stream (MA1 24000 bits, MA3 30000)
     std::vector<uint8_t> pduAmP3(int len) {
         AudioPduSpec s;
-        s.codecMode = 1; s.streamId = 1; s.program = 0; s.progType = hdrTestContent().programs[0].type;
+        s.codecMode = 1; s.streamId = 1; s.program = 0; s.progType = info.programs[0].type;
         s.seq = p3Seq; s.packetBytes.assign(32, 80); s.psdRoom = 0;
         p3Seq = (p3Seq + 32) % 64;
         std::vector<uint8_t> none;
@@ -218,8 +219,8 @@ void pidsL1(Content& c, uint8_t* out) {
 
 class HdrSynth : public ModeSynth {
 public:
-    HdrSynth(const SynthConfig& cfg, double rate)
-        : rate_(rate), am_(cfg.modeOpt[0] == 1 || cfg.modeOpt[0] == 3), ma3_(cfg.modeOpt[0] == 3), mp3_(cfg.modeOpt[0] == 2), cfoHz_(cfg.cfoHz), c_(mp3_) {
+    HdrSynth(const SynthConfig& cfg, double rate, const HdrTestContent& info)
+        : rate_(rate), am_(cfg.modeOpt[0] == 1 || cfg.modeOpt[0] == 3), ma3_(cfg.modeOpt[0] == 3), mp3_(cfg.modeOpt[0] == 2), cfoHz_(cfg.cfoHz), c_(info, mp3_) {
         // ExactResampler goes up at most 4 times: above about 3 Msps a second stage (without it the samples passed through unchanged at the
         // wrong rate, every frequency 5 times too far from the centre at 4 Msps)
         if (!rs_.configure(kRateFm, rate)) { const double mid = std::sqrt(kRateFm * rate); rs_.configure(kRateFm, mid); rs2_.configure(mid, rate); two_ = true; }
@@ -445,9 +446,11 @@ private:
 };
 } // namespace
 
-std::unique_ptr<ModeSynth> makeHdrSynth(const SynthConfig& cfg, double sampleRate) {
+std::unique_ptr<ModeSynth> makeHdrSynth(const SynthConfig& cfg, double sampleRate, const HdrTestContent& content) {
     if (sampleRate <= 0) return nullptr;
-    return std::make_unique<HdrSynth>(cfg, sampleRate);
+    return std::make_unique<HdrSynth>(cfg, sampleRate, content);
 }
+
+std::unique_ptr<ModeSynth> makeHdrSynth(const SynthConfig& cfg, double sampleRate) { return makeHdrSynth(cfg, sampleRate, hdrTestContent()); }
 
 } // namespace dect2

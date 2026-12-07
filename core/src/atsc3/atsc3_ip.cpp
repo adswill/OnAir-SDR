@@ -173,7 +173,10 @@ std::vector<AeatAlert> parseAeat(const std::string& xml) {
     if (!root || root->local() != "AEAT") return out;
     for (const auto& ev : root->all("AEA")) {
         AeatAlert a;
-        a.id = ev->attr("AEAId"); a.issuer = ev->attr("issuer"); a.audience = ev->attr("audience"); a.type = ev->attr("AEAType"); a.priority = ev->attr("priority");
+        // A/331 names the attributes aeaId and aeaType (lower camel case); the capitalised spellings are accepted too
+        a.id = ev->attr("aeaId"); if (a.id.empty()) a.id = ev->attr("AEAId");
+        a.type = ev->attr("aeaType"); if (a.type.empty()) a.type = ev->attr("AEAType");
+        a.issuer = ev->attr("issuer"); a.audience = ev->attr("audience"); a.priority = ev->attr("priority");
         if (auto h = ev->first("Header")) {
             a.effective = h->attr("effective"); a.expires = h->attr("expires");
             if (auto c = h->first("EventCode")) a.eventCode = c->text;

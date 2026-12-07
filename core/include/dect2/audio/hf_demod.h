@@ -4,6 +4,7 @@
 // The demodulator of the ham decoders' shared audio front end (HF digital, HF ALE): upper or lower sideband, narrow FM or AM, and "Auto",
 // which picks the upper sideband below 30 MHz and narrow FM at and above it (VHF / UHF SSTV and data, e.g. the ISS on 145.800 MHz).
 #pragma once
+#include "dect2/horus/horus_modes.h"
 
 namespace dect2 {
 
@@ -29,5 +30,8 @@ inline int hfDemodResolveFor(int d, double dialMhz, bool sidebandOnly) {
     if (sidebandOnly && d == HfDemodAuto) return HfDemodUsb;
     return hfDemodResolve(d, dialMhz);
 }
+
+// "Monitor audio" in the mode of family `family`: Horus balloons are upper sideband on 70 cm, so Auto is USB on the dial there (#835)
+inline int monitorDemodResolve(int d, double dialMhz, int family) { return hfDemodResolveFor(d, dialMhz, family == horus::kFamily); }
 
 } // namespace dect2

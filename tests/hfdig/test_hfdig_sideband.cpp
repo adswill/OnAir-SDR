@@ -19,6 +19,9 @@ int main() {
     CHECK(!hfdigSidebandOnly(1) && !hfdigSidebandOnly(2) && !hfdigSidebandOnly(31), "RTTY, SSTV and the all-in-one view keep plain Auto");
     CHECK(hfDemodResolveFor(HfDemodAuto, 145.8, hfdigSidebandOnly(2)) == HfDemodNfm, "VHF SSTV Auto is NFM");
     CHECK(hfDemodResolveFor(HfDemodAuto, 14.074, false) == HfDemodUsb, "HF Auto is USB");
+    CHECK(monitorDemodResolve(HfDemodAuto, 434.660, horus::kFamily) == HfDemodUsb, "Horus Monitor audio Auto is USB");
+    CHECK(monitorDemodResolve(HfDemodNfm, 434.660, horus::kFamily) == HfDemodNfm, "a chosen demodulator stays");
+    CHECK(monitorDemodResolve(HfDemodAuto, 434.660, 0) == HfDemodNfm, "other modes on 70 cm stay NFM");
     CHECK(hfDemodResolveFor(HfDemodLsb, 50.313, true) == HfDemodLsb, "an explicit choice is kept");
     CHECK(hfDemodResolveFor(HfDemodNfm, 50.313, true) == HfDemodNfm, "an explicit NFM is kept");
     printf("%s\n", fails ? "FAILED" : "ok");
