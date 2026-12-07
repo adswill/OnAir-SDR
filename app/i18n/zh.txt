@@ -11547,3 +11547,4 @@ Remove this station	删除此电台
 Remove saved station	删除已保存的电台
 Remove "%s" (%.1f MHz) from your saved stations?	确定从已保存的电台中删除“%s”（%.1f MHz）吗？
 Remove this saved station?	确定删除此电台吗？
+Run a sweep: every sweep adds a row to the survey. With \"every\" set to a few minutes it can run for hours in the background.	运行一次扫频就会向调查记录添加一行。将“扫描间隔”设为几分钟后，即可让它在后台连续运行数小时。
