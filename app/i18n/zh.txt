@@ -9247,7 +9247,7 @@ TS mux rate	TS 复用码率
 The total rate of the transport stream: video, audio, tables and null packets that pad it to a constant rate. Keep it at or below the net bitrate of the DVB link, e.g. DVB-T 8 MHz, 64-QAM, code rate 2/3, guard interval 1/4 carries about 19.9 Mbit/s; QPSK 1/2 about 5 Mbit/s. For DVB-T2-Lite keep it at or below 4 Mbit/s, the most a T2-Lite programme may carry (the transmitter then says the exact rate). Auto uses the estimate on the right plus a small margin.	传输流总码率：包括视频、音频、信令表，以及用于填充至恒定码率的空包。应不高于 DVB 链路的净码率。例如，8 MHz DVB-T、64-QAM、编码率 2/3、保护间隔 1/4 的净码率约为 19.9 Mbit/s；QPSK、编码率 1/2 时约为 5 Mbit/s。对于 DVB-T2-Lite，应控制在 4 Mbit/s 以内，这是单个 T2-Lite 节目可承载的最高码率（发射机随后会显示准确码率）。自动模式会采用右侧的估算值，并额外预留少量余量（约 3%）。
 TTL	生存时间（TTL）
 TV (auto)	电视（自动）
-TV channel. A channel number belongs to a standard and a country: channel 2 is 57 MHz in the US, 47-54 MHz is E2 in Europe. Pick the region in the list (it starts from your location), then a channel; OnAir tunes its centre and sets its width. The frequency box, the width and the sample rate can still be set to anything. Details: docs/TV-CHANNELS.md.	电视频道。频道号属于某个制式和国家：2 频道在美国是 57 MHz，47-54 MHz 在欧洲是 E2。在列表中选择地区（从你所在位置开始），再选频道；OnAir 会调谐其中心并设置带宽。频率框、带宽和采样率仍可任意设置。详情：docs/TV-CHANNELS.md。
+TV channel. A channel number belongs to a standard and a country: channel 2 is 57 MHz in the US, 47-54 MHz is E2 in Europe. Pick the region in the list (it starts from your location), then a channel; OnAir tunes its centre and sets its width. The frequency box, the width and the sample rate can still be set to anything. Details: docs/TV-CHANNELS.md.	电视频道。频道号取决于制式和国家/地区：美国的 2 频道是 57 MHz，欧洲的 E2 频道为 47–54 MHz。请先在列表中选择地区（默认根据你的位置），再选择频道；OnAir 会调谐到频道中心频率并设置带宽。频率输入框、带宽和采样率仍可自行调整。详情请参阅 docs/TV-CHANNELS.md。
 TV: %s, %d MHz channels.  Band plan: %s.  Time zone: %s.	电视：%s，%d MHz 频道。频段规划：%s。时区：%s。
 TX Hz	TX 频率
 TX gain	TX 增益
@@ -11566,3 +11566,5 @@ Auto gain's "Optimise once" on each occupied channel before it is decoded: the g
 Cannot scan: %s	无法扫描：%s
 result	结果
 Click to tune the receiver to this channel	点击此频道，将接收机调谐到该频道
+Not sure what is on air here? See the channels other people have shared.	不确定这里能收到什么？查看其他用户分享的频道。
+Shared channels	共享频道
