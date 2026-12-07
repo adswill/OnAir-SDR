@@ -12796,3 +12796,17 @@ Vertical	垂直天线
 Connecting	正在连接
 Offline	离线
 The Skywave radio is not available.	Skywave 电台不可用。
+Font	字体
+Standard font	标准字体
+Search fonts	搜索字体
+Other font file	其他字体文件
+Paste picture	粘贴图片
+Copy picture	复制图片
+No picture on the clipboard	剪贴板中没有图片
+Could not copy the picture	无法复制图片
+Fill	填满
+Rotate 90	旋转 90°
+Date, UTC	日期和 UTC
+Reply with last picture	用上一张图片回复
+Outline	描边
+Save as preset	存为预设

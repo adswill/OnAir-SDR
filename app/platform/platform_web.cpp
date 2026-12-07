@@ -24,6 +24,7 @@
 
 // The app's drop path (main.cpp: GLFW's drop callback). Declared in app/app.h.
 bool vgQueueDrop(int n, const char** paths);
+bool sstvEditorQueueDrop(int n, const char** paths);
 void wbQueueDrop(const char* path);
 
 // The browser's file chooser. The chosen file is copied into MEMFS at /input/<name>, whatever its size: with pthreads the legacy JS filesystem
@@ -54,7 +55,7 @@ EM_JS(void, onair_web_choose_file, (), {
 // A file the browser has picked and mounted: the same path a dropped file takes.
 extern "C" EMSCRIPTEN_KEEPALIVE void onair_web_file_ready(const char* path) {
     const char* one[1] = {path};
-    if (!vgQueueDrop(1, one)) wbQueueDrop(path);
+    if (!sstvEditorQueueDrop(1, one) && !vgQueueDrop(1, one)) wbQueueDrop(path);
 }
 
 // A MEMFS file saved as a download. The Blob takes a copy, so the MEMFS file is removed afterwards.

@@ -310,6 +310,10 @@ void side(App& a, const dect2::HfdigSstvTelemetry& tel, float width, bool wrap) 
 
 } // namespace
 
+std::shared_ptr<const dect2::HfdigSstvImage> sstvLastReceived() {   // for the picture editor's reply template
+    return S.items.empty() ? nullptr : S.items.front().im;
+}
+
 void hfdigSetDemod(const App& a, int d);   // hfdig_ui.cpp
 
 // where SSTV is usually heard: lower sideband on 80 and 40 m, upper sideband above, FM on 2 m and from the ISS

@@ -16,7 +16,7 @@ namespace dect2::ham {
 
 struct SstvPicture { int w = 0, h = 0; std::vector<uint8_t> rgb; };   // RGB bytes, row by row
 
-// PNG (any type), BMP (uncompressed 24 / 32 bit), PPM (P6 / P3). False and err when the file cannot be read or is not one of them.
+// JPEG, GIF, PNG (any type), BMP (uncompressed 24 / 32 bit), PPM (P6 / P3). False and err when the file cannot be read or is not one of them.
 bool sstvLoadPicture(const std::string& path, SstvPicture& out, std::string& err);
 bool sstvDecodePicture(const std::vector<uint8_t>& bytes, SstvPicture& out, std::string& err);
 // Scaled to w x h keeping the aspect: `fill` crops to fill the frame, otherwise black bars (letterbox). Bilinear.
