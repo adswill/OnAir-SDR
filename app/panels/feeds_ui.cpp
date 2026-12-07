@@ -6,6 +6,8 @@
 // View > Data feeds: send what the decoders find to other programs (tar1090 / readsb / VRS, OpenCPN, APRS-IS, acarshub).
 // Every feed is off until the user turns it on; the network work is in core (feeds.cpp).
 #include "../app.h"
+#include "../webshare/webshare.h"
+#include "dect2/net/netradio.h"
 #include "dect2/net/felinet.h"
 #include "../ui/typography.h"
 #include <cstdio>
@@ -432,6 +434,23 @@ void tabShare(App& a) {
     sch |= portField(N_("Port"), sc.port);
     sch |= ImGui::Checkbox(tr("Let other computers connect (LAN)"), &sc.lan);
     sch |= ImGui::Checkbox(tr("Allow remote control (frequency and gain)"), &sc.allowControl);
+    if (sc.lan && !sc.lanNoToken && !sc.token.empty()) {   // one button: the link has the address, the port and the token
+        if (ImGui::Button(tr("Copy share link"))) {
+            const std::string ip = webshare::lanAddress();
+            ImGui::SetClipboardText(dect2::makeShareLink(ip.empty() ? "this-computer" : ip, sc.port, sc.token).c_str());
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", tr("Paste it into Add network radio on the other OnAir. Other computers need the token."));
+    }
+    if (sc.lan) {
+        ImGui::PushID("advshare");
+        if (ImGui::TreeNode(trw("Advanced"))) {
+            sch |= ImGui::Checkbox(tr("Let SDR#, SDR++ and GQRX connect over the network (no token)"), &sc.lanNoToken);
+            if (sc.lanNoToken) ImGui::TextColored(pal::badRed(), "%s", tr("Anyone on this network can listen to the radio."));
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
     if (sc.on && !ss.listening && !ss.lastError.empty()) ImGui::TextColored(pal::badRed(), "%s", ss.lastError.c_str());
     else if (sc.on && ss.listening) {
         ImGui::TextColored(pal::okGreen(), tr("listening on %s port %d, %d client(s), %.1f MB sent, %.1f MB dropped"), sc.lan ? "all addresses" : "127.0.0.1", sc.port,
@@ -441,7 +460,7 @@ void tabShare(App& a) {
     ImGui::TextDisabled("%s", tr("A second OnAir SDR (Add network radio, rtl_tcp), SDR# or SDR++ connects to this computer's address and the port. Samples are sent as 8-bit IQ at the rate the radio runs at. "
                                  "Without 'allow remote control' the clients cannot change the frequency or gain."));
     ImGui::Unindent();
-    if (sch) { dect2::ShareServer::get().configure(sc); savePrefs(a); }
+    if (sch) { dect2::ShareServer::get().configure(sc); sc.token = dect2::ShareServer::get().config().token; savePrefs(a); }
     remoteApiSection(a);
     mcpSection(a);
 }
@@ -572,8 +591,8 @@ void loadFeedPrefs(App& a) {
     for (const dect2::SondeUploadTarget& t : c.sondeTargets) any = any || t.enabled;
     if (any) dect2::Feeds::get().configure(c);
     dect2::ShareConfig& sc = a.share;
-    sc.on = d.getB("shareOn", false); sc.port = (int)d.getI("sharePort", sc.port); sc.lan = d.getI("shareLan", 0) != 0; sc.allowControl = d.getI("shareControl", 0) != 0;
-    if (sc.on) dect2::ShareServer::get().configure(sc);
+    sc.on = d.getB("shareOn", false); sc.port = (int)d.getI("sharePort", sc.port); sc.lan = d.getI("shareLan", 0) != 0; sc.allowControl = d.getI("shareControl", 0) != 0; sc.token = d.getS("shareToken", ""); sc.lanNoToken = d.getI("shareNoToken", 0) != 0;
+    if (sc.on) { dect2::ShareServer::get().configure(sc); sc.token = dect2::ShareServer::get().config().token; }
     remoteApiLoadPrefs(a);
     rotatorLoadPrefs();
 }
@@ -632,7 +651,7 @@ void saveFeedPrefs(const App& a) {
         d.setB("sondeHubPos", h.sharePos); d.setB("sondeHubMobile", h.mobile); d.setI("sondeHubEvery", h.uploadS); d.setS("sondeHubServer", h.server);
     }
     d.setB("felinetOn", c.felinetOn); d.setI("felinetSsid", c.felinetSsid); d.setS("felinetId", c.felinetId);
-    d.setB("shareOn", a.share.on); d.setI("sharePort", a.share.port); d.setI("shareLan", a.share.lan ? 1 : 0); d.setI("shareControl", a.share.allowControl ? 1 : 0);
+    d.setB("shareOn", a.share.on); d.setI("sharePort", a.share.port); d.setI("shareLan", a.share.lan ? 1 : 0); d.setI("shareControl", a.share.allowControl ? 1 : 0); d.setS("shareToken", a.share.token); d.setI("shareNoToken", a.share.lanNoToken ? 1 : 0);
     remoteApiSavePrefs(a);
     rotatorSavePrefs();
     d.setB("pskrOn", a.pskr.on); d.setS("pskrCall", a.pskr.call); d.setS("pskrLocator", a.pskr.locator); d.setS("pskrAntenna", a.pskr.antenna);

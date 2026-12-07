@@ -12585,3 +12585,11 @@ ELAD FDM-DUO: a short-wave transceiver whose USB I/Q port gives 192 kHz of spect
 Keys: R G Y B, arrows, Enter, Backspace, T. Buttons in the page can be clicked.	按键：R G Y B、方向键、回车、退格、T。页面中的按钮可以点击。
 Page text	页面文字
 no text on this page	此页面没有文字
+Copy share link	复制共享链接
+Paste it into Add network radio on the other OnAir. Other computers need the token.	在另一台 OnAir 的“添加网络电台”中粘贴它。其他计算机需要令牌。
+Let SDR#, SDR++ and GQRX connect over the network (no token)	允许 SDR#、SDR++ 和 GQRX 通过网络连接（无需令牌）
+Anyone on this network can listen to the radio.	此网络上的任何人都可以收听该电台。
+Share token	共享令牌
+only for another OnAir's LAN share	仅用于另一台 OnAir 的局域网共享
+About the share token	关于共享令牌
+Another OnAir SDR that shares its radio on the network asks for a token; its Share dialog has a link to copy. Paste the link into Address and the address, port and token are filled in. Leave this blank for rtl_tcp, SDR++ and every other server.	在网络上共享其电台的另一台 OnAir SDR 会要求令牌；其共享对话框中有可复制的链接。将链接粘贴到“地址”中，地址、端口和令牌会自动填入。对于 rtl_tcp、SDR++ 和其他所有服务器，请留空。

@@ -81,6 +81,7 @@ static std::string readAll(sock_t s, int ms) {   // until the server closes (or 
     }
     return r;
 }
+static void sleepMs(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 static sock_t dial(const std::string& host, int port) { std::string e; return tcpConnect(host, port, 2000, e); }
 struct Resp { int status = 0; std::string head, body; bool has(const char* h) const { std::string l = head, n = h; for (char& c : l) c = (char)tolower((unsigned char)c); for (char& c : n) c = (char)tolower((unsigned char)c); return l.find(n) != std::string::npos; } };
 static Resp parseResp(const std::string& r) {
@@ -188,7 +189,7 @@ static void testHelpers() {
     CHECK(parseFlatJson("{}", j) && j.empty() && parseFlatJson("  { }  ", j), "empty object");
     for (const char* bad : {"", "[1]", "{\"a\":[1]}", "{\"a\":{\"b\":1}}", "{\"a\":1,}", "{\"a\":1} x", "{a:1}", "{\"a\":1e999}", "{\"a\":\"\x01\"}", "{\"a\":--1}", "{\"a\":"})
         CHECK(!parseFlatJson(bad, j), "should reject: %s", bad);
-    CHECK(remoteApiNewToken().size() == 24 && remoteApiNewToken() != remoteApiNewToken(), "token");
+    CHECK(remoteApiNewToken().size() == 32 && remoteApiNewToken() != remoteApiNewToken(), "token");
     const std::string f = wsFrame(1, std::string(300, 'x'));
     CHECK((uint8_t)f[0] == 0x81 && (uint8_t)f[1] == 126 && f.size() == 4 + 300, "ws frame header");
 }
@@ -575,6 +576,53 @@ static void testEngine() {
     r = http("127.0.0.1", port, post("/api/v1/stop", "{}", port)); CHECK(r.status == 200 && !h.running, "stop through the API");
 }
 
+// Floods: refused connections never stall the accept loop (X3-3), a connection that sends nothing is cut off after about 2 s (X3-4),
+// and one LAN address cannot hold every slot (X3-4)
+static void testFlood(FakeHost& h) {
+    RemoteApiServer srv(h);
+    RemoteApiConfig c; c.on = true; c.port = 0;
+    CHECK(srv.configure(c), "flood server starts");
+    const int port = srv.config().port;
+    std::vector<sock_t> idle;
+    for (int i = 0; i < 16; i++) idle.push_back(dial("127.0.0.1", port));
+    sleepMs(300);
+    // eight refused connections that send nothing and do not close: every one must get its 503 without waiting for the one before it
+    const auto t0 = std::chrono::steady_clock::now();
+    std::vector<sock_t> extra;
+    for (int i = 0; i < 8; i++) extra.push_back(dial("127.0.0.1", port));
+    int answered = 0;
+    for (sock_t s : extra) { const std::string r = readAll(s, 1500); if (r.find("503") != std::string::npos) answered++; if (answered == 8) break; }
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    CHECK(answered == 8, "all refused connections are answered (%d)", answered);
+    CHECK(ms < 900, "refusing 8 connections took %lld ms (the accept loop must not wait on them)", (long long)ms);
+    for (sock_t s : extra) sockClose(s);
+    // a silent connection gets its 408 after the first-byte limit, long before the 5 s request window
+    const auto t1 = std::chrono::steady_clock::now();
+    const std::string slow = readAll(idle[0], 4000);
+    const auto ms2 = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t1).count();
+    CHECK(slow.find("408") != std::string::npos && ms2 < 3500, "a silent connection is cut off early (%lld ms): %.30s", (long long)ms2, slow.c_str());
+    for (sock_t s : idle) sockClose(s);
+    sleepMs(400);
+
+    // one LAN address may hold 4 connections; the 5th is refused at once and another client is still served
+    const std::string lan = lanAddress();
+    if (lan.empty()) { printf("skipped: no LAN address for the per-address cap\n"); return; }
+    RemoteApiServer srv2(h);
+    RemoteApiConfig c2; c2.on = true; c2.port = 0; c2.lan = true; c2.token = "0123456789abcdef0123456789abcdef";
+    CHECK(srv2.configure(c2), "LAN flood server starts");
+    const int p2 = srv2.config().port;
+    std::vector<sock_t> hold;
+    for (int i = 0; i < 4; i++) hold.push_back(dial(lan, p2));
+    sleepMs(300);
+    sock_t fifth = dial(lan, p2);
+    const std::string r5 = readAll(fifth, 1000);
+    CHECK(r5.find("503") != std::string::npos, "the 5th connection of one address is refused (%.30s)", r5.c_str());
+    sockClose(fifth);
+    const Resp ok = http("127.0.0.1", p2, withPort(get("/api/v1/status"), p2), 2000);
+    CHECK(ok.status == 401 || ok.status == 200, "this computer's own client is still answered (%d)", ok.status);
+    for (sock_t s : hold) sockClose(s);
+}
+
 int main(int argc, char** argv) {
     const bool onlyEngine = argc > 1 && !strcmp(argv[1], "engine");
     testHelpers();
@@ -589,6 +637,7 @@ int main(int argc, char** argv) {
         testWs(h, port);
         testServerParts(h, port);
         testWsSlowClient(h, port);
+        testFlood(h);
         const RemoteApiStatus st = srv.status();
         printf("server counters: %llu requests, %llu refused\n", (unsigned long long)st.requests, (unsigned long long)st.rejected);
         CHECK(srv.configure(RemoteApiConfig()) && !srv.status().listening, "switching it off");
