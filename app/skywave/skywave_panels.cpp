@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+#include "skywave_internal.h"
+#include "../adsb/adsb_map.h"
+#include "../panels/tx_api.h"
+#include "../ui/view_switch.h"
+#include <array>
+#include "../ui/kit/theme_tokens.h"
+#include "dect2/geo/maidenhead.h"
+#include "dect2/tx/tx.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace skyui {
+namespace {
+
+struct Row { std::string id, name, kind, mode; double hz, lat, lon, dbm, km, brg; bool onAir; };
+
+std::vector<Row> rows() {
+    std::vector<Row> v;
+    for (const auto& x : st().snap.stations) v.push_back({x.id, x.name, x.kind, x.mode, x.freqHz, x.lat, x.lon, x.signalDbm, x.distanceKm, x.bearingDeg, x.onAir});
+    for (const auto& p : st().snap.players) {
+        double km = 0, brg = 0;
+        dect2::greatCircle(st().setup.lat, st().setup.lon, p.lat, p.lon, km, brg);
+        v.push_back({p.callsign, p.callsign, "player", p.mode, p.freqHz, p.lat, p.lon, p.snrDb - 112, km, brg, p.onAir});
+    }
+    return v;
+}
+std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
+std::string sUnits(double dbm) {
+    char b[16];
+    if (dbm > -73) snprintf(b, sizeof b, "S9+%.0f", std::round((dbm + 73) / 5) * 5);
+    else snprintf(b, sizeof b, "S%d", std::clamp((int)std::lround(9 + (dbm + 73) / 6), 0, 9));
+    return b;
+}
+
+}  // namespace
+
+void stationsPanel(App& a) {
+    State& s = st();
+    ImGui::SeparatorText(tr("Stations"));
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##skyfilter", tr("Search"), s.filter, sizeof s.filter);
+    const char* kinds[] = {tr("All"), tr("Broadcast"), tr("Time"), tr("Beacons"), tr("Utility"), tr("Bots"), tr("Players"), tr("Satellites")};
+    const char* ids[] = {"", "broadcast", "time", "beacon", "utility", "bot", "player", "satellite"};
+    ImGui::SetNextItemWidth(-1);
+    ImGui::Combo("##skykind", &s.kind, kinds, 8);
+    std::vector<Row> v = rows();
+    const std::string q = lower(s.filter);
+    std::erase_if(v, [&](const Row& r) { return (s.kind && r.kind != ids[s.kind]) || (!q.empty() && lower(r.name).find(q) == std::string::npos); });
+    if (!ImGui::BeginTable("##skylist", 3, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_Sortable)) return;
+    ImGui::TableSetupScrollFreeze(0, 1);
+    ImGui::TableSetupColumn(tr("Station"), ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("00.000").x);
+    ImGui::TableSetupColumn(tr("Signal"), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending, ImGui::CalcTextSize("S9+30 ").x);
+    ImGui::TableHeadersRow();
+    if (const ImGuiTableSortSpecs* sp = ImGui::TableGetSortSpecs(); sp && sp->SpecsCount) {
+        const int col = sp->Specs[0].ColumnIndex;
+        const bool up = sp->Specs[0].SortDirection == ImGuiSortDirection_Ascending;
+        std::stable_sort(v.begin(), v.end(), [&](const Row& x, const Row& y) {
+            const Row& l = up ? x : y;
+            const Row& r = up ? y : x;
+            return col == 0 ? l.name < r.name : col == 1 ? l.hz < r.hz : l.dbm < r.dbm;
+        });
+    }
+    for (const Row& r : v) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::PushID(r.id.c_str());
+        if (!r.onAir) ImGui::PushStyleColor(ImGuiCol_Text, kit::tokens().textDim);
+        if (ImGui::Selectable(r.name.c_str(), s.selected == r.id, ImGuiSelectableFlags_SpanAllColumns)) {
+            s.selected = r.id;
+            tune(a, r.hz, r.mode);
+            char b[120];
+            snprintf(b, sizeof b, "Tuned %.3f MHz %s", r.hz / 1e6, r.name.c_str());
+            addLog(b);
+        }
+        ImGui::TableNextColumn(); ImGui::Text("%.3f", r.hz / 1e6);
+        ImGui::TableNextColumn(); ImGui::TextUnformatted(r.onAir ? sUnits(r.dbm).c_str() : "-");
+        if (!r.onAir) ImGui::PopStyleColor();
+        ImGui::PopID();
+    }
+    ImGui::EndTable();
+}
+
+void mapPanel(App&, ImVec2 size) {
+    State& s = st();
+    const sw::Site* rx = site();
+    const double rlat = rx ? rx->lat : s.setup.lat, rlon = rx ? rx->lon : s.setup.lon;
+    static adsbmap::View view;
+    static std::string shown = "?";
+    const std::vector<Row> v = rows();
+    const Row* sel = nullptr;
+    for (const Row& r : v) if (r.id == s.selected) sel = &r;
+    double km = 0, brg = 0;
+    if (sel) dect2::greatCircle(rlat, rlon, sel->lat, sel->lon, km, brg);
+    const std::string key = s.selected + (rx ? rx->id : "");
+    if (shown != key) {   // a new choice frames the whole path
+        shown = key;
+        view.lat = rlat; view.lon = rlon; view.zoom = 3;
+        if (sel) {
+            view.lat = (rlat + sel->lat) / 2; view.lon = (rlon + sel->lon) / 2;
+            view.zoom = km < 1500 ? 5 : km < 4000 ? 3 : 2;
+        }
+    }
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    adsbmap::draw(view, size);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->PushClipRect(p0, ImVec2(p0.x + size.x, p0.y + size.y), true);
+    const kit::Tokens& t = kit::tokens();
+    if (sel) {   // great circle
+        auto vec = [](double la, double lo) { const double k = 0.017453292519943295; return std::array<double, 3>{std::cos(la * k) * std::cos(lo * k), std::cos(la * k) * std::sin(lo * k), std::sin(la * k)}; };
+        const auto A = vec(rlat, rlon), B = vec(sel->lat, sel->lon);
+        const double w = std::acos(std::clamp(A[0] * B[0] + A[1] * B[1] + A[2] * B[2], -1.0, 1.0));
+        ImVec2 prev{};
+        for (int i = 0; i <= 64 && w > 1e-6; i++) {
+            const double f = i / 64.0, x = std::sin((1 - f) * w), y = std::sin(f * w);
+            const double X = x * A[0] + y * B[0], Y = x * A[1] + y * B[1], Z = x * A[2] + y * B[2];
+            const ImVec2 q = adsbmap::project(std::atan2(Z, std::hypot(X, Y)) * 57.29577951308232, std::atan2(Y, X) * 57.29577951308232);
+            if (i && std::fabs(q.x - prev.x) < size.x) dl->AddLine(prev, q, kit::u32(t.accent), 2 * gUi);
+            prev = q;
+        }
+    }
+    for (const Row& r : v) {
+        const ImVec2 q = adsbmap::project(r.lat, r.lon);
+        const bool is = sel && r.id == sel->id;
+        dl->AddCircleFilled(q, (is ? 6 : 3.5f) * gUi, kit::u32(is ? t.accent : r.kind == "player" ? t.ok : t.textDim));
+        if (is) adsbmap::mapLabel(dl, ImVec2(q.x + 9 * gUi, q.y - 7 * gUi), kit::u32(t.text), r.name.c_str());
+    }
+    for (const auto& x : s.snap.sites) {
+        const ImVec2 q = adsbmap::project(x.lat, x.lon);
+        const float r = 4.5f * gUi;
+        dl->AddRect(ImVec2(q.x - r, q.y - r), ImVec2(q.x + r, q.y + r), kit::u32(rx && rx->id == x.id ? t.accent : t.text), 0, 0, 2 * gUi);
+        if (ImVec2 c; adsbmap::clickedAt(c) && std::hypot(c.x - q.x, c.y - q.y) < 9 * gUi) setSite(x.id);
+    }
+    const ImVec2 me = adsbmap::project(s.setup.lat, s.setup.lon);
+    dl->AddCircleFilled(me, 5 * gUi, kit::u32(t.warn));
+    adsbmap::mapLabel(dl, ImVec2(me.x + 8 * gUi, me.y - 7 * gUi), kit::u32(t.text), s.setup.callsign.c_str());
+    if (sel) {
+        char b[96];
+        snprintf(b, sizeof b, tr("%.0f km, bearing %.0f"), km, brg);
+        adsbmap::mapLabel(dl, ImVec2(p0.x + 8 * gUi, p0.y + 8 * gUi), kit::u32(t.text), b);
+    }
+    dl->PopClipRect();
+}
+
+void skyConditions() {
+    const sw::Sky& k = st().snap.sky;
+    ImGui::SeparatorText(tr("Sky conditions"));
+    if (!ImGui::BeginTable("##skycond", 2, ImGuiTableFlags_SizingStretchProp)) return;
+    auto row = [](const char* name, const char* fmt, auto value) {
+        ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::TextDisabled("%s", name);
+        ImGui::TableNextColumn(); ImGui::Text(fmt, value);
+    };
+    row(tr("Solar flux"), "%.0f", k.sfi);
+    row(tr("K index"), "%.0f", k.kIndex);
+    row(tr("Highest usable"), "%.1f MHz", k.mufHz / 1e6);
+    row(tr("X-ray"), "%s", k.xray.empty() ? "-" : k.xray.c_str());
+    ImGui::EndTable();
+}
+
+void txPanelBox(App& a) {
+    State& s = st();
+    const kit::Tokens& t = kit::tokens();
+    ImGui::SeparatorText(tr("Transmit"));
+    const bool can = s.snap.canTransmit && s.snap.link == sw::LinkState::Online;
+    if (!can) ImGui::TextDisabled("%s", s.snap.signedIn ? tr("Not allowed on this frequency") : tr("Sign in to transmit"));
+    ImGui::BeginDisabled(!can);
+    ImGui::RadioButton(tr("Voice"), &s.txTab, 0); ImGui::SameLine();
+    ImGui::RadioButton("CW", &s.txTab, 1);
+    const float maxW = (float)sw::limitsFor(dialHz(a)).maxPowerW;
+    float p = std::min((float)s.setup.powerW, maxW);
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::SliderFloat("##skypower", &p, 1, maxW, "%.0f W", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp)) s.setup.powerW = p;
+    if (ImGui::IsItemDeactivatedAfterEdit()) { save(); if (!s.demo) sw::Client::instance().configure(s.setup); }
+    const ImVec2 big(-1, ImGui::GetFrameHeight() * 2);
+    const bool on = transmitting();
+    if (on) { ImGui::PushStyleColor(ImGuiCol_Button, t.error); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, t.error); ImGui::PushStyleColor(ImGuiCol_ButtonActive, t.error); }
+    ImGui::Button(on ? tr("ON AIR") : s.txTab == 0 ? tr("Hold to talk") : tr("Hold to key"), big);
+    const bool held = can && ImGui::IsItemActive();
+    if (on) ImGui::PopStyleColor(3);
+    if (s.txTab == 0) { keyHold(a, false); pttHold(a, held); }
+    else {
+        pttHold(a, false); keyHold(a, held);
+        ImGui::SetNextItemWidth(-1);
+        const bool enter = ImGui::InputTextWithHint("##skycw", tr("Type and press Enter"), s.cwText, sizeof s.cwText, ImGuiInputTextFlags_EnterReturnsTrue);
+        if (enter) { sendCw(a, s.cwText); s.cwText[0] = 0; }
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.6f);
+        ImGui::SliderInt("##skywpm", &s.wpm, 8, 35, "%d WPM");
+        ImGui::SameLine();
+        if (ImGui::Button(tr("Stop"), ImVec2(-1, 0))) stopTx();
+    }
+    ImGui::EndDisabled();
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::BeginCombo("##skymode", tr("Other modes in TX"), ImGuiComboFlags_HeightLarge)) {
+        for (const auto& m : dect2::txModes())
+            if (ImGui::Selectable(m.name)) {
+                stopTx();
+                txapi::selectMode(a, m.id);
+                txapi::setFrequencyMhz(a.freqMhz);
+                setView(View::Tx);
+            }
+        ImGui::EndCombo();
+    }
+}
+
+void chatAndLog() {
+    State& s = st();
+    if (!ImGui::BeginTabBar("##skytabs")) return;
+    if (ImGui::BeginTabItem(trw("Chat"))) {
+        const float inputH = ImGui::GetFrameHeightWithSpacing();
+        ImGui::BeginChild("##skychatlines", ImVec2(0, -inputH));
+        for (const auto& c : s.snap.chat) {
+            ImGui::TextColored(kit::tokens().accent, "%s", c.from.c_str());
+            ImGui::SameLine();
+            ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(c.text.c_str()); ImGui::PopTextWrapPos();
+        }
+        if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) ImGui::SetScrollHereY(1);
+        ImGui::EndChild();
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::InputTextWithHint("##skychat", tr("Message"), s.chat, sizeof s.chat, ImGuiInputTextFlags_EnterReturnsTrue) && s.chat[0]) {
+            if (!s.demo) sw::Client::instance().sendChat("main", s.chat);
+            s.chat[0] = 0;
+        }
+        ImGui::EndTabItem();
+    }
+    if (ImGui::BeginTabItem(trw("Log"))) {
+        ImGui::BeginChild("##skyloglines");
+        for (auto it = s.log.rbegin(); it != s.log.rend(); ++it) {
+            ImGui::TextDisabled("%s", it->time.c_str()); ImGui::SameLine();
+            ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(it->text.c_str()); ImGui::PopTextWrapPos();
+        }
+        ImGui::EndChild();
+        ImGui::EndTabItem();
+    }
+    ImGui::EndTabBar();
+}
+
+}  // namespace skyui

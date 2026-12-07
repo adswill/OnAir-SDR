@@ -229,6 +229,7 @@ static void classicShell(App& a, ImVec2 disp) {
     txViewSwitch(a);   // RX / TX, top left
     if (hamViewFlag()) { ImGui::BeginChild("##hambody", ImVec2(0, 0)); hamPanel(a); ImGui::EndChild(); }
     else if (scanViewFlag()) { ImGui::BeginChild("##scanbody", ImVec2(0, 0)); scanPanel(a); ImGui::EndChild(); }
+    else if (skyViewFlag()) { ImGui::BeginChild("##skybody", ImVec2(0, 0)); skyPanel(a); ImGui::EndChild(); }
     else if (txViewFlag()) classicTx(a, disp);
     else classicRx(a, disp);
 }
@@ -236,6 +237,7 @@ static void classicShell(App& a, ImVec2 disp) {
 // the windows over the interface (passes, images, scanner, tours, feeds, map, rotator) and the per-frame ticks of the shared services
 static void floatingWindows(App& a, ImVec2 disp) {
     ui::closeStrayModals();   // #590: a modal drawn at a few pixels would swallow every click behind it (the wizard "reacts to hover, ignores clicks")
+    skyTick(a);
     passesWindow(a);
     soundCuesTick(a);
     schedulerWindow(a);

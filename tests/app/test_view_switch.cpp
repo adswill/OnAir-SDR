@@ -6,7 +6,8 @@
 #include <cstdio>
 #include <initializer_list>
 
-static bool gTx = false, gHam = false, gScan = false;
+static bool gTx = false, gHam = false, gScan = false, gSky = false;
+bool& skyViewFlag() { return gSky; }
 bool& txViewFlag() { return gTx; }
 bool& hamViewFlag() { return gHam; }
 bool& scanViewFlag() { return gScan; }
@@ -14,14 +15,14 @@ bool& scanViewFlag() { return gScan; }
 static int failures = 0;
 #define CHECK(c, ...) do { if (!(c)) { failures++; std::printf("FAIL: " __VA_ARGS__); std::printf("\n"); } } while (0)
 
-static int shown() { return (int)gTx + (int)gHam + (int)gScan; }
+static int shown() { return (int)gTx + (int)gHam + (int)gScan + (int)gSky; }
 
 int main() {
     // DefaultIsRx
     CHECK(currentView() == View::Rx && shown() == 0, "default is RX");
     // OneViewAtATime
-    for (View a : {View::Rx, View::Tx, View::Ham, View::Scan})
-        for (View b : {View::Rx, View::Tx, View::Ham, View::Scan}) {
+    for (View a : {View::Rx, View::Tx, View::Ham, View::Scan, View::Sky})
+        for (View b : {View::Rx, View::Tx, View::Ham, View::Scan, View::Sky}) {
             setView(a);
             CHECK(currentView() == a && shown() <= 1, "setView %d", (int)a);
             setView(b);
@@ -32,6 +33,8 @@ int main() {
     CHECK(currentView() == View::Tx && shown() == 1, "menu sets TX over Ham");
     setView(View::Rx); gHam = true; gScan = true;
     CHECK(currentView() == View::Ham && shown() == 1, "Ham over Scan");
+    setView(View::Rx); gScan = true; gSky = true;
+    CHECK(currentView() == View::Scan && shown() == 1, "Scan over Skywave");
     setView(View::Rx);
     CHECK(currentView() == View::Rx, "back to RX");
     if (failures) { std::printf("%d failures\n", failures); return 1; }
