@@ -81,6 +81,19 @@ static bool run(const std::string& path, int sm, double rate, bool asSecond, dou
 int main() {
     std::vector<int> modes = {65, 67, 68, 71, 72, 73, 74, 76, 77, 78, 79, 80};
     if (const char* s = getenv("SEC_MODES")) { modes.clear(); std::istringstream is(s); int m; while (is >> m) modes.push_back(m); }
+    // a source that tunes at the dial (Skywave, an IQ stream) or a recording has no tuning offset; a tuner has the mode's own
+    for (int sm : modes) {
+        const ModeTuning* mt = modeTuning(sm);
+        if (!mt || mt->tuneOffsetHz == 0) continue;
+        for (const char* board : {"skywave", "iqstream"}) {
+            DeviceInfo d; d.kind = DeviceInfo::Native; d.board = board;
+            CHECK(Engine::secondaryOffsetHz(d, sm) == 0, "mode %d on %s: offset %.0f Hz", sm, board, Engine::secondaryOffsetHz(d, sm));
+        }
+        DeviceInfo d; d.kind = DeviceInfo::Native; d.board = "hackrf";
+        CHECK(Engine::secondaryOffsetHz(d, sm) == mt->tuneOffsetHz, "mode %d on a tuner: offset lost", sm);
+        d.kind = DeviceInfo::File;
+        CHECK(Engine::secondaryOffsetHz(d, sm) == 0, "mode %d from a recording", sm);
+    }
     // the ones that stay refused, with the reason
     for (int sm : {1, 2, 7, 8, 9, 10, 12, 14, 34, 44, 55, 66, 69, 70}) {
         CHECK(!Engine::secondaryAllowed(sm), "mode %d must stay refused", sm);

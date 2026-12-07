@@ -76,6 +76,12 @@ struct CaptureShifter {
 };
 }   // namespace
 
+// As engine_start.cpp for the first mode: none for a recording or a source that tunes at the dial
+double Engine::secondaryOffsetHz(const DeviceInfo& dev, int sm) {
+    const ModeTuning* mt = modeTuning(sm);
+    return !mt || dev.kind == DeviceInfo::File || dev.tunesAtDial() ? 0.0 : mt->tuneOffsetHz;
+}
+
 // Shifts the second mode's frequency to where its receiver expects the channel: the centre of a radio tuned for that mode alone (its
 // frequency plus its tuneOffsetHz, the receiver mixing the offset out as for the first mode); a recording has the channel on the centre
 bool Engine::placeSecondary(std::string& why) {
@@ -84,11 +90,10 @@ bool Engine::placeSecondary(std::string& why) {
     why = secondaryCheck(stdMode_.load(), sm, centre, rate_.load(), hz, secChanHz_.load());
     if (why.empty() && activeStdFor(sm) == activeStd_.load()) why = "the first mode runs the same receiver";
     if (!why.empty()) return false;
-    const ModeTuning* mt = modeTuning(sm);
-    DeviceInfo::Kind k;
-    { std::lock_guard<std::mutex> lk(tuneMu_); k = lastDev_.kind; }
-    const bool file = k == DeviceInfo::File;
-    const double toff = file || k == DeviceInfo::Audio || k == DeviceInfo::Hamlib || !mt ? 0.0 : mt->tuneOffsetHz;
+    DeviceInfo dev;
+    { std::lock_guard<std::mutex> lk(tuneMu_); dev = lastDev_; }
+    const bool file = dev.kind == DeviceInfo::File;
+    const double toff = secondaryOffsetHz(dev, sm);
     const double vc = hz + toff;
     secShift_ = vc - centre;
     placeReceiver(activeStdFor(sm), -toff, file ? 0.0 : vc, file ? 0.0 : hz, hz);

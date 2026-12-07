@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "skywave_internal.h"
+#include <algorithm>
 #include "../general/general_panels.h"
 #include "../ui/view_switch.h"
 #include "../platform/platform.h"
@@ -116,11 +117,36 @@ void setSite(const std::string& id) {
 
 double dialHz(const App& a) { return a.freqMhz * 1e6; }
 
+double txHz(const App& a) {
+    const Split& p = st().split;
+    if (p.id.empty()) return dialHz(a);
+    return p.widthHz > 0 ? p.upHz + std::clamp(dialHz(a) - p.downHz, 0.0, p.widthHz) : p.upHz;
+}
+
+void splitCheck(const App& a) {
+    Split& p = st().split;
+    if (p.id.empty()) return;
+    const double off = dialHz(a) - p.downHz, slack = p.widthHz > 0 ? 1 : 20e3;
+    if (off < -slack || off > p.widthHz + slack) p = {};
+}
+
+void workSatellite(App& a, const sw::Station& sat, double dialOffsetHz, const std::string& mode) {
+    State& s = st();
+    const double width = sat.mode == "linear" ? 500e3 : 0;
+    tune(a, sat.freqHz + (width > 0 ? dialOffsetHz : 0), mode);
+    s.split = {sat.id, sat.mode, sat.freqHz, sat.uplinkHz, width};
+    s.selected = sat.id;
+    char b[120];
+    snprintf(b, sizeof b, "Split: down %.3f MHz, up %.3f MHz", dialHz(a) / 1e6, txHz(a) / 1e6);
+    addLog(b);
+}
+
 void tune(App& a, double hz, const std::string& mode) {
     int d = -1;
     if (mode == "am") d = dect2::GenAm;
     else if (mode == "cw") d = dect2::GenCw;
     else if (mode == "lsb") d = dect2::GenLsb;
+    else if (mode == "fm") d = dect2::GenNfm;
     else if (!mode.empty()) d = dect2::GenUsb;   // voice upper sideband and every audio data mode
     if (d >= 0) generalApiSetDemod(d);
     if (st().demo) { a.freqMhz = hz / 1e6; return; }
@@ -132,9 +158,9 @@ void fillDemo(App& a) {
     sw::Snapshot& n = s.snap;
     if (n.revision) return;
     s.online = s.asked = true;
-    n.sites = {{"europe", "Europe, Netherlands", 52.9, 6.6, 7301}, {"mideast", "Middle East, Dubai", 25.1, 55.4, 7302}, {"namerica", "North America, Ohio", 40.0, -83.0, 7303},
-               {"samerica", "South America, Brazil", -15.8, -47.9, 7304}, {"africa", "Africa, Kenya", -1.3, 36.8, 7305}, {"sasia", "South Asia, India", 19.1, 72.9, 7306},
-               {"easia", "East Asia, Japan", 35.7, 139.7, 7307}, {"oceania", "Oceania, Australia", -31.9, 115.9, 7308}, {"arctic", "Arctic, Svalbard", 78.2, 15.6, 7309}};
+    n.sites = {{"namerica", "Boulder, USA", 40.02, -105.27, 7370}, {"samerica", "Brasilia, Brazil", -15.79, -47.88, 7371}, {"europe", "Enschede, Netherlands", 52.22, 6.89, 7372},   // as engine-host/src/sites.rs
+               {"africa", "Pretoria, South Africa", -25.75, 28.19, 7373}, {"mideast", "Doha, Qatar", 25.29, 51.53, 7374}, {"asia", "Nagoya, Japan", 35.18, 136.91, 7375},
+               {"seasia", "Bangkok, Thailand", 13.76, 100.50, 7376}, {"australia", "Alice Springs, Australia", -23.70, 133.88, 7377}, {"russia", "Novosibirsk, Russia", 55.03, 82.92, 7378}};
     n.rxSite = "mideast";
     s.setup.callsign = "A65KA"; s.setup.grid = "LL75pe"; s.setup.lat = 25.2; s.setup.lon = 55.3;
     n.revision = 1; n.link = sw::LinkState::Online; n.signedIn = n.canTransmit = true; n.playersOnline = 14; n.smeterDbm = -71;
@@ -154,8 +180,11 @@ void fillDemo(App& a) {
                    {"Net control Mumbai", "bot", "usb", 14.2, 19.1, 72.9, -72, 1930, 103},
                    {"WWV Fort Collins", "time", "am", 15.0, 40.7, -105.0, -109, 12900, 345},
                    {"BPM Xi'an", "time", "am", 10.0, 34.9, 109.5, -97, 5400, 66},
-                   {"QO-100 satellite", "satellite", "usb", 10489.75, 0.0, 25.9, -99, 4200, 238}};
+                   };
     for (const D& x : d) n.stations.push_back({x.name, x.name, x.kind, x.mode, x.mhz * 1e6, x.lat, x.lon, 1000, x.dbm, x.dbm + 112, x.km, x.brg, true});
+    const double now = (double)std::time(nullptr);
+    n.stations.push_back({"sat:geo", "Geostationary relay", "satellite", "linear", 10489.5e6, 0.0, 25.9, 10, -99, 13, 39000, 238, true, 2400.0e6, 52.4, 52.5, 0, 0});
+    n.stations.push_back({"sat:leo", "Low-orbit FM repeater", "satellite", "fm", 437.8e6, 8.0, 12.0, 5, -200, -100, 4900, 270, false, 145.99e6, -18.2, -17.9, now + 23 * 60, now + 33 * 60});
     n.players = {{"LY2EN", "KO24", "usb", 14.215e6, 18, 54.7, 25.3, true}, {"VK6RZ", "OF88", "cw", 14.031e6, 7, -31.9, 115.9, false}};
     n.chat = {{"main", "LY2EN", "Good signal into Vilnius, 57", 0}, {"main", "VK6RZ", "QSY 14.031 CW in five minutes", 0}, {"main", "A65KA", "Copy, see you there", 0}};
     s.selected = "Radio Romania Int.";

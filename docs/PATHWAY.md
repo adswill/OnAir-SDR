@@ -2757,3 +2757,13 @@ Text presets with live variables and saved user presets, reply template with the
 - The Android app showed imported `onair-codec-<id>.so` plug-ins as Installed but never registered them (only the desktop and the server did). `nativeCodecs` now registers them and logs why one cannot play.
 - A silent stand-in sound device on Android now writes a plain reason to the log.
 - Not checked on a phone.
+
+## 2026-12-08 Skywave: Satellites panel
+
+Satellite list with uplink, downlink, visibility and next pass; one click works split (dial is the downlink, transmit goes to the uplink), geostationary bandplan strip, UP/DOWN row. Voice is narrow FM on the FM repeater. Checked on demo data only.
+
+## 2026-12-08: Skywave transmit proven end to end
+
+- TX tab (remote API) into a second Skywave engine: CW, FT8, DAB wide begin/end, DAB on HF refused.
+- Fixed: tx/start ignored the saved destination until the Transmit window had been opened.
+- Fixed: the second decoder applied the tuning offset on sources that tune at the dial.

@@ -48,8 +48,12 @@ Below 30 MHz: 500 kHz, 1500 W. Below 300 MHz: 5 MHz, 1000 W. Below 3 GHz: 10 MHz
 A signal needing more than 625000 S/s is "wide": only its mode id and settings travel, and receiving OnAirs regenerate it.
 
 ## Satellites
-One geostationary relay (uplink 2400.000-2400.500 MHz, heard on 10489.500-10490.000 MHz inside its footprint: Europe, Africa, Middle East,
-Asia, Brazil) and one low-orbit FM repeater (uplink 145.990, downlink 437.800 MHz, only during passes).
+One geostationary relay at 25.9 deg E (uplink 2400.000-2400.500 MHz, heard on 10489.500-10490.000 MHz) and one low-orbit FM repeater
+(uplink 145.990, downlink 437.800 MHz, only during passes). Either one relays only when the transmitting station and the receive site
+both have it above the horizon. The sender hears its own signal on the downlink.
+Their `stations` entries (ids `sat:geo`, `sat:leo`) also carry `uplinkHz` (lower edge), `elevationDeg` (from the receive site),
+`upElevationDeg` (from the user's station) and, for the low orbit, `passStartUnix` / `passEndUnix`: the current or next pass both ends
+share, absent if none within 48 hours.
 
 ## Engine to server relay (WebSocket `/relay`)
 - client: `{"type":"join","token"}` (empty token: listen only), `{"type":"listen","site"}`,

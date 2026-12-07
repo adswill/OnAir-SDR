@@ -472,6 +472,8 @@ struct Link {
                 s.signalDbm = o.numOr("signalDbm", -200); s.snrDb = o.numOr("snrDb", -100);
                 s.distanceKm = o.numOr("distanceKm", 0); s.bearingDeg = o.numOr("bearingDeg", 0);
                 s.onAir = o.boolOr("onAir", false);
+                s.uplinkHz = o.numOr("uplinkHz", 0); s.elevationDeg = o.numOr("elevationDeg", 0); s.upElevationDeg = o.numOr("upElevationDeg", 0);
+                s.passStartUnix = o.numOr("passStartUnix", 0); s.passEndUnix = o.numOr("passEndUnix", 0);
                 snap.stations.push_back(std::move(s));
             }
         } else if (type == "players" && list && list->isArr()) {

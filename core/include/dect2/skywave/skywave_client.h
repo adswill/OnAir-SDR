@@ -11,9 +11,11 @@
 namespace dect2::skywave {
 
 struct Station {
-    std::string id, name, kind, mode;   // kind: "broadcast", "time", "beacon", "utility", "bot", "player"
+    std::string id, name, kind, mode;   // kind: "broadcast", "time", "beacon", "utility", "bot", "player", "satellite"
     double freqHz = 0, lat = 0, lon = 0, powerW = 0, signalDbm = -200, snrDb = -100, distanceKm = 0, bearingDeg = 0;
     bool onAir = false;
+    // satellites only; freqHz and uplinkHz are the lower edges of a linear transponder
+    double uplinkHz = 0, elevationDeg = 0, upElevationDeg = 0, passStartUnix = 0, passEndUnix = 0;
 };
 struct Player {
     std::string callsign, grid, mode;
