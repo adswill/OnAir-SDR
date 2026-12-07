@@ -11568,3 +11568,18 @@ result	结果
 Click to tune the receiver to this channel	点击此频道，将接收机调谐到该频道
 Not sure what is on air here? See the channels other people have shared.	不确定这里能收到什么？查看其他用户分享的频道。
 Shared channels	共享频道
+... keep typing to narrow the list	……继续输入以缩小列表范围
+nothing matches	没有匹配项
+There is no shared data for this mode.	此模式暂无共享数据。
+Channels other OnAir users received, by country and city (%s). Public list at github.com/%s.	按国家和城市汇总其他 OnAir 用户接收到的频道（%s）。公开列表：github.com/%s。
+ask to share after a scan	扫描完成后询问是否分享
+Share my last scan...	分享我上次的扫描结果……
+Load the shared data for %s? This downloads it from github.com/%s	要载入 %s 的共享数据吗？这会从 github.com/%s 下载数据。
+Yes, load	是，载入
+refresh	刷新
+loading ...	正在加载……
+%d of %zu channels listed here were found in your last scan.	已在你上次扫描中发现 %d 个频道（此列表共 %zu 个）。
+%zu channels. Scan first to see which of them you receive.	共 %zu 个频道。请先执行扫描，查看其中哪些频道能够接收。
+City	城市
+Network / ensemble	网络 / 复用组
+Your last scan	你上次的扫描结果
