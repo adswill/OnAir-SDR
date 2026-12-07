@@ -12754,6 +12754,48 @@ The artist in the first programme's song data.	第一套节目歌曲信息中的
 Logo image	台标图片
 A PNG or JPEG of at most 64 KB, sent as the first programme's picture. Empty: the built-in logo.	不超过 64 KB 的 PNG 或 JPEG，作为第一套节目的图片发送。留空：使用内置台标。
 The logo must be a PNG or JPEG file of at most 64 KB: the built-in logo is sent.	台标必须是不超过 64 KB 的 PNG 或 JPEG 文件：将发送内置台标。
+Skywave (simulated radio)	天波（模拟电台）
+SKYWAVE NOT CONNECTED	Skywave 未连接
+SKYWAVE: NOT ALLOWED TO TRANSMIT YET	Skywave：暂时不允许发射
+Sending into Skywave	正在发送到 Skywave
+The signal goes into the Skywave HF sky simulator: no radio is needed and nothing is sent on air.	信号进入 Skywave 短波天波模拟器：无需电台，也不会向空中发射任何信号。
+Connect in the Skywave view first.	请先在 Skywave 视图中连接。
+SEND INTO SKYWAVE	发送到 Skywave
+Bots	机器人
+Players	玩家
+%.0f km, bearing %.0f	%.0f 公里，方位 %.0f
+Sky conditions	空间天气
+Solar flux	太阳通量
+K index	K 指数
+Highest usable	最高可用频率
+X-ray	X 射线
+Not allowed on this frequency	此频率不允许发射
+Sign in to transmit	登录后才能发射
+Hold to key	按住发报
+Type and press Enter	输入后按回车
+Other modes in TX	在发射页使用其他模式
+Grid square (or click the map)	网格坐标（或点击地图）
+Half-wave dipole	半波偶极天线
+3-element Yagi	三单元八木天线
+Long wire	长线天线
+City	城市
+Residential	居民区
+Rural	乡村
+Very quiet	非常安静
+Local noise	本地噪声
+Go on air	开始通联
+This installation has no Skywave engine.	此安装不包含 Skywave 引擎。
+Online, %d players	在线，%d 位玩家
+Open in RX tab	在接收页打开
+Connect to Skywave?	连接到 Skywave？
+You need to connect to use Skywave.	需要连接才能使用 Skywave。
+Skywave	天波
+Broadcast	广播
+Utility	公用业务
+Vertical	垂直天线
+Connecting	正在连接
+Offline	离线
+The Skywave radio is not available.	Skywave 电台不可用。
 Font	字体
 Standard font	标准字体
 Search fonts	搜索字体
@@ -12768,3 +12810,4 @@ Date, UTC	日期和 UTC
 Reply with last picture	用上一张图片回复
 Outline	描边
 Save as preset	存为预设
+Talk and listen with other people over a simulated sky, without a radio	在模拟的天波上与他人通话和收听，无需电台

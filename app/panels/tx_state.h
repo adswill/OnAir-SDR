@@ -118,8 +118,8 @@ struct TxUi {
     int schedDone = 0;
     double targetDbm = 10;                   // "Set the level for" (from the radio's power table)
     bool radioLoaded = false;                // filter / stages / schedule read from the settings
-    // the destination of the signal: 0 a radio, 1 an IQ file, 2 the network (the receiver's source "OnAir TX"), 3 a sound card
-    // (1, 2 and 3: no radio is opened or claimed, no radio-only notice applies)
+    // the destination of the signal: 0 a radio, 1 an IQ file, 2 the network (the receiver's source "OnAir TX"), 3 a sound card, 4 Skywave
+    // (1 to 4: no radio is opened or claimed, no radio-only notice applies)
     int destKind = 0;
     bool netUdp = true;                      // network: UDP (sent to the address) or TCP (served on it, the receiver connects)
     char netHost[64] = "127.0.0.1";
@@ -188,7 +188,9 @@ SynthConfig txSynthFromRx(const TxModeSpec& m, const SynthConfig& rx);   // what
 std::vector<int> txRadios(const App& a);               // indices of the radios that can transmit
 int rxHolder(const DeviceInfo& d);                     // the receiver holding a radio (0 none)
 void release(TxUi& s);                                 // gives the claimed radio back
-inline bool noRadio(const TxUi& s) { return s.dryRun || s.destKind != 0; }   // a test, an IQ file, the network or a sound card: no radio is opened or claimed
+inline bool noRadio(const TxUi& s) { return s.dryRun || s.destKind != 0; }   // a test, an IQ file, the network, a sound card or Skywave: no radio is opened or claimed
+bool skyInstalled();                                   // this installation has the Skywave engine
+const char* skyBlocked();                              // why Skywave cannot take a transmission now (translated); nullptr: it can
 void loadPayloadPrefs(TxUi& s);                        // callsign, grid, text, offset, recent list from the settings
 void saveStr(const char* key, const char* v);        // one text into the settings
 void saveRecent(const TxUi& s);                        // writes the recent list

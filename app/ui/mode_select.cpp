@@ -4,6 +4,7 @@
 // Choosing a receiver mode: selectMode(), the highlight and search tests on a kModes row, the search box of the
 // mode drop-downs and the segmented mode selector of the top bar. The table itself is in mode_table.cpp.
 // Search matches the name, the sub line, the blurb and the extra search words of a kModes row.
+#include "view_switch.h"
 #include "mode_picker_logic.h"
 #include "../app.h"
 #include "../state/presets_app.h"
@@ -54,6 +55,7 @@ void modeSwitchRetune(App& a) {
 
 void selectMode(App& a, int fam, const char* subId) {
     if (txViewFlag()) { txSelectMode(a, fam, subId); return; }
+    if (skyViewFlag()) setView(View::Rx);   // a mode or a memory picked while in Skywave is shown in the receiver
     if (int k = 0; autodetRow(subId, &k)) { autodetSelect(a, k); return; }   // "TV (auto)", "Digital voice (auto)"
     autodetCancel(a);   // any other row: the automatic mode ends
     modeRecordRecent(a, fam, subId);   // the Mode Browser's Recent tab

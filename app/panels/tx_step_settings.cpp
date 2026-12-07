@@ -311,18 +311,19 @@ void stepSettings(App& a, TxUi& s, const DeviceInfo* radio, int conflict, const 
     typo::separatorText(tr("Send to"));
     ImGui::BeginDisabled(running);
     {
-        const int cur = s.destKind == 1 ? 2 : s.destKind == 2 ? 3 : s.destKind == 3 ? 4 : s.dryRun ? 1 : 0;
-        const char* names[] = {tr("Radio"), tr("Dummy load (test, no RF)"), tr("IQ file"), tr("Network (to RX)"), tr("Sound card")};
+        const int cur = s.destKind == 4 ? 5 : s.destKind == 1 ? 2 : s.destKind == 2 ? 3 : s.destKind == 3 ? 4 : s.dryRun ? 1 : 0;
+        const char* names[] = {tr("Radio"), tr("Dummy load (test, no RF)"), tr("IQ file"), tr("Network (to RX)"), tr("Sound card"), "Skywave"};
         const char* tips[] = {tr("The signal goes to the transmit radio below. TRANSMIT needs ARM first."),
                               tr("Runs the signal generator at the radio's sample rate into nothing: no radio is opened and nothing is sent. The preview, meters and log show what would go out."),
                               tr("Writes the same IQ to a file instead (SigMF, WAV, raw ...): no radio is needed."),
                               tr("Sends the IQ over UDP or TCP to a receiver of OnAir SDR (on this computer or another): pick the source OnAir SDR TX there. The frequency and sample rate go along, so it tunes by itself."),
-                              tr("Plays the signal on a sound card or a virtual audio cable (left = I, right = Q), for a cable into another radio.")};
-        for (int i = 0; i < 5; i++) {
+                              tr("Plays the signal on a sound card or a virtual audio cable (left = I, right = Q), for a cable into another radio."),
+                              tr("The signal goes into the Skywave HF sky simulator: no radio is needed and nothing is sent on air.")};
+        for (int i = 0; i < (skyInstalled() ? 6 : 5); i++) {
             if (i) ImGui::SameLine();
             if (ImGui::RadioButton(names[i], cur == i) && cur != i) {
                 s.dryRun = i == 1;
-                s.destKind = i == 2 ? 1 : i == 3 ? 2 : i == 4 ? 3 : 0;
+                s.destKind = i == 2 ? 1 : i == 3 ? 2 : i == 4 ? 3 : i == 5 ? 4 : 0;
                 plat::basePrefs().setB("tx.dryRun", s.dryRun);
                 plat::basePrefs().setI("tx.destKind", s.destKind);
                 txArm(s, false);   // a new destination is armed again on purpose

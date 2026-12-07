@@ -4,6 +4,7 @@
 // The data feeds' thread: TCP servers (SBS, Beast, KISS), UDP senders (AIS, ACARS, VDL2) and the APRS-IS client.
 // The decoders only append to a bounded queue; everything here is non-blocking (the APRS-IS connect excepted, which only
 // holds up this thread). A slow client gets its data dropped once it has 512 kB waiting.
+#include "dect2/net/map_guard.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/net/feeds.h"
 #include "dect2/net/sonde_upload.h"
@@ -412,6 +413,7 @@ void Feeds::stop() {
 }
 
 void Feeds::push(int id, std::string&& payload) {
+    if (mapguard::simulatedNow()) return;   // invented by a simulated radio (net/map_guard.h)
     Impl& I = *impl_;
     {
         std::lock_guard<std::mutex> lk(I.mu);
