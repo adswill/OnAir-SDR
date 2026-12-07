@@ -22,6 +22,7 @@
 #include "canvas/canvas.h"
 #include "ui/tour_logic.h"
 #include "ui/setup_logic.h"
+#include "ui/ui_guard_logic.h"
 #include "ui/start_open_logic.h"
 #include "dect2/source/iq_file.h"
 #include "panels/gallery.h"
@@ -56,10 +57,25 @@ void startApp(App& app, int argc, char** argv) {
     stationloc::migrate();   // #453: the older per-screen positions fold into the one station location before any screen reads them
     loadPrefs(app);
     modeVisibilityLoad(app);   // Modes shown has a file of its own that settings.conf resets do not touch
-    if (failedStarts == 1) {
-        app.newUi = !app.newUi;
-        guardNote = std::string("OnAir SDR did not finish starting last time, so it opens with the ") + (app.newUi ? "new" : "classic")
-                  + " interface this time. The other one is under View (new interface) or the \"New interface\" button (classic).";
+    if (argc == 1) {   // the interface after an unfinished start, and back once an update came (ui/ui_guard_logic.h, #827)
+        uiguard::State g;
+        g.newUi = app.newUi;
+        g.flipVer = plat::prefs().getS("uiGuardVer", "");
+        g.flipTo = plat::prefs().getB("uiGuardTo", false);
+        g.fix827Done = plat::prefs().getB("uiFix827", false);
+        const uiguard::Note n = uiguard::decide(g, failedStarts, ONAIR_VERSION, failedStarts == 0 ? dect2::crash::lastReportHead() : std::string());
+        const bool changed = g.newUi != app.newUi;
+        app.newUi = g.newUi;
+        plat::prefs().setS("uiGuardVer", g.flipVer);
+        plat::prefs().setB("uiGuardTo", g.flipTo);
+        plat::prefs().setB("uiFix827", g.fix827Done);
+        if (n == uiguard::Note::Flipped)
+            guardNote = std::string("OnAir SDR did not finish starting last time, so it opens with the ") + (app.newUi ? "new" : "classic")
+                      + " interface this time. The other one is under View (new interface) or the \"New interface\" button (classic).";
+        else if (n == uiguard::Note::Restored && changed) {
+            savePrefs(app);
+            fprintf(stderr, "startup guard: back to the %s interface used before the crash\n", app.newUi ? "new" : "classic");
+        }
     }
     if (!guardNote.empty()) {
         fprintf(stderr, "%s\n", guardNote.c_str());
