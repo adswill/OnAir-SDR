@@ -40,7 +40,7 @@ static void recorders(const fs::path& dir) {
     { blue::Writer w; CHECK(!w.open(d + "a.blue", blue::WriteSpec{}, err)); }
     { tpool::CallRecorder r; CHECK(!r.begin(dir.string(), tpool::CallMeta{})); }
     const unsigned char px[4] = {0, 0, 0, 255};
-    CHECK(!writePng((d + "a.png").c_str(), px, 1, 1));
+    CHECK(!gfx::writePng((d + "a.png").c_str(), px, 1, 1));
 }
 
 int main() {

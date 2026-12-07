@@ -923,6 +923,7 @@ if(DECT2_BUILD_APP)
   add_executable(test_netgate tests/test_netgate.cpp)
   target_link_libraries(test_netgate PRIVATE dect2core)
   add_test(NAME netgate COMMAND test_netgate)
+  include_directories("${CMAKE_CURRENT_SOURCE_DIR}/core/include")   # the small app tests: app sources that write files include dect2/common/incognito.h
   add_executable(test_incognito_writers tests/test_incognito_writers.cpp app/gfx/gfx_png.cpp)
   target_include_directories(test_incognito_writers PRIVATE app third_party/imgui)
   target_link_libraries(test_incognito_writers PRIVATE dect2core)
