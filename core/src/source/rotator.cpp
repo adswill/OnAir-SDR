@@ -203,17 +203,13 @@ struct Io {
         char buf[1];
         while (std::chrono::steady_clock::now() < deadline) {
             if (kind == Tcp && sock != kBadSock) {
-                fd_set rd; FD_ZERO(&rd); FD_SET(sock, &rd);
-                timeval tv{0, 200000};
-                if (select((int)sock + 1, &rd, nullptr, nullptr, &tv) <= 0) continue;
+                if (sockWait(sock, false, 200) <= 0) continue;
                 const long long r = sockRecv(sock, buf, 1);
                 if (r <= 0) return false;
             } else if (kind == Serial) {
 #ifndef _WIN32
                 if (fd < 0) return false;
-                fd_set rd; FD_ZERO(&rd); FD_SET(fd, &rd);
-                timeval tv{0, 200000};
-                if (select(fd + 1, &rd, nullptr, nullptr, &tv) <= 0) continue;
+                if (sockWait(fd, false, 200) <= 0) continue;   // a serial descriptor: poll() takes any POSIX fd
                 if (::read(fd, buf, 1) != 1) return false;
 #else
                 if (h == INVALID_HANDLE_VALUE) return false;
