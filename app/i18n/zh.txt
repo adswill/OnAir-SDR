@@ -11547,3 +11547,22 @@ Remove this station	删除此电台
 Remove saved station	删除已保存的电台
 Remove "%s" (%.1f MHz) from your saved stations?	确定从已保存的电台中删除“%s”（%.1f MHz）吗？
 Remove this saved station?	确定删除此电台吗？
+Scanning is not available for this mode yet. Tune with the frequency field.	当前模式暂不支持扫描。请使用频率输入框进行调谐。
+Scanning needs a radio (HackRF, Airspy, SDRplay, ...).	扫描需要无线电接收设备（HackRF、Airspy、SDRplay 等）。
+UHF TV 474-858 MHz (8 MHz)	UHF 电视：474–858 MHz（8 MHz 信道）
+VHF TV 174-230 MHz (7 MHz)	VHF 电视：174–230 MHz（7 MHz 信道）
+US UHF TV ch 14-36 (470-608 MHz)	美国 UHF 电视第 14–36 频道（470–608 MHz）
+US VHF TV ch 7-13 (174-216 MHz)	美国 VHF 电视第 7–13 频道（174–216 MHz）
+UHF TV ch 13-62 (473-767 MHz)	UHF 电视第 13–62 频道（473–767 MHz）
+VHF TV ch 7-13 (177-213 MHz)	VHF 电视第 7–13 频道（177–213 MHz）
+China UHF TV 474-858 MHz (8 MHz)	中国 UHF 电视：474–858 MHz（8 MHz 信道）
+China VHF TV ch 6-12 (171-219 MHz)	中国 VHF 电视第 6–12 频道（171–219 MHz）
+Cuba UHF TV ch 14-51 (473-695 MHz, 6 MHz)	古巴 UHF 电视第 14–51 频道（473–695 MHz，6 MHz 信道）
+detect bandwidth	自动检测带宽
+read service names (slower, ~9 s per mux)	读取业务名称（速度较慢，每个复用约需 9 秒）
+optimise the gain on every signal found (up to ~12 s each)	对每个发现的信号优化增益（每个信号最多约需 12 秒）
+Auto gain's "Optimise once" on each occupied channel before it is decoded: the gain with the best MER that does not overload.\nThe next channel starts from it. The amp and the antenna power stay as you set them.	自动增益的“优化一次”会在解码每个占用频道前进行调整，选择 MER 最佳且不会导致接收机过载的增益。\n下一个频道会沿用该增益。放大器和天线供电设置保持不变。
+%s  (uses the gains from the toolbar; stops the receiver while scanning)	%s  （使用工具栏中的增益设置；扫描期间会停止接收机）
+Cannot scan: %s	无法扫描：%s
+result	结果
+Click to tune the receiver to this channel	点击此频道，将接收机调谐到该频道
