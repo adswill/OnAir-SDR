@@ -146,6 +146,7 @@ jobs:
     outputs:
       built: ${{ steps.setup.outputs.have }}
     env:
+      SKYWAVE_DEFAULT_SERVER: ${{ secrets.SKYWAVE_DEFAULT_SERVER }}   # built into skywave-engine; the address is written nowhere in the repository
       GH_TOKEN: ${{ github.token }}
       ONAIR_DEBUG_SYMBOLS: "ON"   # -g1 and the target debug_symbols_zip (CMakeLists.txt): the symbols for the debug dumps
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -312,6 +313,7 @@ jobs:
     needs: [version, macos-parts]
     if: ${{ !cancelled() && needs.version.outputs.skip != 'true' && (github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'macos') }}
     env:
+      SKYWAVE_DEFAULT_SERVER: ${{ secrets.SKYWAVE_DEFAULT_SERVER }}   # built into skywave-engine; the address is written nowhere in the repository
       ONAIR_RELEASE: "ON"   # a part that cannot be built (AccessKit) fails the release build instead of being left out (CMakeLists.txt)
       MACOSX_DEPLOYMENT_TARGET: "15.0"
       ONAIR_DEBUG_SYMBOLS: "ON"   # -g1 and the target debug_symbols_zip (CMakeLists.txt): the symbols for the debug dumps
@@ -424,6 +426,7 @@ jobs:
     if: ${{ !cancelled() && needs.version.outputs.skip != 'true' && (github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'linux') }}
     runs-on: ${{ matrix.os }}
     env:
+      SKYWAVE_DEFAULT_SERVER: ${{ secrets.SKYWAVE_DEFAULT_SERVER }}   # built into skywave-engine; the address is written nowhere in the repository
       ONAIR_RELEASE: "ON"   # a part that cannot be built (AccessKit) fails the release build instead of being left out (CMakeLists.txt)
       ONAIR_DEBUG_SYMBOLS: "ON"   # -g1 and the target debug_symbols_zip (CMakeLists.txt): the symbols for the debug dumps
       CCACHE_DIR: ${{ github.workspace }}/.ccache
