@@ -19,18 +19,19 @@ using namespace dect2::timesig;
 
 static const double kLat = 54.687, kLon = 25.280;   // Vilnius
 
-static TimeTelemetry run(TimeGenConfig c, double secs) {
-    c.station = Rwm; c.rate = 64000;
+static TimeTelemetry run(TimeGenConfig c, double secs, int station = Rwm, double aheadSec = 0) {
+    c.station = station; c.rate = 64000;
     c.dialOffsetHz = -timeTuning().tuneOffsetHz;
     double la, lo;
-    stationSite(Rwm, la, lo);
-    c.delayMs = propagationMs(Rwm, distanceKm(kLat, kLon, la, lo));
+    stationSite(station, la, lo);
+    c.delayMs = propagationMs(station, distanceKm(kLat, kLon, la, lo));
     TimeGenerator g(c);
     TimeReceiver r;
     r.configure(c.rate);
     r.setSignalOffset(-timeTuning().tuneOffsetHz);
     r.setDialHz(9.996e6);                           // the station from the frequency
-    r.setClockMode(2, c.startUtc);
+    if (station != Rwm) r.setStation(station);
+    r.setClockMode(2, c.startUtc + aheadSec);
     r.setReceiverLocation(kLat, kLon, true);
     std::vector<cf32> buf(8192);
     TimeTelemetry last;
@@ -64,6 +65,18 @@ static void live(const char* what, double start, double secs, double snr, double
     CHECK(t.fields.dut1 == expDut1 && t.fields.dUt1 == expDUt1, "%s: DUT1 %d dUT1 %d, want %d %d", what, t.fields.dut1, t.fields.dUt1, expDut1, expDUt1);
 }
 
+// No time decoded yet (or ever: BPM's ticks name none): the computer clock, its second set by the ticks. aheadMs: the computer's error.
+static void sys(const char* what, int station, double start, double secs, double aheadMs, bool expectCal) {
+    TimeGenConfig c;
+    c.startUtc = start; c.snrDb = 40;
+    const TimeTelemetry t = run(c, secs, station, aheadMs * 1e-3);
+    printf("%-38s %s, correction %+.2f ms\n", what, timeSummary(t).c_str(), -t.sysOffsetMs);
+    CHECK(!t.timeValid && t.sysValid && t.sysCalibrated == expectCal, "%s: valid %d sys %d calibrated %d", what, t.timeValid, t.sysValid, t.sysCalibrated);
+    if (expectCal) CHECK(std::fabs(t.sysOffsetMs - aheadMs) < 3.0, "%s: offset %.2f ms, want %.0f", what, t.sysOffsetMs, aheadMs);
+    const double expect = start + secs + (expectCal ? 0 : aheadMs * 1e-3);
+    CHECK(std::fabs(t.sysUtc - expect) < 0.4, "%s: time %.2f s off", what, t.sysUtc - expect);
+}
+
 int main() {
     // the code: every DUT1 / dUT1 back from its symbols, a doubled pulse out of place is refused
     for (int d = -8; d <= 8; d++)
@@ -94,6 +107,10 @@ int main() {
     live("10 pulse, 20 dB, -5 Hz, -15 ppm", at(14, 51, 10), 175, 20, -5, -15, 0, 0, true, 99, 99);
     // plain carrier (hh:00 - hh:07): no seconds
     live("plain carrier", at(14, 1, 0), 150, 40, 0, 0, 0, 0, false, 0, 0);
+    sys("RWM before the first minute", Rwm, at(14, 11, 5), 40, 200, true);
+    sys("RWM plain carrier", Rwm, at(14, 1, 0), 40, 200, false);
+    sys("BPM before the first minute", Bpm, at(14, 11, 5), 40, -300, true);
+    sys("BPM in a UT1 minute", Bpm, at(14, 26, 5), 40, -300, false);
     printf(fails ? "FAILED %d\n" : "ok\n", fails);
     return fails ? 1 : 0;
 }
