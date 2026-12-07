@@ -110,7 +110,8 @@ void rtlTcpNoteServer(const std::string& addr, bool other) {
 static bool isLoopbackHost(const std::string& h) { return h == "localhost" || h == "::1" || h == "[::1]" || h.compare(0, 4, "127.") == 0; }
 
 // A shared radio on another computer wants its token first: command 0xF0, four characters each (the last group padded with zeros)
-bool rtlTcpSendToken(sock_t s, const std::string& token) {
+bool rtlTcpSendToken(long long sock, const std::string& token) {
+    const sock_t s = (sock_t)sock;
     for (size_t i = 0; i < token.size(); i += 4) {
         unsigned char c[5] = {0xF0, 0, 0, 0, 0};
         for (size_t j = 0; j < 4 && i + j < token.size(); j++) c[1 + j] = (unsigned char)token[i + j];
