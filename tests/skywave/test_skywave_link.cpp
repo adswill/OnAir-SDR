@@ -4,6 +4,7 @@
 // variable SKYWAVE_TEST_ROLE says how it behaves.
 #include "../../core/src/net/netcompat.h"
 #include "dect2/skywave/skywave_source.h"
+#include "dect2/tx/tx.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -85,6 +86,19 @@ int fakeEngine(const char* addr) {
         return 0;
     }
     if (role == "exit") return 0;
+    if (role == "wide") {   // a faint steady stream and somebody's DAB transmission 400 kHz above the dial
+        json(s, "{\"type\":\"status\",\"link\":\"online\",\"smeterDbm\":-100}");
+        json(s, "{\"type\":\"wideBegin\",\"id\":1,\"from\":\"X1\",\"modeId\":\"dab\",\"params\":{},\"freqHz\":227400000,\"bandwidthHz\":1536000,\"signalDbm\":-60}");
+        std::vector<unsigned char> b(12 + 4096 * 4);
+        const double centre = 227000000;
+        const uint32_t rate = 768000;
+        const int16_t v = 33;
+        memcpy(b.data(), &centre, 8);
+        memcpy(b.data() + 8, &rate, 4);
+        for (int i = 0; i < 4096; i++) memcpy(b.data() + 12 + 4 * i, &v, 2);
+        while (frame(s, 1, b.data(), b.size())) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        return 0;
+    }
     if (role == "source") {   // the virtual radio: every tune is answered with a block of IQ at that centre
         do {
             const size_t at = p.find("\"centerHz\":");
@@ -194,7 +208,7 @@ int main(int argc, char** argv) {
         const std::unique_ptr<IqSource> src = makeSkywaveSource();
         IqRing ring(1u << 16);
         TuneSettings t;
-        t.centerHz = 7100000; t.gainDb = 0;
+        t.centerHz = 7100000; t.gainDb = 0; t.sampleRate = 768000;
         cf32 x[1];
         CHECK(src->start(t, ring, err) && c.running() && src->sampleRate() == 768000);
         CHECK(waitFor([&] { return ring.available() >= 4096; }));
@@ -204,6 +218,30 @@ int main(int argc, char** argv) {
         CHECK(waitFor([&] { while (ring.read(x, 1) == 1) if (std::fabs(x[0].real() - 0.25f) < 0.01f) return true; return false; }));
         src->stop();
         CHECK(c.running());
+        c.stop();
+    }
+    // a wide transmission is made here, at its place in a raised sample rate
+    setEnv("SKYWAVE_TEST_ROLE", "wide");
+    {
+        const std::unique_ptr<IqSource> src = makeSkywaveSource();
+        IqRing ring(1u << 20);
+        TuneSettings t;
+        t.centerHz = 227000000; t.gainDb = 0; t.sampleRate = 3072000;
+        CHECK(src->start(t, ring, err) && src->sampleRate() == 3072000);
+        std::vector<cf32> x(1u << 16);
+        double in = 0, off = 0;
+        CHECK(waitFor([&] {
+            if (ring.read(x.data(), x.size()) < x.size()) return false;
+            std::vector<float> db;
+            txSpectrumDb(x.data(), x.size(), 1024, db);   // bins of 3 kHz, DC at bin 0
+            in = off = 0;
+            for (int k = 0; k < 200; k++) {
+                in += std::pow(10.0, db[(size_t)(133 + k - 100)] / 10);          // around +400 kHz
+                off += std::pow(10.0, db[(size_t)(1024 - 400 + k - 100)] / 10);   // around -1.2 MHz
+            }
+            return in > 100 * off;
+        }));
+        src->stop();
         c.stop();
     }
     printf(fails ? "%d checks failed\n" : "skywave link: all checks passed\n", fails);
