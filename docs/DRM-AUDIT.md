@@ -144,7 +144,8 @@ reported on channels 5 and 6 (0 ppm) and with -150 ppm sent (within 10 ppm). Lim
 dropout s/min): AWGN 64-QAM 18 dB 0.1 / 0.05, 16 dB 0.5 / 0.3; 16-QAM 10 dB 0.3 / 0.2, 9 dB 2.0 / 1.0; C and D 0.1 / 0.05; channels 3, 4,
 5 (26 dB), 6 and D on 6: 0.3 / 0.2; channel 5 20 dB 2.0 / 1.0; Rayleigh 0.2 Hz 0.3 / 0.2, 2 Hz 1.0 / 0.5; holes 0.3 s 0.5 / 0.3, 2 s
 14 / 10, 5 s 26 / 24; 2 s zeros 4 / 3; 40 ms lost 4.5 / 4; reconfiguration 4.5 / 4; -150 ppm 0.1 / 0.05; impulse noise 0.3 / 0.2; DRM+ AWGN
-0.1 / 0.05, DRM+ holes 4.5 / 2. `drm_playout` (quick) checks the playout alone. The other DRM tests (rx, impair, modee, chain, known, data,
+0.1 / 0.05, DRM+ holes 4.5 / 2. The 64-QAM 16 dB and 0.3 s hole cases are measured over 300 s of signal: near the edge a few bad frames
+decide the figure. `drm_playout` (quick) checks the playout alone. The other DRM tests (rx, impair, modee, chain, known, data,
 mot, realworld, xhe_lib, proto_rs) pass unchanged.
 
 ## Known limits

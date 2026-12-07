@@ -2752,3 +2752,9 @@ Into integ-52: fix52-issues (issue fixes and the 19 pull requests of main), PACT
 
 ## 2026-12-07 SimTX sample rate (feat52-drmrec-simtx)
 First test against a real SimTX: it connected, then dropped after 3 s with SimTX at Bandwidth 2700 Hz and OnAir sending 192 ksps. The SimTX rate can now be typed (any value from 100 Hz), signals are resampled down to it, the drop message names the rate, and the preview no longer applies a radio's minimum rate to outputs that are not a radio. A matching rate has not yet been tried against SimTX.
+
+## 2026-12-08 DRM smoothness test after the AAC section fix
+
+`drm_smooth` failed on `feat52-drmrec-simtx` (made-up sound 0.52 and 0.81 s/min, limit 0.5) and passed on `integ-52`. The AAC test encoder now
+writes the sections as the standard does, so the test signal carries different bits. Over 40 noise seeds both versions have the same median (1 and
+2 bad audio frames for the two cases); the fixed seed was a bad draw. Limits unchanged; those two cases now run 300 s.
