@@ -108,7 +108,7 @@ using namespace sstv;
 class SstvTestAudio : public HfdigTestAudio {
 public:
     explicit SstvTestAudio(const SynthConfig& c)
-        : SstvTestAudio(c.modeOpt[1], mediaPicture(c), c.modeOpt[2] == 0, c.modeVal[0], c.sroPpm) {}
+        : SstvTestAudio(c.modeOpt[1], mediaPicture(c), c.modeOpt[2] == 0, c.modeVal[0], c.sroPpm) { if (c.modeOpt[3] > 0) visOverride_ = c.modeOpt[3]; }   // modeOpt[3] > 0: send this VIS code (tests: a code the table lacks)
     // Synthetic content: the user's picture, fitted into the size of the chosen SSTV mode (empty: the built-in test picture)
     static std::vector<uint8_t> mediaPicture(const SynthConfig& c) {
         if (c.mediaKind == 0 || c.mediaPath.empty()) return {};
@@ -159,7 +159,7 @@ private:
         if (t < 310) return 1200;
         if (t < 610) return 1900;
         const int j = (int)((t - 610) / 30);
-        const int code = sp_->info.vis;
+        const int code = visOverride_ > 0 ? visOverride_ : sp_->info.vis;
         if (j == 0 || j == 9) return 1200;
         const int bit = j <= 7 ? (code >> (j - 1)) & 1 : __builtin_popcount((unsigned)code) & 1;   // even parity
         return bit ? 1100 : 1300;
@@ -216,6 +216,7 @@ private:
 
     const Spec* sp_ = nullptr;
     bool withVis_ = true;
+    int visOverride_ = 0;
     double offHz_ = 0, scale_ = 0.125, visMs_ = 0, imgMs_ = 0, cycleMs_ = 0, ph_ = 0;
     uint64_t pos_ = 0;
     std::vector<uint8_t> rgb_;
