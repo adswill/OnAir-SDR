@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/net/map_guard.h"
 #include "dect2/net/felinet.h"
 #include "netcompat.h"
 #include "dect2/cats/cats.h"
@@ -187,6 +188,7 @@ void configure(const Config& c) {
 }
 
 void submit(const std::vector<uint8_t>& whiskers) {
+    if (mapguard::simulatedNow()) return;   // invented by a simulated radio (net/map_guard.h)
     Worker& w = W();
     if (!w.on) return;
     { std::lock_guard<std::mutex> lk(w.mu); if (w.q.size() >= 256) w.q.pop_front(); w.q.push_back(whiskers); }

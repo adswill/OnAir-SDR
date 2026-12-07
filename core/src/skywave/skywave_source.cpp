@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 #include "dect2/skywave/skywave_source.h"
+#include "dect2/net/map_guard.h"
 #include "../source/native_common.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/mcp/mcp.h"
@@ -57,7 +58,9 @@ protected:
         Client& c = Client::instance();
         c.tune(s.centerHz, kSourceRateHz);   // before start: the engine hears it first thing
         if (!c.running() && !c.start(storedSetup(), err)) return false;
-        return configure(s, err, false);
+        if (!configure(s, err, false)) return false;
+        if (!sim_) { mapguard::simBegin(); sim_ = true; }   // invented signals: nothing decoded from them leaves this computer
+        return true;
     }
     bool configure(const TuneSettings& s, std::string&, bool) override {
         // The asked rate, raised when a wide transmission near the dial needs more
@@ -73,7 +76,9 @@ protected:
         Client::instance().tune(s.centerHz, kSourceRateHz);
         return true;
     }
-    void closeDevice() override {}   // the engine stays: the Skywave tab shows its stations and chat
+    void closeDevice() override {   // the engine stays: the Skywave tab shows its stations and chat
+        if (sim_) { mapguard::simEnd(); sim_ = false; }
+    }
     void streamLoop() override {
         Client& c = Client::instance();
         std::vector<cf32> iq, up;
@@ -146,6 +151,7 @@ protected:
 
 private:
     std::atomic<float> gain_{1.f};
+    bool sim_ = false;
 };
 
 }  // namespace

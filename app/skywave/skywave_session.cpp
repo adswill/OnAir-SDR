@@ -3,9 +3,11 @@
 
 #include "skywave_internal.h"
 #include "../general/general_panels.h"
+#include "../ui/view_switch.h"
 #include "../platform/platform.h"
 #include "dect2/general/general_rx.h"
 #include "dect2/geo/maidenhead.h"
+#include "dect2/skywave/skywave_source.h"
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -33,11 +35,13 @@ void load() {
     dect2::fromMaidenhead(s.setup.grid, s.setup.lat, s.setup.lon);
     const char* e = getenv("DECT2_SKYVIEW");
     s.demo = e && std::string(e) == "demo";
+    sw::setStoredSetup(s.setup);
 }
 
 void save() {
     State& s = st();
     if (s.demo) return;
+    sw::setStoredSetup(s.setup);
     auto& p = plat::prefs();
     p.setS("sky.callsign", s.setup.callsign); p.setS("sky.grid", s.setup.grid);
     p.setS("sky.antenna", s.setup.antenna); p.setS("sky.noise", s.setup.noise);
@@ -61,6 +65,16 @@ void addLog(const std::string& text) {
 static int skywaveDevice(App& a) {
     for (int i = 0; i < (int)a.devices.size(); i++) if (a.devices[i].board == "skywave") return i;
     return -1;
+}
+
+void openInRx(App& a) {
+    const int dev = skywaveDevice(a);
+    if (dev >= 0 && (a.devIdx != dev || !a.engine.running())) {
+        if (a.engine.running()) a.engine.stop();
+        a.devIdx = dev;
+        startReceiver(a);
+    }
+    setView(View::Rx);
 }
 
 bool goOnAir(App& a) {

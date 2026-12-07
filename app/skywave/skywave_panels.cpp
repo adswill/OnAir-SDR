@@ -200,7 +200,7 @@ void txPanelBox(App& a) {
                 stopTx();
                 txapi::selectMode(a, m.id);
                 txapi::setFrequencyMhz(a.freqMhz);
-                setView(View::Tx);
+                txOpenSkywave();
             }
         ImGui::EndCombo();
     }

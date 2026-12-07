@@ -28,6 +28,7 @@ void load();
 void save();
 bool engineHere();
 bool goOnAir(App& a);
+void openInRx(App& a);               // the main receiver, on the Skywave radio
 void setSite(const std::string& id);
 const sw::Site* site();
 void tune(App& a, double hz, const std::string& mode);

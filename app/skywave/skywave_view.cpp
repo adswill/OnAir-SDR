@@ -171,7 +171,7 @@ void bandRow(App& a) {
 }
 
 // where reception happens: one of the preset receivers, also served to other programs
-void receiverRow() {
+void receiverRow(App& a) {
     const sw::Site* rx = site();
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("%s", tr("Receiver"));
@@ -186,12 +186,12 @@ void receiverRow() {
         ImGui::TextDisabled("SDR++: rtl_tcp 127.0.0.1:%d", rx->rtlPort);
     }
     ImGui::SameLine(0, 16 * gUi);
-    if (ImGui::Button(tr("Open in RX tab"))) setView(View::Rx);
+    if (ImGui::Button(tr("Open in RX tab"))) openInRx(a);
 }
 
 void mainScreen(App& a) {
     header(a);
-    receiverRow();
+    receiverRow(a);
     bandRow(a);
     ImGui::Spacing();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -257,7 +257,7 @@ void skyPanel(App& a) {
 
 void skyTick(App& a) {
     using namespace skyui;
-    if (!st().loaded) return;
+    load();   // the radio list can start the Skywave radio without this tab: it needs the saved station
     if (currentView() != View::Sky && transmitting()) stopTx();   // never on air from a screen that does not show it
     txPump(a);
 }
