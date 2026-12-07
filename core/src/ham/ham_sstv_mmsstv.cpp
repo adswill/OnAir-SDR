@@ -136,7 +136,7 @@ MmsstvImport importMmsstvTemplate(const uint8_t* data, size_t size, int w, int h
         const int x1 = std::min(it.x1, it.x2), x2 = std::max(it.x1, it.x2), y1 = std::min(it.y1, it.y2), y2 = std::max(it.y1, it.y2);
         if (cmd == CM_LINE) { note("line skipped (no line layer in the editor)"); continue; }
         if (cmd == CM_BOX || cmd == CM_BOXS) {
-            Layer l; l.kind = Layer::Image; l.x = X(x1); l.y = Y(y1); l.w = std::max(1, X(x2 - x1)); l.h = std::max(1, Y(y2 - y1));
+            Layer l; l.kind = Layer::Image; l.x = X(x1); l.y = Y(y1); l.w = std::max(1, X(x2 - x1)); l.h = std::max(1, Y(y2 - y1)); l.adj.fit = PicAdj::Stretch;
             l.borderW = std::max(1, std::min(100, X(it.lineWidth))); l.borderColor = rgb(it.lineColor);
             out.layout.layers.push_back(l);
             note("box imported as a border-only picture layer (fill and line style not kept)");
@@ -216,7 +216,7 @@ MmsstvImport importMmsstvTemplate(const uint8_t* data, size_t size, int w, int h
             }
             if (r.bad) { note("picture item cut off"); break; }
             if (type == 0 || bmp.empty()) { note("placeholder for the live picture skipped"); continue; }
-            Layer l; l.kind = Layer::Image; l.x = X(x1); l.y = Y(y1); l.w = std::max(1, X(x2 - x1)); l.h = std::max(1, Y(y2 - y1));
+            Layer l; l.kind = Layer::Image; l.x = X(x1); l.y = Y(y1); l.w = std::max(1, X(x2 - x1)); l.h = std::max(1, Y(y2 - y1)); l.adj.fit = PicAdj::Stretch;
             if (it.lineStyle != -1 && it.lineWidth > 0) { l.borderW = std::min(100, X(it.lineWidth)); l.borderColor = rgb(it.lineColor); }
             if (shape != 0) note("picture shape " + std::to_string(shape) + " drawn as a plain rectangle");
             out.pictures.push_back({(int)out.layout.layers.size(), std::move(bmp)});

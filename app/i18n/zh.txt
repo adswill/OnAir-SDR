@@ -12754,3 +12754,17 @@ The artist in the first programme's song data.	第一套节目歌曲信息中的
 Logo image	台标图片
 A PNG or JPEG of at most 64 KB, sent as the first programme's picture. Empty: the built-in logo.	不超过 64 KB 的 PNG 或 JPEG，作为第一套节目的图片发送。留空：使用内置台标。
 The logo must be a PNG or JPEG file of at most 64 KB: the built-in logo is sent.	台标必须是不超过 64 KB 的 PNG 或 JPEG 文件：将发送内置台标。
+Font	字体
+Standard font	标准字体
+Search fonts	搜索字体
+Other font file	其他字体文件
+Paste picture	粘贴图片
+Copy picture	复制图片
+No picture on the clipboard	剪贴板中没有图片
+Could not copy the picture	无法复制图片
+Fill	填满
+Rotate 90	旋转 90°
+Date, UTC	日期和 UTC
+Reply with last picture	用上一张图片回复
+Outline	描边
+Save as preset	存为预设
