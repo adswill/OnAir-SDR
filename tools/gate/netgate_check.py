@@ -12,7 +12,7 @@ RAW = [(re.compile(r"(?<![\w.>:])(?:::)?getaddrinfo\s*\("), "dect2::netgate::res
        (re.compile(r"(?<![\w.>:])(?:::)?connect\s*\((?=[^;{]*(?:sockaddr|ai_addr|sizeof))"), "dect2::netgate::connect("),
        (re.compile(r"(?<![\w.>:])(?:::)?bind\s*\((?=[^;{]*(?:sockaddr|ai_addr|sizeof))"), "dect2::netgate::bind(")]
 # libraries that open their own connections: only in files that ask the gate first
-OWN = re.compile(r"\b(NSURLSession\s+\w+With|NSURLSession\s+sharedSession|WinHttpConnect\s*\(|curl_easy_init|nw_connection_create)")
+OWN = re.compile(r"\b(NSURLSession\s+\w+With|NSURLSession\s+sharedSession|WinHttpConnect\s*\(|curl_easy_init|nw_connection_create|create_context_from_uri\(uri|uhd\(\)\.make\(|SoapySDR::Device::make\(|startUpdatingLocation)")
 
 # another program is outside the gate: a file that starts one must ask netgate (or incognito) first
 PROG = re.compile(r"(?<![\w.>:])(?:::)?(?:std::)?(popen|_popen|system|posix_spawnp?|execvp?e?|CreateProcess[AW]?|ShellExecute(?:Ex)?[AW]?)\s*\(\s*[^)\s]")

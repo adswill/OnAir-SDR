@@ -52,6 +52,7 @@ void locateStart() {
     if (!gLoc) { gLoc = [OnAirLocator new]; gLoc.mgr = [CLLocationManager new]; gLoc.mgr.delegate = gLoc; gLoc.mgr.desiredAccuracy = kCLLocationAccuracyHundredMeters; }
     gLoc.state = 1; gLoc.msg = @"";
     gLocStart = CFAbsoluteTimeGetCurrent();
+    if (dect2::netgate::active()) { gLoc.msg = @"off in incognito: finding your position asks Apple's servers"; gLoc.state = 3; return; }
     if (![CLLocationManager locationServicesEnabled]) { gLoc.msg = @"location services are switched off"; gLoc.state = 3; return; }
     [gLoc.mgr requestWhenInUseAuthorization];
     [gLoc.mgr startUpdatingLocation];

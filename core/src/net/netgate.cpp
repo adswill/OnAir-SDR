@@ -3,6 +3,7 @@
 
 #include "dect2/net/netgate.h"
 #include "netcompat.h"
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cstring>
@@ -92,9 +93,29 @@ bool uriAllowed(const std::string& uri) {
     if (!active()) return true;
     const std::string u = lower(uri);
     if (u.rfind("usb:", 0) == 0 || u.rfind("local:", 0) == 0 || u.rfind("serial:", 0) == 0) return true;
+    if (u == "ip:") return true;   // libiio looks for the radio on the local network
     size_t at = u.find("://");
     std::string rest = at != std::string::npos ? u.substr(at + 3) : u.rfind("ip:", 0) == 0 ? u.substr(3) : u;
     return hostAllowed(hostOf(rest.substr(0, rest.find('/'))));
+}
+
+bool argsAllowed(const std::string& args) {
+    if (!active()) return true;
+    for (size_t pos = 0; pos <= args.size();) {
+        const size_t end = std::min(args.find(',', pos), args.size());
+        const std::string item = lower(args.substr(pos, end - pos));
+        pos = end + 1;
+        const size_t eq = item.find('=');
+        if (eq == std::string::npos) continue;
+        std::string key = item.substr(0, eq), v = item.substr(eq + 1);
+        while (!key.empty() && key.front() == ' ') key.erase(0, 1);
+        while (!key.empty() && (key.back() == ' ' || std::isdigit((unsigned char)key.back()))) key.pop_back();   // addr0, addr1
+        while (!v.empty() && v.front() == ' ') v.erase(0, 1);
+        while (!v.empty() && v.back() == ' ') v.pop_back();
+        for (const char* k : {"addr", "second_addr", "mgmt_addr", "resource", "remote", "uri", "host", "hostname", "ip", "server", "url"})
+            if (key == k && !v.empty() && !uriAllowed(v)) return false;
+    }
+    return true;
 }
 
 bool urlAllowed(const std::string& url) {

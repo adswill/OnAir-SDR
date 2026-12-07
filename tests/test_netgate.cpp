@@ -48,6 +48,10 @@ int main() {
     sockClose(u);
     CHECK(!bound(SOCK_STREAM, "0.0.0.0") && bound(SOCK_STREAM, "127.0.0.1") && bound(SOCK_DGRAM, "0.0.0.0"));
 
+    CHECK(netgate::argsAllowed("driver=remote,remote=tcp://192.168.1.5:55132") && netgate::argsAllowed("serial=ABC,type=b200") && netgate::argsAllowed("addr=192.168.10.2"));
+    CHECK(!netgate::argsAllowed("driver=remote,remote=tcp://8.8.8.8:55132") && !netgate::argsAllowed("addr0=8.8.8.8") && !netgate::argsAllowed("type=x300, addr = 1.2.3.4"));
+    CHECK(netgate::uriAllowed("ip:") && !netgate::uriAllowed("ip:radio.example.com"));
+
     // the roads that are not our own sockets: the curl runner (updates, store, badges) and other programs (browser, helpers)
     const std::atomic<bool> cancel{false};
     CHECK(curlRun({"-fsS", "https://example.com/"}, nullptr, cancel) == 7);
