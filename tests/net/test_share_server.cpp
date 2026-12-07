@@ -83,7 +83,9 @@ static void testHighDescriptor(ShareServer& sh) {
     std::vector<int> fill;
     for (int i = 0; i < 1100; i++) { const int f = open("/dev/null", O_RDONLY); if (f < 0) break; fill.push_back(f); }
     const int port = sh.config().port;
-    sock_t s = dial("127.0.0.1", port);
+    sock_t s = socket(AF_INET, SOCK_STREAM, 0);   // a plain blocking connect: tcpConnect waits with select(), which cannot take descriptors above 1024
+    sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons((uint16_t)port); inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+    if (connect(s, (sockaddr*)&a, sizeof a) != 0) { close(s); s = kBadSock; }
     CHECK(s != kBadSock && (int)s > 1024, "the client socket is above descriptor 1024 (%d)", (int)s);
     unsigned char b[12];
     CHECK(gotWithin(s, b, sizeof b, 1500) == 12 && memcmp(b, "RTL0", 4) == 0, "a client at a high descriptor still gets the greeting");
