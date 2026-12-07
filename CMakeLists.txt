@@ -3103,6 +3103,9 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_swarm_ctl tests/net/test_swarm_ctl.cpp)
   target_link_libraries(test_swarm_ctl PRIVATE dect2core)
   add_test(NAME swarm_ctl COMMAND test_swarm_ctl)
+  add_executable(test_net_hardening tests/net/test_net_hardening.cpp)   # audit G9: tuner HLS key + caps + joinable threads, poll() for high descriptors, TLS handshake time
+  target_link_libraries(test_net_hardening PRIVATE dect2core)
+  add_test(NAME net_hardening COMMAND test_net_hardening)
   add_executable(test_webshare tests/webshare/test_webshare.cpp app/webshare/webshare_text.cpp)
   add_test(NAME webshare COMMAND test_webshare)
   add_executable(test_webshare_core tests/webshare/test_webshare_core.cpp app/webshare/webshare_core.cpp app/webshare/qr.cpp server/server_config.cpp)   # OnAir Web setup: settings, plan, decoders, step 2 state machine, QR

@@ -6,6 +6,7 @@
 #include "dect2/mesh/mesh_crypto.h"
 #include "dect2/net/swarm_net.h"
 #include "tcp_client.h"
+#include "worker_set.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -459,6 +460,7 @@ struct SwarmCtlServer::Impl {
     std::function<void(const std::string&, const std::string&)> onPaired;
     sock_t ls = kBadSock;
     std::thread acceptor;
+    WorkerSet workers;   // the handler threads: joined in stop()
     std::atomic<bool> stopFlag{false};
     std::atomic<int> active{0};
     std::set<sock_t> conns;
@@ -530,10 +532,8 @@ struct SwarmCtlServer::Impl {
     }
     void acceptLoop() {
         while (!stopFlag) {
-            fd_set rd;
-            FD_ZERO(&rd); FD_SET(ls, &rd);
-            timeval tv{0, 300000};
-            if (select((int)ls + 1, &rd, nullptr, nullptr, &tv) <= 0) continue;
+            workers.reap();
+            if (sockWait(ls, false, 300) <= 0) continue;
             sockaddr_in sa{};
             socklen_t sl = sizeof sa;
             sock_t c = accept(ls, (sockaddr*)&sa, &sl);
@@ -549,12 +549,12 @@ struct SwarmCtlServer::Impl {
             { std::lock_guard<std::mutex> g(mu); conns.insert(c); }
             active++;
             std::string peer = addrText(sa);
-            std::thread([this, c, peer] {
+            workers.spawn([this, c, peer] {
                 handle(c, peer);
                 { std::lock_guard<std::mutex> g(mu); conns.erase(c); }
                 sockClose(c);
                 active--;
-            }).detach();
+            });
         }
     }
 };
@@ -587,7 +587,7 @@ void SwarmCtlServer::stop() {
     if (d.acceptor.joinable()) d.acceptor.join();
     if (d.ls != kBadSock) { sockClose(d.ls); d.ls = kBadSock; }
     { std::lock_guard<std::mutex> g(d.mu); for (sock_t c : d.conns) sockShutdown(c); }
-    for (int i = 0; i < 100 && d.active > 0; i++) std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    d.workers.joinAll();   // no time limit: a handler still running would touch this object after it is gone
     std::lock_guard<std::mutex> g(d.mu);
     d.st.listening = false;
 }

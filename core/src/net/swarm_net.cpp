@@ -83,10 +83,7 @@ struct SwarmNet::Impl {
                 std::lock_guard<std::mutex> g(mu);
                 table.expire(now);
             }
-            fd_set rd;
-            FD_ZERO(&rd); FD_SET(rx, &rd);
-            timeval tv{0, 500000};
-            if (select((int)rx + 1, &rd, nullptr, nullptr, &tv) <= 0) continue;
+            if (sockWait(rx, false, 500) <= 0) continue;
             uint8_t buf[kMaxAnnounceBytes + 64];
             sockaddr_in from{}; socklen_t fl = sizeof from;
 #ifdef _WIN32

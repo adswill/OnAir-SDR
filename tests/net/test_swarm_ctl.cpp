@@ -10,6 +10,7 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <atomic>
 #include <thread>
 using namespace dect2::swarm;
 #include "../common/test_util.h"
@@ -325,11 +326,36 @@ static void testSockets() {
     CHECK(!gone.connect("127.0.0.1", port, tok, err), "stopped server");
 }
 
+// stop() must wait for a handler that is still inside the host (the old code gave up after 3 s and the handler then used a destroyed server)
+struct SlowHost : FakeHost {
+    std::atomic<bool> finished{false};
+    std::string status() override { sleepMs(4000); finished = true; return "running=0 slow"; }
+    static void sleepMs(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+};
+
+static void testStopWaits() {
+    SlowHost host;
+    SwarmCtlServer srv(host);
+    std::string err, tok;
+    CHECK(srv.start(0, true, err), "start: %s", err.c_str());
+    const int port = srv.port();
+    std::string code = srv.startPairing();
+    CHECK(swarmPair("127.0.0.1", port, code, tok, err), "pair: %s", err.c_str());
+    SwarmClient cl;
+    CHECK(cl.connect("127.0.0.1", port, tok, err), "connect: %s", err.c_str());
+    std::thread req([&] { std::string rep, e2; cl.request("status", rep, e2); });
+    sleepMs(400);
+    srv.stop();
+    CHECK(host.finished, "stop() waited for the handler that was still running");
+    req.join();
+}
+
 int main() {
     testFraming();
     testCommands();
     testSerializers();
     testJobs();
     testSockets();
+    testStopWaits();
     return testSummary("swarm_ctl");
 }

@@ -58,9 +58,7 @@ bool jsonStr(const std::string& j, const std::string& key, size_t from, std::str
 }
 int64_t nowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 bool waitReadable(sock_t s, int ms) {
-    fd_set r; FD_ZERO(&r); FD_SET(s, &r);
-    timeval tv{ms / 1000, (ms % 1000) * 1000};
-    return select((int)s + 1, &r, nullptr, nullptr, &tv) > 0;
+    return sockWait(s, false, ms) > 0;
 }
 
 // ---- mDNS ----
@@ -259,8 +257,7 @@ struct Chromecaster::Impl {
 #endif
         int rc = ::connect(fd, (sockaddr*)&a, sizeof a);
         if (rc != 0) {
-            fd_set w; FD_ZERO(&w); FD_SET(fd, &w); timeval tv{4, 0};
-            if (select((int)fd + 1, nullptr, &w, nullptr, &tv) <= 0) { closeAll(); err = d.name + " did not answer"; return false; }
+            if (sockWait(fd, true, 4000) <= 0) { closeAll(); err = d.name + " did not answer"; return false; }
         }
 #ifdef _WIN32
         nb = 0; ioctlsocket(fd, FIONBIO, &nb);
