@@ -11491,3 +11491,21 @@ MUSE Hi-Vision: the 1125-line 16:9 analogue HDTV of the Japanese BS satellites, 
 CMMB mobile multimedia broadcasting (China, GY/T 220.1-2006): the broadcast channel of the Chinese mobile TV standard, 8 MHz channel; the transport stream comes out of the receiver	CMMB（中国移动多媒体广播），8 MHz OFDM 信道；支持 TS 输出。历史规划频段包括 UHF 470–798 MHz 和 S 波段 2635–2660 MHz，具体取决于地区及部署；这些规划频段不代表目前仍有广播。
 CMMB, the Chinese mobile multimedia broadcasting channel (GY/T 220.1-2006): beacon, OFDM, RS and LDPC, transport stream out	中国移动多媒体广播 CMMB（历史制式）
 Auto opens every carrier that transmits. Use Listen to hear a carrier you see. Guide: docs/AIRBAND-AUTO.md	自动模式会自动开启所有正在发射的载波。若要收听已显示的载波，请点击“收听”。使用指南：docs/AIRBAND-AUTO.md
+Auto (stereo when the pilot is locked)	自动（导频锁定时启用立体声）
+Stereo (also on a weak pilot)	立体声（弱导频时也启用）
+Mono ignores the stereo part of the signal. On a weak station the stereo part carries most of the hiss, so mono sounds cleaner.\nStereo decodes the stereo part as soon as a pilot is there, even one too weak for Auto.	单声道模式会忽略信号中的立体声部分。信号较弱时，立体声部分通常带有较多嘶声，因此单声道听起来更干净。\n立体声模式只要检测到导频就会解码立体声部分，即使导频太弱、自动模式不会启用立体声也是如此。
+75 us (Americas)	75 微秒（美洲）
+50 us (Europe, Middle East)	50 微秒（欧洲、中东）
+75 us (Americas, South Korea)	75 微秒（美洲、韩国）
+Off (bright, for testing)	关闭（音色较亮，仅供测试）
+The treble boost the station adds before sending. Wrong setting: dull (75 on a 50 station) or harsh (the other way round) sound.\nOff: no de-emphasis, very bright on a broadcast station.	电台发射前对高音进行的提升。设置错误会导致声音发闷（50 微秒制式误设为 75 微秒）或刺耳（反之亦然）。\n关闭：不进行去加重，广播电台的声音会非常明亮。
+12 kHz	12 kHz
+8 kHz (softer)	8 kHz（声音较柔和）
+5 kHz (speech, weak stations)	5 kHz（语音／弱信号电台）
+The highest audio frequency kept. Narrower is less sharp and hides hiss on a weak station; full keeps all the treble.	保留的最高音频频率。带宽越窄，声音越不明亮，也越能抑制弱信号电台的嘶声；完整带宽则保留全部高音。
+below %d dB SNR	低于 %d dB 信噪比
+The sound is muted while the signal to noise ratio is below this: no loud hiss between stations or when a station fades.	当信噪比低于此阈值时自动静音，避免电台间隙或信号衰落时听到明显嘶声。
+Bass	低音
+Treble	高音
+Warm	温暖音色
+Warm: a gentle cut above 6 kHz (3 dB) for a station that sounds sharp or hissy. Bass and treble are off at 0 dB; with all three off the sound is unchanged.	温暖音色：对 6 kHz 以上的频率轻微衰减 3 dB，适合声音尖锐或嘶声较明显的电台。低音和高音在 0 dB 时均不调整；三项全部关闭时，声音保持原样。
