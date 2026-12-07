@@ -53,6 +53,11 @@ struct TimeTelemetry {
     bool clockValid = false;          // the receiver has a clock to compare (a radio or the test signal, not a file)
     double clockOffsetMs = 0;         // computer clock minus the received time, after the path delay; positive: the computer is ahead
     double clockOffsetAvgMs = 0;      // averaged over the last minute
+    // RWM and BPM, while no time is decoded (their ticks carry no time of day): the computer's clock, corrected by the received seconds
+    bool sysValid = false;            // sysUtc is set (a radio or the test signal, not a file)
+    bool sysCalibrated = false;       // the fraction of the second comes from the station's ticks (of the last 15 minutes)
+    double sysUtc = 0;                // UTC epoch seconds at timeSec
+    double sysOffsetMs = 0;           // computer clock minus the ticks, within +-500 ms; positive: the computer is ahead
     bool locationSet = false;         // the receiver position is the user's (else a placeholder)
     double distanceKm = 0, propDelayMs = 0;
     std::vector<float> levelHist, snrHist, tickHist, offsetHist;   // per second; tickHist: ms of each second's tick about the average
@@ -68,6 +73,11 @@ inline std::string timeSummary(const TimeTelemetry& t) {
         timesig::civilFromDays(u / 86400, y, m, d);
         const int64_t s = u % 86400;
         snprintf(b, sizeof b, "%s %04d-%02d-%02d %02d:%02d:%02d UTC", st, y, m, d, (int)(s / 3600), (int)(s / 60 % 60), (int)(s % 60));
+        return b;
+    }
+    if (t.sysValid) {
+        const int64_t s = (int64_t)t.sysUtc % 86400;
+        snprintf(b, sizeof b, "%s %02d:%02d:%02d UTC (computer clock%s)", st, (int)(s / 3600), (int)(s / 60 % 60), (int)(s % 60), t.sysCalibrated ? ", set by the ticks" : "");
         return b;
     }
     if (t.state >= 1) { snprintf(b, sizeof b, "%s: seconds found, waiting for the minute", st); return b; }
