@@ -91,6 +91,7 @@ int main() {
             CHECK(called, "rate %d point %d: decodeQc failed", r, pt);
             if (!called) continue;
             dtmb::LdpcCode::Decoder dec(code);
+            dec.setFixedPoint(false);   // the GPU kernel mirrors the float arithmetic
             std::vector<uint8_t> infoC((size_t)infoN);
             for (int b = 0; b < nb; b++) {
                 const float* w = &llr[(size_t)b * kLdpcSent];

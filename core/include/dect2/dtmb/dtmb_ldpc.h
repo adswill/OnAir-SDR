@@ -36,11 +36,12 @@ public:
     int edgeCount() const { return (int)blocks_.size() * kLdpcZ; }
 
     // The parity check matrix as a table for the generic GPU kernel (GpuLdpc::decodeQc); input = the 7488 sent bits, output = the information bits.
-    // Its schedule and arithmetic are those of Decoder::decode below, with the same early give-up rules.
+    // Its schedule and arithmetic are those of the float path of Decoder::decode below, with the same early give-up rules.
     const QcLdpc& qcTable() const { return qc_; }
 
     struct Result { bool ok = false; int iterations = 0; };
-    // Layered normalised min-sum decoder; one per thread.
+    // Layered normalised min-sum decoder; one per thread. On ARM with NEON it works in 16 bit fixed point (twice the lanes of float, issue #758);
+    // elsewhere, and with the two-minimum correction, in float.
     class Decoder {
     public:
         explicit Decoder(const LdpcCode& code);
@@ -49,11 +50,16 @@ public:
         // A word that is plainly hopeless (many erased LLRs, or still over a third of the checks unsatisfied after 12 iterations) is given up early.
         // boxCorr: the two-minimum correction of the check rule (dect2/dsp/minsum_corr.h)
         Result decode(const float* llr, uint8_t* info, int maxIter, float alpha = 0.6f, bool boxCorr = false);
+        // false: the float arithmetic (the reference of the tests and of the GPU kernel). No effect where there is no fixed point path.
+        void setFixedPoint(bool on) { fixed_ = on; }
+        static bool hasFixedPoint();
     private:
-        Result decodeBody(const float* llr, uint8_t* info, int maxIter, float alpha, bool boxCorr);
+        template <class T> Result decodeBody(const float* llr, uint8_t* info, int maxIter, float alpha, bool boxCorr);
         Result decodeAvx2(const float* llr, uint8_t* info, int maxIter, float alpha, bool boxCorr);
         const LdpcCode& code_;
         std::vector<float> lv_, r_, q_;
+        std::vector<int16_t> lv16_, r16_, q16_;
+        bool fixed_ = true;
         std::vector<uint64_t> hard_;
     };
 

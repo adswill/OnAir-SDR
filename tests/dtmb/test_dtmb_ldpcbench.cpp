@@ -3,7 +3,8 @@
 
 // Benchmark of the DTMB LDPC decoder on one thread (issue #758). The words are generated from fixed seeds before the clock starts: BPSK over AWGN
 // at three levels per rate (near the threshold, above it, strong signal), decoded with the iteration cap of the receiver. "load" is the number of
-// cores the decoder alone needs for a 64QAM signal with PN595 (3 words per 578.7 us frame).
+// cores the decoder alone needs for a 64QAM signal with PN595 (3 words per 578.7 us frame). Where there is a fixed point path (ARM), the float
+// decoder and the fixed point one run on the same words.
 #include "dect2/dtmb/dtmb_ldpc.h"
 #include <chrono>
 #include <cmath>
@@ -35,6 +36,8 @@ int main() {
                 code.encode(&info[(size_t)w * k], sent.data());
                 for (int i = 0; i < kLdpcSent; i++) llr[(size_t)w * kLdpcSent + (size_t)i] = 2.f * ((sent[(size_t)i] ? -1.f : 1.f) + sigma * nd(rng)) / (sigma * sigma);
             }
+            for (int fx = 0; fx <= (LdpcCode::Decoder::hasFixedPoint() ? 1 : 0); fx++) {
+            dec.setFixedPoint(fx != 0);
             double best = 1e9;
             long iters = 0;
             int lost = 0;
@@ -51,9 +54,10 @@ int main() {
                 if (dt < best) best = dt;
             }
             const double us = best / kWords * 1e6, it = (double)iters / kWords;
-            printf("bench rate %s %.1f dB: %.0f us/word, %.1f iterations, %.2f us/iteration, %d/%d lost, load %.2f cores\n",
-                   rateName((Rate)r), db[r][p], us, it, us / it, lost, kWords, us * 1e-6 * kWordsPerSec);
+            printf("bench %s rate %s %.1f dB: %.0f us/word, %.1f iterations, %.2f us/iteration, %d/%d lost, load %.2f cores\n",
+                   fx ? "fixed" : "float", rateName((Rate)r), db[r][p], us, it, us / it, lost, kWords, us * 1e-6 * kWordsPerSec);
             if (p == 2 && lost) { printf("FAIL: words lost on the strong signal\n"); failures++; }
+            }
         }
     }
     return failures ? 1 : 0;
