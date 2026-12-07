@@ -8,6 +8,7 @@
 // spectrum range, the FM station lists, the wide-capture mask) are written out below the table.
 #include "dect2/limits.h"
 #include "dect2/engine/retired_modes.h"
+#include "dect2/source/iq_file.h"
 #include "../app.h"
 #include "state_internal.h"
 #include "../ais/ais_alerts_ui.h"
@@ -481,6 +482,12 @@ void loadPrefs(App& a) {
         const int t = (int)d.getI("uiTheme", 1);
         a.uiTheme = (t >= 0 && t <= 4 && t != 1) ? t : 3;
         if (t == 1 && !d.getB("lookNoticeDone", false)) a.lookNotice = true;   // not a new install: tell them once
+    }
+    if (!a.file.path.empty()) {   // only the path is stored: without this a restored .cs16 / .cf32 was read as cs8 (#841)
+        const IqFileInfo i = iqFileSettings(a.file.path);
+        a.file.path = i.dataPath; a.file.format = i.format; a.file.bigEndian = i.bigEndian;
+        a.file.offsetBytes = i.offsetBytes; a.file.endBytes = i.endBytes;
+        if (i.sampleRate > 0) a.file.sampleRate = i.sampleRate;
     }
 }
 

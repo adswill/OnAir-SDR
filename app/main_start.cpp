@@ -312,7 +312,8 @@ void parseDevFlags(App& app, int argc, char** argv, DevOpts& o) {
         if (std::string(argv[i]) == "--pp" && i + 1 < argc) app.tune.synth.tx.pp = atoi(argv[++i]);
         if (std::string(argv[i]) == "--ext") app.tune.synth.tx.ext = true;
         if (std::string(argv[i]) == "--hackrf") o.hackrfStart = true;
-        if (std::string(argv[i]) == "--file" && i + 1 < argc) { app.file.path = argv[++i]; app.file.centreHz = 0; app.file.sampleRate = 10e6; app.file.format = FileFormat::CS8;
+        if (std::string(argv[i]) == "--file" && i + 1 < argc) { app.file.path = argv[++i]; app.file.centreHz = 0; app.file.sampleRate = 10e6; app.file.format = guessFormat(app.file.path);
+            if (const double r = guessSampleRate(app.file.path); r > 0) app.file.sampleRate = r;
             { IqFileInfo info; std::string perr;
               if (probeIqFile(app.file.path, info, perr)) { app.file.path = info.dataPath; app.file.format = info.format; app.file.bigEndian = info.bigEndian; app.file.offsetBytes = info.offsetBytes; app.file.endBytes = info.endBytes; if (info.sampleRate > 0) app.file.sampleRate = info.sampleRate; if (info.centerHz > 0) app.freqMhz = info.centerHz / 1e6; }
               else if (!perr.empty()) fprintf(stderr, "%s\n", perr.c_str()); }

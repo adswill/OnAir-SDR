@@ -249,6 +249,16 @@ bool probeIqFile(const std::string& path, IqFileInfo& out, std::string& err, boo
     return false;
 }
 
+IqFileInfo iqFileSettings(const std::string& path) {
+    IqFileInfo info; std::string err;
+    if (probeIqFile(path, info, err)) return info;
+    info = IqFileInfo();
+    info.dataPath = path;
+    info.format = guessFormat(path);
+    info.sampleRate = guessSampleRate(path);
+    return info;
+}
+
 std::vector<RecordingListing> listRecordingFiles(const std::string& dir) {
     std::vector<RecordingListing> out;
     std::error_code ec;

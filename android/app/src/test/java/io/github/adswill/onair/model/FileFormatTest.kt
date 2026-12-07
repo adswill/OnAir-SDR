@@ -19,6 +19,9 @@ class FileFormatTest {
         assertEquals(FileFormat.CU8, FileFormat.guess("a.cu8"))
         assertEquals(FileFormat.CF32, FileFormat.guess("a.cfile"))
         assertEquals(FileFormat.CI16, FileFormat.guess("a.ci16"))
+        assertEquals(FileFormat.CI16, FileFormat.guess("a.sc16"))
+        assertEquals(FileFormat.CI16, FileFormat.guess("a_cs16.iq"))
+        assertEquals(FileFormat.CF32, FileFormat.guess("gqrx_20260101_500000000_8000000_fc.raw"))
         assertNull(FileFormat.guess("a.bin"))
     }
 
