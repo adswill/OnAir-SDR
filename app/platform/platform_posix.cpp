@@ -676,11 +676,12 @@ void showFatalError(const char* title, const char* text) {
 }
 
 #ifdef _WIN32
-std::string openFileDialog() { return fileDialog(false, nullptr); }
-std::string saveFileDialog(const char* name) { return fileDialog(true, name); }
+std::string openFileDialog() { return std::getenv("DECT2_NO_EXTERNAL") ? std::string() : fileDialog(false, nullptr); }   // set by the click-through test
+std::string saveFileDialog(const char* name) { return std::getenv("DECT2_NO_EXTERNAL") ? std::string() : fileDialog(true, name); }
 // The shell's folder browser (#442: Tools > Images > Choose... did nothing on Windows, this returned nothing). The new-style dialog needs COM on
 // this thread; a thread that has it already (S_FALSE, or another apartment) is left as it is.
 std::string openFolderDialog() {
+    if (std::getenv("DECT2_NO_EXTERNAL")) return {};   // the click-through test (docs/UI-DRIVE.md): a dialog would wait for a person
     const HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     BROWSEINFOW bi{};
     bi.hwndOwner = GetActiveWindow();
@@ -697,6 +698,7 @@ std::string openFolderDialog() {
 }
 #else
 std::string openFolderDialog() {
+    if (std::getenv("DECT2_NO_EXTERNAL")) return {};   // the click-through test (docs/UI-DRIVE.md): a dialog would wait for a person
     DialogScope blocked;
     if (haveProgram("zenity")) return capture("zenity --file-selection --directory --title='Choose a folder' 2>/dev/null");
     if (haveProgram("kdialog")) return capture("kdialog --getexistingdirectory \"$HOME\" 2>/dev/null");
@@ -705,6 +707,7 @@ std::string openFolderDialog() {
 }
 
 std::string openFileDialog() {
+    if (std::getenv("DECT2_NO_EXTERNAL")) return {};   // the click-through test (docs/UI-DRIVE.md): a dialog would wait for a person
     DialogScope blocked;
     if (haveProgram("zenity")) return capture("zenity --file-selection --title='Open' 2>/dev/null");
     if (haveProgram("kdialog")) return capture("kdialog --getopenfilename \"$HOME\" 2>/dev/null");
@@ -713,6 +716,7 @@ std::string openFileDialog() {
 }
 
 std::string saveFileDialog(const char* name) {
+    if (std::getenv("DECT2_NO_EXTERNAL")) return {};   // the click-through test (docs/UI-DRIVE.md): a dialog would wait for a person
     DialogScope blocked;
     if (haveProgram("zenity")) return capture("zenity --file-selection --save --confirm-overwrite --filename=" + shellQuote(name) + " 2>/dev/null");
     if (haveProgram("kdialog")) return capture("kdialog --getsavefilename " + shellQuote(name) + " 2>/dev/null");

@@ -20,6 +20,7 @@
 #include <memory>
 #include <thread>
 #include "toolbar_internal.h"
+#include "ui_drive.h"
 
 float gSwitchWidth = 420;   // width of the mode selector as drawn (the guided tour points at it)
 
@@ -145,6 +146,7 @@ void standardSwitch(App& a, float reserve) {
                 for (const auto& m : allModes()) if (m.group == g && modeListed(a, m, q)) {
                     ImGui::PushID(&m);
                     if (ImGui::Selectable(modeHiddenNow(a, m) ? (std::string(m.name) + " (" + tr("hidden") + ")").c_str() : m.name, modeSelected(a, m))) selectMode(a, m.family, m.subId);
+                    uidrive::tagMode((int)(&m - kModes));
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s%s", tr(m.tip), modeCreditsLine(m.name).c_str());
                     ImGui::PopID();
                 }
@@ -179,6 +181,7 @@ void standardSwitch(App& a, float reserve) {
         ImGui::SetCursorScreenPos(ImVec2(segX[i], p.y));
         ImGui::PushID(i);
         if (ImGui::InvisibleButton("##seg", ImVec2(segW[i], h))) selectMode(a, kModes[i].family, kModes[i].subId);
+        uidrive::tagMode(i);
         const bool hov = ImGui::IsItemHovered();
         if (hov) ImGui::SetTooltip("%s%s", tr(kModes[i].tip), modeCreditsLine(kModes[i].name).c_str());
         ImGui::PopID();

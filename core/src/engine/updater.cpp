@@ -1182,6 +1182,7 @@ void Updater::openReleasePage() const {
 }
 
 void openUrl(const std::string& url) {
+    if (std::getenv("DECT2_NO_EXTERNAL")) return;   // the click-through test (docs/UI-DRIVE.md)
 #if defined(_WIN32)
     ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 #elif defined(__APPLE__)

@@ -40,6 +40,7 @@
 #include "../panels/backup_ui.h"
 #include "../badges/badges_ui.h"
 #include "../gfx/render_caps.h"
+#include "ui_drive.h"
 
 // the byte length of the UTF-8 character that starts with `lead` (1 for ASCII and for a stray byte)
 static size_t utf8Len(char lead) { const unsigned char c = (unsigned char)lead; return c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1; }
@@ -193,6 +194,7 @@ void modeList(App& a) {
             const float h = ImGui::GetFrameHeight() - 2 * gUi, w = ImGui::GetContentRegionAvail().x;
             ImGui::PushID(i);
             const bool clicked = ImGui::InvisibleButton("##mode", ImVec2(w, h));
+            uidrive::tagMode(i);
             ImGui::PopID();
             const bool hov = ImGui::IsItemHovered();
             const bool focus = ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;
