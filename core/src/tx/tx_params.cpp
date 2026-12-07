@@ -421,8 +421,16 @@ std::vector<D> build(const TxModeSpec& m, const TxParamCtx& c) {
             TT(text("drm.label", "Station label", "The station label in the SDC (up to 16 characters).", TxPField::Name), "ONAIR DRM"),
             text("drm.text", "Text message", "The text message the receiver shows.", TxPField::Text),
         });
+        else if (id == "hdr") add(v, {
+            S(SET(pick("hdr.waveform", "Waveform", "MP1 and MP3 are the hybrid FM forms (MP3 adds a third programme); MA1 is hybrid AM, MA3 all-digital AM.", 0, {"MP1 (FM)", "MP3 (FM)", "MA1 (AM)", "MA3 (AM)"}, 0, {0, 2, 1, 3}),
+                  [](TxRequest& r, double x) { r.synth.modeOpt[0] = (int)x; })),
+            TT(text("hdr.name", "Station name", "The station name the receiver shows (up to 12 characters).", TxPField::Name), "MY STATION"),
+            text("hdr.title", "Song title", "The title in the first programme's song data.", TxPField::Text),
+            text("hdr.artist", "Artist", "The artist in the first programme's song data.", TxPField::Dest),
+            META(file("hdr.logo", "Logo image", "A PNG or JPEG of at most 64 KB, sent as the first programme's picture. Empty: the built-in logo."), "a file of the test machine; tests/tx/test_tx.cpp sends one"),
+        });
         for (auto& d : v) d.probeSec = 3.0;   // the SDC and the text come once a superframe (1.2 s)
-        // HD Radio and CDR send their built-in demo programme: nothing to type
+        // CDR sends its built-in demo programme: nothing to type
         break;
     case TxPayloadKind::Ftx: {
         add(v, {

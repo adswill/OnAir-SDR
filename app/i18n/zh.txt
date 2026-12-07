@@ -12609,3 +12609,16 @@ simulated hopper (an assumption, not the real format)	模拟跳频发射机（�
 Frequency hopper, 902 - 928 MHz	跳频电台，902 - 928 MHz
 Fixed length0Variable length0Raw pulses (OOK remotes)0	固定长度0可变长度0原始脉冲（OOK 遥控器）0
 none015 of 16 bits016 of 16 bits030 of 32 bits0	无016 位中的 15 位016 位中的 16 位032 位中的 30 位0
+Waveform	波形
+MP1 and MP3 are the hybrid FM forms (MP3 adds a third programme); MA1 is hybrid AM, MA3 all-digital AM.	MP1 和 MP3 是混合调频形式（MP3 增加第三套节目）；MA1 是混合调幅，MA3 是全数字调幅。
+MP1 (FM)	MP1（调频）
+MP3 (FM)	MP3（调频）
+MA1 (AM)	MA1（调幅）
+MA3 (AM)	MA3（调幅）
+The station name the receiver shows (up to 12 characters).	接收机显示的电台名称（最多 12 个字符）。
+Song title	歌曲名
+The title in the first programme's song data.	第一套节目歌曲信息中的歌曲名。
+The artist in the first programme's song data.	第一套节目歌曲信息中的艺术家。
+Logo image	台标图片
+A PNG or JPEG of at most 64 KB, sent as the first programme's picture. Empty: the built-in logo.	不超过 64 KB 的 PNG 或 JPEG，作为第一套节目的图片发送。留空：使用内置台标。
+The logo must be a PNG or JPEG file of at most 64 KB: the built-in logo is sent.	台标必须是不超过 64 KB 的 PNG 或 JPEG 文件：将发送内置台标。
