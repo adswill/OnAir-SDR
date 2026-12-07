@@ -137,6 +137,12 @@ int AudioOut::writeIec(const int16_t* words, int frames) {
     return n;
 }
 
+namespace {
+std::atomic<float> gMasterVolume{-1.f};
+std::atomic<bool> gMasterMuted{false};
+}
+void AudioOut::setMasterSound(float volume, bool muted) { gMasterVolume = volume; gMasterMuted = muted; }
+
 void AudioOut::Impl::render(float* out, uint32_t nFrames) {
     renders.fetch_add(1, std::memory_order_relaxed);
     if (flushReq.exchange(false)) { r.store(w.load()); playing = false; leveler.reset(); }
@@ -149,7 +155,9 @@ void AudioOut::Impl::render(float* out, uint32_t nFrames) {
     uint32_t n = 0;
     if (playing) {
         n = (uint32_t)std::min<uint64_t>(avail, nFrames);
-        const float vol = muted.load() || kForceMute ? 0.f : volumeTaper(volume.load());
+        const float master = gMasterVolume.load(std::memory_order_relaxed);
+        const bool silent = muted.load() || gMasterMuted.load(std::memory_order_relaxed) || kForceMute;
+        const float vol = silent ? 0.f : volumeTaper(master >= 0.f ? master : volume.load());
         const size_t mask = frames - 1;
         for (uint32_t i = 0; i < n; i++) {
             const size_t k = (size_t)((rd + i) & mask) * (size_t)C;

@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "dect2/audio/audioout.h"
 #include "dect2/common/verbose_log.h"
 #include "dect2/engine/engine.h"
 #include "dect2/source/gain.h"
@@ -409,24 +410,8 @@ FN(void, nativeClearResults)(JNIEnv*, jobject) { if (!gB) return; gB->eng.clearR
 // Verbose logging (Settings): extra diagnostic lines (USB transfer counts, stall restarts ...) into the core log
 FN(void, nativeSetVerbose)(JNIEnv*, jobject, jboolean on) { dect2::setVerboseLogging(on); }
 
-// sound: volume 0..1 and mute, for the receivers that play it
-namespace {
-template <class R> void pushSound(R& r, float v, bool mute) {
-    if constexpr (requires { r.setVolume(v); }) r.setVolume(v);
-    if constexpr (requires { r.setMuted(mute); }) r.setMuted(mute);
-}
-} // namespace
-FN(void, nativeSetVolume)(JNIEnv*, jobject, jfloat v, jboolean mute) {
-    if (!gB) return;
-    Bridge& b = *gB;
-    Engine& g = b.eng;
-    // every receiver of the engine that plays sound (the desktop's mode screens push the slider to theirs): a mode without its screen on the phone still follows the slider
-#define S(x) pushSound(g.x(), v, mute);
-    S(fm) S(general) S(player) S(dabAudio) S(airband) S(ale) S(ardop) S(atis) S(atv) S(cdr) S(cquam) S(cw) S(dmr) S(dpmr) S(drm) S(dstar) S(edacs) S(fpv) S(fsq) S(fusion)
-    S(hdr) S(hfbeacon) S(hfdig) S(ifkp) S(kaal) S(mac) S(marine) S(marineVhf) S(ndb) S(nxdn) S(packet) S(pactor) S(psk) S(same) S(selcal) S(timesig) S(tones) S(vor)
-#undef S
-    g.setWideVolume(v);
-}
+// sound: volume 0..1 and mute, at the one place every receiver plays through (core AudioOut)
+FN(void, nativeSetVolume)(JNIEnv*, jobject, jfloat v, jboolean mute) { AudioOut::setMasterSound(v, mute); }
 // general receiver: demod 0 NFM 1 WFM 2 AM 3 USB 4 LSB 5 CW, filter width (0 = default), squelch (auto or level dBFS)
 FN(void, nativeGeneral)(JNIEnv*, jobject, jint demod, jdouble widthHz, jboolean sqOn, jboolean sqAuto, jfloat sqDb) {
     if (!gB) return;
