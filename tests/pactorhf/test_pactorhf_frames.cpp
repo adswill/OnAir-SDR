@@ -66,6 +66,28 @@ int main() {
             CHECK(pactorhf::p2Decode(tone[0].data(), tone[1].data(), 1, false, pactorhf::FrameHyp(), p) && p.text == "AAAAA", "CRC direction %d", (int)msb);
         }
     }
+    // a constant turn of either tone's phase steps (SCS: 45 / 225 degrees; carrier estimate off by whole steps) must not lose the packets
+    for (int sl : {1, 2}) {
+        const int order = pactorhf::p2Level(sl).order;
+        for (int r0 = 0; r0 < order; r0++) for (int r1 = 0; r1 < order; r1++) {
+            const size_t cyc = (size_t)pactorhf::p2Cycle(false), n = 4 * cyc;
+            std::mt19937 rng(11);
+            std::vector<uint8_t> car[2] = {std::vector<uint8_t>(n), std::vector<uint8_t>(n)};
+            for (int t = 0; t < 2; t++) for (auto& v : car[t]) v = (uint8_t)(rng() % (unsigned)order);
+            for (size_t cy = 0; cy < 4; cy++) {
+                std::vector<uint8_t> field((size_t)pactorhf::p2DataBytes(sl, false), (uint8_t)('A' + cy)), tone[2];
+                pactorhf::p2Encode(field, (uint8_t)(cy & 3), sl, false, pactorhf::FrameHyp(), tone);
+                for (size_t i = 0; i < tone[0].size(); i++) for (int t = 0; t < 2; t++) car[t][cy * cyc + 9 + i] = tone[t ^ (int)(cy & 1)][i];
+            }
+            for (auto& v : car[0]) v = (uint8_t)((v + r0) % order);
+            for (auto& v : car[1]) v = (uint8_t)((v + r1) % order);
+            car[0][cyc + 20] ^= 1; car[1][2 * cyc + 40] ^= 1;   // and two wrong symbols
+            const auto pk = pactorhf::p2Scan(car[0], car[1], pactorhf::FrameHyp(), 3);
+            bool good = pk.size() == 4;
+            for (size_t i = 0; good && i < 4; i++) good = pk[i].sl == sl && pk[i].text == std::string((size_t)pactorhf::p2DataBytes(sl, false), (char)('A' + i));
+            CHECK(good, "level %d turned by %d / %d: %d packets", sl, r0, r1, (int)pk.size());
+        }
+    }
     for (const auto& k : cs) {
         PactorHfGenConfig c; c.variant = 2; c.frames = true; c.sl = k.sl; c.order = pactorhf::p2Level(k.sl).order; c.dataMode = k.data; c.dataType = k.type;
         c.text = msg; c.snrDb = k.snr; c.cfoHz = k.cfo;

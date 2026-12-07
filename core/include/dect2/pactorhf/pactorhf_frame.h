@@ -67,7 +67,7 @@ void p2Encode(const std::vector<uint8_t>& field, uint8_t status, int sl, bool da
 // decode one packet from the two tone streams (each at least p2Pulses long); true when the CRC matches
 bool p2Decode(const uint8_t* t0, const uint8_t* t1, int sl, bool dataMode, const FrameHyp& h, P2Packet& out);
 // look for packets in whole streams: every start offset, the speed levels given by `levels` (bit n = level n+1), standard and data cycles.
-// Packets are returned in time order; `maxOffsets` limits the starts tried (0 = a whole cycle).
+// Packets are returned in time order. A constant turn of the phase-step indices of either tone is found per packet (levels 1 and 2).
 std::vector<P2Packet> p2Scan(const std::vector<uint8_t>& t0, const std::vector<uint8_t>& t1, const FrameHyp& h, int levels = 15);
 
 extern const uint16_t kHufTab[8382];
