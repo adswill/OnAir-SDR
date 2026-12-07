@@ -50,7 +50,19 @@ struct Layer {
     double rotation = 0;              // degrees, clockwise, about the box centre
     bool vertical = false;            // characters stacked top to bottom
     bool slashedZero = false;
+    bool outline = false;
+    uint32_t outlineColor = 0x000000;
+    int outlineW = 2;                 // pixels, 1 .. 8
+    int anchor = -1;                  // image or text: -1 = free, else 0 .. 8 (row * 3 + column) held to that place on the picture
 };
+
+// Values for the {mycall} {call} {rsv} {grid} {name} {date} {utc} variables in layer and header texts. The layout keeps the
+// variables; they are filled in when the picture is drawn.
+struct Vars {
+    std::string mycall, call, rsv, grid, name, date, utc;
+};
+// Unknown {words} stay as typed. An empty value leaves no double or trailing space.
+std::string expandVars(const std::string& text, const Vars& v);
 
 struct Header {
     bool enabled = true;
@@ -94,6 +106,11 @@ public:
     // The layer's bounding box in the picture (rotated text: the box around the rotated rectangle), for clicks and selection frames
     Box bounds(const Layer& l);
     Box headerBounds(const Header& h, int w);
+    void setVars(const Vars& v);
+    // Puts every anchored layer where its anchor says (below the header bar for the top row).
+    void applyAnchors(Layout& l, int w, int h);
+    // Shrinks a text layer until it is no wider than maxW.
+    void fitText(Layer& l, int maxW);
     // the text's own box size in pixels (unrotated)
     void measure(const Layer& l, int& w, int& h);
     // Moves and scales the layers and header to another picture size: centres keep their relative place, text keeps its proportions.
@@ -107,6 +124,27 @@ public:
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;
+};
+
+// A text preset or a new text: bold outline so it survives SSTV noise. size: em height in pixels.
+Layer textLayer(const std::string& text, int anchor, int size, uint32_t color);
+
+// The reply template on top of `l`: the received picture as a framed inset (replacing an earlier reply inset) and the answering text.
+void addReply(Layout& l, const std::string& picturePath, int picW, int picH, int w, int h);
+
+// Undo and redo over whole layouts. note() records the layout when it differs from the last one recorded.
+class History {
+public:
+    void note(const Layout& l);
+    bool undo(Layout& l);
+    bool redo(Layout& l);
+    bool canUndo() const { return !past_.empty(); }
+    bool canRedo() const { return !future_.empty(); }
+
+private:
+    bool step(std::vector<std::string>& from, std::vector<std::string>& to, Layout& l);
+    std::vector<std::string> past_, future_;
+    std::string cur_;
 };
 
 // PPM (P6) bytes of an RGB picture, for the transmitter's picture file

@@ -50,6 +50,74 @@ static void fontList() {
     fs::remove_all(d);
 }
 
+static void textTools(Renderer& r) {
+    Vars v;
+    v.mycall = "LY1ABC"; v.rsv = "595";
+    CK(expandVars("{call} de {mycall} {rsv}", v) == "de LY1ABC 595");
+    CK(expandVars("73 de {mycall} {grid}", v) == "73 de LY1ABC");
+    CK(expandVars("{nope} {", v) == "{nope} {");
+    // the layer keeps the variable; the picture and its box follow the value
+    const int W = 320, H = 256;
+    Layout l;
+    l.header.enabled = false;
+    l.layers.push_back(textLayer("{mycall}", 8, 24, 0xFFFFFF));
+    v.mycall = "A"; r.setVars(v);
+    std::vector<uint8_t> a, b;
+    r.render(l, W, H, a);
+    v.mycall = "LY1ABCDEF"; r.setVars(v);
+    r.render(l, W, H, b);
+    CK(a != b && l.layers[0].text == "{mycall}");
+    // anchored: the box stays in its corner whatever the text's width
+    r.applyAnchors(l, W, H);
+    Box x = r.bounds(l.layers[0]);
+    CK(x.x1 == W - 8 && x.y1 == H - 8);
+    l.layers[0].anchor = 0;
+    r.applyAnchors(l, W, H);
+    x = r.bounds(l.layers[0]);
+    CK(x.x0 == 8 && x.y0 == 8);
+    // outline: more ink, in the outline colour
+    Layout n = l;
+    n.layers[0].outline = false;
+    std::vector<uint8_t> bg, plain, edged;
+    Layout none = n;
+    none.layers.clear();
+    r.render(none, W, H, bg);
+    r.render(n, W, H, plain);
+    n.layers[0].outline = true; n.layers[0].outlineColor = 0xFF0000; n.layers[0].outlineW = 3;
+    r.render(n, W, H, edged);
+    CK(inkCount(edged, bg) > inkCount(plain, bg));
+    bool red = false;
+    for (size_t i = 0; i < edged.size(); i += 3) red = red || (edged[i] > 200 && edged[i + 1] < 40 && edged[i + 2] < 40);
+    CK(red);
+    Layout back; std::string err;
+    CK(fromJson(toJson(n), back, err) && back.layers[0].outline && back.layers[0].outlineW == 3 && back.layers[0].anchor == 0 && back.layers[0].outlineColor == 0xFF0000);
+    Layer wide = textLayer("CQ CQ CQ SSTV de LY1ABCDEF", 7, 60, 0xFFFFFF);
+    r.fitText(wide, 300);
+    int tw = 0, th = 0;
+    r.measure(wide, tw, th);
+    CK(tw <= 300 && wide.sizePx < 60);
+    // reply: one inset and one text; again only swaps the inset
+    Layout rp;
+    addReply(rp, "/x/reply_inset_1.png", 320, 256, W, H);
+    CK(rp.layers.size() == 2 && rp.layers[0].kind == Layer::Image && rp.layers[0].w == 128);
+    addReply(rp, "/x/reply_inset_2.png", 320, 256, W, H);
+    CK(rp.layers.size() == 2 && rp.layers.back().path == "/x/reply_inset_2.png");
+    // undo and redo
+    History hist;
+    Layout u;
+    hist.note(u);
+    u.layers.push_back(textLayer("one", -1, 20, 0xFFFFFF)); hist.note(u);
+    u.layers[0].x = 50; hist.note(u); hist.note(u);
+    CK(hist.undo(u) && u.layers.size() == 1 && u.layers[0].x == 0);
+    CK(hist.undo(u) && u.layers.empty() && !hist.canUndo());
+    CK(!hist.undo(u));
+    CK(hist.redo(u) && hist.redo(u) && u.layers[0].x == 50 && !hist.canRedo());
+    CK(hist.undo(u));
+    u.layers[0].x = 9; hist.note(u);
+    CK(!hist.canRedo());
+    r.setVars(Vars());
+}
+
 int main() {
     fontList();
     Renderer r;
@@ -185,5 +253,6 @@ int main() {
         CK(std::abs(ls2.layers.back().x - 220) <= 2 && std::abs(ls2.layers.back().y - 170) <= 2 && std::abs(ls2.layers.back().w - 80) <= 2);
         CK(std::abs(ls2.layers[0].sizePx - orig.layers[0].sizePx) <= 1);
     }
+    textTools(r);
     return testSummary("ham_sstveditor");
 }

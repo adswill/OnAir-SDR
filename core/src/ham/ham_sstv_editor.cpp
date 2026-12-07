@@ -136,7 +136,35 @@ void placePicture(int pw, int ph, int boxW, int boxH, const PicAdj& a, double& x
     y = (boxH - h) * std::clamp(a.panY, 0.0, 1.0);
 }
 
+std::string expandVars(const std::string& text, const Vars& v) {
+    const std::pair<const char*, const std::string*> names[] = {{"{mycall}", &v.mycall}, {"{call}", &v.call}, {"{rsv}", &v.rsv},
+        {"{grid}", &v.grid}, {"{name}", &v.name}, {"{date}", &v.date}, {"{utc}", &v.utc}};
+    std::string out;
+    bool dropped = false;
+    for (size_t i = 0; i < text.size();) {
+        bool hit = false;
+        if (text[i] == '{')
+            for (const auto& n : names) {
+                const size_t len = std::strlen(n.first);
+                if (text.compare(i, len, n.first) != 0) continue;
+                if (n.second->empty()) {
+                    dropped = true;
+                    if ((out.empty() || out.back() == ' ') && i + len < text.size() && text[i + len] == ' ') i++;
+                } else {
+                    out += *n.second;
+                }
+                i += len;
+                hit = true;
+                break;
+            }
+        if (!hit) out += text[i++];
+    }
+    while (dropped && !out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
 struct Renderer::Impl {
+    Vars vars;
     Font def;
     std::map<std::string, std::shared_ptr<Font>> fonts;
     std::map<std::string, std::shared_ptr<SstvPicture>> pics;   // null = could not be read
@@ -276,6 +304,8 @@ struct Renderer::Impl {
         int dx = 0, dy = 0;
         uint32_t color2 = 0;
         double rot = 0;
+        int ow = 0;
+        uint32_t outlineColor = 0;
     };
 
     // draw a text onto an RGB canvas; (x, y) = top-left of the unrotated box
@@ -283,18 +313,41 @@ struct Renderer::Impl {
         Font* f = font(t.fontPath, warn);
         int tw = 0, th = 0;
         measureText(f, t.text, t.px, t.vertical, tw, th);
-        const int m = (t.shadow ? std::max(std::abs(t.dx), std::abs(t.dy)) : 0) + 2;
+        const int m = (t.shadow ? std::max(std::abs(t.dx), std::abs(t.dy)) : 0) + t.ow + 2;
         const std::vector<uint8_t> mask = drawMask(f, t.text, t.px, t.vertical, t.slashed, tw, th, m);
         const int BW = tw + 2 * m, BH = th + 2 * m;
         std::vector<uint8_t> loc((size_t)BW * BH * 4, 0);   // straight RGBA
         auto cover = [&](int bx, int by) -> int { return bx < 0 || by < 0 || bx >= BW || by >= BH ? 0 : mask[(size_t)by * BW + bx]; };
+        // the outline: the letters grown by ow pixels in every direction (round corners)
+        std::vector<uint8_t> grown;
+        if (t.ow > 0) {
+            grown = mask;
+            for (int dy = -t.ow; dy <= t.ow; dy++)
+                for (int dx = -t.ow; dx <= t.ow; dx++) {
+                    if (dx * dx + dy * dy > t.ow * t.ow + t.ow) continue;
+                    for (int by = std::max(0, -dy); by < std::min(BH, BH - dy); by++)
+                        for (int bx = std::max(0, -dx); bx < std::min(BW, BW - dx); bx++) {
+                            uint8_t& d = grown[(size_t)by * BW + bx];
+                            d = std::max(d, mask[(size_t)(by + dy) * BW + bx + dx]);
+                        }
+                }
+        }
+        const std::vector<uint8_t>& shape = t.ow > 0 ? grown : mask;
+        auto outer = [&](int bx, int by) -> int { return bx < 0 || by < 0 || bx >= BW || by >= BH ? 0 : shape[(size_t)by * BW + bx]; };
         for (int by = 0; by < BH; by++)
             for (int bx = 0; bx < BW; bx++) {
                 const int ca = cover(bx, by);
-                const int sa = t.shadow ? cover(bx - t.dx, by - t.dy) : 0;
+                const int la = t.ow > 0 ? outer(bx, by) : 0;
+                const int sa = t.shadow ? outer(bx - t.dx, by - t.dy) : 0;
                 uint32_t fill = t.color;
                 if (t.gradient) fill = mix(t.color, t.color2, t.gradV ? (by - m + 0.5) / th : (bx - m + 0.5) / tw);
-                const double a1 = ca / 255.0, a0 = sa / 255.0;
+                double a1 = ca / 255.0;
+                const double a0 = sa / 255.0;
+                if (la > 0) {   // fill over outline
+                    const double al = la / 255.0, both = a1 + al * (1 - a1);
+                    fill = mix(t.outlineColor, fill, both > 0 ? a1 / both : 0);
+                    a1 = both;
+                }
                 const double ao = a1 + a0 * (1 - a1);
                 uint8_t* p = &loc[((size_t)by * BW + bx) * 4];
                 if (ao <= 0) continue;
@@ -359,6 +412,7 @@ bool Renderer::resize(Layout& l, int w, int h) {
                 y.sizePx = sc(y.sizePx, s, 4);
                 y.shadowDx = (int)std::lround(y.shadowDx * s);
                 y.shadowDy = (int)std::lround(y.shadowDy * s);
+                y.outlineW = std::clamp((int)std::lround(y.outlineW * s), 1, 8);
             }
             measure(y, bw, bh);
             y.x = (int)std::lround(cx - bw / 2.0);
@@ -374,7 +428,32 @@ bool Renderer::resize(Layout& l, int w, int h) {
 
 void Renderer::measure(const Layer& l, int& w, int& h) {
     if (l.kind == Layer::Image) { w = std::max(1, l.w); h = std::max(1, l.h); return; }
-    p_->measureText(p_->font(l.fontPath, nullptr), l.text, l.sizePx, l.vertical, w, h);
+    p_->measureText(p_->font(l.fontPath, nullptr), expandVars(l.text, p_->vars), l.sizePx, l.vertical, w, h);
+}
+
+void Renderer::setVars(const Vars& v) { p_->vars = v; }
+
+void Renderer::applyAnchors(Layout& l, int w, int h) {
+    const int top = l.header.enabled ? std::min(l.header.height, h) : 0;
+    const int gap = std::max(2, std::min(w, h) / 32);
+    for (Layer& y : l.layers) {
+        if (y.anchor < 0 || y.anchor > 8) continue;
+        const Box b = bounds(y);
+        const int bw = b.x1 - b.x0, bh = b.y1 - b.y0, col = y.anchor % 3, row = y.anchor / 3;
+        const int tx = col == 0 ? gap : col == 1 ? (w - bw) / 2 : w - gap - bw;
+        const int ty = row == 0 ? top + gap : row == 1 ? top + (h - top - bh) / 2 : h - gap - bh;
+        y.x += tx - b.x0;
+        y.y += ty - b.y0;
+    }
+}
+
+void Renderer::fitText(Layer& l, int maxW) {
+    int w = 0, h = 0;
+    measure(l, w, h);
+    while (l.kind == Layer::Text && w > maxW && l.sizePx > 8) {
+        l.sizePx = std::max(8, std::min(l.sizePx - 1, l.sizePx * maxW / std::max(1, w)));
+        measure(l, w, h);
+    }
 }
 
 static Box rotBox(int x, int y, int w, int h, double deg) {
@@ -392,7 +471,9 @@ Box Renderer::bounds(const Layer& l) {
 
 Box Renderer::headerBounds(const Header& h, int w) { return {0, 0, w, std::max(1, h.height)}; }
 
-void Renderer::render(const Layout& l, int W, int H, std::vector<uint8_t>& rgb, std::string* warn) {
+void Renderer::render(const Layout& in, int W, int H, std::vector<uint8_t>& rgb, std::string* warn) {
+    Layout l = in;
+    applyAnchors(l, W, H);
     rgb.assign((size_t)W * H * 3, 0);
     for (size_t i = 0; i < (size_t)W * H; i++) {
         rgb[i * 3] = (l.backgroundColor >> 16) & 255; rgb[i * 3 + 1] = (l.backgroundColor >> 8) & 255; rgb[i * 3 + 2] = l.backgroundColor & 255;
@@ -457,6 +538,8 @@ void Renderer::render(const Layout& l, int W, int H, std::vector<uint8_t>& rgb, 
             t.text = ly.text; t.fontPath = ly.fontPath; t.px = ly.sizePx; t.color = ly.color; t.shadow = ly.shadow; t.shadowColor = ly.shadowColor;
             t.dx = ly.shadowDx; t.dy = ly.shadowDy; t.gradient = ly.gradient; t.color2 = ly.color2; t.gradV = ly.gradientVertical;
             t.rot = ly.rotation; t.vertical = ly.vertical; t.slashed = ly.slashedZero;
+            t.text = expandVars(ly.text, p_->vars);
+            t.ow = ly.outline ? ly.outlineW : 0; t.outlineColor = ly.outlineColor;
             p_->drawText(rgb, W, H, ly.x, ly.y, t, warn);
         }
     }
@@ -472,7 +555,7 @@ void Renderer::render(const Layout& l, int W, int H, std::vector<uint8_t>& rgb, 
                 d[0] = (c >> 16) & 255; d[1] = (c >> 8) & 255; d[2] = c & 255;
             }
         Impl::Text t;
-        t.text = hd.text; t.fontPath = hd.fontPath; t.px = hd.sizePx; t.color = hd.textColor; t.slashed = hd.slashedZero;
+        t.text = expandVars(hd.text, p_->vars); t.fontPath = hd.fontPath; t.px = hd.sizePx; t.color = hd.textColor; t.slashed = hd.slashedZero;
         int tw = 0, th = 0;
         p_->measureText(p_->font(t.fontPath, warn), t.text, t.px, false, tw, th);
         p_->drawText(rgb, W, hh, 4, (hh - th) / 2, t, warn);   // clipped to the bar
@@ -622,7 +705,11 @@ std::string toJson(const Layout& l) {
             o.set("rotation", J::Value::number(y.rotation));
             o.set("vertical", J::Value::boolean(y.vertical));
             o.set("slashedZero", J::Value::boolean(y.slashedZero));
+            o.set("outline", J::Value::boolean(y.outline));
+            o.set("outlineColor", col(y.outlineColor));
+            o.set("outlineW", J::Value::number(y.outlineW));
         }
+        o.set("anchor", J::Value::number(y.anchor));
         arr.push(o);
     }
     r.set("layers", arr);
@@ -682,12 +769,76 @@ bool fromJson(const std::string& json, Layout& out, std::string& err) {
                 y.rotation = std::clamp(o.num("rotation", 0), -360.0, 360.0);
                 y.vertical = o.flag("vertical");
                 y.slashedZero = o.flag("slashedZero");
+                y.outline = o.flag("outline");
+                y.outlineColor = c(o, "outlineColor", y.outlineColor);
+                y.outlineW = ci(o, "outlineW", 2, 1, 8);
             }
+            y.anchor = ci(o, "anchor", -1, -1, 8);
             l.layers.push_back(std::move(y));
         }
     }
     out = std::move(l);
     return true;
+}
+
+Layer textLayer(const std::string& text, int anchor, int size, uint32_t color) {
+    Layer l;
+    l.kind = Layer::Text;
+    l.text = text;
+    l.anchor = anchor;
+    l.sizePx = std::max(8, size);
+    l.color = color;
+    l.outline = true;
+    l.outlineColor = (((color >> 16) & 255) * 3 + ((color >> 8) & 255) * 6 + (color & 255)) < 600 ? 0xFFFFFF : 0x000000;
+    l.outlineW = std::clamp(l.sizePx / 16, 1, 8);
+    return l;
+}
+
+void addReply(Layout& l, const std::string& picturePath, int picW, int picH, int w, int h) {
+    auto isReply = [](const Layer& y) { return y.kind == Layer::Image && y.path.find("reply_inset") != std::string::npos; };
+    const bool again = std::any_of(l.layers.begin(), l.layers.end(), isReply);
+    l.layers.erase(std::remove_if(l.layers.begin(), l.layers.end(), isReply), l.layers.end());
+    Layer in;
+    in.kind = Layer::Image;
+    in.path = picturePath;
+    in.w = std::max(1, w * 2 / 5);
+    in.h = std::max(1, picW > 0 ? in.w * picH / picW : h * 2 / 5);
+    in.borderW = std::max(1, w / 160);
+    in.anchor = 2;
+    l.layers.push_back(in);
+    if (!again) l.layers.push_back(textLayer("{call} de {mycall} {rsv}", 7, h / 9, 0xFFFF00));
+}
+
+void History::note(const Layout& l) {
+    std::string now = toJson(l);
+    if (now == cur_) return;
+    if (!cur_.empty()) {
+        past_.push_back(std::move(cur_));
+        if (past_.size() > 100) past_.erase(past_.begin());
+        future_.clear();
+    }
+    cur_ = std::move(now);
+}
+
+bool History::step(std::vector<std::string>& from, std::vector<std::string>& to, Layout& l) {
+    Layout got;
+    std::string err;
+    if (from.empty() || !fromJson(from.back(), got, err)) return false;
+    to.push_back(std::move(cur_));
+    cur_ = std::move(from.back());
+    from.pop_back();
+    l = std::move(got);
+    return true;
+}
+
+bool History::undo(Layout& l) {
+    note(l);   // an edit not recorded yet is the first thing taken back
+    return step(past_, future_, l);
+}
+
+bool History::redo(Layout& l) {
+    note(l);
+    return step(future_, past_, l);
 }
 
 }  // namespace dect2::ham::sstved
