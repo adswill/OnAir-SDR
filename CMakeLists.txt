@@ -1097,6 +1097,9 @@ if(DECT2_BUILD_APP)
   add_executable(test_setpos_guard tests/app/test_setpos_guard.cpp)   # #104: a pane ending on SetCursorPos grows instead of asserting
   target_link_libraries(test_setpos_guard PRIVATE imgui)
   add_test(NAME setpos_guard COMMAND test_setpos_guard)
+  add_executable(test_input_guard tests/app/test_input_guard.cpp)   # #590: an open modal drawn at a few pixels is closed so it cannot swallow clicks
+  target_link_libraries(test_input_guard PRIVATE imgui)
+  add_test(NAME input_guard COMMAND test_input_guard)
   add_executable(test_recdir tests/app/test_recdir.cpp app/state/recdir_core.cpp)   # the recordings folder: default, chosen, unwritable fallback, odd paths (docs/RECORDINGS-FOLDER.md)
   add_test(NAME recdir COMMAND test_recdir)
   add_executable(test_rec_tags tests/app/test_rec_tags.cpp app/state/rec_tags.cpp)   # recording tags and notes: parse, save/load, search (docs/RECORDING-TAGS.md)
