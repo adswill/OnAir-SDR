@@ -39,6 +39,8 @@ private:
     enum { Pop, Roll, Paint } mode_ = Pop;
     double dispStart_ = -1, rowStart_ = -1;
     uint8_t last1_ = 0, last2_ = 0;
+    int curCh_ = 1;                                 // channel (1 = CC1, 2 = CC2) the last control code addressed
+    bool textMode_ = false;                         // Text mode (T1/T2) is selected: its text is not caption text
     // 708
     std::vector<uint8_t> pkt_;
     int pktNeed_ = 0;

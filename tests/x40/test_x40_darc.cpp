@@ -32,7 +32,7 @@ static void specVector() {
     CHECK(it != tab.end() && ((it->second.first == 5 && it->second.second == 200) || (it->second.first == 200 && it->second.second == 5)), "two-bit syndrome lookup");
 }
 
-struct Gen { double fs; bool inv = false; int errs = 0, blocks = 60, scr = 0; bool noData = false; };
+struct Gen { double fs; bool inv = false; int errs = 0, blocks = 60, scr = 0; bool noData = false, vparity = false; };
 static std::vector<cf32> make(const Gen& g, unsigned seed) {
     Rng rng(seed);
     std::vector<uint8_t> bits;
@@ -43,6 +43,7 @@ static std::vector<cf32> make(const Gen& g, unsigned seed) {
         for (int i = 0; i < 176; i++) info[i] = (uint8_t)(rng.r() & 1);
         const int si = ch[b % 4]; for (int k = 0; k < 4; k++) info[k] = (si >> (3 - k)) & 1;
         darc::encodeInfo(info, body);
+        if (g.vparity && b % 4 == 3) for (int i = 0; i < 272; i++) body[i] = (uint8_t)(rng.r() & 1);   // BIC4: a vertical-parity block, not an information block
         for (int i = 0; i < 272; i++) body[i] ^= seq[i];
         for (int e = 0; e < g.errs; e++) body[(rng.r() % 136) + e * 136] ^= 1;
         for (int k = 0; k < 16; k++) bits.push_back((darc::kBic[b % 4] >> (15 - k)) & 1);
@@ -82,6 +83,12 @@ int main() {
         auto t = run(x40::Darc, make(g, 21), g.fs);
         CHECK((int)t.rows.size() >= 50, "%d bit errors per block: %d of %d blocks", e, (int)t.rows.size(), g.blocks);
         if ((int)t.rows.size() < 50) for (auto& f : t.facts) printf("    %s: %s\n", f.first.c_str(), f.second.c_str());
+    }
+    {   // BIC4 vertical-parity blocks do not pass the information CRC and must not count as bad blocks
+        Gen g; g.fs = 250000; g.vparity = true;
+        auto t = run(x40::Darc, make(g, 41), g.fs);
+        std::string bad; for (auto& f : t.facts) if (f.first == "blocks bad") bad = f.second;
+        CHECK((int)t.rows.size() >= 38 && bad.rfind("0 ", 0) == 0, "vertical-parity blocks: %d rows, blocks bad '%s'", (int)t.rows.size(), bad.c_str());
     }
     {
         Gen g; g.fs = 250000; g.noData = true; g.blocks = 60;
