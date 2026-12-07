@@ -156,10 +156,10 @@ bool filterCombo(const char* id, const char* cur, const std::vector<std::string>
                 std::string l = items[(size_t)i]; for (auto& c : l) c = (char)tolower((unsigned char)c);
                 if (l.find(f) == std::string::npos) continue;
             }
-            if (shown++ > 400) { ImGui::TextDisabled("... keep typing to narrow the list"); break; }
+            if (shown++ > 400) { ImGui::TextDisabled("%s", tr("... keep typing to narrow the list")); break; }
             if (ImGui::Selectable(items[(size_t)i].c_str(), i == sel)) { sel = i; changed = true; ImGui::CloseCurrentPopup(); }
         }
-        if (!shown) ImGui::TextDisabled("nothing matches");
+        if (!shown) ImGui::TextDisabled("%s", tr("nothing matches"));
         ImGui::EndChild();
         ImGui::EndCombo();
     }
@@ -302,7 +302,7 @@ struct Overlay { JobP job; std::string want, have; } ov;
 
 void sharedView(App& a) {
     const std::string mode = modeFolder(a);
-    if (mode.empty()) { { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("There is no shared data for this mode."); ImGui::PopTextWrapPos(); } return; }
+    if (mode.empty()) { { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("There is no shared data for this mode.")); ImGui::PopTextWrapPos(); } return; }
     if (!vw.devInit) {   // dev: DECT2_CHANNELDB_COUNTRY=DE opens that country at once (screenshots)
         vw.devInit = true;
         const char* c = getenv("DECT2_CHANNELDB_COUNTRY");
@@ -310,54 +310,54 @@ void sharedView(App& a) {
         else vw.country = countryIndex(plat::prefs().getS("scanDbCountry", ""));
     }
     static std::vector<std::string> countries = countryItems();
-    { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("Channels other OnAir users received, by country and city (%s). Public list at github.com/%s.", mode.c_str(), kRepoName); ImGui::PopTextWrapPos(); }
+    { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("Channels other OnAir users received, by country and city (%s). Public list at github.com/%s."), mode.c_str(), kRepoName); ImGui::PopTextWrapPos(); }
     if (filterCombo("country##sd", vw.country >= 0 ? countries[(size_t)vw.country].c_str() : "choose a country", countries, vw.country, vw.flt, sizeof vw.flt, 320 * gUi)) { vw.consent = false; vw.job.reset(); vw.rows.clear(); vw.shownFor.clear(); }
     ImGui::SameLine();
     bool ask = plat::prefs().getB("scanDbAsk", true);
-    if (ImGui::Checkbox("ask to share after a scan", &ask)) plat::prefs().setB("scanDbAsk", ask);
+    if (ImGui::Checkbox(tr("ask to share after a scan"), &ask)) plat::prefs().setB("scanDbAsk", ask);
     const std::vector<chdb::Row> mine = scanRows(a);
     ImGui::BeginDisabled(mine.empty());
-    if (ImGui::Button("Share my last scan...")) { sh.mode = mode; sh.rows = mine; sh.pending = true; }
+    if (ImGui::Button(tr("Share my last scan..."))) { sh.mode = mode; sh.rows = mine; sh.pending = true; }
     ImGui::EndDisabled();
     if (vw.country < 0) return;
     const std::string iso = kCountries[vw.country][0], cn = kCountries[vw.country][1];
     const std::string key = mode + "/" + iso;
     if (!vw.consent) {
         ImGui::Spacing();
-        ImGui::TextWrapped("Load the shared data for %s? This downloads it from github.com/%s", cn.c_str(), kRepoName);
-        if (ImGui::Button("  Yes, load  ")) { vw.consent = true; vw.job.reset(); }
+        ImGui::TextWrapped(tr("Load the shared data for %s? This downloads it from github.com/%s"), cn.c_str(), kRepoName);
+        if (ImGui::Button(tr("Yes, load"))) { vw.consent = true; vw.job.reset(); }
         return;
     }
     if (!vw.job && vw.shownFor != key) { vw.job = fetchText(mode + "/" + iso + ".csv", false); vw.err.clear(); }
     ImGui::SameLine();
-    if (ImGui::Button("refresh")) { vw.job = fetchText(mode + "/" + iso + ".csv", true); vw.shownFor.clear(); }
+    if (ImGui::Button(tr("refresh"))) { vw.job = fetchText(mode + "/" + iso + ".csv", true); vw.shownFor.clear(); }
     if (vw.job && vw.job->state != 0) {
         if (vw.job->state == 1) { vw.rows = chdb::parseChannels(vw.job->text); vw.err.clear(); }
         else { vw.rows.clear(); vw.err = "Nothing shared for " + cn + " in this mode yet, or GitHub could not be reached (" + vw.job->err + ")."; }
         vw.shownFor = key; vw.job.reset();
     }
-    if (vw.job) { ImGui::TextDisabled("loading ..."); return; }
+    if (vw.job) { ImGui::TextDisabled("%s", tr("loading ...")); return; }
     if (!vw.err.empty()) { ImGui::TextColored(kWarn, "%s", vw.err.c_str()); return; }
     std::stable_sort(vw.rows.begin(), vw.rows.end(), [](const chdb::Row& x, const chdb::Row& y) { return x.city != y.city ? x.city < y.city : x.freqMhz < y.freqMhz; });
     int found = 0;
     auto seen = [&](const chdb::Row& r) { for (const auto& m : mine) if (std::fabs(m.freqMhz - r.freqMhz) <= 0.05) return true; return false; };
     if (!mine.empty()) for (const auto& r : vw.rows) if (seen(r)) found++;
-    if (!mine.empty()) { ImGui::PushTextWrapPos(0); ImGui::Text("%d of %zu channels listed here were found in your last scan.", found, vw.rows.size()); ImGui::PopTextWrapPos(); }
-    else { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%zu channels. Scan first to see which of them you receive.", vw.rows.size()); ImGui::PopTextWrapPos(); }
+    if (!mine.empty()) { ImGui::PushTextWrapPos(0); ImGui::Text(tr("%d of %zu channels listed here were found in your last scan."), found, vw.rows.size()); ImGui::PopTextWrapPos(); }
+    else { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("%zu channels. Scan first to see which of them you receive."), vw.rows.size()); ImGui::PopTextWrapPos(); }
     ImGui::Spacing();
     const ImGuiTableFlags fl = ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_BordersOuter | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit;
     if (!ImGui::BeginTable("shared", 10, fl)) return;
     ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableSetupColumn("Country", ImGuiTableColumnFlags_WidthFixed, 130 * gUi);
-    ImGui::TableSetupColumn("City", ImGuiTableColumnFlags_WidthFixed, 130 * gUi);
-    ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed, 70 * gUi);
-    ImGui::TableSetupColumn("Standard", ImGuiTableColumnFlags_WidthFixed, 80 * gUi);
-    ImGui::TableSetupColumn("Network / ensemble", ImGuiTableColumnFlags_WidthFixed, 150 * gUi);
-    ImGui::TableSetupColumn("Services", ImGuiTableColumnFlags_WidthFixed, 280 * gUi);
-    ImGui::TableSetupColumn("Best SNR", ImGuiTableColumnFlags_WidthFixed, 65 * gUi);
-    ImGui::TableSetupColumn("Reports", ImGuiTableColumnFlags_WidthFixed, 60 * gUi);
-    ImGui::TableSetupColumn("Last seen", ImGuiTableColumnFlags_WidthFixed, 80 * gUi);
-    ImGui::TableSetupColumn("Your last scan", ImGuiTableColumnFlags_WidthFixed, 150 * gUi);
+    ImGui::TableSetupColumn(tr("Country"), ImGuiTableColumnFlags_WidthFixed, 130 * gUi);
+    ImGui::TableSetupColumn(tr("City"), ImGuiTableColumnFlags_WidthFixed, 130 * gUi);
+    ImGui::TableSetupColumn(tr("MHz"), ImGuiTableColumnFlags_WidthFixed, 70 * gUi);
+    ImGui::TableSetupColumn(tr("Standard"), ImGuiTableColumnFlags_WidthFixed, 80 * gUi);
+    ImGui::TableSetupColumn(tr("Network / ensemble"), ImGuiTableColumnFlags_WidthFixed, 150 * gUi);
+    ImGui::TableSetupColumn(tr("Services"), ImGuiTableColumnFlags_WidthFixed, 280 * gUi);
+    ImGui::TableSetupColumn(tr("Best SNR"), ImGuiTableColumnFlags_WidthFixed, 65 * gUi);
+    ImGui::TableSetupColumn(tr("Reports"), ImGuiTableColumnFlags_WidthFixed, 60 * gUi);
+    ImGui::TableSetupColumn(tr("Last seen"), ImGuiTableColumnFlags_WidthFixed, 80 * gUi);
+    ImGui::TableSetupColumn(tr("Your last scan"), ImGuiTableColumnFlags_WidthFixed, 150 * gUi);
     ImGui::TableHeadersRow();
     std::string prevCity; bool first = true;
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -384,7 +384,7 @@ void sharedView(App& a) {
                 tuneFreq(a, r.freqMhz);
             }
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to tune the receiver to this channel");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Click to tune the receiver to this channel"));
         ImGui::TableSetColumnIndex(3); ImGui::TextUnformatted(r.standard.c_str());
         ImGui::TableSetColumnIndex(4); ImGui::TextUnformatted(r.network.c_str());
         ImGui::TableSetColumnIndex(5);
