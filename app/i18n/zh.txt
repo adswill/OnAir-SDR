@@ -12587,7 +12587,8 @@ Page text	页面文字
 no text on this page	此页面没有文字
 Copy share link	复制共享链接
 Paste it into Add network radio on the other OnAir. Other computers need the token.	在另一台 OnAir 的“添加网络电台”中粘贴它。其他计算机需要令牌。
-Let SDR#, SDR++ and GQRX connect over the network (no token)	允许 SDR#、SDR++ 和 GQRX 通过网络连接（无需令牌）
+Require a token from other computers	要求其他计算机提供令牌
+Only OnAir can send the token: SDR#, SDR++ and GQRX cannot connect.	只有 OnAir 能发送令牌：SDR#、SDR++ 和 GQRX 无法连接。
 Anyone on this network can listen to the radio.	此网络上的任何人都可以收听该电台。
 Share token	共享令牌
 only for another OnAir's LAN share	仅用于另一台 OnAir 的局域网共享
