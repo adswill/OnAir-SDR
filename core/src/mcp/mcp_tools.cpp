@@ -15,6 +15,7 @@
 #include "dect2/engine/sig_ident.h"
 #include "mcp_internal.h"
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -1177,16 +1178,18 @@ std::vector<Tool> makeTools() {
     {
         Tool t;
         t.name = "get_band_plan"; t.title = "Band plan at a frequency";
-        t.description = "What the built-in band plans say about a frequency: the band (broadcast, ham, airband, marine ...), its service, channel raster and suggested modes.";
-        t.schema = Schema().add("frequency_mhz", prop("number", "Frequency in MHz."), true).done();
+        t.description = "What the user's band plan says about a frequency: the band (broadcast, ham, airband, marine ...), its service, channel raster and suggested modes. "
+                        "The plan is the one set in OnAir SDR (or found from the system language); other countries' plans are listed apart in other_plans, because "
+                        "allocations differ by ITU region.";
+        t.schema = Schema()
+                       .add("frequency_mhz", prop("number", "Frequency in MHz."), true)
+                       .add("plan", prop("string", "A band plan id or country code (e.g. \"pl\", \"us\", \"gb\") to use instead of the user's; \"none\" lists every plan."))
+                       .done();
         t.readOnly = true; t.idempotent = true;
-        t.fn = [](ToolCtx&, const Json& a) {
+        t.fn = [](ToolCtx& c, const Json& a) {
             double hz = 0;
             freqArg(a, hz);
-            Json o = Json::object();
-            o.setNum("frequency_mhz", hz / 1e6);
-            o.set("bands", bandPlanFor(hz));
-            return o;
+            return bandPlanAt(c, hz, a.strOr("plan"));
         };
         add(t);
     }
@@ -1355,29 +1358,104 @@ Json resourceModeInfo(ToolCtx& c, const std::string& q, bool& found) {
     return r ? modeRowJson(*r) : Json();
 }
 
-Json bandPlanFor(double hz) {
-    Json arr = Json::array();
+namespace {
+Json bandJson(const bandplan::Plan& p, const bandplan::Band& b, double hz) {
+    Json j = Json::object();
+    j.setStr("plan", p.name);
+    j.setStr("plan_id", p.id);
+    if (!p.region.empty()) j.setStr("region", p.region);
+    if (p.ituRegion > 0) j.setNum("itu_region", p.ituRegion);
+    j.setStr("band", b.name);
+    j.setStr("service", b.service);
+    j.setNum("start_mhz", b.startHz / 1e6);
+    j.setNum("end_mhz", b.endHz / 1e6);
+    if (b.stepHz > 0) j.setNum("channel_step_khz", b.stepHz / 1e3);
+    if (b.bandwidthHz > 0) j.setNum("channel_width_khz", b.bandwidthHz / 1e3);
+    bandplan::Channel ch;
+    if (b.channelAt(hz, ch)) { j.setStr("nearest_channel", ch.label.empty() ? std::to_string(ch.number) : ch.label); j.setNum("channel_centre_mhz", ch.centreHz / 1e6); }
+    if (!b.modes.empty()) { Json m = Json::array(); for (const std::string& s : b.modes) m.push(Json::string(s)); j.set("suggested_modes", m); }
+    if (!b.note.empty()) j.setStr("note", b.note.size() > 200 ? b.note.substr(0, 200) + "..." : b.note);
+    return j;
+}
+
+std::string lowerAscii(std::string s) {
+    for (char& ch : s) ch = (char)std::tolower((unsigned char)ch);
+    return s;
+}
+
+// a built-in plan by id ("pl") or by country code ("PL", "uk")
+const bandplan::Plan* builtinPlan(const std::string& want) {
+    const std::string w = lowerAscii(want);
+    for (const bandplan::Plan& p : bandplan::builtinPlans()) if (lowerAscii(p.id) == w) return &p;
+    for (const bandplan::Plan& p : bandplan::builtinPlans())
+        for (const std::string& cc : p.countries) if (lowerAscii(cc) == w) return &p;
+    return nullptr;
+}
+} // namespace
+
+Json bandPlanAt(ToolCtx& c, double hz, const std::string& want) {
+    std::string id = want, source = "argument";
+    if (id.empty()) { id = c.host.bandPlanId(); source = "settings"; }
+    if (id.empty()) {
+        static const bandplan::Registry reg;
+        const std::string loc = bandplan::Registry::localeFromEnv();
+        id = reg.defaultFor(loc, loc);
+        source = "system language";
+    }
+    const bandplan::Plan* plan = id.empty() || lowerAscii(id) == "none" ? nullptr : builtinPlan(id);
+    Json o = Json::object();
+    o.setNum("frequency_mhz", hz / 1e6);
+    // the user's plan in full; the other plans with identical bands (one template shared by a region) folded into one entry with its plan ids
+    struct Other { const bandplan::Plan* p; const bandplan::Band* b; std::vector<std::string> ids; };
+    Json mine = Json::array();
+    std::vector<Other> other;
+    auto same = [](const bandplan::Band& x, const bandplan::Band& y) { return x.name == y.name && x.service == y.service && x.startHz == y.startHz && x.endHz == y.endHz; };
     for (const bandplan::Plan& p : bandplan::builtinPlans()) {
         for (const bandplan::Band& b : p.bands) {
             if (!b.contains(hz)) continue;
-            Json j = Json::object();
-            j.setStr("plan", p.name);
-            if (!p.region.empty()) j.setStr("region", p.region);
-            j.setStr("band", b.name);
-            j.setStr("service", b.service);
-            j.setNum("start_mhz", b.startHz / 1e6);
-            j.setNum("end_mhz", b.endHz / 1e6);
-            if (b.stepHz > 0) j.setNum("channel_step_khz", b.stepHz / 1e3);
-            if (b.bandwidthHz > 0) j.setNum("channel_width_khz", b.bandwidthHz / 1e3);
-            bandplan::Channel ch;
-            if (b.channelAt(hz, ch)) { j.setStr("nearest_channel", ch.label.empty() ? std::to_string(ch.number) : ch.label); j.setNum("channel_centre_mhz", ch.centreHz / 1e6); }
-            if (!b.modes.empty()) { Json m = Json::array(); for (const std::string& s : b.modes) m.push(Json::string(s)); j.set("suggested_modes", m); }
-            if (!b.note.empty()) j.setStr("note", b.note.size() > 200 ? b.note.substr(0, 200) + "..." : b.note);
-            arr.push(j);
-            if (arr.arr.size() >= 12) return arr;
+            if (plan && &p == plan) { mine.push(bandJson(p, b, hz)); continue; }
+            bool folded = false;
+            for (Other& e : other) if (same(*e.b, b)) { e.ids.push_back(p.id); folded = true; break; }
+            if (!folded) other.push_back({&p, &b, {p.id}});
         }
     }
-    return arr;
+    if (plan) {   // drop what the user's plan says too, then the user's own ITU region first
+        other.erase(std::remove_if(other.begin(), other.end(), [&](const Other& e) {
+            for (const bandplan::Band& b : plan->bands) if (b.contains(hz) && same(b, *e.b)) return true;
+            return false;
+        }), other.end());
+        std::stable_sort(other.begin(), other.end(), [&](const Other& x, const Other& y) { return (x.p->ituRegion == plan->ituRegion) > (y.p->ituRegion == plan->ituRegion); });
+    }
+    Json others = Json::array();
+    for (const Other& e : other) {
+        if (others.arr.size() >= 12) break;
+        Json j = bandJson(*e.p, *e.b, hz);
+        if (e.ids.size() > 1) {
+            Json ids = Json::array();
+            for (const std::string& i : e.ids) ids.push(Json::string(i));
+            j.set("plan_ids", ids);   // the same band in each of these plans; "plan" names the first
+        }
+        others.push(j);
+    }
+    if (plan) {
+        Json pj = Json::object();
+        pj.setStr("id", plan->id);
+        pj.setStr("name", plan->name);
+        if (plan->ituRegion > 0) pj.setNum("itu_region", plan->ituRegion);
+        pj.setStr("chosen_by", source);
+        o.set("plan", pj);
+        o.set("bands", mine);
+        if (!others.arr.empty()) o.set("other_plans", others);
+        if (mine.arr.empty())
+            o.setStr("note", "No band of the " + plan->name + " plan covers this frequency (the plans list broadcast, ham, airband, marine, ISM and similar bands, "
+                             "not every allocation). other_plans says what other countries use it for; that does not apply here.");
+    } else {
+        o.set("bands", others);
+        std::string why = lowerAscii(id) == "none" ? "The user chose no band plan" : id.empty() ? "The user's band plan is not known" : "'" + id + "' is not a built-in band plan";
+        o.setStr("note", why + ", so these entries come from every country's plan. Plans of different ITU regions disagree (70 cm is 430-440 MHz in region 1, "
+                       "420-450 MHz in region 2): use the entry for the user's country, or ask again with plan set to its code (e.g. \"de\", \"us\").");
+    }
+    return o;
 }
 
 std::string guideText() {

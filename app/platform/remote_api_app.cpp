@@ -338,6 +338,9 @@ struct Host : RemoteApiHost {
             return o + "]";
         });
     }
+    std::string bandPlanId() override {
+        return query([](App& a) { return bandPlanActiveId(a); });
+    }
     std::string modesJson() override {
         std::string o = "[";   // constant: no need to go through the main thread
         for (int i = 0; i < kNumModes; i++) {

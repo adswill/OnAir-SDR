@@ -249,7 +249,8 @@ struct Server::Impl {
             char* e = nullptr;
             const double mhz = strtod(uri.c_str() + 17, &e);
             if (!e || *e || !std::isfinite(mhz)) { err = "the frequency must be a number in MHz"; return false; }
-            text = bandPlanFor(mhz * 1e6).dump();
+            std::lock_guard<std::mutex> tl(toolMu);
+            text = bandPlanAt(ctx, mhz * 1e6, std::string()).dump();
         } else { err = "unknown resource"; return false; }
         Json c = Json::object();
         c.setStr("uri", uri);

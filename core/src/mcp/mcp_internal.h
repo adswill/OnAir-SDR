@@ -37,7 +37,10 @@ Json hostJson(const std::string& text);          // parses a host's JSON answer;
 std::string guideText();                          // onair://guide: how an assistant should use the tools
 Json modesTable(ToolCtx& c);                      // [{number, id, name, sub, ...}] merged from the host and the mode tables
 Json resourceModeInfo(ToolCtx& c, const std::string& idOrName, bool& found);
-Json bandPlanFor(double hz);
+// What the band plans say about a frequency. want: a plan id or a country code, "none", or "" for the host's setting (RemoteApiHost::bandPlanId),
+// then the system language and region. The user's plan answers in "bands"; the other plans only in "other_plans", since plans of different ITU
+// regions disagree (70 cm is 430-440 MHz in region 1, 420-450 MHz in region 2). With no plan known, "bands" holds every plan's entry, each with its region.
+Json bandPlanAt(ToolCtx& c, double hz, const std::string& want);
 // The radio's own DC spike (zero-IF offset, LO leak: HackRF, RTL-SDR) sits on the exact tuned centre. dcGuardHz: how far from the centre a
 // narrow line counts as that spike (a HackRF's is about 4 kHz wide with its skirts, wider than a few FFT bins); dcSpikeAt: is a line at
 // offsetHz from the centre, bwHz wide, that spike.
