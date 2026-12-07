@@ -289,10 +289,10 @@
 548|
 549|
 600|wfbng
-600|npr
-600|winmor
-600|mioty
-600|dectnrp
+601|npr
+601|winmor
+601|mioty
+601|dectnrp
 730|
 360|sfhss
 360|spektrum
