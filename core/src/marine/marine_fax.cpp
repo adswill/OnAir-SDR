@@ -637,8 +637,9 @@ struct FaxDecoder::State {
         if (st.state == 2) imageLines();
         else if (st.state == 1 && locked) phasingLines();
         if (st.state == 3 && rowIdx > 0 && imgW > 0) applyManual();   // the slant slider also straightens a finished picture
-        // While a stop tone is on (keyed, its edges look like lines) no new picture may start from it.
+        // While a stop tone is on (keyed, its edges look like lines) no new picture may start from it, nor from its history afterwards.
         const bool stopTone = toneKind == 3 && (toneRun > 0 || toneFired == 3);
+        if (stopTone) freeFrom = nAud;
         if ((st.state == 0 || st.state == 3) && !locked && !stopTone && nAud >= freeNext) freeSearch();
         st.width = imgW;
         st.blackHz = fbAvg;
