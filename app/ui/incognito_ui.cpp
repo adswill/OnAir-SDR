@@ -57,7 +57,7 @@ void incognitoBadge() {
                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
     ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
     ImGui::TextUnformatted(tr("INCOGNITO"));
-    if (ImGui::IsWindowHovered()) ImGui::SetTooltip("%s", tr("OnAir keeps and sends nothing. It does not hide a radio transmission or your internet connection."));
+    if (ImGui::IsWindowHovered()) ImGui::SetTooltip("%s", tr("Settings, history and logs of this window are thrown away when it closes. Recordings and files you save are kept. It does not hide a radio transmission or your internet connection."));
     ImGui::End();
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(2);
