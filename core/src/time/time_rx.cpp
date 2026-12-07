@@ -135,6 +135,8 @@ struct TimeReceiver::Impl {
     // clock
     double wallMinCur = 1e300, wallMinPrev = 1e300, wallWin = 0;
     std::deque<float> offs;
+    std::deque<float> sysOffs;           // RWM, BPM: computer clock minus each tick, within the second (ms)
+    double sysAt = 0;                    // signal time of the newest of them
     cd cfoAcc{0, 0};
     double cfo = 0;
     float snr = 0, level = -200, tick0Db = -200, tick1Db = -200;
@@ -176,7 +178,7 @@ struct TimeReceiver::Impl {
         prof.assign(1000, 0.f); prof100.assign(1000, 0.f); pT0.assign(8000, 0.f); pT1.assign(8000, 0.f); profSecs = 0;
         locked = false; depth = 0; nextSec = -1; secCount = 0; syms.clear(); lastCount = -1;
         anchored = false; framesInRow = 0; lastFrameSec = -1e9; unlockedSince = -1;
-        offs.clear(); cfoAcc = 0; levelH.clear(); snrH.clear(); tickH.clear(); offH.clear(); resid.clear();
+        offs.clear(); sysOffs.clear(); cfoAcc = 0; levelH.clear(); snrH.clear(); tickH.clear(); offH.clear(); resid.clear();
         wallMinCur = wallMinPrev = 1e300; wallWin = 0;
         nextReport = 0.25;
     }
@@ -744,6 +746,16 @@ struct TimeReceiver::Impl {
                 offH.push_back((float)off);
             }
         }
+        // RWM, BPM: the ticks set the computer's second before (or without) a decoded minute. BPM's ticks follow UT1 in minutes 25 - 29 and
+        // 55 - 59: those are left out
+        if (st == Rwm || st == Bpm) {
+            const double w = wallOf(S) - propMs() * 1e-3;
+            if (!std::isnan(w) && !(st == Bpm && std::llround(w) / 60 % 30 >= 25)) {
+                sysOffs.push_back((float)(std::remainder(w, 1.0) * 1000));
+                while (sysOffs.size() > 60) sysOffs.pop_front();
+                sysAt = tNow();
+            }
+        }
         for (auto* h : {&levelH, &snrH, &tickH, &offH}) while (h->size() > kTimeHist) h->pop_front();
     }
 
@@ -795,6 +807,16 @@ struct TimeReceiver::Impl {
             double s = 0;
             for (float o : offs) s += o;
             t.clockOffsetAvgMs = s / (double)offs.size();
+        }
+        if ((st == Rwm || st == Bpm) && !t.timeValid && !std::isnan(wallOf(tNow()))) {
+            t.sysValid = true;
+            if (!sysOffs.empty() && tNow() - sysAt < 900) {
+                double s = 0;
+                for (float o : sysOffs) s += std::remainder((double)o - sysOffs.back(), 1000.0);   // +499 and -499 ms are 2 ms apart
+                t.sysCalibrated = true;
+                t.sysOffsetMs = std::remainder(sysOffs.back() + s / (double)sysOffs.size(), 1000.0);
+            }
+            t.sysUtc = wallOf(tNow()) - t.sysOffsetMs * 1e-3;
         }
         t.locationSet = rxLocSet.load();
         t.distanceKm = distKm(); t.propDelayMs = propMs();

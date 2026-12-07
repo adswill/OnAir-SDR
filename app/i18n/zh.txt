@@ -12592,3 +12592,7 @@ Share token	共享令牌
 only for another OnAir's LAN share	仅用于另一台 OnAir 的局域网共享
 About the share token	关于共享令牌
 Another OnAir SDR that shares its radio on the network asks for a token; its Share dialog has a link to copy. Paste the link into Address and the address, port and token are filled in. Leave this blank for rtl_tcp, SDR++ and every other server.	在网络上共享其电台的另一台 OnAir SDR 会要求令牌；其共享对话框中有可复制的链接。将链接粘贴到“地址”中，地址、端口和令牌会自动填入。对于 rtl_tcp、SDR++ 和其他所有服务器，请留空。
+Computer clock, with its second set by the station's ticks (right if the clock is within half a second)	电脑时钟，秒由电台的秒脉冲校准（时钟误差在半秒以内时正确）
+Computer clock, not yet checked against the station	电脑时钟，尚未与电台比对
+clock correction	时钟修正
+RWM sends no time of day: the date and minute are the computer's, the seconds are the station's	RWM 不发送时刻：日期和分钟来自电脑，秒来自电台
