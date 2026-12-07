@@ -334,6 +334,36 @@ int main() {
         CHECK(res2.done && re.complete() && re.file().empty(), "empty file");
     }
 
+    // (h) a remote cannot exhaust memory: OPEN allocates nothing, the held transfers are capped
+    {
+        std::vector<std::string> logs;
+        ReceiverConfig rc;
+        rc.callsign = "DL2XYZ";
+        rc.maxPayload = 256ull << 20;
+        rc.maxHeldSessions = 2;
+        rc.log = [&](const std::string& m) { logs.push_back(m); };
+        Receiver r(rc);
+        for (int i = 0; i < 40; i++) {
+            OpenMsg o;
+            o.session = (uint16_t)(100 + i); o.callTx = "LY1ABC"; o.callRx = "DL2XYZ"; o.fileName = "x.bin"; o.payloadSize = 200ull << 20;
+            o.origSize = o.payloadSize;
+            for (int k = 0; k < 32; k++) o.hash[(size_t)k] = (uint8_t)(i * 5 + k);
+            r.onCtrl(encode(o), 20.0);
+            CHECK(r.bufferedBytes() == 0, "OPEN of 200 MB allocates nothing (%llu)", (unsigned long long)r.bufferedBytes());
+            CHECK(r.heldSessions() <= 2, "held cap, now %d", r.heldSessions());
+        }
+        CHECK(r.heldSessions() == 2 && !logs.empty(), "oldest dropped and logged (%zu)", logs.size());
+        // a block grows the buffer only to what arrived
+        RxBurst b;
+        b.session = 139; b.frames.resize(1);
+        b.frames[0].seen = true;
+        RxDataBlock blk;
+        blk.ok = true; blk.blk.offset = 0; blk.blk.data.assign(100, 7);
+        b.frames[0].blocks.push_back(blk);
+        r.onBurst(b);
+        CHECK(r.bufferedBytes() == 100, "buffer holds %llu bytes", (unsigned long long)r.bufferedBytes());
+    }
+
     if (fails) { printf("kaft_session: %d failure(s)\n", fails); return 1; }
     printf("kaft_session: ok\n");
     return 0;

@@ -182,6 +182,16 @@ int main() {
         SimSource s3; s3.bearingDeg = 220; s3.snrDb = 15; s3.offsetHz = 9e3; c3.sources.push_back(s3);
         auto r3 = covariance(snap(c3, 2048));
         std::vector<double> ev; std::vector<std::vector<cd>> v; eigh(r3, ev, v);
+        {   // the penalty scales with the real snapshot count: a weak second eigenvalue is a source with many snapshots, noise with few
+            std::vector<double> e2 = {10.0, 1.3, 1.0, 1.0};
+            CHECK(estimateSources(e2, 5000) == 2 && estimateSources(e2, 100) == 1, "MDL depends on the snapshot count");
+            Array ua = Array::ula(4, 0.15);
+            CMat r(4);
+            for (int i = 0; i < 4; i++) r(i, i) = e2[(size_t)i];
+            Options o; o.sources = 0; o.snapshots = 5000;
+            Options o2 = o; o2.snapshots = 100;
+            CHECK(estimate(r, ua, 0.3, o).sourcesUsed == 2 && estimate(r, ua, 0.3, o2).sourcesUsed == 1, "estimate() passes the snapshot count to the MDL");
+        }
         CHECK(estimateSources(ev, 2048) == 2, "MDL sources: %d", estimateSources(ev, 2048));
     }
     // ---- calibration recovery: unknown gains, noise source and known-bearing methods
@@ -307,6 +317,11 @@ int main() {
         CHECK(j.ok && std::abs(j.bearingDeg - 271.5) < 1e-9 && std::abs(j.confidence - 0.87) < 1e-9 && std::abs(j.freqHz - 433.92e6) < 1 && j.hasPos, "json line");
         auto cs = parseKrakenDoaLine("1699999999999, 45, 12, -60, 433920000");
         CHECK(cs.ok && cs.bearingDeg == 45 && std::abs(cs.confidence - 0.12) < 1e-9, "csv line");
+        CHECK(!parseKrakenDoaLine("{\"doa\": nan, \"confidence\": 0.5}").ok && !parseKrakenDoaLine("{\"doa\": inf}").ok && !parseKrakenDoaLine("nan, 0.5").ok &&
+                  !parseKrakenDoaLine("inf").ok, "non-finite bearing refused");
+        auto bad = parseKrakenDoaLine("{\"doa\": 10, \"confidence\": 1e9, \"latitude\": 123, \"longitude\": 25}");
+        CHECK(bad.ok && !bad.hasPos && bad.confidence <= 1.0, "out-of-range latitude dropped, confidence clamped (%g)", bad.confidence);
+        CHECK(parseKrakenDoaLine("1, 40, 700").confidence <= 1.0, "csv confidence clamped");
         CHECK(!parseKrakenDoaLine("").ok && !parseKrakenDoaLine("{\"x\":1}").ok, "empty and unknown lines");
     }
     printf(fails ? "df: %d FAILED\n" : "df: all passed\n", fails);

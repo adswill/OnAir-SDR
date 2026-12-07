@@ -252,8 +252,8 @@ Fix fixPositionRobust(const std::vector<BearingLine>& lines, FixMethod method, d
         double score = 0;
         for (int k = 0; k < n; k++) {
             double res = std::abs(angDiff(lines[k].bearingDeg, azimuthTo(lines[k], lat, lon)));
-            double gate = std::max(nSig * lines[k].sigmaDeg, minGate);
-            if (res <= gate) { mask[k] = 1; cnt++; score += (res / lines[k].sigmaDeg) * (res / lines[k].sigmaDeg); }
+            double gate = std::max(nSig * std::max(lines[k].sigmaDeg, 0.01), minGate);
+            if (res <= gate) { mask[k] = 1; cnt++; const double sg = std::max(lines[k].sigmaDeg, 0.01); score += (res / sg) * (res / sg); }
         }
         if (cnt > bestCount || (cnt == bestCount && score < bestScore)) { bestCount = cnt; bestScore = score; bestMask = mask; }
     }

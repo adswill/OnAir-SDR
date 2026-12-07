@@ -204,6 +204,7 @@ bool step(double hz, size_t n, CMat* covOut = nullptr) {
     if (S.useCal && (int)S.cal.size() == S.elements) r = applyCalibration(r, S.cal);
     Options o;
     o.method = (Method)S.method; o.sources = S.sources; o.forwardBackward = S.fb; o.gridStepDeg = 1.0; o.compassOffsetDeg = S.compass;
+    o.snapshots = x.empty() ? 100 : (int)std::min<size_t>(x[0].size(), 1u << 30);
     S.lastR = r;
     S.res = estimate(r, arrayFor(hz), dect2::df::kC / hz, o);
     return true;
