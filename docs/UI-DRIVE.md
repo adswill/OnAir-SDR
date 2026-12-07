@@ -11,16 +11,18 @@ it the way a person does: it moves the mouse, clicks and types, through the app'
 | `modes` | For every mode: searches its name, clicks its row, checks it is selected, presses Start (test signal), opens each tab, presses Stop. |
 | `buttons` | Presses the controls of the main screen and what they open (menus, drop-downs, windows), every panel and action of the command palette, types odd text into every text box it meets, then each layout of the new interface with the receiver running. |
 
-Each runs in the `new`, `classic` or `touch` interface. A run starts with a fresh profile, so the first-start dialogs are clicked
-through too (always with the answer that changes nothing).
+Each runs in the `new`, `classic` or `touch` interface. A run starts with a fresh profile and first walks the opening screens to the
+end: the setup (every page, then "Skip setup"; the script opens it with `DECT2_SETUP`), the window tour and "Get me listening".
+`modes` and `buttons` can be split (`:k/n`). The button crawl is time-boxed (about half an hour a run): when time is up it says so,
+leaves the rest of that part out and reports `cut_short=1`.
 
 It fails on a crash, a Rust panic, a crash report, a frame that does not come for 90 s, a mode that cannot be found or selected, or a
 search box that does not open. The log (`drive.log`) has one line per step, so the last lines say what was being done.
 
 ## Running it
 
-CI: `.github/workflows/ui-drive.yml` (Linux, called from the CI workflow; macOS on request) and `release.yml` (the Windows, macOS and
-Linux packages themselves). By hand on a built app, on Linux inside `xvfb-run`:
+CI: `.github/workflows/ui-drive.yml` (Linux, called from the CI workflow; macOS on tags, nightly and on request) and `release.yml` (the
+Windows, macOS and Linux packages themselves). By hand on a built app, on Linux inside `xvfb-run`:
 
 ```
 tools/ui_drive.sh path/to/dect2 out search:new modes:new:1/4 buttons:classic

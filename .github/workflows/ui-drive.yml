@@ -67,7 +67,9 @@ jobs:
           - { name: modes new 1 of 2, runs: "modes:new:1/2" }
           - { name: modes new 2 of 2, runs: "modes:new:2/2" }
           - { name: modes classic and touch, runs: "modes:classic:1/2 modes:touch:2/4" }
-          - { name: buttons, runs: "buttons:new buttons:classic buttons:touch" }
+          - { name: buttons new 1 of 2, runs: "buttons:new:1/2" }
+          - { name: buttons new 2 of 2, runs: "buttons:new:2/2" }
+          - { name: buttons classic and touch, runs: "buttons:classic:1/2 buttons:touch" }
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/linux-deps

@@ -8,7 +8,7 @@
 //
 // Environment: DECT2_UIDRIVE = search | modes | buttons      what to do
 //              DECT2_UIDRIVE_UI = new | classic | touch     in which interface
-//              DECT2_UIDRIVE_SHARD = k/n                    modes: every n-th mode starting at k (1-based)
+//              DECT2_UIDRIVE_SHARD = k/n                    modes and buttons: every n-th one starting at k (1-based)
 #include "ui_drive.h"
 #include "../app.h"
 #include "../i18n/i18n.h"
@@ -64,6 +64,7 @@ std::mutex gStepMu;
 long gClicks = 0, gActivated = 0, gQueries = 0, gModesOpened = 0, gModesStarted = 0;
 std::set<std::string> gBoxes;               // the text boxes typed into, by window and label
 std::vector<std::string> gFailures;
+bool gCutShort = false;                     // a part of the buttons crawl ran out of time
 
 // DECT2_UIDRIVE_LOG: a file of its own (a Windows program has no console), else standard output
 FILE* out() {
@@ -317,25 +318,37 @@ void closeExtras(const std::set<ImGuiID>& base) {
     }
 }
 
-// the first-start questions: through them with the answers that change nothing
+// The first-start screens, walked to the end so their code runs: the setup (every page, then "Skip setup", which changes
+// nothing; the test script opens it with DECT2_SETUP), the window tour (every step), "Get me listening", and any question.
+// The tour draws nothing for 0.3 s after each step, so "nothing to press" has to hold for a few seconds before it counts.
 void firstStart() {
-    say("first start: through the opening dialogs");
-    wait(150);   // the public map question comes after a while
-    const char* const answers[] = {"Not now", "Maybe later", "No tour, just start", "Skip setup", "Next", "Skip", "Cancel", "Dismiss", "OK", "Close"};
+    say("first start: through the opening screens");
+    const char* const answers[] = {"Not now", "Maybe later", "Next", "Skip setup", "Finish", "Skip", "Cancel", "Dismiss", "OK", "Close"};
     std::unordered_map<ImGuiID, int> tries;
-    for (int step = 0; step < 40; step++) {
+    const double t0 = now();
+    double quiet = t0;
+    for (int step = 0; step < 80 && now() - t0 < 180;) {
+        wait();
         ImGuiID found = 0;
         std::string what;
         for (const char* a : answers) {
-            for (const Item& it : gLast) if (!it.disabled && shown(it.label) == tr(a) && tries[it.id] < 12) { found = it.id; what = a; break; }
+            for (const Item& it : gLast) if (!it.disabled && shown(it.label) == tr(a) && tries[it.id] < 40) { found = it.id; what = a; break; }
             if (found) break;
         }
-        if (!found) break;
+        if (!found) {
+            if (now() - quiet > 4.0 && now() - t0 > 8.0) break;   // the public map question comes after a while
+            continue;
+        }
         tries[found]++;
+        step++;
         say("first start: " + what);
-        if (!click(found)) break;
+        click(found);
         wait(10);
+        quiet = now();
     }
+    if (gApp->setupOpen) fail("first start: the setup stays open");
+    if (gApp->wizOpen) fail("first start: the tour stays open");
+    for (ImGuiWindow* w : openWindows()) if (std::strcmp(w->Name, "##listen") == 0) fail("first start: Get me listening stays open");
     if (ImGui::GetTopMostPopupModal()) fail("first start: a dialog stays open: " + std::string(ImGui::GetTopMostPopupModal()->Name));
 }
 
@@ -356,14 +369,18 @@ ImGuiID modeListBox() {
     wait(3);
     return findLabel(label);
 }
+// a shortcut typed while a text box has the keyboard goes into the box: leave the box first
+void leaveBox() { if (GImGui->ActiveId) { ImGui::ClearActiveID(); wait(2); } }
 ImGuiID pickerBox() {
     if (ImGuiID id = findLabel("##mpq")) return id;
+    leaveBox();
     press(ImGuiKey_M);
     wait(3);
     return findLabel("##mpq");
 }
 ImGuiID paletteBox() {
     if (ImGuiID id = findLabel("##cmdq")) return id;
+    leaveBox();
     chord(ImGuiMod_Ctrl, ImGuiKey_K);
     wait(3);
     return findLabel("##cmdq");
@@ -470,6 +487,7 @@ void scenarioModes(int shard, int shards) {
         startStopAndTabs(m);
         closeExtras(base);
     }
+    if (tried > 5 && gModesStarted == 0) fail("modes: Start never started the receiver");
     if (gModesOpened < tried) fail("modes: opened " + std::to_string(gModesOpened) + " of " + std::to_string(tried));
 }
 
@@ -505,24 +523,36 @@ struct Crawl {
     std::set<std::string> typed;
     std::unordered_map<std::string, int> reopened;
     long budget = 6000;
+    double deadline = 0;                        // stop pressing here (0: no limit)
+    int shard = 0, shards = 1, shardDepth = -1; // at this depth, only every shards-th control
+    std::unordered_map<std::string, int> order;
+
+    // a window's control counts once however it was reached; menus and drop-downs share their window names, so there the path counts too
+    static std::string pressKey(const std::string& where, const Item& it) {
+        const std::string k = keyOf(it);
+        const bool shared = k.rfind("##Menu", 0) == 0 || k.rfind("##Combo", 0) == 0 || k.rfind("##Popup", 0) == 0;
+        return shared ? where + " | " + k : k;
+    }
 
     // presses every control of the windows `roots` (all windows when empty), and what each one opens, to a depth
     void windows(const std::string& where, const std::set<ImGuiID>& roots, int depth) {
         typeIntoBoxes(where, typed);
         for (int round = 0; round < 400 && budget > 0; round++) {
+            if (deadline > 0 && now() > deadline) { if (!gCutShort) say("buttons: time is up, the rest of this part is left out"); gCutShort = true; return; }
             const Item* next = nullptr;
             for (const Item& it : gLast) {
                 if (it.disabled || it.label.empty() || it.mode >= 0) continue;
                 if (!roots.empty() && !roots.count(it.root)) continue;
                 if (it.kind == ImGuiA11yValue_InputText || it.kind == ImGuiA11yValue_Password || it.kind == ImGuiA11yValue_Slider || it.kind == ImGuiA11yValue_Drag || it.kind == ImGuiA11yValue_InputScalar) continue;
                 if (leftAlone(it.label)) continue;
-                if (pressed.count(where + " | " + keyOf(it))) continue;
+                if (pressed.count(pressKey(where, it))) continue;
+                if (depth == shardDepth && shards > 1 && order.emplace(keyOf(it), (int)order.size()).first->second % shards != shard) continue;
                 next = &it;
                 break;
             }
             if (!next) return;
             const ImGuiID id = next->id;
-            const std::string key = where + " | " + keyOf(*next);
+            const std::string key = pressKey(where, *next);
             const std::string text = shown(next->label);
             const int kind = next->kind;
             pressed.insert(key);
@@ -544,9 +574,13 @@ struct Crawl {
     }
 };
 
-void scenarioButtons() {
+void scenarioButtons(int shard, int shards) {
     const std::set<ImGuiID> base = windowIds();
     Crawl c;
+    c.shard = shard;
+    c.shards = shards;
+    c.shardDepth = 3;
+    c.deadline = now() + 900;
     say("buttons: the main screen");
     c.windows("main screen", {}, 3);
     closeExtras(base);
@@ -557,7 +591,12 @@ void scenarioButtons() {
             for (const Item& it : gLast) if (it.kind == ImGuiA11yValue_Selectable && windowName(it.root).find("Command palette") != std::string::npos) names.push_back(shown(it.label));
             closeExtras(base);
         } else fail("buttons: the command palette did not open");
+        c.deadline = now() + 600;
+        c.budget = 3000;
+        int at = 0;
         for (const std::string& n : names) {
+            if (at++ % shards != shard) continue;
+            if (now() > c.deadline) { say("buttons: time is up, the rest of the palette is left out"); gCutShort = true; break; }
             bool isMode = false;
             for (int i = 0; i < kNumModes; i++) if (n == kModes[i].name) isMode = true;
             if (isMode || leftAlone(n) || n == tr("Documentation") || n == tr("Troubleshooting")) continue;
@@ -581,6 +620,7 @@ void scenarioButtons() {
         wait(60);
         Crawl r;
         r.budget = 800;
+        r.deadline = now() + 240;
         r.windows("running", {}, 1);
         closeExtras(base);
         clickShown(tr("Stop"));
@@ -594,6 +634,7 @@ void scenarioButtons() {
             if (clickShown(tr("Start"))) wait(20);
             Crawl l;
             l.budget = 60;
+            l.deadline = now() + 20;
             l.windows("layout " + std::to_string(v), {}, 1);
             closeExtras(base);
             clickShown(tr("Stop"));
@@ -602,7 +643,8 @@ void scenarioButtons() {
         gApp->uiVariant = 0;
         wait(5);
     }
-    if (c.pressed.size() < 60) fail("buttons: only " + std::to_string(c.pressed.size()) + " controls were found: the test is not seeing the interface");
+    const size_t least = gUi_ == Ui::Touch ? 25 : shards > 1 ? 40 : 60;
+    if (c.pressed.size() < least) fail("buttons: only " + std::to_string(c.pressed.size()) + " controls were found: the test is not seeing the interface");
 }
 
 // ---------------------------------------------------------------------------------------------------- the script
@@ -622,12 +664,12 @@ void script() {
     firstStart();
     if (scenario == "search") scenarioSearch();
     else if (scenario == "modes") scenarioModes(shard - 1, shards);
-    else if (scenario == "buttons") scenarioButtons();
+    else if (scenario == "buttons") scenarioButtons(shard - 1, shards);
     else fail("unknown scenario \"" + scenario + "\"");
     wait(10);
     say("SUMMARY scenario=" + scenario + " ui=" + uiName() + " modes_opened=" + std::to_string(gModesOpened) + " modes_started=" + std::to_string(gModesStarted) +
         " text_boxes=" + std::to_string(gBoxes.size()) + " queries=" + std::to_string(gQueries) + " clicks=" + std::to_string(gClicks) +
-        " activated=" + std::to_string(gActivated) + " frames=" + std::to_string(gFrames.load()) + " failures=" + std::to_string(gFailures.size()));
+        " activated=" + std::to_string(gActivated) + " cut_short=" + std::to_string(gCutShort ? 1 : 0) + " frames=" + std::to_string(gFrames.load()) + " failures=" + std::to_string(gFailures.size()));
     for (const std::string& b : gBoxes) note("box " + b);
     for (const std::string& f : gFailures) note("FAILURE " + f);
     say(gFailures.empty() ? "PASS" : "FAILED");

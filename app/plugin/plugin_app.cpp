@@ -4,6 +4,7 @@
 // Plugins in the program: the plugin manager (View > Plugins, and the "Plugins" mode), the generic screen every plugin mode gets (status lamps, tables,
 // plots, images, map points, log and the settings the plugin declared), and the glue to the host (core/src/plugin): discovery at start, a numbered row in
 // the mode list for every plugin mode, the IQ from the engine to the running plugin, and the automation events. docs/plugins.md explains the model.
+#include <cstdlib>
 #include "app.h"
 #include "dect2/common/diag.h"
 #include "dect2/audio/audioout.h"
@@ -158,6 +159,7 @@ const char* permLabel(uint32_t bit) {
 }
 
 void openPath(const std::string& p) {
+    if (std::getenv("DECT2_NO_EXTERNAL")) return;   // the click-through test (docs/UI-DRIVE.md)
     std::string err;
 #if defined(_WIN32)
     plat::spawnProgram("explorer.exe", {p}, err);

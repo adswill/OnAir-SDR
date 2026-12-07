@@ -23,7 +23,7 @@ for run in "$@"; do
   start=$(date +%s)
   env HOME="$(native "$H")" XDG_CONFIG_HOME="$H/config" XDG_DATA_HOME="$H/data" XDG_CACHE_HOME="$H/cache" \
       APPDATA="$(native "$H/appdata")" LOCALAPPDATA="$(native "$H/localappdata")" DECT2_DATA_DIR="$(native "$H/onair-data")" \
-      DECT2_PREFS_SUITE="dev.on-air.uidrive.$$.$name" DECT2_NO_EXTERNAL=1 \
+      DECT2_PREFS_SUITE="dev.on-air.uidrive.$$.$name" DECT2_NO_EXTERNAL=1 DECT2_SETUP=1 \
       http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 no_proxy=localhost,127.0.0.1 \
       DECT2_UIDRIVE="$scenario" DECT2_UIDRIVE_UI="$ui" DECT2_UIDRIVE_SHARD="${shard:-1/1}" DECT2_UIDRIVE_LOG="$(native "$log")" \
       "$APP" > "$D/stdout.txt" 2> "$D/stderr.txt" &
