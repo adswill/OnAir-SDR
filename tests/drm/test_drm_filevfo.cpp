@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // A DRM recording whose station is not at the centre, opened as the app opens it (the tune box on the recording's centre): the engine must find the
-// station, move the box to it and decode it. The layout is that of a real capture that stayed silent: 1.024 Msps cs8, centre 1213457.6 Hz, a mode A
-// 20 kHz station with its reference at 907 kHz. A station that is at the centre must leave the box alone. Real time: about 30 s.
+// station, move the box to its kHz and decode it. The receiver alone can also centre the strongest block and decode it, but the box then stays on the
+// recording's centre; this test pins the box. The layout is that of a real capture: 1.024 Msps cs8, centre 1213457.6 Hz, a mode A 20 kHz station with
+// its reference at 907 kHz. A station that is at the centre must leave the box alone. Real time: about 30 s.
 #include "dect2/drm/drm_find.h"
 #include "dect2/drm/drm_gen.h"
 #include "dect2/engine/engine.h"
