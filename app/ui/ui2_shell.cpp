@@ -4,6 +4,7 @@
 // The new interface: the shell around the body (menu bar, top bar with the mode combo and summary, bottom bar, the
 // mode list and side bar, the status line and the log console).
 // Split from ui2.cpp; the shared declarations are in ui2_internal.h.
+#include "view_switch.h"
 #include "streamer.h"
 #include "transcribe/transcribe_app.h"
 #include "input_map.h"
@@ -339,6 +340,7 @@ void sideToolsBody(App& a) {
     tool("Data packs...", a.packsOpen, N_("Download map tiles, satellite elements and airports once, to work without internet"));
     tool("Frequencies...", a.freqOpen, "Known frequencies of every mode (Ctrl+Shift+F)");
     tool("Transmit...", txViewFlag(), N_("Send this mode's own signal through a radio that can transmit. Off until you start it; needs a licence or permission."));
+    tool("Skywave", skyViewFlag(), N_("Talk and listen with other people over a simulated sky, without a radio"));
     tool("Map", a.mapOpen, "A world map: find a position by coordinates or Maidenhead locator, distance and bearing from your location");
     tool("Propagation...", a.propOpen, "Where a transmitter can be received: Simple (a preset, power, a plain answer and a coverage map) or Advanced (link budget, receiver and SDR, sweeps, compare, terrain from your own elevation file)");
     tool("Antenna designer...", a.antdOpen, N_("Design and model wire antennas: templates, impedance and SWR across a band, radiation pattern, optimiser, calculators"));
@@ -642,6 +644,7 @@ static void toolMenuItem(App& a, const menugroups::ToolItem& it) {
         case T::Frequencies: ImGui::MenuItem(lab, inputmap::shortcut(inputmap::Action::FreqDbWin).c_str(), &a.freqOpen); break;
         case T::FreqTab: if (ImGui::MenuItem(lab, nullptr, a.freqTab)) freqdbTabToggle(a); break;
         case T::Transmit: ImGui::MenuItem(lab, nullptr, &txViewFlag()); break;
+        case T::Skywave: if (ImGui::MenuItem(lab, nullptr, currentView() == View::Sky)) setView(currentView() == View::Sky ? View::Rx : View::Sky); break;
         case T::Map: ImGui::MenuItem(lab, nullptr, &a.mapOpen);
             tip(tr("A world map: find a position by coordinates or Maidenhead locator, distance and bearing from your location")); break;
         case T::VoiceScout: ImGui::MenuItem(lab, nullptr, &a.voiceScoutOpen); break;

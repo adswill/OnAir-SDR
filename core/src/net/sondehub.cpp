@@ -1,5 +1,6 @@
 // SondeHub radiosonde upload (sondehub.h): the telemetry and listener JSON, gzip, the batch and the upload thread.
 // The HTTPS requests go through the app's HTTP client (dect2/tv/iptv.h: OpenSSL on Linux, the system TLS on macOS and Windows).
+#include "dect2/net/map_guard.h"
 #include "dect2/net/sondehub.h"
 #include "dect2/net/sonde_activity.h"
 #include "dect2/common/thread_name.h"
@@ -485,6 +486,7 @@ void SondeHub::setStation(const SondeHubStation& st) { std::lock_guard<std::mute
 void SondeHub::setTiming(const SondeHubTiming& t) { std::lock_guard<std::mutex> lk(impl_->mu); impl_->tm = t; }
 
 void SondeHub::frame(const SondeInfo& s, double wallUtc) {
+    if (mapguard::simulatedNow()) return;   // invented by a simulated radio (net/map_guard.h)
     sondeactivity::noteFrame();
     if (!wanted()) return;
     Impl& I = *impl_;

@@ -44,5 +44,10 @@ int main() {
     CHECK(!idBlocked("AB", 80), "two characters mean nothing");
     reset();
     CHECK(!holding(1) && !idBlocked("LY1ABC", 1), "reset");
+    simBegin(100);
+    CHECK(simulated(100) && holding(100) && simulated(1e6) && !transmitting(), "a simulated radio holds every upload while it is open");
+    simEnd(5000);
+    CHECK(simulated(5599) && holding(5599) && !simulated(5601) && !holding(5601), "and for 10 minutes after, then released");
+    reset();
     return testSummary("map_guard");
 }

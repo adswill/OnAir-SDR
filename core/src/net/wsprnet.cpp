@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/net/map_guard.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/net/wsprnet.h"
 #include "dect2/net/pskreporter.h"
@@ -225,6 +226,7 @@ void WsprNet::stop() {
 }
 
 void WsprNet::spot(double audioHz, float snrDb, float dt, const std::string& call, const std::string& grid, int dbm, double slotUtc, double dialHz) {
+    if (mapguard::simulatedNow()) return;   // invented by a simulated radio (net/map_guard.h)
     if (!want()) return;
     const double dial = dialHz > 0 ? dialHz : dial_.load(std::memory_order_relaxed);
     if (dial < 1e5) return;

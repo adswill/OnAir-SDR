@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Radiosonde upload to APRS-IS aggregators (sonde_upload.h): formats, one thread, a socket per enabled target.
+#include "dect2/net/map_guard.h"
 #include "dect2/net/sonde_upload.h"
 #include "dect2/net/sonde_activity.h"
 #include "dect2/common/thread_name.h"
@@ -344,6 +345,7 @@ void SondeUpload::setStation(double lat, double lon, bool set, double altM) {
 void SondeUpload::setTiming(const SondeUploadTiming& t) { std::lock_guard<std::mutex> lk(impl_->mu); impl_->tm = t; }
 
 void SondeUpload::frame(const SondeInfo& s, double wallUtc) {
+    if (mapguard::simulatedNow()) return;   // invented by a simulated radio (net/map_guard.h)
     sondeactivity::noteFrame();
     if (!wanted() || !s.hasPos) return;
     Impl& I = *impl_;

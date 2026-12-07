@@ -78,7 +78,7 @@ void onReady(App& a) {
     const double defMhz = mt ? mt->defMhz : a.fmMode ? 100.0 : a.dabMode ? 218.640 : a.family == 1 ? 473.0 : a.family == 4 ? 473.143 : 522.0;   // app_state.cpp's defaults of the first modes
     ease::FirstIn in;
     in.done = plat::prefs().getB(key.c_str(), false);
-    in.realRadio = a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[a.devIdx].isRadio();
+    in.realRadio = a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[a.devIdx].isRadio() && !a.devices[a.devIdx].isSimulated();
     in.atDefaultFreq = std::fabs(a.freqMhz - defMhz) < 0.05;
     in.recording = a.engine.recordingStats().active;
     in.transmitting = txActive();

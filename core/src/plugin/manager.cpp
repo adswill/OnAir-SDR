@@ -561,6 +561,7 @@ bool Manager::remove(const std::string& id, std::string& err) {
     if (!validId(id)) { err = "bad id"; return false; }
     for (const auto& m : e.m.modes) stop(id, m.id);
     stop(id, "");
+    if (!e.libraryPath.empty()) evictLibrary(e.libraryPath);   // Windows cannot delete a loaded DLL
     std::error_code ec;
     fs::remove_all(fs::path(cfg_.pluginsDir) / id, ec);
     if (ec) { err = ec.message(); return false; }

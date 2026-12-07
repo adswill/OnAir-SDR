@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+#pragma once
+// The Skywave tab's link to its helper program (the HF sky simulator engine). docs/SKYWAVE-ENGINE.md describes the messages.
+#include <complex>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace dect2::skywave {
+
+struct Station {
+    std::string id, name, kind, mode;   // kind: "broadcast", "time", "beacon", "utility", "bot", "player", "satellite"
+    double freqHz = 0, lat = 0, lon = 0, powerW = 0, signalDbm = -200, snrDb = -100, distanceKm = 0, bearingDeg = 0;
+    bool onAir = false;
+    // satellites only; freqHz and uplinkHz are the lower edges of a linear transponder
+    double uplinkHz = 0, elevationDeg = 0, upElevationDeg = 0, passStartUnix = 0, passEndUnix = 0;
+};
+struct Player {
+    std::string callsign, grid, mode;
+    double freqHz = 0, snrDb = -100, lat = 0, lon = 0;
+    bool onAir = false;
+};
+struct Band {
+    std::string name;
+    double lowHz = 0, highHz = 0;
+    int state = 0;   // 0 closed, 1 marginal, 2 open
+};
+struct Sky {
+    double sfi = 0, kIndex = 0, aIndex = 0, mufHz = 0;
+    std::string xray;
+    std::vector<Band> bands;
+};
+struct ChatLine {
+    std::string room, from, text;
+    int64_t timeMs = 0;
+};
+struct Site {   // a preset receiver; the user picks one, its place cannot be changed
+    std::string id, name;
+    double lat = 0, lon = 0;
+    int rtlPort = 0;   // rtl_tcp port on this computer for SDR++ and other programs
+};
+struct TxStart {
+    double freqHz = 0, bandwidthHz = 3000, sampleRate = 48000, powerW = 100;
+    std::string modeId, params = "{}";   // params: JSON object with the mode's text settings
+    bool wide = false;                   // too wide to send as samples: receivers regenerate it from modeId and params
+};
+struct WideSignal {   // somebody else's wide transmission, to be regenerated here
+    std::string id, from, modeId, params;
+    double freqHz = 0, bandwidthHz = 0, signalDbm = -200;
+};
+struct Limits { double maxBandwidthHz, maxPowerW; };
+inline Limits limitsFor(double freqHz) {
+    if (freqHz < 30e6) return {500e3, 1500};
+    if (freqHz < 300e6) return {5e6, 1000};
+    if (freqHz < 3e9) return {10e6, 500};
+    return {10e6, 50};
+}
+constexpr double kMaxIqRate = 625000;   // above this a transmission is "wide"
+enum class LinkState { Off, Starting, Connecting, Online, Offline, Failed };
+struct Snapshot {
+    LinkState link = LinkState::Off;
+    std::string reason;   // why Offline or Failed, plain words
+    std::string callsign;
+    bool signedIn = false, canTransmit = false, onAir = false;
+    int playersOnline = 0;
+    double smeterDbm = -130;
+    Sky sky;
+    std::vector<Station> stations;
+    std::vector<Player> players;
+    std::vector<ChatLine> chat;   // newest last, at most 200
+    std::vector<Site> sites;
+    std::string rxSite;
+    uint64_t revision = 0;        // goes up when anything above changes
+};
+struct Setup {
+    std::string callsign, grid;
+    double lat = 0, lon = 0;   // where this station transmits from
+    std::string rxSite = "europe";
+    std::string antenna = "dipole";
+    double antennaHeightM = 10, antennaAzimuthDeg = 0;
+    std::string noise = "residential";   // "city", "residential", "rural", "quiet"
+    double powerW = 100;
+};
+
+class Client {
+public:
+    static Client& instance();
+    static std::string enginePath();   // "" when this installation has no Skywave engine
+
+    bool start(const Setup& setup, std::string& err);
+    void stop();
+    bool running() const;
+    void configure(const Setup& setup);
+    void tune(double centerHz, double rateHz);
+
+    // Receive: waits up to timeoutMs, appends the samples to out, returns how many; centre and rate are those of the samples.
+    size_t readIq(std::vector<std::complex<float>>& out, double& centerHz, double& rateHz, int timeoutMs);
+
+    // Transmit. For narrow signals follow txStart with txIq at TxStart::sampleRate in real time; wide ones need no samples.
+    void txStart(const TxStart& t);
+    void txIq(const std::complex<float>* samples, size_t n);
+    void txKey(bool down);   // CW key, after txStart with modeId "cw"
+    void txStop();
+    std::vector<WideSignal> wideSignals() const;
+
+    void sendChat(const std::string& room, const std::string& text);
+    Snapshot snapshot() const;
+};
+
+}  // namespace dect2::skywave

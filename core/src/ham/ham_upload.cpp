@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/net/map_guard.h"
 #include "dect2/ham/ham_upload.h"
 #include "../net/netcompat.h"
 #include "dect2/common/thread_name.h"
@@ -188,6 +189,7 @@ bool HamUploader::load(const std::string& path) {
 }
 
 void HamUploader::enqueue(const QsoRecord& q, long long now) {
+    if (mapguard::simulatedNow()) return;   // invented by a simulated radio (net/map_guard.h)
     std::lock_guard<std::mutex> lk(mu_);
     UpItem it; it.q = q;
     for (int k = 0; k < kUpServices; k++) { it.s[k].nextTry = now; if (!cfg_.on[k]) { it.s[k].st = 'n'; it.s[k].reason = "service off when logged"; } }

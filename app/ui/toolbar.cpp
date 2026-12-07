@@ -34,7 +34,8 @@ static void toolbarSource(App& a, bool vertical, bool running) {
     else { ImGui::TextDisabled("%s", tr("SRC")); ImGui::SameLine(0, 5 * gUi); }
     // in the side panel the box takes the width left by the refresh button; a long name is cut short with "...", whole on hover
     const float srcW = vertical ? std::max(90.f * gUi, ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().ItemSpacing.x) : 190 * gUi;
-    const std::string srcName = ellipsize(a.devices[a.devIdx].name, srcW - ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().FramePadding.x);
+    (void)N_("Skywave (simulated radio)");   // the one radio name that is words
+    const std::string srcName = ellipsize(tr(a.devices[a.devIdx].name.c_str()), srcW - ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().FramePadding.x);
     ImGui::SetNextItemWidth(srcW);
     ImGui::BeginDisabled(a.scanner.progress().running);   // a running receiver can be switched to another radio: stopped, then the new one opened (below)
     bool switchRadio = false;
@@ -43,7 +44,7 @@ static void toolbarSource(App& a, bool vertical, bool running) {
         {
             const int held = deviceHolder(a.devices[i]);   // a radio another receiver has open cannot be picked here
             const bool other = held != 0 && held != a.rxId;
-            const std::string nm = a.devices[i].name + (other ? " (in use by " + deviceHolderText(held) + ")" : std::string());
+            const std::string nm = tr(a.devices[i].name.c_str()) + (other ? " (in use by " + deviceHolderText(held) + ")" : std::string());
             ImGui::BeginDisabled(other);
             if (ImGui::Selectable(nm.c_str(), i == a.devIdx) && i != a.devIdx) {
                 a.devIdx = i;
@@ -92,7 +93,7 @@ static void toolbarSource(App& a, bool vertical, bool running) {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         if (a.devices[a.devIdx].isAudio())
             ImGui::SetTooltip("%s", tr("For WebSDR, a virtual audio cable (VAC), or a radio's speaker or line into the computer. Not a replacement for an SDR when you need megahertz of bandwidth."));
-        else if (srcName != a.devices[a.devIdx].name)
+        else if (srcName != tr(a.devices[a.devIdx].name.c_str()))
             ImGui::SetTooltip("%s", a.devices[a.devIdx].name.c_str());
     }
     {   // the antenna port of a radio with several (one list entry each): the same switch as choosing the entry above
