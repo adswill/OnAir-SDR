@@ -32,6 +32,8 @@ Snapshot Client::snapshot() const { return {}; }
 
 #include "../net/netcompat.h"   // (winsock2.h before windows.h)
 #include "dect2/mcp/mcp.h"
+#include "dect2/common/incognito.h"
+#include "dect2/net/netgate.h"
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -248,6 +250,8 @@ struct Link {
 
     bool start(const Setup& s, std::string& err) {
         std::lock_guard<std::mutex> lk(ctl);
+        // the engine is a program with its own internet connection, which the network gate cannot hold back
+        if (netgate::active() || incognito::active()) { err = "Skywave is off in incognito."; return false; }
         if (alive) { { std::lock_guard<std::mutex> l2(mu); setup = s; } sendConfigure(); return true; }
         finish();   // what a failed run left behind
         const std::string path = Client::enginePath();
@@ -258,7 +262,7 @@ struct Link {
         a.sin_family = AF_INET;
         a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         socklen_t len = sizeof a;
-        if (listener == kBadSock || bind(listener, (const sockaddr*)&a, sizeof a) != 0 || listen(listener, 4) != 0 || getsockname(listener, (sockaddr*)&a, &len) != 0) {
+        if (listener == kBadSock || netgate::bind(listener, (const sockaddr*)&a, sizeof a) != 0 || listen(listener, 4) != 0 || getsockname(listener, (sockaddr*)&a, &len) != 0) {
             err = "OnAir could not open a local connection for the Skywave engine.";
             finish();
             return false;

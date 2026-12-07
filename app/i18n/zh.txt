@@ -12788,6 +12788,7 @@ Very quiet	非常安静
 Local noise	本地噪声
 Go on air	开始通联
 This installation has no Skywave engine.	此安装不包含 Skywave 引擎。
+Skywave is off in incognito.	无痕模式下 Skywave 已关闭。
 Online, %d players	在线，%d 位玩家
 Open in RX tab	在接收页打开
 Connect to Skywave?	连接到 Skywave？
