@@ -373,6 +373,7 @@ target_sources(dect2core PRIVATE core/src/fec/fec_proto.cpp core/src/fec/fec_pro
 target_sources(dect2core PRIVATE core/src/tv/ttx_font.cpp)   # the teletext dot-matrix font: a character cell as rectangles
 target_sources(dect2core PRIVATE core/src/files/files_proto_rs.cpp)   # CSV, SigMF, WAV, TLE, SQLite pages, results container (the Rust crate onair_files)
 target_sources(dect2core PRIVATE core/src/net/netgate.cpp)   # incognito: the one gate for network use
+target_sources(dect2core PRIVATE core/src/engine/incognito.cpp)   # incognito: the throwaway folder
 target_sources(dect2core PRIVATE core/src/net/net_proto_rs.cpp)   # remote API HTTP / WebSocket text, rtl_tcp, SpyServer, SDR++ server and network radio list parsing (the Rust crate onair_net)
 option(DECT2_RUST_VITERBI "Use the Rust NEON Viterbi decoder of onair_fec on aarch64 (about 4% slower than the C++ NEON one, so off by default)" OFF)
 if(DECT2_RUST_VITERBI)
@@ -920,6 +921,9 @@ if(DECT2_BUILD_APP)
   add_executable(test_netgate tests/test_netgate.cpp)
   target_link_libraries(test_netgate PRIVATE dect2core)
   add_test(NAME netgate COMMAND test_netgate)
+  add_executable(test_incognito tests/test_incognito.cpp)
+  target_link_libraries(test_incognito PRIVATE dect2core)
+  add_test(NAME incognito COMMAND test_incognito)
   add_test(NAME a11y_tree COMMAND test_a11y_tree)
   add_executable(test_a11y_speech tests/app/test_a11y_speech.cpp)   # #667: what the screen reader support says (app/ui/a11y_speech.h)
   target_include_directories(test_a11y_speech PRIVATE app)

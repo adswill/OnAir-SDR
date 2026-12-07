@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "platform.h"
 #include "dect2/net/netgate.h"
 #include "datadir_ptr.h"
@@ -64,6 +65,7 @@ int locateState(double& lat, double& lon, double& acc, std::string& msg) {
 }
 
 std::string cacheDir() {
+    if (dect2::incognito::active()) return dect2::incognito::root() + "/cache";
     NSArray* a = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES);
     NSString* d = [(a.count ? a[0] : NSTemporaryDirectory()) stringByAppendingPathComponent:@"OnAir"];
     [[NSFileManager defaultManager] createDirectoryAtPath:d withIntermediateDirectories:YES attributes:nil error:nil];
@@ -71,6 +73,7 @@ std::string cacheDir() {
 }
 
 std::string defaultDataDir() {
+    if (dect2::incognito::active()) return dect2::incognito::root() + "/data";
     NSArray* a = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
     if (!a.count) return cacheDir();
     NSString* d = [a[0] stringByAppendingPathComponent:@"OnAir"];
@@ -297,19 +300,32 @@ NSString* nsText(const std::string& s) {
 
 struct DefaultsPrefs : Prefs {
     NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    NSMutableDictionary* mem = nil;   // incognito: a copy of the saved settings in memory, never written back
+    DefaultsPrefs() {
+        if (!dect2::incognito::active()) return;
+        NSString* domain = NSBundle.mainBundle.bundleIdentifier ?: NSProcessInfo.processInfo.processName;
+        mem = [NSMutableDictionary dictionaryWithDictionary:[d persistentDomainForName:domain] ?: @{}];
+        [mem addEntriesFromDictionary:[d volatileDomainForName:NSArgumentDomain]];
+    }
+    id obj(NSString* key) { return mem ? mem[key] : [d objectForKey:key]; }
+    void put(NSString* key, id v) { if (mem) mem[key] = v; else [d setObject:v forKey:key]; }
     NSString* k(const char* key) { return [NSString stringWithUTF8String:key]; }
-    bool has(const char* key) override { return [d objectForKey:k(key)] != nil; }
-    double getD(const char* key, double def) override { return has(key) ? [d doubleForKey:k(key)] : def; }
-    long getI(const char* key, long def) override { return has(key) ? (long)[d integerForKey:k(key)] : def; }
-    bool getB(const char* key, bool def) override { return has(key) ? [d boolForKey:k(key)] : def; }
-    std::string getS(const char* key, const std::string& def) override { NSString* s = [d stringForKey:k(key)]; return s ? std::string(s.UTF8String) : def; }
-    void setD(const char* key, double v) override { [d setDouble:v forKey:k(key)]; }
-    void setI(const char* key, long v) override { [d setInteger:v forKey:k(key)]; }
-    void setB(const char* key, bool v) override { [d setBool:v forKey:k(key)]; }
-    void setS(const char* key, const std::string& v) override { [d setObject:nsText(v) forKey:k(key)]; }
+    bool has(const char* key) override { return obj(k(key)) != nil; }
+    double getD(const char* key, double def) override { return has(key) ? (mem ? [obj(k(key)) doubleValue] : [d doubleForKey:k(key)]) : def; }
+    long getI(const char* key, long def) override { return has(key) ? (long)(mem ? [obj(k(key)) integerValue] : [d integerForKey:k(key)]) : def; }
+    bool getB(const char* key, bool def) override { return has(key) ? (mem ? [obj(k(key)) boolValue] : [d boolForKey:k(key)]) : def; }
+    std::string getS(const char* key, const std::string& def) override {
+        id v = obj(k(key));
+        NSString* s = [v isKindOfClass:[NSString class]] ? v : [v respondsToSelector:@selector(stringValue)] ? [v stringValue] : nil;
+        return s ? std::string(s.UTF8String) : def;
+    }
+    void setD(const char* key, double v) override { put(k(key), [NSNumber numberWithDouble:v]); }
+    void setI(const char* key, long v) override { put(k(key), [NSNumber numberWithLong:v]); }
+    void setB(const char* key, bool v) override { put(k(key), [NSNumber numberWithBool:v ? YES : NO]); }
+    void setS(const char* key, const std::string& v) override { put(k(key), nsText(v)); }
     std::vector<Channel> getChannels() override {
         std::vector<Channel> out;
-        for (NSDictionary* c in [d arrayForKey:@"channels"]) {
+        for (NSDictionary* c in (NSArray*)obj(@"channels")) {
             Channel sc;
             sc.freqMhz = [c[@"f"] doubleValue]; sc.bwMhz = [c[@"bw"] doubleValue];
             sc.name = [c[@"name"] UTF8String] ?: ""; sc.mode = [c[@"mode"] UTF8String] ?: "";
@@ -322,12 +338,12 @@ struct DefaultsPrefs : Prefs {
         NSMutableArray* arr = [NSMutableArray array];
         for (auto& c : ch)
             [arr addObject:@{@"f": @(c.freqMhz), @"bw": @(c.bwMhz), @"name": nsText(c.name), @"mode": nsText(c.mode), @"snr": @(c.snrDb), @"n": @(c.nServices), @"fav": @(c.favourite)}];
-        [d setObject:arr forKey:@"channels"];
+        put(@"channels", arr);
     }
     std::vector<dect2::backup::PrefItem> dumpAll() override {
         std::vector<dect2::backup::PrefItem> o;
         NSString* domain = NSBundle.mainBundle.bundleIdentifier ?: NSProcessInfo.processInfo.processName;
-        NSDictionary* all = [d persistentDomainForName:domain];
+        NSDictionary* all = mem ? mem : [d persistentDomainForName:domain];
         for (NSString* key in all) {
             id v = all[key];
             if ([key isEqualToString:@"channels"] || key.UTF8String == nullptr) continue;
@@ -342,6 +358,7 @@ struct DefaultsPrefs : Prefs {
         return o;
     }
     std::string setAside() override {
+        if (mem) { [mem removeAllObjects]; return ""; }
         NSString* domain = NSBundle.mainBundle.bundleIdentifier ?: NSProcessInfo.processInfo.processName;
         NSDictionary* old = [d persistentDomainForName:domain];
         NSString* dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Logs/OnAir"];

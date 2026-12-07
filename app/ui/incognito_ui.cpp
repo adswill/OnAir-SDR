@@ -3,6 +3,7 @@
 
 #include "incognito_ui.h"
 #include "theme.h"
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include "imgui.h"
@@ -10,15 +11,27 @@
 #include "../i18n/i18n.h"
 #include "../platform/platform.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/incognito.h"
 #include "dect2/net/netgate.h"
 
 void incognitoArgs(int& argc, char** argv) {
     int n = 1;
+    bool wanted = false;
     for (int i = 1; i < argc; i++) {
-        if (std::strcmp(argv[i], "--incognito") == 0) dect2::netgate::set(true);
+        if (std::strcmp(argv[i], "--incognito") == 0) wanted = true;
         else argv[n++] = argv[i];   // removed, so a start with only --incognito behaves like a plain start
     }
     if (argc > 0) { argc = n; argv[n] = nullptr; }
+#ifndef __EMSCRIPTEN__
+    dect2::incognito::removeStale();   // what a crashed incognito run left behind
+    if (!wanted) return;
+    dect2::netgate::set(true);
+    std::string err;
+    if (!dect2::incognito::begin(err)) {   // never carry on writing to the user's own files
+        plat::showFatalError("OnAir SDR", ("Incognito mode could not start: " + err).c_str());
+        std::exit(1);
+    }
+#endif
 }
 
 void incognitoMenuItem() {

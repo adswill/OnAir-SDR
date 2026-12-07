@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/codec/codec_paths.h"
 #include <cctype>
 #include <cstdint>
@@ -172,6 +173,7 @@ std::string userCodecDir() {
 #if defined(__EMSCRIPTEN__)
     return "/onair/codecs";   // the browser store (IndexedDB): files imported in Settings > Codecs (app/web/codecs_web.cpp)
 #endif
+    if (incognito::active()) return incognito::userCodecFolder();   // codecs stay where the user put them
     if (const char* o = getenv("DECT2_DATA_DIR"); o && *o) return joinPath(o, "codecs");
 #if defined(_WIN32)
     if (const wchar_t* la = _wgetenv(L"LOCALAPPDATA"); la && *la) return wideToUtf8(la) + "\\OnAir\\codecs";
