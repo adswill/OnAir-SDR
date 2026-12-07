@@ -6,6 +6,8 @@
 #include "../../app/ui/input_guard.h"
 #include <cstdio>
 
+static bool strayOpen() { return ImGui::GetCurrentContext()->OpenPopupStack.Size > 0; }   // outside a frame IsPopupOpen has no window to take the id from
+
 static int fails = 0, clicks = 0;
 static void check(bool ok, const char* what) { if (!ok) { printf("FAIL: %s\n", what); fails++; } }
 
@@ -74,20 +76,48 @@ int main() {
     // 1. a tiny modal, no guard: it is open and the click behind it is lost (the test really reproduces the bug)
     openStray(true);
     run(6, false, true);
-    check(ImGui::IsPopupOpen("##stray"), "the tiny modal is open");
+    check(strayOpen(), "the tiny modal is open");
     clicks = 0; click(false);
     check(clicks == 0, "without the guard the tiny modal swallows the click");
 
     // 2. with the guard it is closed and the click lands
-    run(6, true, true);
-    check(!ImGui::IsPopupOpen("##stray"), "the guard closes the tiny modal");
+    run(10, true, true);
+    check(strayOpen(), "the guard waits before closing a modal that is only briefly tiny");
+    run(40, true, true);
+    check(!strayOpen(), "the guard closes the tiny modal once it stays tiny");
     clicks = 0; click(true);
     check(clicks == 1, "after the guard the click reaches the wizard button");
 
     // 3. a normal modal stays
     openStray(false);
     run(8, true, false);
-    check(ImGui::IsPopupOpen("##stray"), "the guard leaves a normal modal open");
+    check(strayOpen(), "the guard leaves a normal modal open");
+
+    // 4. a fresh auto-resize modal (tiny while it measures itself) survives its first frames and stays open
+    {
+        ImGuiIO& io2 = ImGui::GetIO();
+        io2.DisplaySize = ImVec2(800, 600);
+        io2.DeltaTime = 1.f / 60.f;
+        ImGui::NewFrame();
+        ImGui::ClosePopupToLevel(0, true);   // drop the modal left by case 3
+        ImGui::OpenPopup("##auto");
+        ImGui::Render();
+        for (int i = 0; i < 40; i++) {
+            io2.DisplaySize = ImVec2(800, 600);
+            ImGui::NewFrame();
+            ui::closeStrayModals();
+            if (ImGui::BeginPopupModal("##auto", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+                ImGui::TextUnformatted("a normal dialog");
+                ImGui::TextUnformatted("with a few lines");
+                ImGui::TextUnformatted("of content");
+                ImGui::Button("OK", ImVec2(80, 24));
+                ImGui::EndPopup();
+            }
+            ImGui::Render();
+            if (i < 6) check(strayOpen(), "an auto-resize modal survives its first frames");
+        }
+        check(strayOpen(), "an auto-resize modal stays open");
+    }
 
     ImGui::DestroyContext();
     if (fails) { printf("%d failures\n", fails); return 1; }
