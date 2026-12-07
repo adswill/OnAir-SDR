@@ -193,7 +193,10 @@ ImportedBearing parseKrakenDoaLine(const std::string& line) {
     while (std::getline(ss, tok, ',')) {
         char* e = nullptr;
         double x = strtod(tok.c_str(), &e);
-        if (e != tok.c_str() && std::isfinite(x)) f.push_back(x);
+        if (e != tok.c_str()) {
+            if (!std::isfinite(x)) return r;   // a nan or inf field makes the line unusable (skipping it would shift the columns)
+            f.push_back(x);
+        }
     }
     size_t i = (!f.empty() && f[0] > 1e8) ? 1 : 0;
     if (f.size() < i + 1) return r;
