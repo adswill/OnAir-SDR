@@ -650,7 +650,7 @@ impl Control {
         let (stations, players) = {
             let mut air = self.air.lock().unwrap();
             air.prune();
-            lists::stations_and_players(&self.rx.settings, self.rx.site, &self.rx.rows, &air, unix_now(), &self.kinds)
+            lists::stations_and_players(&self.rx.settings, self.rx.site, &self.rx.rows, &air, unix_now(), &self.kinds, self.station.pos)
         };
         self.say(stations);
         self.say(players);

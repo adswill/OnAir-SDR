@@ -4,6 +4,8 @@
 //! What happens between a player's transmitter and a receive site: HF by the existing path
 //! model; above 30 MHz line of sight, sporadic E and tropospheric scatter; the two satellites.
 
+use std::sync::OnceLock;
+
 use onair_skywave::antenna::Antenna;
 use onair_skywave::fading::Profile;
 use onair_skywave::geo::{great_circle_km, LatLon};
@@ -22,6 +24,33 @@ pub const LEO_DOWN_HZ: f64 = 437.800e6;
 /// Half width of the FM repeater's input.
 const LEO_UP_HALF_HZ: f64 = 10.0e3;
 const C_KM_S: f64 = 299_792.458;
+/// Longitude of the geostationary relay, degrees east.
+pub const GEO_LON: f64 = 25.9;
+/// How far ahead the next pass is looked for, and in what steps, seconds.
+const PASS_SEARCH_SECS: f64 = 48.0 * 3600.0;
+const PASS_STEP_SECS: f64 = 15.0;
+
+/// Elevation of the geostationary relay seen from `pos`, degrees; negative below the horizon.
+pub fn geo_elevation_deg(pos: LatLon) -> f64 {
+    let cos = pos.lat_deg.to_radians().cos() * (pos.lon_deg - GEO_LON).to_radians().cos();
+    // Earth radius over the radius of the orbit.
+    (cos - 6378.0 / 42_164.0).atan2((1.0 - cos * cos).max(0.0).sqrt()).to_degrees()
+}
+
+/// The time the low orbit is computed for. `SKYWAVE_LEO_OFFSET_SECS` moves it, for tests.
+pub fn leo_time(unix: f64) -> f64 {
+    static OFFSET: OnceLock<f64> = OnceLock::new();
+    unix + *OFFSET.get_or_init(|| std::env::var("SKYWAVE_LEO_OFFSET_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0))
+}
+
+/// The next time (or the running one) that the low orbit is up for both ends: start and end.
+pub fn leo_pass(a: LatLon, b: LatLon, unix: f64) -> Option<(f64, f64)> {
+    let both = |t: f64| [a, b].iter().all(|p| look_angles(&LEO, leo_time(t), p.lat_deg, p.lon_deg).0 > 0.0);
+    let steps = (PASS_SEARCH_SECS / PASS_STEP_SECS) as u32;
+    let start = (0..steps).map(|i| unix + f64::from(i) * PASS_STEP_SECS).find(|&t| both(t))?;
+    let end = (1..steps).map(|i| start + f64::from(i) * PASS_STEP_SECS).find(|&t| !both(t))?;
+    Some((start, end))
+}
 
 /// The low-orbit FM repeater.
 pub const LEO: Orbit = Orbit {
@@ -85,7 +114,8 @@ pub fn path(src: &Source, site: &Site, space: &SpaceWeather, unix: f64) -> Optio
     let f_mhz = src.freq_hz / 1e6;
     if src.freq_hz >= GEO_UP.0 && src.freq_hz <= GEO_UP.1 {
         // Flat transponder: level follows the uplink power, a quarter second away.
-        return site.geo.then(|| Path {
+        let seen = geo_elevation_deg(src.pos) > 0.0 && geo_elevation_deg(rx_pos) > 0.0;
+        return seen.then(|| Path {
             freq_hz: src.freq_hz + GEO_SHIFT_HZ,
             rx_dbw: -130.0 + 10.0 * (src.power_w.max(1e-3) / 10.0).log10(),
             delay_s: 0.25,
@@ -94,6 +124,7 @@ pub fn path(src: &Source, site: &Site, space: &SpaceWeather, unix: f64) -> Optio
         });
     }
     if (src.freq_hz - LEO_UP_HZ).abs() <= LEO_UP_HALF_HZ {
+        let unix = leo_time(unix);
         let (up_el, _, up_km) = look_angles(&LEO, unix, src.pos.lat_deg, src.pos.lon_deg);
         let (el, _, down_km) = look_angles(&LEO, unix, site.lat, site.lon);
         if up_el <= 0.0 || el <= 0.0 {
@@ -166,6 +197,10 @@ mod tests {
         let p = path(&src(2_400.25e6, 52.0, 5.0), find("africa"), &s, w).unwrap();
         assert_eq!(p.freq_hz, 10_489.75e6);
         assert!(path(&src(2_400.25e6, 52.0, 5.0), find("namerica"), &s, w).is_none());
+        // Nor can a station that does not see the relay get up to it.
+        assert!(path(&src(2_400.25e6, 40.0, -105.0), find("europe"), &s, w).is_none());
+        assert!(geo_elevation_deg(LatLon::new(0.0, GEO_LON)) > 89.0);
+        assert!((geo_elevation_deg(LatLon::new(52.22, 6.89)) - 28.0).abs() < 3.0);
     }
 
     #[test]
@@ -175,6 +210,18 @@ mod tests {
         let heard: Vec<Path> = times.iter().filter_map(|&t| path(&src(LEO_UP_HZ, site.lat, site.lon), site, &s, t)).collect();
         assert!(!heard.is_empty() && heard.len() < 600, "{}", heard.len());
         assert!((heard[0].freq_hz - LEO_DOWN_HZ).abs() < 1.0);
+    }
+
+    #[test]
+    fn the_pass_is_up_for_both_ends() {
+        let (s, site) = (SpaceWeather::default(), find("europe"));
+        let here = LatLon::new(site.lat, site.lon);
+        let (start, end) = leo_pass(here, here, 1_795_000_000.0).unwrap();
+        assert!(end > start && end - start < 1200.0);
+        assert!(path(&src(LEO_UP_HZ, site.lat, site.lon), site, &s, start).is_some());
+        assert!(path(&src(LEO_UP_HZ, site.lat, site.lon), site, &s, end).is_none());
+        // Antipodes never see it at once.
+        assert!(leo_pass(here, LatLon::new(-site.lat, site.lon - 180.0), 1_795_000_000.0).is_none());
     }
 
     #[test]

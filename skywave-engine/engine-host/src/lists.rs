@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use crate::data::settings::Settings;
 use crate::data::station_rows::StationRow;
 use crate::air::{Air, OWN_ID};
-use crate::chan::{self, GEO_SHIFT_HZ, GEO_UP, LEO, LEO_DOWN_HZ};
+use crate::chan::{self, GEO_LON, GEO_SHIFT_HZ, GEO_UP, LEO, LEO_DOWN_HZ, LEO_UP_HZ};
 use crate::rx::noise_dbm;
 use crate::sites::Site;
 
@@ -89,15 +89,32 @@ fn entry(s: &Settings, id: String, name: &str, kind: &str, mode: &str, freq_hz: 
     })
 }
 
-fn satellites(s: &Settings, site: &Site, unix: f64) -> [Value; 2] {
-    let (lat, lon, _) = onair_skywave::space::satellite::position(&LEO, unix);
-    let (el, _, km) = onair_skywave::space::satellite::look_angles(&LEO, unix, site.lat, site.lon);
-    let down = (el > 0.0).then(|| 10.0 * LEO.eirp_w.log10() - onair_skywave::space::satellite::path_loss_db(km, LEO.downlink_mhz));
-    [
-        entry(s, "sat:geo".into(), "Geostationary relay (up 2400.000-2400.500 MHz)", "satellite", "linear",
-            GEO_UP.0 + GEO_SHIFT_HZ, LatLon::new(0.0, 25.9), 10.0, site.geo.then_some(-130.0)),
-        entry(s, "sat:leo".into(), "Low-orbit FM repeater (up 145.990 MHz)", "satellite", "fm", LEO_DOWN_HZ, LatLon::new(lat, lon), LEO.eirp_w, down),
-    ]
+/// The two relays. Beside the station fields: the uplink, where each end (`me` transmitting,
+/// the site receiving) sees them, and for the low orbit the next pass both ends share.
+fn satellites(s: &Settings, site: &Site, me: LatLon, unix: f64) -> [Value; 2] {
+    use onair_skywave::space::satellite::{look_angles, path_loss_db, position};
+    let rx = LatLon::new(site.lat, site.lon);
+    let at = chan::leo_time(unix);
+    let (lat, lon, _) = position(&LEO, at);
+    let (el, _, km) = look_angles(&LEO, at, site.lat, site.lon);
+    let down = (el > 0.0).then(|| 10.0 * LEO.eirp_w.log10() - path_loss_db(km, LEO.downlink_mhz));
+    let geo_el = chan::geo_elevation_deg(rx);
+    let mut geo = entry(s, "sat:geo".into(), "Geostationary relay (up 2400.000-2400.500 MHz)", "satellite", "linear",
+        GEO_UP.0 + GEO_SHIFT_HZ, LatLon::new(0.0, GEO_LON), 10.0, (geo_el > 0.0).then_some(-130.0));
+    let mut leo = entry(s, "sat:leo".into(), "Low-orbit FM repeater (up 145.990 MHz)", "satellite", "fm", LEO_DOWN_HZ, LatLon::new(lat, lon), LEO.eirp_w, down);
+    for (v, up, down_el, up_el) in [
+        (&mut geo, GEO_UP.0, geo_el, chan::geo_elevation_deg(me)),
+        (&mut leo, LEO_UP_HZ, el, look_angles(&LEO, at, me.lat_deg, me.lon_deg).0),
+    ] {
+        v["uplinkHz"] = json!(up);
+        v["elevationDeg"] = json!(round1(down_el));
+        v["upElevationDeg"] = json!(round1(up_el));
+    }
+    if let Some((start, end)) = chan::leo_pass(me, rx, unix) {
+        leo["passStartUnix"] = json!(start.round());
+        leo["passEndUnix"] = json!(end.round());
+    }
+    [geo, leo]
 }
 
 /// `stations` (strongest first) and `players`, as heard at the site.
@@ -108,9 +125,10 @@ pub fn stations_and_players(
     air: &Air,
     unix: f64,
     kinds: &HashMap<String, &'static str>,
+    me: LatLon,
 ) -> (Value, Value) {
     let mut stations: Vec<Value> = rows.iter().map(|r| station(s, r, kinds)).collect();
-    stations.extend(satellites(s, site, unix));
+    stations.extend(satellites(s, site, me, unix));
     let mut players = Vec::new();
     for (id, m) in air.on_air() {
         if *id == OWN_ID {
@@ -127,7 +145,12 @@ pub fn stations_and_players(
     }
     let level = |v: &Value| v["signalDbm"].as_f64().unwrap_or(-200.0);
     stations.sort_by(|a, b| level(b).total_cmp(&level(a)));
-    stations.truncate(MAX_STATIONS);
+    // The relays are always listed, however weak.
+    let (mut sats, mut rest): (Vec<Value>, Vec<Value>) = stations.into_iter().partition(|v| v["kind"] == "satellite");
+    rest.truncate(MAX_STATIONS - sats.len());
+    rest.append(&mut sats);
+    rest.sort_by(|a, b| level(b).total_cmp(&level(a)));
+    let stations = rest;
     (json!({"type": "stations", "list": stations}), json!({"type": "players", "list": players}))
 }
 
@@ -183,7 +206,7 @@ pub fn sky_message(s: &Settings, sky: &SkyState, unix: f64) -> Value {
                     bearings.iter().any(|&b| {
                         let from = destination(me, b, km);
                         let src = chan::Source { freq_hz: low, power_w: 100.0, pos: from, antenna: Antenna::default(), height_m: 10.0 };
-                        let site = Site { id: "", name: "", lat: s.lat_deg, lon: s.lon_deg, port: 0, geo: false };
+                        let site = Site { id: "", name: "", lat: s.lat_deg, lon: s.lon_deg, port: 0 };
                         chan::path(&src, &site, &env.space, unix).is_some_and(|p| p.fading.is_some_and(|f| f.doppler_spread_hz == 2.0))
                     })
                 });
@@ -214,13 +237,16 @@ mod tests {
         let s = crate::rx::settings_for(site, onair_skywave::noise::Environment::Rural, 7e6, 768_000.0);
         let tx = worldstations::active_at(1_795_000_000);
         let rows: Vec<StationRow> = tx.iter().map(|t| crate::data::station_rows::from_world(t).1).collect();
-        let (st, pl) = stations_and_players(&s, site, &rows, &Air::default(), 1_795_000_000.0, &world_kinds());
+        let (st, pl) = stations_and_players(&s, site, &rows, &Air::default(), 1_795_000_000.0, &world_kinds(), LatLon::new(site.lat, site.lon));
         let list = st["list"].as_array().unwrap();
         assert!(list.len() > 2);
         for k in ["id", "name", "kind", "mode", "freqHz", "lat", "lon", "powerW", "signalDbm", "snrDb", "distanceKm", "bearingDeg", "onAir"] {
             assert!(list.iter().all(|e| !e[k].is_null()), "{k}");
         }
-        assert_eq!(list.iter().filter(|e| e["kind"] == "satellite").count(), 2);
+        let sats: Vec<&Value> = list.iter().filter(|e| e["kind"] == "satellite").collect();
+        assert_eq!(sats.len(), 2);
+        assert!(sats.iter().all(|e| e["uplinkHz"].is_number() && e["elevationDeg"].is_number() && e["upElevationDeg"].is_number()));
+        assert!(sats.iter().any(|e| e["passStartUnix"].is_number()));
         assert!(!list.iter().any(|e| e["kind"] == "bot"));
         assert_eq!(pl["list"].as_array().unwrap().len(), 0);
     }

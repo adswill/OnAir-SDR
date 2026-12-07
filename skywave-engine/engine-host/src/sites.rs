@@ -9,24 +9,22 @@ pub struct Site {
     pub lat: f64,
     pub lon: f64,
     pub port: u16,
-    /// Inside the geostationary relay's footprint.
-    pub geo: bool,
 }
 
-const fn site(id: &'static str, name: &'static str, lat: f64, lon: f64, port: u16, geo: bool) -> Site {
-    Site { id, name, lat, lon, port, geo }
+const fn site(id: &'static str, name: &'static str, lat: f64, lon: f64, port: u16) -> Site {
+    Site { id, name, lat, lon, port }
 }
 
 pub const SITES: [Site; 9] = [
-    site("namerica", "Boulder, USA", 40.02, -105.27, 7370, false),
-    site("samerica", "Brasilia, Brazil", -15.79, -47.88, 7371, true),
-    site("europe", "Enschede, Netherlands", 52.22, 6.89, 7372, true),
-    site("africa", "Pretoria, South Africa", -25.75, 28.19, 7373, true),
-    site("mideast", "Doha, Qatar", 25.29, 51.53, 7374, true),
-    site("asia", "Nagoya, Japan", 35.18, 136.91, 7375, true),
-    site("seasia", "Bangkok, Thailand", 13.76, 100.50, 7376, true),
-    site("australia", "Alice Springs, Australia", -23.70, 133.88, 7377, false),
-    site("russia", "Novosibirsk, Russia", 55.03, 82.92, 7378, false),
+    site("namerica", "Boulder, USA", 40.02, -105.27, 7370),
+    site("samerica", "Brasilia, Brazil", -15.79, -47.88, 7371),
+    site("europe", "Enschede, Netherlands", 52.22, 6.89, 7372),
+    site("africa", "Pretoria, South Africa", -25.75, 28.19, 7373),
+    site("mideast", "Doha, Qatar", 25.29, 51.53, 7374),
+    site("asia", "Nagoya, Japan", 35.18, 136.91, 7375),
+    site("seasia", "Bangkok, Thailand", 13.76, 100.50, 7376),
+    site("australia", "Alice Springs, Australia", -23.70, 133.88, 7377),
+    site("russia", "Novosibirsk, Russia", 55.03, 82.92, 7378),
 ];
 
 /// Height of every site's receive antenna above ground, metres.
