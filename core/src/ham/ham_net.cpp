@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The spot feeds of the Ham screen (4.0): see ham_net.h.
+#include "dect2/net/netgate.h"
 #include "dect2/ham/ham_net.h"
 #include "../net/tcp_client.h"
 #if defined(__EMSCRIPTEN__)
@@ -80,6 +81,7 @@ HttpGet curlGet() {
         if (!r.status) { DIAG(787853, "The browser's ham network request got no HTTP answer from the server, so the lookup failed."); r.err = "connection failed"; }
         return r;
 #endif
+        if (!dect2::netgate::urlAllowed(url)) { r.err = "incognito: nothing is sent"; return r; }
         const char* t = getenv("TMPDIR"); if (!t) t = getenv("TEMP"); if (!t) t = "/tmp";
         const std::string stem = std::string(t) + "/onair_spots_" + std::to_string((long long)time(nullptr)) + "_" + std::to_string(rand());
         const std::string outF = stem + ".out", codeF = stem + ".code";

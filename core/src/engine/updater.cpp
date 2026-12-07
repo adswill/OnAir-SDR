@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/net/netgate.h"
 #include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/diag.h"
@@ -491,6 +492,15 @@ void spawnDetached(const std::string& script, const std::vector<std::string>& ar
 // closing OnAir never waits for a download. The exit code of curl; kCurlMissing when it could not be started, kCurlCancelled when stopped.
 constexpr int kCurlMissing = -2, kCurlCancelled = -1;
 int runCurl(const std::vector<std::string>& args, std::string* out, const std::atomic<bool>& cancel, const std::function<void()>& tick = {}) {
+    if (netgate::active()) {   // incognito: every address on the command line must be this computer, and there must be one
+        bool local = false;
+        for (const std::string& a : args) {
+            if (a.find("://") == std::string::npos) continue;
+            if (!netgate::urlAllowed(a)) return 7;   // curl's "could not connect"
+            local = true;
+        }
+        if (!local) return 7;
+    }
 #if defined(__EMSCRIPTEN__)
     return webCurl(args, out, cancel, tick);
 #elif defined(_WIN32)
@@ -1183,6 +1193,7 @@ void Updater::openReleasePage() const {
 }
 
 void openUrl(const std::string& url) {
+    if (!netgate::programAllowed()) return;   // incognito: the browser, file manager or player would keep what it is shown
 #if defined(_WIN32)
     ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 #elif defined(__APPLE__)

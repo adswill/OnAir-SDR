@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // RadioReference import. See radioreference.h.
+#include "dect2/net/netgate.h"
 #include "dect2/common/incognito.h"
 #include "dect2/channels/radioreference.h"
 #include "dect2/common/xmlmini.h"
@@ -218,6 +219,7 @@ RrTransport rrCurlTransport() {
         r.err = "not available on this platform";
         return r;
 #else
+        if (!dect2::netgate::urlAllowed(url)) { r.err = "incognito: nothing is sent"; return r; }
         const char* t = getenv("TMPDIR"); if (!t) t = getenv("TEMP"); if (!t) t = "/tmp";
         const std::string stem = std::string(t) + "/onair_rr_" + std::to_string((long long)time(nullptr)) + "_" + std::to_string(rand());
         const std::string outF = stem + ".out", codeF = stem + ".code", inF = stem + ".in";

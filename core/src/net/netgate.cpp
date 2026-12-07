@@ -13,6 +13,7 @@
 namespace dect2::netgate {
 namespace {
 std::atomic<bool> gOn{false};
+std::atomic<unsigned> gRefused{0};
 
 bool v4Local(uint32_t a) {   // host byte order
     return (a >> 24) == 127 || (a >> 24) == 10 || (a >> 20) == 0xAC1 || (a >> 16) == 0xC0A8 || (a >> 16) == 0xA9FE ||
@@ -37,6 +38,8 @@ std::string hostOf(std::string s) {
 
 bool active() { return gOn.load(std::memory_order_relaxed); }
 void set(bool on) { gOn = on; }
+bool programAllowed() { if (!active()) return true; gRefused++; return false; }
+unsigned refusedPrograms() { return gRefused; }
 
 bool addrAllowed(const ::sockaddr* sa) {
     if (!active()) return true;

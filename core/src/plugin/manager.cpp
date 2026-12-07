@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/net/netgate.h"
 #include "dect2/common/incognito.h"
 #include "dect2/plugin/host.h"
 #include "dect2/automation/engine.h"
@@ -400,7 +401,8 @@ Runner* Manager::start(const std::string& id, const std::string& modeId, std::st
         return sink ? (*sink)(id, pcm, n, rate) : 0;
     };
     std::unique_ptr<Runner> r;
-    if (outOfProcess(id)) r = startProcess(o, err);
+    if (netgate::active()) err = "Plugins are off in incognito: their code could send or save anything.";
+    else if (outOfProcess(id)) r = startProcess(o, err);
     else r = startInProcess(o, err);
     if (!r) { logTo(*p_, id, 3, "start failed: " + err); return nullptr; }
     // the marker: from now on a crash of this process points at this plugin (in-process plugins only; a helper process cannot take the app down)

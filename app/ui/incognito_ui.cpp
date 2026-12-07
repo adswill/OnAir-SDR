@@ -16,6 +16,7 @@
 
 // the reason the core gives when a recorder refuses (dect2::incognito::kNoSave), listed for the translation files
 [[maybe_unused]] static const char* const kNoSaveText = N_("Recording and saving are off in incognito.");
+[[maybe_unused]] static const char* const kNoProgramText = N_("Opening other programs and web links is off in incognito.");
 
 void incognitoArgs(int& argc, char** argv) {
     int n = 1;
@@ -60,6 +61,11 @@ void incognitoBadge() {
     ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
     ImGui::TextUnformatted(tr("INCOGNITO"));
     if (ImGui::IsWindowHovered()) ImGui::SetTooltip("%s", tr("Nothing is kept: recording and saving are off, and settings, history and logs are thrown away when this window closes. It does not hide a radio transmission or your internet connection."));
+    // a refused link or program is said here for a few seconds, whichever button asked
+    static unsigned seen = 0;
+    static double until = 0;
+    if (const unsigned n = dect2::netgate::refusedPrograms(); n != seen) { seen = n; until = ImGui::GetTime() + 5.0; }
+    if (ImGui::GetTime() < until) ImGui::TextUnformatted(tr(dect2::netgate::kNoProgram));
     ImGui::End();
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(2);

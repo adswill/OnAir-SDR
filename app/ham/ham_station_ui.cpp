@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The 4.0 station layer of the Ham view: see ham_station_ui.h.
+#include "dect2/net/netgate.h"
 #include "dect2/common/incognito.h"
 #include "ham_station_ui.h"
 #include "ham_ops_ui.h"
@@ -738,7 +739,8 @@ void hamLogToolsUi() {
     ImGui::BeginDisabled(todo.empty() || s.tqslState != 0);
     if (ImGui::Button((std::string(tr("Sign and upload with TQSL")) + " (" + std::to_string(todo.size()) + ")").c_str())) {
         const std::string file = plat::dataDir() + "/onair_lotw_upload.adi";
-        if (!writeAll(file, o.log.exportAdif(todo))) hamToast("Cannot write " + file);
+        if (!dect2::netgate::programAllowed()) hamToast(tr(dect2::netgate::kNoProgram));   // TQSL uploads by itself
+        else if (!writeAll(file, o.log.exportAdif(todo))) hamToast("Cannot write " + file);
         else {
             std::string cmd = ham::tqslCommand(s.tqslPath, s.tqslLocation, file);
 #ifdef _WIN32

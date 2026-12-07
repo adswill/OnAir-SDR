@@ -14,6 +14,12 @@ RAW = [(re.compile(r"(?<![\w.>:])(?:::)?getaddrinfo\s*\("), "dect2::netgate::res
 # libraries that open their own connections: only in files that ask the gate first
 OWN = re.compile(r"\b(NSURLSession\s+\w+With|NSURLSession\s+sharedSession|WinHttpConnect\s*\(|curl_easy_init|nw_connection_create)")
 
+# another program is outside the gate: a file that starts one must ask netgate (or incognito) first
+PROG = re.compile(r"(?<![\w.>:])(?:::)?(?:std::)?(popen|_popen|system|posix_spawnp?|execvp?e?|CreateProcess[AW]?|ShellExecute(?:Ex)?[AW]?)\s*\(\s*[^)\s]")
+# only local tools with fixed arguments: on-screen keyboard, clipboard, error box, clock setting (asks for a password itself)
+LOCAL = {"app/ui/touch_sheets.cpp", "app/platform/clipimg.cpp", "core/src/time/time_ntp.cpp"}
+STRING = re.compile(r'R"\w*\(.*?\)\w*"|"(?:[^"\\]|\\.)*"')
+
 bad = []
 for top in ("core", "app"):
     for p in sorted((ROOT / top).rglob("*")):
@@ -33,6 +39,8 @@ for top in ("core", "app"):
                         bad.append(f"{rel}:{i + 1}: raw socket call, use dect2::netgate (netcompat.h): {line.strip()[:90]}")
         if OWN.search(text) and "netgate::" not in text:
             bad.append(f"{rel}: makes its own connections without asking dect2::netgate::urlAllowed")
+        if rel not in LOCAL and any(PROG.search(STRING.sub('""', l).split("//")[0]) for l in lines) and "netgate::" not in text:
+            bad.append(f"{rel}: starts another program without asking dect2::netgate::programAllowed")
         if changed:
             p.write_text("\n".join(lines), encoding="utf-8", errors="surrogateescape")
 print("\n".join(bad) if bad else "netgate: every socket call goes through the gate")

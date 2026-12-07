@@ -3,6 +3,8 @@
 
 // The incognito network gate: public addresses and names refused, this computer and private LANs allowed, off = no change.
 #include "dect2/net/netgate.h"
+#include "dect2/engine/updater.h"
+#include <atomic>
 #include "../core/src/net/tcp_client.h"
 #include <cstdio>
 
@@ -46,7 +48,17 @@ int main() {
     sockClose(u);
     CHECK(!bound(SOCK_STREAM, "0.0.0.0") && bound(SOCK_STREAM, "127.0.0.1") && bound(SOCK_DGRAM, "0.0.0.0"));
 
+    // the roads that are not our own sockets: the curl runner (updates, store, badges) and other programs (browser, helpers)
+    const std::atomic<bool> cancel{false};
+    CHECK(curlRun({"-fsS", "https://example.com/"}, nullptr, cancel) == 7);
+    CHECK(curlRun({"-fsS", "http://127.0.0.1:1/", "https://example.com/"}, nullptr, cancel) == 7);
+    CHECK(curlRun({"--version"}, nullptr, cancel) == 7);
+    const unsigned before = netgate::refusedPrograms();
+    openUrl("https://on-air.dev/");
+    CHECK(netgate::refusedPrograms() == before + 1);
+
     netgate::set(false);
+    CHECK(netgate::programAllowed());
     CHECK(netgate::hostAllowed("8.8.8.8"));
     std::printf(bad ? "%d checks failed\n" : "netgate ok\n", bad);
     return bad ? 1 : 0;

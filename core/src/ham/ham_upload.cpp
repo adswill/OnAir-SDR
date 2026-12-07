@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/net/netgate.h"
 #include "dect2/common/incognito.h"
 #include "dect2/net/map_guard.h"
 #include "dect2/ham/ham_upload.h"
@@ -109,6 +110,7 @@ UpTransport curlTransport() {
         if (!r.status) { DIAG(933739, "The browser's log upload request got no HTTP answer from the server, so the upload failed."); r.err = "connection failed"; }
         return r;
 #endif
+        if (!dect2::netgate::urlAllowed(url)) { r.err = "incognito: nothing is sent"; return r; }
         const char* t = getenv("TMPDIR"); if (!t) t = getenv("TEMP"); if (!t) t = "/tmp";
         const std::string stem = std::string(t) + "/onair_up_" + std::to_string((long long)time(nullptr)) + "_" + std::to_string(rand());
         const std::string outF = stem + ".out", codeF = stem + ".code";
