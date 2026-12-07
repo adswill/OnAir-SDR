@@ -2743,3 +2743,7 @@ The packet search now finds a constant phase turn of each tone (levels 1 and 2),
 Not started: PACTOR-III levels 2 to 6 and PACTOR-IV channel coding.
 ## 2026-12-07 CF-06-AH radiosonde frames repaired with their Reed-Solomon parity (feat52-f214)
 #214: a CF-06-AH frame that fails its CRC is now corrected with the first block's RS(255,249) code (up to 3 wrong bytes), as in zilog80's cf06ht03mod.c, and must then pass the CRC. The rest of the GTH / CF-06 layout was compared with the current upstream (including the 2026-07 PTU changes) and matches. Test sonde_gth, generated frames only: still no recording of a GTH or CF-06 sonde. The report of 2026-11-22 was made with 4.4.0, before CF-06-AH decoding existed. The transmitter baseband output asked for in the same issue is TX studio's save to IQ file.
+## 2026-12-07 DTMB LDPC decoder on ARM in 16-bit NEON (feat52-f758)
+#758: the DTMB LDPC decoder has a 16-bit NEON path on ARM, 2.4 to 4.5 times faster than before, with the same frame error rate as the float decoder in the benchmark. dtmb_gpu on macOS has not been run yet.
+## 2026-12-07 5.2 merge batch
+Into integ-52: fix52-issues (issue fixes and the 19 pull requests of main), PACTOR (f216b), CF-06AH (f214), HD Radio own station data (f165), DTMB LDPC (f758), f189, g1fix2, the sarsat_async test fix, and main. Open: dstar_sens failed once on x86-64 (8 dB: 678 of 764 frames, needs 90 percent).
