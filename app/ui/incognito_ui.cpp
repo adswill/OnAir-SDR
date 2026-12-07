@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+#include "incognito_ui.h"
+#include "theme.h"
+#include <cstring>
+#include <string>
+#include "imgui.h"
+#include "imgui_internal.h"
+#include "../i18n/i18n.h"
+#include "../platform/platform.h"
+#include "dect2/common/diag.h"
+#include "dect2/net/netgate.h"
+
+void incognitoArgs(int& argc, char** argv) {
+    int n = 1;
+    for (int i = 1; i < argc; i++) {
+        if (std::strcmp(argv[i], "--incognito") == 0) dect2::netgate::set(true);
+        else argv[n++] = argv[i];   // removed, so a start with only --incognito behaves like a plain start
+    }
+    if (argc > 0) { argc = n; argv[n] = nullptr; }
+}
+
+void incognitoMenuItem() {
+#ifndef __EMSCRIPTEN__
+    // greyed out inside an incognito window: one is already open
+    if (ImGui::MenuItem(tr("New incognito window"), nullptr, false, !dect2::netgate::active())) {
+        std::string err;
+        if (!plat::spawnProgram(plat::exePath(), {"--incognito"}, err)) DIAG(675777, "The incognito window did not start (%s).", err.c_str());
+    }
+#endif
+}
+
+void incognitoBadge() {
+    if (!dect2::netgate::active()) return;
+    const ImGuiViewport* v = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(v->Pos.x + v->Size.x * 0.5f, v->Pos.y + 2.0f), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+    ImGui::SetNextWindowViewport(v->ID);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, pal::incognitoFill());
+    ImGui::PushStyleColor(ImGuiCol_Text, pal::incognitoLabel());
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 2.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0f, 1.0f));
+    ImGui::Begin("##incognito", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove |
+                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
+    ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+    ImGui::TextUnformatted(tr("INCOGNITO"));
+    if (ImGui::IsWindowHovered()) ImGui::SetTooltip("%s", tr("OnAir keeps and sends nothing. It does not hide a radio transmission or your internet connection."));
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(2);
+}

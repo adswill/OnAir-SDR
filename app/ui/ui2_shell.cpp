@@ -17,6 +17,7 @@
 #include "../codec/speech_codec_ui.h"
 #include "../voice/voice_monitor_ui.h"
 #include "ui_common.h"
+#include "incognito_ui.h"
 #include "tour_logic.h"
 #include "touch_logic.h"   // the touch control sizes (View > Touch control size)
 #include "status_strip.h"
@@ -923,6 +924,7 @@ static void fullMenus(App& a) {
         ImGui::Separator();
         workspaceMenu(a);
         ImGui::Separator();
+        incognitoMenuItem();
         if (ImGui::MenuItem(tr("Streamer mode"), nullptr, streamer::on())) plat::prefs().setB("streamerMode", !streamer::on());   // hides the location and addresses (Settings > Streamer)
         ImGui::Separator();
         if (ImGui::MenuItem(tr("Exit program"), "Alt+F4")) { if (gWindow) glfwSetWindowShouldClose(gWindow, GLFW_TRUE); }
