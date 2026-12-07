@@ -102,7 +102,7 @@ All frequencies are in MHz. Every tool has a typed JSON schema (`tools/list`).
 | `get_messages` | decoded messages since a cursor: pager text, ADS-B aircraft, AIS vessels, ACARS, APRS ... (the app keeps a message stream; the headless server does not yet, it answers with the decoder state) |
 | `get_spectrum` | centre, span, noise floor, strongest peaks with width, optionally the bins; the DC spike on the centre is not a peak (`dc_spike_over_floor_db`) |
 | `get_receiver_health` | SNR, lock, level, clipping, load and plain-language hints on why nothing decodes |
-| `start_recording`, `stop_recording`, `get_recording_status` | IQ recording (app and server) or audio (app); it stops by itself after `max_seconds` (default 60, at most 3600) so a forgotten recording cannot fill the disk; file name only, never the folder |
+| `start_recording`, `stop_recording`, `get_recording_status` | IQ recording (app and server) or audio (app); it stops by itself after `max_seconds` (default 60, at most 3600) so a forgotten recording cannot fill the disk, or earlier at the IQ recorder's 4 GiB size cap (about 3 minutes of the server's cf32 at 3 Msps); the status gives the seconds of signal and bytes actually in the file, and `stopped_by_itself` with the reason when it ended on its own; file name only, never the folder |
 | `search_frequencies` | the frequency database by words, mode, region |
 | `get_band_plan` | what the built-in band plans say about a frequency |
 | `get_codec_status` | which user-installed voice codecs exist: installed, loaded and, when installed but not loaded, why (`status`: `notice_required`, `load_failed`, ...; no path); OnAir ships none, see [CODECS.md](CODECS.md) |
