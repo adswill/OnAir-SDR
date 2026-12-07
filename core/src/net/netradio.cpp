@@ -288,13 +288,35 @@ std::vector<DeviceInfo> onAirTxDevices() {
     return out;
 }
 
+bool parseShareLink(const std::string& text, NetRadio& r) {
+    static const std::string pre = "rtltcp://";
+    const std::string t = trimWs(text);
+    if (t.compare(0, pre.size(), pre) != 0) return false;
+    const size_t hash = t.find('#');
+    const std::string hp = t.substr(pre.size(), hash == std::string::npos ? std::string::npos : hash - pre.size());
+    const size_t colon = hp.rfind(':');
+    if (hp.empty() || colon == std::string::npos || colon == 0 || colon + 1 >= hp.size()) return false;
+    const std::string ps = hp.substr(colon + 1);
+    if (ps.size() > 5 || ps.find_first_not_of("0123456789") != std::string::npos) return false;
+    const int port = atoi(ps.c_str());
+    if (port < 1 || port > 65535) return false;
+    r.type = NetRadio::RtlTcp;
+    r.host = hp.substr(0, colon);
+    r.port = port;
+    r.remote = hash == std::string::npos ? std::string() : t.substr(hash + 1);
+    return true;
+}
+std::string makeShareLink(const std::string& host, int port, const std::string& token) {
+    return "rtltcp://" + host + ":" + std::to_string(port) + (token.empty() ? "" : "#" + token);
+}
+
 std::vector<DeviceInfo> netRadioDevices(const std::vector<NetRadio>& v) {
     std::vector<DeviceInfo> out;
     for (const auto& r : v) {
         if (cleanHost(r.host).empty()) continue;
         switch (r.type) {
         case NetRadio::Pluto: out.push_back(native::plutoDevice(plutoUri(r))); break;
-        case NetRadio::RtlTcp: out.push_back(native::rtlTcpDevice(cleanHost(r.host), netRadioPort(r))); break;
+        case NetRadio::RtlTcp: out.push_back(native::rtlTcpDevice(cleanHost(r.host), netRadioPort(r), r.remote)); break;
         case NetRadio::IqStream: out.push_back(native::iqStreamDevice(cleanHost(r.host), netRadioPort(r), false, r.remote)); break;
         case NetRadio::IqStreamUdp: out.push_back(native::iqStreamDevice(cleanHost(r.host), netRadioPort(r), true, r.remote)); break;
         case NetRadio::SpyServer: out.push_back(native::spyServerDevice(cleanHost(r.host), netRadioPort(r))); break;
@@ -394,6 +416,7 @@ bool probeNetRadio(const NetRadio& r, int timeoutMs, std::string& err) {
     if (s == kBadSock) return false;
     bool ok = true;
     if (r.type == NetRadio::RtlTcp) {   // an rtl_tcp server greets every client with "RTL0" (or its own magic) and its tuner
+        if (!r.remote.empty() && !native::rtlTcpSendToken(s, r.remote)) { err = "the connection to " + hostPort(host, netRadioPort(r)) + " dropped"; sockClose(s); return false; }   // the token of a shared OnAir radio
         sockRecvTimeout(s, timeoutMs);
         unsigned char hdr[12];
         if (!sockRecvAll(s, hdr, sizeof hdr)) {

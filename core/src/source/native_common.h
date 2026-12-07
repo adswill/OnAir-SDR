@@ -683,7 +683,8 @@ bool plutoFromSoapy(const std::string& soapyArgs, const std::string& name, Devic
 double plutoLinkRate(const std::string& uri);
 // whether listing may ask the Pluto at uri which firmware it runs: only an "ip:" address the user added (never a scanned one, #215)
 bool plutoProbeAllowed(const std::string& uri, bool userAdded);
-DeviceInfo rtlTcpDevice(const std::string& host, int port);
+DeviceInfo rtlTcpDevice(const std::string& host, int port, const std::string& token = "");   // token: a shared OnAir radio on the LAN wants it (nativeArgs gets "#token")
+bool rtlTcpSendToken(long long s, const std::string& token);   // s: a socket (sock_t, kept out of this header)
 std::unique_ptr<IqSource> makeRtlTcp(const DeviceInfo& d);
 // An rtl_tcp greeting (12 bytes): any 4 printable characters ("RTL0", rsp_tcp's, ...), a tuner type and a gain count. other: not an RTL-SDR
 // (not RTL0, or a tuner type outside librtlsdr's 1 to 6). rtlTcpNoteServer remembers that per address (nativeArgs) for the rate limits.

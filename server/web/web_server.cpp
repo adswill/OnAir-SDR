@@ -11,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <list>
 #include <map>
 #include <mutex>
 #include <sstream>
@@ -132,13 +133,15 @@ struct WebServer::Impl {
     std::vector<InviteToken> invites;   // under mu (cfg.auth.invites is the start value)
     std::function<void(const WebPolicy&, const std::vector<InviteToken>&)> onChange;
     FailLimiter fails;   // under mu
-    std::map<std::string, int> perIp;   // open connections per address, under mu
+    std::map<std::string, int> perIp;   // open connections per socket peer, under mu
+    std::map<std::string, int> perFwd;  // open connections per forwarded listener address (trusted proxy only), under mu
+    struct Worker { std::thread t; sock_t s = kBadSock; bool done = false; };
+    std::list<Worker> workers;          // every connection thread; stop() joins them all (no detached thread outlives the Impl), under mu
     int open = 0;
     dect2::tls::Ctx* tctx = nullptr;
     sock_t ls = kBadSock;
     std::thread acc;
     std::atomic<bool> quit{false};
-    std::atomic<int> threads{0};
     explicit Impl(WebHub& h) : hub(h) {}
 
     // ---- one connection's I/O (plain or TLS)
@@ -228,6 +231,8 @@ struct WebServer::Impl {
             if (c == std::string::npos || c == 0) { replyErr(io, 400, "bad header"); return false; }
             const std::string k = lowerStr(line.substr(0, c));
             for (char ch : k) if (!(std::isalnum((unsigned char)ch) || ch == '-' || ch == '_')) { replyErr(io, 400, "bad header name"); return false; }
+            if (r.h.count(k) && (k == "host" || k == "origin" || k == "content-length" || k == "authorization" || k == "upgrade" || k == "x-forwarded-for" ||
+                                 k == "sec-websocket-key" || k == "sec-websocket-protocol")) { replyErr(io, 400, "duplicate header"); return false; }
             r.h[k] = trimStr(line.substr(c + 1));
         }
         if (r.h.count("transfer-encoding")) { replyErr(io, 400, "chunked bodies are not accepted"); return false; }
@@ -627,7 +632,7 @@ struct WebServer::Impl {
         reply(io, 200, data, contentType(p), csp, head);
     }
 
-    void connection(sock_t s, std::string peer) {
+    void connection(sock_t s, std::string peer, std::list<Worker>::iterator self) {
         Io io;
         io.s = s;
         // a request must arrive within 5 s; sends that cannot go out within 5 s end the connection
@@ -644,11 +649,12 @@ struct WebServer::Impl {
         if (tctx) {
             std::string e;
             io.t = dect2::tls::accept(tctx, s, e);
-            if (!io.t) { finish(s, peer); return; }
+            if (!io.t) { finish(s, peer, self, std::string()); return; }
         }
         Req r;
         r.loopbackPeer = peer.compare(0, 4, "127.") == 0;
         r.peer = peer;
+        std::string fwdKey;   // the forwarded address this connection is counted under (empty: counted by socket peer only)
         if (readRequest(io, r)) {
             if (cfg.trustProxy && r.loopbackPeer) {
                 r.viaProxy = true;
@@ -660,6 +666,14 @@ struct WebServer::Impl {
                     v = trimStr(v);
                     if (!v.empty() && v.size() < 64) { r.peer = v; r.loopbackPeer = false; }
                 }
+                // behind the trusted proxy every listener arrives from loopback, so the per-address cap counts the forwarded address
+                bool over = false;
+                {
+                    std::lock_guard<std::mutex> g(mu);
+                    if (perFwd[r.peer] >= cfg.maxConnPerIp) { st.refused++; if (perFwd[r.peer] == 0) perFwd.erase(r.peer); over = true; }
+                    else { perFwd[r.peer]++; fwdKey = r.peer; }
+                }
+                if (over) { replyErr(io, 429, "too many connections from this address"); if (io.t) dect2::tls::close(io.t); finish(s, peer, self, fwdKey); return; }
             }
             const bool behindTls = io.t || (cfg.trustProxy && peer.compare(0, 4, "127.") == 0);
             if (!behindTls && !cfg.plainInternet && !privateAddress(r.peer)) replyErr(io, 403, "this server needs HTTPS for listeners from the internet");
@@ -682,23 +696,39 @@ struct WebServer::Impl {
             else serveStatic(io, r);
         }
         if (io.t) dect2::tls::close(io.t);
-        finish(s, peer);
+        finish(s, peer, self, fwdKey);
     }
-    void finish(sock_t s, const std::string& peer) {
+    void finish(sock_t s, const std::string& peer, std::list<Worker>::iterator self, const std::string& fwdKey) {
+        std::lock_guard<std::mutex> g(mu);
         dect2::sockShutdown(s);
         dect2::sockClose(s);
-        std::lock_guard<std::mutex> g(mu);
+        self->s = kBadSock;   // stop() must not shut down a descriptor number that may be reused now
+        if (!fwdKey.empty() && --perFwd[fwdKey] <= 0) perFwd.erase(fwdKey);
         if (--perIp[peer] <= 0) perIp.erase(peer);
         open--;
         st.connections = open;
-        threads--;
+        self->done = true;
+    }
+    // join the finished connection threads (called by the accept loop)
+    void reap() {
+        std::vector<std::thread> ts;
+        {
+            std::lock_guard<std::mutex> g(mu);
+            for (auto it = workers.begin(); it != workers.end();) {
+                if (it->done) { if (it->t.joinable()) ts.push_back(std::move(it->t)); it = workers.erase(it); }
+                else ++it;
+            }
+        }
+        for (auto& t : ts) t.join();
     }
 
     void acceptLoop() {
         while (!quit) {
             fd_set rd; FD_ZERO(&rd); FD_SET(ls, &rd);
             timeval tv{0, 200000};
-            if (select((int)ls + 1, &rd, nullptr, nullptr, &tv) <= 0) continue;
+            const int sr = select((int)ls + 1, &rd, nullptr, nullptr, &tv);
+            reap();
+            if (sr <= 0) continue;
             sockaddr_in pa{};
             socklen_t pl = sizeof pa;
             const sock_t k = accept(ls, (sockaddr*)&pa, &pl);
@@ -708,7 +738,9 @@ struct WebServer::Impl {
             const std::string peer = ip;
             {
                 std::lock_guard<std::mutex> g(mu);
-                if (open >= cfg.maxConnections || perIp[peer] >= cfg.maxConnPerIp) {
+                // behind a trusted proxy every listener has the proxy's loopback address: the per-address cap is applied to X-Forwarded-For later
+                const bool proxied = cfg.trustProxy && peer.compare(0, 4, "127.") == 0;
+                if (open >= cfg.maxConnections || (!proxied && perIp[peer] >= cfg.maxConnPerIp)) {
                     st.refused++;
                     if (perIp[peer] == 0) perIp.erase(peer);
                     dect2::sockClose(k);
@@ -717,9 +749,11 @@ struct WebServer::Impl {
                 perIp[peer]++;
                 open++;
                 st.connections = open;
-                threads++;
+                workers.emplace_back();
+                const auto self = std::prev(workers.end());
+                self->s = k;
+                self->t = std::thread([this, k, peer, self] { connection(k, peer, self); });
             }
-            std::thread([this, k, peer] { connection(k, peer); }).detach();
         }
     }
 };
@@ -769,10 +803,21 @@ void WebServer::stop() {
     if (!p.acc.joinable()) return;
     p.quit = true;
     p.acc.join();
-    for (int i = 0; i < 100 && p.threads > 0; i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));   // connections see quit within ~50 ms
+    // wake every connection thread out of a blocking read and join it: none may outlive the Impl
+    std::vector<std::thread> ts;
+    {
+        std::lock_guard<std::mutex> g(p.mu);
+        for (auto& w : p.workers) {
+            if (w.s != kBadSock) dect2::sockShutdown(w.s);
+            if (w.t.joinable()) ts.push_back(std::move(w.t));
+        }
+    }
+    for (auto& t : ts) t.join();
     std::lock_guard<std::mutex> g(p.mu);
+    p.workers.clear();
+    p.perFwd.clear();
     if (p.ls != kBadSock) { dect2::sockClose(p.ls); p.ls = kBadSock; }
-    if (p.tctx && p.threads == 0) { dect2::tls::freeCtx(p.tctx); p.tctx = nullptr; }
+    if (p.tctx) { dect2::tls::freeCtx(p.tctx); p.tctx = nullptr; }
     p.st.listening = false;
 }
 

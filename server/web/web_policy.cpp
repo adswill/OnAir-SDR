@@ -304,7 +304,9 @@ bool FailLimiter::blocked(const std::string& ip, double now) {
 void FailLimiter::fail(const std::string& ip, double now) {
     if (t_.size() > 4096) {   // bounded: drop the entries that are no longer blocking
         for (auto it = t_.begin(); it != t_.end();) { if (it->second.until <= now && now - it->second.first > 60) it = t_.erase(it); else ++it; }
-        if (t_.size() > 4096) t_.clear();
+        // still full: drop only entries that are not blocking now; a block is never forgotten to make room
+        if (t_.size() > 4096) for (auto it = t_.begin(); it != t_.end();) { if (it->second.until <= now) it = t_.erase(it); else ++it; }
+        if (t_.size() > 4096 && t_.find(ip) == t_.end()) return;   // every slot is an active block: this address is not tracked
     }
     E& e = t_[ip];
     if (now - e.first > 60) { e.n = 0; e.first = now; }
