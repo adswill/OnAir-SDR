@@ -51,6 +51,8 @@ struct RecordingListing {
 std::vector<RecordingListing> listRecordingFiles(const std::string& dir);
 
 // SigMF writer used by tests and tools: writes the `.sigmf-meta` that describes a `.sigmf-data` file.
+// Everything needed to play `path`: what its header says, else the format and rate its name says (sampleRate 0: not known)
+IqFileInfo iqFileSettings(const std::string& path);
 bool writeSigmfMeta(const std::string& metaPath, FileFormat fmt, bool bigEndian, double rateHz, double centerHz,
                     uint64_t sampleStart, const std::string& description, std::string& err);
 const char* sigmfDatatype(FileFormat fmt, bool bigEndian);
