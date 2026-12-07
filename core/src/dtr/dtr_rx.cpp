@@ -163,7 +163,9 @@ struct DtrReceiver::Impl {
             const double P = sum[m] / cnt[m];
             if (c.floor <= 0) c.floor = std::max(P, 1e-20);
             const double f = std::max(c.floor, 1e-20);
-            const double db = 10 * std::log10(std::max(P, 1e-20) / f);
+            // spill from a much stronger neighbour channel (an off-grid transmitter leaks into the next 50 kHz) is not a burst of this channel
+            const bool spill = (m > 0 && cnt[m - 1] > 0 && sum[m - 1] / cnt[m - 1] > 4.0 * P) || (m + 1 < kDtrChannels && cnt[m + 1] > 0 && sum[m + 1] / cnt[m + 1] > 4.0 * P);
+            const double db = spill ? -100.0 : 10 * std::log10(std::max(P, 1e-20) / f);
             if (!c.on) {
                 if (db >= kOnDb) {
                     c.on = true; c.hang = 0; c.t0 = owned0; c.lastOn = 0;

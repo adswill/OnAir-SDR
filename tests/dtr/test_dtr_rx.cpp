@@ -26,7 +26,7 @@ int main() {
         CHECK(std::fabs(t.hop[3].dwellMs - 10.0) < 1.0, "dwell %.2f ms", t.hop[3].dwellMs);
         CHECK(std::fabs(t.hop[3].hopRate - 1000.0 / 10.5) < 3.0, "hop rate %.2f", t.hop[3].hopRate);
         CHECK(t.hop[3].channelsSeen >= 30, "channels seen %d of 50", t.hop[3].channelsSeen);
-        CHECK(t.channelsCovered > 300 && t.coverLoMhz > 904.9 && t.coverLoMhz < 906.0 && t.coverHiMhz > 924.0 && t.coverHiMhz < 925.1, "coverage %.3f - %.3f MHz, %d channels", t.coverLoMhz, t.coverHiMhz, t.channelsCovered);
+        CHECK(t.channelsCovered > 300 && t.coverLoMhz > 905.8 && t.coverLoMhz < 906.2 && t.coverHiMhz > 923.8 && t.coverHiMhz < 924.2, "coverage %.3f - %.3f MHz, %d channels", t.coverLoMhz, t.coverHiMhz, t.channelsCovered);
         CHECK(t.hop[3].devEstHz > 1000 && t.hop[3].devEstHz < 6000, "level step estimate %.0f Hz", t.hop[3].devEstHz);
     }
     {   // two simultaneous hopsets, different dwell
