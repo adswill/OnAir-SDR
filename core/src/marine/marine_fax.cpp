@@ -494,8 +494,8 @@ struct FaxDecoder::State {
         double dTune = 0;
         bool keyed = false;
         if (kind == 0) {
-            // Real stations send the tones keyed: the carrier switches between black (1500 Hz) and white (2300 Hz) at 300, 450 or
-            // 675 Hz, so the audio has no line at the tone rate. The discriminator output does. A picture rarely swings full
+            // Real stations send the stop tone keyed: the carrier switches between black (1500 Hz) and white (2300 Hz) at 300, 450 or
+            // 675 Hz, so the audio has no line at 450 Hz. The discriminator output does (only the stop tone is looked for here: the phasing that follows the start tone finds the picture without it). A picture rarely swings full
             // scale at one steady rate, so a line of at least 40 % of the black-to-white swing is needed here.
             const int64_t a = nAud - Nw - base;
             if (a >= 0 && static_cast<size_t>(a + Nw) < cum.size()) {
@@ -515,7 +515,7 @@ struct FaxDecoder::State {
                 pf /= Nw;
                 double fT = 0, rr = 0, am = 0;
                 const int k = classifyWindow(pf, fT, rr, am);
-                if (k != 0 && am >= 0.4 * (kWhiteHz - kBlackHz)) {
+                if (k == 3 && am >= 0.4 * (kWhiteHz - kBlackHz)) {
                     kind = k; fTone = fT; r = rr; keyed = true;
                     dTune = fm - kCentreHz;
                 }
@@ -1239,10 +1239,10 @@ struct FaxAudioSource::State {
         planned = true;
     }
 
-    // A tone is the carrier itself (a pure sine at the tone's frequency) or, as stations send it, the carrier keyed between
-    // black and white at that rate.
+    // The stop tone is the carrier itself (a pure sine at 450 Hz) or, as stations send it, the carrier keyed between black and
+    // white at that rate. The start tones are always pure sines here.
     double tone(double hz) const {
-        if (!keyed) return hz;
+        if (!keyed || hz != 450.0) return hz;
         return std::fmod(pos * hz / fs, 1.0) < 0.5 ? kBlackHz : kWhiteHz;
     }
 

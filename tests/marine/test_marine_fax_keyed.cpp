@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// #390: stations send the 300 Hz start tone and the 450 Hz stop tone keyed: the carrier switches between black (1500 Hz)
+// #390: stations send the 450 Hz stop tone keyed: the carrier switches between black (1500 Hz)
 // and white (2300 Hz) at the tone rate, so the audio has no line at 450 Hz. The picture must still end on the stop tone.
 #include "../data/marine/fax/fax_util.h"
 using namespace faxt;
