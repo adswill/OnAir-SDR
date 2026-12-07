@@ -12,6 +12,7 @@ static int fails = 0, clicks = 0;
 static void check(bool ok, const char* what) { if (!ok) { printf("FAIL: %s\n", what); fails++; } }
 
 static ImVec2 gBtn;
+static bool gOpen = false;   // open "##stray" in the next frame, in the same window that begins it (an OpenPopup outside any frame window is dropped)
 static void frame(bool guard, bool tiny, bool modal) {
     ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = ImVec2(800, 600);
@@ -27,6 +28,7 @@ static void frame(bool guard, bool tiny, bool modal) {
     if (modal) {
         ImGui::SetNextWindowSize(tiny ? ImVec2(14, 26) : ImVec2(300, 120));
         ImGui::SetNextWindowPos(ImVec2(400, 300), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        if (gOpen) { ImGui::OpenPopup("##stray"); gOpen = false; }
         if (ImGui::BeginPopupModal("##stray", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings)) {
             ImGui::TextUnformatted("note");
             ImGui::EndPopup();
@@ -53,15 +55,7 @@ static void click(bool guard) {
     for (int i = 0; i < 3; i++) frame(guard, true, true);
 }
 
-static void openStray(bool tiny) {
-    ImGuiIO& io = ImGui::GetIO();
-    io.DisplaySize = ImVec2(800, 600);
-    io.DeltaTime = 1.f / 60.f;
-    ImGui::NewFrame();
-    ImGui::OpenPopup("##stray");
-    ImGui::Render();
-    (void)tiny;
-}
+static void openStray(bool) { gOpen = true; }
 
 int main() {
     ImGui::CreateContext();
@@ -100,12 +94,12 @@ int main() {
         io2.DeltaTime = 1.f / 60.f;
         ImGui::NewFrame();
         ImGui::ClosePopupToLevel(0, true);   // drop the modal left by case 3
-        ImGui::OpenPopup("##auto");
         ImGui::Render();
         for (int i = 0; i < 40; i++) {
             io2.DisplaySize = ImVec2(800, 600);
             ImGui::NewFrame();
             ui::closeStrayModals();
+            if (i == 0) ImGui::OpenPopup("##auto");
             if (ImGui::BeginPopupModal("##auto", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
                 ImGui::TextUnformatted("a normal dialog");
                 ImGui::TextUnformatted("with a few lines");
