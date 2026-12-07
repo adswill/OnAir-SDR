@@ -222,6 +222,7 @@ FN(jboolean, nativeInit)(JNIEnv* e, jobject, jstring resultsDir) {
     const std::string dir = jstr(e, resultsDir);
     if (!dir.empty()) gB->eng.setResultsDir(dir);
     gB->eng.cdr().setListen(gB->cdrListen);
+    gB->eng.fpv().setAudio(true);   // FPV sound is off until a screen asks for it, as the desktop's FPV panel does
     return JNI_TRUE;
 }
 
