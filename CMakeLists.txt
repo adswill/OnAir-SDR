@@ -372,7 +372,6 @@ target_sources(dect2core PRIVATE core/src/tv/iptv_parse.cpp core/src/tv/iptv_htt
 target_sources(dect2core PRIVATE core/src/fec/fec_proto.cpp core/src/fec/fec_proto_rs.cpp)   # Reed-Solomon (DVB-T, ATSC, DAB), DVB-T2 BCH and the LDPC tables (the Rust crate onair_fec), the K = 7 Viterbi decoder (C++)
 target_sources(dect2core PRIVATE core/src/tv/ttx_font.cpp)   # the teletext dot-matrix font: a character cell as rectangles
 target_sources(dect2core PRIVATE core/src/files/files_proto_rs.cpp)   # CSV, SigMF, WAV, TLE, SQLite pages, results container (the Rust crate onair_files)
-target_sources(dect2core PRIVATE core/src/net/netgate.cpp)   # incognito: the one gate for network use
 target_sources(dect2core PRIVATE core/src/engine/incognito.cpp)   # incognito: the throwaway folder
 target_sources(dect2core PRIVATE core/src/net/net_proto_rs.cpp)   # remote API HTTP / WebSocket text, rtl_tcp, SpyServer, SDR++ server and network radio list parsing (the Rust crate onair_net)
 option(DECT2_RUST_VITERBI "Use the Rust NEON Viterbi decoder of onair_fec on aarch64 (about 4% slower than the C++ NEON one, so off by default)" OFF)
@@ -564,6 +563,10 @@ target_link_libraries(dect2core PUBLIC dect2_sched)
 add_library(dect2_plugin STATIC core/src/plugin/manifest.cpp core/src/plugin/results.cpp core/src/plugin/zip.cpp core/src/plugin/loader.cpp core/src/plugin/inproc.cpp core/src/plugin/proc.cpp core/src/plugin/manager.cpp core/src/common/inflate.cpp)
 target_include_directories(dect2_plugin PUBLIC core/include sdk/include)
 target_link_libraries(dect2_plugin PUBLIC dect2_automation ${CMAKE_DL_LIBS})
+target_sources(dect2_plugin PRIVATE core/src/net/netgate.cpp)   # incognito: the one gate for network use (here so the plugin host links too)
+if(WIN32)
+  target_link_libraries(dect2_plugin PUBLIC ws2_32)
+endif()
 target_link_libraries(dect2core PUBLIC dect2_plugin)
 add_executable(onair-hunt-probe tools/hunt_probe.cpp)   # run the Hunt on a real HackRF from the command line: what it found and how fast
 target_link_libraries(onair-hunt-probe PRIVATE dect2core)
