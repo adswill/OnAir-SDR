@@ -1405,7 +1405,7 @@ Json bandPlanAt(ToolCtx& c, double hz, const std::string& want) {
     const bandplan::Plan* plan = id.empty() || lowerAscii(id) == "none" ? nullptr : builtinPlan(id);
     Json o = Json::object();
     o.setNum("frequency_mhz", hz / 1e6);
-    // the user's plan in full; the other plans with identical bands (one template shared by a region) folded into one entry with its plan ids
+    // the user's plan in full; the other plans of one ITU region with identical bands (one template shared by a region) folded into one entry with its plan ids
     struct Other { const bandplan::Plan* p; const bandplan::Band* b; std::vector<std::string> ids; };
     Json mine = Json::array();
     std::vector<Other> other;
@@ -1415,7 +1415,7 @@ Json bandPlanAt(ToolCtx& c, double hz, const std::string& want) {
             if (!b.contains(hz)) continue;
             if (plan && &p == plan) { mine.push(bandJson(p, b, hz)); continue; }
             bool folded = false;
-            for (Other& e : other) if (same(*e.b, b)) { e.ids.push_back(p.id); folded = true; break; }
+            for (Other& e : other) if (e.p->ituRegion == p.ituRegion && same(*e.b, b)) { e.ids.push_back(p.id); folded = true; break; }
             if (!folded) other.push_back({&p, &b, {p.id}});
         }
     }

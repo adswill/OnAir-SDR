@@ -624,6 +624,12 @@ static void testBandPlan() {
           txt.substr(0, 400).c_str());
     const Json* us = bandNamed(r.get("other_plans"), "70 cm", 420);
     CHECK(us && us->numOr("itu_region", 0) == 2, "the region 2 70 cm band is listed apart, with its region: %s", txt.substr(0, 600).c_str());
+    bool mixed = false;
+    if (const Json* o = r.get("other_plans"))
+        for (const Json& b : o->arr)
+            if (const Json* ids = b.get("plan_ids"))
+                for (const Json& i : ids->arr) if (i.str == "au" && b.numOr("itu_region", 0) != 3) mixed = true;
+    CHECK(!mixed, "a folded entry holds plans of one ITU region only: %s", txt.substr(0, 600).c_str());
 
     r = c.call("get_band_plan", obj().setNum("frequency_mhz", 435.0), &err, &txt);
     CHECK(!err && bandNamed(r.get("bands"), "70 cm", 430), "435 MHz is 70 cm (430-440) in the Polish plan: %s", txt.substr(0, 400).c_str());
