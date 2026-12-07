@@ -76,7 +76,7 @@ bool cf06Fields(const uint8_t* p, SondeFix& o) {   // p: the frame from byte 5 o
 // it is; a repaired one must still pass the CRC.
 bool cf06ParseFrame(const uint8_t* p, SondeFix& o) {
     if (cf06Fields(p, o)) return true;
-    static const ReedSolomon rs(8, 0x11D, 255, 249, 1, 1);
+    static const modebuilder::ReedSolomon rs(8, 0x11D, 255, 249, 1, 1);
     std::vector<int> cw(p + 7, p + 7 + 48);
     if (rs.decode(cw) <= 0) return false;
     uint8_t q[kFrameLen - kOfs];
