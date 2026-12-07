@@ -41,13 +41,16 @@ static std::vector<cf32> makeSignal(unsigned seed, std::vector<char>& band) {
 
 // a radio that emits the shared signal (plus its own noise) from signal index `start`, shifted by cfoHz, in paced blocks
 struct FakeRadio : IqSource {
-    const std::vector<cf32>* sig; long first; double cfo, sigma, rate; unsigned seed; bool failStart;
+    const std::vector<cf32>* sig; long first; double cfo, sigma, rate; unsigned seed; bool failStart; int lateMs = 0;   // lateMs: nothing arrives for this long, then the backlog at once (no loss)
     std::thread th; std::atomic<bool> run{false};
     FakeRadio(const std::vector<cf32>* s, long st, double c, double sg, double r, unsigned sd, bool fail = false) : sig(s), first(st), cfo(c), sigma(sg), rate(r), seed(sd), failStart(fail) {}
     ~FakeRadio() override { stop(); }
     bool start_(IqRing& ring) {
         run = true;
-        th = std::thread([this, &ring] {
+        const auto t0 = std::chrono::steady_clock::now();
+        th = std::thread([this, &ring, t0] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(lateMs));
+            long blocks = 0;
             std::mt19937 g(seed); dect2::normal_distribution<float> nd(0.f, 1.f);
             long i = 0; std::vector<cf32> blk(5000);
             while (run) {
@@ -58,7 +61,9 @@ struct FakeRadio : IqSource {
                     i++;
                 }
                 ring.write(blk.data(), blk.size());
-                std::this_thread::sleep_for(std::chrono::milliseconds(5));   // 1 Msps of a 250 ksps stream: 4x real time
+                // 1 Msps of a 250 ksps stream: 4x real time. Paced by the clock, like two real radios: a per-block sleep let the two fakes
+                // run at different rates on a loaded computer.
+                std::this_thread::sleep_until(t0 + std::chrono::milliseconds(5 * ++blocks));
             }
         });
         return true;
@@ -144,14 +149,17 @@ int main() {
         setSynthGroups({});
     }
 
-    // ---- two radios, B started 18 ms (4500 samples) later and 2.1 kHz off: the pair gains SNR over radio A alone
-    {
+    // ---- two radios, B started 18 ms (4500 samples) later and 2.1 kHz off: the pair gains SNR over radio A alone.
+    // The second run has B's first delivery 0.7 s late: the queues grow lopsided while the pair waits, and must stay in step.
+    for (const int lateMs : {0, 700}) {
         SynthGroupDef def; def.name = "T1"; def.diversity = true; def.diversityMode = 1; def.childRateHz = kFs;
         std::vector<DeviceInfo> mem = {dev("A", "a"), dev("B", "b")};
         long startB = -4500;
         ChildFactory f = [&](const DeviceInfo& d) -> std::unique_ptr<IqSource> {
             if (d.serial == "a") return std::make_unique<FakeRadio>(&sig, 30000, 0.0, sigma, kFs, 11);
-            return std::make_unique<FakeRadio>(&sig, 30000 + startB, 2100.0, sigma, kFs, 12);
+            auto b = std::make_unique<FakeRadio>(&sig, 30000 + startB, 2100.0, sigma, kFs, 12);
+            b->lateMs = lateMs;
+            return b;
         };
         DiversitySource src(def, mem, f);
         IqRing ring(1u << 22);
