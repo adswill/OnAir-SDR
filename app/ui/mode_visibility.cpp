@@ -95,7 +95,7 @@ void modeVisibilityWindow(App& a) {
     modevis::Rules r = rulesOf(a);
     bool changed = false;
     ImGui::TextWrapped("%s", tr("Tick the modes you use. The others leave the mode menu, picker, command palette and keys 1-9. A search still finds them (tagged hidden), and --mode works as before. The active mode always stays."));
-    static char q[40] = "";
+    static char q[64] = "";
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##modevisq", tr("search modes and groups"), q, sizeof q);
     std::vector<std::string> groups;

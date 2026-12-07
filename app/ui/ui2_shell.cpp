@@ -41,6 +41,7 @@
 #include "../panels/backup_ui.h"
 #include "../badges/badges_ui.h"
 #include "../gfx/render_caps.h"
+#include "ui_drive.h"
 
 // the byte length of the UTF-8 character that starts with `lead` (1 for ASCII and for a stray byte)
 static size_t utf8Len(char lead) { const unsigned char c = (unsigned char)lead; return c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1; }
@@ -141,7 +142,7 @@ void modeList(App& a) {
     auto textOn = [&](contrast::Rgb fill, ImVec4 t) { return col(rowtint::liftText(fill, rgb(t), look)); };
     const float sp = ImGui::GetStyle().ItemSpacing.y;   // the fills reach over the gap below a row, so a category reads as one block
     ImFont* semi = typo::fonts().semibold;
-    static char q[32] = "";
+    static char q[64] = "";
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##modeside", tr("search modes (FT8, LoRa, APRS...)"), q, sizeof q);
     if (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape)) q[0] = 0;
@@ -194,6 +195,7 @@ void modeList(App& a) {
             const float h = ImGui::GetFrameHeight() - 2 * gUi, w = ImGui::GetContentRegionAvail().x;
             ImGui::PushID(i);
             const bool clicked = ImGui::InvisibleButton("##mode", ImVec2(w, h));
+            uidrive::tagMode(i);
             ImGui::PopID();
             const bool hov = ImGui::IsItemHovered();
             const bool focus = ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;

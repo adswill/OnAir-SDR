@@ -258,6 +258,7 @@ bool postJson(const std::string& url, const std::string& json, const std::string
 bool postJsonReply(const std::string& url, const std::string& json, const std::string& userAgent, std::string& reply) { reply.clear(); return postImpl(url, json, userAgent, &reply); }
 
 std::string openFileDialog() {
+    if (std::getenv("DECT2_NO_EXTERNAL")) return {};   // the click-through test (docs/UI-DRIVE.md): a dialog would wait for a person
     DialogScope blocked;
     NSOpenPanel* p = [NSOpenPanel openPanel];
     p.canChooseFiles = YES; p.canChooseDirectories = NO; p.allowsMultipleSelection = NO;
@@ -266,6 +267,7 @@ std::string openFileDialog() {
 }
 
 std::string openFolderDialog() {
+    if (std::getenv("DECT2_NO_EXTERNAL")) return {};   // the click-through test (docs/UI-DRIVE.md): a dialog would wait for a person
     DialogScope blocked;
     NSOpenPanel* p = [NSOpenPanel openPanel];
     p.canChooseFiles = NO; p.canChooseDirectories = YES; p.canCreateDirectories = YES; p.allowsMultipleSelection = NO;
@@ -274,6 +276,7 @@ std::string openFolderDialog() {
 }
 
 std::string saveFileDialog(const char* name) {
+    if (std::getenv("DECT2_NO_EXTERNAL")) return {};   // the click-through test (docs/UI-DRIVE.md): a dialog would wait for a person
     DialogScope blocked;
     NSSavePanel* p = [NSSavePanel savePanel];
     p.nameFieldStringValue = [NSString stringWithUTF8String:name];
@@ -289,8 +292,15 @@ NSString* nsText(const std::string& s) {
     return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSISOLatin1StringEncoding] ?: @"";
 }
 
+// the name the settings are kept under
+NSString* prefsDomain() {
+    if (const char* s = std::getenv("DECT2_PREFS_SUITE")) return [NSString stringWithUTF8String:s];
+    return NSBundle.mainBundle.bundleIdentifier ?: NSProcessInfo.processInfo.processName;
+}
+
 struct DefaultsPrefs : Prefs {
-    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    NSUserDefaults* d = std::getenv("DECT2_PREFS_SUITE")   // tests: a settings store of their own
+        ? [[NSUserDefaults alloc] initWithSuiteName:[NSString stringWithUTF8String:std::getenv("DECT2_PREFS_SUITE")]] : NSUserDefaults.standardUserDefaults;
     NSString* k(const char* key) { return [NSString stringWithUTF8String:key]; }
     bool has(const char* key) override { return [d objectForKey:k(key)] != nil; }
     double getD(const char* key, double def) override { return has(key) ? [d doubleForKey:k(key)] : def; }
@@ -320,7 +330,7 @@ struct DefaultsPrefs : Prefs {
     }
     std::vector<dect2::backup::PrefItem> dumpAll() override {
         std::vector<dect2::backup::PrefItem> o;
-        NSString* domain = NSBundle.mainBundle.bundleIdentifier ?: NSProcessInfo.processInfo.processName;
+        NSString* domain = prefsDomain();
         NSDictionary* all = [d persistentDomainForName:domain];
         for (NSString* key in all) {
             id v = all[key];
@@ -336,7 +346,7 @@ struct DefaultsPrefs : Prefs {
         return o;
     }
     std::string setAside() override {
-        NSString* domain = NSBundle.mainBundle.bundleIdentifier ?: NSProcessInfo.processInfo.processName;
+        NSString* domain = prefsDomain();
         NSDictionary* old = [d persistentDomainForName:domain];
         NSString* dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Logs/OnAir"];
         [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];

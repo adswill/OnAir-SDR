@@ -1,0 +1,121 @@
+# The click-through test of the real app (docs/UI-DRIVE.md): every mode opened, every search box typed into, the buttons pressed, in
+# the new, classic and touch interfaces. A crash, a hang or a mode that does not open fails it. Linux on every run; macOS when asked
+# (the Windows and macOS release packages are also driven by release.yml).
+#   gh workflow run ui-drive.yml -R adswill/OnAir-SDR --ref <branch> [-f macos=true]
+# Until this file is on the default branch it cannot be dispatched: push the commit to a branch named ui-drive/<anything> instead
+# (a name ending in -mac runs macOS too).
+name: UI click-through
+on:
+  push:
+    branches: ["ui-drive/**"]
+  workflow_call:
+    inputs:
+      macos:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: "also on macOS"
+        type: boolean
+        default: false
+jobs:
+  build:
+    name: Build the app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: "time_macros,pch_defines,include_file_mtime,include_file_ctime"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/linux-deps
+        with: { extra: "xvfb libgl1-mesa-dri", set-name: gl31 }
+      - uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-uidrive-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-uidrive-
+            ccache-gl31-
+            ccache-linux-warm-${{ github.ref_name }}-
+            ccache-linux-warm-main-
+      - name: Build the app only
+        # _GLIBCXX_ASSERTIONS: an index past the end of a list stops the program here instead of reading whatever is there
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDECT2_BUILD_APP=ON -DDECT2_BUILD_TESTS=OFF -DCMAKE_C_FLAGS=-g0 -DCMAKE_CXX_FLAGS="-g0 -D_GLIBCXX_ASSERTIONS" -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build -j 4 --target dect2
+          mkdir -p dist && cp build/dect2 dist/ && find build -maxdepth 2 -name '*.so*' -exec cp {} dist/ \; ; ls -la dist
+      - uses: actions/cache/save@v6
+        if: always()
+        with: { path: .ccache, key: "ccache-uidrive-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}-${{ github.sha }}" }
+      - uses: actions/upload-artifact@v7
+        with: { name: uidrive-bin, path: dist, retention-days: 3 }
+
+  linux:
+    name: Linux ${{ matrix.name }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: search, runs: "search:new search:classic search:touch" }
+          - { name: modes new 1 of 2, runs: "modes:new:1/2" }
+          - { name: modes new 2 of 2, runs: "modes:new:2/2" }
+          - { name: modes classic and touch, runs: "modes:classic:1/2 modes:touch:2/4" }
+          - { name: buttons new 1 of 2, runs: "buttons:new:1/2" }
+          - { name: buttons new 2 of 2, runs: "buttons:new:2/2" }
+          - { name: buttons classic and touch, runs: "buttons:classic:1/2 buttons:touch" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/linux-deps
+        with: { extra: "xvfb libgl1-mesa-dri fonts-dejavu-core", set-name: uidrive }
+      - uses: actions/download-artifact@v7
+        with: { name: uidrive-bin, path: dist }
+      - name: Drive the app
+        run: |
+          chmod +x dist/dect2
+          export LD_LIBRARY_PATH="$PWD/dist${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          xvfb-run -a -s "-screen 0 1360x900x24" tools/ui_drive.sh "$PWD/dist/dect2" out ${{ matrix.runs }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: "uidrive-logs-${{ strategy.job-index }}", path: out, retention-days: 7, if-no-files-found: ignore }
+
+  macos:
+    name: macOS
+    if: ${{ inputs.macos || (github.event_name == 'push' && startsWith(github.ref_name, 'ui-drive/') && endsWith(github.ref_name, '-mac')) }}
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: tools/release/retry.sh brew install cmake ninja pkg-config ccache hackrf soapysdr libusb ffmpeg glfw
+      - uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-uidrive-mac-${{ github.sha }}
+          restore-keys: |
+            ccache-uidrive-mac-
+            ccache-macos-warm-${{ github.ref_name }}-
+            ccache-macos-warm-main-
+      - name: Build the app only
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDECT2_BUILD_APP=ON -DDECT2_BUILD_TESTS=OFF -DCMAKE_C_FLAGS=-g0 -DCMAKE_CXX_FLAGS=-g0 -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build -j 3 --target dect2
+      - uses: actions/cache/save@v6
+        if: always()
+        with: { path: .ccache, key: "ccache-uidrive-mac-${{ github.sha }}" }
+      - name: Drive the app
+        run: |
+          APP=$(find "$PWD/build" -maxdepth 4 -type f \( -name dect2 -o -name OnAir \) -perm +111 | head -1)
+          tools/ui_drive.sh "$APP" out search:new search:classic modes:new:1/4 modes:classic:2/4 buttons:new
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: uidrive-logs-macos, path: out, retention-days: 7, if-no-files-found: ignore }
