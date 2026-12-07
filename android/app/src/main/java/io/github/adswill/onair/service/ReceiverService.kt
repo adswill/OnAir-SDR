@@ -79,6 +79,12 @@ class ReceiverService : Service() {
                 return START_NOT_STICKY
             }
         }
+        if (stopWhileIdle(intent?.action, repo.state.value.phase)) {
+            // the Stop action after a process restart: nothing runs, so no locks; the notification only satisfies startForegroundService
+            AppLog.i("service", "stop while idle, service ends")
+            stopSelf()
+            return START_NOT_STICKY
+        }
         acquireLocks()
         if (watch == null) watch = scope.launch {
             repo.state.map { Triple(it.phase, it.modeIndex, it.freqMhz) to it }.distinctUntilChanged { a, b -> a.first == b.first }.collect { (_, st) ->
@@ -137,6 +143,9 @@ class ReceiverService : Service() {
         const val CHANNEL_ID = "receiver"
         const val NOTIFICATION_ID = 1
         const val ACTION_STOP = "io.github.adswill.onair.STOP"
+
+        /** True for the Stop action when the receiver is already idle: the service ends without taking the wake and Wi-Fi locks. */
+        fun stopWhileIdle(action: String?, phase: Phase): Boolean = action == ACTION_STOP && phase == Phase.IDLE
 
         /**
          * The foreground-service types of a session: mediaPlayback always (the decoded audio); connectedDevice while a USB radio is the

@@ -158,6 +158,7 @@ RFN(jstring, nativeUsbFeatures)(JNIEnv* e, jobject) {
 }
 
 RFN(jboolean, nativeUsbAttach)(JNIEnv* e, jobject, jstring name, jstring kind, jint fd, jint vid, jint pid, jstring manufacturer, jstring product, jstring serial) {
+    if (fd < 0) return JNI_FALSE;
     UsbFdRadio r;
     r.name = jstr(e, name); r.kind = jstr(e, kind); r.fd = fd; r.vid = vid; r.pid = pid;
     r.manufacturer = jstr(e, manufacturer); r.product = jstr(e, product); r.serial = jstr(e, serial);

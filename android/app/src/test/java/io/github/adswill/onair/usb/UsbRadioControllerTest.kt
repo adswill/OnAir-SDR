@@ -24,12 +24,13 @@ class UsbRadioControllerTest {
         val asked = ArrayList<String>()
         val conns = ArrayList<FakeConn>()
         private var nextFd = 40
+        var badFd = false
         override fun devices() = plugged.values.toList()
         override fun hasPermission(name: String) = name in granted
         override fun requestPermission(name: String): Boolean { asked += name; return canAsk }
         override fun open(name: String): OpenedUsb? {
             if (openFails || name !in granted || name !in plugged) return null
-            return FakeConn(nextFd++, "SN-$name", log).also { conns += it; log += "open $name fd ${it.fd}" }
+            return FakeConn(if (badFd) -1 else nextFd++, "SN-$name", log).also { conns += it; log += "open $name fd ${it.fd}" }
         }
     }
 
@@ -168,5 +169,22 @@ class UsbRadioControllerTest {
         val c = UsbRadioController(b, FakeCore(ArrayList()))
         c.rescan()
         assertTrue(c.radios.value.isEmpty())
+    }
+
+    @Test fun aClosedConnectionDescriptorIsNeverAttached() = runTest {
+        val log = ArrayList<String>()
+        val b = FakeBackend(log).apply { plugged[rtl.name] = rtl; granted += rtl.name; badFd = true }
+        val core = FakeCore(log)
+        val c = UsbRadioController(b, core)
+        c.attached(rtl)
+        assertEquals(UsbRadioStatus.FAILED, c.radio(rtl.name)!!.status)
+        assertTrue(core.attached.isEmpty())
+        assertTrue(b.conns[0].closed)
+    }
+
+    @Test fun onlyNonNegativeDescriptorsAreUsable() {
+        assertTrue(AndroidUsbBackend.isUsableFd(0))
+        assertTrue(AndroidUsbBackend.isUsableFd(41))
+        assertTrue(!AndroidUsbBackend.isUsableFd(-1))
     }
 }
