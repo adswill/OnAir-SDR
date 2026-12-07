@@ -22,6 +22,8 @@ std::atomic<bool> gSending{false}, gAbort{false};
 std::thread gSender;
 double gStart = 0, gKeyUp = 0, gFreq = 0;
 float gPhase = 0, gLast = 0;
+bool gFm = false;      // narrow FM for an FM repeater
+float gAngle = 0;
 float gHist[65] = {};   // the last audio samples, for the Hilbert filter
 
 // one 8000 Hz audio sample to upper sideband baseband (a 65 tap Hilbert transformer)
@@ -37,11 +39,11 @@ std::complex<float> usb(float v) {
 }
 
 void begin(App& a, const char* mode) {
-    gFreq = dialHz(a);
+    gFreq = txHz(a);
     gStart = ImGui::GetTime();
     sw::TxStart t;
     t.freqHz = gFreq; t.modeId = mode; t.sampleRate = 8000;
-    t.bandwidthHz = std::string(mode) == "cw" ? 500 : 3000;
+    t.bandwidthHz = std::string(mode) == "cw" ? 500 : std::string(mode) == "fm" ? 8000 : 3000;
     t.powerW = std::min(st().setup.powerW, sw::limitsFor(gFreq).maxPowerW);
     if (!st().demo) sw::Client::instance().txStart(t);
 }
@@ -66,7 +68,8 @@ void pttHold(App& a, bool down) {
     if (down) {
         if (!st().demo && !gMic.start(dect2::AudioIn::Mic, 8000, "", 0, st().error)) return;
         gPtt = true; gPhase = 0;
-        begin(a, "usb");
+        begin(a, st().split.mode == "fm" && !st().split.id.empty() ? "fm" : "usb");
+        gFm = st().split.mode == "fm" && !st().split.id.empty(); gAngle = 0;
     } else {
         gPtt = false;
         gMic.stop();
@@ -126,7 +129,12 @@ void txPump(App&) {
     for (int n; (n = gMic.readAvailable(in, 512)) > 0;)
         for (int i = 0; i < n; i++) {
             const float v = 0.5f * (in[2 * i] + in[2 * i + 1]);
-            for (gPhase += step; gPhase >= 1.f; gPhase -= 1.f) out.push_back(usb(std::clamp(0.5f * (v + gLast), -1.f, 1.f)));
+            for (gPhase += step; gPhase >= 1.f; gPhase -= 1.f) {
+                const float x = std::clamp(0.5f * (v + gLast), -1.f, 1.f);
+                if (!gFm) { out.push_back(usb(x)); continue; }
+                gAngle = std::remainder(gAngle + 6.2831853f * 2000.f * x / 8000.f, 6.2831853f);   // 2 kHz deviation fits 8 kS/s
+                out.push_back(std::polar(1.f, gAngle));
+            }
             gLast = v;
         }
     if (!out.empty()) sw::Client::instance().txIq(out.data(), out.size());

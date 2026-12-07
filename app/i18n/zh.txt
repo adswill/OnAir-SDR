@@ -12764,6 +12764,15 @@ SEND INTO SKYWAVE	发送到 Skywave
 Bots	机器人
 Players	玩家
 %.0f km, bearing %.0f	%.0f 公里，方位 %.0f
+Geostationary, linear	静止轨道，线性
+Low orbit, FM	低轨道，FM
+Visible, %.0f deg	可见，%.0f 度
+Not visible	不可见
+No pass soon	近期无过境
+Pass ends in %.0f min	过境还剩 %.0f 分钟
+Pass in %.0f min	%.0f 分钟后过境
+DOWN	下行
+UP	上行
 Sky conditions	空间天气
 Solar flux	太阳通量
 K index	K 指数

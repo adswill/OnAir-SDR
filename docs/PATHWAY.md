@@ -2751,3 +2751,7 @@ Into integ-52: fix52-issues (issue fixes and the 19 pull requests of main), PACT
 ## 2026-12-08 - SSTV editor: quick text
 
 Text presets with live variables and saved user presets, reply template with the last received picture, outline, colour swatches, nine anchors, corner resize, undo and redo. test_ham_sstveditor and the gate pass.
+
+## 2026-12-08 Skywave: Satellites panel
+
+Satellite list with uplink, downlink, visibility and next pass; one click works split (dial is the downlink, transmit goes to the uplink), geostationary bandplan strip, UP/DOWN row. Voice is narrow FM on the FM repeater. Checked on demo data only.
