@@ -4,6 +4,7 @@
 // RF camera: angle <-> pixel mapping and the two-landmark calibration, sub-band analysis (two transmitters on different frequencies keep their
 // own bearing and frequency, the band filter drops one), the heat map blend and the marker layout.
 #include "dect2/df/rfcam.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -80,6 +81,25 @@ int main() {
     CamResult rn = analyse(nf, arr, F, FS, co);
     bool quiet = true; for (const CamPeak& pk : rn.peaks) if (pk.strength > 0.2) quiet = false;
     CHECK(quiet, "noise gives no strong peaks");
+
+    // two channels (a dual-channel SDR): the noise is the second eigenvalue, so the camera still sees the transmitter
+    {
+        Array a2 = Array::ula(2, 0.5 * LAM);
+        SimConfig s2; s2.array = a2; s2.freqHz = F; s2.sampleRate = FS; s2.seed = 9;
+        SimSource t; t.bearingDeg = 60; t.snrDb = 20; t.offsetHz = 10e3; t.bandwidthHz = 6e3; t.seed = 3;
+        s2.sources = {t};
+        SimMultiChannelSource src2(s2);
+        Frame f2; src2.read(f2, 4096);
+        CamResult r2 = analyse(f2, a2, F, FS, co);
+        double wmax = 0; for (const auto& bd : r2.bands) wmax = std::max(wmax, bd.weight);
+        CHECK(wmax > 0.3 && !r2.spectrum.empty(), "2 channels: band weight %.2f, spectrum %zu", wmax, r2.spectrum.size());
+        // the band SNR is the signal over the noise, not signal-plus-noise: noise alone reads about 0 dB
+        SimConfig sq = s2; sq.sources.clear();
+        SimMultiChannelSource qs(sq); Frame fq; qs.read(fq, 4096);
+        CamResult rq = analyse(fq, a2, F, FS, co);
+        double qmax = -99; for (const auto& bd : rq.bands) qmax = std::max(qmax, bd.snrDb);
+        CHECK(qmax < 3.0, "noise-only band SNR %.1f dB stays under 3", qmax);
+    }
 
     // heat map
     View hv; hv.w = 360; hv.h = 4; hv.hfovDeg = 360; hv.proj = Projection::Equirect; hv.centerAzDeg = 180;   // column x is azimuth x

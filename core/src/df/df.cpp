@@ -229,7 +229,7 @@ Result estimate(const CMat& r0, const Array& arr0, double lambda, const Options&
     res.eigenvalues = ev;
     double tr = 0; for (double e : ev) tr += std::max(e, 0.0);
     res.coherence = tr > 0 ? ev[0] / tr : 0;
-    int m = opt.sources > 0 ? opt.sources : estimateSources(ev, 100);
+    int m = opt.sources > 0 ? opt.sources : estimateSources(ev, std::max(opt.snapshots, 2));
     m = std::min(std::max(m, 1), n - 1);
     res.sourcesUsed = m;
 

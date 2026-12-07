@@ -729,6 +729,27 @@ std::vector<uint8_t> Receiver::reject(uint8_t reason) {
     return encode(r);
 }
 
+// keep the unfinished transfer for a resume, within the caps: the oldest held ones are dropped (and logged) beyond them
+void Receiver::hold() {
+    Held h;
+    h.buf = std::move(buf_);
+    h.have = have_;
+    h.seq = ++holdSeq_;
+    buf_.clear();
+    have_.clear();
+    held_[key_] = std::move(h);
+    for (;;) {
+        uint64_t total = 0;
+        for (const auto& kv : held_) total += kv.second.buf.size();
+        if ((int)held_.size() <= std::max(cfg_.maxHeldSessions, 0) && total <= cfg_.maxHeldBytes) break;
+        auto oldest = held_.begin();
+        for (auto it = held_.begin(); it != held_.end(); ++it)
+            if (it->second.seq < oldest->second.seq) oldest = it;
+        if (cfg_.log) cfg_.log("KAFT: held transfer dropped, cap reached (" + std::to_string(held_.size()) + " held, " + std::to_string(total) + " bytes)");
+        held_.erase(oldest);
+    }
+}
+
 std::vector<uint8_t> Receiver::onCtrl(const std::vector<uint8_t>& msg, double esN0Db) {
     switch (msgType(msg)) {
     case (int)MsgType::Open: {
@@ -749,10 +770,7 @@ std::vector<uint8_t> Receiver::onCtrl(const std::vector<uint8_t>& msg, double es
         const bool again = (state_ == State::Accepted || state_ == State::Started) && key == key_ && o.session == session_;
         if (!again) {
             if ((state_ == State::Accepted || state_ == State::Started) && !complete_) {
-                Held h;
-                h.buf = std::move(buf_);
-                h.have = have_;
-                held_[key_] = std::move(h);
+                hold();
             }
             auto it = held_.find(key);
             if (it != held_.end()) {
@@ -760,7 +778,7 @@ std::vector<uint8_t> Receiver::onCtrl(const std::vector<uint8_t>& msg, double es
                 have_ = it->second.have;
                 held_.erase(it);
             } else {
-                buf_.assign((size_t)o.payloadSize, 0);
+                buf_.clear();   // grown as blocks arrive: an OPEN alone costs nothing
                 have_.clear();
             }
             key_ = key;
@@ -799,12 +817,7 @@ std::vector<uint8_t> Receiver::onCtrl(const std::vector<uint8_t>& msg, double es
         AbortMsg a;
         if (!decode(msg, a) || a.session != session_) return {};
         if ((state_ == State::Accepted || state_ == State::Started) && !complete_) {
-            Held h;
-            h.buf = std::move(buf_);
-            h.have = have_;
-            held_[key_] = std::move(h);
-            buf_.clear();
-            have_.clear();
+            hold();
         }
         state_ = State::Idle;
         return {};
@@ -854,8 +867,9 @@ std::vector<uint8_t> Receiver::onBurst(const RxBurst& b) {
         seenFrames++;
         for (const RxDataBlock& blk : fr.blocks) {
             const uint64_t end = (uint64_t)blk.blk.offset + blk.blk.data.size();
-            const bool ok = blk.ok && end <= buf_.size();
+            const bool ok = blk.ok && end <= open_.payloadSize;
             if (ok) {
+                if (end > buf_.size()) buf_.resize((size_t)end, 0);
                 if (!blk.blk.data.empty()) std::memcpy(buf_.data() + blk.blk.offset, blk.blk.data.data(), blk.blk.data.size());
                 have_.add(blk.blk.offset, end);
             }

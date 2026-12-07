@@ -64,6 +64,7 @@ struct Options {
     int smoothing = 0;              // ULA subarray size for spatial smoothing (0 = none)
     double gridStepDeg = 1.0;
     double loading = 1e-3;          // diagonal loading (fraction of the mean eigenvalue) for Capon
+    int snapshots = 100;            // samples behind the covariance (the MDL source count needs the real number)
     double compassOffsetDeg = 0;    // added to every result (array north vs true north)
 };
 

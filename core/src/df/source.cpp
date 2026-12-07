@@ -1,4 +1,5 @@
 #include "dect2/df/source.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -165,7 +166,7 @@ static bool jsonNum(const std::string& s, const char* key, double& v) {
     while (p < s.size() && (s[p] == ' ' || s[p] == '"')) p++;
     char* e = nullptr;
     v = strtod(s.c_str() + p, &e);
-    return e != s.c_str() + p;
+    return e != s.c_str() + p && std::isfinite(v);   // "nan" and "inf" parse with strtod and are not numbers here
 }
 
 ImportedBearing parseKrakenDoaLine(const std::string& line) {
@@ -181,7 +182,8 @@ ImportedBearing parseKrakenDoaLine(const std::string& line) {
         for (auto k : ck) if (jsonNum(line, k, v)) { r.confidence = v > 1.0 ? v / 100.0 : v; break; }
         const char* fk[] = {"freq", "frequency", "freq_hz", "center_freq"};
         for (auto k : fk) if (jsonNum(line, k, v)) { r.freqHz = v < 1e5 ? v * 1e6 : v; break; }
-        if (jsonNum(line, "latitude", r.latDeg) && jsonNum(line, "longitude", r.lonDeg)) r.hasPos = true;
+        if (jsonNum(line, "latitude", r.latDeg) && jsonNum(line, "longitude", r.lonDeg) && std::fabs(r.latDeg) <= 90.0 && std::fabs(r.lonDeg) <= 180.0) r.hasPos = true;
+        r.confidence = std::clamp(r.confidence, 0.0, 1.0);
         return r;
     }
     // CSV: skip a leading timestamp (first field, large number), then bearing, confidence
@@ -191,12 +193,12 @@ ImportedBearing parseKrakenDoaLine(const std::string& line) {
     while (std::getline(ss, tok, ',')) {
         char* e = nullptr;
         double x = strtod(tok.c_str(), &e);
-        if (e != tok.c_str()) f.push_back(x);
+        if (e != tok.c_str() && std::isfinite(x)) f.push_back(x);
     }
     size_t i = (!f.empty() && f[0] > 1e8) ? 1 : 0;
     if (f.size() < i + 1) return r;
     r.bearingDeg = wrap360(f[i]); r.ok = true;
-    if (f.size() > i + 1) r.confidence = f[i + 1] > 1.0 ? f[i + 1] / 100.0 : f[i + 1];
+    if (f.size() > i + 1) r.confidence = std::clamp(f[i + 1] > 1.0 ? f[i + 1] / 100.0 : f[i + 1], 0.0, 1.0);
     return r;
 }
 
