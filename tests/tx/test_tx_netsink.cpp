@@ -5,8 +5,10 @@
 // known signal and the IQ stream source (source_iqstream.cpp) gives it back intact, with the sample rate and the centre frequency of the sender in
 // its state. Also: the packet header, the two sources in the radio list with their default address, a mono / stereo sound-card sink that refuses
 // nothing it should take (opened only where a device exists), and the sink's refusals (bad port, a name that is not found).
+#include "../../core/src/net/netcompat.h"
 #include "../../core/src/source/native_common.h"
 #include "dect2/net/netradio.h"
+#include "dect2/tx/tx.h"
 #include "dect2/tx/tx_iqstream.h"
 #include "dect2/tx/tx_netsink.h"
 #include <atomic>
@@ -17,6 +19,7 @@
 #ifndef _WIN32
 #include <csignal>
 #endif
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -102,6 +105,105 @@ void roundTrip(bool udp, int port) {
     CHECK(nc.counters->samples.load() > 4000, "the sink counted what it sent");
     sink->close();
 }
+
+// Stands in for SimTX's "GNU Radio IQ" source: it listens, takes one connection and keeps the bytes
+struct Listener {
+    sock_t ls = kBadSock;
+    std::atomic<sock_t> peer{kBadSock};
+    int port = 0;
+    std::atomic<bool> run{true};
+    std::mutex mu;
+    std::vector<uint8_t> got;
+    std::thread th;
+    Listener() {
+        netInit();
+        ls = socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+        socklen_t l = sizeof a;
+        if (bind(ls, (sockaddr*)&a, sizeof a) == 0 && listen(ls, 1) == 0 && getsockname(ls, (sockaddr*)&a, &l) == 0) port = ntohs(a.sin_port);
+        th = std::thread([this] {
+            while (run) {
+                if (peer == kBadSock) {
+                    if (sockWait(ls, false, 20) > 0) peer = accept(ls, nullptr, nullptr);
+                    continue;
+                }
+                if (sockWait(peer, false, 20) <= 0) continue;
+                uint8_t b[65536];
+                const long long r = sockRecv(peer, b, sizeof b);
+                if (r <= 0) break;
+                std::lock_guard<std::mutex> lk(mu);
+                if (got.size() < (4u << 20)) got.insert(got.end(), b, b + r);
+            }
+        });
+    }
+    std::vector<cf32> samples() {
+        std::lock_guard<std::mutex> lk(mu);
+        std::vector<cf32> v(got.size() / sizeof(cf32));
+        if (!v.empty()) std::memcpy(v.data(), got.data(), v.size() * sizeof(cf32));
+        return v;
+    }
+    void hangUp() {
+        run = false;
+        if (th.joinable()) th.join();
+        if (peer != kBadSock) { sockClose(peer); peer = kBadSock; }
+        if (ls != kBadSock) { sockClose(ls); ls = kBadSock; }
+    }
+    ~Listener() { hangUp(); }
+};
+
+void listenerRaw() {
+    Listener srv;
+    CHECK(srv.port > 0, "the stand-in listens");
+    TxNetConfig nc;
+    nc.toListener = true; nc.port = srv.port; nc.modeId = "test";
+    nc.counters = std::make_shared<TxSinkCounters>();
+    auto sink = makeNetTxSink(nc);
+    TxTune t; t.centerHz = kCentre; t.sampleRate = kRate;
+    std::string err;
+    CHECK(sink->open(t, err), "connect to the listener: %s", err.c_str());
+    std::vector<cf32> blk(2000);
+    for (size_t i = 0; i < blk.size(); i++) blk[i] = pat(i);
+    for (int k = 0; k < 5; k++) CHECK(sink->write(blk.data(), blk.size(), err), "write: %s", err.c_str());
+    CHECK(eventually([&] { return srv.samples().size() >= 10000; }), "the samples arrive");
+    const auto v = srv.samples();
+    CHECK(v.size() == 10000 && isPattern(v) && v[0] == pat(0), "bare float32 IQ from the first byte, no header (%zu samples)", v.size());
+    CHECK(nc.counters->clients.load() == 1 && nc.counters->samples.load() == 10000, "counters");
+    // SimTX goes away: the session is told, it does not send into nothing
+    srv.hangUp();
+    bool failed = false;
+    for (int k = 0; k < 200 && !failed; k++) failed = !sink->write(blk.data(), blk.size(), err);
+    CHECK(failed && err.find("closed the connection") != std::string::npos, "a closed connection fails the write: %s", err.c_str());
+    sink->close();
+}
+
+// A mode whose generator sits below the middle of the IQ (AM stereo: 250 kHz) must arrive centred: SimTX puts the middle on its carrier
+void listenerCentred() {
+    const TxModeSpec* m = txModeById("cquam");
+    CHECK(m && txModeTuneOffsetHz(*m) != 0, "AM stereo still has a tuning offset");
+    if (!m) return;
+    Listener srv;
+    TxNetConfig nc;
+    nc.toListener = true; nc.port = srv.port; nc.modeId = m->id;
+    TxRequest q;
+    q.modeId = m->id;
+    q.tune.centerHz = 999e3;
+    q.tune.sampleRate = 48000;
+    TxSession s;
+    std::string err;
+    CHECK(s.start(makeNetTxSink(nc), q, {}, err), "start: %s", err.c_str());
+    CHECK(eventually([&] { return srv.samples().size() >= 24000; }), "half a second arrives");
+    s.stop();
+    const auto v = srv.samples();
+    if (v.size() < 24000) return;
+    std::complex<double> mean = 0;
+    double power = 0;
+    for (size_t i = 4800; i < 24000; i++) { mean += std::complex<double>(v[i]); power += std::norm(v[i]); }
+    mean /= 19200.0;
+    power /= 19200.0;
+    CHECK(power > 0 && std::norm(mean) > 0.3 * power, "the AM carrier sits at 0 Hz: carrier power %.4f of %.4f", std::norm(mean), power);
+}
 } // namespace
 
 int main() {
@@ -130,6 +232,19 @@ int main() {
     native::iqStreamSetFirstPacketMsForTest(3000);
     roundTrip(true, 17355);
     roundTrip(false, 17357);
+    listenerRaw();
+    listenerCentred();
+    CHECK(txListenerRate(0, 0) == 48000 && txListenerRate(0, 100000) == 192000 && txListenerRate(96000, 100000) == 96000, "listener rates");
+    {   // nothing listens: the message says what to do in SimTX
+        int port = 0;
+        { Listener gone; port = gone.port; }
+        TxNetConfig nc;
+        nc.toListener = true; nc.port = port;
+        auto s = makeNetTxSink(nc);
+        TxTune t; t.sampleRate = kRate;
+        std::string err;
+        CHECK(!s->open(t, err) && err.find("SimTX") != std::string::npos, "no listener: %s", err.c_str());
+    }
     // refusals
     {
         TxNetConfig nc;

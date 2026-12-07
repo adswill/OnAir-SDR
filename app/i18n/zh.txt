@@ -12377,7 +12377,7 @@ Names on the waterfall	瀑布图上的名称
 Needs an X-band dish, a down-converter and 40 Msps or more (RDAS is 30.72 Msym/s); recordings work too.	需要 X 波段天线锅、下变频器和 40 Msps 或更高的采样率（RDAS 为 30.72 Msym/s）；也可使用录音。
 Neighbour	邻区
 Neighbours it announces	它广播的邻区
-Network (to RX)	网络（到接收机）
+Network / SimTX	网络 / SimTX
 Network measurements only: no phone's identity or position is shown. The country / region names the network sends to phones are counted, never shown.	仅为网络测量：不显示任何手机的身份或位置。网络发给手机的国家 / 地区名称只计数，从不显示。
 Next / previous control	下一个 / 上一个控件
 Next window	下一个窗口
@@ -12449,7 +12449,7 @@ Segment	分段
 Send the editor picture	发送编辑器中的图片
 Sending to RX (TCP)	正在发送到接收机 (TCP)
 Sending to RX (UDP)	正在发送到接收机 (UDP)
-Sends the IQ over UDP or TCP to a receiver of OnAir SDR (on this computer or another): pick the source OnAir SDR TX there. The frequency and sample rate go along, so it tunes by itself.	通过 UDP 或 TCP 把 IQ 发送给 OnAir SDR 的接收机（在本机或另一台计算机上）：在那里选择源 OnAir SDR TX。频率和采样率会一并传送，因此它会自动调谐。
+Sends the IQ over UDP or TCP to a receiver of OnAir SDR (pick the source OnAir SDR TX there; the frequency and sample rate go along), or into SimTX.	通过 UDP 或 TCP 将 IQ 发送到 OnAir SDR 接收机（在那里选择信号源 OnAir SDR TX；频率和采样率会一起发送），或发送到 SimTX。
 Sends the signal over the network to a receiver of OnAir SDR: choose the source OnAir SDR TX there.	通过网络把信号发送给 OnAir SDR 的接收机：在那里选择源 OnAir SDR TX。
 Sends the sound of every mode to the output below as well as to the speaker: for a virtual audio cable that another program (fldigi, WSJT-X, DSD) reads.	除扬声器外，还把每个模式的声音发送到下面的输出：用于供其他程序（fldigi、WSJT-X、DSD）读取的虚拟音频线。
 Set volume to 100 %	将音量设为 100 %
@@ -12583,3 +12583,11 @@ Keys: R G Y B, arrows, Enter, Backspace, T. Buttons in the page can be clicked.	
 Page text	页面文字
 no text on this page	此页面没有文字
 The mechanical or narrow-bandwidth system: each has its own line count. Custom lets you set the lines and the pictures a second.	机械或窄带电视系统：每种都有自己的行数。选择“自定义”可设置行数和每秒图像数。
+OnAir SDR connects to SimTX (transmission source GNU Radio IQ) and sends it the IQ, as a GNU Radio TCP sink would. A GNU Radio TCP source in server mode takes it too.	OnAir SDR 连接到 SimTX（发射信号源 GNU Radio IQ）并向其发送 IQ，作用与 GNU Radio 的 TCP sink 相同。服务器模式的 GNU Radio TCP source 也可以接收。
+127.0.0.1: SimTX on this computer.	127.0.0.1：本机上的 SimTX。
+In SimTX: source GNU Radio IQ, IQ port %d, bandwidth %.0f Hz. Start it there first. SimTX sets the frequency.	在 SimTX 中：信号源选 GNU Radio IQ，IQ 端口 %d，带宽 %.0f Hz。请先在那里启动。频率由 SimTX 设置。
+Sending to SimTX	正在发送到 SimTX
+SEND TO SIMTX	发送到 SimTX
+Sends the signal into SimTX, which transmits it on its own frequency.	将信号送入 SimTX，由它在自己的频率上发射。
+SimTX on this computer	本机上的 SimTX
+Receive from SimTX: in SimTX open the Receive tab and press Start RX, then press Connect here. SimTX's public receiver is argon.simtx.net, port 1240.	从 SimTX 接收：在 SimTX 中打开 Receive 标签页并按 Start RX，然后在这里按“连接”。SimTX 的公共接收机是 argon.simtx.net，端口 1240。

@@ -2,9 +2,11 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/tx/tx_netsink.h"
+#include "dect2/source/offset_tune.h"
+#include "dect2/tx/tx.h"
 #include "dect2/tx/tx_iqstream.h"
 #include "dect2/audio/audioout.h"
-#include "../net/netcompat.h"
+#include "../net/tcp_client.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -43,7 +45,19 @@ public:
         seq_ = 0;
         if (cfg_.counters) { cfg_.counters->samples = 0; cfg_.counters->clients = 0; cfg_.counters->rateHz = rate_; }
         if (cfg_.port < 1 || cfg_.port > 65535) { err = "the port must be 1 to 65535"; return false; }
-        if (cfg_.udp) {
+        if (cfg_.toListener) {
+            const std::string host = cfg_.host.empty() ? "127.0.0.1" : cfg_.host;
+            std::string e;
+            sock_ = tcpConnect(host, cfg_.port, 3000, e);
+            if (sock_ == kBadSock) {
+                err = e + ". In SimTX choose the transmission source GNU Radio IQ with IQ port " + std::to_string(cfg_.port) + " and start it first, then send again";
+                return false;
+            }
+            sockSetNonBlocking(sock_, true);
+            const TxModeSpec* m = txModeById(cfg_.modeId);
+            mix_.set(m ? -txModeTuneOffsetHz(*m) : 0.0, rate_);   // the generator's signal sits tuneOffsetHz below the middle of the IQ
+            if (cfg_.counters) cfg_.counters->clients = 1;
+        } else if (cfg_.udp) {
             netInit();
             to_ = {};
             to_.sin_family = AF_INET;
@@ -70,8 +84,17 @@ public:
         }
         return true;
     }
-    bool write(const cf32* x, size_t n, std::string&) override {
-        if (cfg_.udp) {
+    bool write(const cf32* x, size_t n, std::string& err) override {
+        if (cfg_.toListener) {
+            if (sock_ == kBadSock) { err = "the connection is closed"; return false; }
+            iq_.assign(x, x + n);
+            mix_.mix(iq_.data(), n);
+            if (!sendBare((const char*)iq_.data(), n * sizeof(cf32))) {   // the host's float layout is little endian on every platform OnAir runs on
+                if (cfg_.counters) cfg_.counters->clients = 0;
+                err = "the program at " + cfg_.host + ":" + std::to_string(cfg_.port) + " closed the connection or stopped taking samples";
+                return false;
+            }
+        } else if (cfg_.udp) {
             for (size_t off = 0; off < n; off += kTxNetPairsPerPacket) {
                 pkt_.clear();
                 txIqPacket(x + off, std::min(kTxNetPairsPerPacket, n - off), seq_++, rate_, centre_, pkt_);
@@ -91,11 +114,31 @@ public:
         tcp_.reset();
     }
     double sampleRate() const override { return rate_; }
-    std::string name() const override { return cfg_.udp ? "network (UDP)" : "network (TCP)"; }
+    std::string name() const override { return cfg_.toListener ? "network (SimTX / GNU Radio)" : cfg_.udp ? "network (UDP)" : "network (TCP)"; }
     bool takesIq() const override { return true; }
     bool basebandOnly() const override { return true; }
 private:
+    // all the bytes, or false: the program is gone, or took nothing for two seconds (never blocks Stop for longer)
+    bool sendBare(const char* p, size_t n) {
+        int waited = 0;
+        while (n > 0) {
+            if (sockPeekClosed(sock_) == 0) return false;
+            const long long r = sockSend(sock_, p, n);
+            if (r > 0) { p += r; n -= (size_t)r; waited = 0; continue; }
+#ifdef _WIN32
+            if (WSAGetLastError() != WSAEWOULDBLOCK) return false;
+#else
+            if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) return false;
+#endif
+            if (waited >= 2000) return false;
+            sockWait(sock_, true, 50);
+            waited += 50;
+        }
+        return true;
+    }
     TxNetConfig cfg_;
+    OffsetMixer mix_;
+    std::vector<cf32> iq_;
     double rate_ = 1e6, centre_ = 0;
     Pacer pace_;
     sock_t sock_ = kBadSock;
@@ -150,6 +193,13 @@ private:
 };
 
 } // namespace
+
+double txListenerRate(double chosenHz, double minHz) {
+    if (chosenHz > 0) return chosenHz;
+    for (double r : {48000.0, 96000.0, 192000.0, 250000.0, 500000.0, 1e6, 2e6, 5e6, 10e6})
+        if (r >= minHz) return r;
+    return minHz;
+}
 
 std::unique_ptr<TxSink> makeNetTxSink(const TxNetConfig& c) { return std::make_unique<NetTxSink>(c); }
 std::unique_ptr<TxSink> makeAudioTxSink(const TxAudioConfig& c) { return std::make_unique<AudioTxSink>(c); }

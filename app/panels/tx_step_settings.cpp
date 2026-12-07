@@ -154,19 +154,28 @@ void destinationPanel(TxUi& s, const TxModeSpec& mode, bool running) {
         ImGui::TextDisabled("%s", "A microphone is written at its own speed; a WAV file is written as fast as it is made and the file is closed at its end.");
     }
     if (s.destKind == 2) {   // the network: a receiver of OnAir with the source "OnAir TX" takes it; the defaults need no typing on one computer
-        if (ImGui::RadioButton("UDP##nettx", s.netUdp)) { s.netUdp = true; pr.setB("tx.netUdp", true); }
+        auto pick = [&](bool simtx, bool udp) { s.netSimtx = simtx; s.netUdp = udp; pr.setB("tx.netSimtx", simtx); pr.setB("tx.netUdp", udp); };
+        if (ImGui::RadioButton("UDP##nettx", !s.netSimtx && s.netUdp)) pick(false, true);
         ImGui::SameLine();
-        if (ImGui::RadioButton("TCP##nettx", !s.netUdp)) { s.netUdp = false; pr.setB("tx.netUdp", false); }
+        if (ImGui::RadioButton("TCP##nettx", !s.netSimtx && !s.netUdp)) pick(false, false);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("UDP: sent to the address below, the receiver listens (start order does not matter). TCP: served on the address below, the receiver connects."));
+        ImGui::SameLine();
+        if (ImGui::RadioButton("SimTX##nettx", s.netSimtx)) pick(true, false);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("OnAir SDR connects to SimTX (transmission source GNU Radio IQ) and sends it the IQ, as a GNU Radio TCP sink would. A GNU Radio TCP source in server mode takes it too."));
         ImGui::SetNextItemWidth(160 * gUi);
-        if (ImGui::InputText(s.netUdp ? "Send to##nettx" : "Serve on##nettx", s.netHost, sizeof s.netHost)) pr.setS("tx.netHost", s.netHost);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", s.netUdp ? tr("127.0.0.1: the receiver on this computer. Another computer: its address.") : tr("127.0.0.1: this computer only. 0.0.0.0: any computer on the network can connect."));
+        if (ImGui::InputText(s.netSimtx ? "Connect to##nettx" : s.netUdp ? "Send to##nettx" : "Serve on##nettx", s.netHost, sizeof s.netHost)) pr.setS("tx.netHost", s.netHost);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", s.netSimtx ? tr("127.0.0.1: SimTX on this computer.") : s.netUdp ? tr("127.0.0.1: the receiver on this computer. Another computer: its address.") : tr("127.0.0.1: this computer only. 0.0.0.0: any computer on the network can connect."));
         ImGui::SameLine();
         ImGui::SetNextItemWidth(90 * gUi);
-        int port = s.netPort;
-        if (ImGui::InputInt("Port##nettx", &port, 0, 0)) { s.netPort = std::max(1, std::min(65535, port)); pr.setI("tx.netPort", s.netPort); }
+        int port = s.netSimtx ? s.simtxPort : s.netPort;
+        if (ImGui::InputInt("Port##nettx", &port, 0, 0)) {
+            port = std::max(1, std::min(65535, port));
+            if (s.netSimtx) { s.simtxPort = port; pr.setI("tx.simtxPort", port); }
+            else { s.netPort = port; pr.setI("tx.netPort", port); }
+        }
+        const double shown = s.netSimtx ? txListenerRate(s.netRateHz, bbMin) : s.netRateHz;
         char cur[48];
-        if (s.netRateHz > 0) snprintf(cur, sizeof cur, "%g ksps", s.netRateHz / 1e3); else snprintf(cur, sizeof cur, "%s", tr("Automatic"));
+        if (shown > 0) snprintf(cur, sizeof cur, "%g ksps", shown / 1e3); else snprintf(cur, sizeof cur, "%s", tr("Automatic"));
         ImGui::SetNextItemWidth(160 * gUi);
         if (ImGui::BeginCombo("Sample rate##nettx", cur)) {
             if (ImGui::Selectable(tr("Automatic"), s.netRateHz <= 0)) { s.netRateHz = 0; pr.setD("tx.netRateHz", 0); }
@@ -180,7 +189,11 @@ void destinationPanel(TxUi& s, const TxModeSpec& mode, bool running) {
             }
             ImGui::EndCombo();
         }
-        ImGui::TextDisabled("%s", tr("On the receiver choose the source OnAir SDR TX (UDP or TCP). The frequency above and the sample rate go with the signal."));
+        if (s.netSimtx) {
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextDisabled(tr("In SimTX: source GNU Radio IQ, IQ port %d, bandwidth %.0f Hz. Start it there first. SimTX sets the frequency."), s.simtxPort, shown);
+            ImGui::PopTextWrapPos();
+        } else ImGui::TextDisabled("%s", tr("On the receiver choose the source OnAir SDR TX (UDP or TCP). The frequency above and the sample rate go with the signal."));
     }
     if (s.destKind == 3) {   // a sound card (a cable into another radio, or a virtual audio cable)
         const std::vector<std::string> devs = AudioOut::devices();
@@ -217,7 +230,7 @@ void destinationPanel(TxUi& s, const TxModeSpec& mode, bool running) {
     if ((s.destKind == 2 || s.destKind == 3) && (running || s.sinkCounters)) {
         if (const TxSinkCounters* c = s.sinkCounters.get()) {
             const double sec = c->seconds();
-            if (s.destKind == 2 && !s.netUdp) ImGui::Text("%s %d:%02d, %d %s", running ? "Sending:" : "Sent:", (int)sec / 60, (int)sec % 60, c->clients.load(), c->clients.load() == 1 ? "receiver connected" : "receivers connected");
+            if (s.destKind == 2 && !s.netUdp && !s.netSimtx) ImGui::Text("%s %d:%02d, %d %s", running ? "Sending:" : "Sent:", (int)sec / 60, (int)sec % 60, c->clients.load(), c->clients.load() == 1 ? "receiver connected" : "receivers connected");
             else ImGui::Text("%s %d:%02d", running ? "Sending:" : "Sent:", (int)sec / 60, (int)sec % 60);
         }
     }
@@ -312,11 +325,11 @@ void stepSettings(App& a, TxUi& s, const DeviceInfo* radio, int conflict, const 
     ImGui::BeginDisabled(running);
     {
         const int cur = s.destKind == 1 ? 2 : s.destKind == 2 ? 3 : s.destKind == 3 ? 4 : s.dryRun ? 1 : 0;
-        const char* names[] = {tr("Radio"), tr("Dummy load (test, no RF)"), tr("IQ file"), tr("Network (to RX)"), tr("Sound card")};
+        const char* names[] = {tr("Radio"), tr("Dummy load (test, no RF)"), tr("IQ file"), tr("Network / SimTX"), tr("Sound card")};
         const char* tips[] = {tr("The signal goes to the transmit radio below. TRANSMIT needs ARM first."),
                               tr("Runs the signal generator at the radio's sample rate into nothing: no radio is opened and nothing is sent. The preview, meters and log show what would go out."),
                               tr("Writes the same IQ to a file instead (SigMF, WAV, raw ...): no radio is needed."),
-                              tr("Sends the IQ over UDP or TCP to a receiver of OnAir SDR (on this computer or another): pick the source OnAir SDR TX there. The frequency and sample rate go along, so it tunes by itself."),
+                              tr("Sends the IQ over UDP or TCP to a receiver of OnAir SDR (pick the source OnAir SDR TX there; the frequency and sample rate go along), or into SimTX."),
                               tr("Plays the signal on a sound card or a virtual audio cable (left = I, right = Q), for a cable into another radio.")};
         for (int i = 0; i < 5; i++) {
             if (i) ImGui::SameLine();

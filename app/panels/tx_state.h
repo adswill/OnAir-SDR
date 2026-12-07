@@ -124,6 +124,8 @@ struct TxUi {
     bool netUdp = true;                      // network: UDP (sent to the address) or TCP (served on it, the receiver connects)
     char netHost[64] = "127.0.0.1";
     int netPort = kTxNetPort;
+    bool netSimtx = false;                   // network: connect to SimTX (or GNU Radio) and send it bare IQ, instead of serving an OnAir receiver
+    int simtxPort = 7355;                    // SimTX's suggested IQ Port, kept apart from the OnAir receiver's port
     double netRateHz = 0;                    // 0: the signal's own rate
     std::string soundDevice;                 // sound card: an output device by name; empty = the system default
     int soundRateHz = 48000;
