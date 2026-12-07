@@ -175,6 +175,7 @@ void listenerRaw() {
     bool failed = false;
     for (int k = 0; k < 200 && !failed; k++) failed = !sink->write(blk.data(), blk.size(), err);
     CHECK(failed && err.find("closed the connection") != std::string::npos, "a closed connection fails the write: %s", err.c_str());
+    CHECK(err.find("Bandwidth is " + std::to_string((int)kRate)) != std::string::npos, "the message names the rate SimTX has to be set to: %s", err.c_str());
     sink->close();
 }
 
@@ -203,6 +204,61 @@ void listenerCentred() {
     mean /= 19200.0;
     power /= 19200.0;
     CHECK(power > 0 && std::norm(mean) > 0.3 * power, "the AM carrier sits at 0 Hz: carrier power %.4f of %.4f", std::norm(mean), power);
+}
+// SimTX runs at what its Bandwidth field says, which can be far below what a generator works at (2700 Hz). The signal is resampled down, still centred,
+// and arrives at that pace from the start, not after seconds of buffering
+void listenerSlow() {
+    const TxModeSpec* m = txModeById("cquam");
+    if (!m) return;
+    Listener srv;
+    TxNetConfig nc;
+    nc.toListener = true; nc.port = srv.port; nc.modeId = m->id;
+    TxRequest q;
+    q.modeId = m->id;
+    q.tune.centerHz = 999e3;
+    q.tune.sampleRate = 2700;
+    TxSession s;
+    std::string err;
+    CHECK(s.start(makeNetTxSink(nc), q, {}, err), "start at 2700 Hz: %s", err.c_str());
+    const auto t0 = std::chrono::steady_clock::now();
+    CHECK(eventually([&] { return srv.samples().size() >= 5400; }), "two seconds of signal arrive");
+    const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    CHECK(took > 1.2 && took < 4.0, "sent at 2700 samples a second: 5400 samples took %.2f s", took);
+    const auto t1 = std::chrono::steady_clock::now();
+    s.stop();
+    CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count() < 1.5, "Stop is quick at a low rate");
+    const auto v = srv.samples();
+    if (v.size() < 5400) return;
+    std::complex<double> mean = 0;
+    double power = 0;
+    for (size_t i = 1350; i < 5400; i++) { mean += std::complex<double>(v[i]); power += std::norm(v[i]); }
+    mean /= 4050.0;
+    power /= 4050.0;
+    CHECK(power > 0.001 && std::norm(mean) > 0.3 * power, "the AM carrier survives the resampling and sits at 0 Hz: %.4f of %.4f", std::norm(mean), power);
+}
+
+// A mode wider than the typed rate is sent anyway (no limit on the rate), with a warning in the log; a network receiver of OnAir keeps the minimum
+void anyRateOnlyForSimtx() {
+    const TxModeSpec* m = txModeById("meteor");
+    CHECK(m != nullptr, "Meteor-M LRPT");
+    if (!m) return;
+    Listener srv;
+    TxNetConfig nc;
+    nc.toListener = true; nc.port = srv.port; nc.modeId = m->id;
+    TxRequest q;
+    q.modeId = m->id;
+    q.tune.sampleRate = 2700;
+    TxSession s;
+    std::string err;
+    CHECK(s.start(makeNetTxSink(nc), q, {}, err), "a wide mode at 2700 Hz still starts: %s", err.c_str());
+    bool warned = false;
+    for (const auto& l : s.log()) warned = warned || l.find("may not decode") != std::string::npos;
+    CHECK(warned, "and the log says it may not decode");
+    CHECK(eventually([&] { return srv.samples().size() >= 270; }), "samples arrive");
+    s.stop();
+    TxNetConfig udp;
+    udp.udp = true; udp.port = 17361;
+    CHECK(!s.start(makeNetTxSink(udp), q, {}, err) && err.find("needs at least") != std::string::npos, "UDP keeps the mode's minimum: %s", err.c_str());
 }
 } // namespace
 
@@ -234,6 +290,8 @@ int main() {
     roundTrip(false, 17357);
     listenerRaw();
     listenerCentred();
+    listenerSlow();
+    anyRateOnlyForSimtx();
     CHECK(txListenerRate(0, 0) == 48000 && txListenerRate(0, 100000) == 192000 && txListenerRate(96000, 100000) == 96000, "listener rates");
     {   // nothing listens: the message says what to do in SimTX
         int port = 0;

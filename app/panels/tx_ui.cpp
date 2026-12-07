@@ -150,6 +150,7 @@ void loadPayloadPrefs(TxUi& s) {
     snprintf(s.netHost, sizeof s.netHost, "%s", p.getS("tx.netHost", "127.0.0.1").c_str());
     s.netPort = std::max(1, std::min(65535, (int)p.getI("tx.netPort", kTxNetPort)));
     s.netRateHz = std::max(0.0, p.getD("tx.netRateHz", 0));
+    s.simtxRateHz = std::max(0.0, p.getD("tx.simtxRateHz", 0));
     s.netSimtx = p.getB("tx.netSimtx", false);
     s.simtxPort = std::max(1, std::min(65535, (int)p.getI("tx.simtxPort", 7355)));
     s.soundDevice = p.getS("tx.soundDevice", "");
@@ -211,7 +212,9 @@ TxRequest makeReq(const TxUi& s, const TxModeSpec& mode, bool carrier) {
     if (s.destKind == 1 && s.ifRateHz > 0) r.tune.sampleRate = s.ifRateHz;   // an IQ file: the rate the user chose
     if (s.destKind == 2 && s.netRateHz > 0) r.tune.sampleRate = s.netRateHz;   // the network: automatic (the signal's own rate) unless chosen
     if (s.destKind == 3) r.tune.sampleRate = s.soundRateHz;                    // a sound card: the card's rate
-    if (s.destKind == 2 && s.netSimtx) r.tune.sampleRate = txListenerRate(s.netRateHz, txMinRateHz(mode, TxRequest{}, true));   // SimTX has to be told the number; the panel shows the same one
+    if (s.destKind == 2 && s.netSimtx) r.tune.sampleRate = txListenerRate(s.simtxRateHz, txMinRateHz(mode, TxRequest{}, true));   // SimTX has to be told the number; the panel shows the same one
+    r.basebandSink = s.destKind != 0;                  // the preview uses these; a session takes them from its sink
+    r.anyRate = s.destKind == 2 && s.netSimtx;
     r.tune.gainDb = s.gainDb;
     r.tune.ampOn = s.ampOn;
     r.tune.channel = s.txCh < 0 ? 0 : s.txCh;

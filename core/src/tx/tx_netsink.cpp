@@ -91,7 +91,9 @@ public:
             mix_.mix(iq_.data(), n);
             if (!sendBare((const char*)iq_.data(), n * sizeof(cf32))) {   // the host's float layout is little endian on every platform OnAir runs on
                 if (cfg_.counters) cfg_.counters->clients = 0;
-                err = "the program at " + cfg_.host + ":" + std::to_string(cfg_.port) + " closed the connection or stopped taking samples";
+                char hz[32];
+                snprintf(hz, sizeof hz, "%.0f", rate_);
+                err = "the program at " + cfg_.host + ":" + std::to_string(cfg_.port) + " closed the connection or stopped taking samples. Check that SimTX's Bandwidth is " + hz + ", the sample rate being sent";
                 return false;
             }
         } else if (cfg_.udp) {
@@ -117,6 +119,7 @@ public:
     std::string name() const override { return cfg_.toListener ? "network (SimTX / GNU Radio)" : cfg_.udp ? "network (UDP)" : "network (TCP)"; }
     bool takesIq() const override { return true; }
     bool basebandOnly() const override { return true; }
+    bool anyRate() const override { return cfg_.toListener; }
 private:
     // all the bytes, or false: the program is gone, or took nothing for two seconds (never blocks Stop for longer)
     bool sendBare(const char* p, size_t n) {

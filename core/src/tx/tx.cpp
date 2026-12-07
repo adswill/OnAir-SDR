@@ -5,6 +5,8 @@
 #include "dect2/common/thread_name.h"
 #include "dect2/tx/tx.h"
 #include "dect2/tx/tx_shape.h"
+#include "dect2/tx/tx_netsink.h"
+#include "dect2/source/offset_tune.h"
 #include "dect2/tx/tx_control.h"
 #include "dect2/common/timecompat.h"
 #include "dect2/atsc/atsc_gen.h"
@@ -486,6 +488,18 @@ private:
     size_t pos_ = 0;
 };
 
+// moves a generator's signal: what sits at shiftHz comes out at 0 Hz
+class ShiftGen : public TxGenerator {
+public:
+    ShiftGen(std::unique_ptr<TxGenerator> in, double shiftHz) : in_(std::move(in)) { mix_.set(shiftHz, in_->sampleRate()); }
+    double sampleRate() const override { return in_->sampleRate(); }
+    bool finished() const override { return in_->finished(); }
+    void generate(cf32* out, size_t n) override { in_->generate(out, n); mix_.mix(out, n); }
+private:
+    std::unique_ptr<TxGenerator> in_;
+    OffsetMixer mix_;
+};
+
 // Switches between the payload and an unmodulated carrier (amplitude 1.0). The change is a 512-sample raised-cosine cross-fade, not a step, so that
 // pressing "Carrier tune" does not splatter. While the payload is on (the normal case) the samples pass through untouched.
 class CarrierGate : public TxGenerator {
@@ -849,7 +863,36 @@ static std::function<void(uint8_t*)> generatorMux(const TxRequest& r, double br)
     return src;
 }
 
+// A rate below the one the mode's generator works at (SimTX set to 2700, say): the signal is made at that rate, moved to the middle, filtered and
+// resampled down, then moved back where the sink expects it. What does not fit is filtered off instead of folding back.
+static std::unique_ptr<TxGenerator> makeSlowTxGenerator(const TxModeSpec& m, const TxRequest& r, double ownHz, double rateHz, std::string& err) {
+    TxRequest q = r;
+    q.anyRate = false;
+    q.basebandSink = true;
+    std::unique_ptr<TxGenerator> g = makeTxGenerator(m, q, ownHz, err);
+    const_cast<TxRequest&>(r).fileNote = q.fileNote;
+    if (!g) return nullptr;
+    const double off = txModeTuneOffsetHz(m);
+    if (off != 0) g = std::make_unique<ShiftGen>(std::move(g), -off);
+    auto resample = [&](double to) {
+        auto rg = std::make_unique<ResampledGen>(std::move(g), to);
+        const bool ok = rg->configure();
+        g = std::move(rg);
+        return ok;
+    };
+    bool ok = true;
+    if (ownHz > 192000 && rateHz < 48000) ok = resample(48000);   // two steps: one very large ratio would need a very long filter
+    ok = ok && resample(rateHz);
+    if (!ok) { char b[160]; snprintf(b, sizeof b, "%s cannot be resampled from %.3f to %.6f Msps", m.name, ownHz / 1e6, rateHz / 1e6); err = b; return nullptr; }
+    if (off != 0) g = std::make_unique<ShiftGen>(std::move(g), off);
+    return g;
+}
+
 std::unique_ptr<TxGenerator> makeTxGenerator(const TxModeSpec& m, const TxRequest& r, double rateHz, std::string& err) {
+    if (r.anyRate && rateHz > 0) {
+        const double own = txListenerRate(0, txMinRateHz(m, r, true));   // at least 48 kHz, and at least what the mode needs
+        if (rateHz < own - 0.5) return makeSlowTxGenerator(m, r, own, rateHz, err);
+    }
     if (m.stdMode == 125) return makeKavbTxGenerator(r, rateHz > 0 ? rateHz : m.nominalRateHz, err);   // KAVB: its own video-container transmitter at the radio's rate
     if (m.stdMode == 126) return makeKappTxGenerator(r, rateHz > 0 ? rateHz : m.nominalRateHz, err);   // KAPP: its own burst transmitter at the radio's rate
     if (m.stdMode == 127) return makeKaftTxGenerator(r, rateHz > 0 ? rateHz : m.nominalRateHz, err);   // KAFT: its own file transmitter at the radio's rate
@@ -1209,7 +1252,8 @@ std::string manualRateProblem(const TxModeSpec& m, const TxRequest& r, const TxR
         return b;
     }
     const double minimum = txMinRateHz(m, r, r.basebandSink);
-    if (!r.carrierTune && rate < minimum) {
+    if (r.anyRate && rate < 100) return "TX sample rate must be at least 100 samples per second";
+    if (!r.carrierTune && !r.anyRate && rate < minimum) {
         snprintf(b, sizeof b, "%s needs at least %.6g Msps; requested TX rate is %.6g Msps", m.name, minimum / 1e6, rate / 1e6);
         return b;
     }
@@ -1278,6 +1322,7 @@ bool TxSession::start(std::unique_ptr<TxSink> sink, const TxRequest& r, const Tx
         rtPending_ = false; rtDone_ = false;
     }
     req_.basebandSink = sink_->basebandOnly();
+    req_.anyRate = sink_->anyRate();
     const std::string rateProblem = manualRateProblem(*mode, req_, lim);
     if (!rateProblem.empty()) { err = rateProblem; note("could not start: " + err); sink_.reset(); return false; }
     TxTune t = r.tune;
@@ -1354,7 +1399,8 @@ bool TxSession::start(std::unique_ptr<TxSink> sink, const TxRequest& r, const Tx
         return false;
     }
     gen_ = std::make_unique<CarrierGate>(std::move(gen_), &carrierTune_, rate_);
-    maxQ_ = std::max<size_t>(8, (size_t)(rate_ * 0.25 / kBlock));
+    block_ = rate_ < 48000 ? std::max<size_t>(256, (size_t)(rate_ * 0.5)) : kBlock;   // at most about 0.7 s a block, whatever the rate
+    maxQ_ = std::max<size_t>(8, (size_t)(rate_ * 0.25 / (double)block_));
     running_ = true;
     started_ = true;
     if (!dry_ && sink_->name() != "IQ file") {   // a real transmission: the map guard holds the uploads and remembers what was sent (net/map_guard.h)
@@ -1366,6 +1412,10 @@ bool TxSession::start(std::unique_ptr<TxSink> sink, const TxRequest& r, const Tx
     snprintf(b, sizeof b, "%s %s on %s, %.3f Msps, gain %.1f dB%s, %s", dry_ ? "TEST (no RF)" : "TRANSMITTING", mode->name, mhzText(r.tune.centerHz).c_str(), rate_ / 1e6, r.tune.gainDb, r.tune.ampOn ? " + amplifier" : "",
              r.loop ? "until stopped" : (std::to_string(r.onceSeconds).substr(0, std::to_string(r.onceSeconds).find('.') + 2) + " s, one pass").c_str());
     note(b);
+    if (req_.anyRate && rate_ < txMinRateHz(*mode, req_, true)) {
+        snprintf(b, sizeof b, "%s needs about %.0f samples per second and %.0f are sent: only what lies within %.0f Hz either side of the middle gets through, so it may not decode", mode->name, txMinRateHz(*mode, req_, true), rate_, rate_ / 2);
+        note(b);
+    }
     if (req_.carrierTune) note("CARRIER TUNE (unmodulated, for adjusting the transmission — not a message)");
     gen_t_ = dect2::namedThread("onair-txgen", [this] { generatorLoop(); });
     send_t_ = dect2::namedThread("onair-txsend", [this] { senderLoop(); });
@@ -1399,7 +1449,7 @@ void TxSession::generatorLoop() {
     uint64_t made = 0;
     try {
         while (!stop_ && !senderDone_ && made < limit) {
-            const size_t n = (size_t)std::min<uint64_t>(kBlock, limit - made);
+            const size_t n = (size_t)std::min<uint64_t>(block_, limit - made);
             std::vector<cf32> blk;
             {
                 std::lock_guard<std::mutex> lk(mu_);
@@ -1447,9 +1497,9 @@ void TxSession::generatorLoop() {
 void TxSession::senderLoop() {
     const bool rt = sink_->realtime();
     // the radio is written in pieces of about 40 ms so that Stop and a retune are heard quickly, whatever the rate
-    const size_t piece = std::max<size_t>(1024, std::min<size_t>(kBlock, (size_t)(rate_ * 0.04)));
+    const size_t piece = std::max<size_t>(std::min<size_t>(1024, (size_t)(rate_ * 0.1) + 1), std::min<size_t>(block_, (size_t)(rate_ * 0.04)));
     {   // fill the queue before the first sample goes out, so that the start is not an underrun: about 150 ms of signal (at least 4 blocks, at most half the queue)
-        const size_t need = std::min<size_t>(maxQ_ / 2 + 1, std::max<size_t>(4, (size_t)std::ceil(rate_ * 0.15 / kBlock)));
+        const size_t need = std::min<size_t>(maxQ_ / 2 + 1, std::max<size_t>(4, (size_t)std::ceil(rate_ * 0.15 / (double)block_)));
         std::unique_lock<std::mutex> lk(mu_);
         cvOut_.wait_for(lk, std::chrono::seconds(5), [&] { return stop_ || genDone_ || q_.size() >= need; });
     }
@@ -1488,7 +1538,7 @@ void TxSession::senderLoop() {
         }
         if (stop_) break;
         if (blk.empty() && !underrun) break;   // the generator is done and the queue is empty: one pass finished
-        if (underrun) { blk.assign(kBlock / 8, cf32(0.f, 0.f)); under_++; }
+        if (underrun) { blk.assign(block_ / 8, cf32(0.f, 0.f)); under_++; }
         for (size_t off = 0; off < blk.size() && !stop_; off += piece) {
             const size_t m = std::min(piece, blk.size() - off);
             std::string e;

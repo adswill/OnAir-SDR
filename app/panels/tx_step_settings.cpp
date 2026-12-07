@@ -173,27 +173,42 @@ void destinationPanel(TxUi& s, const TxModeSpec& mode, bool running) {
             if (s.netSimtx) { s.simtxPort = port; pr.setI("tx.simtxPort", port); }
             else { s.netPort = port; pr.setI("tx.netPort", port); }
         }
-        const double shown = s.netSimtx ? txListenerRate(s.netRateHz, bbMin) : s.netRateHz;
-        char cur[48];
-        if (shown > 0) snprintf(cur, sizeof cur, "%g ksps", shown / 1e3); else snprintf(cur, sizeof cur, "%s", tr("Automatic"));
-        ImGui::SetNextItemWidth(160 * gUi);
-        if (ImGui::BeginCombo("Sample rate##nettx", cur)) {
-            if (ImGui::Selectable(tr("Automatic"), s.netRateHz <= 0)) { s.netRateHz = 0; pr.setD("tx.netRateHz", 0); }
-            int nr = 0;
-            const double* rates = iqFileRates(nr);
-            for (int i = 0; i < nr; i++) {
-                if (rates[i] < bbMin - 1 || (rates[i] < 13000 && bbMin <= 0)) continue;
-                char lab[48];
-                snprintf(lab, sizeof lab, "%g ksps", rates[i] / 1e3);
-                if (ImGui::Selectable(lab, std::fabs(s.netRateHz - rates[i]) < 1)) { s.netRateHz = rates[i]; pr.setD("tx.netRateHz", s.netRateHz); }
+        if (s.netSimtx) {   // SimTX runs at what its Bandwidth field says, so any number can be typed here
+            const double shown = txListenerRate(s.simtxRateHz, bbMin);
+            static double typed = 0;
+            static bool typing = false;
+            if (!typing) typed = shown;
+            ImGui::SetNextItemWidth(160 * gUi);
+            ImGui::InputDouble("Sample rate, Hz##simtx", &typed, 0, 0, "%.0f");
+            typing = ImGui::IsItemActive();
+            if (ImGui::IsItemDeactivatedAfterEdit()) {
+                s.simtxRateHz = typed >= 1 ? std::max(100.0, typed) : 0;   // 0: automatic again
+                pr.setD("tx.simtxRateHz", s.simtxRateHz);
             }
-            ImGui::EndCombo();
-        }
-        if (s.netSimtx) {
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The same number as SimTX's Bandwidth. 0: automatic."));
             ImGui::PushTextWrapPos(0);
             ImGui::TextDisabled(tr("In SimTX: source GNU Radio IQ, IQ port %d, bandwidth %.0f Hz. Start it there first. SimTX sets the frequency."), s.simtxPort, shown);
+            if (shown < 48000) ImGui::TextDisabled(tr("Only what lies within %.0f Hz either side of the middle gets through."), shown / 2);
+            if (shown < bbMin) ImGui::TextDisabled(tr("This mode needs about %.0f Hz: part of it is cut off and it may not decode."), bbMin);
             ImGui::PopTextWrapPos();
-        } else ImGui::TextDisabled("%s", tr("On the receiver choose the source OnAir SDR TX (UDP or TCP). The frequency above and the sample rate go with the signal."));
+        } else {
+            char cur[48];
+            if (s.netRateHz > 0) snprintf(cur, sizeof cur, "%g ksps", s.netRateHz / 1e3); else snprintf(cur, sizeof cur, "%s", tr("Automatic"));
+            ImGui::SetNextItemWidth(160 * gUi);
+            if (ImGui::BeginCombo("Sample rate##nettx", cur)) {
+                if (ImGui::Selectable(tr("Automatic"), s.netRateHz <= 0)) { s.netRateHz = 0; pr.setD("tx.netRateHz", 0); }
+                int nr = 0;
+                const double* rates = iqFileRates(nr);
+                for (int i = 0; i < nr; i++) {
+                    if (rates[i] < bbMin - 1 || (rates[i] < 13000 && bbMin <= 0)) continue;
+                    char lab[48];
+                    snprintf(lab, sizeof lab, "%g ksps", rates[i] / 1e3);
+                    if (ImGui::Selectable(lab, std::fabs(s.netRateHz - rates[i]) < 1)) { s.netRateHz = rates[i]; pr.setD("tx.netRateHz", s.netRateHz); }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::TextDisabled("%s", tr("On the receiver choose the source OnAir SDR TX (UDP or TCP). The frequency above and the sample rate go with the signal."));
+        }
     }
     if (s.destKind == 3) {   // a sound card (a cable into another radio, or a virtual audio cable)
         const std::vector<std::string> devs = AudioOut::devices();

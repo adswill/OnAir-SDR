@@ -127,6 +127,7 @@ struct TxUi {
     bool netSimtx = false;                   // network: connect to SimTX (or GNU Radio) and send it bare IQ, instead of serving an OnAir receiver
     int simtxPort = 7355;                    // SimTX's suggested IQ Port, kept apart from the OnAir receiver's port
     double netRateHz = 0;                    // 0: the signal's own rate
+    double simtxRateHz = 0;                  // typed to match SimTX's Bandwidth; 0: automatic
     std::string soundDevice;                 // sound card: an output device by name; empty = the system default
     int soundRateHz = 48000;
     bool soundMono = false;                  // false: left = I, right = Q

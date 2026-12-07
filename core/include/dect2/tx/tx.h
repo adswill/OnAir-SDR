@@ -181,6 +181,7 @@ struct TxRequest {
     double lat = 0, lon = 0;       // AIS / APRS position
     bool reverse = false;          // RTTY: mark is the upper tone
     bool basebandSink = false;     // set by the session from the sink (TxSink::basebandOnly): the minimum rate is the mode's own bandwidth, not an SDR radio's
+    bool anyRate = false;          // set by the session from the sink (TxSink::anyRate): any sample rate is taken; what does not fit in it is filtered off
     bool carrierTune = false;      // unmodulated carrier at DC (IF centre); payload generator is bypassed. Not persisted.
     int audioSrc = 2;              // 0 microphone, 1 file (WAV/MP3), 2 1 kHz tone, 3 silence. Mic is opened only when transmitting.
     std::string audioDevice;       // empty = default input
@@ -320,6 +321,7 @@ private:
     std::condition_variable cvIn_, cvOut_;
     std::deque<std::vector<cf32>> q_;
     size_t maxQ_ = 8;
+    size_t block_ = 0;             // samples in a queued block: smaller at low rates, so that the queue stays a few seconds long
     std::thread gen_t_, send_t_;
     std::vector<std::string> log_;
     std::string error_;
