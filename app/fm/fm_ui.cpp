@@ -329,13 +329,13 @@ static void fmSavedPanel(App& a) {
                 }
             } else {
                 ImGui::AlignTextToFramePadding();
-                if (st.name.empty()) ImGui::TextDisabled("(click to name)"); else ImGui::TextUnformatted(st.name.c_str());
+                if (st.name.empty()) ImGui::TextDisabled("%s", tr("(click to name)")); else ImGui::TextUnformatted(st.name.c_str());
                 if (ImGui::IsItemClicked()) { S.editing = (int)i; S.focus = true; snprintf(S.name, sizeof S.name, "%s", st.name.c_str()); }
                 if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) askDelete((int)i);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Click to rename; right-click to remove."));
             }
             ImGui::TableNextColumn();   // remove
-            if (iconFlat(Ic::Cross, "Remove this station")) askDelete((int)i);
+            if (iconFlat(Ic::Cross, tr("Remove this station"))) askDelete((int)i);
             ImGui::PopID();
         }
         ImGui::EndTable();
@@ -344,20 +344,20 @@ static void fmSavedPanel(App& a) {
 
     // confirmation before a station is removed. OpenPopup / BeginPopupModal run outside any PushID so their ids match.
     char popId[40];
-    snprintf(popId, sizeof popId, "Remove saved station##rx%d", a.rxId);
+    snprintf(popId, sizeof popId, "%s##rx%d", tr("Remove saved station"), a.rxId);
     if (S.askConfirm) { ImGui::OpenPopup(popId); S.askConfirm = false; }
     if (ImGui::BeginPopupModal(popId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         if (S.confirmDel >= 0 && S.confirmDel < (int)a.fmSaved.size()) {
             const FmSavedStation& st = a.fmSaved[(size_t)S.confirmDel];
-            ImGui::Text("Remove \"%s\" (%.1f MHz) from your saved stations?", st.name.empty() ? "unnamed station" : st.name.c_str(), st.mhz);
-        } else ImGui::TextUnformatted("Remove this saved station?");
+            ImGui::Text(tr("Remove \"%s\" (%.1f MHz) from your saved stations?"), st.name.empty() ? "unnamed station" : st.name.c_str(), st.mhz);
+        } else ImGui::TextUnformatted(tr("Remove this saved station?"));
         ImGui::Spacing();
-        if (ImGui::Button("Delete", ImVec2(90 * gUi, 0))) {
+        if (ImGui::Button(tr("Delete"), ImVec2(90 * gUi, 0))) {
             if (fmSavedRemove(a.fmSaved, S.confirmDel)) { S.editing = -1; savePrefs(a); }
             S.confirmDel = -1; ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine(0, 8 * gUi);
-        if (ImGui::Button("Cancel", ImVec2(90 * gUi, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) { S.confirmDel = -1; ImGui::CloseCurrentPopup(); }
+        if (ImGui::Button(tr("Cancel"), ImVec2(90 * gUi, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) { S.confirmDel = -1; ImGui::CloseCurrentPopup(); }
         ImGui::EndPopup();
     }
     ImGui::Spacing();
@@ -782,7 +782,7 @@ void fmScanTab(App& a) {
     const bool run = a.engine.running();
     double lo = 87.0, hi = 108.0;
     fmScanPrefsRange(lo, hi);
-    { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("Surveys an FM range for carriers, then listens to each one and reads its name. About two minutes for 87 - 108 MHz."); ImGui::PopTextWrapPos(); }
+    { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("Surveys an FM range for carriers, then listens to each one and reads its name. About two minutes for 87 - 108 MHz.")); ImGui::PopTextWrapPos(); }
     {
         ImGui::BeginDisabled(s.running);
         float flo = (float)lo, fhi = (float)hi;

@@ -3762,3 +3762,8 @@ Could not write: 	Could not write:
 %.1f MHz sits %.0f kHz from a station %.0f dB stronger: expect splatter and poor RDS.	%.1f MHz sits %.0f kHz from a station %.0f dB stronger: expect splatter and poor RDS.
 Best heading %.0f deg, %.1f dB over the average, lobe about %.0f deg wide.	Best heading %.0f deg, %.1f dB over the average, lobe about %.0f deg wide.
 %zu readings; need 4 headings that go around the compass.	%zu readings; need 4 headings that go around the compass.
+(click to name)	(click to name)
+Remove this station	Remove this station
+Remove saved station	Remove saved station
+Remove "%s" (%.1f MHz) from your saved stations?	Remove "%s" (%.1f MHz) from your saved stations?
+Remove this saved station?	Remove this saved station?

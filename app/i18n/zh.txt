@@ -11546,3 +11546,8 @@ Could not write: 	无法写入：
 %.1f MHz sits %.0f kHz from a station %.0f dB stronger: expect splatter and poor RDS.	%.1f MHz 附近，距其 %.0f kHz 处有一个强 %.0f dB 的电台：可能出现邻道干扰并影响 RDS。
 Best heading %.0f deg, %.1f dB over the average, lobe about %.0f deg wide.	最佳方向 %.0f°，比平均电平高 %.1f dB，主瓣宽约 %.0f°。
 %zu readings; need 4 headings that go around the compass.	已记录 %zu 个读数；至少需要 4 个覆盖完整方位的方向。
+(click to name)	（点击输入名称）
+Remove this station	删除此电台
+Remove saved station	删除已保存的电台
+Remove "%s" (%.1f MHz) from your saved stations?	确定从已保存的电台中删除“%s”（%.1f MHz）吗？
+Remove this saved station?	确定删除此电台吗？
