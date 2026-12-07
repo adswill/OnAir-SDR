@@ -28,7 +28,7 @@ namespace dect2 {
 
 std::unique_ptr<ModeSynth> makeHdrSynth(const SynthConfig& cfg, double sampleRate);
 
-// What the test signal carries, for the tests
+// What the signal carries; the defaults are the test signal's
 struct HdrTestContent {
     std::string callSign = "WONR";
     std::string name = "OnAir HD";
@@ -50,8 +50,10 @@ struct HdrTestContent {
     std::string artName = "onair_logo.png";
     int trafficPort = 0x1100;      // a station data service listed in the SIG (traffic, nothing sent on it)
     std::string trafficName = "OnAir Traffic";
+    std::vector<uint8_t> logo;     // the picture sent as HD1's album art, PNG or JPEG; empty: the built-in one
 };
 const HdrTestContent& hdrTestContent();
+std::unique_ptr<ModeSynth> makeHdrSynth(const SynthConfig& cfg, double sampleRate, const HdrTestContent& content);   // the transmitter: the user's own texts
 const std::vector<uint8_t>& hdrTestLogoPng();    // the LOT image (a 64 x 64 palette PNG)
 
 } // namespace dect2

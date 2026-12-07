@@ -40,6 +40,19 @@ using namespace dect2;
 namespace {
 // The texts the core gives (the no-generator note, the radios' gain notes) come through tr() above; listed here so the translation files can be checked against the sources
 [[maybe_unused]] const char* const kCoreTexts[] = {
+    N_("Waveform"),
+    N_("MP1 and MP3 are the hybrid FM forms (MP3 adds a third programme); MA1 is hybrid AM, MA3 all-digital AM."),
+    N_("MP1 (FM)"),
+    N_("MP3 (FM)"),
+    N_("MA1 (AM)"),
+    N_("MA3 (AM)"),
+    N_("The station name the receiver shows (up to 12 characters)."),
+    N_("Song title"),
+    N_("The title in the first programme's song data."),
+    N_("The artist in the first programme's song data."),
+    N_("Logo image"),
+    N_("A PNG or JPEG of at most 64 KB, sent as the first programme's picture. Empty: the built-in logo."),
+    N_("The logo must be a PNG or JPEG file of at most 64 KB: the built-in logo is sent."),
     N_("this mode has no transmit generator"),
     N_("TX VGA 0 to 47 dB; the +14 dB amplifier has its own switch"),
     N_("the AD9361's TX attenuation shown as a gain: -89.75 dB (least power) to 0 dB (most)"),
