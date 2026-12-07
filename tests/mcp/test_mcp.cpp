@@ -429,6 +429,42 @@ static void testRecordingLimit(ServerHost& host, Server& s, const std::string& r
     std::filesystem::remove_all(recDir, ec);
 }
 
+// The IQ recorder stops by itself at its size cap; the server must say so instead of reporting a recording that no longer grows
+static void testRecordingCap(ServerHost& host, Server& s, const std::string& recDir) {
+    Client c{s};
+    bool err = false;
+    std::string txt;
+    c.call("start_receiver", obj(), &err, &txt);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    host.engine().setRecordMaxBytes(1u << 20);   // 1 MiB: reached at once
+    c.call("start_recording", obj().setStr("kind", "iq").setNum("max_seconds", 60), &err, &txt);
+    CHECK(!err, "start_recording with a small size cap: %s", txt.c_str());
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    Json r = c.call("get_recording_status", obj(), &err, &txt);
+    const Json* rec = r.get("recording");
+    CHECK(!err && rec && !rec->boolOr("recording", true) && rec->strOr("stopped_by_itself").find("size cap") != std::string::npos,
+          "the status says the recording stopped at the size cap: %s", txt.c_str());
+    CHECK(rec && rec->numOr("bytes", 0) >= (1u << 20) && rec->numOr("bytes", 0) < (8u << 20), "the status gives the file size: %s", txt.c_str());
+    const std::string file = rec ? rec->strOr("file") : std::string();
+    r = c.call("stop_recording", obj(), &err, &txt);
+    const Json* last = r.get("recording") ? r.get("recording")->get("last") : nullptr;
+    std::error_code ec;
+    const auto onDisk = std::filesystem::file_size(std::filesystem::path(recDir) / file, ec);   // after the stop: the file is closed
+    CHECK(!err && last && last->strOr("stopped_by_itself").find("size cap") != std::string::npos, "stop_recording reports the earlier stop: %s", txt.c_str());
+    CHECK(!ec && last && (double)onDisk == last->numOr("bytes", -1), "the reported size is the file's (%llu bytes): %s", (unsigned long long)onDisk, txt.c_str());
+    host.engine().setRecordMaxBytes(0);
+    c.call("start_recording", obj().setStr("kind", "iq").setNum("max_seconds", 60), &err, &txt);
+    r = c.call("get_recording_status", obj(), &err, &txt);
+    CHECK(!err && r.get("recording") && r.get("recording")->boolOr("recording", false) && !r.get("recording")->has("stopped_by_itself"),
+          "a new recording runs normally after a capped one: %s", txt.c_str());
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    c.call("stop_recording", obj(), &err, &txt);
+    r = c.call("get_recording_status", obj(), &err, &txt);
+    last = r.get("recording") ? r.get("recording")->get("last") : nullptr;
+    CHECK(last && !last->has("stopped_by_itself") && last->numOr("seconds", 0) > 0, "a recording ended by stop_recording has no stopped_by_itself: %s", txt.c_str());
+    std::filesystem::remove_all(recDir, ec);
+}
+
 static void testTxSwitch(ServerHost& host) {
     Options o;
     o.allowTx = true;
@@ -626,6 +662,7 @@ int main() {
     testToolList(s);
     testTools(host, s);
     testRecordingLimit(host, s, recDir);
+    testRecordingCap(host, s, recDir);
     testResourcesPrompts(s);
     testStdio(s);
     testHttp(s);
