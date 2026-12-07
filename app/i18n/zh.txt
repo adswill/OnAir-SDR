@@ -11588,3 +11588,31 @@ Scan Band III	扫描 Band III
 channel %d of %d	频道 %d / %d
 no station	未检测到电台
 reading name...	正在读取台名……
+On / off time scatter	脉冲接通/关断时间散点图
+Current burst	当前突发
+Last N bursts	最近 N 个突发
+All bursts	全部突发
+Log axes	对数坐标轴
+Copy every (on, off) pair in microseconds as CSV.	将每组接通/关断时间（单位：微秒）复制为 CSV。
+no pulses yet	尚未检测到脉冲
+%d points, %zu cluster(s), encoding: %s	%d 个采样点，%zu 个聚类，编码方式：%s
+on time (us)	接通时间（μs）
+off time (us)	关断时间（μs）
+on / off %.0f / %.0f us (%d, jitter %.0f%%)	接通/关断：%.0f / %.0f μs（%d 个点，抖动 %.0f%%）
+%d frames seen, none with a recognised pattern yet	已检测到 %d 帧，尚未识别出符合特征的编码模式
+no OOK frame yet	尚未检测到 OOK 帧
+waiting for data	等待数据
+%s, %d bits: %s, repeated %d time(s)	%s，%d 位：%s，重复 %d 次
+PWM (pulse width, fixed bit period)	PWM（脉冲宽度调制，位周期固定）
+PPM (pulse position, the gap is the bit)	PPM（脉冲位置调制，以间隔时间表示比特）
+Manchester (half-bit %.0f us)	曼彻斯特编码（半比特时间 %.0f μs）
+PCM / NRZ-like (unit %.0f us)	PCM / NRZ 类编码（时间单位 %.0f μs）
+modulation type	调制方式
+timing	时序参数
+frame	数据帧
+repeats of this frame	此帧重复次数
+frames seen	已检测帧数
+short pulse %.0f us, long pulse %.0f us, bit period %.0f us	短脉冲 %.0f μs，长脉冲 %.0f μs，位周期 %.0f μs
+pulse %.0f us, short gap %.0f us, long gap %.0f us	脉冲宽度 %.0f μs，短间隔 %.0f μs，长间隔 %.0f μs
+half-bit %.0f us, bit rate %.0f bit/s	半比特时间 %.0f μs，比特率 %.0f bit/s
+unit %.0f us (%.0f baud if one unit is a bit)	时间单位 %.0f μs（若一个单位对应一位，则波特率为 %.0f Bd）
