@@ -18,6 +18,7 @@ static void run(const char* name, Opts o, double minCorr) {
     const FaxImage ref = faxTestChart(faxImageWidth(o.ioc), o.lines, o.seed);
     const Quality q = compare(im, ref, 1);
     printf("%-26s height %d (want %d) state %d corr %.3f\n", name, im.height, o.lines + 1, st.state, q.meanCorr);
+    printf("  lines %d phasing %d lpm %d toneHz %.1f snr %.1f black %.1f\n", st.lines, st.phasingLines, st.lpm, st.toneHz, st.snrDb, st.blackHz);
     FCHECK(im.height == o.lines + 1, "%s: height %d, want %d (the stop tone ends the picture)", name, im.height, o.lines + 1);
     FCHECK(st.state == 3, "%s: state %d, want stopped", name, st.state);
     FCHECK(q.ok && q.meanCorr > minCorr, "%s: row correlation %.3f", name, q.meanCorr);

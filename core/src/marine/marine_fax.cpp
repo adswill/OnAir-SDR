@@ -556,7 +556,7 @@ struct FaxDecoder::State {
                 toneFired = toneKind;
                 const double fMean = toneFSum / toneRun;
                 if (toneKind == 3) onStopTone(toneOnset);
-                else onStartTone(toneKind, toneOnset, toneKeyed ? toneTune : fMean - (toneKind == 1 ? 300.0 : 675.0));
+                else onStartTone(toneKind, toneOnset, toneKeyed ? 0.0 : fMean - (toneKind == 1 ? 300.0 : 675.0));
             }
         }
     }
