@@ -607,7 +607,8 @@ void payloadPanel(TxUi& s, const TxModeSpec& mode, bool running) {
     if (id == "hell") hellFontRow();
     if (id == "cp16") cp16FontRow();
     if (id == "atsc3") ImGui::TextDisabled("%s", tr("ATSC 3.0 sends its own ROUTE / fMP4 test programme: there is no file or name to set."));
-    if (id == "hdr" || id == "cdr") ImGui::TextDisabled("%s", tr("This generator sends its built-in demo programme: there is nothing to type."));
+    if (id == "cdr") ImGui::TextDisabled("%s", tr("This generator sends its built-in demo programme: there is nothing to type."));
+    if (id == "hdr" && !s.fileNote.empty()) ImGui::TextWrapped("%s", tr(s.fileNote.c_str()));   // the logo file was refused
     if (id == "tetra") ImGui::TextDisabled("%s", tr("TETRA sends the downlink test pattern: there is nothing to type."));
     if (id == "marine" && std::string(s.subId) == "wefax") ImGui::TextDisabled("%s", tr("The weather fax sends its test chart (a custom image is not wired)."));
     if (k == TxPayloadKind::Ais || k == TxPayloadKind::AdsB) {
