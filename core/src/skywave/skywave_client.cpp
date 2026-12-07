@@ -36,6 +36,7 @@ Snapshot Client::snapshot() const { return {}; }
 #include <atomic>
 #include <bit>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -67,9 +68,10 @@ namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
 constexpr uint32_t kMaxPayload = 1u << 20;
-constexpr int kJsonFrame = 0, kIqFrame = 1, kAudioFrame = 2;
-constexpr size_t kMaxQueuedSamples = 384000;   // one second of IQ at the default rate; older samples are dropped
+constexpr int kJsonFrame = 0, kIqFrame = 1, kTxIqFrame = 3;
+constexpr size_t kMaxQueuedSamples = 768000;   // one second of IQ at the default rate; older samples are dropped
 constexpr size_t kMaxChat = 200;
+constexpr size_t kMaxWide = 32;                // other people's wide transmissions at once
 constexpr int kHelloMs = 15000;
 constexpr int kSendMs = 1000;                  // a send that makes no progress this long means the engine hangs
 
@@ -172,6 +174,12 @@ bool sendAll(sock_t s, const void* d, size_t n) {
     return true;
 }
 
+// a wide signal's id: the relay numbers them, so a number or a text
+std::string idOf(const Json& j) {
+    const Json* v = j.get("id");
+    return !v ? std::string() : v->isStr() ? v->str : v->dump();
+}
+
 uint32_t le32(const unsigned char* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
 
 struct Block {
@@ -192,7 +200,8 @@ struct Link {
     std::string token;
     Snapshot snap;
     Setup setup;
-    double tuneCentre = 0, tuneRate = 384000;
+    double tuneCentre = 0, tuneRate = 768000;
+    std::vector<WideSignal> wide;
     std::deque<Block> queue;
     size_t queued = 0;
 
@@ -225,7 +234,7 @@ struct Link {
         Json j = Json::object();
         j.setStr("type", "configure").setStr("callsign", s.callsign).setStr("grid", s.grid).setNum("lat", s.lat).setNum("lon", s.lon)
             .setStr("antenna", s.antenna).setNum("antennaHeightM", s.antennaHeightM).setNum("antennaAzimuthDeg", s.antennaAzimuthDeg)
-            .setStr("noise", s.noise).setNum("powerW", s.powerW);
+            .setStr("noise", s.noise).setNum("powerW", s.powerW).setStr("rxSite", s.rxSite);
         sendJson(j);
     }
     void sendTune() {
@@ -267,6 +276,7 @@ struct Link {
             setup = s;
             queue.clear();
             queued = 0;
+            wide.clear();
         }
         set(LinkState::Starting, "");
         if (!proc.spawn(path, "127.0.0.1:" + std::to_string(ntohs(a.sin_port)), token)) {
@@ -309,11 +319,13 @@ struct Link {
             snap.revision = rev + 1;
             queue.clear();
             queued = 0;
+            wide.clear();
         }
         cv.notify_all();
     }
 
     void fail(const char* why) {
+        { std::lock_guard<std::mutex> lk(mu); wide.clear(); }
         if (!stopping) set(LinkState::Failed, why);
         {
             std::lock_guard<std::mutex> lk(tx);
@@ -435,6 +447,22 @@ struct Link {
             snap.onAir = j.boolOr("onAir", snap.onAir);
             snap.playersOnline = (int)std::clamp(j.numOr("playersOnline", snap.playersOnline), 0.0, 1e9);
             snap.smeterDbm = j.numOr("smeterDbm", snap.smeterDbm);
+            snap.rxSite = j.strOr("rxSite", snap.rxSite);
+        } else if (type == "sites" && list && list->isArr()) {
+            snap.sites.clear();
+            for (const Json& o : list->arr)
+                snap.sites.push_back({o.strOr("id"), o.strOr("name"), o.numOr("lat", 0), o.numOr("lon", 0), (int)std::clamp(o.numOr("rtlPort", 0), 0.0, 65535.0)});
+        } else if (type == "wideBegin") {
+            WideSignal w;
+            w.id = idOf(j); w.from = j.strOr("from"); w.modeId = j.strOr("modeId");
+            const Json* params = j.get("params");
+            w.params = params && params->isObj() ? params->dump() : "{}";
+            w.freqHz = j.numOr("freqHz", 0); w.bandwidthHz = j.numOr("bandwidthHz", 0); w.signalDbm = j.numOr("signalDbm", -200);
+            std::erase_if(wide, [&](const WideSignal& o) { return o.id == w.id; });
+            if (wide.size() < kMaxWide) wide.push_back(std::move(w));
+        } else if (type == "wideEnd") {
+            const std::string id = idOf(j);
+            std::erase_if(wide, [&](const WideSignal& o) { return o.id == id; });
         } else if (type == "stations" && list && list->isArr()) {
             snap.stations.clear();
             for (const Json& o : list->arr) {
@@ -529,22 +557,37 @@ size_t Client::readIq(std::vector<std::complex<float>>& out, double& centerHz, d
     return n;
 }
 
-void Client::txStart(double freqHz, const std::string& mode, double powerW) {
+void Client::txStart(const TxStart& t) {
+    Json params;
+    std::string e;
+    if (!mcp::parseJson(t.params, params, e) || !params.isObj()) params = Json::object();
     Json j = Json::object();
-    j.setStr("type", "txStart").setNum("freqHz", freqHz).setStr("mode", mode).setNum("powerW", powerW);
+    j.setStr("type", "txStart").setNum("freqHz", t.freqHz).setNum("bandwidthHz", t.bandwidthHz).setNum("sampleRate", t.sampleRate)
+        .setNum("powerW", t.powerW).setStr("modeId", t.modeId).setBool("wide", t.wide).set("params", std::move(params));
     link().sendJson(j);
 }
 
-void Client::txAudio(const int16_t* samples, size_t n) {
+void Client::txIq(const std::complex<float>* samples, size_t n) {
+    auto s16 = [](float v) { return (uint16_t)(int16_t)std::lrintf(std::isfinite(v) ? std::clamp(v, -1.f, 1.f) * 32767.f : 0.f); };
     std::vector<unsigned char> b;
     while (n > 0) {
-        const size_t k = std::min<size_t>(n, kMaxPayload / 2);
-        b.resize(2 * k);
-        for (size_t i = 0; i < k; i++) { b[2 * i] = (unsigned char)(samples[i] & 0xFF); b[2 * i + 1] = (unsigned char)((uint16_t)samples[i] >> 8); }
-        if (!link().send(kAudioFrame, b.data(), b.size())) return;
+        const size_t k = std::min<size_t>(n, kMaxPayload / 4);
+        b.resize(4 * k);
+        for (size_t i = 0; i < k; i++) {
+            const uint16_t re = s16(samples[i].real()), im = s16(samples[i].imag());
+            b[4 * i] = (unsigned char)re; b[4 * i + 1] = (unsigned char)(re >> 8);
+            b[4 * i + 2] = (unsigned char)im; b[4 * i + 3] = (unsigned char)(im >> 8);
+        }
+        if (!link().send(kTxIqFrame, b.data(), b.size())) return;
         samples += k;
         n -= k;
     }
+}
+
+std::vector<WideSignal> Client::wideSignals() const {
+    Link& l = link();
+    std::lock_guard<std::mutex> lk(l.mu);
+    return l.wide;
 }
 
 void Client::txKey(bool down) {

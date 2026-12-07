@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// The Skywave engine link. This program is also the fake engine: the client starts it again with --connect, and the environment
+// variable SKYWAVE_TEST_ROLE says how it behaves.
+#include "../../core/src/net/netcompat.h"
+#include "dect2/skywave/skywave_client.h"
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace dect2;
+using namespace dect2::skywave;
+
+namespace {
+
+void setEnv(const char* k, const std::string& v) {
+#ifdef _WIN32
+    _putenv_s(k, v.c_str());
+#else
+    setenv(k, v.c_str(), 1);
+#endif
+}
+
+bool frame(sock_t s, int kind, const void* d, size_t n) {
+    std::string f(5, '\0');
+    for (int i = 0; i < 4; i++) f[i] = (char)(n >> (8 * i));
+    f[4] = (char)kind;
+    f.append((const char*)d, n);
+    return sockSend(s, f.data(), f.size()) == (long long)f.size();
+}
+bool json(sock_t s, const std::string& t) { return frame(s, 0, t.data(), t.size()); }
+
+bool readFrame(sock_t s, int& kind, std::string& p) {
+    auto all = [&](char* d, size_t n) {
+        while (n) { const long long k = sockRecv(s, d, n); if (k <= 0) return false; d += k; n -= (size_t)k; }
+        return true;
+    };
+    unsigned char h[5];
+    if (!all((char*)h, 5)) return false;
+    kind = h[4];
+    p.assign((size_t)h[0] | ((size_t)h[1] << 8) | ((size_t)h[2] << 16) | ((size_t)h[3] << 24), '\0');
+    return p.empty() || all(p.data(), p.size());
+}
+
+sock_t dial(int port) {
+    netInit();
+    const sock_t s = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons((uint16_t)port);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(s, (const sockaddr*)&a, sizeof a) != 0) exit(2);
+    return s;
+}
+
+int fakeEngine(const char* addr) {
+    const int port = atoi(strchr(addr, ':') + 1);
+    const std::string role = getenv("SKYWAVE_TEST_ROLE"), token = getenv("SKYWAVE_IPC_TOKEN");
+    sock_t s = dial(port);
+    if (role == "badtoken") {   // a stranger first: it must be dropped, and the real engine still taken
+        json(s, "{\"type\":\"hello\",\"token\":\"wrong\",\"version\":1}");
+        json(s, "{\"type\":\"status\",\"link\":\"online\",\"callsign\":\"INTRUDER\"}");
+        char c;
+        if (sockRecv(s, &c, 1) > 0) return 3;
+        sockClose(s);
+        s = dial(port);
+    }
+    json(s, "{\"type\":\"hello\",\"token\":\"" + token + "\",\"version\":1}");
+    int kind;
+    std::string p;
+    // configure, then the tune asked for before the connection
+    if (!readFrame(s, kind, p) || p.find("\"configure\"") == std::string::npos || p.find("N0CALL") == std::string::npos) return 4;
+    if (!readFrame(s, kind, p) || p.find("\"tune\"") == std::string::npos) return 5;
+    json(s, "{\"type\":\"status\",\"link\":\"online\",\"callsign\":\"N0CALL\",\"canTransmit\":true,\"playersOnline\":3,\"extra\":1}");
+    if (role == "oversize") {
+        const unsigned char h[5] = {0x01, 0x00, 0x10, 0x00, 0};   // 1 MiB + 1
+        sockSend(s, h, 5);
+        char c;
+        while (sockRecv(s, &c, 1) > 0) {}
+        return 0;
+    }
+    if (role == "exit") return 0;
+    json(s, "this is not JSON");
+    json(s, "{\"type\":\"stations\",\"list\":[{\"id\":\"a\",\"name\":\"Time\",\"freqHz\":10000000,\"onAir\":true}]}");
+    json(s, "{\"type\":\"sites\",\"list\":[{\"id\":\"europe\",\"name\":\"Europe\",\"rtlPort\":7372}]}");
+    json(s, "{\"type\":\"status\",\"link\":\"online\",\"rxSite\":\"europe\"}");
+    json(s, "{\"type\":\"wideBegin\",\"id\":7,\"from\":\"X1\",\"modeId\":\"dvbt\",\"params\":{\"text\":\"hi\"},\"freqHz\":2400100000,\"signalDbm\":-80}");
+    json(s, "{\"type\":\"wideBegin\",\"id\":8,\"modeId\":\"dab\"}");
+    json(s, "{\"type\":\"wideEnd\",\"id\":8}");
+    json(s, "{\"type\":\"sky\",\"sfi\":120,\"bands\":[{\"name\":\"20m\",\"state\":2}]}");
+    for (int i = 0; i < 250; i++) json(s, "{\"type\":\"chat\",\"room\":\"r\",\"from\":\"x\",\"text\":\"" + std::to_string(i) + "\",\"timeMs\":1}");
+    unsigned char iq[12 + 8] = {};
+    const double centre = 7100000;
+    memcpy(iq, &centre, 8);   // (the test hosts are little endian)
+    const uint32_t rate = 384000;
+    memcpy(iq + 8, &rate, 4);
+    const int16_t v[4] = {16384, -16384, 0, 32767};
+    memcpy(iq + 12, v, 8);
+    frame(s, 1, iq, sizeof iq);
+    // what the client sends is echoed back as a chat line, so the test can see it
+    while (readFrame(s, kind, p)) {
+        if (kind == 3) json(s, "{\"type\":\"chat\",\"from\":\"audio\",\"text\":\"" + std::to_string(p.size()) + "\"}");
+        else if (p.find("\"quit\"") != std::string::npos) return 0;
+        else if (p.find("\"txStart\"") != std::string::npos && p.find("\"wide\":true") != std::string::npos && p.find("\"callsign\":\"N0CALL\"") != std::string::npos) json(s, "{\"type\":\"chat\",\"from\":\"engine\",\"text\":\"txStart\"}");
+    }
+    return 0;
+}
+
+int fails = 0;
+#define CHECK(x) do { if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); fails++; } } while (0)
+
+template <class F> bool waitFor(F f) {
+    for (int i = 0; i < 1000; i++) {
+        if (f()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return false;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[1]) == "--connect") return fakeEngine(argv[2]);
+    Client& c = Client::instance();
+    std::string err;
+    Setup setup;
+    setup.callsign = "N0CALL";
+
+    setEnv("ONAIR_SKYWAVE_ENGINE", "no/such/engine");
+    CHECK(Client::enginePath().empty());
+    CHECK(!c.start(setup, err) && !err.empty());
+
+    setEnv("ONAIR_SKYWAVE_ENGINE", argv[0]);
+    for (const char* role : {"badtoken", "normal"}) {
+        setEnv("SKYWAVE_TEST_ROLE", role);
+        c.tune(7100000, 384000);
+        CHECK(c.start(setup, err));
+        std::vector<std::complex<float>> x;
+        double centre = 0, rate = 0;
+        CHECK(waitFor([&] { return c.readIq(x, centre, rate, 10) > 0; }));
+        CHECK(x.size() == 2 && centre == 7100000 && rate == 384000);
+        CHECK(x.size() == 2 && std::fabs(x[0].real() - 0.5f) < 1e-4f && std::fabs(x[0].imag() + 0.5f) < 1e-4f);
+        Snapshot s = c.snapshot();
+        CHECK(s.link == LinkState::Online && s.callsign == "N0CALL" && s.canTransmit && s.playersOnline == 3);
+        CHECK(s.stations.size() == 1 && s.stations[0].onAir && s.sky.sfi == 120 && s.sky.bands.size() == 1);
+        CHECK(s.chat.size() == 200 && s.chat.back().text == "249");
+        CHECK(s.rxSite == "europe" && s.sites.size() == 1 && s.sites[0].rtlPort == 7372);
+        const std::vector<WideSignal> w = c.wideSignals();
+        CHECK(w.size() == 1 && w[0].id == "7" && w[0].modeId == "dvbt" && w[0].params == "{\"text\":\"hi\"}" && w[0].signalDbm == -80);
+        TxStart t;
+        t.freqHz = 7100000; t.modeId = "ssb"; t.wide = true; t.params = "{\"callsign\":\"N0CALL\"}";
+        c.txStart(t);
+        CHECK(waitFor([&] { return c.snapshot().chat.back().text == "txStart"; }));
+        const std::complex<float> iq[40] = {};
+        c.txIq(iq, 40);
+        CHECK(waitFor([&] { return c.snapshot().chat.back().text == "160"; }));
+        c.stop();
+        CHECK(!c.running() && c.snapshot().link == LinkState::Off);
+    }
+    for (const char* role : {"oversize", "exit"}) {
+        setEnv("SKYWAVE_TEST_ROLE", role);
+        c.tune(7100000, 384000);
+        CHECK(c.start(setup, err));
+        CHECK(waitFor([&] { return c.snapshot().link == LinkState::Failed; }));
+        CHECK(!c.snapshot().reason.empty() && !c.running());
+        c.stop();
+    }
+    printf(fails ? "%d checks failed\n" : "skywave link: all checks passed\n", fails);
+    return fails ? 1 : 0;
+}
