@@ -2227,6 +2227,11 @@ if(DECT2_BUILD_TESTS)
   target_sources(test_mb_gh666 PRIVATE core/src/dsp/dsp_compat.cpp)
   target_compile_definitions(test_mb_gh666 PRIVATE DECT2_PORTABLE)
   add_test(NAME mb_gh666 COMMAND test_mb_gh666)
+  add_executable(test_mb_continuous tests/modebuilder/test_mb_continuous.cpp)   # a broadcast carrier that never drops, on from sample 0, decodes for good
+  target_link_libraries(test_mb_continuous PRIVATE dect2_modebuilder)
+  target_sources(test_mb_continuous PRIVATE core/src/dsp/dsp_compat.cpp)
+  target_compile_definitions(test_mb_continuous PRIVATE DECT2_PORTABLE)
+  add_test(NAME mb_continuous COMMAND test_mb_continuous)
 
   # automations: expression language, rules engine, Lua sandbox, templates, recipes
   add_executable(test_automation tests/automation/test_automation.cpp)
