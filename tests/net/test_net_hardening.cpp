@@ -66,6 +66,13 @@ static void testTunerHls() {
     CHECK(hasStatus(r, 404) || hasStatus(r, 503), "keyed playlist of an unknown service: %.20s", r.c_str());
     CHECK(nowS() - t0 < 3.0, "answered at once (%.1f s)", nowS() - t0);
     CHECK(t.stats().hlsPipelines == 0, "no pipeline for an unknown service (%d)", t.stats().hlsPipelines);
+    // the key must be the whole value of the key parameter: a query that only contains it is refused
+    CHECK(hasStatus(httpGet(port, "/hls/5/index.m3u8?x=sesamejunk"), 401), "key hidden in another parameter");
+    CHECK(hasStatus(httpGet(port, "/hls/5/index.m3u8?keyfoo=sesame"), 401), "longer parameter name");
+    CHECK(hasStatus(httpGet(port, "/hls/5/index.m3u8?xkey=sesame"), 401), "prefixed parameter name");
+    CHECK(hasStatus(httpGet(port, "/hls/5/index.m3u8?key=sesamejunk"), 401), "key with a tail");
+    CHECK(hasStatus(httpGet(port, "/hls/5/index.m3u8?key=sesam"), 401), "key cut short");
+    CHECK(!hasStatus(httpGet(port, "/hls/5/index.m3u8?a=1&key=sesame&b=2"), 401), "exact key among other parameters");
     t.stop();
 }
 
