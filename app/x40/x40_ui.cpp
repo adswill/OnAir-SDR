@@ -16,6 +16,7 @@
 #include "ui/theme.h"
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 bool notchAdd(App& a, double rfHz);
@@ -75,11 +76,14 @@ template <int V> void tab(App& a) {
         float halfBit = 0, unit = 0;
         char mod[96] = {}, data[160] = {};
         char translatedMod[128] = {};
-        if (t.headline == "waiting for data" || t.headline == "no OOK frame yet") ImGui::TextUnformatted(tr(t.headline.c_str()));
+        if (t.headline == "waiting for data") ImGui::TextUnformatted(tr("waiting for data"));
+        else if (t.headline == "no OOK frame yet") ImGui::TextUnformatted(tr("no OOK frame yet"));
         else if (std::sscanf(t.headline.c_str(), "%d frames seen, none with a recognised pattern yet", &seen) == 1)
             ImGui::Text(tr("%d frames seen, none with a recognised pattern yet"), seen);
         else if (std::sscanf(t.headline.c_str(), "%95[^,], %d bits: %159[^,], repeated %d time(s)", mod, &bits, data, &repeats) == 4) {
-            const char* translated = tr(mod);
+            const char* translated = mod[0] ? mod : ""; 
+            if (std::strcmp(mod, "PWM (pulse width, fixed bit period)") == 0) translated = tr("PWM (pulse width, fixed bit period)");
+            else if (std::strcmp(mod, "PPM (pulse position, the gap is the bit)") == 0) translated = tr("PPM (pulse position, the gap is the bit)");
             if (std::sscanf(mod, "Manchester (half-bit %f us)", &halfBit) == 1) {
                 std::snprintf(translatedMod, sizeof translatedMod, tr("Manchester (half-bit %.0f us)"), halfBit);
                 translated = translatedMod;
