@@ -12582,3 +12582,4 @@ ELAD FDM-DUO: a short-wave transceiver whose USB I/Q port gives 192 kHz of spect
 Keys: R G Y B, arrows, Enter, Backspace, T. Buttons in the page can be clicked.	按键：R G Y B、方向键、回车、退格、T。页面中的按钮可以点击。
 Page text	页面文字
 no text on this page	此页面没有文字
+The mechanical or narrow-bandwidth system: each has its own line count. Custom lets you set the lines and the pictures a second.	机械或窄带电视系统：每种都有自己的行数。选择“自定义”可设置行数和每秒图像数。
