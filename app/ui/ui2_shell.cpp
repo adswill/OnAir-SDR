@@ -141,7 +141,7 @@ void modeList(App& a) {
     auto textOn = [&](contrast::Rgb fill, ImVec4 t) { return col(rowtint::liftText(fill, rgb(t), look)); };
     const float sp = ImGui::GetStyle().ItemSpacing.y;   // the fills reach over the gap below a row, so a category reads as one block
     ImFont* semi = typo::fonts().semibold;
-    static char q[32] = "";
+    static char q[64] = "";
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##modeside", tr("search modes (FT8, LoRa, APRS...)"), q, sizeof q);
     if (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape)) q[0] = 0;

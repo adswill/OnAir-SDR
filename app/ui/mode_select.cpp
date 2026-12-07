@@ -105,7 +105,7 @@ bool modeMatches(const ModeDef& m, const char* q) {
 }
 // a search box at the top of a mode drop-down; returns the query
 const char* modeSearchBox() {
-    static char q[32] = "";
+    static char q[64] = "";
     if (ImGui::IsWindowAppearing()) { q[0] = 0; ImGui::SetKeyboardFocusHere(); }
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##modeq", tr("search (FT8, LoRa, APRS...)"), q, sizeof q);

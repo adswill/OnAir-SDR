@@ -160,7 +160,7 @@ void modePickerSheet(App& a, ImVec2 disp) {
     (void)disp;
     if (gOpenModes) { ImGui::OpenPopup("tsheet_full_modes"); gOpenModes = false; }
     if (!beginSheet("modes", tr("Mode"), true)) return;
-    static char q[48] = "";
+    static char q[64] = "";
     if (ImGui::IsWindowAppearing()) q[0] = 0;
     const float kb = keyboardAvailable() ? ImGui::CalcTextSize(tr("Keyboard")).x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetStyle().ItemSpacing.x : 0.f;
     ImGui::SetNextItemWidth(kb > 0 ? -kb : -FLT_MIN);
