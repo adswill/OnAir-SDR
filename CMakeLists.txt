@@ -3545,6 +3545,9 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_atsc3_rxqueue tests/atsc3/test_atsc3_rxqueue.cpp)   # the live input queue: stalls drop whole frames, the receiver goes on
   target_link_libraries(test_atsc3_rxqueue PRIVATE dect2core)
   add_test(NAME atsc3_rxqueue COMMAND test_atsc3_rxqueue)
+  add_executable(test_atsc3_rx_lifecycle tests/atsc3/test_atsc3_rx_lifecycle.cpp)   # #650: selectService against stop/start of the receiver
+  target_link_libraries(test_atsc3_rx_lifecycle PRIVATE dect2core)
+  add_test(NAME atsc3_rx_lifecycle COMMAND test_atsc3_rx_lifecycle)
 
   add_executable(test_scan_radios tests/engine/test_scan_radios.cpp)
   target_link_libraries(test_scan_radios PRIVATE dect2core)
