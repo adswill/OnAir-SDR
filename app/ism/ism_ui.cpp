@@ -30,6 +30,14 @@ struct State {
 State S;
 
 const char* const kKinds[] = {"All", "Weather", "TPMS", "Remote", "Energy", "Meter", "Sensor", "Z-Wave"};
+const char* const* kindLabels() {
+    static const char* const labels[] = {tr("All"), tr("Weather"), tr("TPMS"), tr("Remote"), tr("Energy"), tr("Meter"), tr("Sensor"), tr("Z-Wave")};
+    return labels;
+}
+const char* kindLabel(const std::string& kind) {
+    for (size_t i = 0; i < IM_ARRAYSIZE(kKinds); ++i) if (kind == kKinds[i]) return kindLabels()[i];
+    return tr("Unknown");
+}
 
 bool live(const App& a) { return a.rx.standard == 29; }   // the engine reports its standard code minus one
 
@@ -40,12 +48,14 @@ std::string hhmmss(int64_t t) {
 std::string ago(int64_t t) {
     if (t <= 0) return "-";
     const long d = (long)(std::time(nullptr) - t);
-    char b[32];
-    if (d < 60) snprintf(b, sizeof b, "%ld s", std::max(0L, d));
-    else if (d < 3600) snprintf(b, sizeof b, "%ld min", d / 60);
-    else snprintf(b, sizeof b, "%ld h", d / 3600);
-    return b;
+    if (d < 60) return std::to_string(std::max(0L, d)) + " " + tr("seconds");
+    if (d < 3600) return std::to_string(d / 60) + " " + tr("minutes");
+    return std::to_string(d / 3600) + " " + tr("hours");
 }
+
+std::string fixed0(double v) { char b[32]; snprintf(b, sizeof b, "%.0f", v); return b; }
+std::string fixed1(double v) { char b[32]; snprintf(b, sizeof b, "%.1f", v); return b; }
+std::string fixed3(double v) { char b[32]; snprintf(b, sizeof b, "%.3f", v); return b; }
 
 std::string freqText(const dect2::IsmTelemetry& t, double hz) {
     char b[32];
@@ -56,58 +66,58 @@ std::string freqText(const dect2::IsmTelemetry& t, double hz) {
 
 void presets(App& a) {
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("Band");
+    ImGui::TextDisabled("%s", tr("Band"));
     struct P { const char* name; double mhz; const char* tip; };
-    static const P ps[] = {{"315", 315.0, "315 MHz: tyre pressure sensors (Toyota PMV-107J, Schrader and others), garage door and gate remotes, alarm sensors (USA, Canada, Japan)"},
-                           {"345", 345.0, "345 MHz: Honeywell and Vivint door, window and motion sensors (USA)"},
-                           {"390", 390.0, "390 MHz: garage door and gate remotes (USA)"},
-                           {"433.92", 433.92, "433.92 MHz: weather stations, thermometers, remotes, doorbells, TPMS (Europe, Asia)"},
-                           {"868.3", 868.3, "868.3 MHz: Bresser, LaCrosse IT+, Fine Offset / Ecowitt (Europe); 868.95 MHz wireless M-Bus fits in the same band"},
-                           {"868.95", 868.95, "868.95 MHz: wireless M-Bus T and C mode water, heat and gas meters"},
-                           {"915", 915.0, "915 MHz: weather stations and sensors in the Americas and Australia"}};
+    static const P ps[] = {{"315", 315.0, N_("315 MHz: tyre pressure sensors (Toyota PMV-107J, Schrader and others), garage door and gate remotes, alarm sensors (USA, Canada, Japan)")},
+                           {"345", 345.0, N_("345 MHz: Honeywell and Vivint door, window and motion sensors (USA)")},
+                           {"390", 390.0, N_("390 MHz: garage door and gate remotes (USA)")},
+                           {"433.92", 433.92, N_("433.92 MHz: weather stations, thermometers, remotes, doorbells, TPMS (Europe, Asia)")},
+                           {"868.3", 868.3, N_("868.3 MHz: Bresser, LaCrosse IT+, Fine Offset / Ecowitt (Europe); 868.95 MHz wireless M-Bus fits in the same band")},
+                           {"868.95", 868.95, N_("868.95 MHz: wireless M-Bus T and C mode water, heat and gas meters")},
+                           {"915", 915.0, N_("915 MHz: weather stations and sensors in the Americas and Australia")}};
     for (const auto& p : ps) {
         flowNext(6 * gUi);
         const bool on = std::fabs(a.freqMhz - p.mhz) < 0.0005;
         if (on) ImGui::PushStyleColor(ImGuiCol_Button, pal::accent(0.45f));
         if (ImGui::SmallButton(p.name)) tuneFreq(a, p.mhz);
         if (on) ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", p.tip);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr(p.tip));
     }
     flowNext(6 * gUi);
     ImGui::SetNextItemWidth(120 * gUi);
-    if (ImGui::BeginCombo("##ismzw", "Z-Wave")) {
+    if (ImGui::BeginCombo("##ismzw", tr("Z-Wave"))) {
         struct Z { const char* name; double mhz; };
-        static const Z zs[] = {{"Europe 868.40 (R1 / R2)", 868.40}, {"Europe 868.42 (R2)", 868.42}, {"Europe 869.85 (R1 / R2)", 869.85},
-                               {"USA / Canada 908.40 (R1 / R2)", 908.40}, {"USA / Canada 908.42 (R2)", 908.42}, {"USA / Canada 916.00 (R3)", 916.00},
-                               {"Australia / NZ 921.40 (R1 / R2)", 921.40}, {"Australia / NZ 919.80 (R2)", 919.80}, {"Hong Kong 919.80", 919.80},
-                               {"Israel 916.00", 916.00}, {"India 865.20", 865.20}, {"Russia 869.00", 869.00}, {"Japan 922.50", 922.50},
-                               {"Korea 920.90", 920.90}, {"China 868.40", 868.40}};
-        for (const auto& z : zs) if (ImGui::Selectable(z.name)) tuneFreq(a, z.mhz);
+        static const Z zs[] = {{N_("Europe 868.40 (R1 / R2)"), 868.40}, {N_("Europe 868.42 (R2)"), 868.42}, {N_("Europe 869.85 (R1 / R2)"), 869.85},
+                               {N_("USA / Canada 908.40 (R1 / R2)"), 908.40}, {N_("USA / Canada 908.42 (R2)"), 908.42}, {N_("USA / Canada 916.00 (R3)"), 916.00},
+                               {N_("Australia / NZ 921.40 (R1 / R2)"), 921.40}, {N_("Australia / NZ 919.80 (R2)"), 919.80}, {N_("Hong Kong 919.80"), 919.80},
+                               {N_("Israel 916.00"), 916.00}, {N_("India 865.20"), 865.20}, {N_("Russia 869.00"), 869.00}, {N_("Japan 922.50"), 922.50},
+                               {N_("Korea 920.90"), 920.90}, {N_("China 868.40"), 868.40}};
+        for (const auto& z : zs) if (ImGui::Selectable(tr(z.name))) tuneFreq(a, z.mhz);
         ImGui::EndCombo();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Tune to a Z-Wave channel (ITU-T G.9959): R1 9.6 kbit/s, R2 40 kbit/s, R3 100 kbit/s. Passive receive only.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Tune to a Z-Wave channel (ITU-T G.9959): R1 9.6 kbit/s, R2 40 kbit/s, R3 100 kbit/s. Passive receive only."));
     flowNext(6 * gUi);
     ImGui::SetNextItemWidth(100 * gUi);
-    if (ImGui::BeginCombo("##ismsfx", "Sigfox")) {
-        static const struct { const char* n; double mhz; } sx[] = {{"RC1 Europe 868.130", 868.130}, {"RC2 USA 902.200", 902.200}, {"RC3 / RC4 920.800", 920.800}};
-        for (const auto& z : sx) if (ImGui::Selectable(z.n)) { tuneFreq(a, z.mhz); S.view = 5; }
+    if (ImGui::BeginCombo("##ismsfx", tr("Sigfox"))) {
+        static const struct { const char* n; double mhz; } sx[] = {{N_("RC1 Europe 868.130"), 868.130}, {N_("RC2 USA 902.200"), 902.200}, {N_("RC3 / RC4 920.800"), 920.800}};
+        for (const auto& z : sx) if (ImGui::Selectable(tr(z.n))) { tuneFreq(a, z.mhz); S.view = 5; }
         ImGui::EndCombo();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Tune to a Sigfox uplink band: 192 kHz around the dial. Passive receive only.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Tune to a Sigfox uplink band: 192 kHz around the dial. Passive receive only."));
     flowNext(6 * gUi);
     ImGui::SetNextItemWidth(110 * gUi);
-    ImGui::Combo("##ismkind", &S.kind, kKinds, IM_ARRAYSIZE(kKinds));
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show only one kind of device.");
+    ImGui::Combo("##ismkind", &S.kind, kindLabels(), IM_ARRAYSIZE(kKinds));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Show only one kind of device."));
     ImGui::SameLine(0, 10 * gUi);
-    if (ImGui::SmallButton("Clear")) a.engine.ism().clearDevices();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Forget the devices, the log and the unknown signals.");
+    if (ImGui::SmallButton(tr("Clear"))) a.engine.ism().clearDevices();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Forget the devices, the log and the unknown signals."));
 }
 
 void privacyNote() {
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("Privacy: these are other people's devices. Only what they broadcast openly is shown (model, the ID it sends, its "
+    ImGui::TextDisabled("%s", tr("Privacy: these are other people's devices. Only what they broadcast openly is shown (model, the ID it sends, its "
                         "readings); nothing is looked up, combined or sent anywhere, and meter and Z-Wave S0 / S2 data is not decrypted. Tyre sensor IDs can "
-                        "follow a car: do not record or share them.");
+                        "follow a car: do not record or share them."));
     ImGui::PopTextWrapPos();
 }
 
@@ -121,7 +131,10 @@ void sparkline(const dect2::IsmDevice& d, float w, float h) {
     ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
     ImGui::PlotLines("##sp", d.hist.data(), (int)d.hist.size(), 0, nullptr, lo, hi, ImVec2(w, h));
     ImGui::PopStyleColor(2);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s: %zu readings, %.1f to %.1f %s", d.histName.c_str(), d.hist.size(), lo, hi, d.histUnit.c_str());
+    if (ImGui::IsItemHovered()) {
+        const std::string tip = d.histName + ": " + std::to_string(d.hist.size()) + " " + tr("readings") + ", " + fixed1(lo) + " " + tr("to") + " " + fixed1(hi) + " " + d.histUnit;
+        ImGui::SetTooltip("%s", tip.c_str());
+    }
 }
 
 void deviceView(App& a) {
@@ -132,16 +145,16 @@ void deviceView(App& a) {
                                ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Sortable | ImGuiTableFlags_Resizable;
     if (!ImGui::BeginTable("##ismdev", 10, fl, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
     ImGui::TableSetupScrollFreeze(1, 1);
-    ImGui::TableSetupColumn("Model", ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_WidthFixed, 165 * gUi);
-    ImGui::TableSetupColumn("ID");
-    ImGui::TableSetupColumn("Ch");
-    ImGui::TableSetupColumn("Batt");
-    ImGui::TableSetupColumn("Readings", ImGuiTableColumnFlags_NoSort, 300 * gUi);
-    ImGui::TableSetupColumn("History", ImGuiTableColumnFlags_NoSort, 90 * gUi);
-    ImGui::TableSetupColumn("RSSI");
-    ImGui::TableSetupColumn("Last seen", ImGuiTableColumnFlags_PreferSortDescending);
-    ImGui::TableSetupColumn("Count", ImGuiTableColumnFlags_PreferSortDescending);
-    ImGui::TableSetupColumn("Frequency");
+    ImGui::TableSetupColumn(tr("Model"), ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_WidthFixed, 165 * gUi);
+    ImGui::TableSetupColumn(tr("ID"));
+    ImGui::TableSetupColumn(tr("Ch"));
+    ImGui::TableSetupColumn(tr("Batt"));
+    ImGui::TableSetupColumn(tr("Readings"), ImGuiTableColumnFlags_NoSort, 300 * gUi);
+    ImGui::TableSetupColumn(tr("History"), ImGuiTableColumnFlags_NoSort, 90 * gUi);
+    ImGui::TableSetupColumn(tr("RSSI"));
+    ImGui::TableSetupColumn(tr("Last seen"), ImGuiTableColumnFlags_PreferSortDescending);
+    ImGui::TableSetupColumn(tr("Count"), ImGuiTableColumnFlags_PreferSortDescending);
+    ImGui::TableSetupColumn(tr("Frequency"));
     ImGui::TableHeadersRow();
     if (ImGuiTableSortSpecs* ss = ImGui::TableGetSortSpecs()) {
         if (ss->SpecsCount > 0) {
@@ -170,15 +183,18 @@ void deviceView(App& a) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(d.model.c_str());
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s, %s, checked by %s", d.kind.c_str(), d.fsk ? "FSK" : "OOK", d.mic.c_str());
+        if (ImGui::IsItemHovered()) {
+            const std::string tip = std::string(kindLabel(d.kind)) + ", " + (d.fsk ? "FSK" : "OOK") + ", " + tr("checked by") + " " + d.mic;
+            ImGui::SetTooltip("%s", tip.c_str());
+        }
         ImGui::TableNextColumn(); ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(d.id.c_str()); ImGui::PopFont();
         ImGui::TableNextColumn();
         if (!d.channelName.empty()) ImGui::TextUnformatted(d.channelName.c_str());
         else if (d.channel >= 0) ImGui::Text("%d", d.channel);
         else ImGui::TextDisabled("-");
         ImGui::TableNextColumn();
-        if (d.battery == 1) ImGui::TextColored(pal::okGreen(), "ok");
-        else if (d.battery == 0) ImGui::TextColored(pal::warnAmber(), "low");
+        if (d.battery == 1) ImGui::TextColored(pal::okGreen(), "%s", tr("ok"));
+        else if (d.battery == 0) ImGui::TextColored(pal::warnAmber(), "%s", tr("low"));
         else ImGui::TextDisabled("-");
         ImGui::TableNextColumn();
         const std::string r = dect2::ismReadingText(d.fields);
@@ -187,9 +203,15 @@ void deviceView(App& a) {
         ImGui::TableNextColumn();
         sparkline(d, 86 * gUi, ImGui::GetTextLineHeight());
         ImGui::TableNextColumn(); ImGui::Text("%.0f dB", d.rssiDb);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("burst power %.1f dBFS, %.1f dB over the noise", d.rssiDb, d.snrDb);
+        if (ImGui::IsItemHovered()) {
+            const std::string tip = std::string(tr("burst power")) + " " + fixed1(d.rssiDb) + " dBFS, " + fixed1(d.snrDb) + " dB " + tr("over the noise");
+            ImGui::SetTooltip("%s", tip.c_str());
+        }
         ImGui::TableNextColumn(); ImGui::TextUnformatted(ago(d.lastWall).c_str());
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("last %s, first %s", hhmmss(d.lastWall).c_str(), hhmmss(d.firstWall).c_str());
+        if (ImGui::IsItemHovered()) {
+            const std::string tip = std::string(tr("last")) + " " + hhmmss(d.lastWall) + ", " + tr("first") + " " + hhmmss(d.firstWall);
+            ImGui::SetTooltip("%s", tip.c_str());
+        }
         ImGui::TableNextColumn(); ImGui::Text("%llu", (unsigned long long)d.count);
         ImGui::TableNextColumn(); ImGui::TextUnformatted(freqText(t, d.freqHz).c_str());
         ImGui::PopID();
@@ -204,9 +226,9 @@ void zwaveView(App& a) {
     std::vector<const dect2::IsmDevice*> v;
     for (const auto& d : t.devices) if (d.kind == "Z-Wave" && d.id.size() > 9) v.push_back(&d);
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("Z-Wave (ITU-T G.9959) frames, grouped by Home ID. Passive receive only: S0 and S2 traffic stays encrypted and is never decrypted.");
+    ImGui::TextDisabled("%s", tr("Z-Wave (ITU-T G.9959) frames, grouped by Home ID. Passive receive only: S0 and S2 traffic stays encrypted and is never decrypted."));
     ImGui::PopTextWrapPos();
-    if (v.empty()) { ImGui::TextDisabled("no Z-Wave frames yet: tune to a Z-Wave channel with the Z-Wave menu"); return; }
+    if (v.empty()) { ImGui::TextDisabled("%s", tr("no Z-Wave frames yet: tune to a Z-Wave channel with the Z-Wave menu")); return; }
     std::stable_sort(v.begin(), v.end(), [](const dect2::IsmDevice* x, const dect2::IsmDevice* y) {
         const int c = x->id.compare(0, 8, y->id, 0, 8);
         return c != 0 ? c < 0 : atoi(x->id.c_str() + 9) < atoi(y->id.c_str() + 9);
@@ -214,8 +236,8 @@ void zwaveView(App& a) {
     if (!ImGui::BeginTable("##ismzwt", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV,
                            ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableSetupColumn("Node"); ImGui::TableSetupColumn("PHY"); ImGui::TableSetupColumn("Last seen"); ImGui::TableSetupColumn("RSSI");
-    ImGui::TableSetupColumn("Frames"); ImGui::TableSetupColumn("Last command", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn(tr("Node")); ImGui::TableSetupColumn(tr("PHY")); ImGui::TableSetupColumn(tr("Last seen")); ImGui::TableSetupColumn(tr("RSSI"));
+    ImGui::TableSetupColumn(tr("Frames")); ImGui::TableSetupColumn(tr("Last command"), ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableHeadersRow();
     std::string home;
     for (size_t i = 0; i < v.size(); i++) {
@@ -226,16 +248,22 @@ void zwaveView(App& a) {
             for (const auto* o : v) nodes += o->id.compare(0, 8, home) == 0;
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            ImGui::PushFont(a.mono, 0); ImGui::Text("Home %s", home.c_str()); ImGui::PopFont();
-            ImGui::TableNextColumn(); ImGui::TextDisabled("%zu node%s", nodes, nodes == 1 ? "" : "s");
+            ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted((std::string(tr("Home ID")) + " " + home).c_str()); ImGui::PopFont();
+            ImGui::TableNextColumn(); ImGui::TextUnformatted((std::to_string(nodes) + " " + tr("nodes")).c_str());
         }
         ImGui::PushID((int)i);
         ImGui::TableNextRow();
-        ImGui::TableNextColumn(); ImGui::PushFont(a.mono, 0); ImGui::Text("  node %s", d.id.c_str() + 9); ImGui::PopFont();
+        ImGui::TableNextColumn(); ImGui::PushFont(a.mono, 0); ImGui::Text("%s %s", tr("Node"), d.id.c_str() + 9); ImGui::PopFont();
         ImGui::TableNextColumn(); ImGui::TextUnformatted(d.model.c_str() + 7);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("checked by %s", d.mic.c_str());
+        if (ImGui::IsItemHovered()) {
+            const std::string tip = std::string(tr("checked by")) + " " + d.mic;
+            ImGui::SetTooltip("%s", tip.c_str());
+        }
         ImGui::TableNextColumn(); ImGui::TextUnformatted(ago(d.lastWall).c_str());
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("last %s, first %s", hhmmss(d.lastWall).c_str(), hhmmss(d.firstWall).c_str());
+        if (ImGui::IsItemHovered()) {
+            const std::string tip = std::string(tr("last")) + " " + hhmmss(d.lastWall) + ", " + tr("first") + " " + hhmmss(d.firstWall);
+            ImGui::SetTooltip("%s", tip.c_str());
+        }
         ImGui::TableNextColumn(); ImGui::Text("%.0f dB", d.rssiDb);
         ImGui::TableNextColumn(); ImGui::Text("%llu", (unsigned long long)d.count);
         ImGui::TableNextColumn();
@@ -247,7 +275,7 @@ void zwaveView(App& a) {
             if (!cmd.empty()) cmd += ", ";
             cmd += dect2::ismReadingText({f});
         }
-        if (cmd.empty()) cmd = "no payload (acknowledgement or empty frame)";
+        if (cmd.empty()) cmd = tr("no payload (acknowledgement or empty frame)");
         ImGui::TextUnformatted(cmd.c_str());
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", dect2::ismReadingText(d.fields).c_str());
         ImGui::PopID();
@@ -260,10 +288,10 @@ void sigfoxView(App& a) {
     const dect2::IsmTelemetry& t = a.rx.ism;
     const dect2::SigfoxTelemetry& sf = t.sigfox;
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("Sigfox uplinks (ultra-narrowband DBPSK, 100 or 600 bit/s) within 192 kHz of the dial; the Sigfox mode shows more. Passive receive only: payloads are "
-                        "often encrypted by the application; the CRC is checked, the authentication code is shown as received, never checked (the key is secret).");
+    ImGui::TextDisabled("%s", tr("Sigfox uplinks (ultra-narrowband DBPSK, 100 or 600 bit/s) within 192 kHz of the dial; the Sigfox mode shows more. Passive receive only: payloads are "
+                        "often encrypted by the application; the CRC is checked, the authentication code is shown as received, never checked (the key is secret)."));
     ImGui::PopTextWrapPos();
-    if (!sf.active) { ImGui::TextDisabled("the dial is not on a Sigfox band: use the Sigfox menu (868.130 / 902.200 / 920.800 MHz)"); return; }
+    if (!sf.active) { ImGui::TextDisabled("%s", tr("the dial is not on a Sigfox band: use the Sigfox menu (868.130 / 902.200 / 920.800 MHz)")); return; }
     const float h = 110 * gUi, w = ImGui::GetContentRegionAvail().x;
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -280,13 +308,13 @@ void sigfoxView(App& a) {
             }
     }
     ImGui::Dummy(ImVec2(w, h));
-    ImGui::TextDisabled("-96 kHz"); ImGui::SameLine(w / 2 - 20 * gUi); ImGui::TextDisabled("dial"); ImGui::SameLine(w - 50 * gUi); ImGui::TextDisabled("+96 kHz");
-    if (sf.messages.empty()) { ImGui::TextDisabled("no Sigfox messages yet"); return; }
+    ImGui::TextDisabled("-96 kHz"); ImGui::SameLine(w / 2 - 20 * gUi); ImGui::TextDisabled("%s", tr("dial")); ImGui::SameLine(w - 50 * gUi); ImGui::TextDisabled("+96 kHz");
+    if (sf.messages.empty()) { ImGui::TextDisabled("%s", tr("no Sigfox messages yet")); return; }
     if (!ImGui::BeginTable("##ismsfx", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV,
                            ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableSetupColumn("Time"); ImGui::TableSetupColumn("Device ID"); ImGui::TableSetupColumn("Seq"); ImGui::TableSetupColumn("Payload", ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn("Frequency"); ImGui::TableSetupColumn("Level"); ImGui::TableSetupColumn("Reps"); ImGui::TableSetupColumn("MAC / CRC");
+    ImGui::TableSetupColumn(tr("Time")); ImGui::TableSetupColumn(tr("Device ID")); ImGui::TableSetupColumn(tr("Seq")); ImGui::TableSetupColumn(tr("Payload"), ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn(tr("Frequency")); ImGui::TableSetupColumn(tr("Level")); ImGui::TableSetupColumn(tr("Reps")); ImGui::TableSetupColumn(tr("MAC / CRC"));
     ImGui::TableHeadersRow();
     for (const auto& m : sf.messages) {
         ImGui::TableNextRow();
@@ -294,7 +322,7 @@ void sigfoxView(App& a) {
         ImGui::PushFont(a.mono, 0);
         ImGui::TableNextColumn(); ImGui::TextUnformatted(m.id.c_str());
         ImGui::TableNextColumn(); ImGui::Text("%u", m.seq);
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(m.payload.empty() ? "(empty)" : m.payload.c_str());
+        ImGui::TableNextColumn(); ImGui::TextUnformatted(m.payload.empty() ? tr("(empty)") : m.payload.c_str());
         ImGui::PopFont();
         ImGui::TableNextColumn(); ImGui::TextUnformatted(freqText(t, m.freqs.empty() ? 0 : m.freqs[0]).c_str());
         ImGui::TableNextColumn(); ImGui::Text("%.0f dB", m.levelDb);
@@ -306,22 +334,22 @@ void sigfoxView(App& a) {
 
 void logView(App& a) {
     const dect2::IsmTelemetry& t = a.rx.ism;
-    if (ImGui::SmallButton("Copy")) {
+    if (ImGui::SmallButton(tr("Copy"))) {
         std::string txt;
         for (const auto& e : t.events) {
             char b[512];
-            snprintf(b, sizeof b, "%s\t%s\t%s\t%s\t%s\t%.0f dB\n", hhmmss(e.wallTime).c_str(), e.unknown ? "unknown" : e.model.c_str(), e.id.c_str(),
+            snprintf(b, sizeof b, "%s\t%s\t%s\t%s\t%s\t%.0f dB\n", hhmmss(e.wallTime).c_str(), e.unknown ? tr("unknown") : e.model.c_str(), e.id.c_str(),
                      freqText(t, e.freqHz).c_str(), e.text.c_str(), e.rssiDb);
             txt += b;
         }
         ImGui::SetClipboardText(txt.c_str());
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Copy the log, one packet per line.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Copy the log, one packet per line."));
     if (!ImGui::BeginTable("##ismlog", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV,
                            ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableSetupColumn("Time"); ImGui::TableSetupColumn("Device"); ImGui::TableSetupColumn("ID"); ImGui::TableSetupColumn("Frequency");
-    ImGui::TableSetupColumn("Reading", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn(tr("Time")); ImGui::TableSetupColumn(tr("Device")); ImGui::TableSetupColumn(tr("ID")); ImGui::TableSetupColumn(tr("Frequency"));
+    ImGui::TableSetupColumn(tr("Reading"), ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableHeadersRow();
     for (const auto& e : t.events) {
         if (!e.unknown) {
@@ -332,23 +360,33 @@ void logView(App& a) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn(); ImGui::TextUnformatted(hhmmss(e.wallTime).c_str());
         ImGui::TableNextColumn();
-        if (e.unknown) ImGui::TextColored(pal::warnAmber(), "unknown"); else ImGui::TextUnformatted(e.model.c_str());
+        if (e.unknown) ImGui::TextColored(pal::warnAmber(), "%s", tr("unknown")); else ImGui::TextUnformatted(e.model.c_str());
         ImGui::TableNextColumn(); ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(e.id.empty() ? "-" : e.id.c_str()); ImGui::PopFont();
         ImGui::TableNextColumn(); ImGui::TextUnformatted(freqText(t, e.freqHz).c_str());
         ImGui::TableNextColumn(); ImGui::TextUnformatted(e.text.c_str());
     }
     ImGui::EndTable();
-    if (t.events.empty()) ImGui::TextDisabled("nothing heard yet");
+    if (t.events.empty()) ImGui::TextDisabled("%s", tr("nothing heard yet"));
 }
 
 // the pulses of the selected unknown signal: a trace, its timings and a line to copy for a report
 void pulseViewer(App& a, const dect2::IsmRaw& r) {
     const dect2::IsmTelemetry& t = a.rx.ism;
-    ImGui::Text("%s, %s %s, %zu pulses, at %s, %.0f dB over the noise", hhmmss(r.wallTime).c_str(), r.fsk ? "FSK" : "OOK", r.guess.code.c_str(),
-                r.pulses.size(), freqText(t, r.freqHz).c_str(), r.snrDb);
-    if (r.guess.shortUs > 0) { ImGui::SameLine(); ImGui::TextDisabled("short %.0f us, long %.0f us%s", r.guess.shortUs, r.guess.longUs, r.fsk ? "" : ""); }
-    if (r.fsk) { ImGui::SameLine(); ImGui::TextDisabled("deviation +-%.0f kHz", r.fskDevHz / 1e3); }
-    if (ImGui::SmallButton("Copy pulses")) {
+    const std::string heading = hhmmss(r.wallTime) + ", " + (r.fsk ? "FSK" : "OOK") + " " + r.guess.code + ", " +
+                                std::to_string(r.pulses.size()) + " " + tr("pulses") + ", " + tr("at") + " " +
+                                freqText(t, r.freqHz) + ", " + fixed0(r.snrDb) + " dB " + tr("over the noise");
+    ImGui::TextUnformatted(heading.c_str());
+    if (r.guess.shortUs > 0) {
+        ImGui::SameLine();
+        const std::string timing = std::string(tr("short")) + " " + fixed0(r.guess.shortUs) + " us, " + tr("long") + " " + fixed0(r.guess.longUs) + " us";
+        ImGui::TextDisabled("%s", timing.c_str());
+    }
+    if (r.fsk) {
+        ImGui::SameLine();
+        const std::string deviation = std::string(tr("deviation")) + " ±" + fixed0(r.fskDevHz / 1e3) + " kHz";
+        ImGui::TextDisabled("%s", deviation.c_str());
+    }
+    if (ImGui::SmallButton(tr("Copy pulses"))) {
         std::string s;
         char b[64];
         snprintf(b, sizeof b, "%s %s %.0f us/%.0f us;", r.fsk ? "FSK" : "OOK", r.guess.code.c_str(), r.guess.shortUs, r.guess.longUs);
@@ -356,7 +394,7 @@ void pulseViewer(App& a, const dect2::IsmRaw& r) {
         for (const auto& p : r.pulses) { snprintf(b, sizeof b, " %.0f/%.0f", p.pulseUs, p.gapUs); s += b; }
         ImGui::SetClipboardText(s.c_str());
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Copy the line code and every pulse / gap in microseconds, to report the device.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Copy the line code and every pulse / gap in microseconds, to report the device."));
     // the trace: the first 60 ms or so, scaled to the width
     const float W = ImGui::GetContentRegionAvail().x, H = 60 * gUi;
     const ImVec2 o = ImGui::GetCursorScreenPos();
@@ -380,7 +418,8 @@ void pulseViewer(App& a, const dect2::IsmRaw& r) {
         dl->AddLine(ImVec2(x1, yl), ImVec2(x2, yl), c);
     }
     ImGui::Dummy(ImVec2(W, H));
-    ImGui::TextDisabled("%.1f ms shown of %.1f ms", span / 1000, total / 1000);
+    const std::string shown = std::string(tr("shown")) + " " + fixed1(span / 1000) + " ms / " + fixed1(total / 1000) + " ms";
+    ImGui::TextDisabled("%s", shown.c_str());
     d40IsmClassifyLine(r);   // 4.0: line code classifier (app/d40)
     {
         std::vector<dect2::ookscatter::Burst> bs;
@@ -414,10 +453,9 @@ void pulseViewer(App& a, const dect2::IsmRaw& r) {
 void rawView(App& a) {
     const dect2::IsmTelemetry& t = a.rx.ism;
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("Bursts no protocol accepted. The line code is a guess from the pulse and gap lengths (PWM, PPM, Manchester, NRZ); copy a "
-                        "signal's pulses to report a device that is not decoded yet.");
+    ImGui::TextDisabled("%s", tr("Bursts no protocol accepted. The line code is a guess from the pulse and gap lengths (PWM, PPM, Manchester, NRZ); copy a signal's pulses to report a device that is not decoded yet."));
     ImGui::PopTextWrapPos();
-    if (t.raws.empty()) { ImGui::TextDisabled("none yet"); return; }
+    if (t.raws.empty()) { ImGui::TextDisabled("%s", tr("none yet")); return; }
     if (S.selSec >= 0) { S.sel = -1; for (size_t i = 0; i < t.raws.size(); i++) if (t.raws[i].sec == S.selSec) { S.sel = (int)i; break; } }
     const float lw = std::min(320 * gUi, ImGui::GetContentRegionAvail().x * 0.4f);
     if (ImGui::BeginChild("##ismraws", ImVec2(lw, ImGui::GetContentRegionAvail().y), ImGuiChildFlags_Borders)) {
@@ -433,20 +471,19 @@ void rawView(App& a) {
     ImGui::SameLine();
     if (ImGui::BeginChild("##ismpv", ImVec2(0, ImGui::GetContentRegionAvail().y))) {
         if (S.sel >= 0 && S.sel < (int)t.raws.size()) pulseViewer(a, t.raws[S.sel]);
-        else ImGui::TextDisabled("select a signal on the left");
+        else ImGui::TextDisabled("%s", tr("select a signal on the left"));
     }
     ImGui::EndChild();
 }
 
 void supportedView() {
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("The formats follow rtl_433 (GPL-2.0); each decoder names the rtl_433 device file it was written from (Z-Wave: ITU-T G.9959, not from rtl_433). A reading is "
-                        "shown only when its CRC or checksum passes (or, for the few without one, when the frame repeats).");
+    ImGui::TextDisabled("%s", tr("The formats follow rtl_433 (GPL-2.0); each decoder names the rtl_433 device file it was written from (Z-Wave: ITU-T G.9959, not from rtl_433). A reading is shown only when its CRC or checksum passes (or, for the few without one, when the frame repeats)."));
     ImGui::PopTextWrapPos();
     if (!ImGui::BeginTable("##ismsup", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV,
                            ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableSetupColumn("Device"); ImGui::TableSetupColumn("Kind"); ImGui::TableSetupColumn("Modulation"); ImGui::TableSetupColumn("rtl_433 file", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn(tr("Device")); ImGui::TableSetupColumn(tr("Kind")); ImGui::TableSetupColumn(tr("Modulation")); ImGui::TableSetupColumn(tr("rtl_433 file"), ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableHeadersRow();
     for (const auto& p : dect2::ismProtocols()) {
         ImGui::TableNextRow();
@@ -468,39 +505,56 @@ void tick(App& a) {
 void tab(App& a) {
     if (easeui::autoBandControl(a, "ismAutoBand", a.rx.ism.blocksOk)) presets(a);
     privacyNote();
-    subNav("ismv", S.view, {"Devices", "Log", "Unknown", "Supported", "Z-Wave", "Sigfox"});
+    subNav("ismv", S.view, {N_("Devices"), N_("Log"), N_("Unknown"), N_("Supported"), N_("Z-Wave"), N_("Sigfox")});
     if (S.view == 3) { supportedView(); return; }
-    if (!live(a)) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", a.engine.running() ? "starting" : "start the receiver to hear the devices around you"); ImGui::PopTextWrapPos(); return; }
+    if (!live(a)) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr(a.engine.running() ? N_("starting") : N_("start the receiver to hear the devices around you"))); ImGui::PopTextWrapPos(); return; }
     if (S.view == 0) deviceView(a); else if (S.view == 1) logView(a); else if (S.view == 4) zwaveView(a); else if (S.view == 5) sigfoxView(a); else rawView(a);
 }
 
 void list(App& a) {
-    if (!live(a)) { ImGui::TextDisabled("%s", a.engine.running() ? "starting" : "stopped"); return; }
+    if (!live(a)) { ImGui::TextDisabled("%s", tr(a.engine.running() ? N_("starting") : N_("stopped"))); return; }
     const dect2::IsmTelemetry& t = a.rx.ism;
     if (!ImGui::BeginTable("##ismside", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
-    ImGui::TableSetupColumn("Device"); ImGui::TableSetupColumn("Seen", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn(tr("Device")); ImGui::TableSetupColumn(tr("Seen"), ImGuiTableColumnFlags_WidthStretch);
     for (const auto& d : t.devices) {
         if (!kindShown(d.kind)) continue;
         ImGui::TableNextRow();
         ImGui::TableNextColumn(); ImGui::TextUnformatted(d.model.c_str());
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("ID %s: %s", d.id.c_str(), dect2::ismReadingText(d.fields).c_str());
+        if (ImGui::IsItemHovered()) {
+            const std::string tip = "ID " + d.id + ": " + dect2::ismReadingText(d.fields);
+            ImGui::SetTooltip("%s", tip.c_str());
+        }
         ImGui::TableNextColumn(); ImGui::TextDisabled("%s", ago(d.lastWall).c_str());
     }
     ImGui::EndTable();
-    if (t.devices.empty()) ImGui::TextDisabled("none yet");
+    if (t.devices.empty()) ImGui::TextDisabled("%s", tr("none yet"));
 }
 
 void receiver(App& a) {
-    if (!live(a)) { ImGui::TextDisabled("%s", a.engine.running() ? "starting" : "stopped"); return; }
+    if (!live(a)) { ImGui::TextDisabled("%s", tr(a.engine.running() ? N_("starting") : N_("stopped"))); return; }
     const dect2::IsmTelemetry& t = a.rx.ism;
-    auto kv = [&](const char* k, const char* fmt, auto... v) { ImGui::TextDisabled("%s", k); kvColumn(130 * gUi); ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::Text(fmt, v...); ImGui::PopTextWrapPos(); ImGui::PopFont(); };
-    kv("state", "%s", dect2::ismSummary(t).c_str());
-    kv("bursts", "%llu detected, %llu decoded packets, %llu unknown", (unsigned long long)t.bursts, (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad);
-    kv("last packet", "%.1f dB over the noise", t.snrDb);
-    kv("noise floor", "%.1f dBFS per bin", t.noiseDb);
-    if (t.centerHz > 0) kv("band", "%.3f to %.3f MHz", (t.centerHz - t.inputRate / 2) / 1e6, (t.centerHz + t.inputRate / 2) / 1e6);
-    kv("input", "%.3f Msps, %.1f dBFS", t.inputRate / 1e6, t.levelDb);
-    kv("signal time", "%.1f s", t.timeSec);
+    auto kv = [&](const char* k, const std::string& value) {
+        ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
+        ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(value.c_str()); ImGui::PopTextWrapPos(); ImGui::PopFont();
+    };
+    std::string state;
+    if (t.state == 0) {
+        state = tr("waiting for samples");
+    } else {
+        state = std::to_string(t.devices.size()) + " " + tr("devices") + ", " +
+                std::to_string(t.blocksOk) + " " + tr("packets");
+        if (t.sigfox.active && t.sigfox.frames)
+            state += ", " + std::to_string(t.sigfox.messages.size()) + " " + tr("Sigfox messages");
+        else
+            state += ", " + std::to_string(t.blocksBad) + " " + tr("unknown packets");
+    }
+    kv(N_("state"), state);
+    kv(N_("bursts"), std::to_string(t.bursts) + " " + tr("bursts detected") + ", " + std::to_string(t.blocksOk) + " " + tr("decoded packets") + ", " + std::to_string(t.blocksBad) + " " + tr("unknown packets"));
+    kv(N_("last packet"), fixed1(t.snrDb) + " dB " + tr("over the noise"));
+    kv(N_("noise floor"), fixed1(t.noiseDb) + " dBFS " + tr("per bin"));
+    if (t.centerHz > 0) kv(N_("band"), fixed3((t.centerHz - t.inputRate / 2) / 1e6) + " " + tr("to") + " " + fixed3((t.centerHz + t.inputRate / 2) / 1e6) + " MHz");
+    kv(N_("input"), fixed3(t.inputRate / 1e6) + " Msps, " + fixed1(t.levelDb) + " dBFS");
+    kv(N_("signal time"), fixed1(t.timeSec) + " s");
 }
 
 void status(App& a) {
@@ -509,15 +563,15 @@ void status(App& a) {
     const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
     lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
-    lamp("Heard", !on ? 0 : a.rx.ism.dataValid ? 1 : 0); flowNext(10 * gUi);
+    lamp(tr("Heard"), !on ? 0 : a.rx.ism.dataValid ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("State"); ImGui::SameLine(0, 5 * gUi);
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? "starting" : "stopped") : dect2::ismSummary(a.rx.ism).c_str()); ImGui::PopFont();
+    ImGui::TextDisabled("%s", tr("State")); ImGui::SameLine(0, 5 * gUi);
+    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? tr("starting") : tr("stopped")) : dect2::ismSummary(a.rx.ism).c_str()); ImGui::PopFont();
 }
 
 void summary(const App& a, std::string& l1, std::string& l2) {
-    l1 = "ISM sensors";
+    l1 = tr("ISM sensors");
     if (live(a)) l2 = dect2::ismSummary(a.rx.ism);
 }
 
@@ -525,8 +579,8 @@ void summary(const App& a, std::string& l1, std::string& l2) {
 
 extern const ModeUi kIsmUi;
 const ModeUi kIsmUi = {
-    .sideTitle = "DEVICES",
-    .tabName = "Sensors",
+    .sideTitle = N_("DEVICES"),
+    .tabName = N_("Sensors"),
     .tabIcon = Ic::Radio,
     .tab = tab,
     .receiver = receiver,

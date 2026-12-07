@@ -767,12 +767,31 @@ static bool isAorIqName(const std::string& path) {
     return n.rfind("iqdatiq", 0) == 0 && n.size() > 4 && n.compare(n.size() - 4, 4, ".bin") == 0;
 }
 
+// By the extension (any case); a name that says nothing (.iq, .raw, .bin, .dat) may carry the format as a word ("..._cs16.iq", gqrx's "_fc.raw")
 FileFormat guessFormat(const std::string& path) {
-    auto ends = [&](const char* e) { size_t n = strlen(e); return path.size() >= n && path.compare(path.size() - n, n, e) == 0; };
-    if (ends(".cu8") || ends(".u8")) return FileFormat::CU8;
-    if (ends(".cs16") || ends(".ci16") || ends(".s16")) return FileFormat::CI16;
-    if (ends(".cf32") || ends(".fc32") || ends(".cfile")) return FileFormat::CF32;
+    std::string n = path.substr(path.find_last_of("/\\") == std::string::npos ? 0 : path.find_last_of("/\\") + 1);
+    for (auto& c : n) c = (char)tolower((unsigned char)c);
+    const size_t dot = n.find_last_of('.');
+    const std::string ext = dot == std::string::npos ? std::string() : n.substr(dot + 1);
+    auto byWord = [](const std::string& w, FileFormat& f) {
+        if (w == "cu8" || w == "u8") f = FileFormat::CU8;
+        else if (w == "cs8" || w == "ci8" || w == "sc8" || w == "s8") f = FileFormat::CS8;
+        else if (w == "cs16" || w == "ci16" || w == "sc16" || w == "s16" || w == "c16") f = FileFormat::CI16;
+        else if (w == "cu16") f = FileFormat::CU16;
+        else if (w == "cf32" || w == "fc32" || w == "cfile" || w == "fc") f = FileFormat::CF32;
+        else return false;
+        return true;
+    };
+    FileFormat f = FileFormat::CS8;
+    if (ext != "fc" && byWord(ext, f)) return f;
     if (isAorIqName(path)) return FileFormat::CF32;   // AOR's ariq_rcv writes float32 I/Q
+    size_t end = dot == std::string::npos ? n.size() : dot;
+    while (end > 0) {   // the words of the name, last first
+        const size_t cut = n.find_last_of("_-. ", end - 1);
+        const size_t from = cut == std::string::npos ? 0 : cut + 1;
+        if (byWord(n.substr(from, end - from), f)) return f;
+        end = cut == std::string::npos ? 0 : cut;
+    }
     return FileFormat::CS8;
 }
 

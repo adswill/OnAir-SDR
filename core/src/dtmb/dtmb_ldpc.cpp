@@ -13,6 +13,10 @@
 #include <mutex>
 #include <stdexcept>
 #include <type_traits>
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#define DTMB_LDPC_FIXED 1
+#endif
 
 namespace dect2::dtmb {
 
@@ -39,6 +43,53 @@ inline Bits operator^(Bits a, Bits b) { return Bits{a.lo ^ b.lo, a.hi ^ b.hi}; }
 inline bool zero(Bits a) { return (a.lo | a.hi) == 0; }
 inline int bitAt(const Bits& v, int i) { return i < 64 ? (int)((v.lo >> i) & 1) : (int)((v.hi >> (i - 64)) & 1); }
 inline void setBit(Bits& v, int i) { if (i < 64) v.lo |= 1ull << i; else v.hi |= 1ull << (i - 64); }
+
+#ifdef DTMB_LDPC_FIXED
+// 16 bit fixed point. The channel values are scaled so that their mean magnitude is kMeanQ (min-sum does not depend on the scale), the totals
+// are clipped at kClipQ (250 times the mean, far above their useful range, see the float clip below) and the magnitudes entering a check at the
+// same value, so that total minus old message stays inside 16 bits.
+constexpr float kMeanQ = 64.f;
+constexpr int16_t kClipQ = 16000;
+
+// hard decisions of one column: bit i = total i is negative
+inline void packSigns(const int16_t* u, uint64_t w[2]) {
+    static const uint8_t kBit[16] = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
+    const uint8x16_t bit = vld1q_u8(kBit);
+    const int16x8_t zero = vdupq_n_s16(0);
+    for (int g = 0; g < 8; g++) {
+        const uint8x16_t n = vandq_u8(vcombine_u8(vmovn_u16(vcltq_s16(vld1q_s16(u + g * 16), zero)), vmovn_u16(vcltq_s16(vld1q_s16(u + g * 16 + 8), zero))), bit);
+        uint8x8_t s = vpadd_u8(vget_low_u8(n), vget_high_u8(n));
+        s = vpadd_u8(s, s);
+        s = vpadd_u8(s, s);
+        w[g >> 2] |= (uint64_t)vget_lane_u16(vreinterpret_u16_u8(s), 0) << (16 * (g & 3));
+    }
+}
+
+// one block row: q holds the totals of the deg edges in check order (128 lanes each) and receives the new totals, r the check messages
+inline void checkRowQ(int16_t* q, int16_t* r, int deg, int16_t alphaQ15) {
+    const int16x8_t hi = vdupq_n_s16(kClipQ), lo = vdupq_n_s16(-kClipQ);
+    for (int i = 0; i < 128; i += 8) {
+        int16x8_t min1 = hi, min2 = hi, sg = vdupq_n_s16(0);
+        for (int b = 0; b < deg; b++) {
+            const int16x8_t v = vqsubq_s16(vld1q_s16(q + b * 128 + i), vld1q_s16(r + b * 128 + i));
+            vst1q_s16(q + b * 128 + i, v);
+            const int16x8_t a = vqabsq_s16(v);
+            min2 = vminq_s16(min2, vmaxq_s16(a, min1));
+            min1 = vminq_s16(min1, a);
+            sg = veorq_s16(sg, v);
+        }
+        const int16x8_t m1 = vqrdmulhq_n_s16(min1, alphaQ15), m2 = vqrdmulhq_n_s16(min2, alphaQ15);
+        for (int b = 0; b < deg; b++) {
+            const int16x8_t v = vld1q_s16(q + b * 128 + i);
+            const int16x8_t m = vbslq_s16(vceqq_s16(vqabsq_s16(v), min1), m2, m1);
+            const int16x8_t sign = vshrq_n_s16(veorq_s16(sg, v), 15);
+            const int16x8_t msg = vsubq_s16(veorq_s16(m, sign), sign);
+            vst1q_s16(r + b * 128 + i, msg);
+            vst1q_s16(q + b * 128 + i, vmaxq_s16(lo, vminq_s16(hi, vqaddq_s16(v, msg))));
+        }
+    }
+}
+#endif
 } // namespace
 
 // ---------------------------------------------------------------- LDPC
@@ -208,31 +259,62 @@ LdpcCode::Decoder::Decoder(const LdpcCode& code) : code_(code) {
     for (const auto& r : code.rows_) maxDeg = std::max(maxDeg, r.size());
     q_.assign(maxDeg * 128, 0.f);
     hard_.assign(59 * 2, 0);
+#ifdef DTMB_LDPC_FIXED
+    lv16_.assign(lv_.size(), 0);
+    r16_.assign(r_.size(), 0);
+    q16_.assign(q_.size(), 0);
+#endif
+}
+
+bool LdpcCode::Decoder::hasFixedPoint() {
+#ifdef DTMB_LDPC_FIXED
+    return true;
+#else
+    return false;
+#endif
 }
 
 // The decoder body is compiled twice on x86-64 (baseline and AVX2 + FMA, picked at run time, see dect2/dsp/simd.h): the planar 128 lane loops below
 // are written to be vectorised by the compiler.
-DECT2_SIMD_MEMBER_BODY LdpcCode::Result LdpcCode::Decoder::decodeBody(const float* llr, uint8_t* info, int maxIter, float alpha, bool boxCorr) {
+template <class T> DECT2_SIMD_MEMBER_BODY LdpcCode::Result LdpcCode::Decoder::decodeBody(const float* llr, uint8_t* info, int maxIter, float alpha, bool boxCorr) {
     const int c = code_.c_, e = code_.e_;
     constexpr int Z = kLdpcZ;
     // The a posteriori values are clipped far above their useful range. A tight clip (40 was tried) breaks the layered update, which subtracts
     // the stored check message from the clipped total: a word that had converged to its information bits could then diverge to the wrong
     // word within a few iterations (about 1 in 1000 words at 3 dB above the threshold).
     constexpr float kClip = 1000.f;
-    for (int col = 0; col < 59; col++) {
-        float* lv = &lv_[(size_t)col * 128];
-        for (int i = 0; i < Z; i++) {
-            const int v = col * Z + i;
-            lv[i] = v < 5 ? 0.f : std::max(-kClip, std::min(kClip, llr[v - 5]));
+    constexpr bool kFixed = std::is_same_v<T, int16_t>;
+    T* lvAll = nullptr;
+    if constexpr (kFixed) {
+#ifdef DTMB_LDPC_FIXED
+        float sum = 0.f;
+        for (int i = 0; i < kLdpcSent; i++) sum += std::min(kClip, std::fabs(llr[i]));
+        const float scale = sum > 0.f ? kMeanQ * (float)kLdpcSent / sum : 1.f;
+        lvAll = lv16_.data();
+        std::fill(lv16_.begin(), lv16_.end(), (int16_t)0);
+        for (int v = 5; v < 59 * Z; v++) {
+            const float x = std::max(-(float)kClipQ, std::min((float)kClipQ, llr[v - 5] * scale));
+            lvAll[(v / Z) * 128 + v % Z] = (int16_t)std::lrintf(x);
         }
-        lv[Z] = 0.f;
+        std::fill(r16_.begin(), r16_.end(), (int16_t)0);
+#endif
+    } else {
+        lvAll = lv_.data();
+        for (int col = 0; col < 59; col++) {
+            float* lv = &lv_[(size_t)col * 128];
+            for (int i = 0; i < Z; i++) {
+                const int v = col * Z + i;
+                lv[i] = v < 5 ? 0.f : std::max(-kClip, std::min(kClip, llr[v - 5]));
+            }
+            lv[Z] = 0.f;
+        }
     }
     Result res;
     auto emitInfo = [&] {
         for (int j = 0; j < e; j++) {
-            const float* lv = &lv_[(size_t)(c + j) * 128];
+            const T* lv = &lvAll[(size_t)(c + j) * 128];
             uint8_t t[128];
-            for (int i = 0; i < 128; i++) t[i] = (uint8_t)(lv[i] < 0.f);
+            for (int i = 0; i < 128; i++) t[i] = (uint8_t)(lv[i] < 0);
             std::memcpy(info + j * Z, t, (size_t)Z);
         }
     };
@@ -250,12 +332,18 @@ DECT2_SIMD_MEMBER_BODY LdpcCode::Result LdpcCode::Decoder::decodeBody(const floa
     uint64_t have = 0;
     auto hardOf = [&](int col) {
         if (!((have >> col) & 1)) {
-            const float* u = &lv_[(size_t)col * 128];
+            const T* u = &lvAll[(size_t)col * 128];
             uint64_t w[2] = {0, 0};
-            for (int g = 0; g < 16; g++) {
-                uint32_t byte = 0;
-                for (int k = 0; k < 8; k++) byte |= (uint32_t)(u[g * 8 + k] < 0.f) << k;
-                w[g >> 3] |= (uint64_t)byte << (8 * (g & 7));
+            if constexpr (kFixed) {
+#ifdef DTMB_LDPC_FIXED
+                packSigns(u, w);
+#endif
+            } else {
+                for (int g = 0; g < 16; g++) {
+                    uint32_t byte = 0;
+                    for (int k = 0; k < 8; k++) byte |= (uint32_t)(u[g * 8 + k] < 0) << k;
+                    w[g >> 3] |= (uint64_t)byte << (8 * (g & 7));
+                }
             }
             hard_[(size_t)col * 2] = w[0]; hard_[(size_t)col * 2 + 1] = w[1] & kMaskHi;   // bit 127 is the padding slot
             have |= 1ull << col;
@@ -282,67 +370,89 @@ DECT2_SIMD_MEMBER_BODY LdpcCode::Result LdpcCode::Decoder::decodeBody(const floa
     float min1[128], min2[128], c1[128];
     uint32_t sg[128];
     static const float zeros[128] = {};
+    [[maybe_unused]] const int16_t alphaQ15 = (int16_t)std::max(0.f, std::min(32767.f, alpha * 32768.f + 0.5f));
     constexpr float kHuge = std::numeric_limits<float>::max();
     for (int iter = 1; iter <= maxIter; iter++) {
         for (int row = 0; row < c; row++) {
             const auto& edges = code_.rows_[(size_t)row];
             const int deg = (int)edges.size();
             const int eBase = code_.edgeBase_[(size_t)row];
-            // The totals of the columns of the row are gathered into q_ in check order (a rotation by the shift of the edge), so that the two
-            // passes below run over whole 128 lane rows (lane 127 is padding and stays zero).
-            for (int b = 0; b < deg; b++) {
-                const float* lv = &lv_[(size_t)edges[(size_t)b].col * 128];
-                float* qb = &q_[(size_t)b * 128];
-                const int sh = edges[(size_t)b].shift;
-                std::memcpy(qb, lv + sh, (size_t)(Z - sh) * sizeof(float));
-                std::memcpy(qb + (Z - sh), lv, (size_t)sh * sizeof(float));
-                qb[Z] = 0.f;
-            }
-            // Pass 1: the two smallest magnitudes and the product of the signs of the variable-to-check messages q = total - old check message.
-            // (q is computed again in pass 2 instead of being stored: the same subtraction gives the same bits.)
-            {
-                const float* __restrict qb = &q_[0];
-                const float* __restrict ro = iter == 1 ? zeros : &r_[(size_t)eBase * 128];
-                for (int i = 0; i < 128; i++) {
-                    const float q = qb[i] - ro[i];
-                    min1[i] = std::fabs(q); min2[i] = kHuge; sg[i] = std::bit_cast<uint32_t>(q) & 0x80000000u;
+            if constexpr (kFixed) {
+#ifdef DTMB_LDPC_FIXED
+                for (int n = 0; n < deg; n++) {
+                    const int16_t* lv = &lvAll[(size_t)edges[(size_t)n].col * 128];
+                    int16_t* qb = &q16_[(size_t)n * 128];
+                    const int sh = edges[(size_t)n].shift;
+                    std::memcpy(qb, lv + sh, (size_t)(Z - sh) * sizeof(int16_t));
+                    std::memcpy(qb + (Z - sh), lv, (size_t)sh * sizeof(int16_t));
+                    qb[Z] = 0;
                 }
-            }
-            for (int b = 1; b < deg; b++) {
-                const float* __restrict qb = &q_[(size_t)b * 128];
-                const float* __restrict ro = iter == 1 ? zeros : &r_[(size_t)(eBase + b) * 128];
-                for (int i = 0; i < 128; i++) {
-                    const float q = qb[i] - ro[i], a = std::fabs(q);
-                    min2[i] = std::min(min2[i], std::max(a, min1[i]));
-                    min1[i] = std::min(min1[i], a);
-                    sg[i] ^= std::bit_cast<uint32_t>(q) & 0x80000000u;
+                checkRowQ(q16_.data(), &r16_[(size_t)eBase * 128], deg, alphaQ15);
+                for (int n = 0; n < deg; n++) {
+                    int16_t* lv = &lvAll[(size_t)edges[(size_t)n].col * 128];
+                    const int16_t* qb = &q16_[(size_t)n * 128];
+                    const int sh = edges[(size_t)n].shift;
+                    std::memcpy(lv + sh, qb, (size_t)(Z - sh) * sizeof(int16_t));
+                    std::memcpy(lv, qb + (Z - sh), (size_t)sh * sizeof(int16_t));
                 }
-            }
-            // the two-minimum correction (dect2/dsp/minsum_corr.h): the edges not holding the smallest input get c1
-            if (boxCorr) for (int i = 0; i < 128; i++) c1[i] = boxMin1(min1[i], min2[i]);
-            else for (int i = 0; i < 128; i++) c1[i] = min1[i];
-            // Pass 2: new check messages (the edge holding the minimum gets the second minimum; with a tie both values are equal) and totals.
-            // The messages of the first iteration start from zero (r_ is not cleared), hence the two instances.
-            auto pass2 = [&](auto firstIter) {
+#endif
+            } else {
+                // The totals of the columns of the row are gathered into q_ in check order (a rotation by the shift of the edge), so that the two
+                // passes below run over whole 128 lane rows (lane 127 is padding and stays zero).
                 for (int b = 0; b < deg; b++) {
-                    float* __restrict qb = &q_[(size_t)b * 128];
-                    float* __restrict rn = &r_[(size_t)(eBase + b) * 128];
-                    for (int i = 0; i < 128; i++) {
-                        const float q = qb[i] - (firstIter ? 0.f : rn[i]), a = std::fabs(q);
-                        const float m = (a == min1[i] ? min2[i] : c1[i]) * alpha;
-                        const uint32_t sign = sg[i] ^ (std::bit_cast<uint32_t>(q) & 0x80000000u);
-                        const float v = std::bit_cast<float>(std::bit_cast<uint32_t>(m) | sign);
-                        rn[i] = v;
-                        qb[i] = q + v;
-                    }
-                    float* lv = &lv_[(size_t)edges[(size_t)b].col * 128];
+                    const float* lv = &lv_[(size_t)edges[(size_t)b].col * 128];
+                    float* qb = &q_[(size_t)b * 128];
                     const int sh = edges[(size_t)b].shift;
-                    const int n1 = Z - sh;
-                    for (int i = 0; i < n1; i++) lv[i + sh] = std::max(-kClip, std::min(kClip, qb[i]));
-                    for (int i = n1; i < Z; i++) lv[i + sh - Z] = std::max(-kClip, std::min(kClip, qb[i]));
+                    std::memcpy(qb, lv + sh, (size_t)(Z - sh) * sizeof(float));
+                    std::memcpy(qb + (Z - sh), lv, (size_t)sh * sizeof(float));
+                    qb[Z] = 0.f;
                 }
-            };
-            if (iter == 1) pass2(std::true_type{}); else pass2(std::false_type{});
+                // Pass 1: the two smallest magnitudes and the product of the signs of the variable-to-check messages q = total - old check message.
+                // (q is computed again in pass 2 instead of being stored: the same subtraction gives the same bits.)
+                {
+                    const float* __restrict qb = &q_[0];
+                    const float* __restrict ro = iter == 1 ? zeros : &r_[(size_t)eBase * 128];
+                    for (int i = 0; i < 128; i++) {
+                        const float q = qb[i] - ro[i];
+                        min1[i] = std::fabs(q); min2[i] = kHuge; sg[i] = std::bit_cast<uint32_t>(q) & 0x80000000u;
+                    }
+                }
+                for (int b = 1; b < deg; b++) {
+                    const float* __restrict qb = &q_[(size_t)b * 128];
+                    const float* __restrict ro = iter == 1 ? zeros : &r_[(size_t)(eBase + b) * 128];
+                    for (int i = 0; i < 128; i++) {
+                        const float q = qb[i] - ro[i], a = std::fabs(q);
+                        min2[i] = std::min(min2[i], std::max(a, min1[i]));
+                        min1[i] = std::min(min1[i], a);
+                        sg[i] ^= std::bit_cast<uint32_t>(q) & 0x80000000u;
+                    }
+                }
+                // the two-minimum correction (dect2/dsp/minsum_corr.h): the edges not holding the smallest input get c1
+                if (boxCorr) for (int i = 0; i < 128; i++) c1[i] = boxMin1(min1[i], min2[i]);
+                else for (int i = 0; i < 128; i++) c1[i] = min1[i];
+                // Pass 2: new check messages (the edge holding the minimum gets the second minimum; with a tie both values are equal) and totals.
+                // The messages of the first iteration start from zero (r_ is not cleared), hence the two instances.
+                auto pass2 = [&](auto firstIter) {
+                    for (int b = 0; b < deg; b++) {
+                        float* __restrict qb = &q_[(size_t)b * 128];
+                        float* __restrict rn = &r_[(size_t)(eBase + b) * 128];
+                        for (int i = 0; i < 128; i++) {
+                            const float q = qb[i] - (firstIter ? 0.f : rn[i]), a = std::fabs(q);
+                            const float m = (a == min1[i] ? min2[i] : c1[i]) * alpha;
+                            const uint32_t sign = sg[i] ^ (std::bit_cast<uint32_t>(q) & 0x80000000u);
+                            const float v = std::bit_cast<float>(std::bit_cast<uint32_t>(m) | sign);
+                            rn[i] = v;
+                            qb[i] = q + v;
+                        }
+                        float* lv = &lv_[(size_t)edges[(size_t)b].col * 128];
+                        const int sh = edges[(size_t)b].shift;
+                        const int n1 = Z - sh;
+                        for (int i = 0; i < n1; i++) lv[i + sh] = std::max(-kClip, std::min(kClip, qb[i]));
+                        for (int i = n1; i < Z; i++) lv[i + sh - Z] = std::max(-kClip, std::min(kClip, qb[i]));
+                    }
+                };
+                if (iter == 1) pass2(std::true_type{}); else pass2(std::false_type{});
+            }
         }
         // hard decisions and the parity checks
         const int badRows = checks(iter != 4 && iter != 12 && iter < 12);
@@ -364,13 +474,16 @@ DECT2_SIMD_MEMBER_BODY LdpcCode::Result LdpcCode::Decoder::decodeBody(const floa
     return res;
 }
 
-DECT2_AVX2_TARGET LdpcCode::Result LdpcCode::Decoder::decodeAvx2(const float* llr, uint8_t* info, int maxIter, float alpha, bool boxCorr) { return decodeBody(llr, info, maxIter, alpha, boxCorr); }
+DECT2_AVX2_TARGET LdpcCode::Result LdpcCode::Decoder::decodeAvx2(const float* llr, uint8_t* info, int maxIter, float alpha, bool boxCorr) { return decodeBody<float>(llr, info, maxIter, alpha, boxCorr); }
 
 LdpcCode::Result LdpcCode::Decoder::decode(const float* llr, uint8_t* info, int maxIter, float alpha, bool boxCorr) {
+#ifdef DTMB_LDPC_FIXED
+    if (fixed_ && !boxCorr) return decodeBody<int16_t>(llr, info, maxIter, alpha, boxCorr);   // the correction needs the true LLR scale
+#endif
 #ifdef DECT2_X86_DISPATCH
     if (cpuHasAvx2()) return decodeAvx2(llr, info, maxIter, alpha, boxCorr);
 #endif
-    return decodeBody(llr, info, maxIter, alpha, boxCorr);
+    return decodeBody<float>(llr, info, maxIter, alpha, boxCorr);
 }
 
 const LdpcCode& ldpcCode(Rate r) {

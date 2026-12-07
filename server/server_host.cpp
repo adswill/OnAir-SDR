@@ -922,7 +922,7 @@ bool ServerHost::recordStart(const std::string& kind, std::string& err) {
     if (kind != "iq") { err = "the server records IQ only (kind iq); audio is recorded by the browser"; return false; }
     std::lock_guard<std::mutex> lk(mu_);
     if (!e_.running()) { err = "the receiver is not running"; return false; }
-    if (!recPath_.empty()) { err = "a recording is running: " + recPath_; return false; }
+    if (!recPath_.empty()) { err = "a recording is running: " + std::filesystem::path(recPath_).filename().string(); return false; }
     const std::string dir = cfg_.get("rec_dir", defaultRecDir());
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);

@@ -36,6 +36,6 @@ std::string stamp();                  // YYYYmmdd-HHMM, local time
 
 // GUI half (results_export_ui.cpp): floppy-icon "Save results..." button; kind = "lte", "dvb"...
 // Asks for a file (.csv default, .json by file name), writes it, puts a status line in `note`.
-bool saveButton(const Table& t, const char* kind, std::string& note, const char* id = "saveres");
+bool saveButton(const Table& t, const char* kind, std::string& note, const char* id = "saveres", bool localize = false);
 
 }  // namespace resexp

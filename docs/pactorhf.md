@@ -41,6 +41,15 @@ followed block by block). PACTOR-II uses a raised-cosine window per symbol, PACT
 Frames: a lag that makes a window of 24 symbols agree far beyond chance (a z-score of 9 or more) is the frame period; the positions that agree in
 more than half of the copies are the constant part (a sync pattern), shown in hex.
 
+The CRC is sent as the SCS "PACTOR-4 Protocol" description states it for PACTOR-3 and -4: preset 0xFFFF, complemented, low byte first. Releases up to
+5.1 expected the high byte first, so they could not accept a packet built that way. Whether the polynomial runs reflected is not stated; both are taken.
+
+The same description gives PACTOR-2 D-BPSK phase steps of 45 and 225 degrees, and the demodulator's symbol numbers can be off by a constant on each
+tone. At speed levels 1 and 2 the packet search finds that turn for every packet from the parity checks of the code (5.2). Not confirmed on air.
+
+**PACTOR-III levels 2 to 6:** the SCS description gives tones, tone swapping, packet headers, constraint length 7, code rates and payload sizes, but not the
+generator polynomials, the puncturing patterns or the interleaver depth. Not implemented.
+
 ## What was measured on a real recording
 
 The owner's recording of 1 November 2026, 13:52, 8532.8 kHz USB: PACTOR-II, the two carriers 200 Hz apart (771 / 971 Hz in this analysis; the

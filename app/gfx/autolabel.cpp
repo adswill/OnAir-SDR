@@ -274,7 +274,9 @@ void autoLabelsDraw(App& a, int plotId, ImVec2 plotMin, ImVec2 plotSize, double 
     const bool over = ImGui::IsMouseHoveringRect(plotMin, ImVec2(plotMin.x + plotSize.x, plotMin.y + plotSize.y)) && plt::IsPlotHovered();
     static dect2::genauto::ClickGate gate[2];
     gate[plotId ? 1 : 0].frame(ImGui::IsMouseClicked(0), over);
-    const bool plotHover = over && !ImGui::IsAnyItemActive();
+    // not "no item is active": the plot itself is active while the button is down, and the name then lost the click to the plot's own tuning (#834).
+    // Another item being active already makes IsPlotHovered false, and the gate asks for a press that began here.
+    const bool plotHover = over;
     const bool clickOk = gate[plotId ? 1 : 0].accept(ImGui::IsMouseReleased(0), over);
     int hot = -1;
     if (plotHover) hot = autolabel::hit(sl.r, ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y, y0, rowH, rowGap);

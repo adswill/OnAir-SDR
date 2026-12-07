@@ -54,7 +54,7 @@ bool Engine::start(const DeviceInfo& dev, const TuneSettings& tune, const FileOp
         return false;
     }
     if (dev.kind == DeviceInfo::File)
-        src_ = makeFileSource(file.path, file.format, file.sampleRate, file.loop);
+        src_ = makeFileSource(file.path, file.format, file.sampleRate, file.loop, file.offsetBytes, file.endBytes, file.bigEndian);
     else
         src_ = makeSource(dev);
     if (!src_) {

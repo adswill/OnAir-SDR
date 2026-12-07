@@ -458,7 +458,8 @@ struct SarsatReceiver::Impl {
     std::deque<std::function<std::pair<uint64_t, std::function<void()>>()>> jobs;
     std::deque<std::pair<uint64_t, std::function<void()>>> done;
     std::thread worker;
-    bool jstop = false;
+    bool jstop = false, running = false;   // running: the worker holds a job (under jm)
+    uint64_t dropped = 0;                   // searches not queued because two were waiting (under mu)
     ~Impl() {
         { std::lock_guard<std::mutex> lk(jm); jstop = true; }
         jcv.notify_all();
@@ -466,7 +467,7 @@ struct SarsatReceiver::Impl {
     }
     void submit(std::function<std::pair<uint64_t, std::function<void()>>()> job) {
         std::lock_guard<std::mutex> lk(jm);
-        if (jobs.size() >= 2) { falseSkipped++; return; }   // a storm of bursts: the search does not queue up
+        if (jobs.size() >= 2) { falseSkipped++; dropped++; return; }   // a storm of bursts: the search does not queue up
         jobs.push_back(std::move(job));
         if (!worker.joinable()) worker = std::thread([this] {
             for (;;) {
@@ -477,10 +478,12 @@ struct SarsatReceiver::Impl {
                     if (jstop) return;
                     j = std::move(jobs.front());
                     jobs.pop_front();
+                    running = true;
                 }
                 auto r = j();
                 std::lock_guard<std::mutex> lk(jm);
                 done.push_back(std::move(r));
+                running = false;
             }
         });
         jcv.notify_one();
@@ -984,6 +987,18 @@ bool SarsatReceiver::telemetry(SarsatTelemetry& out, uint64_t lastSeq) {
 
 void SarsatReceiver::setFalseBurstBudget(double seconds) { std::lock_guard<std::mutex> lk(p_->mu); p_->falseLimit = seconds; }
 uint64_t SarsatReceiver::falseBurstsSkipped() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->falseSkipped; }
+bool SarsatReceiver::searchBusy() const {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    for (auto& k : p_->kids) if (k->searchBusy()) return true;
+    std::lock_guard<std::mutex> jl(p_->jm);
+    return p_->running || !p_->jobs.empty();
+}
+uint64_t SarsatReceiver::searchesDropped() const {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    uint64_t n = p_->dropped;
+    for (auto& k : p_->kids) n += k->searchesDropped();
+    return n;
+}
 void SarsatReceiver::setRepeatCombining(bool on, double periodMinSec, double periodMaxSec) {
     std::lock_guard<std::mutex> lk(p_->mu);
     p_->combineOn = on;

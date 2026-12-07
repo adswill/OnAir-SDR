@@ -12,6 +12,9 @@
 #include <dlfcn.h>
 #include <unistd.h>
 #endif
+#include <fstream>
+#include "dect2/hdr/hdr_gen.h"
+#include "dect2/hdr/hdr_rx.h"
 #include "dect2/engine/engine.h"
 #include "dect2/engine/device_claims.h"
 #include "dect2/engine/engine_testkit.h"
@@ -678,6 +681,51 @@ static void payloadRoundTrips() {
     }
 }
 
+// HD Radio: what the transmit fields hold (station name, song title, artist, logo file) comes out of the receiver, in all four waveforms
+static void hdrPayloadRoundTrips() {
+    if (!onlyId.empty() && onlyId != "hdr") return;
+    std::vector<uint8_t> logo = hdrTestLogoPng();
+    logo.insert(logo.end(), {'o', 'w', 'n'});   // still a PNG, not the built-in one
+    const std::string logoPath = tmpPath("hdr_logo");
+    {
+        std::ofstream f(logoPath, std::ios::binary);
+        f.write(reinterpret_cast<const char*>(logo.data()), (std::streamsize)logo.size());
+    }
+    const struct { int opt; const char* name; } waves[] = {{0, "MP1"}, {2, "MP3"}, {1, "MA1"}, {3, "MA3"}};
+    const double rate = 2e6;
+    const HdrTestContent& tc = hdrTestContent();
+    for (const auto& w : waves) {
+        TxRequest r;
+        r.modeId = "hdr"; r.synth.modeOpt[0] = w.opt;
+        r.name = "KTEST HD"; r.text = "My Own Song"; r.dest = "The Testers"; r.file = logoPath;
+        std::string err;
+        auto gen = makeTxGenerator(*txModeById("hdr"), r, rate, err);
+        CHECK(gen != nullptr, "hdr generator: %s", err.c_str());
+        if (!gen) continue;
+        HdrReceiver rx;
+        rx.configure(rate);
+        HdrTelemetry t;
+        uint64_t seq = 0;
+        std::vector<cf32> buf(20000);
+        std::vector<uint8_t> img;
+        std::string title, artist;
+        for (double sec = 0; sec < 40; sec += (double)buf.size() / rate) {
+            gen->generate(buf.data(), buf.size());
+            rx.feed(buf.data(), buf.size());
+            if (!rx.telemetry(t, seq)) continue;
+            seq = t.seq;
+            for (const auto& p : t.programs) if (p.number == 0 && p.psdCount) { title = p.title; artist = p.artist; }
+            if (!t.stationName.empty() && !title.empty() && rx.lotBytes(tc.artPort, tc.artLot, img)) break;
+        }
+        printf("  hdr %s payload: '%s', '%s' by '%s', picture %zu bytes\n", w.name, t.stationName.c_str(), title.c_str(), artist.c_str(), img.size());
+        CHECK(t.modeName == w.name, "hdr: waveform %s received as %s", w.name, t.modeName.c_str());
+        CHECK(t.stationName == "KTEST HD", "hdr %s: station name '%s'", w.name, t.stationName.c_str());
+        CHECK(title == "My Own Song" && artist == "The Testers", "hdr %s: title '%s' artist '%s'", w.name, title.c_str(), artist.c_str());
+        CHECK(img == logo, "hdr %s: logo %zu bytes, %zu sent", w.name, img.size(), logo.size());
+    }
+    std::remove(logoPath.c_str());
+}
+
 // ------------------------------------------------------------------ the radios' own paths against fakes
 
 #ifndef _WIN32
@@ -1078,6 +1126,7 @@ int main(int argc, char** argv) {
     roundTrips();
     printf("custom payloads:\n");
     payloadRoundTrips();
+    hdrPayloadRoundTrips();
 #ifndef _WIN32
     if (!fake.empty()) plutoChecks(fake);
     if (!soapyDir.empty()) soapyChecks(soapyDir);

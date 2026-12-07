@@ -1,4 +1,5 @@
 // DVB-S/S2 receiver, see dvbs_rx.h.
+#include "dect2/common/u8file.h"
 #include "dect2/dvbs/dvbs_rx.h"
 #include "dect2/dvbs/dvbs_s2.h"
 #include "dect2/dvbs/dvbs_ip.h"
@@ -929,7 +930,7 @@ void DvbsReceiver::setSymbolDump(const std::string& path) {
     if (p_->dumpF) { fclose(p_->dumpF); p_->dumpF = nullptr; }
     p_->dumpPath.clear(); p_->dumpCount = 0;
     if (path.empty()) return;
-    p_->dumpF = fopen(path.c_str(), "wb");
+    p_->dumpF = u8fopen(path, "wb");
     if (p_->dumpF) p_->dumpPath = path;
 }
 void DvbsReceiver::setCidSearch(bool on) { p_->cidOn = on; if (!on) { std::lock_guard<std::mutex> lk(p_->cidMu); p_->cidTap.reset(); p_->cidRx.reset(); p_->cidChipRate = 0; p_->cidTel = DvbsCid(); } }

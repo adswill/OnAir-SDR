@@ -192,6 +192,7 @@ void GnssReceiver::Impl::runTrackers(double signalNow) {
         if (t->bitSynced() && !wasBit) logf(satName(t->sys, t->prn) + " bit sync");
         if (t->frameSynced() && !wasFrame) logf(satName(t->sys, t->prn) + " frame sync");
         (void)okBefore;
+        if (const std::string dw = t->takeSyncDrop(); !dw.empty()) logf(satName(t->sys, t->prn) + " frame sync lost: " + dw);
         for (auto& ev : t->events()) handleSubframe(*t, ev, signalNow);
         t->events().clear();
     }

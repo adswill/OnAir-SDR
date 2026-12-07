@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Native driver for the USRP: the radio's own library is loaded at run time when it is installed. See native_common.h.
+#include "dect2/source/usrp_args.h"
 #include "dect2/tx/tx_control.h"
 #include "dect2/common/diag.h"
 #include "native_common.h"
@@ -195,8 +196,20 @@ bool usrpAcquire(const std::string& dargs, UhdApi::usrp_t** out) {
     auto it = gDevs.find(dargs);
     if (it != gDevs.end()) { it->second.second++; *out = it->second.first; return true; }
     UhdApi::usrp_t* d = nullptr;
-    if (uhd().make(&d, dargs.c_str()) != 0 || !d) {
+    bool oneB200 = false;
+    UhdApi::strvec_t* v = nullptr;
+    if (uhd().strvec_make(&v) == 0 && v) {
+        size_t n = 0;
+        if (uhd().find("type=b200", &v) == 0) uhd().strvec_size(v, &n);
+        oneB200 = n == 1;
+        uhd().strvec_free(&v);
+    }
+    for (const std::string& a : usrpOpenAttempts(dargs, oneB200)) {   // #804
+        if (uhd().make(&d, a.c_str()) == 0 && d) break;
         if (d) uhd().free_(&d);
+        d = nullptr;
+    }
+    if (!d) {
         *out = nullptr;
         return false;
     }
@@ -689,7 +702,7 @@ void listUsrp(std::vector<DeviceInfo>& out) {
             d.kind = DeviceInfo::Native;
             d.board = "usrp";
             d.nativeArgs = in.antenna.empty() && in.ch == 0 ? args : args + "#" + std::to_string(in.ch) + "#" + in.antenna;
-            d.serial = field("serial");
+            d.serial = usrpCleanSerial(field("serial"));
             d.name = "USRP " + prod + (d.serial.empty() ? "" : " " + d.serial) + (in.label.empty() ? "" : " " + in.label) + " (native, experimental)";
             d.maxRateHz = 56e6; d.minRateHz = 0.2e6;
             d.gainMinDb = 0; d.gainMaxDb = 76;
