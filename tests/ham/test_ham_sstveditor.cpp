@@ -4,6 +4,8 @@
 // SSTV picture editor renderer: header colours, gradient text, slashed zero, rotation, a 1 px move, JSON round trip.
 #include "dect2/ham/ham_sstv.h"
 #include "dect2/ham/ham_sstv_editor.h"
+#define STBI_WRITE_NO_STDIO
+#include "../../third_party/stb/stb_image_write.h"
 #include "dect2/ham/ham_sstv_fonts.h"
 #include <filesystem>
 #include "../common/test_util.h"
@@ -120,6 +122,48 @@ int main() {
         CK(pastedPicturePath("file://sstved%20paste%20test.png\r\n") == file);
         CK(pastedPicturePath("https://example.com/x.png").empty());
         CK(pastedPicturePath("no_such_file.png").empty());
+        std::remove(file.c_str());
+    }
+    // picture placement: a 100 x 100 JPEG, left half red and right half blue, as the background of a 200 x 100 canvas
+    {
+        std::vector<uint8_t> src(100 * 100 * 3, 0);
+        for (int y = 0; y < 100; y++) for (int x = 0; x < 100; x++) src[((size_t)y * 100 + x) * 3 + (x < 50 ? 0 : 2)] = 220;
+        std::vector<uint8_t> jpg;
+        stbi_write_jpg_to_func([](void* ctx, void* d, int n) { auto* o = (std::vector<uint8_t>*)ctx; o->insert(o->end(), (uint8_t*)d, (uint8_t*)d + n); }, &jpg, 100, 100, 3, src.data(), 95);
+        const std::string file = "sstved_fit_test.jpg";
+        if (FILE* f = fopen(file.c_str(), "wb")) { fwrite(jpg.data(), 1, jpg.size(), f); fclose(f); }
+        Layout lp; lp.header.enabled = false; lp.background = file; lp.backgroundColor = 0x00FF00;
+        std::vector<uint8_t> o;
+        auto is = [&](int x, int y, int r0, int g0, int b0) {
+            const uint8_t* p = &o[((size_t)y * 200 + x) * 3];
+            return std::abs(p[0] - r0) < 30 && std::abs(p[1] - g0) < 30 && std::abs(p[2] - b0) < 30;
+        };
+        CK(lp.bgAdj.fit == PicAdj::Fill);
+        r.render(lp, 200, 100, o);
+        CK(is(5, 50, 220, 0, 0) && is(195, 50, 0, 0, 220));
+        lp.bgAdj.fit = PicAdj::Contain; r.render(lp, 200, 100, o);
+        CK(is(5, 50, 0, 255, 0) && is(60, 50, 220, 0, 0) && is(140, 50, 0, 0, 220) && is(195, 50, 0, 255, 0));
+        lp.bgAdj.panX = 0; r.render(lp, 200, 100, o);
+        CK(is(5, 50, 220, 0, 0) && is(140, 50, 0, 255, 0));
+        lp.bgAdj = PicAdj(); lp.bgAdj.quarterTurns = 1; r.render(lp, 200, 100, o);   // clockwise: left (red) goes to the top
+        lp.bgAdj.panY = 0; r.render(lp, 200, 100, o);
+        CK(is(100, 5, 220, 0, 0));
+        lp.bgAdj.panY = 1; r.render(lp, 200, 100, o);
+        CK(is(100, 95, 0, 0, 220));
+        lp.bgAdj = PicAdj(); lp.bgAdj.zoom = 2; lp.bgAdj.panX = 0; r.render(lp, 200, 100, o);
+        CK(is(195, 50, 220, 0, 0) || is(150, 50, 220, 0, 0));
+        lp.bgAdj = PicAdj(); lp.bgAdj.brightness = 100; r.render(lp, 200, 100, o);
+        CK(is(5, 50, 255, 255, 255));
+        lp.bgAdj = PicAdj(); lp.bgAdj.contrast = -100; r.render(lp, 200, 100, o);
+        CK(is(5, 50, 128, 128, 128));
+        lp.bgAdj = {PicAdj::Contain, 2.5, 0.25, 0.75, 3, 10, -20};
+        Layout back2; std::string err2;
+        CK(fromJson(toJson(lp), back2, err2));
+        const PicAdj& q = back2.bgAdj;
+        CK(q.fit == PicAdj::Contain && q.zoom == 2.5 && q.panX == 0.25 && q.panY == 0.75 && q.quarterTurns == 3 && q.brightness == 10 && q.contrast == -20);
+        // an image layer saved before there was a choice keeps stretching
+        CK(fromJson("{\"format\":\"onair-sstv-layout\",\"layers\":[{\"kind\":\"image\",\"path\":\"a.png\"}]}", back2, err2));
+        CK(back2.layers.size() == 1 && back2.layers[0].adj.fit == PicAdj::Stretch);
         std::remove(file.c_str());
     }
     return testSummary("ham_sstveditor");

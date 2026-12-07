@@ -14,12 +14,25 @@
 
 namespace dect2::ham::sstved {
 
+// How a picture file sits in its box (the whole canvas for the background).
+struct PicAdj {
+    enum Fit { Fill = 0, Contain = 1, Stretch = 2 };   // Fill crops, Contain ("Fit" on screen) leaves bars
+    int fit = Fill;
+    double zoom = 1;                  // 1 .. 8, on top of the fit
+    double panX = 0.5, panY = 0.5;    // 0 .. 1: which part is cut off (or where the bars are), 0.5 = centred
+    int quarterTurns = 0;             // clockwise
+    int brightness = 0, contrast = 0; // -100 .. 100
+};
+// The picture's rectangle relative to its box: left, top, width, height. pw, ph: the picture after turning.
+void placePicture(int pw, int ph, int boxW, int boxH, const PicAdj& a, double& x, double& y, double& w, double& h);
+
 // Colours are 0xRRGGBB.
 struct Layer {
     enum Kind { Image = 0, Text = 1 } kind = Text;
     int x = 0, y = 0;                 // top-left of the layer's box in picture pixels (a text box is the unrotated text)
     // Image
-    std::string path;                 // PNG, BMP or PPM
+    std::string path;                 // PNG, JPEG, GIF, BMP or PPM
+    PicAdj adj;
     int w = 0, h = 0;                 // the box the picture is scaled into
     int borderW = 0;                  // border inside the box edge, 0 = none
     uint32_t borderColor = 0xFFFFFF;
@@ -52,7 +65,8 @@ struct Header {
 };
 
 struct Layout {
-    std::string background;           // picture file, scaled to fill the canvas; empty = dark grey
+    std::string background;           // picture file; empty = dark grey
+    PicAdj bgAdj;
     uint32_t backgroundColor = 0x202020;
     Header header;
     std::vector<Layer> layers;        // drawn in order: the last one is on top
@@ -81,6 +95,8 @@ public:
     Box headerBounds(const Header& h, int w);
     // the text's own box size in pixels (unrotated)
     void measure(const Layer& l, int& w, int& h);
+    // a picture file's size after `quarterTurns`; false when it cannot be read
+    bool pictureSize(const std::string& path, int quarterTurns, int& w, int& h);
     // drops decoded pictures and fonts (after the files changed)
     void clearCaches();
 

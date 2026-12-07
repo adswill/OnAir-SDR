@@ -12,6 +12,8 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#define STBI_NO_STDIO
+#include "../../../third_party/stb/stb_image.h"   // compiled in ssdv_proto.cpp (JPEG and GIF)
 #include <iterator>
 #include "dect2/common/diag.h"
 
@@ -110,6 +112,17 @@ std::vector<float> up6(const std::vector<float>& x) {
 bool sstvDecodePicture(const std::vector<uint8_t>& d, SstvPicture& o, std::string& err) {
     err.clear();
     o = SstvPicture();
+    if (d.size() >= 4 && d.size() < (64u << 20) && ((d[0] == 0xFF && d[1] == 0xD8) || (d[0] == 'G' && d[1] == 'I' && d[2] == 'F'))) {
+        int w = 0, h = 0, n = 0;
+        unsigned char* px = nullptr;
+        if (stbi_info_from_memory(d.data(), (int)d.size(), &w, &h, &n) && w > 0 && h > 0 && (long long)w * h <= 100000000)
+            px = stbi_load_from_memory(d.data(), (int)d.size(), &w, &h, &n, 3);
+        if (!px) { DIAG(562917, "The JPEG or GIF image for SSTV could not be decoded, so nothing was prepared for sending."); err = "the picture file cannot be decoded"; return false; }
+        o.w = w; o.h = h;
+        o.rgb.assign(px, px + (size_t)w * h * 3);
+        stbi_image_free(px);
+        return true;
+    }
     if (d.size() >= 8 && d[0] == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G') {
         std::vector<uint8_t> rgba;
         int w = 0, h = 0;

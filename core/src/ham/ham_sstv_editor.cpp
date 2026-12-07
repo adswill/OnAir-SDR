@@ -110,7 +110,31 @@ inline void sampleBilinear(const std::vector<uint8_t>& rgba, int W, int H, doubl
         }
 }
 
+void halve(SstvPicture& p) {
+    SstvPicture o;
+    o.w = std::max(1, p.w / 2); o.h = std::max(1, p.h / 2);
+    o.rgb.resize((size_t)o.w * o.h * 3);
+    for (int y = 0; y < o.h; y++)
+        for (int x = 0; x < o.w; x++)
+            for (int k = 0; k < 3; k++) {
+                const int x1 = std::min(p.w - 1, 2 * x + 1), y1 = std::min(p.h - 1, 2 * y + 1);
+                o.rgb[((size_t)y * o.w + x) * 3 + k] = (uint8_t)((p.rgb[((size_t)(2 * y) * p.w + 2 * x) * 3 + k] + p.rgb[((size_t)(2 * y) * p.w + x1) * 3 + k] +
+                                                                 p.rgb[((size_t)y1 * p.w + 2 * x) * 3 + k] + p.rgb[((size_t)y1 * p.w + x1) * 3 + k] + 2) / 4);
+            }
+    p = std::move(o);
+}
+
 }  // namespace
+
+void placePicture(int pw, int ph, int boxW, int boxH, const PicAdj& a, double& x, double& y, double& w, double& h) {
+    double sx = (double)boxW / pw, sy = (double)boxH / ph;
+    if (a.fit == PicAdj::Fill) sx = sy = std::max(sx, sy);
+    else if (a.fit == PicAdj::Contain) sx = sy = std::min(sx, sy);
+    const double z = std::clamp(a.zoom, 1.0, 8.0);
+    w = pw * sx * z; h = ph * sy * z;
+    x = (boxW - w) * std::clamp(a.panX, 0.0, 1.0);
+    y = (boxH - h) * std::clamp(a.panY, 0.0, 1.0);
+}
 
 struct Renderer::Impl {
     Font def;
@@ -145,6 +169,7 @@ struct Renderer::Impl {
             auto p = std::make_shared<SstvPicture>();
             std::string err;
             if (!sstvLoadPicture(path, *p, err) || p->w <= 0 || p->h <= 0) p.reset();
+            while (p && std::max(p->w, p->h) > 2048) halve(*p);   // camera pictures: averaged down so they scale cleanly
             it = pics.emplace(path, p).first;
         }
         if (!it->second && warn) *warn += "picture " + path + " not readable; ";
@@ -307,6 +332,15 @@ bool Renderer::setDefaultFont(std::shared_ptr<const std::vector<uint8_t>> ttf) {
 bool Renderer::hasDefaultFont() const { return p_->def.ok; }
 void Renderer::clearCaches() { p_->fonts.clear(); p_->pics.clear(); }
 
+bool Renderer::pictureSize(const std::string& path, int quarterTurns, int& w, int& h) {
+    if (path.empty()) return false;
+    const auto p = p_->pic(path, nullptr);
+    if (!p) return false;
+    w = quarterTurns & 1 ? p->h : p->w;
+    h = quarterTurns & 1 ? p->w : p->h;
+    return true;
+}
+
 void Renderer::measure(const Layer& l, int& w, int& h) {
     if (l.kind == Layer::Image) { w = std::max(1, l.w); h = std::max(1, l.h); return; }
     p_->measureText(p_->font(l.fontPath, nullptr), l.text, l.sizePx, l.vertical, w, h);
@@ -332,36 +366,53 @@ void Renderer::render(const Layout& l, int W, int H, std::vector<uint8_t>& rgb, 
     for (size_t i = 0; i < (size_t)W * H; i++) {
         rgb[i * 3] = (l.backgroundColor >> 16) & 255; rgb[i * 3 + 1] = (l.backgroundColor >> 8) & 255; rgb[i * 3 + 2] = l.backgroundColor & 255;
     }
-    auto blit = [&](const SstvPicture& pic, int x, int y, int w, int h) {   // bilinear scale into the box
-        for (int dy = 0; dy < h; dy++) {
-            const int py = y + dy;
-            if (py < 0 || py >= H) continue;
-            const double sy = std::clamp((dy + 0.5) * pic.h / h - 0.5, 0.0, pic.h - 1.0);
-            const int y0 = (int)sy, y1 = std::min(pic.h - 1, y0 + 1);
-            const double ty = sy - y0;
-            for (int dx = 0; dx < w; dx++) {
-                const int px = x + dx;
-                if (px < 0 || px >= W) continue;
-                const double sx = std::clamp((dx + 0.5) * pic.w / w - 0.5, 0.0, pic.w - 1.0);
-                const int x0 = (int)sx, x1 = std::min(pic.w - 1, x0 + 1);
-                const double tx = sx - x0;
-                for (int k = 0; k < 3; k++) {
-                    const double v = (pic.rgb[((size_t)y0 * pic.w + x0) * 3 + k] * (1 - tx) + pic.rgb[((size_t)y0 * pic.w + x1) * 3 + k] * tx) * (1 - ty) +
-                                     (pic.rgb[((size_t)y1 * pic.w + x0) * 3 + k] * (1 - tx) + pic.rgb[((size_t)y1 * pic.w + x1) * 3 + k] * tx) * ty;
-                    rgb[((size_t)py * W + px) * 3 + k] = (uint8_t)std::clamp((int)std::lround(v), 0, 255);
+    auto blit = [&](const SstvPicture& pic, int x, int y, int w, int h, const PicAdj& a) {
+        const int q = a.quarterTurns & 3;
+        const int pw = q & 1 ? pic.h : pic.w, ph = q & 1 ? pic.w : pic.h;
+        auto at = [&](int u, int v, int k) {   // the picture after turning
+            const int sx = q == 0 ? u : q == 1 ? v : q == 2 ? pic.w - 1 - u : pic.w - 1 - v;
+            const int sy = q == 0 ? v : q == 1 ? pic.h - 1 - u : q == 2 ? pic.h - 1 - v : u;
+            return (double)pic.rgb[((size_t)sy * pic.w + sx) * 3 + k];
+        };
+        uint8_t lut[256];
+        for (int v = 0; v < 256; v++)
+            lut[v] = (uint8_t)std::clamp((int)std::lround((v - 128) * (100 + std::clamp(a.contrast, -100, 100)) / 100.0 + 128 + std::clamp(a.brightness, -100, 100) * 2.55), 0, 255);
+        double ox, oy, dw, dh;
+        placePicture(pw, ph, w, h, a, ox, oy, dw, dh);
+        const double kx = pw / dw, ky = ph / dh;   // picture pixels per box pixel
+        const int nx = std::clamp((int)std::ceil(kx - 1e-9), 1, 4), ny = std::clamp((int)std::ceil(ky - 1e-9), 1, 4);   // several samples when shrinking
+        for (int dy = std::max(0, -y); dy < h && y + dy < H; dy++) {
+            const double cy = dy + 0.5 - oy;
+            if (cy < 0 || cy >= dh) continue;
+            for (int dx = std::max(0, -x); dx < w && x + dx < W; dx++) {
+                const double cx = dx + 0.5 - ox;
+                if (cx < 0 || cx >= dw) continue;
+                double sum[3] = {0, 0, 0};
+                for (int j = 0; j < ny; j++) {
+                    const double sy = std::clamp((cy - 0.5 + (j + 0.5) / ny) * ky - 0.5, 0.0, ph - 1.0);
+                    const int y0 = (int)sy, y1 = std::min(ph - 1, y0 + 1);
+                    const double ty = sy - y0;
+                    for (int i = 0; i < nx; i++) {
+                        const double sx = std::clamp((cx - 0.5 + (i + 0.5) / nx) * kx - 0.5, 0.0, pw - 1.0);
+                        const int x0 = (int)sx, x1 = std::min(pw - 1, x0 + 1);
+                        const double tx = sx - x0;
+                        for (int k = 0; k < 3; k++)
+                            sum[k] += (at(x0, y0, k) * (1 - tx) + at(x1, y0, k) * tx) * (1 - ty) + (at(x0, y1, k) * (1 - tx) + at(x1, y1, k) * tx) * ty;
+                    }
                 }
+                for (int k = 0; k < 3; k++) rgb[((size_t)(y + dy) * W + x + dx) * 3 + k] = lut[std::clamp((int)std::lround(sum[k] / (nx * ny)), 0, 255)];
             }
         }
     };
     if (!l.background.empty())
-        if (auto pic = p_->pic(l.background, warn)) blit(*pic, 0, 0, W, H);
+        if (auto pic = p_->pic(l.background, warn)) blit(*pic, 0, 0, W, H, l.bgAdj);
 
     for (const Layer& ly : l.layers) {
         if (ly.kind == Layer::Image) {
             auto pic = p_->pic(ly.path, warn);
             if (!pic && !ly.path.empty()) continue;   // an empty path is a border-only box (MMSSTV import): draw the border, no placeholder
             const int w = std::max(1, ly.w), h = std::max(1, ly.h);
-            if (pic) blit(*pic, ly.x, ly.y, w, h);
+            if (pic) blit(*pic, ly.x, ly.y, w, h, ly.adj);
             for (int by = 0; by < h && ly.borderW > 0; by++)
                 for (int bx = 0; bx < w; bx++) {
                     if (bx >= ly.borderW && bx < w - ly.borderW && by >= ly.borderW && by < h - ly.borderW) { bx = w - ly.borderW - 1; continue; }
@@ -465,12 +516,39 @@ std::string pastedPicturePath(const std::string& text) {
 
 static J::Value col(uint32_t c) { return J::Value::number((double)c); }
 
+static J::Value adjJson(const PicAdj& a) {
+    J::Value o = J::Value::object();
+    o.set("fit", J::Value::number(a.fit));
+    o.set("zoom", J::Value::number(a.zoom));
+    o.set("panX", J::Value::number(a.panX));
+    o.set("panY", J::Value::number(a.panY));
+    o.set("turns", J::Value::number(a.quarterTurns));
+    o.set("brightness", J::Value::number(a.brightness));
+    o.set("contrast", J::Value::number(a.contrast));
+    return o;
+}
+
+static PicAdj adjFrom(const J::Value* o, int fitWhenMissing) {
+    PicAdj a;
+    a.fit = fitWhenMissing;
+    if (!o) return a;
+    a.fit = std::clamp((int)o->num("fit", fitWhenMissing), 0, 2);
+    a.zoom = std::clamp(o->num("zoom", 1), 1.0, 8.0);
+    a.panX = std::clamp(o->num("panX", 0.5), 0.0, 1.0);
+    a.panY = std::clamp(o->num("panY", 0.5), 0.0, 1.0);
+    a.quarterTurns = (int)o->num("turns", 0) & 3;
+    a.brightness = std::clamp((int)o->num("brightness", 0), -100, 100);
+    a.contrast = std::clamp((int)o->num("contrast", 0), -100, 100);
+    return a;
+}
+
 std::string toJson(const Layout& l) {
     J::Value r = J::Value::object();
     r.set("format", J::Value::string("onair-sstv-layout"));
     r.set("version", J::Value::number(1));
     r.set("background", J::Value::string(l.background));
     r.set("backgroundColor", col(l.backgroundColor));
+    r.set("backgroundAdjust", adjJson(l.bgAdj));
     J::Value h = J::Value::object();
     h.set("enabled", J::Value::boolean(l.header.enabled));
     h.set("text", J::Value::string(l.header.text));
@@ -491,6 +569,7 @@ std::string toJson(const Layout& l) {
         o.set("y", J::Value::number(y.y));
         if (y.kind == Layer::Image) {
             o.set("path", J::Value::string(y.path));
+            o.set("adjust", adjJson(y.adj));
             o.set("w", J::Value::number(y.w));
             o.set("h", J::Value::number(y.h));
             o.set("borderW", J::Value::number(y.borderW));
@@ -525,6 +604,7 @@ bool fromJson(const std::string& json, Layout& out, std::string& err) {
     auto ci = [](const J::Value& v, const char* k, int d, int lo, int hi) { return std::clamp((int)v.num(k, d), lo, hi); };
     Layout l;
     l.background = r.str("background");
+    l.bgAdj = adjFrom(r.get("backgroundAdjust"), PicAdj::Fill);
     l.backgroundColor = c(r, "backgroundColor", l.backgroundColor);
     if (const J::Value* h = r.get("header")) {
         l.header.enabled = h->flag("enabled", true);
@@ -547,6 +627,7 @@ bool fromJson(const std::string& json, Layout& out, std::string& err) {
             y.y = ci(o, "y", 0, -4000, 4000);
             if (y.kind == Layer::Image) {
                 y.path = o.str("path");
+                y.adj = adjFrom(o.get("adjust"), PicAdj::Stretch);   // layouts saved before the choice stretched
                 y.w = ci(o, "w", 64, 1, 4000);
                 y.h = ci(o, "h", 48, 1, 4000);
                 y.borderW = ci(o, "borderW", 0, 0, 100);

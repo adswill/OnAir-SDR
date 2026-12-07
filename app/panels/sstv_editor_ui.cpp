@@ -16,6 +16,7 @@
 #include "dect2/ham/ham_sstv_mmsstv.h"
 #include "dect2/hfdig/hfdig_sstv.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -182,8 +183,13 @@ void moveLayer(Editor& e, int dx, int dy) {
 
 // A new picture: into the selected image layer, otherwise as the background.
 void usePicture(Editor& e, const std::string& path) {
-    if (e.sel >= 0 && e.sel < (int)e.lay.layers.size() && e.lay.layers[(size_t)e.sel].kind == ed::Layer::Image) e.lay.layers[(size_t)e.sel].path = path;
-    else e.lay.background = path;
+    if (e.sel >= 0 && e.sel < (int)e.lay.layers.size() && e.lay.layers[(size_t)e.sel].kind == ed::Layer::Image) {
+        e.lay.layers[(size_t)e.sel].path = path;
+        e.lay.layers[(size_t)e.sel].adj = ed::PicAdj();
+    } else {
+        e.lay.background = path;
+        e.lay.bgAdj = ed::PicAdj();
+    }
     e.rend.clearCaches();
     e.dirty = true;
 }
@@ -244,7 +250,30 @@ void preview(Editor& e, int W, int H) {
     } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !hovered) {
         e.focus = false;
     }
-    if (ImGui::IsItemActive() && e.sel >= 0 && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.f)) {
+    // the picture in hand: a selected image layer's, otherwise the background
+    ed::Layer* il = e.sel >= 0 && e.sel < (int)e.lay.layers.size() && e.lay.layers[(size_t)e.sel].kind == ed::Layer::Image ? &e.lay.layers[(size_t)e.sel] : nullptr;
+    ed::PicAdj* adj = il ? &il->adj : e.sel < 0 && !e.lay.background.empty() ? &e.lay.bgAdj : nullptr;
+    const bool panning = ImGui::IsItemActive() && adj && (!il || ImGui::GetIO().KeyAlt) && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.f);
+    if (panning) {   // background: drag; image layer: Alt+drag (a plain drag moves the layer)
+        int pw = 0, ph = 0;
+        if (e.rend.pictureSize(il ? il->path : e.lay.background, adj->quarterTurns, pw, ph)) {
+            const int bw = il ? std::max(1, il->w) : W, bh = il ? std::max(1, il->h) : H;
+            double x, y, w, h;
+            ed::placePicture(pw, ph, bw, bh, *adj, x, y, w, h);
+            const ImVec2 d = ImGui::GetIO().MouseDelta;
+            if (std::abs(bw - w) > 0.5) adj->panX = std::clamp(adj->panX + d.x / sc / (bw - w), 0.0, 1.0);
+            if (std::abs(bh - h) > 0.5) adj->panY = std::clamp(adj->panY + d.y / sc / (bh - h), 0.0, 1.0);
+            if (d.x || d.y) e.dirty = true;
+        }
+    }
+    if (adj && hovered) {
+        ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);   // the wheel zooms here instead of scrolling the panel
+        if (const float wheel = ImGui::GetIO().MouseWheel; wheel != 0) {
+            adj->zoom = std::clamp(adj->zoom * std::pow(1.1, wheel), 1.0, 8.0);
+            e.dirty = true;
+        }
+    }
+    if (!panning && ImGui::IsItemActive() && e.sel >= 0 && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.f)) {
         static float ax = 0, ay = 0;   // sub-pixel remainder of the drag
         const ImVec2 d = ImGui::GetIO().MouseDelta;
         ax += d.x / sc; ay += d.y / sc;
@@ -296,15 +325,35 @@ void textOptions(Editor& e, ed::Layer& l) {
     if (c) e.dirty = true;
 }
 
+bool adjustOptions(ed::PicAdj& a) {
+    bool c = false;
+    const char* const fits[3] = {tr("Fill"), tr("Fit"), tr("Stretch")};
+    for (int i = 0; i < 3; i++) {
+        if (i) ImGui::SameLine();
+        if (ImGui::RadioButton(fits[i], a.fit == i)) { a.fit = i; a.panX = a.panY = 0.5; c = true; }
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton(tr("Rotate 90"))) { a.quarterTurns = (a.quarterTurns + 1) & 3; a.panX = a.panY = 0.5; c = true; }
+    float z = (float)a.zoom;
+    ImGui::SetNextItemWidth(140 * gUi);
+    if (ImGui::SliderFloat(tr("Zoom"), &z, 1.f, 8.f, "%.1f", ImGuiSliderFlags_Logarithmic)) { a.zoom = z; c = true; }
+    ImGui::SetNextItemWidth(140 * gUi);
+    c |= ImGui::SliderInt(tr("Brightness"), &a.brightness, -100, 100);
+    ImGui::SetNextItemWidth(140 * gUi);
+    c |= ImGui::SliderInt(tr("Contrast"), &a.contrast, -100, 100);
+    return c;
+}
+
 void imageOptions(Editor& e, ed::Layer& l) {
     bool c = false;
-    c |= fileRow("##lpath", l.path);
+    if (fileRow("##lpath", l.path)) { e.rend.clearCaches(); c = true; }
+    c |= adjustOptions(l.adj);
     ImGui::SetNextItemWidth(80 * gUi); c |= ImGui::InputInt(tr("Width"), &l.w, 0);
     ImGui::SameLine(); ImGui::SetNextItemWidth(80 * gUi); c |= ImGui::InputInt(tr("Height"), &l.h, 0);
     ImGui::SetNextItemWidth(80 * gUi); c |= ImGui::SliderInt(tr("Border"), &l.borderW, 0, 20);
     if (l.borderW > 0) { ImGui::SameLine(); c |= colorEdit("##bc", l.borderColor); }
     l.w = std::max(1, l.w); l.h = std::max(1, l.h);
-    if (c) { e.rend.clearCaches(); e.dirty = true; }
+    if (c) e.dirty = true;
 }
 
 }  // namespace
@@ -385,9 +434,10 @@ void sstvEditorPanel(TxUi& s, bool running) {
     ImGui::SameLine();
     if (ImGui::SmallButton(tr("Background"))) {
         const std::string p = plat::openFileDialog();
-        if (!p.empty()) { e.lay.background = p; e.rend.clearCaches(); c = true; }
+        if (!p.empty()) { e.lay.background = p; e.lay.bgAdj = ed::PicAdj(); e.rend.clearCaches(); e.sel = -1; c = true; }
     }
     if (!e.lay.background.empty()) { ImGui::SameLine(); if (ImGui::SmallButton(tr("No background"))) { e.lay.background.clear(); c = true; } }
+    if (e.sel < 0 && !e.lay.background.empty()) c |= adjustOptions(e.lay.bgAdj);
     // MMSSTV template import
     if (ImGui::SmallButton(tr("Import MMSSTV template (.mtm)..."))) {
         const std::string p = plat::openFileDialog();   // the dialog has no filter: the reader rejects anything that is not a template
