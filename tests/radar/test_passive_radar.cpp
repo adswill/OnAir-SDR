@@ -125,6 +125,8 @@ int main() {
         printf("ellipse: baseline %.1f km, worst path error %.0f m\n", L / 1e3, worst);
         CHECK(worst < 300, "ellipse path error %.0f m", worst);
         CHECK(bistaticEllipse(tx, rx, -5).empty(), "negative excess");
+        // a longitude of any size must come back: the window froze on one typed into the illuminator box (the test times out)
+        CHECK(bistaticEllipse({tx.lat, 1e30}, rx, ex).size() == 120, "ellipse for an absurd longitude");
         CHECK(std::fabs(bearingDeg({0, 0}, {1, 0})) < 1e-6, "bearing north");
     }
     // ---- two-file source round trip
