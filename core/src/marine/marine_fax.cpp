@@ -496,12 +496,12 @@ struct FaxDecoder::State {
         if (kind == 0) {
             // Real stations send the stop tone keyed: the carrier switches between black (1500 Hz) and white (2300 Hz) at 300, 450 or
             // 675 Hz, so the audio has no line at 450 Hz. The discriminator output does (only the stop tone is looked for here: the phasing that follows the start tone finds the picture without it). A picture rarely swings full
-            // scale at one steady rate, so a line of at least 40 % of the black-to-white swing is needed here.
+            // scale at one steady rate, so a line of at least 25 % of the black-to-white swing is needed here. The wide filter keeps the edges.
             const int64_t a = nAud - Nw - base;
-            if (a >= 0 && static_cast<size_t>(a + Nw) < cum.size()) {
+            if (a >= 0 && static_cast<size_t>(a + Nw) < cumW.size()) {
                 double fm = 0;
                 for (int i = 0; i < Nw; i++) {
-                    const double f = cum[static_cast<size_t>(a + i + 1)] - cum[static_cast<size_t>(a + i)];
+                    const double f = cumW[static_cast<size_t>(a + i + 1)] - cumW[static_cast<size_t>(a + i)];
                     xw[i] = static_cast<float>(f);
                     fm += f;
                 }
@@ -515,7 +515,8 @@ struct FaxDecoder::State {
                 pf /= Nw;
                 double fT = 0, rr = 0, am = 0;
                 const int k = classifyWindow(pf, fT, rr, am);
-                if (k == 3 && am >= 0.4 * (kWhiteHz - kBlackHz)) {
+                { static int dbg = 0; if (pf > 2e3 && (dbg++ % 20) == 0) fprintf(stderr, "DBGKEY k=%d f=%.1f r=%.2f amp=%.1f pf=%.0f\n", k, fT, rr, am, pf); }
+                if (k == 3 && am >= 0.25 * (kWhiteHz - kBlackHz)) {
                     kind = k; fTone = fT; r = rr; keyed = true;
                     dTune = fm - kCentreHz;
                 }
