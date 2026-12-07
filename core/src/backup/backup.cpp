@@ -184,7 +184,7 @@ static const char* const kRestoreSafe[] = {
     "rcCenter", "rcFloor", "rcFov", "rcHi", "rcLo", "rcMarkers", "rcMin", "rcOn", "rcPic", "rcProj", "recFormat", "recSigmf", "rfiBin", "rfiEvery",
     "rfiFrom", "rfiLat", "rfiLon", "rfiTo", "ridZoom", "rxAltM", "rxOpen", "sameCounties", "sameCountry", "sameListen", "sameZoom", "sarsatView",
     "sarsatZoom", "scanBandDwell", "scanBandMode", "scanBandStart", "scanBandStep", "scanBandStop", "scanDbCity", "scanDbCountry", "scanHang",
-    "scanList", "scanPrio", "scanThr", "scanUseBand", "selfcal.hist", "setupGoals", "setupLoc", "setupRegion", "sondeZoom", "specMax", "specMin",
+    "scanList", "scanPrio", "scanThr", "scanUseBand", "selfcal.hist", "setupGoals", "setupLoc", "setupRegion", "sondeZoom", "sky.antenna", "sky.azimuth", "sky.callsign", "sky.grid", "sky.height", "sky.noise", "sky.power", "sky.site", "sky.wpm", "specMax", "specMin",
     "specanAutoKeep", "specanAutoSecs", "specxAuto", "specxAvg", "specxBookmarks", "specxFft", "specxLnbKind", "specxLnbLo", "specxLnbOn",
     "specxLnbPreset", "specxPeak", "subMode", "timeAudio", "timeClockPermille", "timeListen", "timePref60", "timeStation", "timeTone", "tmDecim",
     "tmMB", "tmOn", "tmPost", "tmPre", "tmSec", "tmSquelch", "tonesGateCode", "tonesGateInv", "tonesGateKind", "tonesGateMode", "tonesGateTone",

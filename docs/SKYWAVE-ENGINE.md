@@ -16,22 +16,45 @@ The server address is the engine's business: the environment variable `SKYWAVE_S
 |---|---|---|
 | 0 | both | one UTF-8 JSON object with a `"type"` |
 | 1 | engine to OnAir | received IQ: `f64 centre Hz`, `u32 rate Hz`, then int16 LE I,Q pairs |
-| 2 | OnAir to engine | transmit audio: int16 LE mono, 8000 Hz, sent in real time |
+| 3 | OnAir to engine | transmit IQ: int16 LE I,Q pairs at the `txStart` sample rate, in real time |
 
-Unknown JSON types and unknown fields are ignored on both sides, so fields can be added.
+(Kind 2 is not used.) Unknown JSON types and unknown fields are ignored on both sides, so fields can be added.
 
 ## OnAir to engine
-- `{"type":"configure","callsign","grid","lat","lon","antenna","antennaHeightM","antennaAzimuthDeg","noise","powerW"}`
-- `{"type":"tune","centerHz","rateHz"}` default rate 384000
-- `{"type":"txStart","freqHz","mode":"usb"|"cw","powerW"}`, `{"type":"txKey","down":true|false}`, `{"type":"txStop"}`
+- `{"type":"configure","callsign","grid","lat","lon","rxSite","antenna","antennaHeightM","antennaAzimuthDeg","noise","powerW"}`
+  lat/lon/antenna describe the user's own station (transmit). Reception is always at the preset site `rxSite`.
+- `{"type":"tune","centerHz","rateHz"}` default rate 768000
+- `{"type":"txStart","freqHz","bandwidthHz","sampleRate","powerW","modeId","wide","params":{}}`, `{"type":"txKey","down"}`, `{"type":"txStop"}`
 - `{"type":"chat","room","text"}`
 - `{"type":"quit"}`
 
 ## Engine to OnAir
 - `{"type":"hello","token","version":1}`
-- `{"type":"status","link":"connecting"|"online"|"offline","reason","callsign","signedIn","canTransmit","onAir","playersOnline","smeterDbm"}` about 4 times a second
-- `{"type":"stations","list":[{"id","name","kind","mode","freqHz","lat","lon","powerW","signalDbm","snrDb","distanceKm","bearingDeg","onAir"}]}` once a second, strongest first
+- `{"type":"status","link":"connecting"|"online"|"offline","reason","callsign","signedIn","canTransmit","onAir","playersOnline","smeterDbm","rxSite"}` about 4 times a second
+- `{"type":"sites","list":[{"id","name","lat","lon","rtlPort"}]}` after hello
+- `{"type":"stations","list":[{"id","name","kind","mode","freqHz","lat","lon","powerW","signalDbm","snrDb","distanceKm","bearingDeg","onAir"}]}` once a second, strongest first, as heard at the receive site; kind includes "satellite"
 - `{"type":"players","list":[{"callsign","grid","mode","freqHz","snrDb","lat","lon","onAir"}]}`
-- `{"type":"sky","sfi","kIndex","aIndex","mufHz","xray","bands":[{"name","lowHz","highHz","state":0|1|2}]}`
+- `{"type":"sky","sfi","kIndex","aIndex","mufHz","xray","bands":[{"name","lowHz","highHz","state":0|1|2}]}` HF, VHF and UHF bands
 - `{"type":"chat","room","from","text","timeMs"}`
+- `{"type":"wideBegin","id","from","modeId","params":{},"freqHz","bandwidthHz","signalDbm"}`, `{"type":"wideEnd","id"}`
 - `{"type":"error","text"}`
+
+## Preset receive sites (ids)
+`namerica`, `samerica`, `europe`, `africa`, `mideast`, `asia`, `seasia`, `australia`, `russia`. The engine serves each as rtl_tcp on
+127.0.0.1 (ports 7370 to 7378 in that order, only rendering while a program is connected), so SDR++ and others can use them.
+
+## Limits (enforced by OnAir, the engine and the server)
+Below 30 MHz: 500 kHz, 1500 W. Below 300 MHz: 5 MHz, 1000 W. Below 3 GHz: 10 MHz, 500 W. Above: 10 MHz, 50 W.
+A signal needing more than 625000 S/s is "wide": only its mode id and settings travel, and receiving OnAirs regenerate it.
+
+## Satellites
+One geostationary relay (uplink 2400.000-2400.500 MHz, heard on 10489.500-10490.000 MHz inside its footprint: Europe, Africa, Middle East,
+Asia, Brazil) and one low-orbit FM repeater (uplink 145.990, downlink 437.800 MHz, only during passes).
+
+## Engine to server relay (WebSocket `/relay`)
+- client: `{"type":"join","token"}` (empty token: listen only), `{"type":"listen","site"}`,
+  `{"type":"txBegin","freqHz","bandwidthHz","sampleRate","powerW","modeId","wide","params":{},"lat","lon","antenna","antennaHeightM","antennaAzimuthDeg"}`,
+  `{"type":"txEnd"}`; binary IQ chunk: `u32 seq | f32 scale | int8 I,Q pairs`, about 50 ms each, at most 64 KiB.
+- server to the others: the same `txBegin`/`txEnd` with `"id"` (number) and `"from"`; binary: `u32 id | chunk as sent`.
+- server enforces: join token, the limits above (power clamped, too wide refused with `{"type":"error","text"}`), sampleRate at most 625000,
+  params at most 4 KiB, 1.4 MB/s per sender, 10 minutes per transmission, one transmission per account.

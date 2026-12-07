@@ -7,13 +7,16 @@ View currentView() {
     bool& tx = txViewFlag();
     bool& ham = hamViewFlag();
     bool& scan = scanViewFlag();
-    if (tx) { ham = false; scan = false; return View::Tx; }
-    if (ham) { scan = false; return View::Ham; }
-    return scan ? View::Scan : View::Rx;
+    bool& sky = skyViewFlag();
+    if (tx) { ham = scan = sky = false; return View::Tx; }
+    if (ham) { scan = sky = false; return View::Ham; }
+    if (scan) { sky = false; return View::Scan; }
+    return sky ? View::Sky : View::Rx;
 }
 
 void setView(View v) {
     txViewFlag() = v == View::Tx;
     hamViewFlag() = v == View::Ham;
     scanViewFlag() = v == View::Scan;
+    skyViewFlag() = v == View::Sky;
 }

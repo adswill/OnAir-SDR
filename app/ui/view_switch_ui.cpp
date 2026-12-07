@@ -10,22 +10,27 @@
 #include "../platform/platform.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include "dect2/skywave/skywave_client.h"
 
 float drawViewSwitch(bool transmitting, float totalW) {
     struct Seg { const char* label; Ic icon; };
-    const Seg segs[4] = {{tr("RX"), Ic::Antenna}, {tr("TX"), Ic::Radio}, {tr("Ham"), Ic::Wave}, {tr("Scan"), Ic::Scan}};
+    const Seg segs[5] = {{tr("RX"), Ic::Antenna}, {tr("TX"), Ic::Radio}, {tr("Ham"), Ic::Wave}, {tr("Scan"), Ic::Scan}, {tr("Skywave"), Ic::Antenna}};
+    // the Skywave engine is a helper program: no tab on touch screens (and the web build, which is one) unless it is installed
+    static const bool sky = !dect2::skywave::Client::enginePath().empty() || std::getenv("DECT2_SKYVIEW") != nullptr;
+    const int n = sky ? 5 : 4;
     const kit::Tokens& t = kit::tokens();
     // Settings > Appearance > "RX / TX / Ham / Scan buttons size": 1 = the default big bar, 0.5 - 1.5
     const float sc = std::clamp((float)plat::prefs().getD("viewSwitchScale", 1.0), 0.5f, 1.5f);
     const float h = ImGui::GetFrameHeight() * 2.f * sc;
     const float pad = 12 * gUi * sc, gap = 2 * gUi, rad = 3 * gUi, isz = h * 0.42f;
     float seg = h * 1.9f;
-    for (const Seg& s : segs) seg = std::max(seg, ImGui::CalcTextSize(s.label).x + isz + 3 * pad);
-    if (totalW > 0) seg = std::max(1.f, (totalW - 3 * gap) / 4);
+    for (int i = 0; i < n; i++) seg = std::max(seg, ImGui::CalcTextSize(segs[i].label).x + isz + 3 * pad);
+    if (totalW > 0) seg = std::max(1.f, (totalW - (n - 1) * gap) / n);
     const int cur = (int)currentView();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < n; i++) {
         ImGui::PushID(i);
         if (i) ImGui::SameLine(0, gap);
         const ImVec2 p = ImGui::GetCursorScreenPos(), p1(p.x + seg, p.y + h);
@@ -45,5 +50,5 @@ float drawViewSwitch(bool transmitting, float totalW) {
         if (ImGui::IsItemFocused()) dl->AddRect(ImVec2(p.x + 1, p.y + 1), ImVec2(p1.x - 1, p1.y - 1), kit::u32(t.text), rad);
         ImGui::PopID();
     }
-    return seg * 4 + gap * 3;
+    return seg * n + gap * (n - 1);
 }

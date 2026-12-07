@@ -34,6 +34,28 @@ struct ChatLine {
     std::string room, from, text;
     int64_t timeMs = 0;
 };
+struct Site {   // a preset receiver; the user picks one, its place cannot be changed
+    std::string id, name;
+    double lat = 0, lon = 0;
+    int rtlPort = 0;   // rtl_tcp port on this computer for SDR++ and other programs
+};
+struct TxStart {
+    double freqHz = 0, bandwidthHz = 3000, sampleRate = 48000, powerW = 100;
+    std::string modeId, params = "{}";   // params: JSON object with the mode's text settings
+    bool wide = false;                   // too wide to send as samples: receivers regenerate it from modeId and params
+};
+struct WideSignal {   // somebody else's wide transmission, to be regenerated here
+    std::string id, from, modeId, params;
+    double freqHz = 0, bandwidthHz = 0, signalDbm = -200;
+};
+struct Limits { double maxBandwidthHz, maxPowerW; };
+inline Limits limitsFor(double freqHz) {
+    if (freqHz < 30e6) return {500e3, 1500};
+    if (freqHz < 300e6) return {5e6, 1000};
+    if (freqHz < 3e9) return {10e6, 500};
+    return {10e6, 50};
+}
+constexpr double kMaxIqRate = 625000;   // above this a transmission is "wide"
 enum class LinkState { Off, Starting, Connecting, Online, Offline, Failed };
 struct Snapshot {
     LinkState link = LinkState::Off;
@@ -46,11 +68,14 @@ struct Snapshot {
     std::vector<Station> stations;
     std::vector<Player> players;
     std::vector<ChatLine> chat;   // newest last, at most 200
+    std::vector<Site> sites;
+    std::string rxSite;
     uint64_t revision = 0;        // goes up when anything above changes
 };
 struct Setup {
     std::string callsign, grid;
-    double lat = 0, lon = 0;
+    double lat = 0, lon = 0;   // where this station transmits from
+    std::string rxSite = "europe";
     std::string antenna = "dipole";
     double antennaHeightM = 10, antennaAzimuthDeg = 0;
     std::string noise = "residential";   // "city", "residential", "rural", "quiet"
@@ -71,11 +96,12 @@ public:
     // Receive: waits up to timeoutMs, appends the samples to out, returns how many; centre and rate are those of the samples.
     size_t readIq(std::vector<std::complex<float>>& out, double& centerHz, double& rateHz, int timeoutMs);
 
-    // Transmit. Audio is 8000 Hz mono; the others hear it as upper sideband on freqHz (300 to 2700 Hz passes).
-    void txStart(double freqHz, const std::string& mode, double powerW);   // mode: "usb" or "cw"
-    void txAudio(const int16_t* samples, size_t n);
-    void txKey(bool down);
+    // Transmit. For narrow signals follow txStart with txIq at TxStart::sampleRate in real time; wide ones need no samples.
+    void txStart(const TxStart& t);
+    void txIq(const std::complex<float>* samples, size_t n);
+    void txKey(bool down);   // CW key, after txStart with modeId "cw"
     void txStop();
+    std::vector<WideSignal> wideSignals() const;
 
     void sendChat(const std::string& room, const std::string& text);
     Snapshot snapshot() const;

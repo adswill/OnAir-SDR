@@ -13,11 +13,12 @@ bool Client::running() const { return false; }
 void Client::configure(const Setup&) {}
 void Client::tune(double, double) {}
 size_t Client::readIq(std::vector<std::complex<float>>&, double&, double&, int) { return 0; }
-void Client::txStart(double, const std::string&, double) {}
-void Client::txAudio(const int16_t*, size_t) {}
+void Client::txStart(const TxStart&) {}
+void Client::txIq(const std::complex<float>*, size_t) {}
 void Client::txKey(bool) {}
 void Client::txStop() {}
 void Client::sendChat(const std::string&, const std::string&) {}
 Snapshot Client::snapshot() const { return {}; }
+std::vector<WideSignal> Client::wideSignals() const { return {}; }
 
 }  // namespace dect2::skywave
