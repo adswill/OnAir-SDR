@@ -14,7 +14,7 @@ static void scanTabMode(App& a);
 void scanTab(App& a) { if (!a.newUi) scannerButton(a); scanDbHost(a, scanTabMode); }
 
 static void scanTabMode(App& a) {
-    if (const ModeUi* mu = modeUi(a.family)) { if (mu->scan) mu->scan(a); else { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("Scanning is not available for this mode yet. Tune with the frequency field."); ImGui::PopTextWrapPos(); } return; }
+    if (const ModeUi* mu = modeUi(a.family)) { if (mu->scan) mu->scan(a); else { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("Scanning is not available for this mode yet. Tune with the frequency field.")); ImGui::PopTextWrapPos(); } return; }
     if (a.dabMode) { dabScanTab(a); return; }
     if (a.fmMode) { fmScanTab(a); return; }
     scanTabCommon(a);
@@ -31,22 +31,22 @@ void scanTabCommon(App& a) {
     // its other antenna sockets)
     if (a.devices[a.devIdx].isRadio()) hw = a.devIdx;
     else for (int i = 0; i < (int)a.devices.size(); i++) if (a.devices[i].isRadio()) { hw = i; break; }
-    if (hw < 0) { { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("Scanning needs a radio (HackRF, Airspy, SDRplay, ...)."); ImGui::PopTextWrapPos(); } return; }
+    if (hw < 0) { { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("Scanning needs a radio (HackRF, Airspy, SDRplay, ...).")); ImGui::PopTextWrapPos(); } return; }
     static std::string scanErr;
     ImGui::BeginDisabled(pr.running);
     // The ranges come from the band plan (Scan tab > Band plan: a country, or the user's own file); "None" keeps the lists below.
     const bool planChanged = bandPlanPicker(a);
     const std::vector<TvRange> planned = tvBandRanges(a);
-    const char* presetsDvb[] = {"UHF TV 474-858 MHz (8 MHz)", "VHF TV 174-230 MHz (7 MHz)", "Custom"};
-    const char* presetsAtsc[] = {"US UHF TV ch 14-36 (470-608 MHz)", "US VHF TV ch 7-13 (174-216 MHz)", "Custom"};
-    const char* presetsIsdbt[] = {"UHF TV ch 13-62 (473-767 MHz)", "VHF TV ch 7-13 (177-213 MHz)", "Custom"};
-    const char* presetsDtmb[] = {"China UHF TV 474-858 MHz (8 MHz)", "China VHF TV ch 6-12 (171-219 MHz)", "Cuba UHF TV ch 14-51 (473-695 MHz, 6 MHz)", "Custom"};   // Hong Kong and Macau use channels of the same 8 MHz raster
+    const char* presetsDvb[] = {tr("UHF TV 474-858 MHz (8 MHz)"), tr("VHF TV 174-230 MHz (7 MHz)"), tr("Custom")};
+    const char* presetsAtsc[] = {tr("US UHF TV ch 14-36 (470-608 MHz)"), tr("US VHF TV ch 7-13 (174-216 MHz)"), tr("Custom")};
+    const char* presetsIsdbt[] = {tr("UHF TV ch 13-62 (473-767 MHz)"), tr("VHF TV ch 7-13 (177-213 MHz)"), tr("Custom")};
+    const char* presetsDtmb[] = {tr("China UHF TV 474-858 MHz (8 MHz)"), tr("China VHF TV ch 6-12 (171-219 MHz)"), tr("Cuba UHF TV ch 14-51 (473-695 MHz, 6 MHz)"), tr("Custom")};   // Hong Kong and Macau use channels of the same 8 MHz raster
     auto setRange = [&](double lo, double hi, double step, double bw) { a.scanCfg.startMHz = lo; a.scanCfg.stopMHz = hi; a.scanCfg.stepMHz = step; a.scanCfg.bwMhz = bw; };
     ImGui::SetNextItemWidth(std::min(260 * gUi, ImGui::GetContentRegionAvail().x));
     if (!planned.empty()) {
         std::vector<const char*> names;
         for (const TvRange& r : planned) names.push_back(r.label.c_str());
-        names.push_back("Custom");
+        names.push_back(tr("Custom"));
         auto apply = [&](int i) {
             const TvRange& r = planned[(size_t)i];
             setRange(r.startMhz, r.stopMhz, r.stepMhz, r.bwMhz);
@@ -78,28 +78,28 @@ void scanTabCommon(App& a) {
     auto field = [&](const char* label, const char* id, double* v, float w, const char* fmt) {
         flowNext();
         ImGui::BeginGroup();
-        ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(label); ImGui::SameLine(0, 4 * gUi);
+        ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(tr(label)); ImGui::SameLine(0, 4 * gUi);
         ImGui::SetNextItemWidth(w * gUi); ImGui::InputDouble(id, v, 0, 0, fmt);
         ImGui::EndGroup();
     };
-    field("from", "##from", &a.scanCfg.startMHz, 80, "%.1f");
-    field("to", "##to", &a.scanCfg.stopMHz, 80, "%.1f");
-    field("step", "##step", &a.scanCfg.stepMHz, 60, "%.1f");
+    field("from MHz", "##from", &a.scanCfg.startMHz, 80, "%.1f");
+    field("to MHz", "##to", &a.scanCfg.stopMHz, 80, "%.1f");
+    field("Step", "##step", &a.scanCfg.stepMHz, 60, "%.1f");
     ImGui::BeginDisabled(a.scanCfg.autoBandwidth || a.atsc3Mode || dtmb);   // ATSC 3.0 and DTMB are scanned with their one channel width
-    field("bw", "##bw", &a.scanCfg.bwMhz, 60, "%.0f");
+    field("Bandwidth", "##bw", &a.scanCfg.bwMhz, 60, "%.0f");
     ImGui::EndDisabled();
     ImGui::BeginDisabled(a.atscMode || dtmb);   // the 6 MHz modes and DTMB have a fixed width
-    flowNext(); ImGui::Checkbox("detect bandwidth", &a.scanCfg.autoBandwidth);
+    flowNext(); ImGui::Checkbox(tr("detect bandwidth"), &a.scanCfg.autoBandwidth);
     flowEnd();
     ImGui::EndDisabled();
-    ImGui::Checkbox("read service names (slower, ~9 s per mux)", &a.scanCfg.identifyServices);
-    ImGui::Checkbox("optimise the gain on every signal found (up to ~12 s each)", &a.scanCfg.autoGain);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", "Auto gain's \"Optimise once\" on each occupied channel before it is decoded: the gain with the best MER that does not overload.\n"
-                                                        "The next channel starts from it. The amp and the antenna power stay as you set them.");
+    ImGui::Checkbox(tr("read service names (slower, ~9 s per mux)"), &a.scanCfg.identifyServices);
+    ImGui::Checkbox(tr("optimise the gain on every signal found (up to ~12 s each)"), &a.scanCfg.autoGain);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Auto gain's \"Optimise once\" on each occupied channel before it is decoded: the gain with the best MER that does not overload.\n"
+                                                        "The next channel starts from it. The amp and the antenna power stay as you set them."));
     ImGui::EndDisabled();
     if (a.scanCfg.stepMHz < 1) a.scanCfg.stepMHz = 1;
     if (!pr.running) {
-        if (ImGui::Button("  Start scan  ")) {
+        if (ImGui::Button(tr("Start scan"))) {
             a.scanCfg.tune = a.tune;
             a.scanCfg.atsc = a.atscMode && !a.isdbtMode && !a.atsc3Mode;
             a.scanCfg.atsc3 = a.atsc3Mode;
@@ -119,10 +119,10 @@ void scanTabCommon(App& a) {
             }
         }
         ImGui::SameLine();
-        { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s  (uses the gains from the toolbar; stops the receiver while scanning)", pr.phase.c_str()); ImGui::PopTextWrapPos(); }
-        if (!scanErr.empty()) ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.3f, 1), "Cannot scan: %s", scanErr.c_str());
+        { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("%s  (uses the gains from the toolbar; stops the receiver while scanning)"), pr.phase.c_str()); ImGui::PopTextWrapPos(); }
+        if (!scanErr.empty()) ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.3f, 1), tr("Cannot scan: %s"), scanErr.c_str());
     } else {
-        if (ImGui::Button("  Stop scan  ")) a.scanner.stop();
+        if (ImGui::Button(tr("Stop scan"))) a.scanner.stop();
         ImGui::SameLine();
         ImGui::ProgressBar(pr.total ? (float)pr.index / pr.total : 0, ImVec2(260 * gUi, 0));
         ImGui::SameLine();
@@ -153,12 +153,12 @@ void scanTabCommon(App& a) {
     if (ImGui::BeginTable("scan", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Borders | ImGuiTableFlags_Resizable)) {
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableSetupColumn(tr("Transponder MHz"), ImGuiTableColumnFlags_WidthFixed, 110 * gUi);
-        ImGui::TableSetupColumn("level", ImGuiTableColumnFlags_WidthFixed, 90 * gUi);
-        ImGui::TableSetupColumn("result", ImGuiTableColumnFlags_WidthFixed, 80 * gUi);
-        ImGui::TableSetupColumn("mode", ImGuiTableColumnFlags_WidthFixed, 240 * gUi);
-        ImGui::TableSetupColumn("SNR", ImGuiTableColumnFlags_WidthFixed, 60 * gUi);
-        ImGui::TableSetupColumn("PLP", ImGuiTableColumnFlags_WidthFixed, 180 * gUi);
-        ImGui::TableSetupColumn("services");
+        ImGui::TableSetupColumn(tr("level"), ImGuiTableColumnFlags_WidthFixed, 90 * gUi);
+        ImGui::TableSetupColumn(tr("result"), ImGuiTableColumnFlags_WidthFixed, 80 * gUi);
+        ImGui::TableSetupColumn(tr("mode"), ImGuiTableColumnFlags_WidthFixed, 240 * gUi);
+        ImGui::TableSetupColumn(tr("SNR"), ImGuiTableColumnFlags_WidthFixed, 60 * gUi);
+        ImGui::TableSetupColumn(tr("PLP"), ImGuiTableColumnFlags_WidthFixed, 180 * gUi);
+        ImGui::TableSetupColumn(tr("services"));
         ImGui::TableHeadersRow();
         for (size_t i = 0; i < res.size(); i++) {
             auto& r = res[i];
@@ -175,10 +175,10 @@ void scanTabCommon(App& a) {
                 a.engine.start(a.devices[hw], a.tune, a.file);
                 a.devIdx = hw; a.smooth.clear(); a.peak.clear(); a.lastSeq = 0; savePrefs(a);
             }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to tune the receiver to this channel");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Click to tune the receiver to this channel"));
             ImGui::TableNextColumn(); ImGui::Text("%.1f dBFS", r.levelDbfs);
             ImGui::TableNextColumn();
-            if (r.t2) ImGui::TextColored(ImVec4(0.4f, 1, 0.5f, 1), "%s", r.standard.c_str()); else ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "too weak");
+            if (r.t2) ImGui::TextColored(ImVec4(0.4f, 1, 0.5f, 1), "%s", r.standard.c_str()); else ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", tr("too weak"));
             ImGui::TableNextColumn(); ImGui::TextUnformatted(r.mode.c_str());
             ImGui::TableNextColumn(); if (r.t2) { if (r.snrDb != 0 || r.standard != "ATSC 3.0") ImGui::Text("%.1f dB", r.snrDb); else ImGui::TextDisabled("-"); }   // the ATSC 3.0 receiver reports no SNR
             ImGui::TableNextColumn(); ImGui::TextUnformatted(r.plpInfo.c_str());
