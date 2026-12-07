@@ -3686,11 +3686,9 @@ Spectrum detail: fine	Детализация спектра: мелкая
 Spectrum detail: finest	Детализация спектра: самая мелкая
 How finely the narrowband spectrum and waterfall are resolved: fine has half the bin width of normal, finest a quarter, so CW and digital carriers stand out and close stations separate. Costs a little more CPU, and the lock restarts when you change it.	Насколько мелко разрешаются узкополосный спектр и водопад: мелкая даёт половину ширины бина обычной, самая мелкая четверть, поэтому CW и цифровые несущие заметнее, а близкие станции разделяются. Немного больше нагрузка на процессор; при смене захват перезапускается.
 Put back	Вернуть обратно
-Band scan	Band scan
 Surveys an FM range for carriers, then listens to each one and reads its name. About two minutes for 87 - 108 MHz.	Surveys an FM range for carriers, then listens to each one and reads its name. About two minutes for 87 - 108 MHz.
 full RDS	full RDS
-Stay on each station until its whole name (also a scrolling one), the radio text and the PI code are in,\nup to 12 s per station instead of about 2 s (30 s while a scrolling name has not come round). A scan of a busy band then takes several minutes.	Stay on each station until its whole name (also a scrolling one), the radio text and the PI code are in,
-up to 12 s per station instead of about 2 s (30 s while a scrolling name has not come round). A scan of a busy band then takes several minutes.
+Stay on each station until its whole name (also a scrolling one), the radio text and the PI code are in,\nup to 12 s per station instead of about 2 s (30 s while a scrolling name has not come round). A scan of a busy band then takes several minutes.	Stay on each station until its whole name (also a scrolling one), the radio text and the PI code are in,\nup to 12 s per station instead of about 2 s (30 s while a scrolling name has not come round). A scan of a busy band then takes several minutes.
 Scan FM band	Scan FM band
 surveying the band, step %d of %d	surveying the band, step %d of %d
 checking %.1f MHz (%d of %d)	checking %.1f MHz (%d of %d)
@@ -3699,14 +3697,12 @@ Radio text	Radio text
 PI code	PI code
 Tune down one step (%.1f MHz). Hold for a continuous change.	Tune down one step (%.1f MHz). Hold for a continuous change.
 Tune up one step (%.1f MHz). Hold for a continuous change.	Tune up one step (%.1f MHz). Hold for a continuous change.
-Stations found by the band scan (Scan tab).\nType a frequency in the box on the left to tune by hand: %.1f - %.0f MHz.	Stations found by the band scan (Scan tab).
-Type a frequency in the box on the left to tune by hand: %.1f - %.0f MHz.
+Stations found by the band scan (Scan tab).\nType a frequency in the box on the left to tune by hand: %.1f - %.0f MHz.	Stations found by the band scan (Scan tab).\nType a frequency in the box on the left to tune by hand: %.1f - %.0f MHz.
 run the band scan to list stations	run the band scan to list stations
 FM stations	FM stations
 Saved stations	Saved stations
 Save station	Save station
-Save %.1f MHz%s to the library.\nYou can rename it; click a saved station to tune to it.	Save %.1f MHz%s to the library.
-You can rename it; click a saved station to tune to it.
+Save %.1f MHz%s to the library.\nYou can rename it; click a saved station to tune to it.	Save %.1f MHz%s to the library.\nYou can rename it; click a saved station to tune to it.
  with its RDS name	 with its RDS name
  (then type a name)	 (then type a name)
 No saved stations yet. Tune to a station and press Save station.	No saved stations yet. Tune to a station and press Save station.

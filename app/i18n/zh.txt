@@ -11509,11 +11509,9 @@ Bass	低音
 Treble	高音
 Warm	温暖音色
 Warm: a gentle cut above 6 kHz (3 dB) for a station that sounds sharp or hissy. Bass and treble are off at 0 dB; with all three off the sound is unchanged.	温暖音色：对 6 kHz 以上的频率轻微衰减 3 dB，适合声音尖锐或嘶声较明显的电台。低音和高音在 0 dB 时均不调整；三项全部关闭时，声音保持原样。
-Band scan	频段扫描
 Surveys an FM range for carriers, then listens to each one and reads its name. About two minutes for 87 - 108 MHz.	扫描指定 FM 频段，查找载波，然后逐个调谐并读取电台名称。扫描 87–108 MHz 约需两分钟。
 full RDS	完整 RDS
-Stay on each station until its whole name (also a scrolling one), the radio text and the PI code are in,\nup to 12 s per station instead of about 2 s (30 s while a scrolling name has not come round). A scan of a busy band then takes several minutes.	在每个电台上停留，直到完整接收其名称（包括滚动台名）、电台文本和 PI 码。
-每个电台最多停留 12 秒，而不是约 2 秒；滚动台名尚未完整循环时最多停留 30 秒。电台密集的频段可能需要数分钟才能扫描完成。
+Stay on each station until its whole name (also a scrolling one), the radio text and the PI code are in,\nup to 12 s per station instead of about 2 s (30 s while a scrolling name has not come round). A scan of a busy band then takes several minutes.	在每个电台上停留，直到完整接收其名称（包括滚动台名）、电台文本和 PI 码。\n每个电台最多停留 12 秒，而不是约 2 秒；滚动台名尚未完整循环时最多停留 30 秒。电台密集的频段可能需要数分钟才能扫描完成。
 Scan FM band	扫描 FM 频段
 surveying the band, step %d of %d	正在扫描频段，第 %d 步，共 %d 步
 checking %.1f MHz (%d of %d)	正在检测 %.1f MHz（%d / %d）
@@ -11522,14 +11520,12 @@ Radio text	电台文本
 PI code	PI 码
 Tune down one step (%.1f MHz). Hold for a continuous change.	向下调整一个步进（%.1f MHz）。按住可连续调整。
 Tune up one step (%.1f MHz). Hold for a continuous change.	向上调整一个步进（%.1f MHz）。按住可连续调整。
-Stations found by the band scan (Scan tab).\nType a frequency in the box on the left to tune by hand: %.1f - %.0f MHz.	频段扫描发现的电台（扫描选项卡）。
-也可以在左侧输入框中手动输入频率进行调谐：%.1f–%.0f MHz。
+Stations found by the band scan (Scan tab).\nType a frequency in the box on the left to tune by hand: %.1f - %.0f MHz.	频段扫描发现的电台（扫描选项卡）。\n也可以在左侧输入框中手动输入频率进行调谐：%.1f–%.0f MHz。
 run the band scan to list stations	运行频段扫描以列出电台
 FM stations	FM 电台
 Saved stations	已保存的电台
 Save station	保存电台
-Save %.1f MHz%s to the library.\nYou can rename it; click a saved station to tune to it.	将 %.1f MHz%s 保存到电台库。
-您可以修改名称；点击已保存的电台即可调谐到该频率。
+Save %.1f MHz%s to the library.\nYou can rename it; click a saved station to tune to it.	将 %.1f MHz%s 保存到电台库。\n您可以修改名称；点击已保存的电台即可调谐到该频率。
  with its RDS name	（附带 RDS 名称）
  (then type a name)	（之后可手动输入名称）
 No saved stations yet. Tune to a station and press Save station.	尚未保存电台。请先调谐到某个电台，然后点击“保存电台”。
