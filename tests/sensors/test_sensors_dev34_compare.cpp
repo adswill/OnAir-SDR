@@ -11,6 +11,8 @@ using namespace dect2::subghz;
 int main() {
     dect2::SensorsReceiver rx;
     for (const dev34::Frame& f : dev34::frames()) {
+        // 318: the previous library crashes on every valid frame (it hands over an integer where it declares text)
+        if (f.num == 318) continue;
         BitRows rows;
         BitRows::parse(f.code, rows);
         DeviceSet set;

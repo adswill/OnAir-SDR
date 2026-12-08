@@ -12,13 +12,13 @@ struct Frame { unsigned num; std::string code; std::vector<std::string> want; };
 
 inline std::vector<Frame> frames() {
     return {
-        {229, "{40}ffffffffff/{40}ffffffffff/{42}f2906b59618/{42}f2906b59618/{40}ffffffffff/{40}ffffffffff",
+        {229, "{40}ffffffffff{40}ffffffffff{42}f2906b59618{42}f2906b59618{40}ffffffffff{40}ffffffffff",
          {"\"id\":242", "\"channel\":1", "\"temperature_F\":81.700", "\"humidity\":96"}},
         {145, "{113}0aedcbfeb796c8f5ebfffefdbac38/{113}0aedcbfeb796c8f5ebfffefdbac38/{113}0aedcbfeb796c8f5ebfffefdbac38",
          {"\"id\":4660", "\"battery_ok\":0", "\"temperature_C\":-10.500", "\"humidity\":55", "\"wind_dir_deg\":90.000", "\"wind_avg_km_h\":15.480", "\"rain\":258"}},
         {108, "{24}f9c95a/{24}f9c95a/{24}f9c95a/{24}f9c95a",
          {"\"id\":90", "\"channel\":2", "\"battery_ok\":1", "\"temperature_C\":-10.000", "\"button\":0"}},
-        {109, "{49}0000000000000/{49}5eba9a9fe1348",
+        {109, "{49}0000000000000{49}5eba9a9fe1348",
          {"\"id\":234", "\"channel\":1", "\"temperature_C\":26.600"}},
         {33, "{36}c13383b31",
          {"\"id\":1", "\"channel\":1", "\"battery_ok\":1", "\"humidity\":56", "\"temperature_C\":9.18", "\"seq\":0"}},
