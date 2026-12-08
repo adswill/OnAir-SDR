@@ -7,6 +7,7 @@
 #include <cmath>
 #include <random>
 #include "../general/general_panels.h"
+#include "../panels/tx_api.h"
 #include "../ui/view_switch.h"
 #include "../platform/platform.h"
 #include "dect2/general/general_rx.h"
@@ -207,6 +208,15 @@ void follow(App& a) {
             addLog("Tuned " + best->name);
         }
     }
+    // the low orbit moves: keep the receiver on it until the user tunes elsewhere
+    if (s.followHz > 0 && (s.split.id != "sat:leo" || std::fabs(dialHz(a) - s.followHz) > 50)) s.followHz = 0;
+    if (s.followHz > 0)
+        for (const auto& x : s.snap.stations)
+            if (x.id == s.split.id && std::fabs(x.freqHz + x.dopplerHz - s.followHz) > 300) {
+                tune(a, x.freqHz + x.dopplerHz, "");
+                s.followHz = dialHz(a);
+                break;
+            }
     if (std::fabs(p.getD("sky.dial", 0) - dialHz(a)) > 1) p.setD("sky.dial", dialHz(a));
     if ((int)p.getI("sky.demod", -1) != generalApiDemod()) p.setI("sky.demod", generalApiDemod());
 }
@@ -242,10 +252,27 @@ void splitCheck(const App& a) {
 
 void workSatellite(App& a, const sw::Station& sat, double dialOffsetHz, const std::string& mode) {
     State& s = st();
-    const double width = sat.mode == "linear" ? 500e3 : 0;
-    tune(a, sat.freqHz + (width > 0 ? dialOffsetHz : 0), mode);
-    s.split = {sat.id, sat.mode, sat.freqHz, sat.uplinkHz, width};
     s.selected = sat.id;
+    s.followHz = 0;
+    if (sat.id == "sat:geotv") {   // 8 MHz wide: DVB-S2 in the middle, from the TX tab
+        stopTx();
+        const double up = sat.uplinkHz + 4e6, down = sat.freqHz + 4e6;
+        tune(a, down, "");
+        s.split = {sat.id, sat.mode, down, up, 0};
+        if (txapi::selectMode(a, "dvbs")) {
+            txapi::setParam("dvbs.std", 0);
+            txapi::setParam("dvbs.symrate", 4e6);
+            txapi::setFrequencyMhz(up / 1e6);
+            txOpenSkywave();
+        }
+        addLog("Satellite TV: up 2405.500 MHz, down 10495.000 MHz");
+        return;
+    }
+    const double width = sat.mode == "linear" ? 500e3 : 0;
+    const double doppler = sat.id == "sat:leo" ? sat.dopplerHz : 0;
+    tune(a, sat.freqHz + (width > 0 ? dialOffsetHz : doppler), mode);
+    s.split = {sat.id, sat.mode, sat.freqHz, sat.uplinkHz, width};
+    if (sat.id == "sat:leo") s.followHz = dialHz(a);
     char b[120];
     snprintf(b, sizeof b, "Split: down %.3f MHz, up %.3f MHz", dialHz(a) / 1e6, txHz(a) / 1e6);
     addLog(b);

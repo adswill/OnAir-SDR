@@ -122,7 +122,7 @@ int fakeEngine(const char* addr) {
         json(s, "{\"type\":\"status\",\"link\":\"online\",\"reason\":\"\",\"reasonCode\":\"listenOnly\",\"canTransmit\":true}");
         json(s, "{\"type\":\"log\",\"call\":\"B0T\",\"mode\":\"cw\",\"freqHz\":7030000,\"rstSent\":\"599\",\"rstRcvd\":579,\"grid\":\"KO24\",\"timeMs\":1700000000000}");
         json(s, "{\"type\":\"reach\",\"hz\":7030000,\"list\":[{\"site\":\"europe\",\"snrDb\":12.5}]}");
-        json(s, "{\"type\":\"stations\",\"list\":[{\"id\":\"sat:leo\",\"dopplerHz\":-4200,\"maxElevationDeg\":61,\"grid\":\"JO01\"}]}");
+        json(s, "{\"type\":\"stations\",\"list\":[{\"id\":\"sat:leo\",\"dopplerHz\":-4200,\"maxElevationDeg\":61,\"grid\":\"JO01\",\"rangeKm\":80,\"upInRange\":true,\"nextUnix\":1700000000}]}");
         int starts = 0;
         while (readFrame(s, kind, p)) {
             if (p.find("\"txStart\"") == std::string::npos) continue;
@@ -320,6 +320,7 @@ int main(int argc, char** argv) {
               s.contacts[0].grid == "KO24" && s.contacts[0].freqHz == 7030000 && s.contacts[0].timeMs == 1700000000000);
         CHECK(s.reach.hz == 7030000 && s.reach.list.size() == 1 && s.reach.list[0].site == "europe" && s.reach.list[0].snrDb == 12.5);
         CHECK(s.stations.size() == 1 && s.stations[0].dopplerHz == -4200 && s.stations[0].maxElevationDeg == 61 && s.stations[0].grid == "JO01");
+        CHECK(s.stations[0].rangeKm == 80 && s.stations[0].upInRange && s.stations[0].nextUnix == 1700000000);
         TxRequest r;
         r.modeId = "cw";
         TxTune t;

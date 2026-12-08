@@ -12777,11 +12777,17 @@ Players	玩家
 %.0f km, bearing %.0f	%.0f 公里，方位 %.0f
 Geostationary, linear	静止轨道，线性
 Low orbit, FM	低轨道，FM
+Nets	网络通联
+Satellite TV	卫星电视
+on now	进行中
+starts in %.0f min	%.0f 分钟后开始
+Out of range of its input	超出其上行接收范围
+Not visible, next pass in %.0f min	不可见，%.0f 分钟后过境
+max %.0f deg	最高 %.0f 度
 Visible, %.0f deg	可见，%.0f 度
 Not visible	不可见
 No pass soon	近期无过境
 Pass ends in %.0f min	过境还剩 %.0f 分钟
-Pass in %.0f min	%.0f 分钟后过境
 DOWN	下行
 UP	上行
 Sky conditions	空间天气

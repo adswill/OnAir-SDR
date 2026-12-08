@@ -17,11 +17,11 @@
 namespace skyui {
 namespace {
 
-struct Row { std::string id, name, kind, mode; double hz, lat, lon, dbm, km, brg; bool onAir; };
+struct Row { std::string id, name, kind, mode; double hz, lat, lon, dbm, km, brg; bool onAir; double nextUnix = 0; bool upInRange = true; };
 
 std::vector<Row> rows() {
     std::vector<Row> v;
-    for (const auto& x : st().snap.stations) v.push_back({x.id, x.name, x.kind, x.mode, x.freqHz, x.lat, x.lon, x.signalDbm, x.distanceKm, x.bearingDeg, x.onAir});
+    for (const auto& x : st().snap.stations) v.push_back({x.id, x.name, x.kind, x.mode, x.freqHz, x.lat, x.lon, x.signalDbm, x.distanceKm, x.bearingDeg, x.onAir, x.nextUnix, x.kind != "repeater" || x.upInRange});
     for (const auto& p : st().snap.players) {
         double km = 0, brg = 0;
         dect2::greatCircle(st().setup.lat, st().setup.lon, p.lat, p.lon, km, brg);
@@ -44,10 +44,10 @@ void stationsPanel(App& a) {
     ImGui::SeparatorText(tr("Stations"));
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##skyfilter", tr("Search"), s.filter, sizeof s.filter);
-    const char* kinds[] = {tr("All"), tr("Broadcast"), tr("Time"), tr("Beacons"), tr("Utility"), tr("Bots"), tr("Players"), tr("Satellites")};
-    const char* ids[] = {"", "broadcast", "time", "beacon", "utility", "bot", "player", "satellite"};
+    const char* kinds[] = {tr("All"), tr("Broadcast"), tr("Time"), tr("Beacons"), tr("Utility"), tr("Bots"), tr("Players"), tr("Satellites"), tr("Repeaters"), tr("Nets")};
+    const char* ids[] = {"", "broadcast", "time", "beacon", "utility", "bot", "player", "satellite", "repeater", "net"};
     ImGui::SetNextItemWidth(-1);
-    ImGui::Combo("##skykind", &s.kind, kinds, 8);
+    ImGui::Combo("##skykind", &s.kind, kinds, 10, 10);
     std::vector<Row> v = rows();
     const std::string q = lower(s.filter);
     std::erase_if(v, [&](const Row& r) { return (s.kind && r.kind != ids[s.kind]) || (!q.empty() && lower(r.name).find(q) == std::string::npos); });
@@ -71,10 +71,11 @@ void stationsPanel(App& a) {
         ImGui::TableNextColumn();
         ImGui::PushID(r.id.c_str());
         if (!r.onAir) ImGui::PushStyleColor(ImGuiCol_Text, kit::tokens().textDim);
-        if (ImGui::Selectable(r.name.c_str(), s.selected == r.id, ImGuiSelectableFlags_SpanAllColumns)) {
+        const char* label = r.id == "sat:geotv" ? tr("Satellite TV") : r.name.c_str();
+        if (ImGui::Selectable(label, s.selected == r.id, ImGuiSelectableFlags_SpanAllColumns)) {
             s.selected = r.id;
-            if (r.kind == "satellite") {
-                for (const auto& x : s.snap.stations) if (x.id == r.id) { workSatellite(a, x, 200e3, x.mode == "fm" ? "fm" : "usb"); break; }
+            if (r.kind == "satellite" || r.kind == "repeater") {   // split: receive here, transmit on the input
+                for (const auto& x : s.snap.stations) if (x.id == r.id) { workSatellite(a, x, 200e3, r.kind == "repeater" || x.mode == "fm" ? "fm" : "usb"); break; }
             } else {
                 s.split = {};
                 tune(a, r.hz, r.mode);
@@ -83,6 +84,12 @@ void stationsPanel(App& a) {
                 addLog(b);
             }
         }
+        if (r.kind == "net") {
+            const double wait = r.nextUnix - (double)std::time(nullptr);
+            if (r.nextUnix <= 0) ImGui::TextColored(kit::tokens().ok, "%s", tr("on now"));
+            else ImGui::TextDisabled(tr("starts in %.0f min"), std::max(1.0, std::ceil(wait / 60)));
+        }
+        if (!r.upInRange) ImGui::TextDisabled("%s", tr("Out of range of its input"));
         ImGui::TableNextColumn(); ImGui::Text("%.3f", r.hz / 1e6);
         ImGui::TableNextColumn(); ImGui::TextUnformatted(r.onAir ? sUnits(r.dbm).c_str() : "-");
         if (!r.onAir) ImGui::PopStyleColor();
@@ -130,22 +137,24 @@ void satellitesPanel(App& a) {
     for (const auto& x : s.snap.stations) {
         if (x.kind != "satellite" || x.uplinkHz <= 0) continue;
         any = true;
-        const bool fm = x.mode == "fm";
+        const bool fm = x.mode == "fm", tv = x.id == "sat:geotv";
         ImGui::PushID(x.id.c_str());
-        if (ImGui::Selectable(fm ? tr("Low orbit, FM") : tr("Geostationary, linear"), s.split.id == x.id))
+        if (ImGui::Selectable(tv ? tr("Satellite TV") : fm ? tr("Low orbit, FM") : tr("Geostationary, linear"), s.split.id == x.id))
             workSatellite(a, x, 200e3, fm ? "fm" : "usb");
         ImGui::TextDisabled("%s", tr("Up")); ImGui::SameLine(); ImGui::Text("%.3f", x.uplinkHz / 1e6);
         ImGui::SameLine(0, 12 * gUi);
         ImGui::TextDisabled("%s", tr("Down")); ImGui::SameLine(); ImGui::Text("%.3f", x.freqHz / 1e6);
         const bool visible = x.elevationDeg > 0 && x.upElevationDeg > 0;
         if (visible) ImGui::TextColored(t.ok, tr("Visible, %.0f deg"), x.elevationDeg);
+        else if (fm && x.passStartUnix > now) ImGui::TextDisabled(tr("Not visible, next pass in %.0f min"), std::ceil((x.passStartUnix - now) / 60));
         else ImGui::TextDisabled("%s", tr("Not visible"));
         if (fm) {
-            ImGui::SameLine(0, 12 * gUi);
             if (x.passEndUnix <= now) ImGui::TextDisabled("%s", tr("No pass soon"));
-            else if (x.passStartUnix <= now) ImGui::Text(tr("Pass ends in %.0f min"), std::ceil((x.passEndUnix - now) / 60));
-            else ImGui::Text(tr("Pass in %.0f min"), std::ceil((x.passStartUnix - now) / 60));
-        } else bandplan(a, x);
+            else {
+                if (x.passStartUnix <= now) { ImGui::Text(tr("Pass ends in %.0f min"), std::ceil((x.passEndUnix - now) / 60)); ImGui::SameLine(); }
+                ImGui::TextDisabled(tr("max %.0f deg"), x.maxElevationDeg);
+            }
+        } else if (!tv) bandplan(a, x);
         ImGui::PopID();
     }
     if (!any) ImGui::TextDisabled("-");

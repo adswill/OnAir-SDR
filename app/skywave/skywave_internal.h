@@ -33,6 +33,7 @@ struct State {
     int kind = 0, sort = 0, wpm = 18, txTab = 0;
     std::vector<LogLine> log;
     Split split;
+    double followHz = 0;       // the dial as the Doppler follower last set it; 0: not following
 };
 State& st();
 

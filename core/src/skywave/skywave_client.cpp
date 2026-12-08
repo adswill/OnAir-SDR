@@ -520,6 +520,7 @@ struct Link {
                 s.uplinkHz = o.numOr("uplinkHz", 0); s.elevationDeg = o.numOr("elevationDeg", 0); s.upElevationDeg = o.numOr("upElevationDeg", 0);
                 s.passStartUnix = o.numOr("passStartUnix", 0); s.passEndUnix = o.numOr("passEndUnix", 0);
                 s.dopplerHz = o.numOr("dopplerHz", 0); s.maxElevationDeg = o.numOr("maxElevationDeg", 0); s.grid = o.strOr("grid");
+                s.rangeKm = o.numOr("rangeKm", 0); s.upInRange = o.boolOr("upInRange", false); s.nextUnix = o.numOr("nextUnix", 0);
                 snap.stations.push_back(std::move(s));
             }
         } else if (type == "players" && list && list->isArr()) {
