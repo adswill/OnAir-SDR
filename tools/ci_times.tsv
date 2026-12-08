@@ -156,7 +156,6 @@ atsc3_l1detail	0.2	0.2	0.1
 atsc3_ldm	2.0	1.3	1.8
 atsc3_ldpc	0.7	0.6	0.9
 atsc3_lls	0.1	0.1	0.0
-atsc3_mmtp	0.3	0.8	0.9
 atsc3_mmtp_rec	0.1	0.1	0.0
 atsc3_ofdm	0.1	0.2	0.1
 atsc3_plp_backoff	3.2	3.2	4.9

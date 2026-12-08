@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/atsc3/atsc3_mmtp.h"
+#include <cstdint>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -432,7 +433,7 @@ bool readTrun(const Box& b, const Tfhd& def, MpuFragment& out) {
         out.mediaBytes += size;
         if (out.mediaBytes > kMpuMaxBytes) return false;
     }
-    if (f & 0x800) out.hasCompositionOffsets = true;
+    if (f & 0x800) out.trunFlags |= 0x800;
     return true;
 }
 
@@ -441,13 +442,14 @@ template <class T> T valueAt(const std::vector<T>& v, size_t i) { return i < v.s
 
 // The trun that goes out: data offset, and duration, size and flags of every sample, with composition offsets when the track has them.
 void layOutTrun(MpuFragment& f) {
-    f.trunFlags = 0x000701 | (f.hasCompositionOffsets ? 0x800 : 0);
+    const bool offsets = f.trunFlags & 0x800;
+    f.trunFlags = 0x000701 | (f.trunFlags & 0x800);
     f.trunEntries.clear();
     for (size_t i = 0; i < f.sizes.size(); i++) {
         put(f.trunEntries, valueAt(f.durations, i), 4);
         put(f.trunEntries, f.sizes[i], 4);
         put(f.trunEntries, valueAt(f.flags, i), 4);
-        if (f.hasCompositionOffsets) put(f.trunEntries, (uint32_t)valueAt(f.compositionOffsets, i), 4);
+        if (offsets) put(f.trunEntries, (uint32_t)valueAt(f.compositionOffsets, i), 4);
     }
 }
 
@@ -566,7 +568,7 @@ std::vector<char> playableSamples(const MpuFragment& f, const std::string& handl
     std::vector<int64_t> shown(n);
     int64_t t = 0;
     for (size_t i = 0; i < n; i++) {
-        shown[i] = t + valueAt(f.compositionOffsets, i);
+        shown[i] = t + (f.trunFlags & 0x800 ? valueAt(f.compositionOffsets, i) : 0);
         t += valueAt(f.durations, i);
     }
     size_t cut = n;   // samples from here on are out
@@ -589,7 +591,7 @@ bool keepSamples(const MpuFragment& f, const std::vector<char>& keep, MpuFragmen
     out.sequence = f.sequence;
     out.trackId = f.trackId;
     out.descriptionIndex = f.descriptionIndex;
-    out.hasCompositionOffsets = f.hasCompositionOffsets;
+    out.trunFlags = f.trunFlags & 0x800;
     out.hintSize = f.hintSize;
     const size_t n = f.sizes.size();
     for (size_t i = 0; i < n; i++) {
@@ -628,9 +630,9 @@ constexpr size_t kMaxStreams = 16;        // packet ids put together at once
 constexpr size_t kMaxFragmentsPerMpu = 64;
 constexpr size_t kMaxSignalling = 1u << 20;
 constexpr size_t kMaxUnitParts = 4096;    // pieces of data units waiting to be joined
-constexpr size_t kMaxPieces = 1u << 18;   // media pieces kept for one MPU
+constexpr size_t kMaxPieces = 1u << 18;   // media pieces kept for one MPU; beyond this it is abandoned
 constexpr size_t kReorderPackets = 4;     // packets of the next MPU kept back while the present one still has gaps
-constexpr long kIdlePackets = 4096;       // session packets without one of an asset before its open MPU is given up
+constexpr long kIdlePackets = 2000;       // session packets without one of an asset before its open MPU is given up
 constexpr uint32_t kSeqWindow = 16;       // a step in MPU numbers larger than this has to be seen twice
 constexpr double kStartSeconds = 2.0;     // where the first MPU goes, leaving room for assets that began a little earlier
 
@@ -698,7 +700,8 @@ struct Stream {
     Joiner metadata, moof;
     std::map<uint32_t, Fragment> fragments;   // by movie fragment sequence number
     std::set<uint32_t> done;
-    bool delivered = false, repaired = false;
+    bool delivered = false, repaired = false;   // this MPU has been counted so
+    bool closed = false;                  // MPU `mpu` was given up: nothing more of it is taken
     uint64_t mpuUnits = 0;                // decode time used so far in this MPU
     bool placed = false;
     uint64_t mpuStart = 0;
@@ -806,8 +809,9 @@ struct MmtpService::Impl {
         }
     }
 
-    // Decode time, in the asset's timescale, of the MPU being sent out.
-    uint64_t place(uint16_t pid, const Stream& s) {
+    // Decode time, in the asset's timescale, of the MPU being sent out. `first`: how long after that its earliest picture is shown,
+    // which is the instant a signalled MPU time names (ISO/IEC 23008-1, MPU timestamp descriptor).
+    uint64_t place(uint16_t pid, const Stream& s, int64_t first) {
         const double scale = s.init.timescale ? s.init.timescale : 1;
         const double length = (double)s.duration / scale;
         const auto& known = pidTimes[pid];
@@ -819,14 +823,14 @@ struct MmtpService::Impl {
             if (timed) { originTime = seconds(it->second); haveOriginTime = true; }
         }
         if (timed && !haveOriginTime) {   // times appeared later: tie them to the timeline already running
-            originTime = seconds(it->second) - (s.haveTimeline ? (double)s.nextTime / scale - kStartSeconds : 0);
+            originTime = seconds(it->second) - (s.haveTimeline ? (double)((int64_t)s.nextTime + first) / scale - kStartSeconds : 0);
             haveOriginTime = true;
         }
         const int32_t step = (int32_t)(s.mpu - s.timedMpu);
         double wanted;
-        if (timed) wanted = kStartSeconds + seconds(it->second) - originTime;
+        if (timed) wanted = kStartSeconds + seconds(it->second) - originTime - (double)first / scale;
         else if (s.haveTimeline) wanted = (double)s.nextTime / scale + (step > 1 && step <= (int32_t)kSeqWindow ? (step - 1) * length : 0);
-        else wanted = kStartSeconds + (double)(int32_t)(s.mpu - originSeq) * length;
+        else wanted = kStartSeconds + (double)(int32_t)(s.mpu - originSeq) * length - (double)first / scale;
         const uint64_t at = (uint64_t)llround(std::max(0.0, wanted) * scale);
         if (!s.haveTimeline) return at;
         // keep running on unless the signalled place is clearly later; never step back
@@ -889,7 +893,12 @@ struct MmtpService::Impl {
         for (uint32_t d : f.durations) total += d;
         if (!s.placed) {
             if (!s.duration) s.duration = total;
-            s.mpuStart = place(pid, s);
+            int64_t first = INT64_MAX, t = 0;   // of all samples, whether or not they are played
+            for (size_t i = 0; i < n; i++) {
+                first = std::min(first, t + (f.trunFlags & 0x800 ? valueAt(f.compositionOffsets, i) : 0));
+                t += valueAt(f.durations, i);
+            }
+            s.mpuStart = place(pid, s, n ? first : 0);
             s.placed = true;
             s.mpuUnits = 0;
         }
@@ -911,7 +920,9 @@ struct MmtpService::Impl {
         }
         queue.push_back({pid, false, false, s.init.handler, buildMediaSegment(out, ++s.fragmentNumber, base, bytes), {}});
         st.fragmentsDelivered++;
+        if (!s.delivered) st.mpusDelivered++;
         if (complete < n) {
+            if (!s.repaired) st.mpusRepaired++;
             s.repaired = true;
             st.fragmentsRepaired++;
             st.samplesLost += (long)(n - complete);
@@ -931,8 +942,9 @@ struct MmtpService::Impl {
         return s.haveInit && (s.init.handler == "vide" || s.init.handler == "soun");
     }
 
-    // Sends the fragments of the current MPU that are ready, in order; with `final`, all that is left.
-    void emit(uint16_t pid, Stream& s, bool final) {
+    // Sends the fragments of the current MPU that are ready, in order; with `final`, all that is left. `hole`: no media follows the
+    // last of them on time.
+    void emit(uint16_t pid, Stream& s, bool final, bool hole = false) {
         if (!s.active || !s.haveInit || !playable(pid, s)) return;
         uint32_t before = 0, next = 0;
         for (auto it = s.fragments.begin(); it != s.fragments.end(); ++it) {
@@ -941,7 +953,7 @@ struct MmtpService::Impl {
             if (!it->second.moof.empty() && readMpuFragment(it->second.moof.data(), it->second.moof.size(), s.init, counted))
                 next = before + (uint32_t)counted.sizes.size();
             if (s.done.count(it->first)) continue;
-            const bool gapAfter = std::next(it) == s.fragments.end();
+            const bool gapAfter = hole && std::next(it) == s.fragments.end();
             if (send(pid, s, it->first, it->second, before, final, gapAfter)) continue;
             if (!final) break;
             st.fragmentsLost++;
@@ -956,7 +968,7 @@ struct MmtpService::Impl {
         }
     }
 
-    void finish(uint16_t pid, Stream& s) {
+    void finish(uint16_t pid, Stream& s, bool hole) {
         if (!s.active) return;
         // data units whose numbers match no moof belong to the only one there is
         std::vector<uint32_t> bare, headed;
@@ -968,21 +980,15 @@ struct MmtpService::Impl {
             s.fragments[headed[0]].samples = std::move(s.fragments[bare[0]].samples);
             s.fragments.erase(bare[0]);
         }
-        emit(pid, s, true);
+        emit(pid, s, true, hole);
         if (s.placed) s.duration = s.mpuUnits;   // of all its movie fragments
-        if (playable(pid, s)) {
-            if (s.delivered) {
-                st.mpusDelivered++;
-                if (s.repaired) st.mpusRepaired++;
-            } else {
-                st.mpusDropped++;
-            }
-        }
+        if (!s.delivered && playable(pid, s)) st.mpusDropped++;
         s.active = false;
     }
 
     void start(Stream& s, uint32_t mpu) {
         s.active = true;
+        s.closed = false;
         s.mpu = mpu;
         s.fragments.clear();
         s.done.clear();
@@ -996,11 +1002,15 @@ struct MmtpService::Impl {
 
     // Moves the stream to the MPU of this packet; false when the packet is to be ignored.
     bool follow(uint16_t pid, Stream& s, uint32_t mpu) {
-        if (!s.active) { start(s, mpu); return true; }
+        if (!s.active) {
+            if (s.closed && mpu == s.mpu) { st.late++; return false; }
+            start(s, mpu);
+            return true;
+        }
         if (mpu == s.mpu) return true;
         const uint32_t ahead = mpu - s.mpu, behind = s.mpu - mpu;
         if (ahead <= kSeqWindow) {
-            finish(pid, s);
+            finish(pid, s, ahead > 1);
             if (playable(pid, s)) st.mpusDropped += (long)ahead - 1;
             start(s, mpu);
             return true;
@@ -1012,7 +1022,7 @@ struct MmtpService::Impl {
             st.seqRejected++;
             return false;
         }
-        finish(pid, s);
+        finish(pid, s, true);
         st.seqRestarts++;
         s.timedMpu = mpu - 1;
         haveOriginTime = false;
@@ -1035,9 +1045,11 @@ struct MmtpService::Impl {
 
     void giveUpIdle() {
         for (auto& s : streams) {
-            if (!s.second.active || st.packets - s.second.lastPacket <= kIdlePackets) continue;
+            if (!s.second.active || complete(s.second) || st.packets - s.second.lastPacket <= kIdlePackets) continue;
             release(s.second);
-            finish(s.first, s.second);
+            if (!s.second.active || complete(s.second)) continue;
+            finish(s.first, s.second, true);
+            s.second.closed = true;
         }
     }
 
@@ -1086,7 +1098,15 @@ struct MmtpService::Impl {
                 if (!parseMfuHeader(u.first, u.second, h) || !h.sample || h.sample > kMpuMaxSamples) { st.bad++; continue; }
                 if (s.done.count(h.fragmentSequence)) continue;
                 if (!s.fragments.count(h.fragmentSequence) && s.fragments.size() >= kMaxFragmentsPerMpu) continue;
-                if (s.pieces >= kMaxPieces || s.pieceBytes + u.second > 2 * kMpuMaxBytes) { st.bad++; continue; }
+                if (u.second == kMfuHeaderBytes) continue;   // no media: nothing to keep
+                if (s.pieces >= kMaxPieces || s.pieceBytes + u.second > 2 * kMpuMaxBytes) {   // too much for one MPU
+                    if (!s.delivered) st.mpusDropped++;
+                    s.active = false;
+                    s.closed = true;
+                    s.fragments.clear();
+                    release(s);
+                    return;
+                }
                 s.pieces++;
                 s.pieceBytes += u.second;
                 s.fragments[h.fragmentSequence].samples[h.sample].push_back(

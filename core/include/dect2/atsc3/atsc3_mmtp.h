@@ -96,10 +96,9 @@ struct MpuFragment {
     uint32_t trackId = 0, descriptionIndex = 0;   // 0: tfhd names no sample description
     std::vector<uint32_t> sizes, durations, flags;   // bit 16 of a flags word: not a sync sample
     std::vector<int64_t> compositionOffsets;
-    bool hasCompositionOffsets = false;
     uint32_t hintSize = 0;                 // bytes of hint sample in front of the media in each data unit's first piece
     uint64_t mediaBytes = 0;
-    uint32_t trunFlags = 0;                // tr_flags of the trun that is written for these samples
+    uint32_t trunFlags = 0;                // tr_flags of the trun that is written; bit 0x800: composition offsets are in use
     std::vector<uint8_t> trunEntries;      // and its per-sample entries
     std::vector<uint8_t> trafOther;        // other boxes of the media traf, copied through
 };
