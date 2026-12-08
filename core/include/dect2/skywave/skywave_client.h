@@ -76,12 +76,26 @@ inline Limits limitsFor(double freqHz) {
     if (freqHz < 3e9) return {10e6, 500};
     return {10e6, 50};
 }
-// The transmit meters, invented for show: they change nothing that is sent. The HF antennas are cut for 20 m (14.15 MHz), a long wire is
-// as good or bad everywhere, and above 30 MHz the station has the right antenna.
+// The transmit meters, invented for show: they change nothing that is sent. Below 30 MHz the dipole, vertical and Yagi are taken to be cut
+// for the amateur band in use (widest allocation of any region), so the SWR is only high outside the bands. A long wire is as good or bad
+// everywhere, and above 30 MHz the station has the right antenna.
 struct TxMeters { double forwardW, reflectedW, swr; };
 inline TxMeters txMeters(const std::string& antenna, double freqHz, double powerW) {
-    const double off = freqHz > 14.15e6 ? freqHz / 14.15e6 - 1 : 1 - freqHz / 14.15e6;
-    double swr = freqHz >= 30e6 ? 1.3 : antenna == "longwire" ? 2.2 : 1.2 + off * (antenna == "yagi3" ? 45 : antenna == "vertical" ? 20 : 25);
+    static const double bands[][2] = {{1.8e6, 2.0e6}, {3.5e6, 4.0e6}, {5.25e6, 5.45e6}, {7.0e6, 7.3e6}, {10.1e6, 10.15e6},
+                                      {14.0e6, 14.35e6}, {18.068e6, 18.168e6}, {21.0e6, 21.45e6}, {24.89e6, 24.99e6}, {28.0e6, 29.7e6}};
+    double swr = 1.3;
+    if (freqHz < 30e6 && antenna == "longwire") swr = 2.2;
+    else if (freqHz < 30e6) {
+        double outside = 1e9, fromCentre = 1;   // how far from the nearest band (fraction of the frequency), and from its middle (0..1)
+        for (const auto& band : bands) {
+            const double gap = freqHz < band[0] ? band[0] - freqHz : freqHz > band[1] ? freqHz - band[1] : 0;
+            if (gap / freqHz >= outside) continue;
+            outside = gap / freqHz;
+            const double mid = (band[0] + band[1]) / 2;
+            fromCentre = gap > 0 ? 1 : (freqHz > mid ? freqHz - mid : mid - freqHz) / (band[1] - mid);
+        }
+        swr = 1.2 + 0.35 * fromCentre + outside * (antenna == "yagi3" ? 80 : antenna == "vertical" ? 40 : 50);
+    }
     if (swr > 10) swr = 10;
     const double g = (swr - 1) / (swr + 1);
     return {powerW, powerW * g * g, swr};

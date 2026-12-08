@@ -2814,4 +2814,4 @@ At 1000x650: one line per station name, all satellite segments named, taller spe
 
 - Choosing satellite TV puts the receiver on DVB-S2 with the uplink's symbol rate (held only while the Skywave radio is used); sending is the "Send TV" button.
 - A player can be muted from the station list (right-click): the helper leaves their signals out (`mute` message), the app hides their chat. Kept for the session; "Muted: n" unmutes.
-- One line of simulated power / reflected / SWR while transmitting (HF antennas count as cut for 20 m).
+- One line of simulated power / reflected / SWR while transmitting (the HF antennas count as cut for the amateur band in use; high only outside the bands).

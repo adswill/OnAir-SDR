@@ -286,11 +286,15 @@ static void checkSatTv() {
     CHECK(rx.telemetry(t, 0) && t.standard == 2 && t.tsLock);
 }
 
-// the meters: matched on the antenna's band, high off it, and the reflected power follows the SWR
+// the meters: matched on every amateur band, high between the bands, and the reflected power follows the SWR
 static void checkMeters() {
     for (const char* a : {"dipole", "vertical", "yagi3"}) {
-        const TxMeters on = txMeters(a, 14.2e6, 100), off = txMeters(a, 7.1e6, 100);
-        CHECK(on.swr < 1.6 && on.reflectedW < 6 && off.swr > 5 && off.reflectedW > 40 && off.reflectedW < 100 && on.forwardW == 100);
+        for (double hz : {1.85e6, 3.65e6, 5.355e6, 7.1e6, 10.12e6, 14.2e6, 18.1e6, 21.2e6, 24.94e6, 28.5e6}) {
+            const TxMeters on = txMeters(a, hz, 100);
+            CHECK(on.swr < 1.6 && on.reflectedW < 6 && on.forwardW == 100);
+        }
+        const TxMeters off = txMeters(a, 6.1e6, 100);
+        CHECK(off.swr > 5 && off.reflectedW > 40 && off.reflectedW < 100);
     }
     CHECK(txMeters("longwire", 3.6e6, 100).swr < 3 && txMeters("dipole", 2400.25e6, 5).swr < 2);
 }

@@ -363,7 +363,7 @@ static void txMetersLine(App& a) {
     const kit::Tokens& t = kit::tokens();
     ImGui::TextColored(m.swr > 3 ? t.error : m.swr > 2 ? t.warn : t.text, tr("%.0f W, %.0f W back, SWR %.1f"), m.forwardW, m.reflectedW, m.swr);
     ImGui::SameLine(0, 4 * gUi);
-    helpHint("", tr("Simulated. The dipole, vertical and Yagi are cut for 20 m. It changes nothing that is sent."));
+    helpHint("", tr("Simulated. The antenna is cut for the amateur band you are on; outside the bands the SWR is high. It changes nothing that is sent."));
 }
 
 void txPanelBox(App& a, bool tight) {

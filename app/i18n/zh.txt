@@ -12863,4 +12863,4 @@ Send TV	发送电视
 Muted: %d	已静音：%d
 Unmute %s	取消静音 %s
 %.0f W, %.0f W back, SWR %.1f	%.0f W，反射 %.0f W，驻波比 %.1f
-Simulated. The dipole, vertical and Yagi are cut for 20 m. It changes nothing that is sent.	模拟值。偶极、垂直和八木天线按 20 米波段设计。不影响发送内容。
+Simulated. The antenna is cut for the amateur band you are on; outside the bands the SWR is high. It changes nothing that is sent.	模拟值。天线按当前业余波段设计；波段外驻波比很高。不影响发送内容。
