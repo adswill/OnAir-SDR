@@ -11,4 +11,9 @@ namespace dect2::skywave {
 // samples, centred on the signal's own frequency; wider ones as the mode id and the request's settings. powerW is clamped to the band's limit.
 std::unique_ptr<TxSink> makeSkywaveTxSink(const TxRequest& r, double powerW);
 
+// The settings of a wide transmission as they travel, and the request a receiver makes from them. The text comes from another user:
+// only the settings the mode's own panel offers are taken, each held inside its range, and never a file or a device.
+std::string paramsJson(const TxRequest& r);
+TxRequest wideRequest(const std::string& modeId, const std::string& from, const std::string& params);
+
 }  // namespace dect2::skywave

@@ -302,7 +302,20 @@ double txHz(const App& a) {
     return p.widthHz > 0 ? p.upHz + std::clamp(dialHz(a) - p.downHz, 0.0, p.widthHz) : p.upHz;
 }
 
-void splitCheck(const App& a) {
+// A wide transmission that started while listening: the radio raised its rate, a retune makes the engine restart its receivers at it
+static void followWideRate(App& a) {
+    static double asked = 0;
+    if (!onSkyRadio(a) || !a.engine.running()) { asked = 0; return; }
+    double need = 0;
+    for (const auto& w : sw::Client::instance().wideSignals()) need = std::max(need, dect2::skywave::wideRateNeeded(w, dialHz(a)));
+    if (need > a.engine.sampleRate() && need != asked) {
+        asked = need;
+        a.engine.retune(a.tune);
+    }
+}
+
+void splitCheck(App& a) {
+    followWideRate(a);
     Split& p = st().split;
     if (p.id.empty()) return;
     const double off = dialHz(a) - p.downHz, slack = p.widthHz > 0 ? 1 : 20e3;

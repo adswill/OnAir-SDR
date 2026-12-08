@@ -4,6 +4,8 @@
 #include "dect2/skywave/skywave_client.h"
 #include "dect2/dsp/exact_resampler.h"
 #include "dect2/engine/mode_tuning.h"
+#include "dect2/mcp/mcp.h"
+#include "dect2/tx/tx_params.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -23,19 +25,105 @@ std::string quoted(const std::string& s) {
     return o + "\"";
 }
 
-// the settings a receiving OnAir needs to make the same signal again (no file paths: they mean nothing elsewhere)
+// The numbers of a request that shape the signal: one list for writing and for reading them
+template <class R, class F> void numbers(R& r, F f) {
+    auto& s = r.synth;
+    auto& t = s.tx;
+#define N(x) f(#x, x)
+    N(r.kind); N(r.variant); N(r.baudIdx); N(r.shiftIdx); N(r.wpm); N(r.dbm); N(r.function); N(r.address); N(r.toneHz); N(r.lat); N(r.lon);
+    N(r.reverse); N(r.deviationHz); N(r.preemphUs); N(r.rdsPi); N(r.slot); N(r.colorCode); N(r.talkgroup); N(r.analogVoice);
+    N(s.dvbtMode); N(s.dvbtGuard); N(s.dvbtMod); N(s.dvbtRate); N(s.dvbtHier); N(s.dvbtRateLp); N(s.dvbtCellOn); N(s.dvbtCellId);
+    N(s.dvbtInDepth); N(s.dvbtDvbh); N(s.dvbtTimeSlicing); N(s.dvbtMpeFec);
+    N(s.isdbtBwMhz); N(s.isdbtMode); N(s.isdbtGuard); N(s.isdbtMod); N(s.isdbtRate);
+    N(t.s1); N(t.s2field1); N(t.ext); N(t.giIdx); N(t.pp); N(t.tr); N(t.dataSymbols); N(t.l1Mod); N(t.l1Scrambled); N(t.t2Version);
+    N(t.plpShort); N(t.plpMod); N(t.plpCod); N(t.plpRot); N(t.plpTi); N(t.cellId); N(t.networkId); N(t.systemId); N(t.plpId);
+#undef N
+    for (int i = 0; i < 12; i++) f("opt" + std::to_string(i), s.modeOpt[i]);
+    for (int i = 0; i < 4; i++) f("val" + std::to_string(i), s.modeVal[i]);
+}
+
+std::string cut(std::string s, size_t n) {
+    if (s.size() <= n) return s;
+    while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--;   // not inside a UTF-8 character
+    s.resize(n);
+    return s;
+}
+
+}  // namespace
+
 std::string paramsJson(const TxRequest& r) {
     std::string j = "{";
     const auto add = [&](const std::string& k, const std::string& v) { j += (j.size() > 1 ? "," : "") + quoted(k) + ":" + v; };
-    const auto text = [&](const char* k, const std::string& v) { if (!v.empty()) add(k, quoted(v)); };
+    const auto text = [&](const std::string& k, const std::string& v) { if (!v.empty()) add(k, quoted(v)); };
     const auto num = [&](const std::string& k, double v) { char b[32]; snprintf(b, sizeof b, "%.10g", std::isfinite(v) ? v : 0.0); add(k, b); };
     text("callsign", r.callsign); text("grid", r.grid); text("text", r.text); text("dest", r.dest); text("path", r.path);
     text("name", r.name); text("provider", r.provider); text("network", r.network);
-    for (size_t i = 0; i < r.services.size(); i++) add("service" + std::to_string(i), quoted(r.services[i]));
-    num("bandwidthMhz", r.bandwidthMhz); num("kind", r.kind); num("variant", r.variant); num("serviceId", r.serviceId);
+    for (size_t i = 0; i < r.services.size() && i < 4; i++) add("service" + std::to_string(i), quoted(r.services[i]));
+    num("bandwidthMhz", r.bandwidthMhz); num("serviceId", r.serviceId);
+    numbers(r, [&](const std::string& k, const auto& v) { num(k, (double)v); });
     for (const auto& [k, v] : r.opt) num(k, v);
     return j + "}";
 }
+
+TxRequest wideRequest(const std::string& modeId, const std::string& from, const std::string& params) {
+    TxRequest r;
+    r.modeId = modeId;
+    r.callsign = cut(from, 16);
+    mcp::Json j;
+    std::string e;
+    const TxModeSpec* m = txModeById(modeId);
+    if (!m || params.size() > 16384 || !mcp::parseJson(params, j, e) || !j.isObj()) return r;
+    const std::pair<const char*, std::string TxRequest::*> fields[] = {{"callsign", &TxRequest::callsign}, {"grid", &TxRequest::grid},
+        {"text", &TxRequest::text}, {"dest", &TxRequest::dest}, {"path", &TxRequest::path}, {"name", &TxRequest::name},
+        {"provider", &TxRequest::provider}, {"network", &TxRequest::network}};
+    for (const auto& f : fields) r.*f.second = cut(j.strOr(f.first, r.*f.second), 255);
+    for (int i = 0; i < 4; i++)
+        if (const mcp::Json* s = j.get("service" + std::to_string(i)); s && s->isStr()) r.services.push_back(cut(s->str, 64));
+    const auto read = [&](const std::string& k, double lo, double hi, double def) {
+        const double v = j.numOr(k, def);
+        return std::isfinite(v) ? std::clamp(v, lo, hi) : def;
+    };
+    r.bandwidthMhz = read("bandwidthMhz", 1, 10, r.bandwidthMhz);
+    r.serviceId = (int)read("serviceId", 0, 65535, r.serviceId);
+
+    // The range of every number: what the rows of the mode's panel can write, and the default
+    TxParamCtx ctx;
+    ctx.analogVoice = j.numOr("r.analogVoice", 0) > 0.5;
+    ctx.variant = (int)read("r.variant", 0, 255, 0);
+    std::map<std::string, std::pair<double, double>> range, opt;
+    const auto widen = [](auto& map, const std::string& k, double v) {
+        auto [it, fresh] = map.try_emplace(k, v, v);
+        if (!fresh) it->second = {std::min(it->second.first, v), std::max(it->second.second, v)};
+    };
+    const auto note = [&](const TxRequest& q) {
+        numbers(q, [&](const std::string& k, const auto& v) { widen(range, k, (double)v); });
+        for (const auto& [k, v] : q.opt) widen(opt, k, v);
+    };
+    note(TxRequest{});
+    for (const TxParamDef& d : txParams(*m, ctx)) {
+        if (d.type == TxPType::Text || d.type == TxPType::File) continue;
+        std::vector<double> in = {d.lo, d.hi};
+        if (d.type == TxPType::Bool) in = {0, 1};
+        if (d.type == TxPType::Choice) { in.clear(); for (size_t i = 0; i < d.choices.size(); i++) in.push_back((double)i); }
+        for (double v : in) {
+            TxRequest q;
+            txParamApply(d, v, {}, q);
+            if (d.custom) widen(opt, d.key, txParamValue(d, v));   // the mode's own widget writes it
+            note(q);
+        }
+    }
+    if (ctx.analogVoice) widen(range, "r.analogVoice", 1);
+    widen(range, "r.variant", ctx.variant && modeId == "qo100" ? 1 : 0);
+    numbers(r, [&](const std::string& k, auto& v) {
+        const auto& a = range.at(k);
+        v = static_cast<std::remove_reference_t<decltype(v)>>(read(k, a.first, a.second, (double)v));
+    });
+    for (const auto& [k, a] : opt)
+        if (const mcp::Json* v = j.get(k); v && v->isNum()) r.opt[k] = read(k, a.first, a.second, a.first);
+    return r;
+}
+
+namespace {
 
 double signalBandwidthHz(const TxModeSpec& m, const TxRequest& r) {
     if (m.stdMode == 0) return (r.bandwidthMhz > 0 ? r.bandwidthMhz : 8) * 1e6;

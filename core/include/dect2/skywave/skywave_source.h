@@ -15,5 +15,7 @@ Setup storedSetup();
 constexpr double kSourceRateHz = 768000;
 DeviceInfo sourceDevice();   // the entry in the radio list (listRadios adds it when there is an engine)
 std::unique_ptr<IqSource> makeSkywaveSource();
+// The sample rate the source needs to receive this wide transmission with the dial at centreHz; 0: it cannot from there.
+double wideRateNeeded(const WideSignal& w, double centreHz);
 
 }  // namespace dect2::skywave

@@ -8,6 +8,7 @@
 #include <array>
 #include "../ui/kit/theme_tokens.h"
 #include "dect2/geo/maidenhead.h"
+#include "dect2/skywave/skywave_source.h"
 #include "dect2/tx/tx.h"
 #include <algorithm>
 #include <cmath>
@@ -288,6 +289,12 @@ static void heardAt() {
 void txPanelBox(App& a) {
     State& s = st();
     const kit::Tokens& t = kit::tokens();
+    for (const auto& w : sw::Client::instance().wideSignals())
+        if (dect2::txModeById(w.modeId) && dect2::skywave::wideRateNeeded(w, dialHz(a)) == 0) {
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextColored(t.warn, tr("Wide signal from %s on %.3f MHz: tune there to receive it"), w.from.c_str(), w.freqHz / 1e6);
+            ImGui::PopTextWrapPos();
+        }
     ImGui::SeparatorText(tr("Transmit"));
     const char* why = s.demo ? nullptr : skyWhyNot(s.snap);
     const bool can = !why;

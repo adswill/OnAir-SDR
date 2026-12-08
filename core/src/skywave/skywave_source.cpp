@@ -4,7 +4,7 @@
 #include "dect2/net/map_guard.h"
 #include "../source/native_common.h"
 #include "dect2/dsp/resampler.h"
-#include "dect2/mcp/mcp.h"
+#include "dect2/skywave/skywave_tx.h"
 #include "dect2/tx/tx.h"
 #include <algorithm>
 #include <cmath>
@@ -22,25 +22,6 @@ constexpr int kMaxWideAtOnce = 2;
 
 double wideBandwidth(const WideSignal& w, const TxModeSpec& m) {
     return w.bandwidthHz > 0 ? w.bandwidthHz : std::max(m.minRateHz, m.nominalRateHz) * 0.8;
-}
-
-// params comes from another user: only content fields are taken, never a file or a device.
-TxRequest wideRequest(const WideSignal& w) {
-    TxRequest r;
-    r.modeId = w.modeId;
-    r.callsign = w.from;
-    mcp::Json j;
-    std::string e;
-    if (!mcp::parseJson(w.params, j, e) || !j.isObj()) return r;
-    const std::pair<const char*, std::string TxRequest::*> fields[] = {{"callsign", &TxRequest::callsign}, {"grid", &TxRequest::grid},
-        {"text", &TxRequest::text}, {"dest", &TxRequest::dest}, {"path", &TxRequest::path}, {"name", &TxRequest::name},
-        {"provider", &TxRequest::provider}, {"network", &TxRequest::network}};
-    for (const auto& f : fields) r.*f.second = j.strOr(f.first, r.*f.second);
-    r.bandwidthMhz = std::min(std::max(j.numOr("bandwidthMhz", r.bandwidthMhz), 1.0), 10.0);
-    if (const mcp::Json* s = j.get("services"); s && s->isArr())
-        for (const mcp::Json& o : s->arr)
-            if (o.isStr() && r.services.size() < 4) r.services.push_back(o.str);
-    return r;
 }
 
 struct WideVoice {
@@ -65,11 +46,7 @@ protected:
     bool configure(const TuneSettings& s, std::string&, bool) override {
         // The asked rate, raised when a wide transmission near the dial needs more
         double want = std::max(kSourceRateHz, std::min(s.sampleRate, kMaxRateHz));
-        for (const WideSignal& w : Client::instance().wideSignals())
-            if (const TxModeSpec* m = txModeById(w.modeId)) {
-                const double need = std::max(m->minRateHz, 2 * std::fabs(w.freqHz - s.centerHz) + wideBandwidth(w, *m));
-                if (need <= kMaxRateHz) want = std::max(want, need);
-            }
+        for (const WideSignal& w : Client::instance().wideSignals()) want = std::max(want, wideRateNeeded(w, s.centerHz));
         rate_ = want;
         requested_ = s.sampleRate;
         Client::instance().tune(s.centerHz, kSourceRateHz);
@@ -82,8 +59,16 @@ protected:
         Client& c = Client::instance();
         std::vector<cf32> iq, up;
         RationalResampler res;
-        double outRate = rate_;
-        if (!res.configure(kSourceRateHz, outRate)) { res.configure(kSourceRateHz, kSourceRateHz); rate_ = outRate = kSourceRateHz; }
+        double outRate = 0, refused = 0;
+        const auto setRate = [&](double hz) {
+            if (!res.configure(kSourceRateHz, hz)) {
+                refused = hz;
+                hz = outRate > 0 ? outRate : kSourceRateHz;
+                res.configure(kSourceRateHz, hz);
+            }
+            rate_ = outRate = hz;
+        };
+        setRate(rate_);
         std::map<std::string, WideVoice> voices;
         double unitsPerMilli = 0;   // stream amplitude of a 0 dBm signal
         while (run_ && c.running()) {
@@ -91,6 +76,10 @@ protected:
             double centre = 0, rate = 0;
             if (!c.readIq(iq, centre, rate, 100) || iq.empty() || std::fabs(rate - kSourceRateHz) > 1) continue;
             const std::vector<WideSignal> wide = c.wideSignals();
+            // a wide transmission may start at any time: raise the rate for it (the app then restarts the receivers)
+            double want = rate_;   // (a retune sets rate_ while the stream runs)
+            for (const WideSignal& w : wide) want = std::max(want, wideRateNeeded(w, centre));
+            if (want != outRate && want != refused) { setRate(want); voices.clear(); }
             if (!wide.empty()) {   // the engine's level control is its own: take the stream's RMS as what the S-meter reads
                 double p = 0;
                 for (const cf32& v : iq) p += std::norm(v);
@@ -121,7 +110,7 @@ protected:
             WideVoice& v = it->second;
             if (fresh) {
                 std::string err;
-                v.gen = makeTxGenerator(*m, wideRequest(w), rate, err);
+                v.gen = makeTxGenerator(*m, wideRequest(w.modeId, w.from, w.params), rate, err);
                 if (!v.gen) dect2::diagLog("Skywave: a %s transmission cannot be made here: %s", m->name, err.c_str());
                 v.fadePhase = std::fmod(std::fabs(w.freqHz), 6.28);
             }
@@ -151,6 +140,13 @@ private:
 };
 
 }  // namespace
+
+double wideRateNeeded(const WideSignal& w, double centreHz) {
+    const TxModeSpec* m = txModeById(w.modeId);
+    if (!m) return 0;
+    const double need = std::max(m->minRateHz, 2 * std::fabs(w.freqHz - centreHz) + wideBandwidth(w, *m));
+    return need <= kMaxRateHz ? need : 0;
+}
 
 void setStoredSetup(const Setup& s) { std::lock_guard<std::mutex> lk(gSetupMu); gSetup = s; }
 Setup storedSetup() { std::lock_guard<std::mutex> lk(gSetupMu); return gSetup; }

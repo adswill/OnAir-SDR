@@ -2800,3 +2800,8 @@ Added an FM button and replaced the plain frequency text with the RX tab readout
 ## 2026-12-08: Skywave bands, other programs, plain spectrum
 
 HF bands stay buttons, the rest are under More; one "Use other programs" button holds the rtl_tcp and IQ addresses; `spectrumWaterfall(..., plain)` removes real-world names and identify tools from Skywave. Checked on GitHub CI only (no local build, no screenshots). Still open: small-window layout (station names, satellite mode bar, spectrum height, map attribution, CW box).
+
+## 2026-12-08 Skywave wide signals
+
+- The virtual radio raises its sample rate when a wide transmission starts while it runs; the app retunes so the engine restarts its receivers. Out of reach: a line says where to tune.
+- Wide transmissions now carry and read back all panel settings, held inside each mode's row ranges (input from other users).

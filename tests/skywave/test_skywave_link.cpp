@@ -5,6 +5,7 @@
 #include "../../core/src/net/netcompat.h"
 #include "dect2/skywave/skywave_source.h"
 #include "dect2/tx/tx.h"
+#include "dect2/tx/tx_params.h"
 #include "dect2/skywave/skywave_client.h"
 #include "dect2/skywave/skywave_tx.h"
 #include "dect2/skywave/skywave_voice.h"
@@ -89,9 +90,11 @@ int fakeEngine(const char* addr) {
         return 0;
     }
     if (role == "exit") return 0;
-    if (role == "wide") {   // a faint steady stream and somebody's DAB transmission 400 kHz above the dial
+    if (role == "wide" || role == "late") {   // a faint steady stream and somebody's DAB transmission 400 kHz above the dial
         json(s, "{\"type\":\"status\",\"link\":\"online\",\"smeterDbm\":-100}");
-        json(s, "{\"type\":\"wideBegin\",\"id\":1,\"from\":\"X1\",\"modeId\":\"dab\",\"params\":{},\"freqHz\":227400000,\"bandwidthHz\":1536000,\"signalDbm\":-60}");
+        const std::string begin = "{\"type\":\"wideBegin\",\"id\":1,\"from\":\"X1\",\"modeId\":\"dab\",\"params\":{},\"freqHz\":227400000,\"bandwidthHz\":1536000,\"signalDbm\":-60}";
+        if (role == "wide") json(s, begin);
+        int blocks = 0;
         std::vector<unsigned char> b(12 + 4096 * 4);
         const double centre = 227000000;
         const uint32_t rate = 768000;
@@ -99,7 +102,10 @@ int fakeEngine(const char* addr) {
         memcpy(b.data(), &centre, 8);
         memcpy(b.data() + 8, &rate, 4);
         for (int i = 0; i < 4096; i++) memcpy(b.data() + 12 + 4 * i, &v, 2);
-        while (frame(s, 1, b.data(), b.size())) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        while (frame(s, 1, b.data(), b.size())) {
+            if (role == "late" && ++blocks == 100) json(s, begin);   // half a second after the stream started
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
         return 0;
     }
     if (role == "source") {   // the virtual radio: every tune is answered with a block of IQ at that centre
@@ -207,6 +213,31 @@ static void checkVoice() {
     CHECK(level(VoiceMode::Usb, 1000) > 0.4 && level(VoiceMode::Usb, -1000) < 0.02);
     CHECK(level(VoiceMode::Lsb, -1000) > 0.4 && level(VoiceMode::Lsb, 1000) < 0.02);
     CHECK(level(VoiceMode::Am, 0) > 0.4 && level(VoiceMode::Am, 1000) > 0.1 && level(VoiceMode::Am, -1000) > 0.1);
+}
+
+// every mode's settings, as each row of its panel can set them, arrive as they were sent; hostile ones are held in range
+static void checkParams() {
+    for (const TxModeSpec& m : txModes()) {
+        const auto& rows = txParams(m, TxParamCtx{});
+        for (int pick = 0; pick < 3; pick++) {
+            TxRequest r;
+            r.modeId = m.id; r.callsign = "N0CALL"; r.grid = "KO24"; r.text = "hi \"there\""; r.dest = "CQ"; r.path = "WIDE1-1";
+            r.name = "One"; r.provider = "Two"; r.network = "Three"; r.services = {"a", "b"}; r.serviceId = 42; r.bandwidthMhz = 7;
+            for (const TxParamDef& d : rows) {
+                if (d.type == TxPType::Text || d.type == TxPType::File) continue;
+                const int n = (int)d.choices.size();
+                const double v = d.type == TxPType::Choice ? (n ? (pick * (n - 1)) / 2 : 0) : d.type == TxPType::Bool ? pick % 2
+                               : pick == 0 ? d.lo : pick == 1 ? d.def : d.hi;
+                txParamApply(d, v, {}, r);
+            }
+            const std::string sent = paramsJson(r);
+            const std::string got = paramsJson(wideRequest(m.id, "X1", sent));
+            if (got != sent) { printf("FAIL params of %s\n sent %s\n got  %s\n", m.id, sent.c_str(), got.c_str()); fails++; break; }
+        }
+    }
+    std::string bad = "{\"text\":\"" + std::string(5000, 'x') + "\",\"service0\":7,\"opt0\":1e300,\"r.kind\":-1e300,\"serviceId\":1e99,\"junk\":1}";
+    const TxRequest r = wideRequest("dvbt", "X1", bad);
+    CHECK(r.text.size() == 255 && r.services.empty() && r.serviceId == 65535 && r.kind == 0 && r.synth.modeOpt[0] == 0 && r.opt.empty());
 }
 
 int main(int argc, char** argv) {
@@ -397,6 +428,34 @@ int main(int argc, char** argv) {
         src->stop();
         c.stop();
     }
+    // a wide transmission that starts while the radio already runs raises the rate and is delivered
+    setEnv("SKYWAVE_TEST_ROLE", "late");
+    {
+        const std::unique_ptr<IqSource> src = makeSkywaveSource();
+        IqRing ring(1u << 20);
+        TuneSettings t;
+        t.centerHz = 227000000; t.gainDb = 0; t.sampleRate = 768000;
+        CHECK(src->start(t, ring, err) && src->sampleRate() == 768000);
+        std::vector<cf32> x(1u << 16);
+        CHECK(waitFor([&] {
+            if (ring.read(x.data(), x.size()) < x.size() || src->sampleRate() < 2e6) return false;
+            std::vector<float> db;
+            txSpectrumDb(x.data(), x.size(), 1024, db);
+            const double binHz = src->sampleRate() / 1024;
+            double in = 0, off = 0;
+            for (int k = -50; k < 50; k++) {
+                in += std::pow(10.0, db[(size_t)(400000 / binHz + k)] / 10);
+                off += std::pow(10.0, db[(size_t)(1024 - 900000 / binHz + k)] / 10);
+            }
+            return in > 100 * off;
+        }));
+        WideSignal w;
+        w.modeId = "dab"; w.freqHz = 227400000; w.bandwidthHz = 1536000;
+        CHECK(wideRateNeeded(w, 227000000) == 2336000 && wideRateNeeded(w, 100e6) == 0);
+        src->stop();
+        c.stop();
+    }
+    checkParams();
     printf(fails ? "%d checks failed\n" : "skywave link: all checks passed\n", fails);
     return fails ? 1 : 0;
 }

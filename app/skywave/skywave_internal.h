@@ -59,7 +59,7 @@ void fillDemo(App& a);
 // dialOffsetHz is from the transponder's lower edge; ignored for a single channel
 void workSatellite(App& a, const sw::Station& sat, double dialOffsetHz, const std::string& mode);
 double txHz(const App& a);           // the uplink while split, else the dial
-void splitCheck(const App& a);       // the dial left the downlink: split off
+void splitCheck(App& a);       // the dial left the downlink: split off
 
 // skywave_tx.cpp
 bool transmitting();
