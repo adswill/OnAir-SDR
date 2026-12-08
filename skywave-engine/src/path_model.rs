@@ -31,7 +31,7 @@ use crate::longpath::{
 use crate::noise::Environment;
 use crate::propagation::fspl_db;
 use crate::real::doppler::{profile_for, PathFacts};
-use crate::real::multihop::{candidates, mode_spread_db, Mode};
+use crate::real::multihop::{best_mode, candidates, mode_spread_db, Mode};
 use crate::real::site::Site;
 use crate::real::{dlayer, geomag, groundtype, lightning, polar, reliability, site};
 use crate::solar::{cos_zenith, SimTime};
@@ -304,7 +304,8 @@ fn compute_sky(tx: &Endpoint, rx: &Endpoint, f_mhz: f64, env: &Env, d: f64) -> P
     let mut es_muf = 0.0_f64;
     if !long {
         // The same clock as the Es clouds drawn elsewhere; it runs on through midnight.
-        let hours = if env.unix_secs > 0.0 { env.unix_secs / 3600.0 } else { doy as f64 * 24.0 + utc };
+        // Climatology callers give no instant, only the hour of the day.
+        let hours = if env.unix_secs > 0.0 { env.unix_secs / 3600.0 } else { utc };
         for cloud in crate::sporadic_e::clouds_for(doy, hours, env.seed) {
             let one = std::slice::from_ref(&cloud);
             let Some(p) = crate::sporadic_e::best_es_path(tx.pos, rx.pos, one) else { continue };
@@ -344,6 +345,12 @@ fn compute_sky(tx: &Endpoint, rx: &Endpoint, f_mhz: f64, env: &Env, d: f64) -> P
         }
     };
     let elev = takeoff_elevation_deg(path_km / hops.max(1) as f64, h_layer);
+    // The reported MUF is that of the lowest-loss open layer mode, whatever the
+    // antennas favour.
+    let path_muf = match mode {
+        Mode::Es(_) => muf,
+        _ => best_mode(&cands, f_mhz).map_or(muf, |c| c.muf_mhz),
+    };
 
     // Polar penalty over tx, midpoint, rx.
     let lats = [
@@ -375,13 +382,13 @@ fn compute_sky(tx: &Endpoint, rx: &Endpoint, f_mhz: f64, env: &Env, d: f64) -> P
         (fading.doppler_spread_hz + env.space.aurora_flutter_hz(gm_lat)).clamp(0.01, 50.0);
 
     if !loss.is_finite() || loss >= 200.0 {
-        return unusable(muf, p_open, fading);
+        return unusable(path_muf, p_open, fading);
     }
     PathOut {
         loss_db: loss.clamp(0.0, MAX_LOSS_DB),
         mode: mode_name(mode, long),
         hops,
-        muf_mhz: finite_or(muf, 0.0),
+        muf_mhz: finite_or(path_muf, 0.0),
         open_probability: finite_or(p_open, 0.0).clamp(0.0, 1.0),
         fading,
         elevation_deg: elev,
