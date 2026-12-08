@@ -15,6 +15,10 @@ picture in which clouds and coasts are plain, 30 dB is lightly grained, 40 dB an
 | EWS-G2 | | imager sensor data 1676 MHz, uncoded | **GOES SD (new)** |
 | EWS-G2 | | data collection relay about 1694.45 MHz | GOES DCS, **EWS-G2 relay preset (new)** |
 | Elektro-L | | DCP relay about 1697 MHz | not decoded: needs a recording |
+| FengYun-2H | | LRIT 1690.5 MHz, 150 kbit/s | **not in OnAir** (not checked on the air) |
+| FengYun-2H | | raw data 1681.6 MHz, 14 Mbit/s | **not in OnAir** |
+
+S-band: no downlink was added and the S-band modes are unchanged. Which S-band satellites OnAir lacks has not been surveyed.
 
 ## Picture links with no error correction
 
@@ -34,9 +38,11 @@ Receiver faults in these figures: 11 kHz off, 30 Hz/s drift, 20 Hz phase noise, 
 | -2 dB | 3, 12 dB | 10, 19 dB |
 | 0 dB | 4, 14 dB | 13, 29 dB |
 | 2 dB | 9, 17 dB | 13, 33 dB |
-| 3 dB | 10, 19 dB | 14 |
+| 3 dB | 10, 19 dB | 14, 25 dB (*) |
 | 5 dB | 14, 25 dB | 13, 40 dB |
 | 8 dB | 13, 40 dB | 14, 55 dB |
+
+(*) The other two test conditions give 13 lines at 35 dB at this level; a poor 14th line probably pulls this figure down.
 
 The quality the old receiver reached at 5 dB now comes at about -1 dB, and what it reached at 8 dB comes at about 5 dB.
 The SNR another program or meter shows is not necessarily Es/N0.
@@ -45,13 +51,14 @@ The SNR another program or meter shows is not necessarily Es/N0.
 
 | Es/N0 | before: infrared; visible | after: infrared; visible |
 |---|---|---|
-| -2 dB | | 3 scans, 10 dB; 10 dB |
-| 0 dB | | 2 scans, 18 dB; 16 dB |
-| 2 dB | 2 scans, 9 dB | 3 scans, 29 dB; 26 dB |
-| 5 dB | 3 scans, 19 dB; none | 5 scans; 46 dB |
-| 8 dB | 5 scans, 31 dB; none | 5 scans, 46 dB; 47 dB |
+| -2 dB | | 2 scans, 10 dB; 10 dB |
+| 0 dB | | 2 scans, 18 dB; 15 dB |
+| 2 dB | 2 scans, 9 dB; none | 5 scans, 30 dB; 37 dB |
+| 3 dB | | 5 scans, 35 dB; 41 dB |
+| 5 dB | 3 scans, 19 dB; none | 5 scans, 40 dB; 46 dB |
+| 8 dB | 5 scans, 31 dB; none | 5 scans, 48 dB; 47 dB |
 
-The visible channel did not decode at all before.
+The visible channel gave nothing before, even at 12 dB.
 
 ### GOES sensor data (new; 2 scans sent)
 
@@ -109,7 +116,8 @@ Meteor HRPT, NOAA GAC and GOES MDL reported frames from noise alone. They no lon
 
 ## Not changed
 
-Elektro-L RDAS, FY-4, MSG Raw Data, AWS, S-band CCSDS, NOAA HRPT, GOES CDA and the X-band links keep the figures of
+Elektro-L RDAS, FY-4, MSG Raw Data, AWS, the S-band modes (S-band CCSDS, Landsat 8/9, Proba), NOAA HRPT, GOES CDA and the X-band links keep the
+figures of
 [SENSITIVITY-4.1-ALL.md](SENSITIVITY-4.1-ALL.md) (GK-2A, GOES and Elektro-L xRIT gain the retry above).
 
 ## Processor load
@@ -119,8 +127,8 @@ Measured on the GitHub test machine (one core), over all the levels of the sweep
 | Receiver | CPU seconds per second of signal |
 |---|---|
 | FY-2 S-VISSR | 0.3 |
-| GOES GVAR | 0.75 |
-| GOES sensor data | 1.9 |
+| GOES GVAR | 0.5 |
+| GOES sensor data | 0.8 at 3 dB; 1.4 - 1.9 over a sweep that includes weaker levels |
 | MetOp AHRPT | 0.5 - 0.8 |
 | FY-3 AHRPT | 1.6 - 1.9 |
 

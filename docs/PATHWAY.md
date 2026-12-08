@@ -2802,3 +2802,10 @@ Cause: four mode table rows had no subtitle, and 5.1's tr(nullptr) returned null
 - #857 adapted: the 5.2 recorder splits into numbered files at the size cap instead of stopping, so the server no longer reports a cap stop.
 ## 2026-12-08: Intel Mac disk image "No space left on device"
 - Cause: not a full runner disk (107 GB free in the Intel job). `hdiutil create -srcfolder` sized its temporary image too small. `make_dmg.sh` now passes `-size` (staged size x 1.25 + 200 MB) and clones the staging copy. `df -h` lines added around build, image and symbols. Run 48008181725: both disk image jobs green.
+
+## 2026-12-08: weak-signal satellite reception (feat52-satweak)
+- FY-2 S-VISSR and GOES GVAR: long-code frame search and soft pixel estimates; GOES sensor data (1676 MHz) and an EWS-G2 DCS preset added.
+- MetOp and FY-3 AHRPT were decoded at rate 1/2; both are rate 3/4. Test signals had the same fault. Unconfirmed on a real pass.
+- Elektro-L GGAK demodulator did not match the modulation; replaced. Frame format not worked out.
+- Not done: Elektro-L DCP, FY-2 LRIT and raw data, S-band. Figures: docs/SAT-WEAK-5.2.md. Wants recordings.
+
