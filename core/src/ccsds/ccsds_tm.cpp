@@ -169,7 +169,7 @@ int Rs::decode(uint8_t* cw, bool dual) const {
 std::string Format::describe() const {
     char text[128];
     if (rs)
-        std::snprintf(text, sizeof text, "Reed-Solomon (255,%d), interleave %d, %s basis%s%s", 255 - 2 * layout.e, layout.interleave,
+        std::snprintf(text, sizeof text, "RS(255,%d) I = %d, %s basis%s%s", 255 - 2 * layout.e, layout.interleave,
                       layout.dual ? "dual" : "conventional", layout.n < 255 ? ", shortened" : "", randomised ? ", randomised" : ", not randomised");
     else
         std::snprintf(text, sizeof text, "no Reed-Solomon code%s", randomised ? ", randomised" : ", not randomised");
@@ -229,20 +229,21 @@ std::vector<uint8_t> encodeBlock(const Format& f, const std::vector<uint8_t>& fr
 
 namespace {
 
-// Without a code the headers are all there is to go on: one spacecraft in every block and legal fixed fields.
+// One spacecraft and legal fixed header fields in every block that decodes.
 bool headersAgree(const Format& f, const std::vector<std::vector<uint8_t>>& blocks) {
     Header first;
-    for (size_t i = 0; i < blocks.size(); i++) {
+    for (const auto& b : blocks) {
         std::vector<uint8_t> frame;
         int corrected = 0;
         Header h;
-        if (!f.decode(blocks[i].data(), blocks[i].size(), frame, corrected) || !parseHeader(frame.data(), frame.size(), h)) return false;
+        if (!f.decode(b.data(), b.size(), frame, corrected)) continue;
+        if (!parseHeader(frame.data(), frame.size(), h)) return false;
         // 132.0-B: without the synchronisation flag the packet order flag is 0 and the segment length identifier 11
         if (h.version == 0 && !(frame[4] & 0x40) && (frame[4] & 0x38) != 0x18) return false;
-        if (i == 0) first = h;
+        if (first.version < 0) first = h;
         else if (h.version != first.version || h.scid != first.scid) return false;
     }
-    return true;
+    return first.version >= 0;
 }
 
 // At least three blocks in four must decode in every word.
@@ -268,7 +269,7 @@ bool findFormat(const std::vector<std::vector<uint8_t>>& blocks, Format& out) {
     for (const auto& b : blocks)
         if (b.empty() || std::all_of(b.begin(), b.end(), [&](uint8_t v) { return v == b.front(); })) return false;
 
-    // E = 16 first: its words are also words of the E = 8 code
+    std::vector<Format> coded;    // the codes that fit, E = 16 first: its words are also words of the E = 8 code
     for (int e : {16, 8})
         for (int depth : {1, 2, 3, 4, 5, 8}) {
             if (length % (size_t)depth) continue;
@@ -284,17 +285,23 @@ bool findFormat(const std::vector<std::vector<uint8_t>>& blocks, Format& out) {
                     f.layout.interleave = depth;
                     f.layout.n = (int)n;
                     f.layout.dual = dual;
-                    if (codeFits(f, blocks)) { out = f; return true; }
+                    if (codeFits(f, blocks)) coded.push_back(f);
                 }
         }
-    if (blocks.size() < 3) return false;
-    for (bool randomised : {true, false}) {
-        Format f;
-        f.blockBytes = length;
-        f.randomised = randomised;
+    // The code alone does not settle the format: the pseudo-random sequence can itself be a code word, and a sparse
+    // uncoded frame lies within correcting distance of the zero word. A believable frame header decides.
+    for (const Format& f : coded)
         if (headersAgree(f, blocks)) { out = f; return true; }
-    }
-    return false;
+    if (blocks.size() >= 3)
+        for (bool randomised : {true, false}) {
+            Format f;
+            f.blockBytes = length;
+            f.randomised = randomised;
+            if (headersAgree(f, blocks)) { out = f; return true; }
+        }
+    if (coded.empty()) return false;
+    out = coded.front();    // a code that fits, around frames of another kind
+    return true;
 }
 
 bool parseHeader(const uint8_t* f, size_t n, Header& h) {
