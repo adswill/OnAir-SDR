@@ -80,7 +80,7 @@ int fakeEngine(const char* addr) {
     // configure, then the tune asked for before the connection
     if (!readFrame(s, kind, p) || p.find("\"configure\"") == std::string::npos || p.find("N0CALL") == std::string::npos) return 4;
     if (!readFrame(s, kind, p) || p.find("\"tune\"") == std::string::npos) return 5;
-    json(s, "{\"type\":\"status\",\"link\":\"online\",\"callsign\":\"N0CALL\",\"canTransmit\":true,\"playersOnline\":3,\"extra\":1}");
+    json(s, "{\"type\":\"status\",\"link\":\"online\",\"callsign\":\"N0CALL\",\"canTransmit\":true,\"playersOnline\":3,\"externalTx\":true,\"iqPort\":7355,\"extra\":1}");
     if (role == "oversize") {
         const unsigned char h[5] = {0x01, 0x00, 0x10, 0x00, 0};   // 1 MiB + 1
         sockSend(s, h, 5);
@@ -233,6 +233,7 @@ int main(int argc, char** argv) {
         CHECK(x.size() == 2 && std::fabs(x[0].real() - 0.5f) < 1e-4f && std::fabs(x[0].imag() + 0.5f) < 1e-4f);
         Snapshot s = c.snapshot();
         CHECK(s.link == LinkState::Online && s.callsign == "N0CALL" && s.canTransmit && s.playersOnline == 3);
+        CHECK(s.externalTx && s.iqPort == 7355);
         CHECK(s.stations.size() == 1 && s.stations[0].onAir && s.sky.sfi == 120 && s.sky.bands.size() == 1);
         CHECK(s.chat.size() == 200 && s.chat.back().text == "249");
         CHECK(s.rxSite == "europe" && s.sites.size() == 1 && s.sites[0].rtlPort == 7372);

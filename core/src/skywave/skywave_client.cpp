@@ -255,6 +255,7 @@ struct Link {
         snap.reason = reason;
         snap.reasonCode.clear();
         snap.onAir = snap.onAir && st == LinkState::Online;
+        snap.externalTx = snap.externalTx && st == LinkState::Online;
         snap.revision++;
     }
 
@@ -485,6 +486,8 @@ struct Link {
             snap.signedIn = j.boolOr("signedIn", snap.signedIn);
             snap.canTransmit = j.boolOr("canTransmit", snap.canTransmit);
             snap.onAir = j.boolOr("onAir", snap.onAir);
+            snap.externalTx = j.boolOr("externalTx", snap.externalTx);
+            snap.iqPort = (int)std::clamp(j.numOr("iqPort", snap.iqPort), 0.0, 65535.0);
             snap.playersOnline = (int)std::clamp(j.numOr("playersOnline", snap.playersOnline), 0.0, 1e9);
             snap.smeterDbm = j.numOr("smeterDbm", snap.smeterDbm);
             snap.rxSite = j.strOr("rxSite", snap.rxSite);

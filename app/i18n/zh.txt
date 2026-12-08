@@ -12855,3 +12855,5 @@ Player	玩家
 Repeater	中继台
 Net	网络通联
 Not connected	未连接
+On air from another program	另一个程序正在发射
+Other programs: 127.0.0.1:%d (float IQ, 48k)	其他程序：127.0.0.1:%d（浮点 IQ，48k）

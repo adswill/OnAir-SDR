@@ -86,6 +86,8 @@ struct Snapshot {
     uint64_t noticeSeq = 0;   // goes up with every notice, also when the text repeats; never goes back
     std::string callsign;
     bool signedIn = false, canTransmit = false, onAir = false;
+    bool externalTx = false;   // another program is keying the transmit input
+    int iqPort = 0;            // that input on this computer; 0: none
     int playersOnline = 0;
     double smeterDbm = -130;
     Sky sky;
