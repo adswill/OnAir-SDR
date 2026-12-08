@@ -2792,3 +2792,7 @@ First test against a real SimTX: it connected, then dropped after 3 s with SimTX
 ## 2026-12-08 Skywave lists
 
 Station list (mode, tooltip, heard first, no clipping), chat only while connected with times, contacts shown and kept (none in incognito), external transmit input shown, two stale zh keys removed. Note: test_i18n embeds the catalogs at build time, so rebuild it before trusting a zh.txt change.
+
+## 2026-12-08: Skywave header
+
+Added an FM button and replaced the plain frequency text with the RX tab readout (`ui2::freqDigitsFor`). dect2 builds, i18n test passes, demo screenshots at 1000x650 and 1500x900. Still open: band "More" menu, "Use other programs" popover, hiding RX spectrum extras, small-window layout.
