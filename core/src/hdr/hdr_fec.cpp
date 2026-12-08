@@ -111,16 +111,6 @@ int reencodeErrors(const ConvCode& c, const float* soft, const uint8_t* bits, si
 
 // ---------------------------------------------------------------- checks of the upper layers
 
-// 1017s 5.2.3.2: x^8 + x^5 + x^4 + 1, most significant bit first, register preset to zero
-uint8_t crc8(const uint8_t* p, size_t n) {
-    unsigned r = 0;
-    for (size_t i = 0; i < n; i++) {
-        r ^= p[i];
-        for (int b = 0; b < 8; b++) r = ((r << 1) ^ ((r & 0x80u) ? 0x31u : 0u)) & 0xFFu;
-    }
-    return (uint8_t)r;
-}
-
 // 1019s 6.2.4: the 16-bit FCS of PPP (RFC 1662), x^16 + x^12 + x^5 + 1, least significant bit first, preset to all ones
 uint16_t fcs16(const uint8_t* p, size_t n) {
     unsigned r = 0xFFFF;

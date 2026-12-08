@@ -31,8 +31,6 @@ constexpr int kPmBlock = 32 * 720;
 constexpr int kAmCols = 25;
 constexpr int kDiversityAm = 18000 * 3;
 
-// CRC-8 of an audio packet; the byte that follows the packet
-uint8_t crc8(const uint8_t* p, size_t n);
 // PPP frame check sequence: fcs16 is the register without the final complement, so a frame with its two check bytes gives kFcsGood
 uint16_t fcs16(const uint8_t* p, size_t n);
 constexpr uint16_t kFcsGood = 0xF0B8;

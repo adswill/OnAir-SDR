@@ -149,7 +149,7 @@ struct Content {
     std::vector<uint8_t> program(int prog, int codec, int stream, int npk, int pktBytes, int psdRoom) {
         AudioPduSpec s;
         s.codecMode = codec; s.streamId = stream; s.program = prog; s.progType = progInfo(prog).type;
-        s.pduSeq = pduSeq; s.seq = pktSeq[prog];
+        s.pduSeq = npk == 32 ? pduSeq % 2 : pduSeq; s.seq = pktSeq[prog];   // 1017s table 5-2: 0-1 for a PDU of a whole L1 frame
         s.packetBytes.assign((size_t)npk, pktBytes);
         s.fill = 0;
         s.psdRoom = psdRoom < 0 ? 256 - audioPduHeaderBytes(s) : psdRoom;
@@ -197,7 +197,7 @@ struct Content {
     std::vector<uint8_t> pduAmP3(int len) {
         AudioPduSpec s;
         s.codecMode = 1; s.streamId = 1; s.program = 0; s.progType = info.programs[0].type;
-        s.seq = p3Seq; s.packetBytes.assign(32, 80); s.psdRoom = 0;
+        s.pduSeq = p3Seq / 32; s.seq = p3Seq; s.packetBytes.assign(32, 80); s.psdRoom = 0;
         p3Seq = (p3Seq + 32) % 64;
         std::vector<uint8_t> none;
         std::vector<uint8_t> o = audioPdu(s, none);
