@@ -599,7 +599,7 @@ impl Control {
                     self.listening = Value::Null;
                     if let (Some(r), Some(t)) = (&self.relay, &mut self.tx) {
                         // The new link has not counted the listeners yet.
-                        t.up.audience = 0;
+                        t.up.audience = None;
                         r.send(Out::Json(tx_begin(&t.meta, &self.station, t.up.rate)));
                     }
                 }
@@ -628,7 +628,7 @@ impl Control {
                         ("chat", _) => self.say(m),
                         ("audience", _) => {
                             if let Some(t) = &mut self.tx {
-                                t.up.audience = m["count"].as_u64().unwrap_or(0);
+                                t.up.audience = Some(m["count"].as_u64().unwrap_or(0));
                             }
                         }
                         // Nothing is on air: drop it without a `txEnd`.

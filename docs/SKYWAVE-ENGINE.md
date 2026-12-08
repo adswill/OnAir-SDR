@@ -86,3 +86,5 @@ share. Without a pass within 48 hours those two and `maxElevationDeg` are absent
 - server to the others: the same `txBegin`/`txEnd` with `"id"` (number) and `"from"`; binary: `u32 id | chunk as sent`.
 - server enforces: join token, the limits above (power clamped, too wide refused with `{"type":"error","text"}`), sampleRate at most 625000,
   params at most 4 KiB, 1.4 MB/s per sender, 10 minutes per transmission, one transmission per account.
+- The engine uploads samples only while the server's `audience` count is above 0, except that until the first `audience`
+  message of a transmission it sends them anyway, for at most 2 s.
