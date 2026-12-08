@@ -156,6 +156,24 @@ int main(int argc, char** argv) {
         { AvsPlusDecoder d; CHECK(d.open(), "reopen: %s", d.error().c_str()); CHECK(avsPlusParkedContexts() == before, "the parked context was not reused (%zu)", avsPlusParkedContexts()); }
     }
 
+    // contexts are never closed, so a stream with endless "new formats" must not open them without end
+    {
+        auto header = [](int profile, int w) {   // an AVS sequence header, w x 576
+            return std::vector<uint8_t>{0, 0, 1, 0xB0, (uint8_t)profile, 0x40, (uint8_t)(w >> 7), (uint8_t)(w << 1), (uint8_t)(576 >> 5), (uint8_t)(576 << 3), 0};
+        };
+        {
+            AvsPlusDecoder d;
+            CHECK(d.open(), "open for the context limit: %s", d.error().c_str());
+            const size_t before = avsPlusParkedContexts();
+            for (int i = 0; i < 40; i++) { const auto h = header(0x11, 100 + i); d.send(h.data(), h.size(), INT64_MIN, false); }
+            CHECK(avsPlusParkedContexts() == before, "an unknown profile seen once changed the context (%zu -> %zu)", before, avsPlusParkedContexts());
+            for (int i = 0; i < 40; i++) { const auto h = header(0x48, 200 + i); d.send(h.data(), h.size(), INT64_MIN, false); }
+        }
+        CHECK(avsPlusParkedContexts() <= 8, "%zu contexts from one bad stream", avsPlusParkedContexts());
+        AvsPlusDecoder d;
+        CHECK(d.open(), "open at the context limit: %s", d.error().c_str());
+    }
+
     // ---- hot pickup: the folder is empty when the player looks, the libraries arrive later
     {
         const fs::path hot = tmp / "hot";

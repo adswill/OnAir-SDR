@@ -263,6 +263,18 @@ struct ParkedContext {
 std::mutex gParkMu;
 std::vector<ParkedContext>& parked() { static std::vector<ParkedContext> v; return v; }
 
+// Contexts are never closed, so a broken stream must not be able to make them without end: at most this many are ever opened per library and decoder.
+constexpr size_t kMaxContexts = 8;
+std::map<std::pair<const Lib*, const AVCodec*>, size_t> gContexts;   // opened so far (gParkMu)
+
+bool reserveContext(const Lib* L, const AVCodec* codec) {
+    std::lock_guard<std::mutex> lk(gParkMu);
+    size_t& n = gContexts[{L, codec}];
+    if (n >= kMaxContexts) return false;
+    n++;
+    return true;
+}
+
 AVCodecContext* takeContext(const Lib* L, const AVCodec* codec, const AvsFormat& format) {
     std::lock_guard<std::mutex> lk(gParkMu);
     auto& pk = parked();
@@ -284,6 +296,7 @@ struct AvsPlusDecoder::Impl {
     AVPacket* pkt = nullptr;
     AVFrame* frame = nullptr;
     std::string err;
+    std::vector<AvsFormat> seen;   // formats of unknown profiles met once
     std::multiset<std::pair<int64_t, bool>> pending;   // (pts, key) of the packets sent whose picture has not come out yet
     ~Impl() {
         if (!L) return;
@@ -323,6 +336,12 @@ bool AvsPlusDecoder::open() {
     p_->codec = c;
     // Until a sequence header arrives, only reuse a context which has not learnt a format. A flushed AVS+ decoder still retains its dimensions.
     p_->ctx = takeContext(L, c, {});
+    if (!p_->ctx && !reserveContext(L, c)) {   // at the limit: any parked one of this decoder, with the format it has learnt
+        std::lock_guard<std::mutex> lk(gParkMu);
+        auto& pk = parked();
+        for (auto it = pk.begin(); it != pk.end(); ++it) if (it->lib == L && it->codec == c) { p_->ctx = it->ctx; p_->format = it->format; pk.erase(it); break; }
+        if (!p_->ctx) { p_->err = "too many AVS+ decoders are open"; return false; }
+    }
     if (!p_->ctx) {
         AVCodecContext* x = L->alloc_context3(c);
         if (!x) { p_->err = "out of memory"; return false; }
@@ -349,6 +368,12 @@ bool AvsPlusDecoder::send(const uint8_t* data, size_t size, int64_t pts, bool ke
     const Lib& L = *p_->L;
     const AvsFormat format = sequenceFormat(data, size);
     if (format.w && !(format == p_->format)) {
+        // A new format costs a context: the AVS profiles in use (JiZhun 0x20, AVS+ 0x48) are taken at once, anything else when it comes again.
+        if (format.profile != 0x20 && format.profile != 0x48 && std::find(p_->seen.begin(), p_->seen.end(), format) == p_->seen.end()) {
+            if (p_->seen.size() >= kMaxContexts) p_->seen.erase(p_->seen.begin());
+            p_->seen.push_back(format);
+            return true;   // this packet is dropped
+        }
         // The AVS+ add-on rejects width/height changes even after avcodec_flush_buffers ("Width/height changing in BAVS"). Reuse only a matching
         // context, or open a fresh one before sending the new header. Keep the old one parked: closing some add-on builds crashes (#753, #743).
         AVCodecContext* next = takeContext(p_->L, p_->codec, format);
@@ -356,6 +381,7 @@ bool AvsPlusDecoder::send(const uint8_t* data, size_t size, int64_t pts, bool ke
             p_->format = format;   // this context has never received a sequence header
         } else {
             if (!next) {
+                if (!reserveContext(p_->L, p_->codec)) { p_->err = "the stream has too many AVS+ video formats"; return false; }
                 next = L.alloc_context3(p_->codec);
                 if (!next || L.open2(next, p_->codec, nullptr) < 0) { p_->err = "the AVS+ decoder would not open for the new video format"; return false; }
             }
