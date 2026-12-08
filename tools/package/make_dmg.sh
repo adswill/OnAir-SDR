@@ -20,6 +20,7 @@ GEN=""; command -v ninja >/dev/null 2>&1 && GEN="-G Ninja"   # Ninja: faster, an
 cmake $GEN -S . -B $BUILD -DDECT2_FFMPEG_PREFIX="$FFMPEG_PREFIX" -DCMAKE_BUILD_TYPE=Release -DDECT2_BUILD_TESTS=OFF -DDECT2_BUILD_APP=ON -DDECT2_HAVE_HAMLIB=ON -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" -DONAIR_VERSION="$VERSION" -DDECT2_WITH_TLS=ON -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"   # TLS: HTTPS for onair-server and the web.on-air.dev heartbeat; libssl/libcrypto are bundled by bundle_macos.py
 [ -z "${ONAIR_PREBUILD_PART:-}" ] || exec tools/package/prebuild_part.sh $BUILD dect2 onair-server onair-extcap   # release.yml: one compile part only
 cmake --build $BUILD -j"$(sysctl -n hw.ncpu)" --target dect2 onair-server onair-extcap
+df -h .; du -sh $BUILD   # disk after the build (a full runner shows here)
 APP=$BUILD/OnAir.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -137,11 +138,14 @@ codesign --verify --deep --strict "$APP" || { echo "error: codesign --verify --d
 tools/package/check_binaries.sh macos "$APP" || { echo "error: binary check of the app failed"; exit 1; }
 STAGE=$BUILD/dmg
 rm -rf $STAGE && mkdir -p $STAGE
-cp -R "$APP" $STAGE/
+cp -cR "$APP" $STAGE/   # -c: APFS clone, the staging copy takes no space
 ln -s /Applications $STAGE/Applications
 DMG="$BUILD/OnAir-$VERSION-macos-$ARCH.dmg"
 rm -f "$DMG"
-hdiutil create -volname "OnAir SDR $VERSION" -srcfolder $STAGE -ov -format UDZO "$DMG" >/dev/null
+# -size: hdiutil's own estimate of the temporary image can be too small ("No space left on device" with free disk left); the .dmg is compressed, so the spare room is not shipped
+SIZE_MB=$(($(du -sm $STAGE | cut -f1) * 5 / 4 + 200))
+df -h .; du -sh $STAGE; echo "temporary image: ${SIZE_MB} MB"
+hdiutil create -volname "OnAir SDR $VERSION" -srcfolder $STAGE -size "${SIZE_MB}m" -ov -format UDZO "$DMG" >/dev/null || { df -h; exit 1; }
 if [ "$SIGN_ID" != "-" ]; then
   codesign --force --timestamp -s "$SIGN_ID" "$DMG" || { echo "Signing the disk image failed"; exit 1; }
   if [ -n "${ONAIR_NOTARY_KEY_FILE:-}" ] && [ -n "${ONAIR_NOTARY_KEY_ID:-}" ] && [ -n "${ONAIR_NOTARY_ISSUER:-}" ]; then

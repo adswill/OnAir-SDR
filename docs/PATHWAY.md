@@ -2794,3 +2794,6 @@ Cause: four mode table rows had no subtitle, and 5.1's tr(nullptr) returned null
 
 - mcp: real fault. The DC spike rule took up to 12 kHz as the spike and swallowed the 10 kHz DRM signal on the centre. Fixed; macOS run 47984033103 passed.
 - iq_modes, tdscdma, ft4: no code change. Linux run 47984039379: iq_modes and the tdscdma row passed; ft4 failed "neg" this time ("snr" in the 5.2 full run), so that row varies between runs. v5.1 on the same runner read +6.0 dB on the ATSC centre bin of the clean signal, the same figure that failed 5.2.
+
+## 2026-12-08: Intel Mac disk image "No space left on device"
+- `hdiutil create` failed in the x86_64 release job (5.2 builds). The job now removes unused Xcodes, simulators and the Android SDK on the Intel runner, clones the staging copy, and gives hdiutil an explicit temporary image size. `df -h` lines added around build, image and symbols.
