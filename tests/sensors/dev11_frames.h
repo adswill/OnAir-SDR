@@ -111,7 +111,7 @@ inline std::vector<Frame> frames() {
         R"({"model":"PMV-107J","type":"TPMS","id":"01234567","status":18,"battery_ok":1,"counter":2,"rapid_change":1,"failed":"OK","pressure_kPa":248.000,"temperature_C":21.000,"mic":"CRC"})");
 
     add(203, row(dmc(num(0x33332, 20), bits(add16({0x12, 0x34, 0x56, 0x78, 0x8d, 0x3d, 0x00, 0x05}, 0xffff)))),
-        R"({"model":"Porsche","type":"TPMS","id":"12345678","pressure_kPa":252,"temperature_C":21.000,"flags":5,"mic":"CRC"})");
+        R"({"model":"Porsche","type":"TPMS","id":"12345678","pressure_kPa":252.000,"temperature_C":21.000,"flags":5,"mic":"CRC"})");
 
     add(90, row(inv(bits({0xaa, 0xa9}) + mc(bits(add8({0xd9, 0x40, 0x33, 0x56, 0x34, 0x12, 0xff, 0xff}, 0x07, 0))))),
         R"({"model":"Renault","type":"TPMS","id":"123456","flags":"36","pressure_kPa":240.000,"temperature_C":21.000,"mic":"CRC"})");
@@ -119,7 +119,7 @@ inline std::vector<Frame> frames() {
     B r35 = {0x12, 0x34, 0x56, 0xc0, 0xb4, 0x47, 0x0a, 0x00, 0x85};
     r35[7] = xorBytes(r35.data(), r35.size());
     add(212, row(inv(bits({0xaa, 0xa9}) + mc(bits(r35)))),
-        R"({"model":"Renault-0435R","type":"TPMS","id":"123456","flags":"c0","pressure_kPa":240.000,"temperature_C":21.000,"centrifugal_acc":50.000,"has_tick":1,"tick":5,"mic":"CHECKSUM"})");
+        R"({"model":"Renault-0435R","type":"TPMS","id":"123456","flags":"c0","pressure_kPa":240.000,"temperature_C":21.000,"centrifugal_acc":50.000,"mic":"CHECKSUM","has_tick":1,"tick":5})");
 
     // ---- batch 12
     add(321, row("0111111111111" + bits({0xfd, 0x42, 0x0b, 0x3d, 0xdc, 0x53, 0x52})), "");
@@ -138,7 +138,7 @@ inline std::vector<Frame> frames() {
         R"({"model":"Toyota","type":"TPMS","id":"12345678","status":131,"pressure_PSI":32.000,"temperature_C":21.000,"mic":"CRC"})");
 
     add(201, row(inv(bits({0xaa, 0xaa, 0xa9}) + mc("0000" + bits({0x05, 0x81, 0xb2, 0x81, 0x02, 0x30, 0x00, 0x1e, 0x9b})))),
-        R"({"model":"Truck","type":"TPMS","id":"0581b281","wheel":2,"pressure_kPa":0,"temperature_C":30,"battery_ok":1,"flags":3,"mic":"CHECKSUM"})");
+        R"({"model":"Truck","type":"TPMS","id":"0581b281","wheel":2,"pressure_kPa":0.000,"temperature_C":30.000,"battery_ok":1,"flags":3,"mic":"CHECKSUM"})");
 
     // rows are at most 98 bits, so only the first two bits of the last nibble are sent
     const std::string trwBody = bits({0x5c, 0x3e, 0x52, 0x85, 0x2e, 0x61, 0x53, 0x4b, 0x0e, 0x52}) + "01";
@@ -148,15 +148,15 @@ inline std::vector<Frame> frames() {
 
     const B tg = add8(pack(num(0xfd5fd5f, 28) + num(0x1234567, 28) + num(0xf0, 8) + num(61, 8) + num(0x00, 8)), 0x31, 0xdd);
     add(225, row(bits(tg)),
-        R"({"model":"TyreGuard400","type":"TPMS","id":"1234567","pressure_kPa":240,"temperature_C":21.000,"peering_request":0,"leaking":0,"ack_leaking":0,"mic":"CRC"})");
+        R"({"model":"TyreGuard400","type":"TPMS","id":"1234567","pressure_kPa":240.000,"temperature_C":21.000,"peering_request":0,"leaking":0,"ack_leaking":0,"mic":"CRC"})");
 
     add(60, row("1111" + bits({0xf6, 0x70, 0x3a, 0x38, 0xb2, 0x00, 0x49, 0x49})),
-        R"({"model":"Schrader","type":"TPMS","id":"03A38B2","flags":"67","pressure_kPa":0.000,"temperature_C":23.000,"mic":"CRC"})");
+        R"({"model":"Schrader","type":"TPMS","flags":"67","id":"03A38B2","pressure_kPa":0.000,"temperature_C":23.000,"mic":"CRC"})");
 
     B eg = {0x01, 0x23, 0x45, 0x67, 0xab, 0xcd, 0xef, 0x60, 0x46};
     eg.push_back((uint8_t)sumBytes(eg.data(), eg.size()));
     add(95, row(std::string(40, '0') + bits(eg)),
-        R"({"model":"Schrader-EG53MA4","type":"TPMS","id":"ABCDEF","flags":"01234567","pressure_kPa":240.000,"temperature_F":70.000,"mic":"CHECKSUM"})");
+        R"({"model":"Schrader-EG53MA4","type":"TPMS","flags":"01234567","id":"ABCDEF","pressure_kPa":240.000,"temperature_F":70.000,"mic":"CHECKSUM"})");
 
     std::string smd;
     for (unsigned c = 0; c < 4; c++) {

@@ -90,8 +90,8 @@ int truck(BitRows& rows, const RecordSink& sink) {
         if (!be32(b, 0)) return kRejectContent;
         const int flags = b[5] >> 4;
         Record o = rec("Truck");
-        o.add("id", hexNumber(be32(b, 0), 8)).add("wheel", (int)b[4]).add("pressure_kPa", (b[5] & 15) << 8 | b[6])
-            .add("temperature_C", (int)b[7]).addIf(flags & 4, "pressure_alert", 1).add("battery_ok", (flags & 3) == 3 ? 1 : 0)
+        o.add("id", hexNumber(be32(b, 0), 8)).add("wheel", (int)b[4]).add("pressure_kPa", (double)((b[5] & 15) << 8 | b[6]))
+            .add("temperature_C", (double)b[7]).addIf(flags & 4, "pressure_alert", 1).add("battery_ok", (flags & 3) == 3 ? 1 : 0)
             .add("flags", flags).add("mic", "CHECKSUM");
         return one(sink, o);
     });
@@ -124,7 +124,7 @@ int tyreguard400(BitRows& rows, const RecordSink& sink) {
         if (crc8(b.data(), 10, 0x31, 0xdd) != b[10]) return kRejectIntegrity;
         const int flags = b[9];
         Record o = rec("TyreGuard400");
-        o.add("id", hexNumber(be32(b, 3) & 0x0fffffff, 7)).add("pressure_kPa", ((flags >> 4) & 7) << 8 | b[7])
+        o.add("id", hexNumber(be32(b, 3) & 0x0fffffff, 7)).add("pressure_kPa", (double)(((flags >> 4) & 7) << 8 | b[7]))
             .add("temperature_C", b[8] - 40.0).add("peering_request", flags & 3).add("leaking", flags & 3)
             .add("ack_leaking", flags & 8).add("mic", "CRC");
         return one(sink, o);
@@ -138,7 +138,7 @@ int schrader(BitRows& rows, const RecordSink& sink) {
         const Bytes b = rows[i].extract(4, 64);
         if (crc8(b.data(), 7, 0x07, 0xf0) != b[7]) { why = kRejectIntegrity; continue; }
         Record o = rec("Schrader");
-        o.add("id", hexNumber(be32(b, 1) & 0x0fffffff, 7, true)).add("flags", hexNumber((b[0] & 15) << 4 | b[1] >> 4, 2))
+        o.add("flags", hexNumber((b[0] & 15) << 4 | b[1] >> 4, 2)).add("id", hexNumber(be32(b, 1) & 0x0fffffff, 7, true))
             .add("pressure_kPa", b[5] * 2.5).add("temperature_C", b[6] - 50.0).add("mic", "CRC");
         n += one(sink, o);
     }
@@ -153,7 +153,7 @@ int schraderEg53(BitRows& rows, const RecordSink& sink) {
         if ((sumBytes(b.data(), 9) & 0xff) != b[9]) { why = kRejectIntegrity; continue; }
         if (!(b[1] | b[2] | b[4] | b[5] | b[7] | b[8])) { why = kRejectContent; continue; }
         Record o = rec("Schrader-EG53MA4");
-        o.add("id", hexNumber((uint32_t)b[4] << 16 | b[5] << 8 | b[6], 6, true)).add("flags", hexNumber(be32(b, 0), 8))
+        o.add("flags", hexNumber(be32(b, 0), 8)).add("id", hexNumber((uint32_t)b[4] << 16 | b[5] << 8 | b[6], 6, true))
             .add("pressure_kPa", b[7] * 2.5).add("temperature_F", (double)b[8]).add("mic", "CHECKSUM");
         n += one(sink, o);
     }
@@ -197,8 +197,8 @@ int schraderBmw(BitRows& rows, const RecordSink& sink) {
     const int t = (int)field(r, at + 38, 7) - 50;
     if (!id || id == 0xffffff || press > 450 || t < -40 || t > 85) return kRejectContent;
     Record o = rec("Schrader-MRXBC5A4");
-    o.add("id", hexNumber(id, 6, true)).add("flags", hexNumber(flags, 1)).add("sleep", flags == 2 ? "True" : "False")
-        .add("pressure_kPa", (double)press).add("temperature_C", (double)t).add("mic", "PARITY");
+    o.add("flags", hexNumber(flags, 1)).add("id", hexNumber(id, 6, true)).add("pressure_kPa", (double)press)
+        .add("temperature_C", (double)t).add("sleep", flags == 2 ? "True" : "False").add("mic", "PARITY");
     return one(sink, o);
 }
 

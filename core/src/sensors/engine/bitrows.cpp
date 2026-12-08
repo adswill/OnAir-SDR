@@ -112,7 +112,8 @@ unsigned Row::find(const Row& pattern, unsigned from) const { return find(patter
 
 unsigned Row::manchesterDecode(unsigned from, Row& out, unsigned maxBits) const {
     unsigned pos = from, n = 0;
-    while (n < maxBits && pos + 1 < bits_ && bit(pos) != bit(pos + 1)) {
+    // the second half of the last pair may lie one bit past the row end, where it reads as 0
+    while (n < maxBits && pos < bits_ && bit(pos) != bit(pos + 1)) {
         out.push(bit(pos + 1));
         pos += 2;
         n++;
@@ -122,9 +123,19 @@ unsigned Row::manchesterDecode(unsigned from, Row& out, unsigned maxBits) const 
 
 unsigned Row::diffManchesterDecode(unsigned from, Row& out, unsigned maxBits) const {
     unsigned pos = from, n = 0;
-    // the boundary before the first period has nothing to be compared with
-    while (n < maxBits && pos + 1 < bits_ && (n == 0 || bit(pos) != bit(pos - 1))) {
+    bool aligning = true, checkBoundary = false;
+    // a period or the look-ahead may reach one bit past the row end, where it reads as 0
+    while (n < maxBits && pos < bits_) {
+        const int a = bit(pos), b = bit(pos + 1);
+        if (aligning) {
+            // `from` may lie one raw bit before the period grid
+            if (a == b) aligning = false;
+            else if (b == bit(pos + 2)) { aligning = false; pos++; continue; }
+        } else if (checkBoundary && a == bit(pos - 1)) {
+            break;
+        }
         out.push(bit(pos) == bit(pos + 1));
+        checkBoundary = !aligning;
         pos += 2;
         n++;
     }
