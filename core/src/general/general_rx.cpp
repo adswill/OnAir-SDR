@@ -5,6 +5,7 @@
 // squelched and played; optionally recorded to WAV, one file per transmission.
 #include "dect2/common/incognito.h"
 #include "dect2/general/general_rx.h"
+#include "dect2/tones/tones_proto.h"
 #include "dect2/general/am_proc.h"
 #include "dect2/amss/amss.h"
 #include "dect2/dsp/baseband_filter.h"
@@ -90,6 +91,7 @@ struct Cfg {
     double width = 12500;
     bool sqOn = true, sqAuto = true;
     int toneCtcss = -1, toneDcs = -1;   // NFM tone gate (-1 off): the CTCSS index, or the DCS code; CTCSS wins when both are set
+    bool toneDcsInv = false;
     float sqDb = -60;
     bool agc = true;
     float gainDb = 20;
@@ -406,6 +408,31 @@ struct GeneralReceiver::Impl {
     dect2::chv::SubToneReader toneRd;   // tone gate: reads the sub-tone of the NFM audio (48 kHz, every adec-th sample)
     std::vector<float> toneBuf;
     size_t toneDec = 0;
+    double toneNoCarrier = 0;           // seconds without a carrier: the reader forgets the tone of the last transmission
+    double cutZ[4][2] = {};             // the sub-tone cut: 8th order Butterworth high-pass, 320 Hz
+    double cutC[4][3] = {};             // b0 (b1 = -2 b0, b2 = b0), a1, a2
+    double cutRate = 0;
+    bool toneGated() const { return cfg.demod == GenNfm && (cfg.toneCtcss >= 0 || cfg.toneDcs >= 0); }
+    float toneCut(float x, double fs) {
+        if (fs != cutRate) {
+            cutRate = fs;
+            static const double q[4] = {0.50980, 0.60134, 0.89998, 2.56292};
+            const double w = 2 * 3.14159265358979323846 * 320.0 / fs;
+            for (int s = 0; s < 4; s++) {
+                const double al = std::sin(w) / (2 * q[s]), a0 = 1 + al;
+                cutC[s][0] = (1 + std::cos(w)) / 2 / a0; cutC[s][1] = -2 * std::cos(w) / a0; cutC[s][2] = (1 - al) / a0;
+                cutZ[s][0] = cutZ[s][1] = 0;
+            }
+        }
+        double v = x;
+        for (int s = 0; s < 4; s++) {
+            const double y = cutC[s][0] * v + cutZ[s][0];
+            cutZ[s][0] = -2 * cutC[s][0] * v - cutC[s][1] * y + cutZ[s][1];
+            cutZ[s][1] = cutC[s][0] * v - cutC[s][2] * y;
+            v = y;
+        }
+        return (float)v;
+    }
     double fmSum = 0; uint64_t fmN = 0; double cfo = 0;
     uint64_t blkOpen = 0, blkShut = 0;
     double audPow = 0; uint64_t audN = 0;
@@ -563,7 +590,7 @@ struct GeneralReceiver::Impl {
         prev = cf32(0, 0); pllPh = 0; pllW = 0; pllWeak = false; car = 0; env = 0; carInit = false; bfoPh = 0; samReset(); nbMean = -1; nbHold = 0; nbG1 = nbG2 = nbFill = cf32(0, 0);
         dcX = dcY = deY = 0; audLp.reset(); dry.reset(); wideLp.reset(); wideLpDry.reset(); wAud.clear(); wDry.clear();
         blkPow = 0; blkN = 0; lvl = -1; open = false; hang = 0; ramp = 0;
-        toneRd.reset(); toneBuf.clear(); toneDec = 0;
+        toneRd.setMissLimit(3); toneRd.clear(); toneBuf.clear(); toneDec = 0; toneNoCarrier = 0; cutRate = 0;
         fmSum = 0; fmN = 0; cfo = 0;
         preAud.clear(); preIq.clear();
         if (fmx) { fmx->reset(); fmCf.reset(); } fmL.clear(); fmR.clear(); stRamp = 0; spkL.reset(); spkR.reset();
@@ -625,10 +652,14 @@ struct GeneralReceiver::Impl {
             const double thr = std::pow(10.0, cfg.sqDb / 10.0);
             want = lvl >= (open ? thr / 1.26 : thr);
         }
-        if (cfg.demod == GenNfm && (cfg.toneCtcss >= 0 || cfg.toneDcs >= 0)) {   // tone gate: the squelch needs the chosen sub-tone
-            if (!toneBuf.empty()) { toneRd.feed48k(toneBuf.data(), toneBuf.size()); toneBuf.clear(); }
+        if (toneGated()) {   // tone gate: the squelch needs the chosen sub-tone
+            if (want) { toneNoCarrier = 0; if (!toneBuf.empty()) toneRd.feed48k(toneBuf.data(), toneBuf.size()); }
+            else if (toneNoCarrier < 0.3) { toneNoCarrier += kBlockSec; if (toneNoCarrier >= 0.3) toneRd.clear(); }
+            toneBuf.clear();
             const dect2::chv::SubTone& st = toneRd.tone();
-            if (!(cfg.toneCtcss >= 0 ? st.ctcssIdx == cfg.toneCtcss : st.dcsCode == cfg.toneDcs)) want = false;
+            const bool match = cfg.toneCtcss >= 0 ? st.ctcssIdx == cfg.toneCtcss
+                : (st.dcsCode == cfg.toneDcs && st.dcsInverted == cfg.toneDcsInv) || (st.dcsAlias == cfg.toneDcs && st.dcsAliasInverted == cfg.toneDcsInv);
+            if (!match) want = false;
         }
         if (noiseCh > 0 && lvl > 0) pllWeak =lvl < noiseCh * (pllWeak ? 7.9 : 6.3);   // 4.1 fmPll 2: under 8 dB C/N (9 dB to leave)
         if (want) { open = true; hang = generalIsCw(cfg.demod) ? kHangCwSec : kHangSec; }
@@ -672,6 +703,7 @@ struct GeneralReceiver::Impl {
             if (cfg.demod == GenNfm && (cfg.toneCtcss >= 0 || cfg.toneDcs >= 0) && ++toneDec >= (size_t)adec) { toneDec = 0; toneBuf.push_back(hp / (float)kOutLevel); }
             if (cfg.deemphUs > 0) { deY += deAl * (hp - deY); a = deY; }
             else a = hp;
+            if (toneGated()) a = toneCut(a, kGeneralAudioRate * (double)adec);
             break;
         }
         case GenAm: {
@@ -741,7 +773,7 @@ struct GeneralReceiver::Impl {
                         if (!plainGate) {
                             plainGate = true;
                             std::vector<float> pre;
-                            preAud.copyTail((size_t)std::lround(std::clamp(txPreRoll.load(), 0.0, 3.0) * kGeneralAudioRate), pre);
+                            preAud.copyTail((size_t)std::lround(std::clamp(txPreRoll.load() + (toneGated() ? 1.0 : 0.0), 0.0, 3.0) * kGeneralAudioRate), pre);
                             writePcm(pre.data(), pre.size());
                         }
                         plainClosedFor = 0;
@@ -791,6 +823,8 @@ struct GeneralReceiver::Impl {
         t.dataValid = noisePow > 0 && lvl > 0;
         t.snrDb = t.dataValid ? t.levelDb - t.noiseDb : 0;
         t.squelchOpen = open;
+        if (toneGated()) { const dect2::chv::SubTone& st = toneRd.tone(); t.toneCtcss = st.ctcssIdx; t.toneDcs = st.dcsCode; t.toneDcsInv = st.dcsInverted; }
+        else { t.toneCtcss = t.toneDcs = -1; t.toneDcsInv = false; }
         if (fmx && fmHave) {
             t.wfmFm = true; t.wfmPilot = fmTel.pilotPct > 0; t.wfmStereo = fmTel.stereo && stereoLive(); t.wfmPilotPct = fmTel.pilotPct; t.wfmRdsSync = fmTel.rdsSync;
             t.wfmPs = fmTel.psName; t.wfmRt = fmTel.radioText;
@@ -888,7 +922,7 @@ struct GeneralReceiver::Impl {
             iqFile = dect2::saveFopen(iq.c_str(), "wb");
             if (iqFile) { iqPath = iq; iqThis = true; }
         }
-        const double pr = std::clamp(txPreRoll.load(), 0.0, 3.0);
+        const double pr = std::clamp(txPreRoll.load() + (toneGated() ? 1.0 : 0.0), 0.0, 3.0);
         if (pr > 0) {
             std::vector<float> pre;
             preAud.copyTail((size_t)std::lround(pr * kGeneralAudioRate), pre);
@@ -962,7 +996,7 @@ void GeneralReceiver::feed(const cf32* x, size_t n) {
             if (m.txFile) m.endTransmission();
             if (!rebuild) { m.preAud.clear(); m.preIq.clear(); }
         }
-        if (c.toneCtcss != m.cfg.toneCtcss || c.toneDcs != m.cfg.toneDcs) { m.toneRd.reset(); m.toneBuf.clear(); m.toneDec = 0; }
+        if (c.toneCtcss != m.cfg.toneCtcss || c.toneDcs != m.cfg.toneDcs || c.toneDcsInv != m.cfg.toneDcsInv) { m.toneRd.clear(); m.toneBuf.clear(); m.toneDec = 0; m.cutRate = 0; }
         m.cfg = c; m.curRate = r;
         m.gLin = std::pow(10.0, c.gainDb / 20.0);
         m.deAl = c.deemphUs > 0 ? (float)(1 - std::exp(-1.0 / (kGeneralAudioRate * c.deemphUs * 1e-6))) : 1.f;
@@ -1040,10 +1074,33 @@ void GeneralReceiver::setSquelch(bool on, bool autoMode, float db) {
     Cfg& c = p_->cfgSet;
     if (c.sqOn != on || c.sqAuto != autoMode || c.sqDb != db) { c.sqOn = on; c.sqAuto = autoMode; c.sqDb = db; p_->cfgDirty = true; }
 }
-void GeneralReceiver::setToneGate(int ctcss, int dcs) {
+void GeneralReceiver::setToneGate(int ctcss, int dcs, bool inv) {
     std::lock_guard<std::mutex> lk(p_->mu);
     Cfg& c = p_->cfgSet;
-    if (c.toneCtcss != ctcss || c.toneDcs != dcs) { c.toneCtcss = ctcss; c.toneDcs = dcs; p_->cfgDirty = true; }
+    if (c.toneCtcss != ctcss || c.toneDcs != dcs || c.toneDcsInv != inv) { c.toneCtcss = ctcss; c.toneDcs = dcs; c.toneDcsInv = inv; p_->cfgDirty = true; }
+}
+
+bool generalParseTone(const std::string& text, GeneralTone& out) {
+    GeneralTone t;
+    if (text.size() == 5 && (text[0] == 'D' || text[0] == 'd')) {
+        for (int i = 1; i <= 3; i++) if (text[(size_t)i] < '0' || text[(size_t)i] > '7') return false;
+        const char p = text[4];
+        if (p != 'N' && p != 'I' && p != 'n' && p != 'i') return false;
+        t.dcsCode = (text[1] - '0') * 100 + (text[2] - '0') * 10 + (text[3] - '0');
+        t.dcsInverted = p == 'I' || p == 'i';
+    } else {
+        char* end = nullptr;
+        const double hz = std::strtod(text.c_str(), &end);
+        if (end == text.c_str() || *end) return false;
+        t.ctcssIdx = tones::ctcssIndex(hz);
+        if (t.ctcssIdx < 0) return false;
+    }
+    out = t;
+    return true;
+}
+std::string generalToneName(const GeneralTone& t) {
+    if (t.ctcssIdx >= 0) { char b[16]; snprintf(b, sizeof b, "%.1f", tones::ctcssHz(t.ctcssIdx)); return b; }
+    return t.dcsCode >= 0 ? tones::dcsName(t.dcsCode, t.dcsInverted) : std::string();
 }
 void GeneralReceiver::setAgc(bool on, float g) {
     std::lock_guard<std::mutex> lk(p_->mu);

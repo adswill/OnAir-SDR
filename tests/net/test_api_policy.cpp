@@ -282,7 +282,7 @@ struct Host : RemoteApiHost {
     std::string audioJson() override { return "{\"volume\":" + std::to_string(vol) + ",\"muted\":" + (muted ? "true" : "false") + "}"; }
     bool setVolume(double v, std::string&) override { vol = v; last = "volume"; return true; }
     bool setMute(bool on, std::string&) override { muted = on; last = "mute"; return true; }
-    bool setSquelch(bool on, bool au, double db, std::string&) override { last = std::string("squelch ") + (on ? "1" : "0") + (au ? "a" : "m") + std::to_string((int)db); return true; }
+    bool setSquelch(bool on, bool au, double db, const std::string& tone, std::string&) override { last = std::string("squelch ") + (on ? "1" : "0") + (au ? "a" : "m") + std::to_string((int)db) + tone; return true; }
     bool recordStart(const std::string& k, std::string& err) override { if (k == "audio") { err = "no audio source"; return false; } last = "rec " + k; return true; }
     bool eventsSince(uint64_t& c, size_t n, std::vector<std::string>& out, bool& gap) override { ring.since(c, n, out, &gap); return true; }
 };

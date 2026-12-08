@@ -168,10 +168,10 @@ struct Host : RemoteApiHost {
     }
     bool setVolume(double v, std::string& err) override { return run([v](App& a, std::string&) { a.volume = (float)std::max(0.0, std::min(1.0, v)); return true; }, err); }
     bool setMute(bool on, std::string& err) override { return run([on](App& a, std::string&) { a.muted = on; return true; }, err); }
-    bool setSquelch(bool on, bool au, double db, std::string& err) override {
+    bool setSquelch(bool on, bool au, double db, const std::string& tone, std::string& err) override {
         return run([=](App& a, std::string& e) {
             if (a.family != 55) { e = "the squelch setting is for the General receiver; select that mode first"; return false; }
-            generalApiSquelch(on, au, db);
+            generalApiSquelch(on, au, db, tone);
             return true;
         }, err);
     }

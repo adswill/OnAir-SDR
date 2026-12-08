@@ -78,8 +78,10 @@ public:
     void setWidthHz(double hz);                      // filter width (clamped to the demodulator's range)
     void setSquelch(bool on, bool autoMode, float levelDb);   // levelDb: the "level" threshold in dBFS
     // Tone gate (NFM only; -1 off keeps the squelch as before): the squelch stays shut unless the CTCSS tone (index into tones::ctcssHz,
-    // 0 = 67.0 Hz) or else the DCS code is heard. CTCSS wins when both are given.
-    void setToneGate(int ctcssIdx, int dcsCode);
+    // 0 = 67.0 Hz) or else the DCS code (as written, 23 for 023, with its polarity) is heard. CTCSS wins when both are given. While the gate
+    // is on, the audio (speaker and recordings) is high-passed at 320 Hz to take the sub-tone out, recordings get 1 s more pre-roll to cover
+    // the time the tone takes to be read, and the telemetry says which tone or code is heard.
+    void setToneGate(int ctcssIdx, int dcsCode, bool dcsInverted = false);
     void setAgc(bool on, float manualGainDb);        // AM / SSB / CW: AGC, or a fixed gain (dB) when off
     void setDeemphUs(double us);                     // NFM / WFM: 0 off, 50, 75, 750
     // 4.1 NFM below the FM threshold: 0 the discriminator (default), 1 a phase-locked loop demodulator, 2 automatic (the loop while the carrier is
@@ -143,6 +145,11 @@ private:
     struct Impl;
     std::unique_ptr<Impl> p_;
 };
+
+// A tone gate as text: "88.5" (a CTCSS tone, Hz) or "D023N" / "D023I" (a DCS code). Parse returns false for anything else.
+struct GeneralTone { int ctcssIdx = -1, dcsCode = -1; bool dcsInverted = false; };
+bool generalParseTone(const std::string& text, GeneralTone& out);
+std::string generalToneName(const GeneralTone& t);   // "" when it holds neither
 
 ModeTuning generalTuning();
 std::string generalSummary(const GeneralTelemetry& t);

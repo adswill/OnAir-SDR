@@ -11,6 +11,7 @@
 #include <complex>
 #include <cstring>
 #include <cstdio>
+#include <random>
 #include <string>
 #include <vector>
 #include "dect2/common/mathconst.h"
@@ -561,6 +562,80 @@ int main() {
         CHECK(offNoTone, "tone gate off: the station opens the squelch");
         CHECK(!gateNoTone, "tone gate 67.0 Hz: a station without the tone keeps the squelch shut");
         CHECK(gateTone, "tone gate 67.0 Hz: the station with the tone opens the squelch");
+    }
+
+    // tone squelch under real conditions: tone off frequency, the neighbouring tone, speech, noise, a weak carrier, open and close times
+    {
+        const double fs = 240000;
+        struct Res { double first = -1, last = -1; int heard = -1; double toneRms = 0, voiceRms = 0; };
+        auto go = [&](int gate, double toneHz, double on, double off, double dur, double cnDb) {
+            GeneralReceiver r;
+            r.configure(fs);
+            r.setSignalOffset(0);
+            r.setSilent(true);
+            r.setDemod(GenNfm);
+            r.setWidthHz(12500);
+            r.setSquelch(true, true, -60);
+            r.setToneGate(gate, -1);
+            std::vector<float> aud;
+            r.setAudioTap([&](const float* x, size_t n) { aud.insert(aud.end(), x, x + n); });
+            std::mt19937 rng(7);
+            std::normal_distribution<float> noise(0.f, (float)std::sqrt(0.09 * std::pow(10.0, -cnDb / 10) * fs / 12500 / 2));
+            std::vector<cf32> buf(2400);   // 10 ms
+            Res res;
+            uint64_t seq = 0, n = 0;
+            double ph = 0, p1 = 0, p2 = 0, p3 = 0;
+            for (int blk = 0; blk < (int)(dur * 100); blk++) {
+                for (cf32& z : buf) {
+                    const double t = (double)n++ / fs;
+                    // speech-like: gliding pitch harmonics, 350 .. 2800 Hz (746 .. 933 Hz would alias into the tone band), in syllables
+                    const double syl = 0.5 + 0.5 * std::sin(2 * kPi * 3.1 * t), glide = std::sin(2 * kPi * 0.7 * t);
+                    p1 += 2 * kPi * (420 + 60 * glide) / fs; p2 += 2 * kPi * (840 + 90 * glide) / fs; p3 += 2 * kPi * (2100 + 500 * glide) / fs;
+                    double dev = syl * (1200 * std::sin(p1) + 900 * std::sin(p2) + 500 * std::sin(p3));
+                    if (t >= on && t < off) dev += 600.0 * std::sin(2 * kPi * toneHz * t);
+                    ph = std::fmod(ph + 2 * kPi * dev / fs, 2 * kPi);
+                    z = cf32((float)(0.3 * std::cos(ph)) + noise(rng), (float)(0.3 * std::sin(ph)) + noise(rng));
+                }
+                r.feed(buf.data(), buf.size());
+                GeneralTelemetry g;
+                if (r.telemetry(g, seq)) {
+                    seq = g.seq;
+                    if (g.toneCtcss >= 0) res.heard = g.toneCtcss;
+                    if (g.squelchOpen) { const double t = (double)n / fs; if (res.first < 0) res.first = t; res.last = t; }
+                }
+            }
+            auto bin = [&](double hz) {   // rms of one frequency in the last second of audio
+                const size_t m = std::min<size_t>(48000, aud.size());
+                double re = 0, im = 0;
+                for (size_t i = 0; i < m; i++) { const double a = 2 * kPi * hz * (double)i / 48000; re += aud[aud.size() - m + i] * std::cos(a); im += aud[aud.size() - m + i] * std::sin(a); }
+                return m ? std::sqrt(re * re + im * im) * std::sqrt(2.0) / (double)m : 0.0;
+            };
+            res.toneRms = bin(toneHz);
+            res.voiceRms = bin(1000);
+            return res;
+        };
+        for (double off : {0.995, 1.005}) {
+            const Res a = go(0, 67.0 * off, 0, 99, 4, 30);
+            CHECK(a.first >= 0 && a.first < 1.6 && a.heard == 0, "67.0 Hz off by %.1f %%: opened at %.2f s, heard %d", (off - 1) * 100, a.first, a.heard);
+            const Res hi = go(49, 254.1 * off, 0, 99, 4, 30);
+            CHECK(hi.first >= 0 && hi.first < 1.6, "254.1 Hz off by %.1f %%: opened at %.2f s", (off - 1) * 100, hi.first);
+        }
+        const Res nb = go(0, 69.3, 0, 99, 5, 30);
+        CHECK(nb.first < 0 && nb.heard == 1, "gate 67.0, station 69.3: opened at %.2f s, heard %d", nb.first, nb.heard);
+        const Res speech = go(12, 100, 99, 99, 15, 30);
+        CHECK(speech.first < 0 && speech.heard < 0, "speech alone: opened at %.2f s, heard %d", speech.first, speech.heard);
+        const Res weak = go(0, 67.0, 0, 99, 6, 10);
+        CHECK(weak.first >= 0 && weak.first < 2.5 && weak.last > 5.8, "weak carrier: open %.2f .. %.2f s", weak.first, weak.last);
+        const Res edge = go(12, 100.0, 2, 5, 9, 30);
+        printf("  tone squelch: open %.2f s and close %.2f s after the tone\n", edge.first - 2, edge.last - 5);
+        CHECK(edge.first > 2 && edge.first < 3.6, "tone appears at 2 s: opened at %.2f s", edge.first);
+        CHECK(edge.last > 5 && edge.last < 7.0, "tone goes at 5 s: closed at %.2f s", edge.last);
+        const Res cut = go(12, 100.0, 0, 99, 4, 30);
+        CHECK(cut.toneRms < 0.002, "the 100 Hz tone is filtered from the audio (rms %.4f)", cut.toneRms);
+        GeneralTone t;
+        CHECK(generalParseTone("88.5", t) && generalToneName(t) == "88.5", "parse 88.5");
+        CHECK(generalParseTone("D023I", t) && t.dcsCode == 23 && t.dcsInverted && generalToneName(t) == "D023I", "parse D023I");
+        CHECK(!generalParseTone("999", t) && !generalParseTone("D089N", t) && !generalParseTone("", t), "bad tones are refused");
     }
 
     printf(fails ? "general rx: %d FAILED\n" : "general rx: all passed\n", fails);
