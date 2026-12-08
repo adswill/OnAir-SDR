@@ -7,6 +7,7 @@
 // radio), recording of every transmission, the call log, the MDC-1200 unit IDs and the wireless microphone candidates. Receive only (docs/CHANNELS-3.8.md).
 #include "app.h"
 #include "state/results_export.h"
+#include "codec/speech_codec_ui.h"
 #include "ui/ui_common.h"
 #include "dect2/chanvoice/chv_plan.h"
 #include "dect2/chanvoice/chv_rx.h"
@@ -517,6 +518,32 @@ void micList(App& a) {
 
 // ---------------------------------------------------------------- the engine side
 
+// amateur FM: who talks on the channels where DMR was heard
+void dmrList(App& a) {
+    const dect2::ChvTelemetry& t = a.rx.chanvoice;
+    bool any = false;
+    for (const auto& r : t.rows) any = any || r.dmr.heard;
+    if (!live(a) || !any) return;
+    if (!t.dmrCodec) ImGui::TextDisabled("%s", tr("DMR voice needs the AMBE+2 codec that you install (docs/CODECS.md)."));
+    if (!ImGui::BeginTable("##chvdmr", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV)) return;
+    for (const char* h : {"MHz", "CC", "Slot", "Talkgroup / ID", "Source", "State"}) ImGui::TableSetupColumn(tr(h));
+    ImGui::TableHeadersRow();
+    for (const auto& r : t.rows) {
+        if (!r.dmr.heard) continue;
+        for (const auto& s : r.dmr.slot) {
+            if (!s.heard) continue;
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn(); ImGui::Text("%.4f", r.mhz);
+            ImGui::TableNextColumn(); if (r.dmr.cc >= 0) ImGui::Text("%d", r.dmr.cc);
+            ImGui::TableNextColumn(); if (s.slot > 0) ImGui::Text("%d", s.slot);
+            ImGui::TableNextColumn(); if (s.dst) ImGui::Text("%s%u", s.kind == 0 ? "TG " : "", s.dst);
+            ImGui::TableNextColumn(); if (s.src) ImGui::Text("%u", s.src);
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(s.encrypted ? tr("encrypted (silent)") : s.active && r.dmr.now ? tr("talking") : tr("heard"));
+        }
+    }
+    ImGui::EndTable();
+}
+
 void tick(App& a) {
     load();
     if (!a.engine.running()) { S.wasRunning = false; S.pushedSvc = -1; return; }
@@ -524,6 +551,7 @@ void tick(App& a) {
     dect2::ChanVoiceReceiver& r = a.engine.chanVoice();
     const bool lv = live(a);
     SvcState& x = st(sv);
+    if (lv && sv == chv::Service::Ham) appcodec::voiceCodecTick("ambe2");   // DMR voice: the user's codec plug-in
     // HF: the scan retunes the radio
     if (lv && x.scan && a.rx.chanvoice.singleTuner && a.rx.chanvoice.tuneRequestMhz > 0 && std::fabs(a.rx.chanvoice.tuneRequestMhz - S.lastTuneReq) > 1e-9 && !covered(a.rx.chanvoice, a.rx.chanvoice.tuneRequestMhz)) {
         S.lastTuneReq = a.rx.chanvoice.tuneRequestMhz;
@@ -556,6 +584,7 @@ void tab(App& a) {
     ImGui::Separator();
     detail(a, sv);
     ImGui::Separator();
+    if (sv == chv::Service::Ham) dmrList(a);
     if (sv == chv::Service::Mic) { micList(a); return; }
     if (sv == chv::Service::Mdc) {
         subNav("chvv", S.view, {tr("Carriers"), tr("MDC-1200 IDs"), tr("Call log")});

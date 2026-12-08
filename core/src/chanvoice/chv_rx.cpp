@@ -10,6 +10,8 @@
 #include "dect2/audio/audioout.h"
 #include "dect2/common/threadpool.h"
 #include "dect2/common/timecompat.h"
+#include "dect2/dmr/dmr_ambe.h"
+#include "dect2/dmr/dmr_rx.h"
 #include "dect2/dsp/carrierfind.h"
 #include "dect2/marinevhf/marinevhf_scan.h"
 #include "dect2/tones/tones_proto.h"
@@ -127,6 +129,12 @@ public:
         envOnly_ = svc == Service::HfVoice;
         if (svc == Service::Mdc) mdc_ = std::make_unique<chv::MdcDecoder>(kRate), mdc_->setCallback([this](const chv::MdcPacket& p) { if (ctx_ && ctx_->mdcSink) ctx_->mdcSink(MdcRec{key_, label_, mhz_, p}); });
         if (svc == Service::Fsync) fsync_ = std::make_unique<chv::FsyncDecoder>(kRate), fsync_->setCallback([this](const chv::FsyncMessage& m) { if (ctx_ && ctx_->fsyncSink) ctx_->fsyncSink(FsyncRec{key_, label_, mhz_, m}); });
+        if (svc == Service::Ham) {
+            dmr_ = std::make_unique<DmrReceiver>();
+            dmr_->setSilent(true);   // no device of its own: its sound comes through the tap and plays as this channel
+            dmr_->configureChannel(kRate);
+            dmr_->setAudioTap([this](const float* l, const float*, size_t n) { if (ctx_ && ctx_->audio && key_ >= 0 && ctx_->playKey.load(std::memory_order_relaxed) == key_) ctx_->audio(key_, l, n); });
+        }
         wr_ = 0;
         for (int i = 0; i < kBlock; i++) rot_[(size_t)i] = 0;
     }
@@ -141,9 +149,37 @@ public:
     // the finder's view of this carrier (set by the owner before every feed)
     void setFinder(bool active, double levelDb) { finderActive_ = active; finderLevel_ = levelDb; }
     int demodNow() const { return (int)cur_; }
+    const ChvDmr& dmr() const { return dmrInfo_; }
 
     void feed(const cf32* x, size_t n) {
         const int ovr = ctx_ ? ctx_->demodOverride.load(std::memory_order_relaxed) : -1;
+        // in short pieces, so that the FM sound is muted as soon as the DMR receiver reports bursts (also for a long replayed history)
+        for (size_t at = 0; dmr_ && at < n; at += kBlock) {
+            const size_t m = std::min<size_t>(kBlock, n - at);
+            dmr_->feed(x + at, m);
+            pollDmr();
+            demodulate(x + at, m, ovr);
+        }
+        if (!dmr_) demodulate(x, n, ovr);
+    }
+
+private:
+    void pollDmr() {
+        DmrTelemetry t;
+        if (!dmr_->telemetry(t, dmrSeq_)) return;
+        dmrSeq_ = t.seq;
+        dmrInfo_.now = t.dataValid;
+        if (!t.dataValid) return;
+        dmrInfo_.heard = true;
+        if (t.cc >= 0) dmrInfo_.cc = t.cc;
+        for (const DmrCall& c : t.callLog) {   // oldest first: the latest voice call of each slot stays
+            if (c.kind > 2) continue;
+            ChvDmrSlot& s = dmrInfo_.slot[c.slot == 2 ? 1 : 0];
+            s.heard = true; s.active = c.active; s.encrypted = c.privacy; s.slot = c.slot; s.kind = c.kind; s.src = c.src; s.dst = c.dst;
+        }
+    }
+
+    void demodulate(const cf32* x, size_t n, int ovr) {
         for (size_t i = 0; i < n; i++) {
             const std::complex<double> s0 = sp_.run({x[i].real(), x[i].imag()});
             const std::complex<float> s((float)s0.real(), (float)s0.imag());
@@ -179,7 +215,6 @@ public:
         }
     }
 
-private:
     struct Blk { std::array<float, kBlock> a, raw; bool gate; int demod; };
 
     // the share of the block's power (|f| < 2.5 kHz) in its strongest 100 Hz line: an AM carrier holds most of it, single sideband speech very little
@@ -292,18 +327,19 @@ private:
 
     void emit(const Blk& b) {
         static const std::array<float, kBlock> zeros{};
-        const float* p = b.gate ? b.a.data() : zeros.data();
+        const bool digital = dmrInfo_.now;   // 4FSK through the FM discriminator is only noise
+        const float* p = b.gate && !digital ? b.a.data() : zeros.data();
         if (ctx_) {
             if (ctx_->tap) ctx_->tap(key_, b.demod, p, kBlock);
-            if (key_ >= 0 && ctx_->audio && ctx_->playKey.load(std::memory_order_relaxed) == key_) ctx_->audio(key_, p, kBlock);
+            if (key_ >= 0 && ctx_->audio && ctx_->playKey.load(std::memory_order_relaxed) == key_ && !digital) ctx_->audio(key_, p, kBlock);
         }
         if (mdc_ && b.gate) {   // the flat audio: MDC data is not pre-emphasised
             mdc_->feed(b.raw.data(), kBlock);
         }
         if (fsync_ && b.gate) fsync_->feed(b.raw.data(), kBlock);   // FleetSync is flat audio as well
         if (callActive_) {
-            if (b.gate && !recStarted_) recStarted_ = true;
-            if (recStarted_ && rec_.size() < (size_t)(kMaxRecSec * kRate)) {
+            if (b.gate && !digital && !recStarted_) recStarted_ = true;
+            if (!digital && recStarted_ && rec_.size() < (size_t)(kMaxRecSec * kRate)) {
                 rec_.insert(rec_.end(), p, p + kBlock);
                 if (b.gate) recGateEnd_ = rec_.size();
             }
@@ -367,6 +403,9 @@ private:
     chv::SubTone callTone_;
     std::unique_ptr<chv::MdcDecoder> mdc_;
     std::unique_ptr<chv::FsyncDecoder> fsync_;
+    std::unique_ptr<DmrReceiver> dmr_;   // Service::Ham
+    ChvDmr dmrInfo_;
+    uint64_t dmrSeq_ = 0;
 };
 
 // ---- one wireless microphone candidate: wide FM at 192 kHz
@@ -442,7 +481,7 @@ struct Slot {
 } // namespace
 
 struct ChanVoiceReceiver::Impl {
-    struct Stat { int calls = 0; double totalSec = 0; double lastHeardSpan = -1; int64_t lastHeardWall = 0; double peakDb = -200; chv::SubTone lastTone; };
+    struct Stat { int calls = 0; double totalSec = 0; double lastHeardSpan = -1; int64_t lastHeardWall = 0; double peakDb = -200; chv::SubTone lastTone; ChvDmr dmr; };
 
     Ctx ctx;
     std::function<void(const std::string&)> log;
@@ -674,8 +713,9 @@ struct ChanVoiceReceiver::Impl {
     }
 
     // ---- the carriers
-    void clearSlots() { slots.clear(); dynKey.clear(); }
-    void retire(int id) { auto it = slots.find(id); if (it != slots.end()) { slots.erase(it); } dynKey.erase(id); }
+    void dmrGone(int key) { std::lock_guard<std::mutex> lk(callMu); auto it = stats.find(key); if (it != stats.end()) { it->second.dmr.now = false; for (auto& s : it->second.dmr.slot) s.active = false; } }
+    void clearSlots() { for (auto& s : slots) dmrGone(s.second->key); slots.clear(); dynKey.clear(); }
+    void retire(int id) { auto it = slots.find(id); if (it != slots.end()) { dmrGone(it->second->key); slots.erase(it); } dynKey.erase(id); }
 
     int freeDynKey() {
         const int base = planSize();
@@ -778,6 +818,10 @@ struct ChanVoiceReceiver::Impl {
             if (s.rx) s.rx->feed(s.tmp.data(), s.tmp.size()); else if (s.mic) s.mic->feed(s.tmp.data(), s.tmp.size());
         };
         if (v.size() > 1) ThreadPool::shared().parallelFor(v.size(), work); else if (v.size() == 1) work(0);
+        {
+            std::lock_guard<std::mutex> lk(callMu);
+            for (Slot* s : v) if (s->rx && s->key >= 0 && s->rx->dmr().heard) stats[s->key].dmr = s->rx->dmr();
+        }
         // history for the pre-roll (after the carriers were fed: a carrier found in the next block replays only what came before it)
         if (!hist.empty()) {
             const size_t cap = hist.size();
@@ -964,6 +1008,7 @@ bool ChanVoiceReceiver::telemetry(ChvTelemetry& out, uint64_t lastSeq) {
                     }
                     auto it = I.stats.find(k);
                     if (it != I.stats.end()) {
+                        r.dmr = it->second.dmr;
                         r.calls = it->second.calls; r.totalSec = it->second.totalSec; r.lastHeardWall = it->second.lastHeardWall; r.peakDb = it->second.peakDb; r.lastTone = it->second.lastTone;
                         r.lastHeardAgoSec = std::max(0.0, span - it->second.lastHeardSpan);
                     }
@@ -976,7 +1021,7 @@ bool ChanVoiceReceiver::telemetry(ChvTelemetry& out, uint64_t lastSeq) {
                     ChvChannelRow r; r.key = v.key; r.label = v.label; r.mhz = v.mhz; r.measuredMhz = v.measured; r.active = v.active; r.open = v.key >= 0 && I.ctx.act[v.key].open.load() != 0; r.levelDb = v.level; r.demod = v.demod; r.tone = v.tone;
                     r.playing = v.key == playKey;
                     auto it = I.stats.find(v.key);
-                    if (it != I.stats.end()) { r.calls = it->second.calls; r.totalSec = it->second.totalSec; r.lastHeardWall = it->second.lastHeardWall; r.peakDb = it->second.peakDb; r.lastTone = it->second.lastTone; }
+                    if (it != I.stats.end()) { r.calls = it->second.calls; r.totalSec = it->second.totalSec; r.lastHeardWall = it->second.lastHeardWall; r.peakDb = it->second.peakDb; r.lastTone = it->second.lastTone; r.dmr = it->second.dmr; }
                     t.rows.push_back(std::move(r));
                 }
             } else {
@@ -993,6 +1038,7 @@ bool ChanVoiceReceiver::telemetry(ChvTelemetry& out, uint64_t lastSeq) {
             for (const ChvFsyncEvent& e : I.fsyncList) t.fsync.push_back(e);
         }
         for (const auto& r : t.rows) if (r.open) { t.state = 2; break; }
+        for (const auto& r : t.rows) if (r.dmr.heard) { t.dmrCodec = dmrAmbeAvailable(); break; }
         if (t.state == 0) t.state = (I.rate >= chanVoiceTuning(svc).minSampleRate - 1 && I.cfgDone) ? 1 : 0;
         t.dataValid = t.callsTotal > 0 || t.mdcTotal > 0 || t.fsyncTotal > 0 || !t.mics.empty();
         t.blocksOk = t.callsTotal + t.mdcTotal + t.fsyncTotal;   // the MDC-1200 and FleetSync bursts are decodes (they were not counted: FleetSync read as no decode in the sweep)
