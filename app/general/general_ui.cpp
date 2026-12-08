@@ -5,6 +5,7 @@
 // presets, squelch (auto or level), AGC or a fixed gain, de-emphasis, CW pitch, the shared volume, an S-meter and recording to WAV,
 // over the spectrum and the waterfall. On those plots the channel is a marker: a click puts it there (inside the band the radio
 // covers, without retuning; outside it the radio is retuned), its filter edges can be dragged.
+#include "dect2/tones/tones_proto.h"
 #include "../ui/incognito_ui.h"
 #include "../ui/kit/kit.h"
 #include "app.h"
@@ -54,6 +55,8 @@ struct State {
     int step[dect2::GenDemodCount] = {};
     bool sqOn = true, sqAuto = true;
     float sqDb = -60;
+    bool sqTone = false;          // NFM: the Tone squelch (auto carrier squelch plus the chosen CTCSS tone or DCS code)
+    std::string tone = "88.5";
     bool agc = true;
     float gainDb = 20;
     int deNfm = 0, deWfm = 1;
@@ -135,6 +138,7 @@ void load() {
         snprintf(k, sizeof k, "genNrStr%d", d); S.nrStr[d] = (float)std::clamp(p.getD(k, 80), 0.0, 100.0);
     }
     S.sqOn = p.getB("genSqOn", true); S.sqAuto = p.getB("genSqAuto", true); S.sqDb = (float)p.getD("genSqDb", -60);
+    S.sqTone = p.getB("genSqTone", false); S.tone = p.getS("genTone", "88.5");
     S.preRoll = (float)std::clamp(p.getD("genPreRoll", 1.5), 0.0, 3.0);
     S.txHang = (float)std::clamp(p.getD("genTxHang", 1.5), 0.0, 3.0);
     S.txIq = (int)p.getI("genTxIq", -1);
@@ -171,6 +175,7 @@ void save() {
         snprintf(k, sizeof k, "genStep%d", d); p.setI(k, S.step[d]);
     }
     p.setB("genSqOn", S.sqOn); p.setB("genSqAuto", S.sqAuto); p.setD("genSqDb", S.sqDb);
+    p.setB("genSqTone", S.sqTone); p.setS("genTone", S.tone);
     p.setB("genAgc", S.agc); p.setD("genGain", S.gainDb);   // (the shared keys too: an older version reads these)
     S.sqOnD[S.demod] = S.sqOn; S.sqAutoD[S.demod] = S.sqAuto; S.sqDbD[S.demod] = S.sqDb; S.agcD[S.demod] = S.agc; S.gainD[S.demod] = S.gainDb;
     for (int d = 0; d < dect2::GenDemodCount; d++) {
@@ -300,17 +305,53 @@ void sMeter(const App& a) {
     } else ImGui::TextDisabled("%s", a.engine.running() ? "no level yet" : "stopped");
 }
 
-// the squelch: Off / Level / Auto in one combo, with the live level and the threshold; the same block in the controls, the receiver tab and the
+bool toneOn(int demod) { return S.sqTone && demod == dect2::GenNfm; }
+void applySquelch(dect2::GeneralReceiver& r, int demod) {
+    const bool on = toneOn(demod);
+    dect2::GeneralTone t;
+    if (on) dect2::generalParseTone(S.tone, t);
+    r.setSquelch(on || S.sqOn, on || S.sqAuto, S.sqDb);
+    r.setToneGate(t.ctcssIdx, t.dcsCode, t.dcsInverted);
+}
+// the tone picker and what is heard now (so an unknown tone can be found)
+void toneUi(App& a) {
+    nxt(6);
+    wid(100);
+    if (ImGui::BeginCombo("##gtone", S.tone.c_str())) {
+        auto item = [&](const dect2::GeneralTone& t) {
+            const std::string n = dect2::generalToneName(t);
+            if (ImGui::Selectable(n.c_str(), n == S.tone)) { S.tone = n; save(); }
+        };
+        for (int i = 0; i < dect2::tones::kCtcssN; i++) item({i, -1, false});
+        for (int inv = 0; inv < 2; inv++) for (int c = 0; c < 778; c++) if (dect2::tones::dcsStandard(c)) item({-1, c, inv != 0});
+        ImGui::EndCombo();
+    }
+    tip("The CTCSS tone (Hz) or DCS code (D...) that opens the squelch");
+    if (!live(a)) return;
+    const std::string heard = dect2::generalToneName({T(a).toneCtcss, T(a).toneDcs, T(a).toneDcsInv});
+    nxt(6);
+    ImGui::TextDisabled("%s: %s", tr("Heard"), heard.empty() ? "-" : heard.c_str());
+    if (!heard.empty() && heard != S.tone) {
+        nxt(4);
+        if (ImGui::SmallButton(tr("Use"))) { S.tone = heard; save(); }
+    }
+}
+
+// the squelch: Off / Level / Auto (NFM: or Tone) in one combo, with the live level and the threshold; the same block in the controls, the receiver tab and the
 // "squelch closed" popup of the Listen list, so it is the same for every mode (NFM, WFM, AM, USB, LSB, CW)
 void squelchUi(App& a) {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(tr("Squelch"));
     nxt(6);
-    int sm = !S.sqOn ? 0 : S.sqAuto ? 2 : 1;
+    int sm = toneOn(S.demod) ? 3 : !S.sqOn ? 0 : S.sqAuto ? 2 : 1;
+    const bool nfm = S.demod == dect2::GenNfm;
     wid(90);
-    if (comboTr("##gsqm", &sm, {N_("Off"), N_("Level"), N_("Auto")})) { S.sqOn = sm != 0; S.sqAuto = sm == 2; save(); }
-    tip("Off: everything is heard, no muting. Level: opens at the threshold in dBFS (drag the slider, or Set). Auto: USB and LSB open when the voice passband is 6 dB over its own noise (speech, no carrier needed). NFM, WFM, AM and CW open 6 dB over the noise beside the channel. CW holds the squelch open for a second so keyed signals and beacons do not chatter.");
-    if (S.sqOn && !S.sqAuto) {
+    if (nfm ? comboTr("##gsqm", &sm, {N_("Off"), N_("Level"), N_("Auto"), N_("Tone")}) : comboTr("##gsqm", &sm, {N_("Off"), N_("Level"), N_("Auto")})) {
+        S.sqOn = sm != 0; S.sqAuto = sm >= 2; if (nfm) S.sqTone = sm == 3; save();
+    }
+    tip("Off: everything is heard, no muting. Level: opens at the threshold in dBFS (drag the slider, or Set). Auto: USB and LSB open when the voice passband is 6 dB over its own noise (speech, no carrier needed). NFM, WFM, AM and CW open 6 dB over the noise beside the channel. CW holds the squelch open for a second so keyed signals and beacons do not chatter. Tone (NFM): like Auto, but only while the chosen CTCSS tone or DCS code is heard; it takes about a second to read.");
+    if (toneOn(S.demod)) toneUi(a);
+    else if (S.sqOn && !S.sqAuto) {
         nxt(6);
         wid(140);
         ImGui::SliderFloat("##gsql", &S.sqDb, -130, 0, "%.0f dBFS");
@@ -819,7 +860,7 @@ void tick(App& a) {
     if (isSw(a)) { a.engine.shortwave().setDemod(S.demod); a.engine.shortwave().setChannelOffsetHz(S.chanOff); }   // the decoders follow the channel marker
     else { r.setDemod(S.demod); r.setChannelOffsetHz(S.chanOff); }
     r.setWidthHz(S.width[S.demod]);
-    r.setSquelch(S.sqOn, S.sqAuto, S.sqDb);
+    applySquelch(r, S.demod);
     r.setAgc(S.agc, S.gainDb);
     r.setDeemphUs(S.demod == dect2::GenNfm ? kDeemph[S.deNfm] : S.demod == dect2::GenWfm ? kDeemph[S.deWfm] : 0);
     r.setWfmMono(S.wfmMono);
@@ -840,7 +881,7 @@ void tick(App& a) {
         x.setDemod(S.exDemod[i]);
         x.setWidthHz(S.width[S.exDemod[i]]);
         x.setChannelOffsetHz(S.exOff[i]);
-        x.setSquelch(S.sqOn, S.sqAuto, S.sqDb);
+        applySquelch(x, S.exDemod[i]);
         x.setAgc(S.agc, S.gainDb);
         x.setDeemphUs(S.exDemod[i] == dect2::GenNfm ? kDeemph[S.deNfm] : S.exDemod[i] == dect2::GenWfm ? kDeemph[S.deWfm] : 0);
         x.setCwPitchHz(S.pitch);
@@ -1409,7 +1450,8 @@ void generalApiSetWidthHz(double hz) { load(); S.width[S.demod] = dect2::general
 double generalApiWidthHz() { load(); return S.width[S.demod]; }
 dect2::GeneralReceiver& generalRx(App& a) { return grx(a); }
 bool generalApiSetDemod(int d) { load(); if (d < 0 || d >= dect2::GenDemodCount) return false; setDemod(d); return true; }
-void generalApiSquelch(bool on, bool autoLevel, double db) { load(); S.sqOn = on; S.sqAuto = autoLevel; if (db > -140 && db < 20) S.sqDb = (float)db; save(); }
+bool generalToneSquelch() { load(); return toneOn(S.demod); }
+void generalApiSquelch(bool on, bool autoLevel, double db, const std::string& tone) { load(); S.sqTone = on && !tone.empty(); if (S.sqTone) { S.tone = tone; autoLevel = true; } S.sqOn = on; S.sqAuto = autoLevel; if (db > -140 && db < 20) S.sqDb = (float)db; save(); }
 bool generalApiRecord(App& a, bool on, std::string& err) {
     load();
     if (!on) { grx(a).stopRecording(); return true; }
@@ -1428,8 +1470,10 @@ const bool gGenOptions = [] {
                         [](App&, const std::string& v) { load(); setDemod(std::clamp((int)numV(v, S.demod), 0, (int)dect2::GenDemodCount - 1)); save(); }});
     MemoryOptionReg r2({"genWidthHz", is, [](const App&) { load(); return numS(S.width[S.demod]); },
                         [](App&, const std::string& v) { load(); S.width[S.demod] = dect2::generalClampWidth(S.demod, numV(v, S.width[S.demod])); save(); }});
-    MemoryOptionReg r3({"genSquelch", is, [](const App&) { load(); return std::string(S.sqOn ? (S.sqAuto ? "auto" : "level") : "off"); },
-                        [](App&, const std::string& v) { load(); S.sqOn = v != "off"; S.sqAuto = v != "level"; save(); }});
+    MemoryOptionReg r3({"genSquelch", is, [](const App&) { load(); return std::string(S.sqTone ? "tone" : S.sqOn ? (S.sqAuto ? "auto" : "level") : "off"); },
+                        [](App&, const std::string& v) { load(); S.sqOn = v != "off"; S.sqAuto = v != "level"; S.sqTone = v == "tone"; save(); }});
+    MemoryOptionReg r3t({"genTone", is, [](const App&) { load(); return S.tone; },
+                         [](App&, const std::string& v) { load(); dect2::GeneralTone t; if (dect2::generalParseTone(v, t)) { S.tone = dect2::generalToneName(t); save(); } }});
     MemoryOptionReg r4({"genSquelchDb", is, [](const App&) { load(); return numS(S.sqDb); },
                         [](App&, const std::string& v) { load(); S.sqDb = (float)std::clamp(numV(v, S.sqDb), -130.0, 0.0); save(); }});
     MemoryOptionReg r5({"genAgc", is, [](const App&) { load(); return std::string(S.agc ? "1" : "0"); }, [](App&, const std::string& v) { load(); S.agc = v == "1"; save(); }});

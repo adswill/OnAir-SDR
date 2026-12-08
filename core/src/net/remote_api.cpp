@@ -3,6 +3,7 @@
 
 // Remote-control API server: see dect2/net/remote_api.h. One thread accepts; every connection has a thread of its own (at most 16), so a slow or
 // silent client never holds up another one. Blocking sockets with select() for the waits, on top of the helpers of tcp_client.h.
+#include "dect2/general/general_rx.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/net/remote_api.h"
 #include "dect2/fm/rds_live.h"
@@ -440,7 +441,13 @@ struct RemoteApiServer::Impl {
             if (on == j.end() || on->second.kind != JsonVal::Bool) { fail("give \"on\": true or false"); return; }
             if (au != j.end() && au->second.kind != JsonVal::Bool) { fail("auto must be true or false"); return; }
             if (j.count("db") && (!num("db", db) || db < -140 || db > 20)) { fail("db must be from -140 to 20"); return; }
-            if (host.setSquelch(on->second.b, au != j.end() && au->second.b, db, err)) okJson(); else fail(err);
+            std::string tone;
+            if (j.count("tone")) {
+                GeneralTone t;
+                if (j["tone"].kind != JsonVal::Str || !generalParseTone(j["tone"].str, t)) { fail("tone must be a CTCSS tone such as \"88.5\" or a DCS code such as \"D023N\""); return; }
+                tone = generalToneName(t);
+            }
+            if (host.setSquelch(on->second.b, au != j.end() && au->second.b, db, tone, err)) okJson(); else fail(err);
         } else if (p == "/api/v1/recording/start") {
             std::string kind = "iq";
             if (j.count("kind")) { if (j["kind"].kind != JsonVal::Str || (j["kind"].str != "iq" && j["kind"].str != "audio")) { fail("kind must be \"iq\" or \"audio\""); return; } kind = j["kind"].str; }
