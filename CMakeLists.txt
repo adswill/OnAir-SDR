@@ -4227,7 +4227,7 @@ if(DECT2_BUILD_TESTS)
   if(TEST hfdig_ft8)   # takes about 30 s; ends itself after 3 min (a HamDRM search loop once never returned at 384 ksps, #776)
     set_tests_properties(hfdig_ft8 PROPERTIES TIMEOUT 300)
   endif()
-  foreach(t test_sensors_families test_sensors_vectors test_sensors_views)   # read the repository's test tables
+  foreach(t test_sensors_families test_sensors_vectors test_sensors_views test_sensors_dev22)   # read the repository's test tables
     if(TARGET ${t})
       target_compile_definitions(${t} PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
     endif()

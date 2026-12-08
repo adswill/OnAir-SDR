@@ -219,10 +219,13 @@ int simplisafeGen3(BitRows& rows, const RecordSink& sink) {
 }
 
 int x10Security(BitRows& rows, const RecordSink& sink) {
-    if (rows.size() != 2 || rows[1].size() < 41) return kRejectLength;
-    const Bytes b = rows[1].extract(0, 40);
+    // The sync gap comes before any bit, so a received message is a single row; the form with a sync row ahead of it is taken too.
+    if (rows.empty() || rows.size() > 2) return kRejectLength;
+    const Row& msg = rows[rows.size() - 1];
+    if (msg.size() < 41) return kRejectLength;
+    const Bytes b = msg.extract(0, 40);
     if (b[1] != (b[0] ^ 0x0f) || b[3] != (b[2] ^ 0xff)) return kRejectNotMine;
-    if (parityBytes(b.data(), 5) ^ rows[1].bit(40)) return kRejectIntegrity;
+    if (parityBytes(b.data(), 5) ^ msg.bit(40)) return kRejectIntegrity;
     const unsigned code = b[2], key = code & 0xfe;
     static const struct { unsigned code; const char* name; } names[] = {
         {0x06, "KEY-FOB ARM"}, {0x0c, "MOTION TRIPPED"}, {0x4c, "MOTION TRIPPED"}, {0x8c, "MOTION READY"}, {0xcc, "MOTION READY"},
