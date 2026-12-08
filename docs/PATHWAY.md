@@ -2800,3 +2800,5 @@ Cause: four mode table rows had no subtitle, and 5.1's tr(nullptr) returned null
 - AVS+: decoder contexts are capped at 8 per library; unknown profiles must appear twice.
 - #860: low-IF output rates are 1 / 0.5 MS/s (450 kHz, by filter) and 2 MS/s (1620, 2048 kHz).
 - #857 adapted: the 5.2 recorder splits into numbered files at the size cap instead of stopping, so the server no longer reports a cap stop.
+## 2026-12-08: Intel Mac disk image "No space left on device"
+- Cause: not a full runner disk (107 GB free in the Intel job). `hdiutil create -srcfolder` sized its temporary image too small. `make_dmg.sh` now passes `-size` (staged size x 1.25 + 200 MB) and clones the staging copy. `df -h` lines added around build, image and symbols. Run 48008181725: both disk image jobs green.
