@@ -28,11 +28,14 @@ int main() {
     { Link l; l.ppm = -500; l.drift = 0.2; cases.push_back(l); }
     { Link l; l.fs = 250000; l.offset = 45000; cases.push_back(l); }
     { Link l; l.snr = -2; cases.push_back(l); }
-    for (const Link& l : cases) {
+    for (size_t i = 0; i < cases.size(); i++) {
+        const Link& l = cases[i];
+        const int before = fails;
         auto t = x40gen::run(x40::Crowd36, tones(hz, 40, l), l.fs, l.offset);
         const int got = found(allText(t, "Text"), g);
         check(got >= 39, "CROWD36", "groups", got);
         check(x40gen::countKind(t, "Sync") >= 1, "CROWD36", "sync rows", x40gen::countKind(t, "Sync"));
+        if (fails != before) printf("case %d\nsync: %s\ntext: %s\n", (int)i, allText(t, "Sync").c_str(), allText(t, "Text").c_str());
     }
     quiet(x40::Crowd36, "CROWD36");
     return result("x40 crowd36");

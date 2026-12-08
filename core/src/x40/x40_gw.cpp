@@ -63,6 +63,18 @@ bool known(int type, int sub) {
     return (type == 5 && (sub == 102 || sub == 86 || sub == 118 || sub == 54 || sub == 41 || sub == 63)) || (type == 2 && (sub == 106 || sub == 101));
 }
 
+// inside a burst one tone may be sent alone for most of its length, so either of the pair keeps it open
+bool eitherTone(const cf32* x, size_t n, double rate, double lo) {
+    hf::Spectrum s; s.make(x, n, 512, rate);
+    const double fl = std::max(1.4 * s.floorLevel(), 1e-20), b = s.binHz;
+    const int half = std::max(2, (int)std::lround(47.0 / b));
+    auto band = [&](double f) { double v = 0; for (int k = -half; k <= half; k++) v += std::max(0.0, s.at(f + k * b) - fl); return v; };
+    const double a = band(lo), c = band(lo + kShift);
+    double all = 0;
+    for (double f = lo - 300; f <= lo + kShift + 300; f += b) all += std::max(0.0, s.at(f) - fl);
+    return std::max(a, c) >= 2.0 * (2 * half + 1) * fl && a + c > 0.5 * all;
+}
+
 std::string inverted(std::string s) {
     for (char& c : s) c = c == '1' ? '0' : '1';
     return s;
@@ -98,9 +110,11 @@ private:
     // every 50 ms: is the tone pair there? A burst is read once it has ended.
     void look() {
         if (buf_.size() < kWindow) return;
-        const hf::Pair p = hf::findPair(buf_.data() + buf_.size() - kWindow, kWindow, front_.rate, kShift);
-        const bool here = p.ok && p.conc > 0.5;
-        if (here) { active_ = true; misses_ = 0; out->energy(); }
+        const cf32* last = buf_.data() + buf_.size() - kWindow;
+        const hf::Pair p = hf::findPair(last, kWindow, front_.rate, kShift);
+        const bool both = p.ok && p.conc > 0.5;
+        if (both) tracked_ = p.lo;
+        if (both || (active_ && eitherTone(last, kWindow, front_.rate, tracked_))) { active_ = true; misses_ = 0; out->energy(); }
         else if (active_) misses_++;
         if (active_ && (misses_ >= 3 || buf_.size() > (size_t)(30 * front_.rate))) {
             burst();
@@ -255,7 +269,7 @@ private:
     size_t fresh_ = 0;
     bool active_ = false, shore_ = false, haveTones_ = false;
     int misses_ = 0, packets_ = 0, markers_ = 0, bursts_ = 0, unknown_ = 0, station_ = -1;
-    double lo_ = 0;
+    double lo_ = 0, tracked_ = 0;
 };
 
 } // namespace
