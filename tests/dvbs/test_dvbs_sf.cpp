@@ -1,6 +1,6 @@
 // DVB-S2X super-frames (Annex E): the sequences, the stripper on generated super-framed symbols (format 0 with and without super-frame pilots, format 1, noise and a
 // carrier offset), a carrier without super-frames passed through unchanged, and the whole receiver on a super-framed signal. The tests follow those of DecSAT (Arclamp,
-// GPL-3.0-or-later), whose super-frame code this is adapted from.
+// GPL-3.0-or-later).
 #include "../../core/src/dvbs/dvbs_sf.h"
 #include "dect2/dvbs/dvbs_gen.h"
 #include "dect2/dvbs/dvbs_rx.h"
@@ -96,6 +96,17 @@ int main() {
         const SfView v = st.view();
         CHECK(!v.locked && v.noneFound, "a carrier without super-frames: none found");
         CHECK(out.size() == x.size() && memcmp(out.data(), x.data(), x.size() * sizeof(cf32)) == 0, "passed through unchanged");
+    }
+    // super-frames that begin after the first search ended are still found
+    {
+        auto x = superframed(0, false, 3 * (size_t)kSfl, 0.001, 12.0, -1);
+        const auto y = superframed(0, true, 6 * (size_t)kSfl, 0.001, 12.0, 0);
+        x.insert(x.end(), y.begin(), y.end());
+        SfStripper st;
+        std::vector<cf32> out;
+        runStripper(x, st, out);
+        const SfView v = st.view();
+        CHECK(v.locked && !v.noneFound && v.format == 0 && v.pilots && out.size() < x.size(), "late super-frames: locked %d none %d format %d pilots %d", v.locked, v.noneFound, v.format, v.pilots);
     }
     // the whole receiver on a super-framed signal: format 0 with and without super-frame pilots
     for (int pil = 0; pil < 3; pil++) {

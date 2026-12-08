@@ -1,4 +1,8 @@
-// DVB-S2X super-frames (see dvbs_sf.h). Adapted from DecSAT by Arclamp (CasualArclamp), GPL-3.0-or-later (decsat-frame and decsat-engine, superframe.rs).
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// DVB-S2X super-frames, ETSI EN 302 307-2 annex E: sequences (E.2.2, E.2.3, E.3.1.1), two-way scrambling (E.2.4) and the receiver step that finds the super-frame
+// grid in the timing-recovered symbols and takes SOSF, SFFI and SF-pilots out (formats 0 and 1; anything else is passed on unchanged).
 #include "dvbs_sf.h"
 #include <algorithm>
 #include <cmath>
@@ -7,323 +11,333 @@ namespace dect2 {
 namespace dvbs {
 
 namespace {
-const float kDiag = 0.70710678f;
-const cf32 DIAG(kDiag, kDiag);
-const float FIND = 0.35f, CONFIRM = 0.12f, SFFI_FITS = 0.7f;
-const uint32_t MISSES = 2;
-const size_t DELAY = 32768;
-const uint64_t SEARCH_SUPERFRAMES = 3;
-const int FFT_LEN = 8192;
-const int PILOT_FIELDS = 8;
-const float PILOTS_ON = 0.4f;
-const uint64_t SLACK = 2;
-const int kSffiSpread = 30;
+const cf32 kDiagonal(0.70710678f, 0.70710678f);
+constexpr uint32_t kM = (1u << 20) - 1;
+constexpr int kSearchFft = 1024, kFineFft = 2048, kDiffLen = kSosfLen - 1;
+constexpr int kSearchStep = kSearchFft - kDiffLen + 1;
+constexpr int kPilotFields = 16;                                                       // fields examined to tell whether SF-pilots are on
+constexpr int kReadLen = kSfPilotAfter + (kPilotFields - 1) * kSfPilotPeriod + kSfPilotLen;
+constexpr int kSlip = 8;
+constexpr uint64_t kFirstSearch = 2 * (uint64_t)kSfl + 65536;                          // before a carrier is reported as having no super-frames
+constexpr uint64_t kRetrySearch = (uint64_t)kSfl + kReadLen;                           // then one super-frame's worth is searched again
+constexpr uint64_t kRest = 4 * (uint64_t)kSfl;                                         // after this many symbols passed straight through
 
-float walsh(int row, int col) { return __builtin_popcount((unsigned)(row & col)) % 2 == 0 ? 1.f : -1.f; }
-
-// frequency of a tone in noise, cycles per symbol: a lag-1 differential for an unambiguous coarse value, refined at each longer lag in turn
-double toneFreq(const std::vector<cf32>& b, const int* lags, int nl) {
-    double f = 0;
-    for (int li = 0; li < nl; li++) {
-        const size_t lag = (size_t)lags[li];
-        std::complex<double> acc(0, 0);
-        for (size_t n = 0; n + lag < b.size(); n++) acc += std::complex<double>(b[n + lag]) * std::conj(std::complex<double>(b[n]));
-        const double w = -6.283185307179586 * f * (double)lag;
-        const double resid = std::arg(acc * std::complex<double>(std::cos(w), std::sin(w)));
-        f += resid / (6.283185307179586 * (double)lag);
-    }
-    return f;
+float parity(unsigned v) {
+    int p = 0;
+    for (; v; v &= v - 1) p ^= 1;
+    return p ? -1.f : 1.f;
 }
 
-const std::vector<uint8_t>& mSeq(int which) {
-    // Built once under the static-initialisation lock, so concurrent first calls from several threads are safe.
-    struct Seqs {
-        std::vector<uint8_t> x, y;
-        Seqs() {
-            const size_t N = (1u << 20) - 1;
-            x.assign(N, 0); y.assign(N, 0);
-            x[0] = 1;
-            for (int i = 0; i < 20; i++) y[(size_t)i] = 1;
-            for (size_t i = 0; i + 20 < N; i++) {   // 1 + x^3 + x^20 and 1 + y^2 + y^11 + y^17 + y^20
-                x[i + 20] = x[i + 3] ^ x[i];
-                y[i + 20] = y[i + 17] ^ y[i + 11] ^ y[i + 2] ^ y[i];
-            }
+struct MSequences {
+    std::vector<uint8_t> x, y;
+    MSequences() : x(kM), y(kM) {
+        for (uint32_t i = 0; i < 20; i++) { x[i] = i == 0; y[i] = 1; }
+        for (uint32_t i = 0; i + 20 < kM; i++) {
+            x[i + 20] = x[i + 3] ^ x[i];
+            y[i + 20] = y[i + 17] ^ y[i + 11] ^ y[i + 2] ^ y[i];
         }
-    };
-    static const Seqs s;
-    return which ? s.y : s.x;
+    }
+};
 }
-} // namespace
 
 const char* sfFormatName(int format) {
-    switch (format) {
-    case 0: return "DVB-S2X";
-    case 1: return "DVB-S2 legacy";
-    case 2: return "bundled PLFRAMEs (64 800 payload) with SF-pilots";
-    case 3: return "bundled PLFRAMEs (16 200 payload) with SF-pilots";
-    case 4: return "flexible format with VL-SNR PLH tracking";
-    case 5: return "periodic beam hopping";
-    case 6: return "traffic-driven beam hopping";
-    case 7: return "simplified traffic-driven beam hopping";
-    default: return "reserved";
-    }
+    static const char* names[8] = {"DVB-S2X", "DVB-S2 legacy", "bundled PLFRAMEs, 64800", "bundled PLFRAMEs, 16200", "flexible, VL-SNR PLH tracking",
+                                   "periodic beam hopping", "traffic driven beam hopping", "simplified beam hopping"};
+    return format >= 0 && format < 8 ? names[format] : "reserved";
 }
 
+// row i of H256, then columns 1 to 14 of row i mod 16 of H16
 std::vector<float> sfSosfSequence(int i) {
     std::vector<float> h(kSosfLen);
-    for (int c = 0; c < kSosfLen; c++) h[(size_t)c] = c < 256 ? walsh(i, c) : walsh(i % 16, c - 256 + 1);
+    for (int k = 0; k < 256; k++) h[(size_t)k] = parity((unsigned)(i & k));
+    for (int k = 0; k < 14; k++) h[(size_t)(256 + k)] = parity((unsigned)((i & 15) & (k + 1)));
     return h;
 }
 
+// row i of H32, then row i mod 4 of H4
 std::vector<float> sfPilotSequence(int i) {
     std::vector<float> h(kSfPilotLen);
-    for (int c = 0; c < kSfPilotLen; c++) h[(size_t)c] = c < 32 ? walsh(i, c) : walsh(i % 4, c - 32);
+    for (int k = 0; k < 32; k++) h[(size_t)k] = parity((unsigned)(i & k));
+    for (int k = 0; k < 4; k++) h[(size_t)(32 + k)] = parity((unsigned)((i & 3) & k));
     return h;
 }
 
+// the (15,4) simplex code: column j of the generator matrix is the number j+1
 void sfCodeword(int format, bool out[15]) {
-    for (int j = 0; j < 15; j++) out[j] = (__builtin_popcount((unsigned)((format & 0x0F) & (j + 1))) % 2) == 1;
+    for (int j = 0; j < 15; j++) out[j] = parity((unsigned)(format & (j + 1))) < 0;
 }
 
 int sfDecodeSffi(const float soft[15], float& match) {
-    float total = 1e-12f;
+    float total = 0, best = -1e30f;
+    int format = 0;
     for (int j = 0; j < 15; j++) total += std::fabs(soft[j]);
-    int best = 0;
-    float bm = -1e9f;
     for (int f = 0; f < 16; f++) {
         bool c[15];
         sfCodeword(f, c);
-        float corr = 0;
-        for (int j = 0; j < 15; j++) corr += c[j] ? -soft[j] : soft[j];
-        corr /= total;
-        if (corr > bm) { bm = corr; best = f; }
+        float s = 0;
+        for (int j = 0; j < 15; j++) s += c[j] ? -soft[j] : soft[j];
+        if (s > best) { best = s; format = f; }
     }
-    match = bm;
-    return best;
+    match = total > 0 ? best / total : 0.f;
+    return format;
 }
 
-SfScrambler::SfScrambler(uint32_t n) {
-    const size_t N = (1u << 20) - 1;
-    const auto& x = mSeq(0);
-    const auto& y = mSeq(1);
-    const size_t nn = (size_t)n % N;
-    auto z = [&](size_t i) { return (uint8_t)(x[(i + nn) % N] ^ y[i]); };
-    quarter.resize((size_t)kSfl);
-    for (size_t i = 0; i < (size_t)kSfl; i++) quarter[i] = (uint8_t)(2 * z((i + 524288) % N) + z(i));
+SfScrambler::SfScrambler(uint32_t n) : quarter(kSfl) {
+    static const MSequences m;
+    auto z = [&](uint32_t i) { return (uint8_t)(m.x[(i + n) % kM] ^ m.y[i]); };
+    for (uint32_t i = 0; i < (uint32_t)kSfl; i++) quarter[i] = (uint8_t)(2 * z((i + 524288u) % kM) + z(i));
 }
 
 cf32 SfScrambler::factor(size_t i) const {
-    switch (quarter[i]) { case 0: return cf32(1, 0); case 1: return cf32(0, 1); case 2: return cf32(-1, 0); default: return cf32(0, -1); }
+    static const cf32 t[4] = {cf32(1, 0), cf32(0, 1), cf32(-1, 0), cf32(0, -1)};
+    return t[quarter[i]];
 }
 
 SfPart sfPart(size_t k, bool pilots) {
     if (k < (size_t)kSosfLen) return SfPart::Sosf;
     if (k < (size_t)kSfHead) return SfPart::Sffi;
-    if (pilots && k % (size_t)kSfPilotPeriod >= (size_t)kSfPilotAfter) return SfPart::Pilot;
+    if (pilots && k < (size_t)kSfl && k % kSfPilotPeriod >= (size_t)kSfPilotAfter) return SfPart::Pilot;
     return SfPart::Payload;
 }
 
-std::vector<cf32> sfSosfSymbols(int seq, const SfScrambler& ref) {
+std::vector<cf32> sfSosfSymbols(int seq, const SfScrambler& reference) {
     const auto h = sfSosfSequence(seq);
-    std::vector<cf32> v(h.size());
-    for (size_t i = 0; i < h.size(); i++) v[i] = DIAG * h[i] * ref.factor(i);
-    return v;
+    std::vector<cf32> s(kSosfLen);
+    for (size_t k = 0; k < s.size(); k++) s[k] = h[k] * kDiagonal * reference.factor(k);
+    return s;
 }
 
 std::vector<cf32> sfSffiSymbols(int format, const SfScrambler& payload) {
     bool c[15];
     sfCodeword(format, c);
-    std::vector<cf32> v;
-    for (int b = 0; b < 15; b++) for (int k = 0; k < kSffiSpread; k++) { const size_t idx = (size_t)(kSosfLen + b * kSffiSpread + k); v.push_back(DIAG * (c[b] ? -1.f : 1.f) * payload.factor(idx)); }
-    return v;
+    std::vector<cf32> s(kSffiLen);
+    for (size_t k = 0; k < s.size(); k++) s[k] = (c[k / 30] ? -1.f : 1.f) * kDiagonal * payload.factor((size_t)kSosfLen + k);
+    return s;
 }
 
-std::vector<cf32> sfPilotSymbols(int seq, const SfScrambler& ref, size_t at) {
+std::vector<cf32> sfPilotSymbols(int seq, const SfScrambler& reference, size_t at) {
     const auto h = sfPilotSequence(seq);
-    std::vector<cf32> v((size_t)kSfPilotLen);
-    for (size_t k = 0; k < v.size(); k++) v[k] = DIAG * h[k] * ref.factor(at + k);
-    return v;
+    std::vector<cf32> s(kSfPilotLen);
+    for (size_t k = 0; k < s.size(); k++) s[k] = h[k] * kDiagonal * reference.factor(at + k);
+    return s;
 }
 
-// ---------------------------------------------------------------- the stripper
-
-SfStripper::SfStripper() : reference_(0), payload_(0) {
+SfStripper::SfStripper() : reference_(0), payload_(0), fft_(std::make_unique<Fft>(kSearchFft)) {
+    limit_ = kFirstSearch;
     sosf_ = sfSosfSymbols(0, reference_);
-    sosfDiff_.resize((size_t)kSosfLen - 1);
-    for (size_t m = 1; m < (size_t)kSosfLen; m++) sosfDiff_[m - 1] = sosf_[m] * std::conj(sosf_[m - 1]);
-    fft_ = std::make_unique<Fft>(FFT_LEN);
-    kernel_.assign((size_t)FFT_LEN, cf32(0, 0));
+    pilot_ = sfPilotSequence(0);
+    // the search correlates symbol-to-symbol phase steps, which a carrier offset only turns as a whole
+    sosfDiff_.resize(kDiffLen);
+    for (int k = 0; k < kDiffLen; k++) sosfDiff_[(size_t)k] = sosf_[(size_t)k + 1] * std::conj(sosf_[(size_t)k]);
+    kernel_.assign(kSearchFft, cf32(0, 0));
     std::copy(sosfDiff_.begin(), sosfDiff_.end(), kernel_.begin());
     fft_->forward(kernel_.data());
-    for (auto& k : kernel_) k = std::conj(k);
-    work_.assign((size_t)FFT_LEN, cf32(0, 0));
-    pilot_ = sfPilotSequence(0);
-    reset();
+    for (auto& v : kernel_) v = std::conj(v);
 }
 
 void SfStripper::reset() {
-    buf_.clear(); base_ = scan_ = 0; haveStart_ = false; misses_ = 0;
-    budget_ = SEARCH_SUPERFRAMES * (uint64_t)kSfl;
+    buf_.clear();
+    base_ = scan_ = budget_ = rest_ = start_ = 0;
+    limit_ = kFirstSearch;
+    haveStart_ = false;
+    misses_ = 0;
     w_ = corr_ = 0;
     view_ = SfView();
 }
 
-void SfStripper::push(const cf32* in, size_t n, std::vector<cf32>& out) {
-    buf_.insert(buf_.end(), in, in + n);
-    for (;;) {
-        if (!haveStart_) {
-            if (view_.noneFound) { release(base_ + buf_.size(), out); return; }
-            if (!search()) { release(scan_, out); return; }   // everything before the next place a super-frame might start goes on as it is
-        }
-        // locked: pass symbols on, stripped, up to DELAY short of the newest, reading each super-frame as its start comes up
-        const uint64_t end = base_ + buf_.size();
-        const uint64_t limit = end > DELAY ? end - DELAY : 0;
-        if (!releaseLocked(limit, out)) return;
-    }
-}
-
 void SfStripper::release(uint64_t upto, std::vector<cf32>& out) {
-    const size_t n = std::min<size_t>(upto > base_ ? (size_t)(upto - base_) : 0, buf_.size());
-    out.insert(out.end(), buf_.begin(), buf_.begin() + (long)n);
-    buf_.erase(buf_.begin(), buf_.begin() + (long)n);
+    if (upto <= base_) return;
+    const size_t n = std::min<size_t>((size_t)(upto - base_), buf_.size());
+    const cf32 turn = std::polar(1.0f, (float)corr_);
+    if (corr_ == 0) out.insert(out.end(), buf_.begin(), buf_.begin() + (std::ptrdiff_t)n);
+    else for (size_t k = 0; k < n; k++) out.push_back(buf_[k] * turn);
+    buf_.erase(buf_.begin(), buf_.begin() + (std::ptrdiff_t)n);
     base_ += n;
 }
 
+// releases up to limit, without the symbols that belong to the super-frame itself. The carrier is not recovered yet at this point, so what follows a removed symbol
+// is turned back by one symbol's worth of the carrier offset (the sum is in corr_): the receiver sees no phase step where symbols were taken out
 bool SfStripper::releaseLocked(uint64_t limit, std::vector<cf32>& out) {
-    uint64_t n = base_;
-    std::vector<cf32> kept;
-    kept.reserve(buf_.size());
-    bool lost = false;
-    while (n < limit) {
-        if (n == start_ + (uint64_t)kSfl) {   // the next super-frame is due: read it first
-            if (heldFrom(n) < (size_t)(kSfHead + kSfPilotAfter + PILOT_FIELDS * kSfPilotPeriod)) break;
-            uint64_t s;
-            if (nextSuperframe(n, s)) { while (n < s) { kept.push_back(at(n)); n++; } continue; }   // a slip of a symbol or two: pass the ones skipped
-            lost = true;
-            break;
+    limit = std::min<uint64_t>(limit, base_ + buf_.size());
+    if (limit <= base_) return false;
+    if (!view_.carriesPlframes()) { release(limit, out); return true; }
+    cf32 turn = std::polar(1.0f, (float)corr_);
+    for (uint64_t n = base_; n < limit; n++) {
+        if (n < start_ || sfPart((size_t)(n - start_), view_.pilots) == SfPart::Payload) {
+            out.push_back(corr_ == 0 ? at(n) : at(n) * turn);
+        } else {
+            corr_ = std::remainder(corr_ - w_, 6.283185307179586);
+            turn = std::polar(1.0f, (float)corr_);
         }
-        const uint64_t q = n - start_;
-        const bool own = view_.carriesPlframes() && sfPart((size_t)q, view_.pilots) != SfPart::Payload;
-        // the carrier turns on through the symbols that are taken out: the ones after the gap are turned back by what the gap carried, so the PL demodulator does not see
-        // a phase jump (a frame with one in its middle would not decode)
-        if (own) { corr_ += w_; if (corr_ > 3.141592653589793) corr_ -= 6.283185307179586; else if (corr_ < -3.141592653589793) corr_ += 6.283185307179586; }
-        else kept.push_back(corr_ == 0.0 ? at(n) : at(n) * std::polar(1.0f, (float)-corr_));
-        n++;
     }
-    out.insert(out.end(), kept.begin(), kept.end());
-    buf_.erase(buf_.begin(), buf_.begin() + (long)(n - base_));
-    base_ = n;
-    if (lost) {
-        haveStart_ = false; view_.locked = false; view_.searching = true; view_.losses++; corr_ = 0;
-        scan_ = base_; budget_ = SEARCH_SUPERFRAMES * (uint64_t)kSfl;
-        return true;
-    }
-    return false;
-}
-
-bool SfStripper::nextSuperframe(uint64_t due, uint64_t& at_) {
-    uint64_t best = due, lo = due > SLACK ? due - SLACK : 0;
-    if (lo < base_) lo = base_;
-    float bm = -1;
-    for (uint64_t p = lo; p <= due + SLACK; p++) { const float m = sosfMatch(p); if (m > bm) { bm = m; best = p; } }
-    uint64_t chosen;
-    if (bm > CONFIRM) { misses_ = 0; chosen = best; }
-    else { misses_++; if (misses_ >= MISSES) return false; chosen = due; }
-    if (chosen != due) view_.slips++;
-    readSuperframe(chosen);
-    start_ = chosen;
-    at_ = chosen;
+    buf_.erase(buf_.begin(), buf_.begin() + (std::ptrdiff_t)(limit - base_));
+    base_ = limit;
     return true;
 }
 
+// coherent correlation with the SOSF at p, the best over all carrier offsets
 float SfStripper::sosfMatch(uint64_t p) const {
-    std::complex<double> acc(0, 0);
-    double mag = 0;
-    for (size_t m = 1; m < (size_t)kSosfLen; m++) {
-        const cf32 d = at(p + m) * std::conj(at(p + m - 1));
-        acc += std::complex<double>(d * std::conj(sosfDiff_[m - 1]));
-        mag += std::abs(d);
+    Fft fine(kFineFft);
+    std::vector<cf32> z(kFineFft, cf32(0, 0));
+    float norm = 0;
+    for (int k = 0; k < kSosfLen; k++) {
+        z[(size_t)k] = at(p + (uint64_t)k) * std::conj(sosf_[(size_t)k]);
+        norm += std::abs(z[(size_t)k]);
     }
-    return (float)(std::abs(acc) / std::max(mag, 1e-12));
+    fine.forward(z.data());
+    float best = 0;
+    for (const cf32& v : z) best = std::max(best, std::norm(v));
+    return norm > 0 ? std::sqrt(best) / norm : 0.f;
 }
 
+// reads the header of the super-frame starting at p: carrier offset and phase from the SOSF, then the format and the presence of SF-pilots
 void SfStripper::readSuperframe(uint64_t p) {
-    const float sm = sosfMatch(p);
-    // the SOSF with its modulation taken off is a tone at the carrier offset: its frequency over growing lags, then its phase
-    std::vector<cf32> tone((size_t)kSosfLen);
-    for (size_t m = 0; m < (size_t)kSosfLen; m++) tone[m] = at(p + m) * std::conj(sosf_[m]);
-    static const int lags[5] = {1, 4, 16, 64, 160};
-    const float w = (float)(6.283185307179586 * toneFreq(tone, lags, 5));
-    w_ = (double)w;
-    std::complex<float> z(0, 0);
-    for (size_t m = 0; m < tone.size(); m++) z += tone[m] * std::polar(1.0f, -w * (float)m);
-    const float phase = std::arg(z);
+    Fft fine(kFineFft);
+    std::vector<cf32> z(kFineFft, cf32(0, 0));
+    for (int k = 0; k < kSosfLen; k++) z[(size_t)k] = at(p + (uint64_t)k) * std::conj(sosf_[(size_t)k]);
+    fine.forward(z.data());
+    int peak = 0;
+    for (int k = 1; k < kFineFft; k++)
+        if (std::norm(z[(size_t)k]) > std::norm(z[(size_t)peak])) peak = k;
+    const double a = std::abs(z[(size_t)((peak + kFineFft - 1) % kFineFft)]), b = std::abs(z[(size_t)peak]), c = std::abs(z[(size_t)((peak + 1) % kFineFft)]);
+    const double d = a - 2 * b + c;
+    const double bin = peak + (d < 0 ? 0.5 * (a - c) / d : 0.0);
+    w_ = 6.283185307179586 * (bin > kFineFft / 2 ? bin - kFineFft : bin) / kFineFft;
+    auto turn = [&](int k) { return std::polar(1.0f, (float)(-w_ * k)); };
+    cf32 head(0, 0);
+    for (int k = 0; k < kSosfLen; k++) head += at(p + (uint64_t)k) * std::conj(sosf_[(size_t)k]) * turn(k);
+    const cf32 phase = std::abs(head) > 0 ? std::conj(head) / std::abs(head) : cf32(1, 0);
+
     float soft[15] = {};
-    for (int b = 0; b < 15; b++)
-        for (int k = 0; k < 30; k++) {
-            const size_t i = (size_t)(kSosfLen + 30 * b + k);
-            const cf32 rot = std::polar(1.0f, -(phase + w * (float)i));
-            const cf32 y = at(p + i) * std::conj(DIAG * payload_.factor(i)) * rot;
-            soft[b] += y.real();
-        }
-    float sffiMatch;
-    const int format = sfDecodeSffi(soft, sffiMatch);
-    float pilots = 0;
-    for (int f = 0; f < PILOT_FIELDS; f++) {
-        const size_t atp = (size_t)(kSfPilotAfter + f * kSfPilotPeriod);
-        std::complex<double> acc(0, 0);
-        double mag = 0;
-        for (size_t k = 1; k < (size_t)kSfPilotLen; k++) {
-            auto r = [&](size_t kk) { return DIAG * pilot_[kk] * reference_.factor(atp + kk); };
-            const cf32 d = at(p + atp + k) * std::conj(at(p + atp + k - 1));
-            acc += std::complex<double>(d * std::conj(r(k) * std::conj(r(k - 1))));
-            mag += std::abs(d);
-        }
-        pilots += (float)(std::abs(acc) / std::max(mag, 1e-12));
+    for (int k = 0; k < kSffiLen; k++) {
+        const int at_ = kSosfLen + k;
+        soft[k / 30] += (at(p + (uint64_t)at_) * std::conj(kDiagonal * payload_.factor((size_t)at_)) * turn(at_) * phase).real();
     }
-    view_.sosfMatch = sm; view_.sffiMatch = sffiMatch; view_.format = format;
-    view_.pilots = pilots / PILOT_FIELDS > PILOTS_ON;
+    view_.format = sfDecodeSffi(soft, view_.sffiMatch);
+
+    float sum = 0;
+    for (int f = 0; f < kPilotFields; f++) {
+        const int first = kSfPilotAfter + f * kSfPilotPeriod;
+        cf32 acc(0, 0);
+        float norm = 0;
+        for (int k = 0; k < kSfPilotLen; k++) {
+            const cf32 v = at(p + (uint64_t)(first + k));
+            acc += v * std::conj(pilot_[(size_t)k] * kDiagonal * reference_.factor((size_t)(first + k))) * turn(k);
+            norm += std::abs(v);
+        }
+        if (norm > 0) sum += std::abs(acc) / norm;
+    }
+    view_.pilots = sum / kPilotFields > 0.45f;
     view_.superframes++;
+    start_ = p;
+    haveStart_ = true;
 }
 
+bool SfStripper::nextSuperframe(uint64_t due, uint64_t& at_) {
+    float best = 0;
+    for (int off = -kSlip; off <= kSlip; off++) {
+        const uint64_t p = due + (uint64_t)(int64_t)off;
+        const float m = sosfMatch(p);
+        if (m > best) { best = m; at_ = p; }
+    }
+    view_.sosfMatch = best;
+    return best > 0.35f;
+}
+
+// looks for a SOSF from scan_ on; true when one was found and its header read
 bool SfStripper::search() {
-    const size_t need = (size_t)(kSfHead + kSfPilotAfter + PILOT_FIELDS * kSfPilotPeriod);
-    while (heldFrom(scan_) > (size_t)FFT_LEN + 1) {
-        // differentials of the block: d[j] = y[a+j+1] y*[a+j]
-        const uint64_t a = scan_;
-        std::vector<float> mags((size_t)FFT_LEN);
-        for (int j = 0; j < FFT_LEN; j++) { work_[(size_t)j] = at(a + (uint64_t)j + 1) * std::conj(at(a + (uint64_t)j)); mags[(size_t)j] = std::abs(work_[(size_t)j]); }
+    while (heldFrom(scan_) > (size_t)kSearchFft) {
+        work_.resize(kSearchFft);
+        float mag[kSearchFft - 1];
+        for (int k = 0; k < kSearchFft; k++) work_[(size_t)k] = at(scan_ + (uint64_t)k + 1) * std::conj(at(scan_ + (uint64_t)k));
+        for (int k = 0; k < kSearchFft - 1; k++) mag[k] = std::abs(work_[(size_t)k]);
         fft_->forward(work_.data());
-        for (size_t i = 0; i < work_.size(); i++) work_[i] *= kernel_[i];
+        for (int k = 0; k < kSearchFft; k++) work_[(size_t)k] *= kernel_[(size_t)k];
         fft_->inverse(work_.data());
-        const size_t taps = (size_t)kSosfLen - 1, valid = (size_t)FFT_LEN - taps;
         float norm = 0;
-        for (size_t i = 0; i < taps; i++) norm += mags[i];
-        const float scale = 1.0f / (float)FFT_LEN;
-        long found = -1;
-        float fm = 0;
-        for (size_t t = 0; t < valid; t++) {
-            if (t > 0) norm += mags[t + taps - 1] - mags[t - 1];
-            const float m = std::abs(work_[t]) * scale / std::max(norm, 1e-12f);
-            if (m > FIND && (found < 0 || m > fm)) { found = (long)t; fm = m; }
-        }
-        if (found >= 0) {
-            const uint64_t p = a + (uint64_t)found;   // a start: read it once the super-frame's head and first pilot fields are in
-            if (heldFrom(p) < need) { scan_ = p; return false; }
-            readSuperframe(p);
-            if (view_.sffiMatch > SFFI_FITS) {
-                start_ = p; haveStart_ = true; misses_ = 0;
-                view_.locked = true; view_.searching = false;
-                return true;   // the symbols before it go on as they are
+        for (int k = 0; k < kDiffLen; k++) norm += mag[k];
+        for (int i = 0; i < kSearchStep; i++) {
+            if (norm > 0 && std::abs(work_[(size_t)i]) / (float)kSearchFft > 0.27f * norm) {
+                const uint64_t p = scan_ + (uint64_t)i;
+                const float m = sosfMatch(p);
+                if (m > 0.4f) {
+                    // the header is read once enough of the super-frame is here; until then everything from p on is held
+                    if (heldFrom(p) < (size_t)kReadLen) { scan_ = p; return false; }
+                    view_.sosfMatch = m;
+                    readSuperframe(p);
+                    return true;
+                }
             }
-            view_.superframes--;   // a chance peak: carry on past it
-            scan_ = p + 1;
-        } else scan_ = a + valid;
-        budget_ = budget_ > valid ? budget_ - valid : 0;
-        if (budget_ == 0) { view_.searching = false; view_.noneFound = true; return false; }
+            if (i + kDiffLen < kSearchFft - 1) norm += mag[i + kDiffLen] - mag[i];
+        }
+        scan_ += kSearchStep;
+        budget_ += kSearchStep;
     }
     return false;
 }
 
-} // namespace dvbs
-} // namespace dect2
+void SfStripper::push(const cf32* in, size_t n, std::vector<cf32>& out) {
+    if (rest_ > 0) {
+        const size_t k = (size_t)std::min<uint64_t>(rest_, n);
+        out.insert(out.end(), in, in + k);
+        base_ += k;
+        rest_ -= k;
+        if (rest_ > 0) return;
+        scan_ = base_;
+        budget_ = 0;
+        in += k;
+        n -= k;
+    }
+    buf_.insert(buf_.end(), in, in + n);
+    for (;;) {
+        if (!view_.locked) {
+            const bool found = search();
+            if (found) {
+                release(start_, out);
+                view_.locked = true;
+                view_.searching = false;
+                view_.noneFound = false;
+                misses_ = 0;
+                continue;
+            }
+            if (budget_ >= limit_) {
+                view_.noneFound = true;
+                view_.searching = false;
+                release(base_ + buf_.size(), out);
+                buf_.shrink_to_fit();
+                rest_ = kRest;
+                limit_ = kRetrySearch;
+            } else {
+                release(scan_, out);
+            }
+            return;
+        }
+        const uint64_t due = start_ + (uint64_t)kSfl;
+        if (heldFrom(due) < (size_t)(kSlip + kReadLen)) {
+            releaseLocked(due - kSlip, out);
+            return;
+        }
+        releaseLocked(due - kSlip, out);
+        uint64_t next = due;
+        if (nextSuperframe(due, next)) {
+            releaseLocked(next, out);
+            if (next != due) view_.slips++;
+            readSuperframe(next);
+            misses_ = 0;
+        } else if (++misses_ < 3) {
+            releaseLocked(due, out);   // carry the grid over a header that cannot be read
+            start_ = due;
+        } else {
+            view_.locked = false;
+            view_.searching = true;
+            view_.losses++;
+            haveStart_ = false;
+            scan_ = base_;
+            budget_ = 0;
+            limit_ = kFirstSearch;
+        }
+    }
+}
+
+}
+}

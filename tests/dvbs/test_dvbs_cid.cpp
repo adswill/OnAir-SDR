@@ -40,7 +40,7 @@ int main() {
     rep.setTelephone("+370 600 12345 ext 7");
     rep.setUserText("OnAir test uplink");
     const auto pairs = rep.frameFields();
-    CHECK(pairs.size() == 6, "%zu frames of fields", pairs.size());
+    CHECK(pairs.size() == 7, "%zu frames of fields", pairs.size());   // ID 0, position, telephone, all seven user data fields, ID 0
     {
         const Field f[2] = {pairs[0][0], pairs[0][1]};
         std::vector<uint8_t> fr = buildFrame(guid, f, false);

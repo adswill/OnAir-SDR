@@ -1,742 +1,674 @@
-// DVB-CID: see dvbs_cid.h. The framing follows DecSAT's crates/decsat-modem/src/cid.rs (GPL-3.0-or-later, made by CasualArclamp); the receiver is this project's own.
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// DVB carrier identification, ETSI TS 103 129: identifier and content fields (clause 4), frame coding (5.1, 5.2), repetition, differential coding and spreading
+// (5.3 to 5.6), and the receiver for the spread signal under the host carrier.
 #include "dect2/dvbs/dvbs_cid.h"
-#include "dect2/dsp/dsp_compat.h"
+#include "dect2/dsp/fftutil.h"
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
-#include <map>
 
 namespace dect2 {
 namespace dvbcid {
 
 namespace {
-constexpr uint32_t kUw = 0x147147, kUwMask = (1u << kUwBits) - 1;
+constexpr double kPi = 3.141592653589793;
+constexpr uint32_t kUw = 0x147147, kUwSecond = 0x2B8EB8;
 
-// CRC-8 of clause 5.1.2: x^8 + x^7 + x^6 + x^4 + x^2 + 1 (D5h), register from FFh, bits MSB first
 uint8_t crc8(const uint8_t* bits, int n) {
     uint8_t r = 0xFF;
     for (int i = 0; i < n; i++) {
-        const uint8_t fb = (uint8_t)((r >> 7) ^ bits[i]);
+        const int f = (r >> 7) ^ bits[i];
         r = (uint8_t)(r << 1);
-        if (fb & 1) r ^= 0xD5;
+        if (f) r ^= 0xD5;
     }
     return r;
 }
 
-// GF(2^7), x^7 + x^3 + 1, and beta = alpha^23 whose powers 1..12 are the generator's roots
-struct Gf {
-    uint8_t exp[254], log[128];
-    Gf() {
-        unsigned v = 1;
+// BCH(127,85), t = 6, shortened to (111,69): GF(128) built on x^7 + x^6 + 1, in which the product of table 4 has the roots alpha^1 .. alpha^12
+struct Bch {
+    uint8_t ex[254], lg[128];
+    uint64_t gen;   // the degree 42 generator without its leading term
+    Bch() {
+        int v = 1;
         for (int i = 0; i < 127; i++) {
-            exp[i] = (uint8_t)v; log[v] = (uint8_t)i;
+            ex[i] = ex[i + 127] = (uint8_t)v;
+            lg[v] = (uint8_t)i;
             v <<= 1;
-            if (v & 0x80) v ^= 0x89;
+            if (v & 128) v ^= 0xC1;
         }
-        for (int i = 127; i < 254; i++) exp[i] = exp[i - 127];
-        log[0] = 0;
+        lg[0] = 0;
+        const int g[6] = {0x91, 0x9D, 0xBF, 0xC1, 0xD5, 0xF1};
+        uint64_t p = 1;
+        for (int q : g) {
+            uint64_t r = 0;
+            for (int b = 0; b < 8; b++)
+                if (q >> b & 1) r ^= p << b;
+            p = r;
+        }
+        gen = p & ((1ull << kParity) - 1);
     }
-    uint8_t mul(uint8_t a, uint8_t b) const { return (a == 0 || b == 0) ? 0 : exp[log[a] + log[b]]; }
-    uint8_t inv(uint8_t a) const { return exp[(127 - log[a]) % 127]; }
-    uint8_t beta(int e) const { return exp[(23 * e) % 127]; }
+    uint8_t mul(uint8_t a, uint8_t b) const { return a && b ? ex[lg[a] + lg[b]] : 0; }
+    uint8_t div(uint8_t a, uint8_t b) const { return a ? ex[lg[a] + 127 - lg[b]] : 0; }
+    void encode(uint8_t* word) const {   // the 42 parity bits follow the 69 data bits
+        uint64_t r = 0;
+        for (int i = 0; i < kData; i++) {
+            const int f = (int)(r >> (kParity - 1) & 1) ^ word[i];
+            r = (r << 1) & ((1ull << kParity) - 1);
+            if (f) r ^= gen;
+        }
+        for (int i = 0; i < kParity; i++) word[kData + i] = (uint8_t)(r >> (kParity - 1 - i) & 1);
+    }
+    // corrects in place; the number of bits corrected, or -1
+    int decode(uint8_t* word) const {
+        uint8_t s[13] = {};
+        bool any = false;
+        for (int j = 1; j <= 12; j++) {
+            for (int i = 0; i < kHalf; i++)
+                if (word[i]) s[j] ^= ex[(j * (kHalf - 1 - i)) % 127];
+            any |= s[j] != 0;
+        }
+        if (!any) return 0;
+        uint8_t c[14] = {1}, b[14] = {1}, bd = 1;
+        int len = 0, m = 1;
+        for (int n = 0; n < 12; n++) {
+            uint8_t d = s[n + 1];
+            for (int i = 1; i <= len; i++) d ^= mul(c[i], s[n + 1 - i]);
+            if (!d) { m++; continue; }
+            uint8_t old[14];
+            std::copy(c, c + 14, old);
+            const uint8_t k = div(d, bd);
+            for (int i = 0; i + m < 14; i++) c[i + m] ^= mul(k, b[i]);
+            if (2 * len <= n) {
+                len = n + 1 - len;
+                std::copy(old, old + 14, b);
+                bd = d;
+                m = 1;
+            } else {
+                m++;
+            }
+        }
+        if (len > 6) return -1;
+        int found[6], count = 0;
+        for (int deg = 0; deg < kHalf; deg++) {
+            uint8_t v = 1;
+            for (int i = 1; i <= len; i++)
+                if (c[i]) v ^= ex[(lg[c[i]] + i * (127 - deg)) % 127];
+            if (!v && count < 6) found[count++] = kHalf - 1 - deg;
+        }
+        if (count != len) return -1;
+        for (int i = 0; i < count; i++) word[found[i]] ^= 1;
+        return count;
+    }
 };
-const Gf& gf() { static const Gf g; return g; }
 
-uint64_t polyMul(uint64_t a, uint64_t b) { uint64_t r = 0; while (b) { if (b & 1) r ^= a; a <<= 1; b >>= 1; } return r; }
-uint64_t bchGenerator() {
-    static const uint64_t polys[6] = {0x91, 0x9D, 0xBF, 0xC1, 0xD5, 0xF1};
-    uint64_t g = 1;
-    for (uint64_t p : polys) g = polyMul(g, p);
-    return g;
-}
-void bchParity(const uint8_t* data, uint8_t* out) {
-    const uint64_t g = bchGenerator(), mask = (1ull << kParity) - 1;
-    uint64_t r = 0;
-    for (int i = 0; i < kData; i++) {
-        const uint64_t fb = ((r >> (kParity - 1)) & 1) ^ data[i];
-        r = (r << 1) & mask;
-        if (fb) r ^= g & mask;
-    }
-    for (int i = 0; i < kParity; i++) out[i] = (uint8_t)((r >> (kParity - 1 - i)) & 1);
-}
-// corrects up to 6 errors of a 111-bit word in place; returns the number corrected, -1 when it cannot
-int bchCorrect(uint8_t* word) {
-    const Gf& g = gf();
-    uint8_t s[13] = {0};
-    bool any = false;
-    for (int j = 1; j <= 12; j++) {
-        uint8_t acc = 0;
-        for (int i = 0; i < kHalf; i++) if (word[i]) acc ^= g.beta(j * (kHalf - 1 - i));
-        s[j] = acc; any |= acc != 0;
-    }
-    if (!any) return 0;
-    std::vector<uint8_t> c(14, 0), b(14, 0);
-    c[0] = 1; b[0] = 1;
-    int l = 0, m = 1;
-    uint8_t bb = 1;
-    for (int n = 0; n < 12; n++) {
-        uint8_t d = s[n + 1];
-        for (int i = 1; i <= l; i++) d ^= g.mul(c[(size_t)i], s[n + 1 - i]);
-        if (d == 0) { m++; continue; }
-        const uint8_t coef = g.mul(d, g.inv(bb));
-        if (2 * l <= n) {
-            const std::vector<uint8_t> t = c;
-            for (size_t i = 0; i + (size_t)m < c.size(); i++) c[i + (size_t)m] ^= g.mul(coef, b[i]);
-            l = n + 1 - l; b = t; bb = d; m = 1;
-        } else {
-            for (size_t i = 0; i + (size_t)m < c.size(); i++) c[i + (size_t)m] ^= g.mul(coef, b[i]);
-            m++;
-        }
-    }
-    if (l > 6) return -1;
-    std::vector<int> found;
-    for (int i = 0; i < kHalf; i++) {
-        const int e = kHalf - 1 - i;
-        const uint8_t x = g.beta((127 - e % 127) % 127);
-        uint8_t v = 0, xp = 1;
-        for (int k = 0; k <= l; k++) { v ^= g.mul(c[(size_t)k], xp); xp = g.mul(xp, x); }
-        if (v == 0) found.push_back(i);
-    }
-    if ((int)found.size() != l) return -1;
-    for (int i : found) word[i] ^= 1;
-    return l;
+const Bch& bch() {
+    static const Bch b;
+    return b;
 }
 
-// scrambling sequence of the 222 non-UW bits: x^9 + x^5 + 1 from 041h, the feedback both output and shifted in, restarted every frame (order 1: the reversed reading)
-std::vector<uint8_t> scramblerSeq(int order) {
-    uint8_t r[9];
-    for (int k = 0; k < 9; k++) r[k] = (uint8_t)((0x41 >> (order == 0 ? k : 8 - k)) & 1);
-    std::vector<uint8_t> out(kFrameBits - kUwBits);
-    for (auto& o : out) {
-        o = r[8] ^ r[4];
-        for (int k = 8; k > 0; k--) r[k] = r[k - 1];
-        r[0] = o;
+// x^9 + x^5 + 1 from 0x41, restarted with every frame; the feedback bit is the output
+void scramble(uint8_t* bits, int n) {
+    unsigned s = 0x41;
+    for (int i = 0; i < n; i++) {
+        const unsigned f = ((s >> 8) ^ (s >> 4)) & 1;
+        s = ((s << 1) | f) & 0x1FF;
+        bits[i] ^= (uint8_t)f;
     }
-    return out;
 }
-} // namespace
 
-double chipRate(double rs) { return rs >= 512e3 ? 224e3 : 112e3; }
-double psdBelowHostDb(double rs) {
-    if (rs < 2048e3) return -27.5;
-    if (rs < 4096e3) return -24.5;
-    if (rs < 8192e3) return -21.5;
-    if (rs < 16384e3) return -18.5;
-    return -17.5;
+void putBits(uint8_t* to, uint64_t v, int n) {
+    for (int i = 0; i < n; i++) to[i] = (uint8_t)(v >> (n - 1 - i) & 1);
 }
+uint64_t getBits(const uint8_t* from, int n) {
+    uint64_t v = 0;
+    for (int i = 0; i < n; i++) v = (v << 1) | from[i];
+    return v;
+}
+
+// square root raised cosine, roll-off 0.35, t in chips
+double rrc(double t) {
+    const double a = 0.35;
+    if (std::fabs(t) < 1e-9) return 1.0 - a + 4 * a / kPi;
+    if (std::fabs(std::fabs(t) - 1.0 / (4 * a)) < 1e-9)
+        return a / std::sqrt(2.0) * ((1 + 2 / kPi) * std::sin(kPi / (4 * a)) + (1 - 2 / kPi) * std::cos(kPi / (4 * a)));
+    return (std::sin(kPi * t * (1 - a)) + 4 * a * t * std::cos(kPi * t * (1 + a))) / (kPi * t * (1 - 16 * a * a * t * t));
+}
+}
+
+double chipRate(double hostSymbolRate) { return hostSymbolRate >= 512e3 ? 224e3 : 112e3; }
+
+double psdBelowHostDb(double hostSymbolRate) {   // table 6
+    if (hostSymbolRate < 2048e3) return 27.5;
+    if (hostSymbolRate < 4096e3) return 24.5;
+    if (hostSymbolRate < 8192e3) return 21.5;
+    if (hostSymbolRate < 16384e3) return 18.5;
+    return 17.5;
+}
+
 const std::vector<uint8_t>& chipSequence() {
     static const std::vector<uint8_t> seq = [] {
-        std::vector<uint8_t> c{0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0};
-        while ((int)c.size() < kChips) { const size_t n = c.size(); c.push_back(c[n - 15] ^ c[n - 14]); }
+        std::vector<uint8_t> c(kChips);
+        const uint8_t init[15] = {0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0};
+        for (int i = 0; i < kChips; i++) c[(size_t)i] = i < 15 ? init[i] : (uint8_t)(c[(size_t)i - 15] ^ c[(size_t)i - 14]);
         return c;
     }();
     return seq;
 }
+
 uint8_t checkDigits(uint64_t guid) {
-    uint8_t bits[64];
-    for (int i = 0; i < 64; i++) bits[i] = (uint8_t)((guid >> (63 - i)) & 1);
-    return crc8(bits, 64);
+    uint8_t b[64];
+    putBits(b, guid, 64);
+    return crc8(b, 64);
 }
+
 std::string guidText(uint64_t guid) {
-    char b[40];
-    snprintf(b, sizeof b, "%02X", checkDigits(guid));
-    std::string s = b;
-    for (int i = 7; i >= 0; i--) { snprintf(b, sizeof b, ":%02X", (unsigned)((guid >> (8 * i)) & 0xFF)); s += b; }
+    char s[40];
+    int n = snprintf(s, sizeof s, "%02X", checkDigits(guid));
+    for (int i = 7; i >= 0; i--) n += snprintf(s + n, sizeof s - (size_t)n, ":%02X", (unsigned)(guid >> (8 * i) & 0xFF));
     return s;
 }
+
 std::string guidMac(uint64_t guid) {
-    uint8_t o[8];
-    for (int i = 0; i < 8; i++) o[i] = (uint8_t)(guid >> (8 * (7 - i)));
-    if (!(o[3] == 0xFF && (o[4] == 0xFE || o[4] == 0xFF))) return std::string();
-    char b[24];
-    snprintf(b, sizeof b, "%02X:%02X:%02X:%02X:%02X:%02X", o[0], o[1], o[2], o[5], o[6], o[7]);
-    return b;
+    const unsigned mark = (unsigned)(guid >> 24 & 0xFFFF);
+    if (mark != 0xFFFE && mark != 0xFFFF) return std::string();
+    char s[24];
+    snprintf(s, sizeof s, "%02X:%02X:%02X:%02X:%02X:%02X", (unsigned)(guid >> 56 & 0xFF), (unsigned)(guid >> 48 & 0xFF), (unsigned)(guid >> 40 & 0xFF),
+             (unsigned)(guid >> 16 & 0xFF), (unsigned)(guid >> 8 & 0xFF), (unsigned)(guid & 0xFF));
+    return s;
 }
 
 std::vector<uint8_t> buildFrame(uint64_t guid, const Field fields[2], bool second) {
-    std::vector<uint8_t> f(kFrameBits, 0);
-    const uint32_t uw = second ? (~kUw & kUwMask) : kUw;
-    for (int i = 0; i < kUwBits; i++) f[(size_t)i] = (uint8_t)((uw >> (kUwBits - 1 - i)) & 1);
+    std::vector<uint8_t> f(kFrameBits);
+    putBits(f.data(), second ? kUwSecond : kUw, kUwBits);
     for (int h = 0; h < 2; h++) {
-        const uint32_t id = h == 0 ? (uint32_t)(guid >> 32) : (uint32_t)guid;
-        uint8_t d[kData];
-        int k = 0;
-        for (int i = 0; i < 32; i++) d[k++] = (uint8_t)((id >> (31 - i)) & 1);
-        for (int i = 0; i < 5; i++) d[k++] = (uint8_t)((fields[h].contentId >> (4 - i)) & 1);
-        for (int i = 0; i < 24; i++) d[k++] = (uint8_t)((fields[h].info >> (23 - i)) & 1);
-        const uint8_t crc = crc8(d, 61);
-        for (int i = 0; i < 8; i++) d[k++] = (uint8_t)((crc >> (7 - i)) & 1);
-        uint8_t p[kParity];
-        bchParity(d, p);
-        const int at = kUwBits + h * kHalf;
-        memcpy(&f[(size_t)at], d, kData);
-        memcpy(&f[(size_t)(at + kData)], p, kParity);
+        uint8_t* w = f.data() + kUwBits + h * kHalf;
+        putBits(w, h ? guid & 0xFFFFFFFFu : guid >> 32, 32);
+        putBits(w + 32, (uint64_t)fields[h].contentId, 5);
+        putBits(w + 37, fields[h].info, 24);
+        putBits(w + 61, crc8(w, 61), 8);
+        bch().encode(w);
     }
-    const std::vector<uint8_t> sc = scramblerSeq(0);
-    for (size_t i = 0; i < sc.size(); i++) f[kUwBits + i] ^= sc[i];
+    scramble(f.data() + kUwBits, kFrameBits - kUwBits);
     return f;
 }
 
-bool parseFrame(const uint8_t* bits, Frame& out) {
-    uint32_t uw = 0;
-    for (int i = 0; i < kUwBits; i++) uw = (uw << 1) | bits[i];
-    const int a = __builtin_popcount(uw ^ kUw), b = __builtin_popcount(uw ^ (~kUw & kUwMask));
-    bool second;
-    if (a <= 3) second = false; else if (b <= 3) second = true; else return false;
-    for (int order = 0; order < 2; order++) {
-        const std::vector<uint8_t> sc = scramblerSeq(order);
-        uint8_t body[kFrameBits - kUwBits];
-        for (size_t i = 0; i < sizeof body; i++) body[i] = bits[kUwBits + i] ^ sc[i];
-        Frame fr;
-        fr.second = second; fr.scrambler = order;
-        uint32_t ids[2] = {0, 0};
-        bool ok = true;
-        for (int h = 0; h < 2 && ok; h++) {
-            uint8_t* half = body + h * kHalf;
-            const int n = bchCorrect(half);
-            if (n < 0) { ok = false; break; }
-            uint8_t want = 0;
-            for (int i = 0; i < 8; i++) want = (uint8_t)((want << 1) | half[61 + i]);
-            if (crc8(half, 61) != want) { ok = false; break; }
-            fr.corrected += n;
-            auto num = [&](int from, int to) { uint32_t v = 0; for (int i = from; i < to; i++) v = (v << 1) | half[i]; return v; };
-            ids[h] = num(0, 32);
-            fr.fields[h].contentId = (int)num(32, 37);
-            fr.fields[h].info = num(37, 61);
-        }
-        if (ok) { fr.guid = (uint64_t)ids[0] << 32 | ids[1]; out = fr; return true; }
+// the unique word only tells which of the two it is; up to a few wrong bits in it do not matter
+bool parseFrame(const uint8_t* bits244, Frame& out) {
+    uint8_t b[kFrameBits];
+    std::copy(bits244, bits244 + kFrameBits, b);
+    scramble(b + kUwBits, kFrameBits - kUwBits);
+    Frame f;
+    uint64_t id[2];
+    for (int h = 0; h < 2; h++) {
+        uint8_t* w = b + kUwBits + h * kHalf;
+        const int n = bch().decode(w);
+        if (n < 0 || crc8(w, 61) != getBits(w + 61, 8)) return false;
+        f.corrected += n;
+        id[h] = getBits(w, 32);
+        f.fields[h].contentId = (int)getBits(w + 32, 5);
+        f.fields[h].info = (uint32_t)getBits(w + 37, 24);
     }
-    return false;
+    f.guid = id[0] << 32 | id[1];
+    int differ = 0;
+    for (int i = 0; i < kUwBits; i++) differ += b[i] != (kUw >> (kUwBits - 1 - i) & 1);
+    f.second = differ > kUwBits / 2;
+    out = f;
+    return true;
 }
 
 std::vector<uint8_t> spreadFrames(const std::vector<std::vector<uint8_t>>& frames, uint8_t& diff) {
-    const std::vector<uint8_t>& seq = chipSequence();
+    const auto& c = chipSequence();
     std::vector<uint8_t> out;
+    out.reserve(frames.size() * (size_t)(kRepeat * kFrameBits) * kChips);
     for (const auto& f : frames)
         for (int r = 0; r < kRepeat; r++)
-            for (uint8_t b : f) {
-                diff ^= b;
-                for (uint8_t c : seq) out.push_back(c ^ diff);
+            for (uint8_t bit : f) {
+                diff ^= bit;
+                for (int i = 0; i < kChips; i++) out.push_back((uint8_t)(c[(size_t)i] ^ diff));
             }
     return out;
 }
 
-// ---------------------------------------------------------------- report
 void Report::add(const Frame& f) {
-    haveGuid = true; guid = f.guid;
-    for (const Field& fl : f.fields)
-        if (fl.contentId >= 0 && fl.contentId < 13) { have[fl.contentId] = true; fields[fl.contentId] = fl.info; }
+    if (haveGuid && guid != f.guid) *this = Report();
+    haveGuid = true;
+    guid = f.guid;
+    for (const Field& d : f.fields)
+        if (d.contentId >= 0 && d.contentId < 13) { have[d.contentId] = true; fields[d.contentId] = d.info; }
 }
-void Report::setPosition(double lat, double lon) {
-    auto nmea = [](double deg) { const uint32_t h = (uint32_t)std::lround(std::fabs(deg) * 6000.0); return (h / 6000) * 10000 + h % 6000; };
-    lat = std::max(-90.0, std::min(90.0, lat)); lon = std::max(-180.0, std::min(180.0, lon));
-    have[1] = true; fields[1] = (nmea(lat) << 4) | (lat < 0 ? 1u : 0u);
-    have[2] = true; fields[2] = (nmea(lon) << 3) | (lon < 0 ? 1u : 0u);
+
+// NMEA style degrees and minutes, ddmm.mm, as a binary number; the lowest bit is the hemisphere
+void Report::setPosition(double latitude, double longitude) {
+    auto code = [](double deg) {
+        const long hundredths = std::lround(std::fabs(deg) * 6000.0);
+        return (uint32_t)(hundredths / 6000 * 10000 + hundredths % 6000);
+    };
+    fields[1] = code(latitude) << 4 | (latitude < 0 ? 1u : 0u);
+    fields[2] = code(longitude) << 3 | (longitude < 0 ? 1u : 0u);
+    have[1] = have[2] = true;
 }
+
 void Report::setTelephone(const std::string& number) {
-    std::string lower;
-    for (char c : number) lower += (char)((c >= 'A' && c <= 'Z') ? c + 32 : c);
-    const size_t e = lower.find("ext");
-    std::vector<uint32_t> nib;
-    for (size_t i = 0; i < (e == std::string::npos ? lower.size() : e); i++) if (lower[i] >= '0' && lower[i] <= '9') nib.push_back((uint32_t)(lower[i] - '0'));
-    if (e != std::string::npos) {
-        nib.push_back(0xD);
-        for (size_t i = e + 3; i < lower.size(); i++) if (lower[i] >= '0' && lower[i] <= '9') nib.push_back((uint32_t)(lower[i] - '0'));
+    std::vector<uint8_t> n;
+    bool ext = false;
+    for (char ch : number) {
+        if (std::isdigit((unsigned char)ch)) n.push_back((uint8_t)(ch - '0'));
+        else if ((ch == 'x' || ch == 'X') && !ext) { n.push_back(0xD); ext = true; }
     }
-    nib.resize(18, 0xF);
-    for (int k = 0; k < 3; k++) {
+    n.resize(18, 0xF);
+    for (int f = 0; f < 3; f++) {
         uint32_t v = 0;
-        for (int i = 0; i < 6; i++) v = (v << 4) | nib[(size_t)(k * 6 + i)];
-        have[3 + k] = true; fields[3 + k] = v;
+        for (int i = 0; i < 6; i++) v = v << 4 | n[(size_t)(f * 6 + i)];
+        fields[3 + f] = v;
+        have[3 + f] = true;
     }
 }
+
 void Report::setUserText(const std::string& text) {
-    std::vector<uint8_t> bits;
-    int n = 0;
-    for (char ch : text) {
-        if (n++ >= 24) break;
-        const unsigned c = (ch >= ' ' && ch <= '~') ? (unsigned)ch : (unsigned)'?';
-        for (int i = 6; i >= 0; i--) bits.push_back((uint8_t)((c >> i) & 1));
-    }
-    bits.resize(168, 0);
-    for (int k = 0; k < 7; k++) {
-        uint32_t v = 0;
-        for (int i = 0; i < 24; i++) v = (v << 1) | bits[(size_t)(k * 24 + i)];
-        have[6 + k] = true; fields[6 + k] = v;
+    uint8_t bits[168] = {};
+    for (size_t i = 0; i < text.size() && i < 24; i++) putBits(bits + 7 * i, (uint64_t)(text[i] & 0x7F), 7);
+    for (int f = 0; f < 7; f++) {
+        fields[6 + f] = (uint32_t)getBits(bits + 24 * f, 24);
+        have[6 + f] = true;
     }
 }
+
+// content ID 0 first, then the fields that are set in ascending order (all seven of the user data, empty ones too), made even with another ID 0
 std::vector<std::vector<Field>> Report::frameFields() const {
-    std::vector<Field> set;
-    for (int i = 0; i < 13; i++) if (have[i]) set.push_back({i, fields[i]});
+    std::vector<Field> list{{0, 1}};
+    for (int i = 1; i < 13; i++)
+        if (have[i]) list.push_back({i, fields[i]});
+    if (list.size() & 1) list.push_back({0, 1});
     std::vector<std::vector<Field>> out;
-    for (size_t i = 0; i < set.size(); i += 2) out.push_back({set[i], i + 1 < set.size() ? set[i + 1] : set[0]});
+    for (size_t i = 0; i < list.size(); i += 2) out.push_back({list[i], list[i + 1]});
     return out;
 }
-bool Report::latitude(double& deg) const {
-    if (!have[1]) return false;
-    const double x = (fields[1] >> 4) / 100.0;
-    deg = std::floor(x / 100.0) + std::fmod(x, 100.0) / 60.0;
-    if (fields[1] & 1) deg = -deg;
+
+namespace {
+bool degrees(uint32_t code, bool negative, double limit, double& out) {
+    const double v = code / 10000 + (code % 10000) / 6000.0;
+    if (code % 10000 >= 6000 || v > limit) return false;
+    out = negative ? -v : v;
     return true;
 }
-bool Report::longitude(double& deg) const {
-    if (!have[2]) return false;
-    const double x = (fields[2] >> 3) / 100.0;
-    deg = std::floor(x / 100.0) + std::fmod(x, 100.0) / 60.0;
-    if (fields[2] & 1) deg = -deg;
-    return true;
 }
+
+bool Report::latitude(double& deg) const { return have[1] && degrees(fields[1] >> 4, fields[1] & 1, 90.0, deg); }
+bool Report::longitude(double& deg) const { return have[2] && degrees(fields[2] >> 3, fields[2] & 1, 180.0, deg); }
+
 std::string Report::telephone() const {
-    if (!(have[3] && have[4] && have[5])) return std::string();
-    std::string s = "+";
-    for (int f = 3; f <= 5; f++)
-        for (int k = 5; k >= 0; k--) {
-            const uint32_t d = (fields[f] >> (4 * k)) & 0xF;
-            if (d <= 9) s += (char)('0' + d); else if (d == 0xD) s += " ext. ";
-        }
-    return s;
-}
-bool Report::hasText() const { for (int i = 6; i < 13; i++) if (!have[i]) return false; return true; }
-std::string Report::userText() const {
-    if (!hasText()) return std::string();
-    std::vector<uint8_t> bits;
-    for (int k = 6; k < 13; k++) for (int i = 0; i < 24; i++) bits.push_back((uint8_t)((fields[k] >> (23 - i)) & 1));
+    if (!have[3] || !have[4] || !have[5]) return std::string();
     std::string s;
-    for (size_t i = 0; i + 7 <= bits.size(); i += 7) {
-        unsigned c = 0;
-        for (int j = 0; j < 7; j++) c = (c << 1) | bits[i + (size_t)j];
-        if (c == 0) break;
-        s += (c >= 0x20 && c < 0x7F) ? (char)c : '.';
+    for (int i = 0; i < 18; i++) {
+        const unsigned d = fields[3 + i / 6] >> (20 - 4 * (i % 6)) & 0xF;
+        if (d < 10) s += (char)('0' + d);
+        else if (d == 0xD) s += " ext. ";
+    }
+    return s.empty() ? s : "+" + s;
+}
+
+std::string Report::userText() const {
+    uint8_t bits[168] = {};
+    for (int f = 0; f < 7 && have[6 + f]; f++) putBits(bits + 24 * f, fields[6 + f], 24);
+    std::string s;
+    for (int i = 0; i < 24; i++) {
+        const char c = (char)getBits(bits + 7 * i, 7);
+        if (!c) break;
+        s += c >= 32 && c < 127 ? c : '?';
     }
     return s;
 }
 
-// ---------------------------------------------------------------- waveform
-namespace {
-constexpr double kAlpha = 0.35;
-double rrc(double t) {   // root raised cosine, t in chip periods
-    const double a = kAlpha, pi = 3.14159265358979323846;
-    if (std::fabs(t) < 1e-9) return 1 - a + 4 * a / pi;
-    if (std::fabs(std::fabs(t) - 1 / (4 * a)) < 1e-9) return a / std::sqrt(2.0) * ((1 + 2 / pi) * std::sin(pi / (4 * a)) + (1 - 2 / pi) * std::cos(pi / (4 * a)));
-    return (std::sin(pi * t * (1 - a)) + 4 * a * t * std::cos(pi * t * (1 + a))) / (pi * t * (1 - (4 * a * t) * (4 * a * t)));
-}
-constexpr int kSpan = 6;   // chips each side
+bool Report::hasText() const { return have[6]; }
 
-// the reference of one bit: its chips shaped by the pulse, circular (a bit's neighbours are taken to start the same way), unit energy per sample
-const std::vector<float>& refWave() {
-    static const std::vector<float> ref = [] {
-        const int L = kChips * kSps;
-        std::vector<float> r((size_t)L, 0.f);
-        const std::vector<uint8_t>& seq = chipSequence();
-        for (int i = 0; i < kChips; i++) {
-            const float a = seq[(size_t)i] ? -1.f : 1.f;
-            for (int n = -kSpan * kSps; n <= kSpan * kSps; n++) {
-                const long idx = (long)i * kSps + n;
-                r[(size_t)((idx % L + L) % L)] += a * (float)rrc(n / (double)kSps);
-            }
-        }
-        double e = 0;
-        for (float v : r) e += (double)v * v;
-        const float k = (float)std::sqrt((double)L / e);
-        for (float& v : r) v *= k;
-        return r;
-    }();
-    return ref;
-}
-} // namespace
-
+// BPSK chips, root raised cosine pulses, kSps samples per nominal chip; clockPpm is the error of the transmitter's chip clock
 std::vector<cf32> modulate(const std::vector<uint8_t>& chips, double freqHz, double chipRateHz, double clockPpm, double phase) {
-    const double sps = kSps / (1.0 + clockPpm * 1e-6);   // output samples per chip
-    const size_t nOut = (size_t)((double)chips.size() * sps);
-    std::vector<cf32> out(nOut);
-    for (size_t n = 0; n < nOut; n++) {
-        const double tc = (double)n / sps;   // chip units
-        const long c0 = (long)std::floor(tc);
-        double v = 0;
-        for (long c = c0 - kSpan; c <= c0 + kSpan; c++) {
-            if (c < 0 || c >= (long)chips.size()) continue;
-            v += (chips[(size_t)c] ? -1.0 : 1.0) * rrc(tc - (double)c);
+    constexpr int kPhases = 256, kSpan = 6;
+    std::vector<float> pulse((size_t)(2 * kSpan * kPhases + 1));
+    for (size_t i = 0; i < pulse.size(); i++) pulse[i] = (float)rrc((double)i / kPhases - kSpan);
+    const double step = (1.0 + clockPpm * 1e-6) / kSps;
+    const size_t n = (size_t)((double)chips.size() / step);
+    std::vector<cf32> x(n);
+    const double w = 2 * kPi * freqHz / (chipRateHz * kSps);
+    const cf32 rot = std::polar(1.0f, (float)w);
+    cf32 osc;
+    for (size_t k = 0; k < n; k++) {
+        if ((k & 255) == 0) osc = std::polar(1.0f, (float)std::fmod(phase + w * (double)k, 2 * kPi));
+        const double t = (double)k * step;
+        const int64_t first = (int64_t)t - kSpan + 1;
+        float v = 0;
+        for (int64_t i = std::max<int64_t>(first, 0); i < first + 2 * kSpan && i < (int64_t)chips.size(); i++) {
+            const float h = pulse[(size_t)((t - (double)i + kSpan) * kPhases + 0.5)];
+            v += chips[(size_t)i] ? -h : h;
         }
-        out[n] = cf32((float)v, 0.f);
+        x[k] = v * osc;
+        osc *= rot;
     }
-    double e = 0;
-    for (const auto& s : out) e += std::norm(s);
-    const float k = e > 0 ? (float)std::sqrt((double)nOut / e) : 1.f;
-    const double w = 2.0 * 3.14159265358979323846 * freqHz / (chipRateHz * kSps);
-    for (size_t n = 0; n < nOut; n++) {
-        const double ph = phase + w * (double)n;
-        out[n] *= k * cf32((float)std::cos(ph), (float)std::sin(ph));
-    }
-    return out;
+    return x;
 }
 
-// ---------------------------------------------------------------- receiver
-namespace {
-constexpr int L = kChips * kSps;
-const int kLevels[4] = {8, 16, 32, 64};
-constexpr double kSpanHz = 820.0;
-
-struct AcqResult { bool found = false; long lag = 0; double freqHz = 0; double stat = 0, thr = 0; };
-
-double gammaTailLog(double x, int n) {   // ln P(Gamma(n,1) > x)
-    double mx = -1e300;
-    std::vector<double> t((size_t)n);
-    for (int i = 0; i < n; i++) { t[(size_t)i] = i * std::log(x) - std::lgamma(i + 1.0); mx = std::max(mx, t[(size_t)i]); }
-    double sum = 0;
-    for (double v : t) sum += std::exp(v - mx);
-    return -x + mx + std::log(sum);
-}
-
-AcqResult acquire(const std::vector<cf32>& win, int slices, double chipRateHz) {
-    AcqResult res;
-    const int log2n = 15;
-    const double bin = chipRateHz * kSps / L;
-    const int M = (int)std::ceil(kSpanHz / bin);
-    const std::vector<float>& ref = refWave();
-    std::vector<float> rr(ref), ri((size_t)L, 0.f);
-    fftSplit(rr.data(), ri.data(), log2n, false);
-    for (auto& v : ri) v = -v;   // conjugate
-    std::vector<std::vector<float>> xr((size_t)slices, std::vector<float>((size_t)L)), xi((size_t)slices, std::vector<float>((size_t)L));
-    for (int s = 0; s < slices; s++) {
-        for (int n = 0; n < L; n++) { const cf32 v = win[(size_t)s * L + (size_t)n]; xr[(size_t)s][(size_t)n] = v.real(); xi[(size_t)s][(size_t)n] = v.imag(); }
-        fftSplit(xr[(size_t)s].data(), xi[(size_t)s].data(), log2n, false);
-    }
-    std::vector<float> acc((size_t)L), yr((size_t)L), yi((size_t)L);
-    double best = -1, sumAll = 0;
-    long bestLag = 0; int bestM = 0;
-    for (int m = -M; m <= M; m++) {
-        std::fill(acc.begin(), acc.end(), 0.f);
-        for (int s = 0; s < slices; s++) {
-            const float* ar = xr[(size_t)s].data(); const float* ai = xi[(size_t)s].data();
-            for (int k = 0; k < L; k++) {
-                const int j = ((k + m) % L + L) % L;
-                const float a = ar[j], b = ai[j], c = rr[(size_t)k] , d = ri[(size_t)k];
-                yr[(size_t)k] = a * c - b * d;
-                yi[(size_t)k] = a * d + b * c;
-            }
-            fftSplit(yr.data(), yi.data(), log2n, true);
-            for (int k = 0; k < L; k++) acc[(size_t)k] += yr[(size_t)k] * yr[(size_t)k] + yi[(size_t)k] * yi[(size_t)k];
-        }
-        for (int k = 0; k < L; k++) {
-            sumAll += acc[(size_t)k];
-            if (acc[(size_t)k] > best) { best = acc[(size_t)k]; bestLag = k; bestM = m; }
-        }
-    }
-    const double cells = (double)(2 * M + 1) * L;
-    const double mean = sumAll / cells;
-    res.stat = mean > 0 ? best * slices / mean : 0;
-    // threshold: the false alarm rate over all cells below 1e-4
-    double lo = slices, hi = slices + 200;
-    const double target = std::log(1e-4 / cells);
-    for (int it = 0; it < 60; it++) { const double mid = 0.5 * (lo + hi); if (gammaTailLog(mid, slices) > target) lo = mid; else hi = mid; }
-    res.thr = hi;
-    res.found = res.stat > res.thr;
-    res.lag = bestLag;
-    res.freqHz = bestM * bin;
-    return res;
-}
-
-struct TrackState {
-    double f = 0;          // Hz, our carrier estimate
-    double psi = 0;        // NCO phase, rad
-    long long pos = 0;     // absolute sample index of the start of the next bit
-    double tauAcc = 0, rate = 0;   // timing: fractional shift, clock rate in samples per bit
-    cf32 prev{0, 0};
-    bool havePrev = false;
-    double phiSm = 0;
-    int bit = 0;
-    double snrAvg = 0, sigAvg = 0, noiseAvg = 0;
-    int badRun = 0;
-};
-} // namespace
-
-struct Rx::Impl {
-    double chipRateHz;
-    bool async;
-    double fs;
-    std::vector<cf32> buf;
-    long long base = 0, total = 0;
-    int level = 0;
-    std::future<AcqResult> job;
-    bool jobRunning = false;
-    long long jobStart = 0, lastJobTotal = -(1LL << 60);
-    int jobSlices = 0;
-    bool tracking = false;
-    TrackState tr;
-    std::vector<float> soft;
-    long long softBase = 0;
-    Stats st;
-    std::map<uint64_t, long long> lastSeen;
-    double snrMean = 0;
-    int searchesBeforeEscalate = 0;
-
-    Impl(double cr, bool as) : chipRateHz(cr), async(as), fs(cr * kSps) {}
-
-    void startJob() {
-        const int slices = kLevels[level];
-        const size_t need = (size_t)(slices + 1) * L;
-        if (buf.size() < need || total - lastJobTotal < (long long)need) return;
-        lastJobTotal = total;
-        // the newest data
-        jobStart = base + (long long)(buf.size() - need);
-        std::vector<cf32> w(buf.end() - (long)need, buf.end() - (long)L);
-        // the window is slices*L long; the extra bit of margin stays in the buffer
-        const double cr = chipRateHz;
-        jobSlices = slices;
-        st.searches++;
-        if (async) {
-            jobRunning = true;
-            job = std::async(std::launch::async, [w = std::move(w), slices, cr]() { return acquire(w, slices, cr); });
-        } else {
-            finishJob(acquire(w, slices, cr));
-        }
-    }
-
-    void finishJob(const AcqResult& r) {
-        jobRunning = false;
-        if (!r.found) {
-            searchesBeforeEscalate++;
-            if (searchesBeforeEscalate >= 2 && level < 3) { level++; searchesBeforeEscalate = 0; }
-            // forget the old data: start again from the newest
-            const long long keep = (long long)(kLevels[level] + 1) * L;
-            if ((long long)buf.size() > keep) { const long long drop = (long long)buf.size() - keep; buf.erase(buf.begin(), buf.begin() + drop); base += drop; }
-            return;
-        }
-        // a bit boundary at jobStart + lag + k*L, the first one that leaves a few samples of margin
-        long long p = jobStart + r.lag;
-        while (p - 8 < base) p += L;
-        tr = TrackState();
-        tr.f = r.freqHz;
-        tr.pos = p;
-        tracking = true;
-        soft.clear(); softBase = 0;
-        st.acquired = true;
-        level = 0; searchesBeforeEscalate = 0;
-    }
-
-    void trim() {
-        if (tracking) {
-            const long long keep = tr.pos - 16;
-            if (keep > base + 4 * L) { const long long drop = keep - base - 2 * L; buf.erase(buf.begin(), buf.begin() + drop); base += drop; }
-        } else if (!jobRunning) {
-            const long long keep = (long long)(kLevels[3] + 2) * L;
-            if ((long long)buf.size() > keep) { const long long drop = (long long)buf.size() - keep; buf.erase(buf.begin(), buf.begin() + drop); base += drop; }
-        } else if ((long long)buf.size() > 6LL * 1024 * 1024) {   // a job that takes too long: give up on its data
-            jobRunning = false;
-            buf.erase(buf.begin(), buf.end() - (long)(kLevels[level] + 1) * L);
-            base = total - (long long)buf.size();
-        }
-    }
-
-    // one bit
-    bool trackBit(std::vector<Frame>& out) {
-        const long long need = tr.pos + L + 16;
-        if (need > base + (long long)buf.size()) return false;
-        const std::vector<float>& ref = refWave();
-        const double w = 2.0 * 3.14159265358979323846 * tr.f / fs;
-        const long long off = tr.pos - base;
-        // mixed samples for n in [-2, L+2)
-        static thread_local std::vector<cf32> y;
-        y.resize((size_t)L + 4);
-        double ph = tr.psi - w * 2.0;
-        double pr = std::cos(-ph), pi_ = std::sin(-ph);
-        const double rr = std::cos(-w), ri = std::sin(-w);
-        for (int n = 0; n < L + 4; n++) {
-            y[(size_t)n] = buf[(size_t)(off - 2 + n)] * cf32((float)pr, (float)pi_);
-            const double nr = pr * rr - pi_ * ri, ni = pr * ri + pi_ * rr;
-            pr = nr; pi_ = ni;
-            if ((n & 1023) == 1023) { const double m = std::sqrt(pr * pr + pi_ * pi_); pr /= m; pi_ /= m; }
-        }
-        auto corr = [&](int d, int from, int to) {
-            double a = 0, b = 0;
-            for (int n = from; n < to; n++) { const cf32 v = y[(size_t)(n + 2 + d)]; a += (double)v.real() * ref[(size_t)n]; b += (double)v.imag() * ref[(size_t)n]; }
-            return cf32((float)a, (float)b);
-        };
-        const cf32 p = corr(0, 0, L), pa = corr(0, 0, L / 2), pb = corr(0, L / 2, L), pe = corr(2, 0, L), pl = corr(-2, 0, L);
-        // noise: a code phase far from the signal's
-        const int nOff = 9000;
-        double nA = 0, nB = 0;
-        for (int n = 0; n < L - nOff - 4; n++) { const cf32 v = y[(size_t)(n + 2 + nOff)]; nA += (double)v.real() * ref[(size_t)n]; nB += (double)v.imag() * ref[(size_t)n]; }
-        // the noise correlation's power, scaled to a full bit
-        const double nPow = (nA * nA + nB * nB) * (double)L / (double)(L - nOff - 4);
-        const double sig = (double)std::norm(p);
-        tr.sigAvg = tr.bit == 0 ? sig : 0.95 * tr.sigAvg + 0.05 * sig;
-        tr.noiseAvg = tr.bit == 0 ? nPow : 0.95 * tr.noiseAvg + 0.05 * nPow;
-        tr.snrAvg = std::max(0.0, (tr.sigAvg - tr.noiseAvg) / std::max(tr.noiseAvg, 1e-30));
-        // frequency: the phase between the two halves of the bit
-        const double dMeas = std::arg(pb * std::conj(pa)) * fs / (3.14159265358979323846 * L);
-        tr.psi += w * (double)L;
-        tr.f += (tr.bit < 24 ? 0.4 : 0.12) * dMeas;
-        // timing
-        const double ep = std::abs(pe), lp = std::abs(pl);
-        const double err = (ep - lp) / (ep + lp + 1e-30);
-        long long shift = 0;
-        if (tr.bit >= 4) {
-            tr.rate += 0.05 * err;
-            tr.tauAcc += 3.0 * err + tr.rate;
-            while (tr.tauAcc >= 1.0) { shift++; tr.tauAcc -= 1.0; }
-            while (tr.tauAcc <= -1.0) { shift--; tr.tauAcc += 1.0; }
-        }
-        // differential detection
-        if (tr.havePrev) {
-            const cf32 z = p * std::conj(tr.prev);
-            const double phi = 0.5 * std::arg(z * z);
-            if (tr.bit < 24) tr.phiSm = phi; else tr.phiSm += 0.15 * std::remainder(phi - tr.phiSm, 3.14159265358979323846);
-            const cf32 zr = z * cf32((float)std::cos(-tr.phiSm), (float)std::sin(-tr.phiSm));
-            if (tr.bit >= 24) {
-                soft.push_back(zr.real() / (float)std::max(1.0, std::norm(p) * 0.5 + std::norm(tr.prev) * 0.5));
-                st.bits++;
-            }
-        }
-        tr.prev = p; tr.havePrev = true;
-        tr.pos += L + shift;
-        tr.bit++;
-        st.offsetHz = tr.f;
-        st.snrDb = (float)(10 * std::log10(std::max(tr.snrAvg, 1e-3)));
-        st.clockPpm = -tr.rate / L * 1e6;   // positive: its chips come faster than our clock
-        // lost?
-        if (tr.bit > 40) {
-            if (tr.snrAvg < 0.4) tr.badRun++; else tr.badRun = 0;
-            if (tr.badRun > 60) { tracking = false; st.acquired = false; soft.clear(); }
-        }
-        if (!soft.empty() && soft.size() % kFrameBits == 0) trySync(out);
-        return true;
-    }
-
-    void trySync(std::vector<Frame>& out) {
-        const int W = (int)std::min<size_t>(soft.size(), kFrameBits * 6);
-        if (W < kFrameBits * 2) return;
-        const float* s = soft.data() + (soft.size() - (size_t)W);
-        const long long wAbs = softBase + (long long)(soft.size() - (size_t)W);
-        uint32_t uw = kUw;
-        float u[kUwBits];
-        for (int i = 0; i < kUwBits; i++) u[i] = ((uw >> (kUwBits - 1 - i)) & 1) ? -1.f : 1.f;
-        double bestM = -1, sumM = 0;
-        int bestO = 0;
-        for (int o = 0; o < kFrameBits; o++) {
-            double M = 0;
-            for (int pos = o; pos + kUwBits <= W; pos += kFrameBits) {
-                double c = 0;
-                for (int i = 0; i < kUwBits; i++) c += s[pos + i] * u[i];
-                M += std::fabs(c);
-            }
-            sumM += M;
-            if (M > bestM) { bestM = M; bestO = o; }
-        }
-        const double meanM = sumM / kFrameBits;
-        if (!(bestM > 1.6 * meanM)) return;
-        // frames at bestO + k*244
-        std::vector<int> starts;
-        for (int pos = bestO; pos + kFrameBits <= W; pos += kFrameBits) starts.push_back(pos);
-        bool decodedAny = false;
-        for (size_t j = 0; j < starts.size(); j++) {
-            for (int g = std::min<int>(kRepeat, (int)(starts.size() - j)); g >= 1; g--) {
-                uint8_t bits[kFrameBits];
-                for (int i = 0; i < kFrameBits; i++) {
-                    float acc = 0;
-                    for (int c = 0; c < g; c++) acc += s[starts[j + (size_t)c] + i];
-                    bits[i] = acc < 0 ? 1 : 0;
-                }
-                Frame fr;
-                if (!parseFrame(bits, fr)) continue;
-                decodedAny = true;
-                const long long abs = wAbs + starts[j];
-                const uint64_t key = (fr.guid * 1000003ull) ^ ((uint64_t)fr.fields[0].info << 8) ^ ((uint64_t)fr.fields[1].info << 20) ^ ((uint64_t)fr.fields[0].contentId << 3) ^ ((uint64_t)fr.fields[1].contentId << 40) ^ (fr.second ? 1 : 0);
-                auto it = lastSeen.find(key);
-                if (it == lastSeen.end() || abs - it->second >= kFrameBits * kRepeat) {
-                    lastSeen[key] = abs;
-                    st.frames++;
-                    st.report.add(fr);
-                    out.push_back(fr);
-                } else it->second = std::max(it->second, abs);
-                break;
-            }
-        }
-        if (!decodedAny) st.badFrames++;
-        if (soft.size() > (size_t)kFrameBits * 12) {
-            const size_t drop = soft.size() - (size_t)kFrameBits * 8;
-            soft.erase(soft.begin(), soft.begin() + (long)drop);
-            softBase += (long long)drop;
-        }
-    }
-};
-
-// ---------------------------------------------------------------- tap
-Tap::Tap(double fs, double chipRateHz) : fs_(fs), fsOut_(chipRateHz * kSps) {
-    if (fs < 1.1 * fsOut_) return;
-    dec_ = std::max(1, (int)std::floor(fs / fsOut_ / 1.0));
-    const double fsDec = fs / dec_;
-    // low pass at 0.4 of the output rate, Blackman window, about 8 decimated samples long on each side
-    const int half = std::max(15, 4 * dec_);
-    const double fc = 0.4 * fsOut_ / fs;   // cycles per input sample
-    taps_.resize((size_t)(2 * half + 1));
+// mix to the host carrier's centre, low-pass with decimation, then linear interpolation to kSps samples per chip
+Tap::Tap(double inputRateHz, double chipRateHz) : fs_(inputRateHz), fsOut_(chipRateHz * kSps) {
+    ok_ = chipRateHz > 0 && inputRateHz >= 2 * chipRateHz;
+    if (!ok_) return;
+    dec_ = std::max(1, (int)(fs_ / (6 * chipRateHz)));
+    const int half = std::max(8, (int)std::ceil(1.5 * fs_ / chipRateHz));
+    const double cut = std::min(0.45, 1.5 * chipRateHz / fs_);
     double sum = 0;
     for (int i = -half; i <= half; i++) {
-        const double x = (double)i;
-        const double sinc = i == 0 ? 2 * fc : std::sin(2 * 3.14159265358979323846 * fc * x) / (3.14159265358979323846 * x);
-        const double wdw = 0.42 + 0.5 * std::cos(3.14159265358979323846 * x / (half + 1)) + 0.08 * std::cos(2 * 3.14159265358979323846 * x / (half + 1));
-        taps_[(size_t)(i + half)] = (float)(sinc * wdw);
-        sum += sinc * wdw;
+        const double s = i ? std::sin(2 * kPi * cut * i) / (kPi * i) : 2 * cut;
+        const double w = 0.54 + 0.46 * std::cos(kPi * i / half);
+        taps_.push_back((float)(s * w));
+        sum += s * w;
     }
     for (float& t : taps_) t = (float)(t / sum);
-    (void)fsDec;
-    ok_ = true;
+    hist_.assign(taps_.size() - 1, cf32(0, 0));
 }
 
 void Tap::process(const cf32* x, size_t n, double hostCenterHz, std::vector<cf32>& out) {
     if (!ok_) return;
-    const double w = -2.0 * 3.14159265358979323846 * hostCenterHz / fs_;
-    const size_t nt = taps_.size();
-    const double step = fs_ / dec_ / fsOut_;   // decimated samples per output sample, >= 1
-    for (size_t i = 0; i < n; i++) {
-        hist_.push_back(x[i] * cf32((float)std::cos(phase_), (float)std::sin(phase_)));
-        phase_ += w;
-        if (phase_ > 3.14159265358979323846) phase_ -= 2 * 3.14159265358979323846; else if (phase_ < -3.14159265358979323846) phase_ += 2 * 3.14159265358979323846;
-        if (hist_.size() >= nt) {
-            if (++decCount_ % (size_t)dec_ == 0) {
-                cf32 acc(0, 0);
-                for (size_t k = 0; k < nt; k++) acc += hist_[hist_.size() - nt + k] * taps_[k];
-                dsBuf_.push_back(acc);
-            }
-            if (hist_.size() > nt * 4) hist_.erase(hist_.begin(), hist_.end() - (long)nt);
+    const size_t keep = taps_.size() - 1;
+    const double w = -2 * kPi * hostCenterHz / fs_;
+    const cf32 rot = std::polar(1.0f, (float)w);
+    cf32 osc;
+    dsBuf_.assign(hist_.begin(), hist_.end());
+    dsBuf_.resize(keep + n);
+    for (size_t k = 0; k < n; k++) {
+        if ((k & 255) == 0) osc = std::polar(1.0f, (float)std::fmod(phase_ + w * (double)k, 2 * kPi));
+        dsBuf_[keep + k] = x[k] * osc;
+        osc *= rot;
+    }
+    phase_ = std::fmod(phase_ + w * (double)n, 2 * kPi);
+    const double step = fs_ / dec_ / fsOut_;   // intermediate samples per output sample
+    for (size_t k = 0; k < n; k++) {
+        if (++decCount_ < (size_t)dec_) continue;
+        decCount_ = 0;
+        cf32 acc(0, 0);
+        for (size_t t = 0; t < taps_.size(); t++) acc += dsBuf_[k + t] * taps_[t];
+        for (; frac_ < 1.0; frac_ += step) out.push_back(last_ + (acc - last_) * (float)frac_);
+        frac_ -= 1.0;
+        last_ = acc;
+    }
+    hist_.assign(dsBuf_.end() - (std::ptrdiff_t)keep, dsBuf_.end());
+}
+
+// ---------------------------------------------------------------------------- receiver
+// The input goes through the matched filter to two samples per chip. Acquisition correlates one code period (one bit) at every code phase and frequency step and
+// adds the powers of several periods; tracking then despreads bit by bit with an early-late timing loop and a frequency loop on the squared differential product.
+namespace {
+constexpr int kPeriod = 2 * kChips;   // samples per bit after the matched filter
+constexpr int kFftLen = 2 * kPeriod;
+constexpr int kLooks = 12;            // code periods added in one acquisition
+constexpr size_t kAcqLen = (size_t)(kLooks + 1) * kPeriod + 16;
+constexpr double kRangeHz = 800.0;    // searched on both sides of +220 Hz (and so over -220 Hz of an inverted spectrum too)
+constexpr int kMfHalf = 32;           // matched filter half length in input samples
+
+struct Acquired {
+    bool ok = false;
+    double tau = 0, freq = 0;
+};
+
+cf32 sampleAt(const std::vector<cf32>& y, double t) {
+    if (t < 0) return cf32(0, 0);
+    const size_t i = (size_t)t;
+    if (i + 1 >= y.size()) return cf32(0, 0);
+    const float f = (float)(t - (double)i);
+    return y[i] + (y[i + 1] - y[i]) * f;
+}
+
+// despreads the bit that starts at tau; parts, when given, receives the four quarters of it
+cf32 despread(const std::vector<cf32>& y, double tau, double period, double freq, double fs, double theta, cf32* parts = nullptr) {
+    const auto& c = chipSequence();
+    const double chip = period / kChips, w = -2 * kPi * freq / fs;
+    const cf32 rot = std::polar(1.0f, (float)(w * chip));
+    cf32 osc = std::polar(1.0f, (float)std::fmod(theta, 2 * kPi)), total(0, 0), part(0, 0);
+    for (int i = 0; i < kChips; i++) {
+        const cf32 v = sampleAt(y, tau + chip * i) * osc;
+        part += c[(size_t)i] ? -v : v;
+        osc *= rot;
+        if ((i & (kChips / 4 - 1)) == kChips / 4 - 1) {
+            if (parts) parts[i / (kChips / 4)] = part;
+            total += part;
+            part = cf32(0, 0);
         }
     }
-    // linear interpolation to the output rate
-    while (frac_ + 1.0 < (double)dsBuf_.size()) {
-        const size_t k = (size_t)frac_;
-        const float a = (float)(frac_ - (double)k);
-        out.push_back(dsBuf_[k] * (1.f - a) + dsBuf_[k + 1] * a);
-        frac_ += step;
-    }
-    const size_t drop = std::min((size_t)frac_, dsBuf_.size());
-    if (drop > 0) { dsBuf_.erase(dsBuf_.begin(), dsBuf_.begin() + (long)drop); frac_ -= (double)drop; }
+    return total;
 }
+
+Acquired acquire(const std::vector<cf32>& y, double fs) {
+    Fft fft(kFftLen);
+    std::vector<cf32> code(kFftLen, cf32(0, 0));
+    const auto& c = chipSequence();
+    for (int i = 0; i < kChips; i++) code[(size_t)(2 * i)] = c[(size_t)i] ? -1.f : 1.f;
+    fft.forward(code.data());
+    std::vector<std::vector<cf32>> spec((size_t)kLooks);
+    for (int l = 0; l < kLooks; l++) {
+        spec[(size_t)l].assign(y.begin() + l * kPeriod, y.begin() + l * kPeriod + kFftLen);
+        fft.forward(spec[(size_t)l].data());
+    }
+    const double binHz = fs / kFftLen;
+    const int lo = (int)std::floor((kOffsetHz - kRangeHz - 2 * kOffsetHz) / binHz), hi = (int)std::ceil((kOffsetHz + kRangeHz) / binHz);
+    std::vector<float> power((size_t)kPeriod);
+    std::vector<cf32> work((size_t)kFftLen);
+    double best = 0, total = 0, cells = 0;
+    int bestBin = 0, bestPhase = 0;
+    for (int m = lo; m <= hi; m++) {
+        std::fill(power.begin(), power.end(), 0.f);
+        for (int l = 0; l < kLooks; l++) {
+            const auto& s = spec[(size_t)l];
+            for (int k = 0; k < kFftLen; k++) work[(size_t)k] = s[(size_t)((k + m + kFftLen) % kFftLen)] * std::conj(code[(size_t)k]);
+            fft.inverse(work.data());
+            for (int p = 0; p < kPeriod; p++) power[(size_t)p] += std::norm(work[(size_t)p]);
+        }
+        for (int p = 0; p < kPeriod; p++) {
+            total += power[(size_t)p];
+            if (power[(size_t)p] > best) { best = power[(size_t)p]; bestBin = m; bestPhase = p; }
+        }
+        cells += kPeriod;
+    }
+    Acquired a;
+    if (!(total > 0) || best < 3.5 * total / cells) return a;
+    a.ok = true;
+    a.freq = bestBin * binHz;
+    a.tau = bestPhase;
+    // code phase over the first periods (the sum above is centred later, where a clock error has moved it)
+    double top = 0;
+    for (int off = -3; off <= 3; off++) {
+        double e = 0;
+        for (int l = 0; l < 4; l++) e += std::norm(despread(y, bestPhase + off + l * kPeriod, kPeriod, a.freq, fs, -2 * kPi * a.freq * l * kPeriod / fs));
+        if (e > top) { top = e; a.tau = bestPhase + off; }
+    }
+    // frequency: first from the quarters inside each bit, then from the turn between squared neighbouring bits
+    const double bitSecs = kPeriod / fs;
+    cf32 acc(0, 0);
+    for (int l = 0; l < kLooks; l++) {
+        cf32 q[4];
+        despread(y, a.tau + l * kPeriod, kPeriod, a.freq, fs, 0, q);
+        for (int i = 0; i < 3; i++) acc += q[i + 1] * std::conj(q[i]);
+    }
+    a.freq += std::arg(acc) / (2 * kPi * bitSecs / 4);
+    cf32 prev(0, 0), sq(0, 0);
+    for (int l = 0; l < kLooks; l++) {
+        const cf32 p = despread(y, a.tau + l * kPeriod, kPeriod, a.freq, fs, -2 * kPi * a.freq * l * bitSecs);
+        const cf32 d = p * std::conj(prev);
+        sq += d * d;
+        prev = p;
+    }
+    a.freq += 0.5 * std::arg(sq) / (2 * kPi * bitSecs);
+    return a;
+}
+}
+
+struct Rx::Impl {
+    double fs;   // after the matched filter: two samples per chip
+    bool async;
+    std::vector<float> mf;
+    std::vector<cf32> in, y;
+    std::future<Acquired> job;
+    Stats st;
+    double tau = 0, period = kPeriod, freq = 0, theta = 0;
+    cf32 prev{0, 0};
+    double m2 = 0, m4 = 0;
+    std::vector<float> soft;   // the last four frame lengths of differential decisions, positive for a zero
+    uint64_t nBits = 0, sinceFrame = 0, lastAt = 0;
+    Frame last;
+
+    Impl(double chipRateHz, bool a) : fs(2 * chipRateHz), async(a) {
+        for (int i = -kMfHalf; i <= kMfHalf; i++) mf.push_back((float)(rrc((double)i / kSps) / kSps));
+        reset();
+    }
+
+    void reset() {
+        if (job.valid()) job.wait();
+        job = std::future<Acquired>();
+        in.assign(kMfHalf, cf32(0, 0));
+        y.clear();
+        st = Stats();
+        unlock();
+    }
+
+    void unlock() {
+        st.acquired = false;
+        prev = cf32(0, 0);
+        m2 = m4 = 0;
+        soft.clear();
+        nBits = sinceFrame = lastAt = 0;
+        period = kPeriod;
+        theta = 0;
+    }
+
+    void filter(const cf32* x, size_t n) {
+        in.insert(in.end(), x, x + n);
+        size_t at = 0;
+        for (; at + mf.size() <= in.size(); at += kSps / 2) {
+            cf32 acc(0, 0);
+            for (size_t t = 0; t < mf.size(); t++) acc += in[at + t] * mf[t];
+            y.push_back(acc);
+        }
+        in.erase(in.begin(), in.begin() + (std::ptrdiff_t)std::min(at, in.size()));
+    }
+
+    void run(std::vector<Frame>& out) {
+        for (;;) {
+            if (!st.acquired) {
+                Acquired a;
+                if (job.valid()) {
+                    if (job.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+                    a = job.get();
+                } else {
+                    if (y.size() < kAcqLen) return;
+                    std::vector<cf32> window(y.begin(), y.begin() + (std::ptrdiff_t)kAcqLen);
+                    if (async) {
+                        job = std::async(std::launch::async, [w = std::move(window), rate = fs]() { return acquire(w, rate); });
+                        return;
+                    }
+                    a = acquire(window, fs);
+                }
+                st.searches++;
+                if (!a.ok) {
+                    y.erase(y.begin(), y.begin() + (std::ptrdiff_t)std::min(y.size(), (size_t)(kLooks / 2) * kPeriod));
+                    continue;
+                }
+                unlock();
+                st.acquired = true;
+                tau = a.tau;
+                freq = a.freq;
+            }
+            if (tau + period + 4 >= (double)y.size()) return;
+            bit(out);
+        }
+    }
+
+    void bit(std::vector<Frame>& out) {
+        const double bitSecs = period / fs;
+        const cf32 p = despread(y, tau, period, freq, fs, theta);
+        const double early = std::abs(despread(y, tau - 1, period, freq, fs, theta)), late = std::abs(despread(y, tau + 1, period, freq, fs, theta));
+        const cf32 d = p * std::conj(prev);
+        prev = p;
+        theta = std::fmod(theta - 2 * kPi * freq * bitSecs, 2 * kPi);
+        const double e = early + late > 0 ? (late - early) / (early + late) : 0.0;
+        period = std::clamp(period + 0.02 * e, kPeriod - 1.0, kPeriod + 1.0);
+        tau += period + 0.4 * e;
+        if (nBits > 0 && std::abs(d) > 0) {
+            const double turn = 0.5 * std::arg(d * d) / (2 * kPi * bitSecs);
+            freq += std::max(0.04, 1.0 / (double)(nBits + 8)) * turn;
+        }
+        const double power = std::norm(p), a = std::max(0.01, 1.0 / (double)(nBits + 1));
+        m2 += a * (power - m2);
+        m4 += a * (power * power - m4);
+        const double sig = std::sqrt(std::max(0.0, 2 * m2 * m2 - m4));
+        st.snrDb = (float)(10 * std::log10(std::max(sig, 1e-9 * m2 + 1e-30) / std::max(m2 - sig, 1e-3 * m2 + 1e-30)));
+        st.offsetHz = freq;
+        st.clockPpm = (kPeriod / period - 1.0) * 1e6;
+        nBits++;
+        st.bits++;
+        sinceFrame++;
+        soft.push_back(d.real() / (float)std::max(m2, 1e-30));
+        if (soft.size() > (size_t)(kRepeat * kFrameBits)) soft.erase(soft.begin());
+        frameCheck(out);
+        // what has been despread is no longer needed
+        if (tau > 4.0 * kPeriod) {
+            const size_t drop = (size_t)tau - 8;
+            y.erase(y.begin(), y.begin() + (std::ptrdiff_t)std::min(drop, y.size()));
+            tau -= (double)drop;
+        }
+        if (sinceFrame > (uint64_t)(3 * kRepeat * kFrameBits)) unlock();
+    }
+
+    // the wrong bits in the unique word that starts at `from`, against whichever of the two is closer
+    int uwErrors(size_t from, bool& second) const {
+        int n = 0;
+        for (int i = 0; i < kUwBits; i++) n += (soft[from + (size_t)i] < 0) != (bool)(kUw >> (kUwBits - 1 - i) & 1);
+        second = n > kUwBits / 2;
+        return second ? kUwBits - n : n;
+    }
+
+    // does a frame end with this bit? The copy alone first, then with the earlier copies of it added
+    void frameCheck(std::vector<Frame>& out) {
+        if (soft.size() < (size_t)kFrameBits) return;
+        const size_t from = soft.size() - kFrameBits;
+        bool second = false;
+        if (uwErrors(from, second) > 3) return;
+        float sum[kFrameBits] = {};
+        int copies = 0;
+        for (int r = 0; r < kRepeat && (size_t)(r * kFrameBits) <= from; r++) {
+            const size_t at = from - (size_t)(r * kFrameBits);
+            bool s = false;
+            if (uwErrors(at, s) > 5 || s != second) break;
+            for (int i = 0; i < kFrameBits; i++) sum[i] += soft[at + (size_t)i];
+            copies++;
+            uint8_t hard[kFrameBits];
+            for (int i = 0; i < kFrameBits; i++) hard[i] = sum[i] < 0;
+            Frame f;
+            if (!parseFrame(hard, f)) continue;
+            sinceFrame = 0;
+            const bool repeat = st.frames > 0 && nBits - lastAt < (uint64_t)(kRepeat * kFrameBits) && f.guid == last.guid && f.second == last.second &&
+                                f.fields[0].info == last.fields[0].info && f.fields[1].info == last.fields[1].info;
+            if (!repeat) {
+                st.frames++;
+                st.report.add(f);
+                out.push_back(f);
+                last = f;
+                lastAt = nBits;
+            }
+            return;
+        }
+        if (copies == kRepeat) st.badFrames++;
+    }
+};
 
 Rx::Rx(double chipRateHz, bool async) : p_(std::make_unique<Impl>(chipRateHz, async)) {}
-Rx::~Rx() { if (p_->jobRunning && p_->job.valid()) p_->job.wait(); }
-Stats Rx::stats() const { return p_->st; }
-void Rx::reset() {
-    if (p_->jobRunning && p_->job.valid()) p_->job.wait();
-    const double cr = p_->chipRateHz; const bool as = p_->async;
-    p_ = std::make_unique<Impl>(cr, as);
-}
-
+Rx::~Rx() = default;
 void Rx::push(const cf32* x, size_t n, std::vector<Frame>& out) {
-    Impl& I = *p_;
-    I.buf.insert(I.buf.end(), x, x + n);
-    I.total += (long long)n;
-    if (I.jobRunning && I.job.valid() && I.job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) I.finishJob(I.job.get());
-    if (I.tracking) {
-        while (I.trackBit(out)) {}
-        I.trim();
-    } else if (!I.jobRunning) {
-        I.startJob();
-        if (I.tracking) { while (I.trackBit(out)) {} }
-        I.trim();
-    } else I.trim();
+    p_->filter(x, n);
+    p_->run(out);
 }
+Stats Rx::stats() const { return p_->st; }
+void Rx::reset() { p_->reset(); }
 
-} // namespace dvbcid
-} // namespace dect2
+}
+}

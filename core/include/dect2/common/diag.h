@@ -18,7 +18,7 @@
 // Debug diagnostics are on when verbose logging is (View > Verbose logging on the desktop, Settings > Verbose logging on Android), when the
 // environment variable ONAIR_DEBUG_DIAG is set to anything but 0 or empty, or after diag::setDebug(true).
 //
-// Include this header from .cpp files only, never from a header: core/src/dvbs/dvbs_sf.cpp (third-party code) has its own identifier DIAG.
+// Include this header from .cpp files only, never from a header: it defines the macro DIAG, which would replace that name in any code included after it.
 #pragma once
 #include "dect2/common/verbose_log.h"
 #include <atomic>
