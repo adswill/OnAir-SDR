@@ -79,10 +79,11 @@ int main() {
 
     BitRows rows;
     CHECK(BitRows::parse("{24}0xa9878c", rows) && rows.size() == 1 && rows[0].size() == 24, "parse");
-    CHECK(BitRows::parse("{36}6a80d6f2f/{36}6a80d6f2f {36}6a80d6f2f{5}ff", rows) && rows.size() == 4 && rows[3].size() == 5, "parse rows");
+    CHECK(BitRows::parse("{36}6a80d6f2f/{36}6a80d6f2f {36}6a80d6f2f{5}ff", rows) && rows.size() == 5 && rows[1].empty() && rows[4].size() == 5, "parse rows");
     CHECK(rows.countEqual(0) == 3 && rows.findRepeated(3, 36) == 0 && rows.findRepeated(4, 1) == -1, "repeats");
-    CHECK(rows.code() == "{36}6a80d6f2f/{36}6a80d6f2f/{36}6a80d6f2f/{5}f8", "print %s", rows.code().c_str());
+    CHECK(rows.code() == "{36}6a80d6f2f/{0}0/{36}6a80d6f2f/{36}6a80d6f2f/{5}f8", "print %s", rows.code().c_str());
     CHECK(BitRows::parse("ab/ac/a", rows) && rows.findRepeatedPrefix(3, 4) == 0 && rows.findRepeatedPrefix(2, 8) == -1, "prefix");
+    CHECK(BitRows::parse("/{8}ab/", rows) && rows.size() == 4 && rows[2].size() == 8 && rows[3].empty(), "slashes at the ends");
     CHECK(!BitRows::parse("{4", rows) && !BitRows::parse("zz", rows), "bad text");
 
     BitRows many;

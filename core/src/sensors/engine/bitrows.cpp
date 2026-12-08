@@ -224,19 +224,21 @@ bool BitRows::parse(const std::string& text, BitRows& out) {
     Row row;
     long length = -1;
     bool digits = false;
+    bool slash = false;   // a '/' opened the current row, so a '{' after it opens yet another one
     auto close = [&] {
         if (length >= 0) row.resize((unsigned)length);
         out.append(std::move(row));
         row = Row();
         length = -1;
         digits = false;
+        slash = false;
     };
     for (size_t i = 0; i < text.size(); i++) {
         const char c = text[i];
         if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
-        if (c == '/') { close(); continue; }
+        if (c == '/') { close(); slash = true; continue; }
         if (c == '{') {
-            if (digits || length >= 0) close();
+            if (digits || length >= 0 || slash) close();
             length = 0;
             size_t k = i + 1;
             for (; k < text.size() && text[k] >= '0' && text[k] <= '9'; k++) {
@@ -255,7 +257,7 @@ bool BitRows::parse(const std::string& text, BitRows& out) {
         row.appendNibble((unsigned)v);
         digits = true;
     }
-    if (digits || length >= 0) close();
+    if (digits || length >= 0 || slash) close();
     return true;
 }
 
