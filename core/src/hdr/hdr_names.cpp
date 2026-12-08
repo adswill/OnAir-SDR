@@ -16,6 +16,11 @@ const char* hdr::mimeName(uint32_t mime) {
     case kMimePng: return "PNG image";
     case kMimeTtnTraffic: return "TTN traffic";
     case kMimeTtnWeather: return "TTN weather";
+    case kMimeNavteqTraffic: return "NAVTEQ traffic";
+    case kMimeHereTpeg: return "HERE TPEG traffic";
+    case kMimeHereImages: return "HERE traffic images";
+    case kMimeHdTmc: return "HD TMC traffic";
+    case kMimeTtnTpeg1: case kMimeTtnTpeg2: case kMimeTtnTpeg3: return "TTN TPEG traffic";
     default: return "";
     }
 }
@@ -54,6 +59,7 @@ const char* hdrDataTypeName(int type) {
     case 263: return "Service maintenance";
     case 264: return "HD Radio system services";
     case 265: return "Audio-related objects";
+    case 511: return "Special tests";
     default: return "";
     }
 }

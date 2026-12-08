@@ -5,6 +5,7 @@
 #include "hdr_lot.h"
 #include "hdr_names.h"
 #include "hdr_psd.h"
+#include "hdr_sig.h"
 #include "hdr_sis.h"
 #include "hdr_tel.h"
 #include <cstdint>
@@ -18,15 +19,6 @@
 namespace dect2 { namespace hdr {
 
 class HdcAudio;
-
-struct SigService {
-    bool audio = true;
-    int number = 1;
-    std::string name;
-    struct Comp { bool audio; int id; int port; int type; uint32_t mime; int sdType; };
-    std::vector<Comp> comps;
-};
-std::vector<uint8_t> sigTable(const std::vector<SigService>& services);
 
 class L2Decoder {
 public:
