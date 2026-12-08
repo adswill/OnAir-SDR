@@ -53,6 +53,7 @@ int main() {
     TxRequest r;
     r.modeId = "olivia";
     r.text = msg;
+    r.basebandSink = true;   // 48 kHz IQ, as for a file or sound card: a radio's minimum rate does not apply
     r.opt["kbd.tones"] = 8;
     r.opt["kbd.bw"] = 500;
     const TxModeSpec* m = txModeById(r.modeId);
@@ -63,6 +64,7 @@ int main() {
     r.loop = false;
     auto one = makeTxGenerator(*m, r, kRate, err);
     check(one != nullptr, "one-pass generator");
+    if (!one) printf("     %s\n", err.c_str());
     if (!one) return 1;
     const auto a1 = run(*one, 600);
     const double len1 = (double)a1.size() / 8000;
@@ -84,7 +86,7 @@ int main() {
 
     // FT8 with repeat off starts where the clock is in the 15 s slot (the signal begins 0.5 s into a slot)
     TxRequest f;
-    f.modeId = "ft8"; f.callsign = "LY0AIR"; f.grid = "KO24"; f.loop = false;
+    f.modeId = "ft8"; f.callsign = "LY0AIR"; f.grid = "KO24"; f.loop = false; f.basebandSink = true;
     const TxModeSpec* fm = txModeById(f.modeId);
     if (!fm) { printf("FAIL no ft8 mode\n"); return 1; }
     auto clock = [] { return std::fmod(std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(), 15.0); };
