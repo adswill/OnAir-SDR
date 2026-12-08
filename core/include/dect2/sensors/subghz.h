@@ -32,6 +32,7 @@ public:
 
     void push(int bit);
     void pushBits(uint32_t value, unsigned count);          // the low `count` bits of value, highest first
+    void appendNibble(unsigned value);                      // four bits of typed code text, not subject to the noise cut
     void truncate(unsigned bits);
     void resize(unsigned bits);                             // truncates, or pads with zeros
     void clear() { truncate(0); }
