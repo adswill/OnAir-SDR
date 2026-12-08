@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/file_done.h"
 #include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/audio/audio_rec.h"
@@ -115,6 +116,11 @@ struct AudioRecorder::Impl {
         fflush(f);
         sinceSync = 0;
     }
+    void noteDone() {
+        std::string p;
+        { std::lock_guard<std::mutex> lk(statMu); p = path; }
+        dect2::filedone::done(p, "audio");
+    }
     void closeFile() {
         if (!f && !pend.empty() && !failed.load()) openFile();
         if (!f) { pend.clear(); return; }
@@ -126,6 +132,7 @@ struct AudioRecorder::Impl {
         fflush(f);
         closedBytes.fetch_add(fileSize()); liveBytes = 0;
         fclose(f); f = nullptr;
+        noteDone();
     }
     void flushPend() {
         if (!f || pend.empty()) return;
@@ -151,6 +158,7 @@ struct AudioRecorder::Impl {
         fflush(f); fseek(f, 0, SEEK_SET); wavHeader(); fseek(f, 0, SEEK_END); fflush(f);
         closedBytes.fetch_add(fileSize()); liveBytes = 0;
         fclose(f); f = nullptr;
+        noteDone();
     }
     void emit(const std::vector<float>& blk) {
         if (failed.load()) return;

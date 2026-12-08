@@ -51,6 +51,9 @@ struct Extension {
     std::function<void()> settingsPanel;              // ... with this panel
     std::function<void(const FileInfo&)> pictureSaved;
     std::function<void(const FileInfo&)> exportWritten;
+    // any thread, must not block; also in onair-server (without audio). kind: "audio" (broadcast radio only), "iq", "log" or "logbook".
+    // A log or logbook is reported again each time it is rewritten.
+    std::function<void(const FileInfo&)> fileCompleted;
     std::function<void(const EventNote&)> event;      // any thread; must not block
     std::function<bool(UpdateNotice&)> updateNotice;
     // onair-server
@@ -78,6 +81,9 @@ inline bool exportShareable(const std::string& kind) {
     for (const char* k : ok) if (kind == k) return true;
     return false;
 }
+
+// Audio is handed over only when it was recorded in a broadcast radio mode (ids of dect2::recordingModeId).
+inline bool broadcastMode(const std::string& id) { return id == "fm" || id == "dab" || id == "drm" || id == "hdradio"; }
 
 inline bool privateType(const std::string& type) {
     for (const char* p : {"msg.", "pager.", "voice.", "session."}) if (type.compare(0, std::strlen(p), p) == 0) return true;

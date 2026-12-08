@@ -18,6 +18,7 @@ void onairExtensionRegister(onair_ext::Extension& e) {
     e.settingsPanel = [] { extSeen()["settingsPanel"]++; };
     e.pictureSaved = [](const onair_ext::FileInfo& f) { extSeen()["pictureSaved"]++; extLast() = f.kind; };
     e.exportWritten = [](const onair_ext::FileInfo& f) { extSeen()["exportWritten"]++; extLast() = f.kind; };
+    e.fileCompleted = [](const onair_ext::FileInfo& f) { extSeen()["fileCompleted"]++; extLast() = f.kind + " " + f.path; };
     e.event = [](const onair_ext::EventNote& n) { extSeen()["event"]++; extLast() = n.label; };
     e.updateNotice = [](onair_ext::UpdateNotice& n) { extSeen()["updateNotice"]++; n.text = "test notice"; return true; };
     e.command = [](int argc, char** argv, const onair_ext::Host&) {

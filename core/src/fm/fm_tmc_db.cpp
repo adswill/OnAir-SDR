@@ -5,6 +5,7 @@
 // The column names below are those of ISO 14819-2 / -3 event lists, the LCL lists (German BASt and others) and the TISA location table
 // exchange format as they are commonly published; they are recognised loosely (case, spaces and punctuation ignored) and the content
 // decides where the names say nothing.
+#include "dect2/common/file_done.h"
 #include "dect2/fm/tmc_db.h"
 #include "dect2/common/text_charset.h"
 #include "dect2/common/timecompat.h"
@@ -662,13 +663,13 @@ std::string piText(int pi) { char b[8]; snprintf(b, sizeof b, "%04X", pi & 0xFFF
 }
 
 Log::~Log() {
-    if (csv_) fclose(csv_);
+    if (csv_) { fclose(csv_); dect2::filedone::done(base_ + ".csv", "log"); }
     if (txt_) fclose(txt_);
 }
 
 void Log::setPath(const std::string& basePath) {
     if (basePath == base_) return;
-    if (csv_) { fclose(csv_); csv_ = nullptr; }
+    if (csv_) { fclose(csv_); csv_ = nullptr; dect2::filedone::done(base_ + ".csv", "log"); }
     if (txt_) { fclose(txt_); txt_ = nullptr; }
     base_ = basePath;
     err_.clear();

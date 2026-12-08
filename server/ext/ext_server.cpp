@@ -3,6 +3,7 @@
 
 // Compiled only with an extension module (CMake adds it when ONAIR_EXT_DIR is set).
 #include "ext_server.h"
+#include "dect2/common/file_done.h"
 #include "dect2/ext/extension.h"
 
 namespace serverext {
@@ -21,6 +22,11 @@ const onair_ext::Host& host(const std::string& configDir, const std::string& ver
     return h;
 }
 
+// no audio: the server cannot tell what a recording holds
+void fileDone(const std::string& path, const char* kind) {
+    if (std::string(kind) != "audio") onair_ext::extension().fileCompleted({path, "", kind});
+}
+
 }  // namespace
 
 int command(int argc, char** argv, const std::string& configDir, const std::string& version) {
@@ -30,11 +36,13 @@ int command(int argc, char** argv, const std::string& configDir, const std::stri
 
 void start(const std::string& configDir, const std::string& version) {
     auto& e = onair_ext::extension();
+    if (e.fileCompleted) dect2::filedone::listener = fileDone;
     if (e.serverStart) e.serverStart(host(configDir, version));
 }
 
 void stop() {
     auto& e = onair_ext::extension();
+    dect2::filedone::listener = nullptr;
     if (e.serverStop) e.serverStop();
 }
 

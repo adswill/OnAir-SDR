@@ -4,7 +4,9 @@
 // The extension interface with the test module compiled in: every hook reaches it, and private things do not.
 #include "module/seen.h"
 #include "dect2/automation/engine.h"
+#include "dect2/common/file_done.h"
 #include "dect2/ext/extension.h"
+#include "dect2/ham/ham_log.h"
 #include "server/ext/ext_server.h"
 #include "core/src/net/netcompat.h"
 #include <atomic>
@@ -155,7 +157,17 @@ int main() {
     CHECK(serverext::command(2, own, dir, "test") == 0);
     CHECK(serverext::command(2, other, dir, "test") == -1);
     serverext::start(dir, "test");
+    // finished files: a real writer reports its file; audio is kept back by the server
+    std::string err;
+    const std::string adi = dir + "/log.adi";
+    CHECK(dect2::ham::Logbook().save(adi, err));
+    CHECK(extSeen()["fileCompleted"] == 1 && extLast() == "logbook " + adi);
+    dect2::filedone::done("a.wav", "audio");
+    CHECK(extSeen()["fileCompleted"] == 1);
+    CHECK(onair_ext::broadcastMode("fm") && !onair_ext::broadcastMode("p25") && !onair_ext::broadcastMode("dvb"));
     serverext::stop();
+    dect2::filedone::done("b.sigmf-data", "iq");
+    CHECK(extSeen()["fileCompleted"] == 1);
     for (const char* k : {"command", "serverStart", "host", "serverStop"}) CHECK(extSeen()[k] == 1);
     std::filesystem::remove_all(dir);
 
