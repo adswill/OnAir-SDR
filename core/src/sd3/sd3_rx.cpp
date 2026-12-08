@@ -288,7 +288,9 @@ struct Sd3Receiver::Impl {
         auto frameCb = [this](const uint8_t* f) { onFrame(f); };
         for (auto& d : def) { d.onFrame = frameCb; d.configure(link.sync, 32, link.frameBits, 3, 9); d.hits = 0; }
         defUse = -1;
-        if (mdl) for (auto& d : def) d.configure(0x0BEBCC80u, 32, 464 * 8, 3, 9);
+        // MDL frames carry no check of their own and a 32 bit word within three errors turns up in noise several times a second: a frame
+        // counts only when the next sync word follows it where it should
+        if (mdl) for (auto& d : def) { d.configure(0x0BEBCC80u, 32, 464 * 8, 3, 5); d.setConfirm(true); }
         if (gvar) { def[0].configure(kGvarSync, 64, kGvarBytes * 8, 6, 14, false); gvarSoftSetup(); }
         sensor = P == kSd3GoesSd;
         if (sensor) {

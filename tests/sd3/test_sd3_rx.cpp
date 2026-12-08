@@ -57,6 +57,8 @@ int main(int argc, char** argv) {
     }
     if (want("mdl")) {
         auto r = run(kSd3Mdl, 0, 3e6, 2, 18, -4000); show("MDL 18 dB -4 kHz", r); CHECK(r.t.blocksOk >= 40, "mdl %llu", (unsigned long long)r.t.blocksOk);
+        // noise alone gives no frames (the sync word is found in it by chance several times a second)
+        auto q = run(kSd3Mdl, 0, 3e6, 10, -40, 0); show("MDL noise only", q); CHECK(q.t.blocksOk == 0, "mdl frames out of noise: %llu", (unsigned long long)q.t.blocksOk);
     }
     if (want("cdas")) {
         auto r = run(kSd3Cdas, 0, 8e6, 0.5, 18, 8000); show("CDAS 18 dB", r); CHECK(r.t.blocksOk >= 60, "cdas %llu", (unsigned long long)r.t.blocksOk);
