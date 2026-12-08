@@ -46,3 +46,11 @@ covered from the first burst. A burst decoded by several channels counts once.
   `railway_locomotive.cpp`: locomotive codes.
 - `core/src/railway/railway_modem.cpp`, `railway_rx.cpp`, `railway_gen.cpp`: demodulator, receivers, test signal.
 - Tests: `tests/railway`. No off-air KLW or TDCS recordings are in the repository.
+
+## Thanks
+
+- frank-1225, [railair-terminal](https://github.com/frank-1225/railair-terminal): the starting point of these modes and the
+  locomotive code facts.
+- Alex L Manstein, CRRD (MIT): TDCS / KLW layouts; notice in [LICENSES/CRRD-MIT.txt](../LICENSES/CRRD-MIT.txt).
+- [undef-i/LBJ_Console](https://github.com/undef-i/LBJ_Console) and
+  [MisakaXing/RP2040-Based-LBJ-Receiver](https://github.com/MisakaXing/RP2040-Based-LBJ-Receiver): LBJ field layout.

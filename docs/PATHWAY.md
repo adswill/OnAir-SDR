@@ -2814,3 +2814,7 @@ Cause: four mode table rows had no subtitle, and 5.1's tr(nullptr) returned null
 ## 2026-12-08: integ-52 merges (satdata, dvbsx, timing, uat)
 
 Merged own52-satdata, own52-dvbsx, own52-timing and own52-uat; credits reworded for the parts now written from the specifications. The own52-dev sensor branches are combined separately. own52-dvbsip is not in integ-52.
+
+## 2026-12-08: integ-52 merges (atscmmt, railway, squelch)
+
+Merged own52-atscmmt, own52-railway and feat52-squelch: new ATSC 3.0 MMTP and service guide code, new LBJ / KLW / TDCS code, tone squelch (CTCSS / DCS) in the General receiver. Railway credits reworded as thanks. Checked by lint only; CI runs on the push.
