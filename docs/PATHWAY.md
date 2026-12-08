@@ -2776,3 +2776,9 @@ First test against a real SimTX: it connected, then dropped after 3 s with SimTX
 ## 2026-12-08 DRM smoothness limits after the AAC section fix
 
 `drm_smooth` failed on two cases after the section coding fix. A 200-seed comparison with `integ-52` showed no difference beyond sampling noise, so the fixed seed was a bad draw for the new stream. Set the two cases' limits again by the test's 1.5-times rule (docs/DRM-AUDIT.md). A first attempt (running them over 300 s) did not work and was reverted.
+
+## 2026-12-08 5.2 overnight wrap-up (not released)
+
+- Merged: KiwiSDR fake-server fix (Windows) and the swarm pairing race (token saved before OK; also in 5.1).
+- Mode search click-through run hidden on macOS: about 2,300 queries in each of the new and classic interfaces, no crash; stopped by a 240 s limit, not run to the end.
+- Not released: full tests not finished, Skywave engine not in the packages (feat52-engine is local only), SKYWAVE_DEFAULT_SERVER not set, Windows/Linux engine untested, version still 5.1.
