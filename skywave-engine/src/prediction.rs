@@ -478,6 +478,12 @@ mod tests {
         let m = p.coverage_map(tx, 14.1, 12.0, 10.0, 10.0);
         let near = m[9 * 36 + 18];
         let max = m.iter().cloned().fold(0.0_f32, f32::max);
+        let k = m.iter().position(|&v| v == max).unwrap();
+        let at = LatLon::new(-85.0 + 10.0 * (k / 36) as f64, -175.0 + 10.0 * (k % 36) as f64);
+        for to in [at, LatLon::new(5.0, 5.0)] {
+            let o = compute(&ep(tx, 100.0, Antenna::default()), &ep(to, 100.0, Antenna::default()), 14.1, &p.env(12.0));
+            eprintln!("DBG {to:?} {} hops {} loss {:.1} muf {:.2} el {:.1} p {:.3}", o.mode, o.hops, o.loss_db, o.muf_mhz, o.elevation_deg, o.open_probability);
+        }
         assert!(near >= max - 1e-6 && near > 0.5, "near {near} max {max}");
     }
 
