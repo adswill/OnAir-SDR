@@ -368,7 +368,7 @@ cubesat_ao40	0.1	0.2	0.0
 cubesat_chain	7.6	7.2	7.0
 cubesat_db	0.3	0.5	0.3
 cubesat_engine	6.5	7.4	7.3
-cubesat_grsat	6.0	8.1	4.3
+cubesat_setup	6.0	8.1	4.3
 cubesat_more	0.8	0.5	0.6
 cubesat_narrow	81.2	52.6	52.8
 cubesat_proto	0.1	0.1	0.0

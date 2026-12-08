@@ -6,7 +6,7 @@
 #include "dect2/cubesat/cubesat_rx.h"
 #include "dect2/results/results_io.h"
 #include "dect2/cubesat/cubesat_tel.h"
-#include "dect2/cubesat/cubesat_grsat.h"
+#include "dect2/cubesat/cubesat_setup.h"
 #include "dect2/cubesat/cubesat_more.h"
 #include "dect2/common/mathconst.h"
 #include "dect2/net/feeds.h"
@@ -196,6 +196,11 @@ struct ExtraPath {
     pktdemod::FskSlicer g3, plain;
     AsmFramer framer;
     MoreHunter more;
+    // paths of a tracked satellite only
+    bool unscrambled = false;     // also AX.25 without the G3RUH scrambler (`ax`)
+    bool axOnly = false;          // the baud rate has fixed slicers already: run `ax` alone
+    bool checkedOnly = false;     // no framing named: only frames with a checksum or error correction
+    pktdemod::FskSlicer ax;
 };
 
 } // namespace
@@ -225,7 +230,7 @@ struct CubesatReceiver::Impl {
     ExtraPath diff9600, diff4800;
     bool diffOn = true;
     std::vector<std::unique_ptr<ExtraPath>> trackPaths;   // one per baud rate / audio carrier of the tracked satellite the fixed ones miss
-    const GrTx* trackTx = nullptr;
+    const TxEntry* trackTx = nullptr;
     MoreConfig moreCfg;
 
     // naming and options (set from the interface thread under procMu)
@@ -303,7 +308,7 @@ struct CubesatReceiver::Impl {
         std::vector<ExtraPath*> eps{&afskPath, &narrow9600, &narrow4800, &narrowU482c, &diff9600, &diff4800};
         diff9600.dd.reset(); diff4800.dd.reset();
         for (auto& tp : trackPaths) eps.push_back(tp.get());
-        for (ExtraPath* ep : eps) { ep->af.reset(); ep->lp.reset(); ep->g3.reset(); ep->plain.reset(); ep->framer.reset(); ep->more.reset(); }
+        for (ExtraPath* ep : eps) { ep->af.reset(); ep->lp.reset(); ep->g3.reset(); ep->plain.reset(); ep->framer.reset(); ep->more.reset(); ep->ax.reset(); }
         nextReport = 0;
         recent.clear(); fails.clear();
         for (auto& f : frames) f.timeSec -= t.timeSec;   // the frames stay (clearResults): the clock starts again
@@ -457,20 +462,19 @@ struct CubesatReceiver::Impl {
         ep.more.configure(moreCfg);
         ExtraPath* p = &ep;
         ep.plain.bitSink = [p](int b) { p->framer.bit(b); p->more.push(b ? 1.f : -1.f); p->plain.locked = p->framer.inFrame() || p->more.busy(); };
-        ep.more.onFrame = [this, p](const MoreFrame& m) { onMore(m, p->baud, p->plain.pos, p->quiet); };
-        ep.framer.done = [this, p](bool cc, std::vector<uint8_t>& body, int flags, bool gf) { onAsmAt(p->plain.pos, p->baud, cc, body, flags, gf, !p->quiet); };
+        ep.more.onFrame = [this, p](const MoreFrame& m) {
+            if (p->checkedOnly && m.framing == U482c && m.rsErrors < 0) return;   // sent without Reed-Solomon: nothing checks it
+            onMore(m, p->baud, p->plain.pos, p->quiet || p->checkedOnly);
+        };
+        ep.framer.done = [this, p](bool cc, std::vector<uint8_t>& body, int flags, bool gf) { onAsmAt(p->plain.pos, p->baud, cc, body, flags, gf, !p->quiet, p->checkedOnly); };
         ep.g3.hdlc.setCallback([this, p](const std::vector<uint8_t>& d, bool ok) { onHdlc(Ax25G3ruh, p->baud, p->diff ? 3 : p->quiet ? 2 : 1, d, ok, p->g3.pos); });
     }
-    // the satellite the pass planner follows: its transmitter from the gr-satellites table chooses the framing parameters and, when the fixed
-    // demodulators do not cover its baud rate, an extra one
+    // the satellite the pass planner follows: its entries in the transmitter table add demodulators for what the fixed ones do not cover (other
+    // baud rates, AX.25 without the scrambler) and choose the Mobitex form
     void setupTracked() {
-        trackTx = trackedNorad > 0 ? grsatChoose(trackedNorad, dialHz) : nullptr;
+        trackTx = trackedNorad > 0 ? chooseTx(trackedNorad, dialHz) : nullptr;
         MoreConfig c;
-        if (trackTx) {
-            const int fr = grsatFraming(*trackTx);
-            if (fr == CcsdsConcat) c.concatParams = grsatConcat(*trackTx);
-            if (fr == Mobitex) c.mobitexVariant = grsatMobitexVariant(*trackTx);
-        }
+        if (trackTx) c.mobitexVariant = mobitexVariantFor(*trackTx);
         moreCfg = c;
         for (auto& m : more) m.configure(c);
         afskPath.more.configure(c);
@@ -478,23 +482,36 @@ struct CubesatReceiver::Impl {
         diff9600.more.configure(c); diff4800.more.configure(c);
         trackPaths.clear();
         if (!trackTx || !isReadyFs()) return;
-        // every decodable transmitter of the satellite on this dial (SPUTNIX satellites send 1200 .. 9600 baud on one frequency)
-        for (const GrTx* t : grsatFor(trackedNorad)) {
-            if (!grsatReceiverDecodes(*t) || (dialHz > 0 && std::fabs((double)t->hz - dialHz) > 50e3)) continue;
-            const bool afsk = std::string(t->modulation) == "AFSK";
-            const int fr = grsatFraming(*t);
+        // every receivable transmitter of the satellite on this dial (some send several baud rates on one frequency)
+        for (const TxEntry* t : txFor(trackedNorad)) {
+            if (!receiverDecodes(*t) || (dialHz > 0 && std::fabs(t->hz - dialHz) > 50e3)) continue;
+            if (t->mod == ModAfsk) continue;   // the Bell 202 and GOMspace audio paths always run
             const int b = t->baud;
-            const double af = afsk ? t->afCarrier : 0;
-            if (afsk && (fr == Ax25Afsk1200 || (b == 4800 && t->afCarrier == 3600))) continue;   // the Bell 202 / GOMspace paths
-            if (!afsk && (b == 9600 || b == 4800)) continue;                                       // the fixed slicers
+            const bool fixed = b == 9600 || b == 4800, unscrambled = maybeUnscrambledAx25(*t), stated = statedFraming(*t) >= 0;
+            if (fixed && !unscrambled) continue;
             bool have = false;
-            for (auto& tp : trackPaths) have |= tp->baud == b && (tp->audio ? tp->af.fc : 0) == af;
+            for (auto& tp : trackPaths)
+                if (tp->baud == b) {
+                    have = true;
+                    if (unscrambled && !tp->unscrambled) addUnscrambled(*tp);
+                }
             if (have || trackPaths.size() >= 4) continue;
             trackPaths.push_back(std::make_unique<ExtraPath>());
             ExtraPath& ep = *trackPaths.back();
-            setupPath(ep, b, af, !afsk && (fr == Ax25G3ruh), t->sat);
-            if (t->framing == GrFraming::Ax25) ep.g3.descramble = false;   // plain NRZI AX.25 on FSK
+            ep.checkedOnly = !stated;
+            ep.axOnly = fixed;
+            const std::vector<int> fr = txFramings(*t);
+            const bool scrambled = !fixed && std::find(fr.begin(), fr.end(), (int)Ax25G3ruh) != fr.end();
+            setupPath(ep, b, 0.0, scrambled, t->name);
+            if (unscrambled) addUnscrambled(ep);
         }
+    }
+    void addUnscrambled(ExtraPath& ep) {
+        ep.unscrambled = true;
+        ep.ax.baud = ep.baud; ep.ax.descramble = false; ep.ax.init(0.70f, 0.80f);
+        ExtraPath* p = &ep;
+        // variant 3: the AX.25 checksum only (no Reed-Solomon fallback), failures not counted
+        ep.ax.hdlc.setCallback([this, p](const std::vector<uint8_t>& d, bool ok) { onHdlc(Ax25G3ruh, p->baud, 3, d, ok, p->ax.pos); });
     }
     bool isReadyFs() const { return fs > 0; }
     void runPath(ExtraPath& ep, const std::vector<float>& disc) {
@@ -504,6 +521,8 @@ struct CubesatReceiver::Impl {
         ep.f.clear();
         ep.lp.process(src->data(), src->size(), ep.f);
         if (ep.f.empty()) return;
+        if (ep.unscrambled) ep.ax.process(ep.f.data(), ep.f.size());
+        if (ep.axOnly) return;
         if (ep.hdlc) ep.g3.process(ep.f.data(), ep.f.size());
         ep.plain.process(ep.f.data(), ep.f.size());
     }
@@ -537,11 +556,11 @@ struct CubesatReceiver::Impl {
         }
         accept(std::move(f), tt);
     }
-    void onAsmAt(int64_t tt, int baud, bool cc, std::vector<uint8_t>& body, int flags, bool golayFailed, bool countFail = true) {
+    void onAsmAt(int64_t tt, int baud, bool cc, std::vector<uint8_t>& body, int flags, bool golayFailed, bool countFail = true, bool checkedOnly = false) {
         if (golayFailed) { if (countFail) fail(tt); return; }
         // a narrow path takes only AX100 Mode 5 frames with Reed-Solomon: without it the frame has no check at all (the Golay length only), and a
         // second hunter would double the frames such a framing finds in noise
-        if (!countFail && !cc && !(flags & kAx100Rs)) return;
+        if ((!countFail || checkedOnly) && !cc && !(flags & kAx100Rs)) return;
         CubeFrame f;
         f.baud = baud;
         int rsErr = -1;
@@ -574,7 +593,7 @@ struct CubesatReceiver::Impl {
         t.tracked = trackedName; t.trackedNorad = trackedNorad;
         t.trackedSetup = "";
         if (trackTx) {
-            t.trackedSetup = grsatDescribe(*trackTx);
+            t.trackedSetup = describeTx(*trackTx);
             for (size_t k = 0; k < trackPaths.size(); k++) t.trackedSetup += (k ? ", " : "; own demodulators: ") + std::to_string(trackPaths[k]->baud) + " baud" + (trackPaths[k]->audio ? " AFSK" : "");
         }
         if (t.state != lastState) {
@@ -635,7 +654,7 @@ void CubesatReceiver::setTracked(int norad, const std::string& name) {
     std::lock_guard<std::mutex> lk(p_->procMu);
     p_->trackedNorad = norad; p_->trackedName = norad > 0 ? name : "";
     p_->setupTracked();
-    if (p_->trackTx) p_->say("CubeSat: set up for " + p_->trackedName + ": " + grsatDescribe(*p_->trackTx));
+    if (p_->trackTx) p_->say("CubeSat: set up for " + p_->trackedName + ": " + describeTx(*p_->trackTx));
 }
 void CubesatReceiver::setForwardKiss(bool on) { std::lock_guard<std::mutex> lk(p_->procMu); p_->forwardKiss = on; }
 void CubesatReceiver::setCcsdsLength(int bytes) {
