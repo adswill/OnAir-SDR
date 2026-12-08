@@ -31,6 +31,10 @@ The server address is the engine's business: the environment variable `SKYWAVE_S
 ## Engine to OnAir
 - `{"type":"hello","token","version":1}`
 - `{"type":"status","link":"connecting"|"online"|"offline","reasonCode","reason","callsign","signedIn","canTransmit","onAir","playersOnline","smeterDbm","rxSite"}` about 4 times a second
+  While a try to connect has failed, `link` is "offline", `reason` says why in English and `reasonCode` is
+  "too-many-connections" (HTTP 429), "banned" (403), "full" (503: room full, budget used or switched off) or
+  "server-unreachable" (anything else); the other codes are listed below. The engine keeps trying, at most 30 s apart.
+  A link that has been silent for 65 s (a ping goes every 20 s), or a computer that slept, counts as lost.
 - `{"type":"sites","list":[{"id","name","lat","lon","rtlPort"}]}` after hello
 - `{"type":"stations","list":[{"id","name","kind","mode","freqHz","lat","lon","powerW","signalDbm","snrDb","distanceKm","bearingDeg","onAir"}]}` once a second, strongest first, as heard at the receive site; kind includes "satellite"
   Other players on the air are entries here with kind "player", id `player:<n>` and also `grid`; `onAir` false means nothing of
@@ -77,6 +81,7 @@ running transmission's frequency, else the last one sent since the last `tune`, 
 ## Preset receive sites (ids)
 `namerica`, `samerica`, `europe`, `africa`, `mideast`, `asia`, `seasia`, `australia`, `russia`. The engine serves each as rtl_tcp on
 127.0.0.1 (ports 7370 to 7378 in that order, only rendering while a program is connected), so SDR++ and others can use them.
+Where another program already has a port, that site's `rtlPort` in `sites` is 0.
 
 ## Limits (enforced by OnAir, the engine and the server)
 Below 30 MHz: 500 kHz, 1500 W. Below 300 MHz: 5 MHz, 1000 W. Below 3 GHz: 10 MHz, 500 W. Above: 10 MHz, 50 W.
@@ -98,3 +103,5 @@ share. Without a pass within 48 hours those two and `maxElevationDeg` are absent
 - server to the others: the same `txBegin`/`txEnd` with `"id"` (number) and `"from"`; binary: `u32 id | chunk as sent`.
 - server enforces: join token, the limits above (power clamped, too wide refused with `{"type":"error","text"}`), sampleRate at most 625000,
   params at most 4 KiB, 1.4 MB/s per sender, 10 minutes per transmission, one transmission per account.
+- The engine uploads samples only while the server's `audience` count is above 0, except that until the first `audience`
+  message of a transmission it sends them anyway, for at most 2 s.

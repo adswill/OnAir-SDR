@@ -11,26 +11,32 @@ use std::time::{Duration, Instant};
 
 use onair_skywave::noise::Environment;
 use onair_skywave::rtl_tcp::{header, parse_command, Command};
+use serde_json::{json, Value};
 
 use crate::air::SharedAir;
 use crate::engine::iq::TICK;
 use crate::rx::{Rx, DEFAULT_RATE_HZ};
-use crate::sites::{Site, SITES};
+use crate::sites::Site;
 
-/// Serve every site whose port is free. One program per site at a time.
-pub fn serve_all(air: &SharedAir) {
-    for site in &SITES {
-        let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, site.port)) else {
-            eprintln!("skywave-engine: rtl_tcp port {} is busy", site.port);
-            continue;
-        };
-        let air = air.clone();
-        thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                client(stream, site, air.clone());
-            }
-        });
-    }
+/// Serve every site whose port is free, one program per site at a time. Returns the list for the
+/// `sites` message: `rtlPort` 0 where another program has the port.
+pub fn serve_all(sites: &'static [Site], air: &SharedAir) -> Vec<Value> {
+    sites.iter().map(|s| json!({"id": s.id, "name": s.name, "lat": s.lat, "lon": s.lon, "rtlPort": serve(s, air)})).collect()
+}
+
+/// The port now served, or 0.
+fn serve(site: &'static Site, air: &SharedAir) -> u16 {
+    let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, site.port)) else {
+        eprintln!("skywave-engine: rtl_tcp port {} is busy", site.port);
+        return 0;
+    };
+    let air = air.clone();
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            client(stream, site, air.clone());
+        }
+    });
+    site.port
 }
 
 fn client(mut stream: TcpStream, site: &'static Site, air: SharedAir) {
@@ -79,4 +85,21 @@ fn client(mut stream: TcpStream, site: &'static Site, air: SharedAir) {
     air.lock().unwrap().rtl.remove(&site.port);
     let _ = stream.shutdown(std::net::Shutdown::Both);
     let _ = commands.join();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_taken_port_is_not_advertised() {
+        let bind = || TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let (taken, spare) = (bind(), bind());
+        let port = |l: &TcpListener| l.local_addr().unwrap().port();
+        let (busy, free) = (port(&taken), port(&spare));
+        drop(spare);
+        let site = |p| Site { id: "t", name: "T", lat: 0.0, lon: 0.0, port: p };
+        let list = serve_all(Box::leak(Box::new([site(busy), site(free)])), &SharedAir::default());
+        assert_eq!((list[0]["rtlPort"].as_u64(), list[1]["rtlPort"].as_u64()), (Some(0), Some(u64::from(free))));
+    }
 }

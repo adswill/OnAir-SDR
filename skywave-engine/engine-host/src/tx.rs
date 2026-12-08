@@ -15,6 +15,9 @@ const MAX_CHUNK: usize = 31_250;
 /// Below this peak (-80 dBFS) a chunk is silence.
 const SILENT: f64 = 1e-4;
 const MIN_RATE: f64 = 1000.0;
+/// Chunks (2 s) sent before the server has said whether anybody listens, so that the start of a
+/// short burst is not lost to the round trip.
+const UNCOUNTED: u32 = 10;
 
 /// Samples per chunk at the upload rate; `seq * chunk_len` is a chunk's place in time.
 pub fn chunk_len(rate: f64) -> usize {
@@ -24,8 +27,8 @@ pub fn chunk_len(rate: f64) -> usize {
 pub struct Upload {
     /// Sample rate of what is sent; goes into `txBegin`.
     pub rate: f64,
-    /// Listeners, from the server's `audience` message.
-    pub audience: u64,
+    /// Listeners, from the server's `audience` message; `None` until the first one.
+    pub audience: Option<u64>,
     step: usize,
     taps: Vec<f64>,
     /// Input not yet consumed by the filter.
@@ -54,7 +57,7 @@ impl Upload {
         let sum: f64 = taps.iter().sum();
         taps.iter_mut().for_each(|t| *t /= sum);
         let chunk = chunk_len(rate);
-        Upload { rate, audience: 0, step, hist: vec![C::ZERO; n / 2], taps, pending: Vec::new(), chunk, seq: 0 }
+        Upload { rate, audience: None, step, hist: vec![C::ZERO; n / 2], taps, pending: Vec::new(), chunk, seq: 0 }
     }
 
     /// The messages to send now.
@@ -85,7 +88,8 @@ impl Upload {
     }
 
     fn take(&mut self, n: usize) -> Option<Vec<u8>> {
-        let heard = self.audience > 0 && self.pending[..n].iter().any(|c| c.re.abs() > SILENT || c.im.abs() > SILENT);
+        let listened = self.audience.map_or(self.seq < UNCOUNTED, |n| n > 0);
+        let heard = listened && self.pending[..n].iter().any(|c| c.re.abs() > SILENT || c.im.abs() > SILENT);
         let msg = heard.then(|| encode_chunk(self.seq, &self.pending[..n]));
         self.pending.drain(..n);
         self.seq = self.seq.wrapping_add(1);
@@ -120,8 +124,9 @@ mod tests {
         let mut u = Upload::new(48_000.0, 3000.0);
         let loud = tone(9600, 48_000.0, 1000.0);
         u.push(&loud[..48]); // the filter's delay
+        u.audience = Some(0);
         assert!(u.push(&loud).is_empty() && u.push(&loud).is_empty(), "nobody listens");
-        u.audience = 1;
+        u.audience = Some(1);
         let got = u.push(&loud);
         assert_eq!(got.len(), 1);
         assert_eq!((got[0].len(), seq(&got[0])), (8 + 3200, 2));
@@ -130,6 +135,13 @@ mod tests {
         let got = u.push(&[loud.as_slice(), &loud].concat());
         assert!(seq(got.last().unwrap()) >= 5);
         assert!(u.finish().map_or(true, |m| m.len() < 8 + 3200));
+    }
+
+    #[test]
+    fn the_start_is_sent_before_the_listeners_are_counted() {
+        let mut u = Upload::new(48_000.0, 3000.0);
+        let sent: Vec<u32> = u.push(&tone(48_000 * 3, 48_000.0, 1000.0)).iter().map(|m| seq(m)).collect();
+        assert_eq!(sent, (0..UNCOUNTED).collect::<Vec<_>>());
     }
 
     #[test]

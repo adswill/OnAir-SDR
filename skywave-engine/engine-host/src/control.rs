@@ -33,7 +33,7 @@ use crate::frame::{iq_payload, read_frame, tx_iq_from_payload, write_frame, KIND
 use crate::key::Keyer;
 use crate::lists;
 use crate::net::state::{control_url_for, http_base, normalize_server_url};
-use crate::relay::{Event, Out, Relay};
+use crate::relay::{Event, Out, Refusal, Relay};
 use crate::rx::{noise_dbm, settings_for, Rx, DEFAULT_RATE_HZ};
 use crate::signin::{self, Failure, Why};
 use crate::sites::{self, Site, SITES};
@@ -302,6 +302,8 @@ struct Control {
     joined: bool,
     /// A link was up and is gone.
     lost: bool,
+    /// Why the last try to connect failed.
+    refused: Option<Refusal>,
     sky: Option<SkyState>,
     sky_fetched: Option<Instant>,
     /// The last `listen` sent on this link.
@@ -351,6 +353,7 @@ impl Control {
             relay: None,
             joined: false,
             lost: false,
+            refused: None,
             sky: None,
             sky_fetched: None,
             listening: Value::Null,
@@ -407,6 +410,7 @@ impl Control {
     fn disconnect(&mut self) {
         self.tx_stop();
         self.relay = None;
+        self.refused = None;
         self.air.lock().unwrap().clear_others();
         (self.joined, self.lost, self.sky_fetched, self.listening) = (false, false, None, Value::Null);
     }
@@ -518,6 +522,8 @@ impl Control {
     fn why_not(&self) -> (&'static str, &'static str) {
         if self.server.is_none() {
             (Why::Unreachable.code(), "No server is configured.")
+        } else if let Some(r) = self.refused.as_ref().filter(|_| !self.joined) {
+            (r.code, r.reason)
         } else if let Some(w) = self.problem {
             (w.code(), w.text())
         } else if self.lost {
@@ -683,11 +689,13 @@ impl Control {
     /// Returns false when the event ended this link.
     fn relay_event(&mut self, e: Event) -> bool {
         match e {
+            Event::Refused(why) => self.refused = Some(why),
             Event::Up => {
+                self.refused = None;
                 self.listening = Value::Null;
                 if let (Some(r), Some(t)) = (&self.relay, &mut self.tx) {
                     // The new link has not counted the listeners yet.
-                    t.up.audience = 0;
+                    t.up.audience = None;
                     r.send(Out::Json(tx_begin(&t.meta, &self.station, t.up.rate)));
                 }
                 self.retry(true);
@@ -718,7 +726,7 @@ impl Control {
                     ("chat", _) => self.say(m),
                     ("audience", _) => {
                         if let Some(t) = &mut self.tx {
-                            t.up.audience = m["count"].as_u64().unwrap_or(0);
+                            t.up.audience = Some(m["count"].as_u64().unwrap_or(0));
                         }
                     }
                     // Nothing is on air: drop it without a `txEnd`.
@@ -820,7 +828,7 @@ impl Control {
     fn status(&self) {
         let link = if self.joined {
             "online"
-        } else if !self.lost && self.server.is_some() && (self.signing_in || self.relay.is_some() || !self.wanted_connect) {
+        } else if self.refused.is_none() && !self.lost && self.server.is_some() && (self.signing_in || self.relay.is_some() || !self.wanted_connect) {
             "connecting"
         } else {
             "offline"
@@ -951,15 +959,14 @@ pub fn run(stream: TcpStream, ipc_token: &str) -> Result<(), &'static str> {
     });
     let hello = json!({"type": "hello", "token": ipc_token, "version": 1});
     out.send((KIND_JSON, hello.to_string().into_bytes())).map_err(|_| "socket")?;
-    let list: Vec<Value> = SITES.iter().map(|s| json!({"id": s.id, "name": s.name, "lat": s.lat, "lon": s.lon, "rtlPort": s.port})).collect();
+    let air = SharedAir::default();
+    let list = crate::rtl::serve_all(&SITES, &air);
     out.send((KIND_JSON, json!({"type": "sites", "list": list}).to_string().into_bytes())).map_err(|_| "socket")?;
 
     let (inbox, inbox_rx) = mpsc::channel();
     let tx = inbox.clone();
     thread::spawn(move || read_loop(reader, tx));
 
-    let air = SharedAir::default();
-    crate::rtl::serve_all(&air);
     let mut c = Control::new(out, inbox, air, server_url());
     c.key_file = device_key_path();
     // SKYWAVE_TOKEN: a token made by hand, for servers without guest sign-in.
@@ -1053,6 +1060,34 @@ mod tests {
 
     fn said(rx: &Receiver<(u8, Vec<u8>)>, kind: &str) -> Vec<Value> {
         rx.try_iter().filter_map(|(_, b)| serde_json::from_slice::<Value>(&b).ok()).filter(|v| v["type"] == kind).collect()
+    }
+
+    #[test]
+    fn a_refused_connection_shows_why_in_status() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}", l.local_addr().unwrap());
+        thread::spawn(move || {
+            for mut s in l.incoming().flatten() {
+                let _ = s.read(&mut [0u8; 2048]);
+                let _ = write!(s, "HTTP/1.1 429 No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        });
+        let (out, out_rx) = mpsc::sync_channel(256);
+        let mut c = Control::new(out, mpsc::channel().0, SharedAir::default(), Some(url));
+        c.connect();
+        let end = Instant::now() + Duration::from_secs(5);
+        let status = loop {
+            c.relay_events();
+            c.status();
+            let s = said(&out_rx, "status").remove(0);
+            if s["link"] != "connecting" || Instant::now() > end {
+                break s;
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!((status["link"].as_str(), status["reasonCode"].as_str()), (Some("offline"), Some("too-many-connections")));
+        assert!(status["reason"].as_str().unwrap().contains("Too many"));
     }
 
     #[test]
