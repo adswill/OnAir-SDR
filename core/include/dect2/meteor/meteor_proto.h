@@ -63,7 +63,9 @@ private:
 // dual: symbols in the CCSDS dual (Berlekamp) basis, as GOES LRIT / HRIT send them. Meteor-M LRPT does not: its codewords are in the
 // conventional basis (SatDump and meteor_decode decode them with the conversion off), so the Meteor code passes dual = false.
 void rsEncode(const uint8_t data[223], uint8_t parity[32], bool dual = true);
-int rsDecode(uint8_t cw[255], bool dual = true);                      // in place; errors corrected, -1 when it cannot
+// in place; bytes corrected, -1 when it cannot. erasures: nErasures (<= 28) places of cw known to be doubtful; with them a result is taken
+// only when 2 x errors + erasures <= 28, so four check symbols are left to reject a wrong one.
+int rsDecode(uint8_t cw[255], bool dual = true, const int* erasures = nullptr, int nErasures = 0);
 
 // --- frame ----------------------------------------------------------------------------------------------------------------------------
 void pnXor(uint8_t* p, size_t n);                                     // the CCSDS sequence from 0xFF, 0x48, 0x0E, 0xC0 ...
