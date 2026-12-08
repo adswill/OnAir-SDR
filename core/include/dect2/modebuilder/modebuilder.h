@@ -204,7 +204,9 @@ public:
     ReedSolomon(int m, uint32_t poly, int n, int k, int fcr, int prim);
     bool valid() const { return ok_; }
     std::vector<int> encode(const std::vector<int>& data) const;            // data.size() <= k (shortened), returns data + parity
-    int decode(std::vector<int>& cw) const;                                 // in place, cw.size() = data + n - k; corrected symbols, -1 failure
+    // in place, cw.size() = data + n - k; corrected symbols, -1 failure. erasures: indices into cw of symbols known to be unreliable
+    // (2 * errors + erasures <= n - k; the erasures count as corrected symbols)
+    int decode(std::vector<int>& cw, const std::vector<int>& erasures = {}) const;
 private:
     int n_, k_, fcr_, prim_, nn_;
     bool ok_ = false;

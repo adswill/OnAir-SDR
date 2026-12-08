@@ -4,16 +4,11 @@
 // FX.25 and IL2P receivers (packet_fec.h).
 #include "dect2/packet/packet_fec.h"
 #include "dect2/packet/packet_ax25.h"
+#include "dect2/modebuilder/modebuilder.h"
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
-#include <map>
-#include <mutex>
 #include <string>
-
-extern "C" {
-void* init_rs_char(int symsize, int gfpoly, int fcr, int prim, int nroots, int pad);
-int decode_rs_char(void* rs, unsigned char* data, int* eras_pos, int no_eras);
-}
 
 namespace dect2 {
 
@@ -36,16 +31,13 @@ const GfTabs& gf() {
 }
 uint8_t gmul(uint8_t a, uint8_t b) { return (a && b) ? gf().exp[gf().log[a] + gf().log[b]] : 0; }
 
-void* rsFor(int nroots, int fcr, int pad) {
-    static std::mutex mu;
-    static std::map<uint64_t, void*> cache;
-    const uint64_t k = (uint64_t)nroots << 32 | (uint64_t)(fcr & 255) << 16 | (uint64_t)pad;
-    std::lock_guard<std::mutex> lk(mu);
-    auto it = cache.find(k);
-    if (it != cache.end()) return it->second;
-    void* r = init_rs_char(8, kPoly, fcr, 1, nroots, pad);
-    cache[k] = r;
-    return r;
+// Corrects a GF(256) code word (data then nroots parity, shortened in front) in place; corrected bytes, or -1 with the word unchanged.
+int rsDecode(std::vector<uint8_t>& word, int nroots, int fcr) {
+    const modebuilder::ReedSolomon rs(8, kPoly, 255, 255 - nroots, fcr, 1);
+    std::vector<int> cw(word.begin(), word.end());
+    const int corr = rs.decode(cw);
+    if (corr >= 0) std::copy(cw.begin(), cw.end(), word.begin());
+    return corr;
 }
 
 } // namespace
@@ -143,7 +135,7 @@ struct PacketFecRx::Impl {
         std::vector<uint8_t> block(255, 0);
         std::memcpy(block.data(), fxBuf.data(), (size_t)k);
         std::memcpy(block.data() + 255 - nroots, fxBuf.data() + k, (size_t)nroots);
-        const int corr = decode_rs_char(packetfec::rsFor(nroots, 1, 0), block.data(), nullptr, 0);
+        const int corr = packetfec::rsDecode(block, nroots, 1);
         if (corr < 0) return;
         // the data holds HDLC with bit stuffing: reuse the HDLC receiver (no NRZI at this layer)
         std::vector<uint8_t> frame;
@@ -180,7 +172,7 @@ struct PacketFecRx::Impl {
         if (++ilBit < 8) return;
         ilBuf.push_back((uint8_t)ilAcc); ilAcc = 0; ilBit = 0;
         if (ilState == 1 && ilBuf.size() == 15) {
-            const int corr = decode_rs_char(packetfec::rsFor(2, 0, 255 - 15), ilBuf.data(), nullptr, 0);
+            const int corr = packetfec::rsDecode(ilBuf, 2, 0);
             if (corr < 0) { ilState = 0; ilInv = 0; return; }
             ilHdrPlain = packetfec::il2pDescramble(ilBuf.data(), 13);
             const uint8_t* h = ilHdrPlain.data();
@@ -232,7 +224,7 @@ struct PacketFecRx::Impl {
         }
         if (ilState == 2 && ilBuf.size() == (size_t)ilBlocks[ilBlock] + 16) {
             const int n = ilBlocks[ilBlock];
-            const int corr = decode_rs_char(packetfec::rsFor(16, 0, 255 - n - 16), ilBuf.data(), nullptr, 0);
+            const int corr = packetfec::rsDecode(ilBuf, 16, 0);
             if (corr < 0) { ilState = 0; ilInv = 0; return; }
             const auto plain = packetfec::il2pDescramble(ilBuf.data(), (size_t)n);
             ilOut.insert(ilOut.end(), plain.begin(), plain.end());

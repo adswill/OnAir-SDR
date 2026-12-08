@@ -90,7 +90,8 @@ public:
     int findRepeated(unsigned minRepeats, unsigned minBits) const;
     int findRepeatedPrefix(unsigned minRepeats, unsigned minBits) const;   // compares only the first minBits bits
 
-    // Code text: hex digits, spaces ignored, 0x skipped, {N} sets a row's length, '/' or the next '{' starts a new row.
+    // Code text: hex digits, spaces ignored, 0x skipped, {N} sets a row's length, '/' and a '{' after a row each
+    // start a new row, so "/{" leaves an empty row between the two.
     static bool parse(const std::string& text, BitRows& out);
     std::string code() const;                               // rows joined with '/'
 

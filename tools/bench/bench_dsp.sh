@@ -18,7 +18,7 @@ JOBS=${JOBS:-4}
 DEFS="-DNDEBUG $BENCH_CXXFLAGS"
 [ -n "$DECT2_PORTABLE" ] && DEFS="$DEFS -DDECT2_PORTABLE" && OUT="$OUT-portable"
 mkdir -p "$OUT/obj"
-CXXFLAGS="-std=c++20 -O3 $DEFS -Icore/include -Icore/src -Ithird_party/uat_fec -w $(pkg-config --cflags libavcodec libavutil libswresample 2>/dev/null)"
+CXXFLAGS="-std=c++20 -O3 $DEFS -Icore/include -Icore/src -w $(pkg-config --cflags libavcodec libavutil libswresample 2>/dev/null)"
 SRCS=$(cd "$ROOT" && ls core/src/dsp/*.cpp core/src/common/*.cpp core/src/engine/channelizer.cpp core/src/fec/fec_proto.cpp \
   core/src/fm/*.cpp core/src/general/*.cpp core/src/adsb/*.cpp core/src/ais/*.cpp core/src/vdl4/*.cpp core/src/dmr/*.cpp \
   core/src/p25/*.cpp core/src/tetra/*.cpp core/src/dvbt/*.cpp core/src/dtmb/*.cpp core/src/dab/*.cpp core/src/atsc/*.cpp core/src/ltr/*.cpp core/src/edacs/*.cpp core/src/qo100/*.cpp \

@@ -65,6 +65,9 @@ void tuneTo(App& a, double mhz) { generalSetListenHz(a, mhz * 1e6); gDialSetMhz 
 
 }  // namespace
 
+// a quiet channel is heard for at least 2 s with the Tone squelch, or the scan would leave before the tone is read
+static genscan::Settings scanSettings() { genscan::Settings s = gSet; if (generalToneSquelch()) s.dwellSec = std::max(s.dwellSec, 2.0); return s; }
+
 void generalScanBar(App& a) {
     const double now = glfwGetTime();
     bool sqOn = true, open = false, isLive = false; double stepHz = 25e3;
@@ -94,7 +97,7 @@ void generalScanBar(App& a) {
             gNote = "Some memories use another mode, so the Scanner window took over.";
         } else {
             gKey = key;
-            if (!gScan.startMemories(genscan::sameMode(all, key), gSet, now)) gNote = "Nothing to scan: every memory is locked out.";
+            if (!gScan.startMemories(genscan::sameMode(all, key), scanSettings(), now)) gNote = "Nothing to scan: every memory is locked out.";
             else tuneTo(a, gScan.target().mhz);
         }
     }
@@ -107,7 +110,7 @@ void generalScanBar(App& a) {
     if (ImGui::SmallButton(tr("Scan this band")) || (keyStart && haveBand)) {
         gNote.clear(); gKey = key;
         const genscan::BandRange b = genscan::bandRange(lo, hi, (bstep > 0 ? bstep : stepHz) / 1e3);
-        if (!gScan.startBand(b, key, gSet, now)) gNote = "This band cannot be scanned.";
+        if (!gScan.startBand(b, key, scanSettings(), now)) gNote = "This band cannot be scanned.";
         else tuneTo(a, gScan.target().mhz);
     }
     ImGui::EndDisabled();

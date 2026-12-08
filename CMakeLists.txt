@@ -467,17 +467,13 @@ target_sources(dect2core PRIVATE core/src/mobitex/mobitex_fec.cpp core/src/mobit
 if(NOT MSVC)
   set_source_files_properties(${DECT2_KAALVOICE_SRC} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
-target_sources(dect2core PRIVATE
-  third_party/uat_fec/fec.c third_party/uat_fec/decode_rs_char.c third_party/uat_fec/init_rs_char.c
-  core/src/uat/uat_fec_bridge.c core/src/uat/uat_decode.c)
-target_include_directories(dect2core PRIVATE third_party/uat_fec)
+target_sources(dect2core PRIVATE core/src/uat/uat_decode.c)
 # Tools > Digital video generator (docs in videogen.h): encoder settings and estimate, overlay (stb_truetype from Dear ImGui), engine
 target_sources(dect2core PRIVATE core/src/tv/media_probe.cpp core/src/tv/videogen_params.cpp core/src/tv/videogen_overlay.cpp core/src/tv/videogen.cpp core/src/tv/videogen_hub.cpp core/src/tv/videogen_rtmp.cpp core/src/tv/ts_remux.cpp
                                  core/src/tv/dvb_modes.cpp core/src/tv/ts_udp_in.cpp)   # live UDP transport-stream input of the transmitters (ts_udp_in.h); its tab "Digital Television Mode Selector" (dvb_modes.h)
 set_source_files_properties(core/src/tv/videogen_overlay.cpp PROPERTIES INCLUDE_DIRECTORIES "${ONAIR_ROOT}/third_party/imgui")
 set_source_files_properties(core/src/ham/ham_sstv_editor.cpp PROPERTIES INCLUDE_DIRECTORIES "${ONAIR_ROOT}/third_party/imgui")
-set_source_files_properties(third_party/uat_fec/fec.c third_party/uat_fec/decode_rs_char.c third_party/uat_fec/init_rs_char.c
-  core/src/uat/uat_fec_bridge.c core/src/uat/uat_decode.c PROPERTIES LANGUAGE C)
+set_source_files_properties(core/src/uat/uat_decode.c PROPERTIES LANGUAGE C)
 file(GLOB DECT2_ATSC3_SYNTH_SRC CONFIGURE_DEPENDS core/src/atsc3/atsc3_synth*.cpp)
 target_sources(dect2core PRIVATE ${DECT2_ATSC3_SYNTH_SRC})
 target_include_directories(dect2core PUBLIC core/include)
@@ -3537,15 +3533,6 @@ if(DECT2_BUILD_TESTS)
   target_link_libraries(test_atsc3_route PRIVATE dect2core)
   add_test(NAME atsc3_route COMMAND test_atsc3_route)
 
-  add_executable(test_atsc3_mmtp tests/atsc3/test_atsc3_mmtp.cpp)
-  target_link_libraries(test_atsc3_mmtp PRIVATE dect2core)
-  add_test(NAME atsc3_mmtp COMMAND test_atsc3_mmtp ${ONAIR_ROOT}/tests/data/route_video.mp4 ${ONAIR_ROOT}/tests/data/route_audio.mp4)
-
-  add_executable(test_atsc3_mmtp_rec tests/atsc3/test_atsc3_mmtp_rec.cpp)   # an MMTP recording named by ONAIR_ATSC3_MMTP_REC; skipped without it
-  target_link_libraries(test_atsc3_mmtp_rec PRIVATE dect2core)
-  add_test(NAME atsc3_mmtp_rec COMMAND test_atsc3_mmtp_rec)
-  set_tests_properties(atsc3_mmtp_rec PROPERTIES SKIP_RETURN_CODE 77)
-
   add_executable(test_atsc3_remux tests/atsc3/test_atsc3_remux.cpp)
   target_link_libraries(test_atsc3_remux PRIVATE dect2core)
   add_test(NAME atsc3_remux COMMAND test_atsc3_remux ${ONAIR_ROOT}/tests/data/route_video.mp4 ${ONAIR_ROOT}/tests/data/route_audio.mp4)
@@ -3574,9 +3561,12 @@ if(DECT2_BUILD_TESTS)
   target_link_libraries(test_atsc3_plp_backoff PRIVATE dect2core)
   add_test(NAME atsc3_plp_backoff COMMAND test_atsc3_plp_backoff)
 
-  add_executable(test_atsc3_esg tests/atsc3/test_atsc3_esg.cpp)   # the ATSC 3.0 programme guide (A/332 ESG)
-  target_link_libraries(test_atsc3_esg PRIVATE dect2core)
-  add_test(NAME atsc3_esg COMMAND test_atsc3_esg)
+  add_executable(test_atsc3_mmt tests/atsc3/test_atsc3_mmt.cpp)
+  target_link_libraries(test_atsc3_mmt PRIVATE dect2core)
+  add_test(NAME atsc3_mmt COMMAND test_atsc3_mmt ${ONAIR_ROOT}/tests/data/route_video.mp4)
+  add_executable(test_atsc3_guide tests/atsc3/test_atsc3_guide.cpp)
+  target_link_libraries(test_atsc3_guide PRIVATE dect2core)
+  add_test(NAME atsc3_guide COMMAND test_atsc3_guide)
 
   add_executable(test_atsc3_receiver tests/atsc3/test_atsc3_receiver.cpp)
   target_link_libraries(test_atsc3_receiver PRIVATE dect2core)

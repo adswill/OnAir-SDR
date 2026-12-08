@@ -1,156 +1,173 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// FFSK audio and IQ demodulation for KLW / TDCS.
 #include "dect2/railway/railway_modem.h"
 #include <algorithm>
 #include <cmath>
 
 namespace dect2::railway {
 namespace {
-constexpr double pi = 3.14159265358979323846;
-std::array<double, 257> lowpass(double hz) {
-    std::array<double, 257> taps{}; double sum = 0;
-    for (int i = 0; i < 257; i++) {
-        const int x = i - 128;
-        taps[(size_t)i] = (x ? std::sin(2 * pi * hz * x / 48000) / (pi * x) : 2 * hz / 48000) * (0.54 - 0.46 * std::cos(2 * pi * i / 256));
-        sum += taps[(size_t)i];
+
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kStepHz = 3000.0;             // spacing of the narrow channels; one turn at 48 kHz is 16 samples
+constexpr double kWideHz = 14000.0, kNarrowHz = 5500.0;
+constexpr double kSameBurstSec = 0.25;
+
+// mixer from 1500 Hz (one turn in 32 samples) and the bit-long smoothing window
+struct Tables {
+    std::array<float, 32> c{}, s{};
+    std::array<float, 40> window{};
+    Tables() {
+        for (int i = 0; i < 32; i++) {
+            c[size_t(i)] = float(std::cos(2 * kPi * i / 32));
+            s[size_t(i)] = float(-std::sin(2 * kPi * i / 32));
+        }
+        for (int i = 0; i < 40; i++) window[size_t(i)] = float(0.5 - 0.5 * std::cos(2 * kPi * (i + 0.5) / 40));
     }
-    for (auto& t : taps) t /= sum;
-    return taps;
+};
+
+const Tables& tables() {
+    static const Tables t;
+    return t;
 }
+
 } // namespace
-AudioDecoder::AudioDecoder() {
-    const auto lo = lowpass(300), hi = lowpass(4000);
-    double sum = 0;
-    for (size_t i = 0; i < taps_.size(); i++) { taps_[i] = hi[i] - lo[i]; sum += taps_[i]; }
-    taps_[128] -= sum;  // exactly zero DC gain, including rounding
-}
+
+// The tones are 300 Hz either side of 1500 Hz and keep their phase: over one bit the phase of the mixed signal moves a
+// quarter turn back for a 1 (1200 Hz) and forward for a 0 (1800 Hz).
 void AudioDecoder::feed(const float* audio, size_t n, std::vector<Message>& out) {
-    if (!audio) return;
-    for (size_t i = 0; i < n; i++, samples_++) {
-        history_[head_] = history_[head_ + 257] = std::isfinite(audio[i]) ? audio[i] : 0;
-        double conditioned = 0;
-        const double* h = history_.data() + head_ + 257;   // h[-j] is the sample j back (the same values as the ring read modulo 257)
-        for (size_t j = 0; j < taps_.size(); j++) conditioned += taps_[j] * h[-(ptrdiff_t)j];
-        head_ = (head_ + 1) % 257;
-        for (size_t tone = 0; tone < 2; tone++) {
-            const double angle = -2 * pi * (tone ? 1800 : 1200) * double(samples_ % 80) / 48000;
-            const auto v = conditioned * std::complex<double>(std::cos(angle), std::sin(angle));
-            sums_[tone] += v - toneHistory_[tone][toneHead_]; toneHistory_[tone][toneHead_] = v;
-        }
-        toneHead_ = (toneHead_ + 1) % 40;
-        const bool bit = std::norm(sums_[0]) > std::norm(sums_[1]);
-        std::vector<Message> found;
-        if (samples_ % 5 == 0) finders_[(samples_ % 40) / 5].feed(bit, found);
-        if (samples_ % 4 == 0) {
-            if (bit != previous_) {
-                // Transitions belong halfway between sampling instants. Locking
-                // them to phase zero samples an edge and loses a drifting clock.
-                const double error = phase_ - 0.5;
-                phase_ -= 0.1 * error; step_ = std::clamp(step_ - 0.00005 * error, 0.099, 0.101);
-            }
-            phase_ += step_;
-            if (phase_ >= 1) { phase_ -= 1; finders_[8].feed(bit, found); }
-            previous_ = bit;
-        }
-        const double now = timeSec();
-        for (auto& m : found) {
-            auto it = recent_.find(m.raw);
-            if (it != recent_.end() && now - it->second < 0.15) continue;
-            recent_[m.raw] = now; m.timeSec = now; out.push_back(std::move(m));
-        }
-        if (samples_ % 4800 == 0) for (auto it = recent_.begin(); it != recent_.end();) {
-            if (now - it->second > 1) it = recent_.erase(it); else ++it;
-        }
-    }
-}
-uint64_t AudioDecoder::syncs() const { uint64_t n = 0; for (const auto& f : finders_) n += f.syncs; return n; }
-uint64_t AudioDecoder::failures() const { uint64_t n = 0; for (const auto& f : finders_) n += f.crcFailures + f.rejected + f.ambiguous; return n; }
-std::complex<double> Modem::Filter::run(std::complex<double> x) {
-    const auto y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y;
-}
-void Modem::configure(double rate) { rate_ = rate; resampler_.configure(rate, 48000, 8); reset(); }
-void Modem::reset() {
-    resampler_.reset(); audio_ = AudioDecoder(); phase_ = power_ = meanDeviation_ = 0; previous_ = {};
-    narrowAudio_ = AudioDecoder(); afcHz_ = afcPhase_ = widePow_ = wideFloor_ = 0; floorN_ = 0; r1_ = noiseR1_ = nr1_ = nNoiseR1_ = {}; narrowPow_ = narrowFloor_ = 0; narrowPrev_ = {}; recent_.clear();
-    auto butter = [](double hz, size_t i) {   // stage i of a 4th-order Butterworth low-pass at 48 kHz
-        const double w = 2 * pi * hz / 48000, c = std::cos(w), a = std::sin(w) / (2 * (i ? 1.3066 : 0.5412));
-        return Filter{(1 - c) / 2 / (1 + a), (1 - c) / (1 + a), (1 - c) / 2 / (1 + a), -2 * c / (1 + a), (1 - a) / (1 + a)};
-    };
-    for (size_t i = 0; i < channel_.size(); i++) {
-        // Leave room for the +/-8 kHz transmitter errors seen by the original
-        // receiver; the audio bandpass removes discriminator DC afterwards.
-        channel_[i] = butter(14000, i);
-        // the narrow path: the signal is about +-4.3 kHz wide (2.5 kHz deviation, tones up to 1.8 kHz)
-        narrow_[i] = butter(5500, i);
-    }
-}
-void Modem::feed(const cf32* iq, size_t n, std::vector<Message>& out) {
-    if (!iq || rate_ < 48000) return;
-    std::vector<cf32> mixed(n), baseband;
-    const double step = -2 * pi * offset_ / rate_;
+    const Tables& t = tables();
+    const double hp = std::exp(-2 * kPi * 200.0 / kAudioRate);
     for (size_t i = 0; i < n; i++) {
-        mixed[i] = iq[i] * cf32(float(std::cos(phase_)), float(std::sin(phase_)));
-        phase_ += step;
-        if (phase_ > pi || phase_ < -pi) phase_ = std::remainder(phase_, 2 * pi);
-    }
-    resampler_.process(mixed.data(), n, baseband);
-    std::vector<float> audio, narrowAudio; audio.reserve(baseband.size()); narrowAudio.reserve(baseband.size());
-    for (auto x : baseband) {
-        std::complex<double> v{x.real(), x.imag()}; for (auto& f : channel_) v = f.run(v);
-        const cf32 y(float(v.real()), float(v.imag()));
-        const cf32 lag = y * std::conj(previous_);
-        const float deviation = std::arg(lag);
-        audio.push_back(deviation); previous_ = y;
-        meanDeviation_ += (deviation - meanDeviation_) / 4800;
-        power_ += (std::norm(v) - power_) / 2400;
-        // Carrier for the narrow path: the lag-1 product of the wide path averaged over 20 ms, less the same average on noise alone (the filtered
-        // noise adds a real, positive term that would pull the estimate towards zero). Its angle is the carrier frequency; the FM of the tones
-        // averages to a real factor and does not move it. Followed only while the wide path holds more than the noise (1 dB, over 20 ms).
-        const double p = std::norm(v);
-        if (floorN_ == 0) widePow_ = p;
-        widePow_ += (p - widePow_) / 960;
-        // the first 200 ms: the lowest 20 ms average after the first 20 ms (a mean would take in a burst that is on from the start)
-        if (floorN_ < 9600) { ++floorN_; wideFloor_ = floorN_ <= 960 ? widePow_ : std::min(wideFloor_, widePow_); }
-        else wideFloor_ += (widePow_ < wideFloor_ ? 1.0 / 2400 : widePow_ < 2 * wideFloor_ ? 1.0 / 9600 : 1.0 / 480000) * (widePow_ - wideFloor_);
-        const std::complex<double> l{lag.real(), lag.imag()};
-        r1_ += (l - r1_) / 960.0;
-        const bool present = floorN_ >= 9600 && widePow_ > 1.25 * wideFloor_;
-        if (!present) noiseR1_ += (l - noiseR1_) / 9600.0;
-        afcPhase_ -= 2 * pi * afcHz_ / 48000;
-        if (afcPhase_ > pi || afcPhase_ < -pi) afcPhase_ = std::remainder(afcPhase_, 2 * pi);
-        std::complex<double> u = std::complex<double>{x.real(), x.imag()} * std::complex<double>(std::cos(afcPhase_), std::sin(afcPhase_));
-        for (auto& f : narrow_) u = f.run(u);
-        const cf32 z(float(u.real()), float(u.imag()));
-        const cf32 nlag = z * std::conj(narrowPrev_);
-        narrowAudio.push_back(std::arg(nlag)); narrowPrev_ = z;
-        // the same on the narrow path: once the carrier is inside it, its residual is the finer (unbiased) estimate; the wide path's is pulled
-        // towards the centre when the +-14 kHz filter clips one side of a signal far off, and only brings the carrier into the narrow path
-        const double np = std::norm(std::complex<double>{z.real(), z.imag()});
-        if (floorN_ <= 1) narrowPow_ = np;
-        narrowPow_ += (np - narrowPow_) / 960;
-        if (floorN_ < 9600) narrowFloor_ = floorN_ <= 960 ? narrowPow_ : std::min(narrowFloor_, narrowPow_);
-        else narrowFloor_ += (narrowPow_ < narrowFloor_ ? 1.0 / 2400 : narrowPow_ < 2 * narrowFloor_ ? 1.0 / 9600 : 1.0 / 480000) * (narrowPow_ - narrowFloor_);
-        const std::complex<double> nl{nlag.real(), nlag.imag()};
-        nr1_ += (nl - nr1_) / 960.0;
-        const bool nPresent = floorN_ >= 9600 && narrowPow_ > 1.5 * narrowFloor_;
-        if (!present && !nPresent) nNoiseR1_ += (nl - nNoiseR1_) / 9600.0;
-        if (present || nPresent) {
-            double target = afcHz_;
-            const std::complex<double> sn = nr1_ - nNoiseR1_, sw = r1_ - noiseR1_;
-            if (nPresent && std::norm(sn) > 0) target = afcHz_ + std::arg(sn) * 48000 / (2 * pi);
-            else if (std::norm(sw) > 0) target = std::arg(sw) * 48000 / (2 * pi);
-            afcHz_ = std::clamp(afcHz_ + (target - afcHz_) / 240, -10000.0, 10000.0);
+        const double in = std::isfinite(audio[i]) ? double(audio[i]) : 0.0;
+        hpOut_ = hp * (hpOut_ + in - hpIn_);
+        hpIn_ = in;
+        if (std::fabs(hpOut_) < 1e-20) hpOut_ = 0;
+        const int at = int(count_ % kSps), turn = int(count_ % 32);
+        re_[size_t(at)] = float(hpOut_) * t.c[size_t(turn)];
+        im_[size_t(at)] = float(hpOut_) * t.s[size_t(turn)];
+        count_++;
+        float re = 0, im = 0;
+        for (int k = 0, j = (at + 1) % kSps; k < kSps; k++, j = j + 1 == kSps ? 0 : j + 1) {
+            re += t.window[size_t(k)] * re_[size_t(j)];
+            im += t.window[size_t(k)] * im_[size_t(j)];
+        }
+        const float cross = im * pastRe_[size_t(at)] - re * pastIm_[size_t(at)];
+        pastRe_[size_t(at)] = re;
+        pastIm_[size_t(at)] = im;
+        const bool bit = cross < 0;
+        // bit clock: decisions change half way between two sampling instants
+        if (bit != last_) clock_ -= 0.1 * (clock_ - 0.5);
+        last_ = bit;
+        clock_ += kBaud / kAudioRate;
+        if (clock_ >= 1.0) {
+            clock_ -= 1.0;
+            const size_t before = out.size();
+            finder_.feed(bit, out);
+            for (size_t m = before; m < out.size(); m++) out[m].timeSec = double(count_) / kAudioRate;
         }
     }
-    std::vector<Message> found;
-    audio_.feed(audio.data(), audio.size(), found);
-    narrowAudio_.feed(narrowAudio.data(), narrowAudio.size(), found);
-    const double now = audio_.timeSec();
-    std::stable_sort(found.begin(), found.end(), [](const Message& a, const Message& b) { return a.timeSec < b.timeSec; });
-    for (auto& m : found) {   // a burst both paths decode is one frame
-        auto it = recent_.find(m.raw);
-        if (it != recent_.end() && std::fabs(m.timeSec - it->second) < 0.25) continue;
-        recent_[m.raw] = m.timeSec; out.push_back(std::move(m));
-    }
-    for (auto it = recent_.begin(); it != recent_.end();) { if (now - it->second > 1) it = recent_.erase(it); else ++it; }
 }
-float Modem::levelDb() const { return float(10 * std::log10(std::max(power_, 1e-20))); }
+
+bool IqDemod::configure(double inputRate) {
+    rate_ = inputRate;
+    const bool ok = resampler_.configure(inputRate, kAudioRate, 8);
+    reset();
+    return ok;
+}
+
+void IqDemod::reset() {
+    phase_ = power_ = cfo_ = 0;
+    samples_ = work_ = syncs_ = failures_ = 0;
+    resampler_.reset();
+    seen_.clear();
+    paths_.clear();
+    auto add = [&](int shift, double width) {
+        Path p;
+        p.shift = shift;
+        p.width = width;
+        for (auto* pair : {&p.re, &p.im}) {
+            (*pair)[0].lowpass(width, kAudioRate, 0.5412);
+            (*pair)[1].lowpass(width, kAudioRate, 1.3066);
+        }
+        paths_.push_back(std::move(p));
+    };
+    add(0, kWideHz);
+    for (int shift = -3; shift <= 3; shift++) add(shift, kNarrowHz);
+}
+
+double IqDemod::levelDb() const { return power_ > 0 ? 10 * std::log10(power_ + 1e-30) : -200; }
+
+void IqDemod::feed(const cf32* x, size_t n, std::vector<Message>& out) {
+    if (rate_ <= 0) return;
+    // short blocks keep the copies of one burst from the different channels close together
+    const size_t most = std::max<size_t>(1, size_t(rate_ / 20));
+    for (size_t at = 0; at < n; at += most) block(x + at, std::min(most, n - at), out);
+}
+
+void IqDemod::block(const cf32* x, size_t n, std::vector<Message>& out) {
+    mixed_.resize(n);
+    const double step = -2 * kPi * offset_ / rate_;
+    const double sr = std::cos(step), si = std::sin(step);
+    double pr = std::cos(phase_), pi = std::sin(phase_);
+    for (size_t i = 0; i < n; i++) {
+        const float cr = float(pr), ci = float(pi);
+        mixed_[i] = cf32(x[i].real() * cr - x[i].imag() * ci, x[i].real() * ci + x[i].imag() * cr);
+        const double nr = pr * sr - pi * si;
+        pi = pr * si + pi * sr;
+        pr = nr;
+    }
+    phase_ = std::remainder(phase_ + step * double(n), 2 * kPi);
+    samples_ += n;
+    down_.clear();
+    resampler_.process(mixed_.data(), n, down_);
+
+    std::array<cf32, 16> turn;
+    for (int i = 0; i < 16; i++) turn[size_t(i)] = cf32(float(std::cos(2 * kPi * i / 16)), float(-std::sin(2 * kPi * i / 16)));
+    const double toHz = kAudioRate / (2 * kPi);
+    std::vector<Message> found;
+    uint64_t newSyncs = 0, newFailures = 0;
+    for (Path& p : paths_) {
+        p.audio.clear();
+        for (size_t i = 0; i < down_.size(); i++) {
+            const int k = int((int64_t(work_ + i) * p.shift % 16 + 16) % 16);
+            const cf32 v = down_[i] * turn[size_t(k)];
+            const double re = p.re[1].run(p.re[0].run(v.real())), im = p.im[1].run(p.im[0].run(v.imag()));
+            const cf32 y{float(re), float(im)};
+            const float hz = float(std::arg(y * std::conj(p.prev)) * toHz);
+            p.prev = y;
+            p.mean += (hz - p.mean) * 0.0005;
+            p.audio.push_back(hz);
+            if (p.width == kWideHz) power_ += (re * re + im * im - power_) * 0.0005;
+        }
+        const size_t before = found.size();
+        p.decoder.feed(p.audio.data(), p.audio.size(), found);
+        for (size_t m = before; m < found.size(); m++) cfo_ = p.shift * kStepHz + p.mean;
+        newSyncs = std::max(newSyncs, p.decoder.syncWords() - p.seenSyncs);
+        newFailures = std::max(newFailures, p.decoder.failures() - p.seenFailures);
+        p.seenSyncs = p.decoder.syncWords();
+        p.seenFailures = p.decoder.failures();
+    }
+    work_ += down_.size();
+    syncs_ += newSyncs;
+    if (found.empty()) failures_ += newFailures;      // a burst that another channel decoded is not a failure
+
+    std::stable_sort(found.begin(), found.end(), [](const Message& a, const Message& b) {
+        return a.correctedBits < b.correctedBits;
+    });
+    const double now = timeSec();
+    std::erase_if(seen_, [&](const Seen& s) { return now - s.timeSec > 2.0; });
+    const size_t first = out.size();
+    for (Message& m : found) {
+        const bool again = std::any_of(seen_.begin(), seen_.end(), [&](const Seen& s) {
+            return s.raw == m.raw && std::fabs(s.timeSec - m.timeSec) <= kSameBurstSec;
+        });
+        if (again) continue;
+        seen_.push_back({m.raw, m.timeSec});
+        out.push_back(std::move(m));
+    }
+    std::stable_sort(out.begin() + std::ptrdiff_t(first), out.end(), [](const Message& a, const Message& b) { return a.timeSec < b.timeSec; });
+}
+
 } // namespace dect2::railway

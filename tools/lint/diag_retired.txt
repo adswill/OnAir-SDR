@@ -24,3 +24,19 @@
 582240 retired: committed with an invalid number on this branch (ends in 0), replaced by 582243 before release
 602727 retired: DRM AAC stereo is now decoded (5.2), so the "stereo not supported" message is gone
 447755 retired: DVB-T2 inter-frame time interleaving is decoded in 5.2, so the "not implemented" message is gone
+915773 retired: the MMTP reader reports through its counters
+586203 retired: the MMTP reader reports through its counters
+195666 retired: the MMTP reader reports through its counters
+824801 retired: the MMTP reader reports through its counters
+902417 retired: the MMTP reader reports through its counters
+468293 retired: the MMTP reader reports through its counters
+561706 retired: the MMTP reader reports through its counters
+447247 retired: the MMTP reader reports through its counters
+815691 retired: the MMTP reader reports through its counters
+124932 retired: the MMTP reader reports through its counters
+340807 retired: the MMTP reader reports through its counters
+192662 retired: the MMTP reader reports through its counters
+383065 retired: the MMTP reader reports through its counters
+627515 retired: the MMTP reader reports through its counters
+314154 retired: the MMTP reader reports through its counters
+241141 retired: the MMTP reader reports through its counters

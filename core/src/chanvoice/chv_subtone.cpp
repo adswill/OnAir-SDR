@@ -21,11 +21,14 @@ SubToneReader::SubToneReader() : buf_(kWin, 0.f) {}
 void SubToneReader::reset() {
     std::fill(buf_.begin(), buf_.end(), 0.f);
     pos_ = filled_ = sinceHop_ = 0;
-    bq_[0][0] = bq_[0][1] = bq_[1][0] = bq_[1][1] = 0; dec_ = 0;
+    for (auto& q : bq_) q[0] = q[1] = 0;
+    dec_ = 0;
     t_ = SubTone{};
     ctcssPend_ = -1; ctcssRun_ = ctcssMiss_ = 0;
     dcsPendCode_ = -1; dcsPendInv_ = false; dcsRun_ = dcsMiss_ = 0;
 }
+
+void SubToneReader::clear() { reset(); filled_ = kWin; }
 
 void SubToneReader::feed(const float* x, size_t n) {
     for (size_t i = 0; i < n; i++) {
@@ -37,12 +40,12 @@ void SubToneReader::feed(const float* x, size_t n) {
 }
 
 void SubToneReader::feed48k(const float* x, size_t n) {
-    // RBJ low-pass, fc 250 Hz at 48 kHz, Q 0.7071 twice (computed once)
-    static const double w0 = 2 * kPi * 250.0 / 48000.0, al = std::sin(w0) / (2 * 0.7071), a0 = 1 + al;
+    // RBJ low-pass, fc 300 Hz at 48 kHz, Q 0.7071 four times (computed once)
+    static const double w0 = 2 * kPi * 300.0 / 48000.0, al = std::sin(w0) / (2 * 0.7071), a0 = 1 + al;
     static const double b0 = (1 - std::cos(w0)) / 2 / a0, b1 = (1 - std::cos(w0)) / a0, a1 = -2 * std::cos(w0) / a0, a2 = (1 - al) / a0;
     for (size_t i = 0; i < n; i++) {
         double v = x[i];
-        for (int s = 0; s < 2; s++) {
+        for (int s = 0; s < 4; s++) {
             const double y = b0 * v + bq_[s][0];
             bq_[s][0] = b1 * v - a1 * y + bq_[s][1];
             bq_[s][1] = b0 * v - a2 * y;
@@ -92,7 +95,7 @@ void SubToneReader::ctcssHop(const float* w, int n) {
         if (ctcssRun_ >= 2 && t_.ctcssIdx != top) { t_.ctcssIdx = top; t_.ctcssHz = tones::ctcssHz(top); t_.dcsCode = -1; t_.dcsInverted = false; t_.dcsAlias = -1; dcsRun_ = 0; dcsPendCode_ = -1; }
     } else {
         ctcssRun_ = 0; ctcssPend_ = -1;
-        if (t_.ctcssIdx >= 0 && ++ctcssMiss_ >= 6) { t_.ctcssIdx = -1; t_.ctcssHz = 0; ctcssMiss_ = 0; }
+        if (t_.ctcssIdx >= 0 && ++ctcssMiss_ >= missLimit_) { t_.ctcssIdx = -1; t_.ctcssHz = 0; ctcssMiss_ = 0; }
     }
 }
 
@@ -133,7 +136,7 @@ void SubToneReader::dcsHop(const float* w, int n) {
         if (dcsRun_ >= 2) { t_.dcsCode = best.code; t_.dcsInverted = best.inverted; t_.dcsAlias = best.aliasCode; t_.dcsAliasInverted = best.aliasInverted; t_.ctcssIdx = -1; t_.ctcssHz = 0; ctcssRun_ = 0; ctcssPend_ = -1; }
     } else {
         dcsRun_ = 0; dcsPendCode_ = -1;
-        if (t_.dcsCode >= 0 && ++dcsMiss_ >= 6) { t_.dcsCode = -1; t_.dcsInverted = false; t_.dcsAlias = -1; dcsMiss_ = 0; }
+        if (t_.dcsCode >= 0 && ++dcsMiss_ >= missLimit_) { t_.dcsCode = -1; t_.dcsInverted = false; t_.dcsAlias = -1; dcsMiss_ = 0; }
     }
 }
 

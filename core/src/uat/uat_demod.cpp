@@ -14,9 +14,7 @@
 #include "dect2/uat/uat_demod.h"
 #include "dect2/dsp/fast_phase.h"
 #include "dect2/uat/uat_frame.h"
-extern "C" {
-#include "fec.h"
-}
+#include "dect2/uat/uat_fec.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

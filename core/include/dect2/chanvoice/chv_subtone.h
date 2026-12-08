@@ -27,8 +27,12 @@ class SubToneReader {
 public:
     SubToneReader();
     void reset();
+    // The squelch gate's settings: start empty but read from the first hop (a tone is found in under a second), and drop a tone after this many
+    // missed readings of 250 ms (default 6).
+    void clear();
+    void setMissLimit(int n) { missLimit_ = n; }
     void feed(const float* x1k, size_t n);   // 1 kHz samples
-    void feed48k(const float* x, size_t n);  // the discriminator audio at 48 kHz: a 4th order 250 Hz low-pass and every 48th sample go to feed()
+    void feed48k(const float* x, size_t n);  // the discriminator audio at 48 kHz: an 8th order 300 Hz low-pass (speech must not alias into the tone band) and every 48th sample go to feed()
     const SubTone& tone() const { return t_; }
     // true while the choice was confirmed over two readings; changes only when a new tone is confirmed or the old one was missed for 1.5 s
 private:
@@ -38,7 +42,8 @@ private:
     std::vector<float> buf_;       // the last 1000 samples, a ring
     size_t pos_ = 0, filled_ = 0, sinceHop_ = 0;
     SubTone t_;
-    double bq_[2][2] = {{0, 0}, {0, 0}};   // the two low-pass sections' state
+    double bq_[4][2] = {};   // the four low-pass sections' state
+    int missLimit_ = 6;
     int dec_ = 0;
     int ctcssPend_ = -1, ctcssRun_ = 0, ctcssMiss_ = 0;
     int dcsPendCode_ = -1; bool dcsPendInv_ = false; int dcsRun_ = 0, dcsMiss_ = 0;

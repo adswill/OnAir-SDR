@@ -24,7 +24,7 @@ In the numeric alphabet the codes 10 to 15 are `*` `U` space `-` `)` `(`. A lost
 
 ## Not verified
 
-* The OnAir SDR IQ recordings used for the original modem tests contain no long or time messages. Their application fields are now ported from railair-terminal and checked by `test_lbj_fields`; see [railway.md](railway.md) for the fixed offsets and pairing rules. GBK route text uses iconv on Unix and Windows code page 936 on Windows. Hardware testing of this port remains to be done.
+* The OnAir SDR IQ recordings used for the original modem tests contain no long or time messages. Their application fields are checked by `test_lbj_fields`; see [railway.md](railway.md) for the fixed offsets and pairing rules. GBK route text uses iconv on Unix and Windows code page 936 on Windows. Hardware testing of these fields remains to be done.
 * Weak bursts: in the second recording (`...170033.cs8`) only one burst decodes (the blank frame in Python analysis); the C++ chain finds the LBJ address in two bursts but not a clean message. That file is weaker than the first.
 
 ## Test signal and tests
@@ -37,4 +37,4 @@ In the numeric alphabet the codes 10 to 15 are `*` `U` space `-` `)` `(`. A lost
 
 Format facts (what the fields mean, the three message classes) were taken from the READMEs of the LBJ projects by undef-i (LBJ_Console) and liujitong (CR-LBJ-Receiver), both GPL-3.0. No code of either was read or copied; the decoder was written from the POCSAG standard (ITU-R M.584), those descriptions and the recordings above. Credited in `tools/credits_data.tsv`.
 
-The extended message parser, pairing logic and shared locomotive names are now ported from [railair-terminal](https://github.com/frank-1225/railair-terminal), GPL-3.0-or-later. The original modem and its original recording tests are retained. See [railway.md](railway.md) for the additional provenance and receive-only KLW / TDCS modes.
+Thanks to frank-1225 for [railair-terminal](https://github.com/frank-1225/railair-terminal), which first brought the extended messages, pairing and locomotive names to this mode. See [railway.md](railway.md).
