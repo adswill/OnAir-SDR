@@ -358,7 +358,7 @@ int wh43(BitRows& rows, const RecordSink& sink) {
     if (bad) return bad;
     const int bars = (b[4] & 0x40) >> 4 | b[6] >> 6;
     Record r = rec("Fineoffset-WH43");
-    r.add("id", hexText("%06x", b[1] << 16 | b[2] << 8 | b[3])).add("battery_ok", bars > 1 ? 1 : 0)
+    r.add("id", b[1] << 16 | b[2] << 8 | b[3]).add("battery_ok", bars > 1 ? 1 : 0)
         .add("battery_pct", std::min(100, 20 * bars)).add("ext_power", bars == 6 ? 1 : 0)
         .add("pm2_5_ug_m3", ((b[4] & 0x3f) << 8 | b[5]) / 10).add("estimated_pm10_0_ug_m3", ((b[6] & 0x3f) << 8 | b[7]) / 10).add("mic", "CRC");
     return one(sink, r);
