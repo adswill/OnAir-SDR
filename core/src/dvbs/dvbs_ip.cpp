@@ -47,6 +47,29 @@ size_t transportOffset(const uint8_t* ip, size_t len, uint8_t* protocol) {
     return at;
 }
 
+// Follows a protocol type (RFC 4326 section 4.4) to the IP packet: optional extension headers are skipped, a bridged frame
+// is opened, any other mandatory header ends the search. bridged: the bytes may be longer than the IP packet.
+bool ipBehind(unsigned type, const uint8_t*& d, size_t& n, bool& v6, bool& bridged) {
+    bridged = false;
+    while (type >= 0x0100 && type < 0x0600) {                // H-LEN 1 to 5: 2 * H-LEN bytes ending in the next type
+        const size_t ext = 2 * (size_t)(type >> 8);
+        if (ext > n) return false;
+        type = be16(d + ext - 2);
+        d += ext;
+        n -= ext;
+    }
+    if (type == 0x0001) {                                    // two MAC addresses, then the EtherType
+        if (n < 14) return false;
+        bridged = true;
+        type = be16(d + 12);
+        d += 14;
+        n -= 14;
+        if (type == 0x8100 && n >= 4) { type = be16(d + 2); d += 4; n -= 4; }
+    }
+    v6 = type == 0x86DD;
+    return v6 || type == 0x0800;
+}
+
 // the payload of a transport packet that is usable here: sync byte, no error, not scrambled
 struct TsPayload { uint16_t pid; bool start; unsigned cc; const uint8_t* p; size_t n; };
 bool tsPayload(const uint8_t* t, TsPayload& o) {
@@ -288,11 +311,16 @@ std::string Label::text() const {
 }
 
 void GseDecoder::dataField(const uint8_t* field, size_t n, bool trusted, std::vector<Pdu>& out) {
+    fields_++;
+    for (auto it = joining_.begin(); it != joining_.end();) {
+        if (fields_ - it->second.field > 255) { stats.timeouts++; it = joining_.erase(it); }
+        else ++it;
+    }
     Label previous;                       // for label re-use, which does not cross data fields
     size_t at = 0;
     while (at + 2 <= n) {
         const unsigned head = be16(field + at);
-        if ((head & 0xF000) == 0) break;  // padding to the end of the field
+        if ((head & 0xF000) == 0) return; // padding to the end of the field, whatever its bytes are
         const size_t stated = head & 0x0FFF, counted = variant.length == LengthMode::Standard ? 0 : 2;
         if (stated < counted || at + 2 + stated - counted > n) { stats.errors++; return; }
         stats.packets++;
@@ -310,7 +338,10 @@ void GseDecoder::packet(unsigned head, const uint8_t* body, size_t n, bool trust
         const size_t labelLen = type == 0 ? 6 : type == 1 ? 3 : 0;
         if (len < 2 + labelLen) return 0;
         pdu.protocol = (uint16_t)be16(p);
-        if (type == 3) pdu.label = previous;
+        if (type == 3) {
+            if (!previous.size()) return 0;     // no label before it in this field to re-use
+            pdu.label = previous;
+        }
         else {
             pdu.label.type = type;
             memcpy(pdu.label.b.data(), p + 2, labelLen);
@@ -330,20 +361,22 @@ void GseDecoder::packet(unsigned head, const uint8_t* body, size_t n, bool trust
     const bool split = variant.frag == FragMode::Split;
     const unsigned id = split ? body[0] >> 2 : body[0], count = body[0] & 3;
     if (first) {
+        if (joining_.erase(id)) stats.collisions++;    // the new start replaces what was held, even if it proves unusable
         Joining j;
+        j.field = fields_;
         const size_t used = n >= 3 ? readStart(body + 3, n - 3, j.pdu) : 0;
         if (!used) { stats.errors++; return; }
         j.covered.assign(body + 1, body + n);          // total length onwards: what the CRC-32 covers
         j.headerLen = 2 + used;
         j.count = count;
         j.trusted = trusted;
-        if (joining_.count(id)) stats.collisions++;
         joining_[id] = std::move(j);
         return;
     }
     auto it = joining_.find(id);
     if (it == joining_.end()) { stats.orphans++; return; }
     Joining& j = it->second;
+    if (last && n < 5) { stats.errors++; joining_.erase(it); return; }   // the CRC-32 is whole in the end packet
     j.trusted = j.trusted && trusted && (!split || count == ((j.count + 1) & 3));
     j.count = count;
     append(j.covered, body + 1, n - 1);
@@ -382,18 +415,11 @@ void GseIp::bbframe(const uint8_t* bb, size_t n, std::vector<IpPacket>& out) {
 }
 
 bool GseIp::ipOf(const Pdu& p, const uint8_t*& ip, IpInfo& info) {
-    size_t at = 0;
-    unsigned type = p.protocol;
-    if (type == 0x0001) {                                  // bridged frame: two MAC addresses, then the EtherType
-        if (p.data.size() < 14) return false;
-        at = 14;
-        type = be16(&p.data[12]);
-        if (type == 0x8100 && p.data.size() >= 18) { type = be16(&p.data[16]); at = 18; }
-    }
-    if (type != 0x0800 && type != 0x86DD) return false;
-    ip = p.data.data() + at;
-    if (!parseIp(ip, p.data.size() - at, info) || info.v6 != (type == 0x86DD)) return false;
-    return at != 0 || info.len == p.data.size();           // only Ethernet pads
+    ip = p.data.data();
+    size_t n = p.data.size();
+    bool v6 = false, bridged = false;
+    if (!ipBehind(p.protocol, ip, n, v6, bridged) || !parseIp(ip, n, info) || info.v6 != v6) return false;
+    return bridged || info.len == n;                       // only Ethernet pads
 }
 
 size_t GseIp::preferred() const {
@@ -584,6 +610,18 @@ void MpeExtractor::drain(uint16_t pid, Pid& s, std::vector<Bytes>& out) {
         if (p[5] & 0x30) { stats.skipped++; continue; }                         // scrambled payload
         const uint8_t* d = p + 12;
         size_t n = len - 16;
+        Bytes whole;
+        const unsigned number = p[6], lastNumber = p[7];
+        if (lastNumber) {                                                       // sections 0 to lastNumber, in order
+            if (number == 0) { s.parts.clear(); s.nextPart = 0; }
+            if (number != s.nextPart || number > lastNumber) { s.parts.clear(); s.nextPart = 0; stats.skipped++; continue; }
+            append(s.parts, d, n);
+            if (number < lastNumber) { s.nextPart = number + 1; continue; }
+            whole.swap(s.parts);
+            s.nextPart = 0;
+            d = whole.data();
+            n = whole.size();
+        }
         if (p[5] & 0x02) {                                                      // behind LLC/SNAP
             static const uint8_t snap[6] = {0xAA, 0xAA, 0x03, 0, 0, 0};
             if (n < 8 || memcmp(d, snap, 6) != 0) { stats.skipped++; continue; }
@@ -624,39 +662,57 @@ std::vector<Bytes> packetizeSection(uint16_t pid, uint8_t& cc, const Bytes& sect
 
 // ---------------------------------------------------------------- ULE
 
+// Reassembly as in RFC 4326 section 7: synced is its Reassembly State, in which buf holds the start of one SNDU.
 void UleExtractor::packet(const uint8_t* ts188, std::vector<Bytes>& datagrams) {
     TsPayload t;
-    if (!tsPayload(ts188, t)) return;
+    if (!tsPayload(ts188, t)) {
+        if (ts188[0] == 0x47 && (ts188[1] & 0x80)) {                            // transport error: drop what is held
+            const auto it = pids_.find((uint16_t)(be16(ts188 + 1) & 0x1FFF));
+            if (it != pids_.end()) { it->second.buf.clear(); it->second.synced = false; }
+        }
+        return;
+    }
     Pid& s = pids_[t.pid];
-    if (!s.pes) collect(s, t, [&] { drain(t.pid, s, datagrams); });
+    if (s.cc >= 0) {
+        if ((unsigned)s.cc == t.cc) return;                                     // repeated packet
+        if (t.cc != (((unsigned)s.cc + 1) & 15)) { s.buf.clear(); s.synced = false; }
+    }
+    s.cc = (int)t.cc;
+    if (!t.start) {
+        if (s.synced) { append(s.buf, t.p, t.n); drain(t.pid, s, false, datagrams); }
+        return;
+    }
+    const size_t pointer = t.p[0];
+    if (pointer > 181 || 1 + pointer > t.n) { s.buf.clear(); s.synced = false; return; }
+    // the pointer must be exactly what the open SNDU still lacks
+    if (s.synced && s.buf.size() >= 2 && 4 + (size_t)(be16(s.buf.data()) & 0x7FFF) == s.buf.size() + pointer) {
+        append(s.buf, t.p + 1, pointer);
+        drain(t.pid, s, true, datagrams);
+    }
+    s.buf.assign(t.p + 1 + pointer, t.p + t.n);
+    s.synced = true;
+    drain(t.pid, s, true, datagrams);
 }
 
-void UleExtractor::drain(uint16_t pid, Pid& s, std::vector<Bytes>& out) {
+void UleExtractor::drain(uint16_t pid, Pid& s, bool started, std::vector<Bytes>& out) {
     size_t at = 0;
-    while (at + 2 <= s.buf.size()) {
+    bool idle = false;
+    while (!idle && at + 2 <= s.buf.size()) {
         const uint8_t* p = s.buf.data() + at;
         const unsigned head = be16(p);
         const size_t len = head & 0x7FFF, total = 4 + len;                      // D and Length, Type, then Length bytes
         const bool noAddress = (head & 0x8000) != 0;
-        if (head == 0xFFFF || len < (noAddress ? 4u : 10u)) { s.synced = false; at = s.buf.size(); break; }   // end indicator
+        if (head == 0xFFFF || len <= 4 || (!noAddress && len < 10)) { idle = true; break; }   // end indicator, or no such length
         if (at + total > s.buf.size()) break;
         at += total;
+        idle = !started;                                                        // nothing may be packed behind it here
         const uint32_t sent = (uint32_t)be16(p + total - 4) << 16 | be16(p + total - 2);
-        if (crc32Mpeg2(p, total - 4) != sent) { if (s.good >= 3) stats.badCrc++; continue; }
-        unsigned type = be16(p + 2);
+        if (crc32Mpeg2(p, total - 4) != sent) { if (s.good >= 3) stats.badCrc++; idle = true; break; }
         const uint8_t* d = p + (noAddress ? 4 : 10);
         size_t n = total - 4 - (size_t)(d - p);
-        // optional extension headers (H-LEN 1 to 5) are 2 * H-LEN bytes ending in the next type
-        while (type < 0x0600 && (type >> 8) != 0) {
-            const size_t ext = 2 * (size_t)(type >> 8 & 7);
-            if (ext == 0 || ext > n) break;
-            type = be16(d + ext - 2);
-            d += ext;
-            n -= ext;
-        }
-        if (type == 0x0001 && n >= 14) { type = be16(d + 12); d += 14; n -= 14; }   // bridged frame
+        bool v6 = false, bridged = false;
         IpInfo info;
-        if ((type != 0x0800 && type != 0x86DD) || !parseIp(d, n, info)) { if (s.good >= 3) stats.other++; continue; }
+        if (!ipBehind(be16(p + 2), d, n, v6, bridged) || !parseIp(d, n, info) || info.v6 != v6) { if (s.good >= 3) stats.other++; continue; }
         if (s.good < 3) s.good++;
         if (s.good < 3) continue;
         stats.sndus++;
@@ -664,7 +720,9 @@ void UleExtractor::drain(uint16_t pid, Pid& s, std::vector<Bytes>& out) {
         stats.pids[pid]++;
         out.emplace_back(d, d + info.len);
     }
-    s.buf.erase(s.buf.begin(), s.buf.begin() + (long)std::min(at, s.buf.size()));
+    // an SNDU that ends the payload, or leaves one byte of it, ends the reassembly
+    if (idle || s.buf.size() - at < 2) { s.buf.clear(); s.synced = false; return; }
+    s.buf.erase(s.buf.begin(), s.buf.begin() + (long)at);
 }
 
 Bytes buildUleSndu(uint16_t type, const Bytes& pdu, const uint8_t* npa6) {

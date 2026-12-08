@@ -86,22 +86,24 @@ struct Pdu {
 };
 
 struct GseStats {
-    uint64_t packets = 0, errors = 0, reassembled = 0, orphans = 0, collisions = 0, crcOk = 0, crcBad = 0;
+    uint64_t packets = 0, errors = 0, reassembled = 0, orphans = 0, collisions = 0, crcOk = 0, crcBad = 0, timeouts = 0;
 };
 
 // Reads the GSE packets of one data field after another under one variant.
 class GseDecoder {
 public:
     explicit GseDecoder(Variant v = Variant()) : variant(v) {}
+    // One call is one data field: label re-use does not cross it, and a PDU still open 256 fields after its start is dropped.
     // trusted: the whole field passed a check outside GSE. A PDU built only from trusted fields, with an unbroken running count
     // (Split), is delivered even if its total length or CRC-32 disagrees.
     void dataField(const uint8_t* field, size_t n, bool trusted, std::vector<Pdu>& out);
     Variant variant;
     GseStats stats;
 private:
-    struct Joining { Pdu pdu; Bytes covered; size_t headerLen = 0; unsigned count = 0; bool trusted = false; };
+    struct Joining { Pdu pdu; Bytes covered; size_t headerLen = 0; unsigned count = 0; bool trusted = false; uint64_t field = 0; };
     void packet(unsigned head, const uint8_t* body, size_t n, bool trusted, Label& previous, std::vector<Pdu>& out);
     std::map<unsigned, Joining> joining_;
+    uint64_t fields_ = 0;
 };
 
 struct IpPacket { Bytes data; IpInfo info; };
@@ -131,7 +133,7 @@ public:
     bool otherEncrypted() const { return otherEntropy() > 7.95; }
     const std::map<Label, LabelStats>& labels() const { return labels_; }
     static bool frameTrailer(const uint8_t* bb, size_t n);
-    // the IP packet in a PDU, directly or inside a bridged Ethernet frame
+    // the IP packet in a PDU: directly, behind optional extension headers, or inside a bridged Ethernet frame
     static bool ipOf(const Pdu& p, const uint8_t*& ip, IpInfo& info);
 private:
     struct Reader { GseDecoder decoder; long score = 0; uint64_t ip = 0; std::vector<Pdu> pdus; };
@@ -180,7 +182,8 @@ public:
     void packet(const uint8_t* ts188, std::vector<Bytes>& datagrams);
     MpeStats stats;
 private:
-    struct Pid { Bytes buf; int cc = -1; bool synced = false, pes = false; };
+    // parts and nextPart: a datagram split over several sections
+    struct Pid { Bytes buf; int cc = -1; bool synced = false, pes = false; Bytes parts; unsigned nextPart = 0; };
     void drain(uint16_t pid, Pid& s, std::vector<Bytes>& out);
     std::map<uint16_t, Pid> pids_;
 };
@@ -193,8 +196,9 @@ public:
     void packet(const uint8_t* ts188, std::vector<Bytes>& datagrams);
     UleStats stats;
 private:
-    struct Pid { Bytes buf; int cc = -1, good = 0; bool synced = false, pes = false; };
-    void drain(uint16_t pid, Pid& s, std::vector<Bytes>& out);
+    struct Pid { Bytes buf; int cc = -1, good = 0; bool synced = false; };
+    // started: the transport packet has the payload unit start indicator, so another SNDU may follow one that ends in it
+    void drain(uint16_t pid, Pid& s, bool started, std::vector<Bytes>& out);
     std::map<uint16_t, Pid> pids_;
 };
 
