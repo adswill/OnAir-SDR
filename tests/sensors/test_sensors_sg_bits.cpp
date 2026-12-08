@@ -25,7 +25,6 @@ int main() {
     const uint8_t hi = 0x80, second = 0x40, lo = 0x01, two[2] = {0x80, 0x00};
     CHECK(lfsrDigest8(&hi, 1, 0x98, 0x3e) == 0x3e, "digest first bit");
     CHECK(lfsrDigest8(&second, 1, 0x98, 0x3e) == 0x1f, "digest second bit");
-    CHECK(lfsrDigest8(&lo, 1, 0x98, 0x01) == lfsrDigest8(&lo, 1, 0x98, 0x01), "digest stable");
     CHECK(lfsrDigest8Reflect(&lo, 1, 0x31, 0x5a) == 0x5a, "reflect digest first bit");
     CHECK(lfsrDigest16(&hi, 1, 0x8810, 0xabcd) == 0xabcd, "digest16");
     CHECK(lfsrDigest8Reverse(two, 2, 0x98, 0x3e) != 0x3e && lfsrDigest8(two, 2, 0x98, 0x3e) == 0x3e, "byte order");
@@ -44,7 +43,7 @@ int main() {
 
     // line codes
     CHECK(str(unstuff4b1s(row("10101" "00111" "11110" "00001"))) == "10100011", "4b1s");
-    CHECK(uart8n1(row("0100000101" "0010000101" "0111111110")) == (std::vector<uint8_t>{0x82, 0x84}) , "8n1 stops at a bad stop bit");
+    CHECK(uart8n1(row("0100000101" "0010000101" "0111111110")) == (std::vector<uint8_t>{0x41, 0x42}), "8n1 stops at a bad stop bit");
     CHECK(uart8n2(row("111" "01000000011")) == std::vector<uint8_t>{0x01}, "8n2");
     CHECK(uart8o1(row("1" "00000001" "1" "0")) == std::vector<uint8_t>{0x01}, "8o1");
     CHECK(uart8o1(row("1" "00000001" "0" "0")).empty(), "8o1 parity");
@@ -54,7 +53,7 @@ int main() {
     Row a = row("1011001110");
     CHECK(a.hex() == "b38" && a.code() == "{10}b38", "hex %s", a.hex().c_str());
     CHECK(a.byteAt(2) == 0xce && a.extract(2, 4) == std::vector<uint8_t>{0xc0}, "extract");
-    CHECK(a.find(row("0011")) == 3 && a.find(row("0011"), 4) == a.size() && a.find(row("11111111111")) == a.size(), "find");
+    CHECK(a.find(row("0011")) == 4 && a.find(row("0011"), 5) == a.size() && a.find(row("11111111111")) == a.size(), "find");
     Row b = a;
     b.invert();
     CHECK(str(b) == "0100110001" && b.bytes()[1] == 0x40, "invert keeps the padding clear");
