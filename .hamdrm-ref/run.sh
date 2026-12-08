@@ -6,7 +6,7 @@ mkdir src && tar xf q.tar.xz -C src
 Q=$(echo src/*)
 C=$Q/drmtx/common
 FILES="$(find $C -name '*.cpp' ! -name csoundout.cpp) $Q/drmtx/drmtransmitter.cpp $Q/utils/reedsolomoncoder.cpp $Q/utils/rs.cpp main.cpp"
-g++ -O1 -fPIC -fpermissive -w -Istub -I$C -I$Q/drmtx -I$Q/utils -I$C/util -I$C/mlc -I$C/datadecoding $(pkg-config --cflags Qt5Core fftw3) $FILES $(pkg-config --libs Qt5Core fftw3) -o gen
+g++ -O1 -fPIC -fpermissive -w -Istub -I$Q -I$C -I$Q/drmtx -I$Q/utils -I$C/util -I$C/mlc -I$C/datadecoding $(pkg-config --cflags Qt5Core fftw3) $FILES $(pkg-config --libs Qt5Core fftw3) -o gen
 mkdir out && cd out
 #           name mode occ qam prot il rs bytes frames
 ../gen a23q4n_s  0 0 0 1 1 0 400 18
