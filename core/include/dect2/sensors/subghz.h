@@ -113,17 +113,17 @@ struct Value {
     std::vector<Field> fields;      // Object, in the order they were added
     std::vector<Value> items;       // Array
 
-    Value() = default;
-    Value(int v) : kind(Kind::Int), i(v) {}
-    Value(unsigned v) : kind(Kind::Int), i(v) {}
-    Value(long v) : kind(Kind::Int), i(v) {}
-    Value(unsigned long v) : kind(Kind::Int), i((int64_t)v) {}
-    Value(long long v) : kind(Kind::Int), i(v) {}
-    Value(unsigned long long v) : kind(Kind::Int), i((int64_t)v) {}
-    Value(double v) : kind(Kind::Real), d(v) {}
-    Value(const char* v) : kind(Kind::Text), s(v) {}
-    Value(std::string v) : kind(Kind::Text), s(std::move(v)) {}
-    static Value array() { Value v; v.kind = Kind::Array; return v; }
+    Value();
+    Value(int v);
+    Value(unsigned v);
+    Value(long v);
+    Value(unsigned long v);
+    Value(long long v);
+    Value(unsigned long long v);
+    Value(double v);
+    Value(const char* v);
+    Value(std::string v);
+    static Value array();
 
     Value& add(std::string key, Value v);          // appends a field to an object
     Value& addIf(bool present, std::string key, Value v);
@@ -133,6 +133,19 @@ struct Value {
 };
 
 struct Field { std::string key; Value value; };
+
+// Defined here: they need Field to be complete.
+inline Value::Value() = default;
+inline Value::Value(int v) : kind(Kind::Int), i(v) {}
+inline Value::Value(unsigned v) : kind(Kind::Int), i(v) {}
+inline Value::Value(long v) : kind(Kind::Int), i(v) {}
+inline Value::Value(unsigned long v) : kind(Kind::Int), i((int64_t)v) {}
+inline Value::Value(long long v) : kind(Kind::Int), i(v) {}
+inline Value::Value(unsigned long long v) : kind(Kind::Int), i((int64_t)v) {}
+inline Value::Value(double v) : kind(Kind::Real), d(v) {}
+inline Value::Value(const char* v) : kind(Kind::Text), s(v) {}
+inline Value::Value(std::string v) : kind(Kind::Text), s(std::move(v)) {}
+inline Value Value::array() { Value v; v.kind = Kind::Array; return v; }
 
 using Record = Value;                                      // a record is an object
 using RecordSink = std::function<void(const Record&)>;     // the record is only valid during the call
