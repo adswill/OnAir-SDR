@@ -163,6 +163,10 @@ static void orderAndNumbering() {
     f.sizes.assign(3, 1); f.durations.assign(3, 10); f.flags = {0, 0x10000, 0x10000};
     f.compositionOffsets = {0, 10, -10};   // presented at 0, 20, 10
     CHECK((playableSamples(f, "vide", {1, 1, 0}, {}, true) == std::vector<char>{1, 0, 0}));
+    // the cut reaches a run left out earlier, whose pictures count as lost from then on
+    f.sizes.assign(4, 1); f.durations.assign(4, 10); f.flags = {0, 0x10000, 0, 0x10000};
+    f.compositionOffsets = {20, 0, 20, 0};   // presented at 20, 10, 40, 30
+    CHECK((playableSamples(f, "vide", {1, 0, 1, 0}, {}, true) == std::vector<char>{0, 0, 0, 0}));
 }
 
 static Bytes mptMessage() {

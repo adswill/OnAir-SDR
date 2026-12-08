@@ -578,6 +578,7 @@ std::vector<char> playableSamples(const MpuFragment& f, const std::string& handl
         if (i == cut) break;
         std::fill(keep.begin() + (long)i, keep.end(), 0);
         cut = i;
+        while (cut && !keep[cut - 1]) cut--;   // an earlier run left out is part of the tail now
     }
     return keep;
 }
