@@ -43,6 +43,7 @@ struct ClientMsg {
     // rx
     double squelchDb = 0; bool hasSquelch = false;        // channel level (dBFS) under which the audio is muted; <= -150: open
     AgcMode agc = AgcMode::Slow; bool hasAgc = false;
+    std::string tone; bool hasTone = false;               // NFM tone squelch: a CTCSS tone or DCS code; empty: off
     // bandwidth: the passband width in Hz, centred on the current passband (clamped to the mode's limits by the hub; no retune)
     double bwHz = 0;
     double gainDb = 0; bool hasGain = false;              // manual audio gain with AGC off (-20 .. 60)

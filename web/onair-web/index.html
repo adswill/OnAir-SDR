@@ -110,6 +110,7 @@
         <label class="slider"><span data-i18n="squelch">Squelch</span><output id="sqOut" class="mono">open</output>
           <input id="sq" type="range" min="-150" max="-20" step="1" value="-150" aria-label="Squelch">
         </label>
+        <div class="row2" id="toneRow" hidden><label for="tone" data-i18n="tone">Tone</label><select id="tone" data-i18n-title="tone.tip" title="The CTCSS tone (Hz) or DCS code (D...) that opens the squelch"><option value="" data-i18n="tone.off">Off</option></select></div>
         <div class="cap" data-i18n="filter">Filter</div>
         <div class="btnrow" id="filterBtns"><button type="button" data-w="0.5" data-i18n="filter.narrow">Narrow</button><button type="button" data-w="1" data-i18n="filter.normal">Normal</button><button type="button" data-w="2" data-i18n="filter.wide">Wide</button></div>
         <div class="row2"><label for="agc" data-i18n="agc">AGC</label><select id="agc"><option value="off" data-i18n="agc.off">Off</option><option value="slow" data-i18n="agc.slow">Slow</option><option value="fast" data-i18n="agc.fast">Fast</option></select></div>

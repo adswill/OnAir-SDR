@@ -13,6 +13,8 @@
 // The per-user cost therefore does not grow with the capture's rate (one small inverse FFT a block), which is what lets one radio serve many
 // listeners. Nothing here can transmit or write files: it only reads samples.
 #pragma once
+#include "dect2/chanvoice/chv_subtone.h"
+#include "dect2/general/general_rx.h"
 #include "web_proto.h"
 #include "dect2/common/ring.h"
 #include "dect2/dsp/exact_resampler.h"
@@ -94,6 +96,7 @@ struct RxSettings {
     double gainDb = 0;              // with AGC off
     double deemphUs = 50;           // WFM
     int audioRate = 12000;
+    std::string tone;               // NFM tone squelch: "88.5" (CTCSS) or "D023N" (DCS); empty: off
 };
 void defaultPassband(Demod d, double& lo, double& hi);
 // the widest passband edges a demodulator accepts (relative to the tuned frequency)
@@ -105,7 +108,7 @@ public:
     const RxSettings& settings() const { return s_; }
     void process(const float* re, const float* im, uint64_t blockNo, std::vector<float>& audio);   // appends audio (-1 .. 1) at audioRate
     float levelDb() const { return levelDb_; }   // channel power in the passband, dBFS
-    bool squelched() const { return sqClosed_; }
+    bool squelched() const { return sqClosed_ || toneShut_; }
     static double demodRate(Demod d) { return d == Demod::Wfm ? 240000.0 : 24000.0; }
 
 private:
@@ -123,6 +126,12 @@ private:
     float levelDb_ = -200;
     bool sqClosed_ = false;
     int sqAbove_ = 0;
+    // tone squelch: the sub-tone reader, and the high-pass that takes the tone out of the audio
+    dect2::GeneralTone tone_;
+    dect2::chv::SubToneReader toneRd_;
+    std::vector<float> toneBuf_;
+    bool toneShut_ = false;
+    double cutC_[4][3] = {}, cutZ_[4][2] = {};
     // WFM: 240 kHz -> 48 kHz by 5 before the audio resampler
     std::vector<float> wfmTaps_, wfmHist_;
     size_t wfmPhase_ = 0;

@@ -130,6 +130,7 @@
       }
     }
     if (isFinite(s.squelch_db) && !S.focus("sq")) $("sq").value = s.squelch_db;
+    if (typeof s.tone === "string" && !S.focus("tone")) $("tone").value = s.tone;
     if (s.agc && !S.focus("agc")) $("agc").checked = s.agc !== "off";
   }
   function barSend(action, value) {
@@ -326,6 +327,8 @@
   for (const b of document.querySelectorAll("#demodbar [data-mode]")) b.onclick = () => barSend("mode", b.dataset.mode);
   $("bwsel").onchange = () => barSend("bandwidth", +$("bwsel").value * 1000);
   $("sq").oninput = () => barSend("squelch", +$("sq").value);
+  for (const n of L.TONES) $("tone").appendChild(new Option(n, n));
+  $("tone").onchange = () => barSend("tone", $("tone").value);
   $("agc").onchange = () => barSend("agc", $("agc").checked);
   $("autostart").onchange = () => api("autostart", { on: $("autostart").checked }).catch(e => toast(e.message, true));
   $("rate").onchange = () => api("samplerate", { hz: Number($("rate").value) * 1e6 }).catch(e => toast(e.message, true));
