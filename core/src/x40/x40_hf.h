@@ -103,6 +103,7 @@ public:
             for (; (size_t)p + L <= n; p += len_) { cur.push_back(decide((size_t)p)); sum += std::min(cur.back().q, 200.f); }
             if (!cur.empty() && sum / (double)cur.size() > bestQ) { bestQ = sum / (double)cur.size(); out = cur; pos_ = p; }
         }
+        if (!out.empty()) refine(out);
         return out;
     }
     // the next symbol after acquire(); false until enough samples are here
@@ -133,6 +134,33 @@ public:
     double f0() const { return f0_; }
     int tones() const { return k_; }
 private:
+    // The averaged spectrum places the comb only roughly (keying adds lines between the tones), and the capped quality above cannot tell
+    // close clock phases apart. Pick both again by the energy the strongest tones collect, up to half a spacing either way.
+    void refine(std::vector<Sym>& syms) {
+        const size_t n = buf_.size(), L = (size_t)std::lround(len_);
+        const double p0 = pos_ - (double)syms.size() * len_;
+        double best = -1, bestDf = 0, bestP = p0;
+        for (int j = 0; j < 2 * phases_; j++) {
+            double start = p0 + j * len_ / (2 * phases_);
+            while (start >= len_) start -= len_;
+            if (start < 0) start = 0;
+            for (int d = -4; d <= 4; d++) {
+                const double df = d * spacing_ / 8;
+                double sum = 0, p = start;
+                for (size_t i = 0; i < syms.size() && (size_t)p + L <= n; i++, p += len_) {
+                    double top = 0;
+                    for (int t = syms[i].tone - 1; t <= syms[i].tone + 1; t++) top = std::max(top, tonePower(&buf_[(size_t)p], L, f0_ + df + t * spacing_, rate_));
+                    sum += top;
+                }
+                if (sum > best) { best = sum; bestDf = df; bestP = start; }
+            }
+        }
+        f0_ += bestDf;
+        syms.clear();
+        double p = bestP;
+        for (; (size_t)p + L <= n; p += len_) syms.push_back(decide((size_t)p));
+        pos_ = p;
+    }
     Sym decide(size_t a) {
         const size_t L = (size_t)std::lround(len_);
         pw_.resize((size_t)k_);

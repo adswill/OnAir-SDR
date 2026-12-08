@@ -14,11 +14,14 @@ int main() {
     { Link l; l.ppm = 300; l.drift = -0.05; cases.push_back(l); }
     { Link l; l.lsb = true; cases.push_back(l); }
         { Link l; l.snr = -13; cases.push_back(l); }
-        for (const Link& l : cases) {
+        for (size_t i = 0; i < cases.size(); i++) {
+            const Link& l = cases[i];
+            const int before = fails;
             auto t = x40gen::run(x40::Xpa2, tones(numbers(g, true), 7.8125, l), l.fs, l.offset);
             const int got = found(allText(t, "Groups"), g);
             check(got >= 24-1, "XPA2", "groups", got);
             check(x40gen::countKind(t, "End") == 1, "XPA2", "end rows", x40gen::countKind(t, "End"));
+            if (fails != before) printf("case %d\ngroups: %s\n", (int)i, allText(t, "Groups").c_str());
         }
     }
     quiet(x40::Xpa2, "XPA2");
