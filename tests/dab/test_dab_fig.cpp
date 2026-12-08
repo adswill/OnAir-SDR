@@ -53,7 +53,7 @@ static void testDecoders() {
         CHECK(d.errors.empty(), "0/1 errors");
     }
     {   // FIG 0/2: programme service 0xCE01, one audio component (DAB+, sub-channel 3, primary)
-        const auto d = dabFigDecode(rec(0, 2, 0, 0, 0, {0x02, 0xCE, 0x01, 0x01, (63), (3 << 2) | 0}), ctx);
+        const auto d = dabFigDecode(rec(0, 2, 0, 0, 0, {0x02, 0xCE, 0x01, 0x01, (63), (3 << 2) | 2}), ctx);
         CHECK(has(d, "Service ID=0xCE01") && has(d, "ASCTy=AAC sound (63)") && has(d, "SubChannel ID=0x03") && has(d, "primary=true"), "0/2");
     }
     {   // FIG 0/9 with an ensemble LTO of +1:00 (2 half hours) and ECC 0xE1, international table 1
