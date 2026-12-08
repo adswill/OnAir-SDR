@@ -246,24 +246,29 @@ int ec3k(BitRows& rows, const RecordSink& sink) {
     s.nrzsDecode();
     Row d;
     for (unsigned n = 17; n < s.size(); n++) d.push(s.bit(n) ^ s.bit(n - 17) ^ s.bit(n - 12));
-    static const uint8_t flag = 0x7e;
     int why = kRejectNotMine;
-    for (unsigned p = d.find(&flag, 8); p < d.size(); p = d.find(&flag, 8, p + 1)) {
-        uint8_t b[41] = {};
-        unsigned got = 0, ones = 0;
-        for (unsigned i = p + 8; i < d.size() && got < 328; i++) {
-            const int bit = d.bit(i);
-            if (bit) {
-                if (++ones > 5) break;
-            } else {
-                const bool stuffed = ones == 5;
-                ones = 0;
-                if (stuffed) continue;
+    uint8_t b[41] = {};
+    unsigned got = 0, ones = 0;
+    bool inside = false;
+    for (unsigned i = 0; i < d.size(); i++) {
+        const int bit = d.bit(i);
+        if (bit) {
+            if (++ones > 6) inside = false;
+        } else {
+            const unsigned run = ones;
+            ones = 0;
+            if (run == 6) {   // each flag toggles between outside and inside a frame
+                inside = !inside;
+                got = 0;
+                std::fill(b, b + 41, (uint8_t)0);
+                continue;
             }
-            b[got >> 3] |= (uint8_t)(bit << (got & 7));
-            got++;
+            if (run == 5) continue;   // stuffed bit
         }
-        if (got < 328) continue;
+        if (!inside) continue;
+        b[got >> 3] |= (uint8_t)(bit << (got & 7));
+        if (++got < 328) continue;
+        inside = false;
         if ((uint16_t)(crc16Lsb(b, 39, 0x8408, 0xffff) ^ 0xffff) != (uint16_t)(b[39] | b[40] << 8)) { why = kRejectIntegrity; continue; }
         const auto nib = [&](unsigned from, unsigned count) {
             uint64_t v = 0;

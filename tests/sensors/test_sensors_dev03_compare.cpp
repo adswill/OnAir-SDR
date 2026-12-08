@@ -18,6 +18,11 @@ int main() {
         set.select({f.num});
         std::string now, before;
         set.decodeRows(rows, [&](const Record& r) { now += r.json() + "\n"; });
+        if (f.num == 283) {   // the previous decoder crashes: it passes a float where an integer is read
+            CHECK(now == "{\"model\":\"Fineoffset-WH43\",\"id\":13920,\"battery_ok\":1,\"battery_pct\":80,\"ext_power\":0,"
+                         "\"pm2_5_ug_m3\":9,\"estimated_pm10_0_ug_m3\":10,\"mic\":\"CRC\"}\n", "protocol 283 gave %s", now.c_str());
+            continue;
+        }
         rx.setProtocolsOnly({f.num});
         std::vector<std::string> lines;
         rx.decodeCode(f.code, &lines);

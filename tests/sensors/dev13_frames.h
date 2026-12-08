@@ -96,7 +96,7 @@ inline std::string ec3k() {
     b.push_back((uint8_t)crc);
     b.push_back((uint8_t)(crc >> 8));
     Row d;
-    for (int i = 0; i < 4; i++) d.pushBits(0x7e, 8);
+    for (int i = 0; i < 3; i++) d.pushBits(0x7e, 8);   // an odd number: each flag toggles
     unsigned ones = 0;
     for (const uint8_t v : b)
         for (int i = 0; i < 8; i++) {

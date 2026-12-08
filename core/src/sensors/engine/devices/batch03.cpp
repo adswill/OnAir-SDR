@@ -347,7 +347,7 @@ int wh31l(BitRows& rows, const RecordSink& sink) {
     const int distance = b[5] & 0x3f;
     Record r = rec("FineOffset-WH31L");
     r.add("id", lo(b[1]) << 16 | b[2] << 8 | b[3]).add("battery_ok", ((b[4] >> 1) & 3) * 0.5).add("state", name)
-        .add("flags", hexText("%04x", state << 12 | b[4] << 4 | b[5] >> 4)).addIf(distance != 63, "storm_dist_km", distance)
+        .add("flags", state << 12 | b[4] << 4 | b[5] >> 4).addIf(distance != 63, "storm_dist_km", distance)
         .add("strike_count", b[6]).add("mic", "CRC");
     return one(sink, r);
 }
@@ -358,17 +358,17 @@ int wh43(BitRows& rows, const RecordSink& sink) {
     if (bad) return bad;
     const int bars = (b[4] & 0x40) >> 4 | b[6] >> 6;
     Record r = rec("Fineoffset-WH43");
-    r.add("id", hexText("%06x", b[1] << 16 | b[2] << 8 | b[3])).add("battery_ok", bars > 1 ? 1 : 0)
+    r.add("id", b[1] << 16 | b[2] << 8 | b[3]).add("battery_ok", bars > 1 ? 1 : 0)
         .add("battery_pct", std::min(100, 20 * bars)).add("ext_power", bars == 6 ? 1 : 0)
         .add("pm2_5_ug_m3", ((b[4] & 0x3f) << 8 | b[5]) / 10).add("estimated_pm10_0_ug_m3", ((b[6] & 0x3f) << 8 | b[7]) / 10).add("mic", "CRC");
     return one(sink, r);
 }
 
 // the part WH45 and WH46 share
-struct Air { int bars; double temp, pm25, pm10; int humidity, co2; std::string id; };
+struct Air { int bars; double temp, pm25, pm10; int humidity, co2, id; };
 Air air(const Bytes& b) {
     Air a;
-    a.id = hexText("%06x", b[1] << 16 | b[2] << 8 | b[3]);
+    a.id = b[1] << 16 | b[2] << 8 | b[3];
     a.temp = ((((b[4] & 7) << 8) | b[5]) - 400) / 10.0;
     a.humidity = b[6];
     a.bars = (b[7] & 0x40) >> 4 | b[9] >> 6;
@@ -396,7 +396,7 @@ int wh46(BitRows& rows, const RecordSink& sink) {
     if (bad) return bad;
     const Air a = air(b);
     Record r = rec("Fineoffset-WH46");
-    r.add("id", a.id).add("battery_ok", a.bars > 1 ? 1 : 0).add("battery_pct", std::min(100, 20 * a.bars)).add("temperature_C", a.temp)
+    r.add("id", a.id).add("battery_ok", a.bars > 1 ? 1 : 0).add("battery_pct", (double)std::min(100, 20 * a.bars)).add("temperature_C", a.temp)
         .add("humidity", a.humidity).add("pm1_ug_m3", be16(b, 13) / 10.0).add("pm2_5_ug_m3", a.pm25).add("pm4_ug_m3", be16(b, 15) / 10.0)
         .add("pm10_ug_m3", a.pm10).add("co2_ppm", a.co2).add("unknown", be16(b, 17)).add("ext_power", a.bars == 6 ? 1 : 0).add("mic", "CRC");
     return one(sink, r);
@@ -425,7 +425,7 @@ int wh55(BitRows& rows, const RecordSink& sink) {
     const Bytes b = rows[0].extract(at + 24, 72);
     if (crc8(b.data(), 9, 0x31, 0)) return kRejectIntegrity;
     Record r = rec("Fineoffset-WH55");
-    r.add("id", hexText("%05X", be16(b, 2))).add("channel", hi(b[1]) + 1).add("battery_ok", b[4] * 0.2).add("raw_value", be16(b, 5))
+    r.add("id", be16(b, 2)).add("channel", hi(b[1]) + 1).add("battery_ok", b[4] * 0.2).add("raw_value", be16(b, 5))
         .add("sensitivity", b[7] >> 7).add("alarm", (b[7] >> 6) & 1).add("mic", "CRC");
     return one(sink, r);
 }
@@ -441,7 +441,7 @@ int wn34(BitRows& rows, const RecordSink& sink) {
     const int millivolts = (b[6] & 0x7f) * 20;
     const int bars = millivolts > 1440 ? 5 : millivolts > 1380 ? 4 : millivolts > 1300 ? 3 : millivolts > 1200 ? 2 : 1;
     Record r = rec(b[0] == 0x38 ? "Fineoffset-WN38" : sub == 4 ? "Fineoffset-WN34D" : "Fineoffset-WN34");
-    r.add("id", hexText("%x", b[1] << 16 | b[2] << 8 | b[3])).add("battery_ok", (bars - 1) * 0.25).add("battery_mV", millivolts)
+    r.add("id", b[1] << 16 | b[2] << 8 | b[3]).add("battery_ok", (bars - 1) * 0.25).add("battery_mV", millivolts)
         .add("temperature_C", sub == 4 ? t / 10.0 : t / 10.0 - 40).add("mic", "CRC");
     return one(sink, r);
 }
