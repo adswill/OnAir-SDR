@@ -2796,3 +2796,7 @@ Station list (mode, tooltip, heard first, no clipping), chat only while connecte
 ## 2026-12-08: Skywave header
 
 Added an FM button and replaced the plain frequency text with the RX tab readout (`ui2::freqDigitsFor`). dect2 builds, i18n test passes, demo screenshots at 1000x650 and 1500x900. Still open: band "More" menu, "Use other programs" popover, hiding RX spectrum extras, small-window layout.
+
+## 2026-12-08: Skywave bands, other programs, plain spectrum
+
+HF bands stay buttons, the rest are under More; one "Use other programs" button holds the rtl_tcp and IQ addresses; `spectrumWaterfall(..., plain)` removes real-world names and identify tools from Skywave. Checked on GitHub CI only (no local build, no screenshots). Still open: small-window layout (station names, satellite mode bar, spectrum height, map attribution, CW box).
