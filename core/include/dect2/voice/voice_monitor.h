@@ -140,6 +140,8 @@ public:
 
     // ---- the receiver
     Verdict offer(const CallInfo& c);
+    // the user's rules alone (mute, allow, hold, squelch; encrypted never passes), for a receiver that plays and records on its own: nothing is listed
+    bool allows(const CallInfo& c) const;
     // the sound played for a call that was given Play (interleaved stereo or mono): written to its recording when recording is on
     void audio(const CallInfo& c, const float* pcm, size_t frames, int channels, int rate);
     void endCall(const CallInfo& c);     // the receiver saw the end of the call (terminator)

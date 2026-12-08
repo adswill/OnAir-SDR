@@ -28,6 +28,10 @@ struct GeneralTelemetry {
     float audioDb = -200;              // the audio that plays (after the squelch, before the volume), dBFS rms
     float squelchDb = 0;               // the threshold now in force, dBFS (auto: noise + margin)
     bool squelchOpen = false;
+    // DMR heard on the channel (setDmr): the latest voice call
+    bool dmrHeard = false, dmrNow = false, dmrCodec = false, dmrEncrypted = false;
+    int dmrCc = -1, dmrSlot = 0, dmrKind = 0;   // kind as DmrCall::kind
+    uint32_t dmrSrc = 0, dmrDst = 0;
     int toneCtcss = -1, toneDcs = -1;  // the tone gate is on: the sub-tone heard now (CTCSS index, DCS code), -1 none
     bool toneDcsInv = false;
     bool recording = false;

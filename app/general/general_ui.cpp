@@ -9,6 +9,7 @@
 #include "../ui/incognito_ui.h"
 #include "../ui/kit/kit.h"
 #include "app.h"
+#include "codec/speech_codec_ui.h"
 #include "dect2/general/sig_guess.h"
 #include "gfx/plot.h"
 #include "memory/memory_options.h"
@@ -864,6 +865,9 @@ void tick(App& a) {
     r.setAgc(S.agc, S.gainDb);
     r.setDeemphUs(S.demod == dect2::GenNfm ? kDeemph[S.deNfm] : S.demod == dect2::GenWfm ? kDeemph[S.deWfm] : 0);
     r.setWfmMono(S.wfmMono);
+    const bool dmr = curSub(a) && !strcmp(curSub(a)->id, "simplexfm");
+    r.setDmr(dmr);
+    if (dmr && a.engine.running()) appcodec::voiceCodecTick("ambe2");   // DMR voice: the user's codec plug-in
     r.setCwPitchHz(S.pitch);
     r.setAmDetector(S.amDet);
     r.setAmAuto(S.amAuto, S.amNr, 0, S.amEnh);
@@ -913,6 +917,10 @@ void receiver(App& a) {
     if (t.noiseDb > -199) ImGui::Text("Noise in the channel %.1f dBFS", t.noiseDb); else ImGui::TextDisabled("Noise not measured yet");
     if (t.squelchDb > -199) ImGui::Text("Squelch threshold %.1f dBFS", t.squelchDb);
     if (t.demod <= dect2::GenWfm && t.squelchOpen) ImGui::Text("FM offset %+.0f Hz", t.cfoHz);
+    if (t.dmrHeard) {
+        ImGui::Text("DMR  CC %d  %s%u  <  %u  %s", t.dmrCc, t.dmrKind == 0 ? "TG " : "", t.dmrDst, t.dmrSrc, t.dmrEncrypted ? tr("encrypted (silent)") : "");
+        if (!t.dmrCodec) ImGui::TextDisabled("%s", tr("DMR voice needs the AMBE+2 codec that you install (docs/CODECS.md)."));
+    }
     ImGui::Text("Audio %.1f dBFS", t.audioDb);
 }
 

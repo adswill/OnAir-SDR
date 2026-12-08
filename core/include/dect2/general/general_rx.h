@@ -82,6 +82,10 @@ public:
     // is on, the audio (speaker and recordings) is high-passed at 320 Hz to take the sub-tone out, recordings get 1 s more pre-roll to cover
     // the time the tone takes to be read, and the telemetry says which tone or code is heard.
     void setToneGate(int ctcssIdx, int dcsCode, bool dcsInverted = false);
+    // DMR beside NFM (the Simplex FM entry; off by default): the channel also goes to a DMR receiver. While DMR decodes, the FM sound is muted and
+    // the decoded voice (the user's AMBE+2 codec; never for encrypted calls) is played; the squelch stays open between bursts, also past the tone
+    // gate. A per-transmission file of DMR holds only that, and is dropped when no voice was decoded.
+    void setDmr(bool on);
     void setAgc(bool on, float manualGainDb);        // AM / SSB / CW: AGC, or a fixed gain (dB) when off
     void setDeemphUs(double us);                     // NFM / WFM: 0 off, 50, 75, 750
     // 4.1 NFM below the FM threshold: 0 the discriminator (default), 1 a phase-locked loop demodulator, 2 automatic (the loop while the carrier is
