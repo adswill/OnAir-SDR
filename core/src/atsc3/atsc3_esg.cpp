@@ -4,7 +4,9 @@
 #include "dect2/atsc3/atsc3_esg.h"
 #include "dect2/common/inflate.h"
 #include "dect2/common/xmlmini.h"
+#include "dect2/tv/epg.h"
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 
 namespace dect2 {
@@ -52,6 +54,22 @@ int number(const std::shared_ptr<XmlNode>& root, const char* name) {
 
 bool newer(uint32_t a, uint32_t b) { return (int32_t)(a - b) > 0; }   // versions wrap
 
+// A language tag of xml:lang ("es", "es-MX", "spa") as the key the guide's preferred language is held in.
+std::string languageKey(const std::string& tag) {
+    static const char* const kTwo[][2] = {
+        {"ar", "ara"}, {"bg", "bul"}, {"ca", "cat"}, {"cs", "ces"}, {"cy", "cym"}, {"da", "dan"}, {"de", "deu"}, {"el", "ell"}, {"en", "eng"},
+        {"es", "spa"}, {"et", "est"}, {"eu", "eus"}, {"fa", "fas"}, {"fi", "fin"}, {"fr", "fra"}, {"ga", "gle"}, {"he", "heb"}, {"hi", "hin"},
+        {"hr", "hrv"}, {"hu", "hun"}, {"hy", "hye"}, {"id", "ind"}, {"is", "isl"}, {"it", "ita"}, {"ja", "jpn"}, {"ka", "kat"}, {"ko", "kor"},
+        {"lt", "lit"}, {"lv", "lav"}, {"mk", "mkd"}, {"ms", "msa"}, {"nb", "nor"}, {"nl", "nld"}, {"nn", "nor"}, {"no", "nor"}, {"pl", "pol"},
+        {"pt", "por"}, {"ro", "ron"}, {"ru", "rus"}, {"sk", "slk"}, {"sl", "slv"}, {"sq", "sqi"}, {"sr", "srp"}, {"sv", "swe"}, {"th", "tha"},
+        {"tl", "tgl"}, {"tr", "tur"}, {"uk", "ukr"}, {"ur", "urd"}, {"vi", "vie"}, {"zh", "zho"}};
+    std::string primary = tag.substr(0, tag.find_first_of("-_"));
+    for (char& c : primary) c = (char)std::tolower((unsigned char)c);
+    for (const auto& t : kTwo)
+        if (primary == t[0]) return t[1];
+    return epgLanguageKey(primary);
+}
+
 }  // namespace
 
 bool parseSgdu(const uint8_t* data, size_t size, std::vector<SgFragment>& out) {
@@ -93,14 +111,17 @@ bool EsgStore::takeFragment(const SgFragment& f) {
     const std::string id = root->attr("id"), kind = root->local();
     if (id.empty()) return false;
     const bool full = channels_.size() + programmes_.size() + listings_.size() >= kMaxFragments;
+    const Version version{f.version, (uint32_t)std::strtoul(root->attr("version", "0").c_str(), nullptr, 10)};
     auto wanted = [&](const auto& map) {
         const auto it = map.find(id);
-        return it == map.end() ? !full : newer(f.version, it->second.version);
+        if (it == map.end()) return !full;
+        const Version& held = it->second.version;
+        return version.unit == held.unit ? newer(version.xml, held.xml) : newer(version.unit, held.unit);
     };
     if (kind == "Service") {
         if (!wanted(channels_)) return false;
         Channel c;
-        c.version = f.version;
+        c.version = version;
         c.globalId = root->attr("globalServiceID");
         c.major = number(root, "MajorChannelNum");   // in the ATSC extension of the fragment
         c.minor = number(root, "MinorChannelNum");
@@ -108,16 +129,14 @@ bool EsgStore::takeFragment(const SgFragment& f) {
     } else if (kind == "Content") {
         if (!wanted(programmes_)) return false;
         Programme p;
-        p.version = f.version;
-        const auto name = root->first("Name");
-        p.title = textOf(name);
-        if (name) p.lang = name->attr("lang");
-        p.text = textOf(root->first("Description"));
+        p.version = version;
+        for (const auto& n : root->all("Name")) p.titles.push_back({n->attr("lang"), textOf(n)});
+        for (const auto& n : root->all("Description")) p.texts.push_back({n->attr("lang"), textOf(n)});
         programmes_[id] = std::move(p);
     } else if (kind == "Schedule") {
         if (!wanted(listings_)) return false;
         Listing l;
-        l.version = f.version;
+        l.version = version;
         if (const auto s = root->first("ServiceReference")) l.channelId = s->attr("idRef");
         for (const auto& ref : root->all("ContentReference"))
             for (const auto& w : ref->all("PresentationWindow")) {
@@ -167,6 +186,13 @@ size_t EsgStore::pushObject(const std::vector<uint8_t>& data) {
 std::map<int, std::vector<EpgEvent>> EsgStore::events(const std::vector<SltService>& slt) const {
     std::lock_guard<std::mutex> lk(mu_);
     std::map<int, std::vector<EpgEvent>> out;
+    const std::string want = epgPreferredLanguage();
+    auto pick = [&want](const std::vector<Localised>& all) {
+        if (!want.empty())
+            for (const Localised& l : all)
+                if (languageKey(l.lang) == want) return l;
+        return all.empty() ? Localised() : all.front();
+    };
     for (const auto& l : listings_) {
         const auto c = channels_.find(l.second.channelId);
         if (c == channels_.end()) continue;
@@ -186,9 +212,10 @@ std::map<int, std::vector<EpgEvent>> EsgStore::events(const std::vector<SltServi
             e.eventId = (int)(hash & 0x7FFFFFFF);
             e.start = a.start;
             e.duration = (int)(a.end - a.start);
-            e.title = p->second.title;
-            e.text = p->second.text;
-            e.lang = p->second.lang;
+            const Localised title = pick(p->second.titles);
+            e.title = title.value;
+            e.text = pick(p->second.texts).value;
+            e.lang = title.lang;
             out[match->serviceId].push_back(std::move(e));
         }
     }

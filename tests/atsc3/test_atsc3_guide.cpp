@@ -3,6 +3,7 @@
 
 // The service guide: delivery units laid out as in OMA BCAST SG 5.4.1.3, the delivery descriptor, and the join into programmes.
 #include "dect2/atsc3/atsc3_esg.h"
+#include "dect2/tv/epg.h"
 #include <cstdio>
 
 using namespace dect2;
@@ -72,6 +73,17 @@ int main() {
     CHECK(store.pushObject(sgdu({changed})) == 1);
     ev = store.events(slt);
     CHECK(!ev[11].empty() && ev[11][0].title == "Late news");
+    CHECK(store.pushObject(sgdu({news})) == 0);   // an older version does not come back
+    changed.xml = "<Content id=\"c1\" version=\"1\"><Name xml:lang=\"en\">Late news</Name><Name xml:lang=\"es\">Noticias</Name>"
+                  "<Description xml:lang=\"en\">Night</Description><Description xml:lang=\"es\">Noche</Description></Content>";
+    CHECK(store.pushObject(sgdu({changed})) == 1);   // the same unit number, a higher version in the XML
+    CHECK(store.pushObject(sgdu({changed})) == 0);
+    ev = store.events(slt);
+    CHECK(!ev[11].empty() && ev[11][0].title == "Late news" && ev[11][0].lang == "en");
+    epgSetPreferredLanguage("spa");
+    ev = store.events(slt);
+    CHECK(!ev[11].empty() && ev[11][0].title == "Noticias" && ev[11][0].text == "Noche" && ev[11][0].lang == "es");
+    epgSetPreferredLanguage("");
     store.clear();
     CHECK(store.fragments() == 0 && !store.complete());
     return failures ? 1 : 0;

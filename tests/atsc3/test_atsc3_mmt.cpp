@@ -150,6 +150,16 @@ int main() {
     CHECK(keepSamples(f, {0, 1, 0, 0, 1}, cut, lead));
     CHECK(lead == 10 && cut.durations == std::vector<uint32_t>({30, 10}));
 
+    // a fragment filled in by hand may leave per-sample values out
+    MpuFragment bare;
+    bare.sizes.assign(3, 1);
+    CHECK((playableSamples(bare, "soun", {1, 0, 1}, {}, true) == std::vector<char>{1, 0, 1}));
+    CHECK(keepSamples(bare, {1, 0, 1}, cut, lead) && cut.sizes.size() == 2 && lead == 0);
+    bare.hasCompositionOffsets = true;
+    CHECK((playableSamples(bare, "soun", {1, 1, 0}, {}, true) == std::vector<char>{1, 1, 0}));
+    CHECK(keepSamples(bare, {0, 1, 1}, cut, lead) && cut.durations.size() == 2);
+    CHECK(!buildMediaSegment(bare, 1, 0, Bytes(3, 0)).empty());
+
     // HEVC: TRAIL_N of the top sub-layer can go, TRAIL_R cannot
     MpuInit hevc;
     hevc.nalLengthSize = 4; hevc.maxTemporalId = 1;

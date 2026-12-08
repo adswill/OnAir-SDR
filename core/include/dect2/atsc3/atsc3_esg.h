@@ -36,6 +36,7 @@ public:
     // A file of the guide service, gzip or plain: a delivery unit or a delivery descriptor. Returns how many fragments were new or newer.
     size_t pushObject(const std::vector<uint8_t>& data);
     // Programmes by SLT service id, in start order. A guide channel is matched by globalServiceID, otherwise by its channel number.
+    // Name and Description are those of the guide's preferred language (epgPreferredLanguage), else the first sent.
     std::map<int, std::vector<EpgEvent>> events(const std::vector<SltService>& slt) const;
     bool complete() const;      // a descriptor has arrived and every Service, Content and Schedule fragment it lists is held
     size_t fragments() const;
@@ -43,10 +44,13 @@ public:
     static constexpr size_t kMaxFragments = 20000;
 
 private:
-    struct Channel { uint32_t version = 0; std::string globalId; int major = 0, minor = 0; };
-    struct Programme { uint32_t version = 0; std::string title, text, lang; };
+    // The delivery unit's fragmentVersion, then the version attribute of the XML to tell apart what the unit numbers alike.
+    struct Version { uint32_t unit = 0, xml = 0; };
+    struct Localised { std::string lang, value; };   // one Name or Description; lang as xml:lang gives it
+    struct Channel { Version version; std::string globalId; int major = 0, minor = 0; };
+    struct Programme { Version version; std::vector<Localised> titles, texts; };
     struct Airing { std::string programmeId; int64_t start = 0, end = 0; };
-    struct Listing { uint32_t version = 0; std::string channelId; std::vector<Airing> airings; };
+    struct Listing { Version version; std::string channelId; std::vector<Airing> airings; };
     bool takeFragment(const SgFragment& f);   // mu_ held
     mutable std::mutex mu_;
     std::map<std::string, Channel> channels_;       // all three by fragment id

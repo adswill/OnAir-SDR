@@ -436,15 +436,18 @@ bool readTrun(const Box& b, const Tfhd& def, MpuFragment& out) {
     return true;
 }
 
+// A per-sample value of a fragment; one that was left out counts as 0.
+template <class T> T valueAt(const std::vector<T>& v, size_t i) { return i < v.size() ? v[i] : T(); }
+
 // The trun that goes out: data offset, and duration, size and flags of every sample, with composition offsets when the track has them.
 void layOutTrun(MpuFragment& f) {
     f.trunFlags = 0x000701 | (f.hasCompositionOffsets ? 0x800 : 0);
     f.trunEntries.clear();
     for (size_t i = 0; i < f.sizes.size(); i++) {
-        put(f.trunEntries, f.durations[i], 4);
+        put(f.trunEntries, valueAt(f.durations, i), 4);
         put(f.trunEntries, f.sizes[i], 4);
-        put(f.trunEntries, f.flags[i], 4);
-        if (f.hasCompositionOffsets) put(f.trunEntries, (uint32_t)f.compositionOffsets[i], 4);
+        put(f.trunEntries, valueAt(f.flags, i), 4);
+        if (f.hasCompositionOffsets) put(f.trunEntries, (uint32_t)valueAt(f.compositionOffsets, i), 4);
     }
 }
 
@@ -563,8 +566,8 @@ std::vector<char> playableSamples(const MpuFragment& f, const std::string& handl
     std::vector<int64_t> shown(n);
     int64_t t = 0;
     for (size_t i = 0; i < n; i++) {
-        shown[i] = t + f.compositionOffsets[i];
-        t += f.durations[i];
+        shown[i] = t + valueAt(f.compositionOffsets, i);
+        t += valueAt(f.durations, i);
     }
     size_t cut = n;   // samples from here on are out
     while (cut && !keep[cut - 1]) cut--;
@@ -591,14 +594,14 @@ bool keepSamples(const MpuFragment& f, const std::vector<char>& keep, MpuFragmen
     for (size_t i = 0; i < n; i++) {
         if (i < keep.size() && keep[i]) {
             out.sizes.push_back(f.sizes[i]);
-            out.durations.push_back(f.durations[i]);
-            out.flags.push_back(f.flags[i]);
-            out.compositionOffsets.push_back(f.compositionOffsets[i]);
+            out.durations.push_back(valueAt(f.durations, i));
+            out.flags.push_back(valueAt(f.flags, i));
+            out.compositionOffsets.push_back(valueAt(f.compositionOffsets, i));
             out.mediaBytes += f.sizes[i];
         } else if (out.sizes.empty()) {
-            lead += f.durations[i];
+            lead += valueAt(f.durations, i);
         } else {
-            out.durations.back() += f.durations[i];
+            out.durations.back() += valueAt(f.durations, i);
         }
     }
     std::vector<Box> other;
