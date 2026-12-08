@@ -418,8 +418,7 @@ bool WebApp::api(const AppRequest& r, AppReply& out) {
         return true;
     }
     if (p == "tx/start" || p == "tx/stop") {
-        if (w.role != Role::Owner) { err(out, 403, "the owner only"); return true; }
-        if (p == "tx/start" && !sessions_.mayTransmit(w)) { err(out, 403, "no transmit through a relay or proxy"); return true; }   // stopping is allowed
+        if (!sessions_.mayTransmit(w)) { err(out, 403, "the owner only"); return true; }
         std::string e, j;
         const bool ok = p == "tx/start" ? host_.txStart(body, j, e) : host_.txStop(j, e);
         if (!ok) { err(out, 501, e.empty() ? "this server has no transmitter" : e); return true; }

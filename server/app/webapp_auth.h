@@ -3,9 +3,8 @@
 
 // OnAir Web 3.9 access: who a request is, and what it may do (docs/WEB-3.9.md, "Access and security").
 //
-//  * Owner: knows the password (a login session, a cookie), or is on this computer or (app_lan=1,
-//    the default) on the private network and
-//    not behind the relay or a proxy. Owners tune, change modes and settings, record and transmit (no transmit through the relay or a proxy).
+//  * Owner: knows the password (a login session, a cookie), or is on this computer or (app_lan=1, the default) on the private network and
+//    not behind the relay or a proxy. Owners tune, change modes and settings, record and transmit.
 //  * Viewer: app_public=1 lets anyone open the page without a login, read-only; app_public_tune=1 also lets them tune and change the mode.
 //    Never settings, transmit, recording or private modes. At most app_public_max viewers at once.
 //  * Remote: the owner's password, used on the limited listener (web_limited_port). Watch, listen, tune and change the mode and the
@@ -42,7 +41,6 @@ struct Who {
     bool implicit = false;      // owner by address (this computer, the LAN)
     std::string csrf;           // the token POSTs must repeat in X-OnAir-CSRF ("lan" for an implicit owner)
     std::string why;            // for Role::None: "login" (a password exists) or "setup" (none yet; an owner on the LAN sets one)
-    bool forwarded = false;   // came through the relay, a proxy or the limited listener: no transmit
 };
 
 std::string cookieValue(const std::string& cookieHeader, const std::string& name);   // "" when absent
@@ -65,7 +63,7 @@ public:
     void logoutAll();
 
     bool mayControl(const Who& w) const;    // tune, mode, gain, rate (and start / stop for the owner)
-    bool mayTransmit(const Who& w) const;   // the owner only, and not through the relay or a proxy
+    bool mayTransmit(const Who& w) const;   // the owner only
     bool maySettings(const Who& w) const;   // the owner only
     bool mayRecord(const Who& w) const;     // the owner only
 

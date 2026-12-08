@@ -189,7 +189,7 @@ int main() {
         CHECK(ss.login("correct horse", "203.0.113.5", t, tok, why) && tok.size() == 64, "login gives a 64 hex token");
         w = ss.identify("onair_session=" + tok, "203.0.113.5", false, true, t + 1);
         CHECK(w.role == Role::Owner && w.loggedIn && !w.implicit && w.csrf.size() == 32, "the cookie makes an owner through the proxy");
-        CHECK(ss.mayControl(w) && ss.maySettings(w) && ss.mayRecord(w) && !ss.mayTransmit(w), "through the proxy: all but transmit");
+        CHECK(ss.mayControl(w) && ss.maySettings(w) && ss.mayRecord(w) && ss.mayTransmit(w), "through the proxy: every ability");
         w = ss.identify("onair_session=" + tok, "127.0.0.1", true, false, t + 1);
         CHECK(w.role == Role::Owner && ss.mayTransmit(w), "direct: the owner transmits");
         w = ss.identify("onair_session=" + tok, "127.0.0.1", false, true, t + 1, true);
@@ -244,7 +244,7 @@ int main() {
     cfg.set("web_port", "0");
     cfg.set("web_trust_proxy", "1");   // X-Forwarded-For from 127.0.0.1 is the visitor's address, as behind the relay
     cfg.set("web_admin_token", "0123456789abcdef0123456789abcdef");
-    cfg.set("web_allow_tx", "1");     // on purpose: a forwarded or limited connection gets no transmit even so
+    cfg.set("web_allow_tx", "1");     // proxied transmit works as direct; the limited listener refuses it even so
     cfg.set("web_admin_lan", "1");
     cfg.set("app_public_max", "2");
     cfg.set("web_name", "Test radio");
@@ -585,7 +585,7 @@ int main() {
         const char* wrongOld = "{\"old\":\"not it at all\",\"password\":\"another long one\"}";
         CHECK(direct.post("password", wrongOld).status == 401 && net.post("password", wrongOld).status == 401 && relayed("POST", "password", wrongOld) == 401, "the password change is reached on all three");
         CHECK(direct.post("tx/start").status == 501, "direct: transmit reaches the host");
-        CHECK(net.post("tx/start").status == 403 && relayed("POST", "tx/start", "{}") == 403, "proxy and relay: no transmit");
+        CHECK(net.post("tx/start").status == 501 && relayed("POST", "tx/start", "{}") == 501, "proxy and relay: transmit reaches the host");
     }
     auto adminStatus = [&](int to) {
         std::string e;
@@ -652,7 +652,7 @@ int main() {
         CHECK(w2.start(s) && w2.status().limitedAddr == "127.0.0.1", "loopback even with web_bind=0.0.0.0: '%s' %s", w2.status().limitedAddr.c_str(), w2.status().lastError.c_str());
         w2.stop();
     }
-    // the listener page: transmit messages are "forbidden" for a forwarded connection and reach the hub only from this computer
+    // the listener page: with web_allow_tx=1 transmit messages reach the hub, forwarded or not
     for (const bool forwarded : {true, false}) {
         std::string e;
         sock_t s = tcpConnect("127.0.0.1", port, 2000, e);
@@ -665,11 +665,8 @@ int main() {
         sockSendAll(s, rq.data(), rq.size());
         const std::string got = readFor(s, 1500);
         sockClose(s);
-        size_t refused = 0;
-        for (size_t at = got.find("\"code\":\"forbidden\""); at != std::string::npos; at = got.find("\"code\":\"forbidden\"", at + 1)) refused++;
         CHECK(has(got, "\"type\":\"welcome\""), "listener welcome (forwarded %d): %.200s", (int)forwarded, got.c_str());
-        if (forwarded) CHECK(refused == 6 && !has(got, "no transmitter"), "forwarded listener: all six transmit messages forbidden before the handler (%zu)", refused);
-        else CHECK(has(got, "no transmitter"), "this computer's listener still reaches the transmit handler: %.300s", got.c_str());
+        CHECK(has(got, "no transmitter") && !has(got, "\"code\":\"forbidden\""), "transmit reaches the handler (forwarded %d): %.300s", (int)forwarded, got.c_str());
     }
     // the header counts only from a loopback socket with web_trust_proxy
     {
@@ -678,12 +675,12 @@ int main() {
             onair_web::ProxyView v = onair_web::proxyView(true, "203.0.113.9", &h);
             CHECK(!v.viaProxy && !v.loopback && v.peer == "203.0.113.9", "a direct internet client's header is ignored (%s)", h.c_str());
             v = onair_web::proxyView(true, "192.168.1.20", &h);
-            CHECK(!v.remote() && v.peer == "192.168.1.20", "a direct LAN client cannot take or change a role (%s)", h.c_str());
+            CHECK(!v.viaProxy && v.peer == "192.168.1.20", "a direct LAN client cannot take or change a role (%s)", h.c_str());
             v = onair_web::proxyView(false, "127.0.0.1", &h);
-            CHECK(!v.remote() && v.loopback, "without web_trust_proxy the header means nothing");
+            CHECK(!v.viaProxy && v.loopback, "without web_trust_proxy the header means nothing");
         }
-        CHECK(onair_web::proxyView(true, "127.0.0.1", &fake).remote(), "forwarded stays remote even when the reported address is loopback");
-        CHECK(!onair_web::proxyView(true, "127.0.0.1", nullptr).remote(), "this computer, not forwarded");
+        CHECK(onair_web::proxyView(true, "127.0.0.1", &fake).viaProxy && !onair_web::proxyView(true, "127.0.0.1", &fake).loopback, "forwarded stays forwarded even when the reported address is loopback");
+        CHECK(onair_web::proxyView(true, "127.0.0.1", nullptr).loopback, "this computer, not forwarded");
         const std::string head = onair_web::relayRewriteHead("GET / HTTP/1.1\r\nX-Forwarded-For: \r\n\r\n", "203.0.113.5");
         CHECK(has(head, "X-Forwarded-For: 203.0.113.5\r\n") && !has(head, "X-Forwarded-For: \r\n"), "the relay replaces a visitor's own header");
     }

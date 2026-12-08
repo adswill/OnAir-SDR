@@ -37,7 +37,6 @@ static bool validToken(const std::string& t) {
 Who Sessions::identify(const std::string& cookieHeader, const std::string& peer, bool loopback, bool viaProxy, double now, bool limited) {
     std::lock_guard<std::mutex> g(mu_);
     Who w;
-    w.forwarded = limited || (viaProxy && !loopback);
     const std::string tok = cookieValue(cookieHeader, "onair_session");
     if (validToken(tok)) {
         auto it = s_.find(tok);
@@ -106,7 +105,7 @@ bool Sessions::mayControl(const Who& w) const {
     if (w.role == Role::Viewer) { std::lock_guard<std::mutex> g(mu_); return cfg_.publicTune; }
     return false;
 }
-bool Sessions::mayTransmit(const Who& w) const { return w.role == Role::Owner && !w.forwarded; }
+bool Sessions::mayTransmit(const Who& w) const { return w.role == Role::Owner; }
 bool Sessions::maySettings(const Who& w) const { return w.role == Role::Owner; }
 bool Sessions::mayRecord(const Who& w) const { return w.role == Role::Owner; }
 

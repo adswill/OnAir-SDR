@@ -2817,4 +2817,4 @@ Merged own52-satdata, own52-dvbsx, own52-timing and own52-uat; credits reworded 
 
 ## 2026-12-08: web server limited port
 
-New opt-in `web_limited_port` (127.0.0.1 only) with the `remote` role: login needed; watch, listen, tune, mode, listening settings; all else refused. Other listeners keep their abilities, relay and proxy logins included, except transmit through them. Branch feat52-remote; checked by CI only.
+New opt-in `web_limited_port` (127.0.0.1 only) with the `remote` role: login needed; watch, listen, tune, mode, listening settings; all else refused. Other listeners keep their abilities, relay and proxy logins included. Branch feat52-remote; checked by CI only.
