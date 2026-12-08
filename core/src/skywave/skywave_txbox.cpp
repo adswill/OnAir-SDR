@@ -35,6 +35,14 @@ TxRequest boxRequest(const TxModeSpec& m, const BoxInputs& in) {
     if (f.dest) r.dest = in.dest;
     if (f.sound) r.audioSrc = in.audioSrc;
     if (f.file || (f.sound && in.audioSrc == 1)) r.file = in.file;
+    // The box has no "kind of message" choice: what is typed says it (free text wins over a report). Their locator has four characters.
+    if (txPayloadKind(m.id) == TxPayloadKind::Ftx) {
+        if (f.text && !in.text.empty()) r.kind = 2;
+        else if (f.dest && !in.dest.empty()) r.kind = 1;
+        if (r.grid.size() > 4) r.grid.resize(4);
+    }
+    // These two need six characters: a four-character square is sent as its middle
+    if ((std::strcmp(m.id, "kaal") == 0 || std::strcmp(m.id, "kaws") == 0) && r.grid.size() == 4) r.grid += "mm";
     if (std::strcmp(m.id, "mesh") == 0) r.mesh.callsign = in.callsign;
     if (txParamFind(rows, "atv.picture") && !in.file.empty()) r.videoSrc = 1;
     return r;
