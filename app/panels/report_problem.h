@@ -1,21 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Help > Report a problem, the part of the report window (debug_report.cpp) that came from the first problem report: a few yes/no
-// questions that suggest a fix for the common causes, and the radio and mode text. Also the text cleaning both use: folder paths
-// shortened and lines that may hold a secret left out.
 #pragma once
 #include "../app.h"
+#include <string>
 
-// The troubleshooter questions (yes/no, with a hint for each No), drawn inside the report window; Reset clears the answers.
-void reportTroubleshooter();
-void reportTroubleshooterReset();
-// The answered questions, one per line ("  <question> yes|no"); empty when none was answered.
-std::string reportTroubleshooterAnswers();
-
-// Shared with the debug report (debug_report.cpp): folder paths shortened (personal folders become "~" or the folder name) ...
-std::string reportCleanText(const std::string& text);
-// ... a line that may hold a key, token, password or serial ...
-bool reportMayHoldSecret(const std::string& line);
-// ... and the version, this computer, the selected source, the active mode, the sample rate and the enabled features.
-std::string reportRadioAndMode(App& a);
+// The parts of the "Report a problem" window (debug_report.cpp) that live in report_problem.cpp.
+void reportTroubleshooter();                       // draws the yes/no questions
+void reportTroubleshooterReset();                  // forgets the answers
+std::string reportTroubleshooterAnswers();         // the answered ones, one per line
+std::string reportCleanText(const std::string& text);   // folder paths shortened
+bool reportMayHoldSecret(const std::string& line);      // a key, token, password or serial may be in it
+std::string reportRadioAndMode(App& a);            // version, computer, source, mode and features

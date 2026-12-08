@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Help > Report a problem (report_problem.h): the troubleshooter and the radio/mode text of the report window (debug_report.cpp).
 // Everything here runs on this computer: no network, no recordings, no settings file. Log lines are shortened (personal folder
 // paths become "~" or the folder name) and a line that may hold a key, token, password or serial is left out.
 #include "report_problem.h"
@@ -115,7 +114,9 @@ std::string rangeLine(double lo, double hi, double scale, const char* unit) {
     return b;
 }
 
-std::string buildDiagnostics(App& a) {
+}  // namespace
+
+std::string reportRadioAndMode(App& a) {
     std::string os, cpu, gpu;
     systemInfoText(os, cpu, gpu);
     std::string s = "OnAir SDR problem report\n";
@@ -167,14 +168,18 @@ std::string buildDiagnostics(App& a) {
     return s;
 }
 
-}  // namespace
-
 std::string reportCleanText(const std::string& text) { return clean(text); }
-bool reportMayHoldSecret(const std::string& line) { return mayHoldSecret(line); }
-std::string reportRadioAndMode(App& a) { return buildDiagnostics(a); }
 
-void reportTroubleshooterReset() {
-    for (int& v : state().answers) v = 0;
+bool reportMayHoldSecret(const std::string& line) { return mayHoldSecret(line); }
+
+void reportTroubleshooterReset() { state() = ReportState(); }
+
+std::string reportTroubleshooterAnswers() {   // English: it goes into report.txt
+    const ReportState& st = state();
+    std::string out;
+    for (int i = 0; i < kNumQ; i++)
+        if (st.answers[i]) out += std::string("  ") + kQuestions[i].ask + (st.answers[i] == 1 ? " yes" : " no") + "\n";
+    return out;
 }
 
 void reportTroubleshooter() {
@@ -200,13 +205,4 @@ void reportTroubleshooter() {
         ImGui::PopID();
         ImGui::Spacing();
     }
-}
-
-std::string reportTroubleshooterAnswers() {
-    std::string s;
-    for (int i = 0; i < kNumQ; i++) {
-        const int v = state().answers[i];
-        if (v != 0) s += std::string("  ") + kQuestions[i].ask + " " + (v == 1 ? "yes" : "no") + "\n";
-    }
-    return s;
 }
