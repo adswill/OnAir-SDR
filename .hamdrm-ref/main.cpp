@@ -7,6 +7,7 @@
 #include <cmath>
 #include <vector>
 bool stopDRM = false;
+unsigned int txTransportID = 0;
 int numTxFrames = 0;
 drmTxParams drmParams;
 QList<short unsigned int> fixBlockList;

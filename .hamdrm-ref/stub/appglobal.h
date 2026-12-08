@@ -9,3 +9,4 @@
 #define addToLog(a,b) do{}while(0)
 #define errorOut() qWarning()
 extern bool stopDRM;
+extern unsigned int txTransportID;
