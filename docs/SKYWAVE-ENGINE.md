@@ -96,6 +96,14 @@ Their `stations` entries (ids `sat:geo`, `sat:leo`) also carry `uplinkHz` (lower
 now), `maxElevationDeg` (highest in that pass, from the receive site) and `passStartUnix` / `passEndUnix`: the current or next pass both ends
 share. Without a pass within 48 hours those two and `maxElevationDeg` are absent.
 
+## Ground repeaters
+A 2 m (up 145.100, down 145.700 MHz, 80 km) and a 70 cm (up 431.200, down 438.800 MHz, 50 km) FM repeater near each receive site,
+all invented (`engine-host/src/repeaters.rs`). A signal within 6 kHz of an uplink is heard on the downlink when both the
+transmitting station and the receive site are within the repeater's range; otherwise it travels as any other signal. The engine
+computes this at the receiver; the server is unchanged. The `stations` list has the repeaters that reach the receive site: kind
+"repeater", ids `rpt:<site>-2m` / `rpt:<site>-70cm`, `freqHz` = downlink, plus `uplinkHz`, `rangeKm` and `upInRange` (the user's
+own station reaches it). To work one, the app transmits on `uplinkHz` while receiving `freqHz`.
+
 ## Engine to server relay (WebSocket `/relay`)
 - client: `{"type":"join","token"}` (empty token: listen only), `{"type":"listen","site"}`,
   `{"type":"txBegin","freqHz","bandwidthHz","sampleRate","powerW","modeId","wide","params":{},"lat","lon","antenna","antennaHeightM","antennaAzimuthDeg"}`,

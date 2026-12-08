@@ -21,6 +21,7 @@ use crate::data::settings::Settings;
 use crate::data::station_rows::StationRow;
 use crate::air::{Air, OWN_ID};
 use crate::chan::{self, GEO_LON, GEO_SHIFT_HZ, GEO_UP, LEO, LEO_DOWN_HZ, LEO_UP_HZ};
+use crate::repeaters::REPEATERS;
 use crate::rx::noise_dbm;
 use crate::sites::Site;
 
@@ -123,6 +124,25 @@ fn satellites(s: &Settings, site: &Site, me: LatLon, unix: f64) -> [Value; 2] {
     [geo, leo]
 }
 
+/// The ground repeaters that reach the site; `upInRange`: the user's station reaches it.
+fn repeaters(s: &Settings, site: &Site, me: LatLon) -> impl Iterator<Item = Value> {
+    let rx = LatLon::new(site.lat, site.lon);
+    let near: Vec<Value> = REPEATERS
+        .iter()
+        .filter(|r| r.in_range(rx))
+        .map(|r| {
+            let name = format!("{} (up {:.3} MHz)", r.name, r.uplink_hz / 1e6);
+            let level = Some(chan::repeater_dbw(r, rx));
+            let mut e = entry(s, r.id.into(), &name, "repeater", "fm", r.downlink_hz, r.pos(), crate::repeaters::POWER_W, level);
+            e["uplinkHz"] = json!(r.uplink_hz);
+            e["rangeKm"] = json!(r.range_km);
+            e["upInRange"] = json!(r.in_range(me));
+            e
+        })
+        .collect();
+    near.into_iter()
+}
+
 /// `stations` (strongest first) as heard at the site, and `players`, which stays empty: the
 /// players are among the stations, and OnAir would show anyone in both lists twice.
 pub fn stations_and_players(
@@ -136,6 +156,7 @@ pub fn stations_and_players(
 ) -> (Value, Value) {
     let mut stations: Vec<Value> = rows.iter().map(|r| station(s, r, kinds)).collect();
     stations.extend(satellites(s, site, me, unix));
+    stations.extend(repeaters(s, site, me));
     for (id, m) in air.on_air() {
         if *id == OWN_ID {
             continue;
@@ -149,7 +170,8 @@ pub fn stations_and_players(
     let level = |v: &Value| v["signalDbm"].as_f64().unwrap_or(-200.0);
     stations.sort_by(|a, b| level(b).total_cmp(&level(a)));
     // The relays and the players are always listed, however weak.
-    let (mut kept, mut rest): (Vec<Value>, Vec<Value>) = stations.into_iter().partition(|v| v["kind"] == "satellite" || v["kind"] == "player");
+    let always = |v: &Value| ["satellite", "repeater", "player"].iter().any(|k| v["kind"] == *k);
+    let (mut kept, mut rest): (Vec<Value>, Vec<Value>) = stations.into_iter().partition(always);
     rest.truncate(MAX_STATIONS.saturating_sub(kept.len()));
     rest.append(&mut kept);
     rest.sort_by(|a, b| level(b).total_cmp(&level(a)));
@@ -250,6 +272,9 @@ mod tests {
         assert_eq!(sats.len(), 2);
         assert!(sats.iter().all(|e| e["uplinkHz"].is_number() && e["elevationDeg"].is_number() && e["upElevationDeg"].is_number()));
         assert!(sats.iter().any(|e| e["passStartUnix"].is_number()));
+        let rpts: Vec<&Value> = list.iter().filter(|e| e["kind"] == "repeater").collect();
+        assert_eq!(rpts.len(), 2);
+        assert!(rpts.iter().all(|e| e["uplinkHz"].is_number() && e["upInRange"] == true && e["onAir"] == true));
         assert!(!list.iter().any(|e| e["kind"] == "bot"));
         assert_eq!(pl["list"].as_array().unwrap().len(), 0);
     }

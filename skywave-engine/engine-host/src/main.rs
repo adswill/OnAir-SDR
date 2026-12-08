@@ -14,6 +14,7 @@ mod frame;
 mod key;
 mod lists;
 mod relay;
+mod repeaters;
 mod rtl;
 mod rx;
 mod signin;

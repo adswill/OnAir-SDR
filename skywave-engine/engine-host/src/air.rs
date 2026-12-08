@@ -416,6 +416,33 @@ mod tests {
     }
 
     #[test]
+    fn a_repeater_sends_its_uplink_out_on_the_downlink_in_range_only() {
+        let site = find("europe");
+        let r = &crate::repeaters::REPEATERS[4];
+        // Level of the 1 kHz tone on the downlink and on the uplink.
+        let heard = |from: LatLon, listener: &Site| {
+            let source = Source { freq_hz: r.uplink_hz, power_w: 5.0, pos: from, antenna: Default::default(), height_m: 2.0 };
+            let mut air = Air::default();
+            air.begin(1, Meta { from: "A".into(), mode_id: "fm".into(), params: "{}".into(), bandwidth_hz: 8000.0, sample_rate: 8000.0, wide: false, source });
+            let tone: Vec<C> = (0..8000).map(|i| C::cis(std::f64::consts::TAU * 1000.0 * f64::from(i) / 8000.0)).collect();
+            air.push(1, &tone);
+            [r.downlink_hz, r.uplink_hz].map(|centre| {
+                let mut buf = vec![0.0f32; 2 * 48_000];
+                Mixer::default().mix(&air, &mut buf, 96_000.0, centre, listener, 1_795_000_000.0, |_| 100.0);
+                power_at(&buf[2 * 38_400..], 96_000.0, 1000.0).sqrt()
+            })
+        };
+        let near = LatLon::new(site.lat, site.lon);
+        let [down, up] = heard(near, site);
+        assert!(down > 50.0 && up < 1.0, "{down} {up}");
+        // The sender out of the repeater's range, then the listener.
+        let [down, _] = heard(LatLon::new(site.lat + 2.0, site.lon), site);
+        assert!(down < 1.0, "{down}");
+        let [down, _] = heard(near, find("africa"));
+        assert!(down < 1.0, "{down}");
+    }
+
+    #[test]
     fn a_low_orbit_pass_carries_the_uplink_down_with_doppler() {
         let site = crate::sites::find("europe");
         let pos = onair_skywave::geo::LatLon::new(site.lat, site.lon);
