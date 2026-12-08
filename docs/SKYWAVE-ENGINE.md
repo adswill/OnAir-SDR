@@ -30,7 +30,7 @@ The server address is the engine's business: the environment variable `SKYWAVE_S
 
 ## Engine to OnAir
 - `{"type":"hello","token","version":1}`
-- `{"type":"status","link":"connecting"|"online"|"offline","reasonCode","reason","callsign","signedIn","canTransmit","onAir","playersOnline","smeterDbm","rxSite"}` about 4 times a second
+- `{"type":"status","link":"connecting"|"online"|"offline","reasonCode","reason","callsign","signedIn","canTransmit","onAir","externalTx","iqPort","playersOnline","smeterDbm","rxSite"}` about 4 times a second
   While a try to connect has failed, `link` is "offline", `reason` says why in English and `reasonCode` is
   "too-many-connections" (HTTP 429), "banned" (403), "full" (503: room full, budget used or switched off) or
   "server-unreachable" (anything else); the other codes are listed below. The engine keeps trying, at most 30 s apart.
@@ -82,6 +82,15 @@ running transmission's frequency, else the last one sent since the last `tune`, 
 `namerica`, `samerica`, `europe`, `africa`, `mideast`, `asia`, `seasia`, `australia`, `russia`. The engine serves each as rtl_tcp on
 127.0.0.1 (ports 7370 to 7378 in that order, only rendering while a program is connected), so SDR++ and others can use them.
 Where another program already has a port, that site's `rtlPort` in `sites` is 0.
+
+## Transmit input for other programs
+The engine listens on 127.0.0.1:7355 (this computer only) for raw interleaved float32 I,Q (little endian) at 48000 S/s, with no
+setup (GNU Radio: a TCP sink in client mode). While a program sends, the engine transmits it on the user's transmit frequency: that
+of the last `txStart` since the last `tune`, else the tuned centre. The signal counts as 48 kHz wide (so the low-orbit uplink
+refuses it), uses the configured power and antenna, and falls under the same band limits, airtime and refusals as any transmission.
+It ends when the program disconnects or sends nothing for 1 s. Only while joined and allowed to transmit, and never while the app
+transmits (a `txStart` takes over). After a refusal, a `txStop` or the 10-minute limit the program must pause or reconnect first.
+`status` has `externalTx` (true while it keys) and `iqPort` (7355, or 0 if another program has the port).
 
 ## Limits (enforced by OnAir, the engine and the server)
 Below 30 MHz: 500 kHz, 1500 W. Below 300 MHz: 5 MHz, 1000 W. Below 3 GHz: 10 MHz, 500 W. Above: 10 MHz, 50 W.
