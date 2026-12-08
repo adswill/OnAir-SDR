@@ -31,7 +31,6 @@ onair_vdl2 = { path = "../onair_vdl2" }
 onair_hfdl = { path = "../onair_hfdl" }
 onair_mesh = { path = "../onair_mesh" }
 onair_wisun = { path = "../onair_wisun" }
-onair_uat = { path = "../onair_uat" }
 onair_ts = { path = "../onair_ts" }
 onair_dvbsi = { path = "../onair_dvbsi" }
 onair_dab = { path = "../onair_dab" }

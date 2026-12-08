@@ -31,7 +31,6 @@ dependencies = [
  "onair_same",
  "onair_tetra",
  "onair_ts",
- "onair_uat",
  "onair_usb",
  "onair_vdl2",
  "onair_wisun",
@@ -203,13 +202,6 @@ dependencies = [
 
 [[package]]
 name = "onair_ts"
-version = "0.1.0"
-dependencies = [
- "onair_common",
-]
-
-[[package]]
-name = "onair_uat"
 version = "0.1.0"
 dependencies = [
  "onair_common",

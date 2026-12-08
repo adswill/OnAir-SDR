@@ -128,7 +128,7 @@ Copyright David Rowe and the codec2 contributors. The licence text is `third_par
 
 ### dump978 (GPL-2.0-or-later)
 
-Copyright 2015 Oliver Jowett. The headers stay in `core/src/uat/uat_decode.c`; the GPL-2.0 text is `LICENSES/GPL-2.0.txt`. As "version 2 or (at your option) any later version", it is combined here under GPL-3.0-or-later. Thanks also to Phil Karn, KA9Q, whose Reed-Solomon routines (libfec) the UAT mode used first.
+Copyright 2015 Oliver Jowett. The demodulator in `core/src/uat/uat_demod.cpp` derives from dump978; the GPL-2.0 text is `LICENSES/GPL-2.0.txt`. As "version 2 or (at your option) any later version", it is combined here under GPL-3.0-or-later. Thanks also to Phil Karn, KA9Q, whose Reed-Solomon routines (libfec) the UAT mode used first.
 
 ### libhackrf (BSD-3-Clause)
 

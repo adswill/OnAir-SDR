@@ -35,7 +35,6 @@ pub use onair_ring as ring;
 pub use onair_same as same;
 pub use onair_tetra as tetra;
 pub use onair_ts as ts;
-pub use onair_uat as uat;
 pub use onair_usb as usb;
 pub use onair_vdl2 as vdl2;
 pub use onair_wisun as wisun;

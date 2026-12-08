@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/uat/uat_proto.h"
-#include "dect2/uat/uat_decode_c.h"
+#include "dect2/uat/uat_msg.h"
 #include "dect2/uat/uat_frame.h"
 #include "dect2/uat/uat_fec.h"
 #include <cstdio>
@@ -24,10 +24,9 @@ static void testFecVector() {
     int rs = -1;
     const int ft = correct_adsb_frame(buf, &rs);
     CHECK(ft == 1 && rs >= 0 && rs <= 6, "DO-282 short frame FEC ft=%d rs=%d", ft, rs);
-    uat_adsb_mdb mdb;
-    memset(&mdb, 0, sizeof mdb);
-    uat_decode_adsb_mdb(buf, &mdb);
-    CHECK(mdb.has_sv && mdb.position_valid, "decoded SV position");
+    UatDownlink mdb;
+    uatDecodeDownlink(buf, mdb);
+    CHECK(mdb.hasStateVector && mdb.positionValid, "decoded SV position");
     CHECK(mdb.address == 0x7E6987, "address %06X", mdb.address);
 }
 

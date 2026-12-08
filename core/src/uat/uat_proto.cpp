@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// UAT protocol layer: wraps dump978 uat_decode and maps into UatTelemetry types.
+// UAT protocol layer: maps decoded UAT messages (uat_msg.h) into UatTelemetry types.
 #include "dect2/uat/uat_proto.h"
 #include "dect2/uat/uat_twgo.h"
 #include "dect2/uat/uat_fisb_view.h"
 #include "dect2/adsb/adsb_msg.h"
-#include "dect2/uat/uat_decode_c.h"
+#include "dect2/uat/uat_msg.h"
 #include "dect2/uat/uat_frame.h"
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include "dect2/common/str.h"
 
@@ -18,21 +20,20 @@ namespace {
 
 std::string hexOf(const uint8_t* d, int n) { return dect2::str::toHex(d, n > 0 ? (size_t)n : 0); }
 
-void fillAcFromMdb(const uat_adsb_mdb& m, UatAircraft& ac) {
-    ac.icao = m.address & 0xFFFFFF;
-    if (m.callsign_type == CS_CALLSIGN && m.callsign[0]) ac.callsign = m.callsign;
-    if (m.callsign_type == CS_SQUAWK) { ac.hasSquawk = true; ac.squawk = atoi(m.callsign); }
-    if (m.position_valid) { ac.hasPos = true; ac.lat = m.lat; ac.lon = m.lon; }
-    if (m.altitude_type == ALT_BARO) { ac.hasAlt = true; ac.altFt = m.altitude; }
-    if (m.altitude_type == ALT_GEO) { ac.hasGeoAlt = true; ac.geoAltFt = m.altitude; }
-    if (m.speed_valid) { ac.hasSpeed = true; ac.speedKt = m.speed; }
-    if (m.track_type != TT_INVALID) { ac.hasHeading = true; ac.headingDeg = (float)m.track; }
-    if (m.vert_rate) { ac.hasVrate = true; ac.vrateFpm = m.vert_rate; }
-    ac.ground = m.airground_state == AG_GROUND;
+void fillAircraft(const UatDownlink& m, UatAircraft& ac) {
+    ac.icao = m.address;
+    if (m.callSignType == UatCallSignType::CallSign) ac.callsign = m.callSign;
+    if (m.callSignType == UatCallSignType::Squawk) { ac.hasSquawk = true; ac.squawk = std::atoi(m.squawk); }
+    if (m.positionValid) { ac.hasPos = true; ac.lat = m.lat; ac.lon = m.lon; }
+    if (m.altType == UatAltType::Barometric) { ac.hasAlt = true; ac.altFt = m.altitudeFt; }
+    if (m.altType == UatAltType::Geometric) { ac.hasGeoAlt = true; ac.geoAltFt = m.altitudeFt; }
+    if (m.speedValid) { ac.hasSpeed = true; ac.speedKt = m.speedKt; }
+    if (m.angleType != UatAngleType::None) { ac.hasHeading = true; ac.headingDeg = (float)m.angleDeg; }
+    if (m.vertRateFpm) { ac.hasVrate = true; ac.vrateFpm = m.vertRateFpm; }
+    ac.ground = m.airGround == UatAirGround::Ground;
     ac.nic = m.nic;
-    ac.tisb = m.address_qualifier == AQ_TISB_ICAO || m.address_qualifier == AQ_TISB_OTHER;
+    ac.tisb = m.isTisb();
 }
-
 
 } // namespace
 
@@ -64,29 +65,30 @@ std::string uatRawLine(const UatRawFrame& raw) {
 bool uatDecodeFrame(const UatRawFrame& raw, UatDecoded& out) {
     out = UatDecoded();
     out.hex = hexOf(raw.data, raw.dataBytes);
-    uint8_t frame[UAT_UPLINK_FRAME_BYTES];
-    std::memcpy(frame, raw.data, (size_t)raw.dataBytes);
+    uint8_t frame[UAT_UPLINK_FRAME_BYTES] = {};
+    if (raw.dataBytes > 0) std::memcpy(frame, raw.data, std::min((size_t)raw.dataBytes, sizeof frame));
     if (raw.uplink) {
-        uat_uplink_mdb mdb;
-        memset(&mdb, 0, sizeof mdb);
-        uat_decode_uplink_mdb(frame, &mdb);
-        if (!mdb.app_data_valid) {
+        UatUplink up;
+        uatDecodeUplink(frame, up);
+        if (!up.appDataValid) {
             out.kind = UatDecoded::Kind::Other;
             out.summary = "UAT uplink (no application data)";
             return true;
         }
-        for (unsigned i = 0; i < mdb.num_info_frames; i++) {
-            const auto& fr = mdb.info_frames[i];
-            if (!fr.is_fisb) continue;
-            if (fr.fisb.product_id == 63 || fr.fisb.product_id == 64) uatNexradDecode((uint16_t)fr.fisb.product_id, fr.fisb.data, (size_t)fr.fisb.length, out.nexrad);
+        for (const UatInfoFrame& fr : up.frames) {
+            if (!fr.fisb) continue;
+            const uint16_t id = (uint16_t)fr.productId;
+            const uint8_t* data = up.appData + fr.payloadOffset;
+            const size_t len = (size_t)fr.payloadLength;
+            if (id == 63 || id == 64) uatNexradDecode(id, data, len, out.nexrad);
             if (out.kind == UatDecoded::Kind::Fisb) continue;   // the text of the first product stands for the frame
             out.kind = UatDecoded::Kind::Fisb;
-            out.fisb.productId = fr.fisb.product_id;
-            out.fisb.title = uatFisbProductName(fr.fisb.product_id);
-            out.fisb.text = uatFisbPayloadText(fr.fisb.product_id, fr.fisb.data, (size_t)fr.fisb.length);
-            if (fr.fisb.product_id >= 8 && fr.fisb.product_id <= 16) {
+            out.fisb.productId = id;
+            out.fisb.title = uatFisbProductName(id);
+            out.fisb.text = uatFisbPayloadText(id, data, len);
+            if (id >= 8 && id <= 16) {
                 std::string tw;
-                if (uatTwgoDecode((uint16_t)fr.fisb.product_id, fr.fisb.data, (size_t)fr.fisb.length, tw, out.overlays)) out.fisb.text = tw;
+                if (uatTwgoDecode(id, data, len, tw, out.overlays)) out.fisb.text = tw;
             }
             out.fisb.timeSec = raw.timeSec;
             out.summary = out.fisb.title;
@@ -101,10 +103,9 @@ bool uatDecodeFrame(const UatRawFrame& raw, UatDecoded& out) {
     const bool shortFrame = (frame[0] >> 3) == 0;
     const int mdbType = (frame[0] >> 3) & 0x1f;
     if (mdbType == 0 || mdbType == 1) {
-        uat_adsb_mdb mdb;
-        memset(&mdb, 0, sizeof mdb);
-        uat_decode_adsb_mdb(frame, &mdb);
-        fillAcFromMdb(mdb, out.ac);
+        UatDownlink msg;
+        uatDecodeDownlink(frame, msg);
+        fillAircraft(msg, out.ac);
         out.kind = out.ac.tisb ? UatDecoded::Kind::Tisb : UatDecoded::Kind::Adsb;
         char b[160];
         if (out.ac.hasPos && out.ac.hasAlt)
