@@ -3,7 +3,7 @@
 
 // Elektro-L GGAK, a phase-modulated downlink (residual carrier, split-phase bits) with no error correction: frames through tuning
 // errors, drift, a clock error and a radio's spike at 0 Hz, and noise alone giving none.
-// ONAIR_GGAK_BENCH=1 prints the frames recovered at each carrier-to-noise density.
+// ONAIR_GGAK_BENCH=1 prints the frames recovered at each carrier-to-noise density first.
 #include "dect2/elektro/elektro_ggak.h"
 #include <cmath>
 #include <cstdio>
@@ -61,7 +61,6 @@ int main() {
                    (unsigned long long)x.bad, y.good, y.sent, (unsigned long long)y.bad);
             fflush(stdout);
         }
-        return 0;
     }
     auto show = [](const char* name, const Result& r) { printf("%-40s frames %3d/%-3d bad %llu cfo %.0f\n", name, r.good, r.sent, (unsigned long long)r.bad, r.cfo); fflush(stdout); };
     {
