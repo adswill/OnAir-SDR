@@ -3,10 +3,12 @@
 
 // OnAir Web 3.9 access: who a request is, and what it may do (docs/WEB-3.9.md, "Access and security").
 //
-//  * Owner: knows the password (a login session, a cookie), or is on this computer or (app_lan=1, the default) on the private network and
-//    not behind the relay or a proxy. Owners tune, change modes and settings, record and transmit.
+//  * Owner: knows the password (a login session, a cookie), and does not come through the relay or a proxy; or is on this computer or (app_lan=1,
+//    the default) on the private network. Owners tune, change modes and settings, record and transmit.
 //  * Viewer: app_public=1 lets anyone open the page without a login, read-only; app_public_tune=1 also lets them tune and change the mode.
 //    Never settings, transmit, recording or private modes. At most app_public_max viewers at once.
+//  * Remote: the owner's password, used through the relay or a reverse proxy. Watch, listen, tune and change the mode and the listening
+//    settings; everything else is refused (WebApp::remoteMayPost is the list).
 //  * None: a login is needed (the page shows the login form).
 // Passwords are stored as PBKDF2-HMAC-SHA256 (web_policy.h hashPassword); the plain password is on no disk. Sessions are random 256-bit
 // tokens in an HttpOnly SameSite=Strict cookie; every POST and the WebSocket need the session's CSRF token in a header as well (a cross-site
@@ -21,7 +23,7 @@
 
 namespace onair_app {
 
-enum class Role { None, Viewer, Owner };
+enum class Role { None, Viewer, Remote, Owner };
 const char* roleName(Role r);
 
 struct AccessConfig {
@@ -60,7 +62,7 @@ public:
     void setPasswordHash(const std::string& hash);             // after a password change every session but none is kept (the caller may logout all)
     void logoutAll();
 
-    bool mayControl(const Who& w) const;    // tune, mode, gain, rate, start / stop
+    bool mayControl(const Who& w) const;    // tune, mode, gain, rate (and start / stop for the owner)
     bool mayTransmit(const Who& w) const;   // the owner only
     bool maySettings(const Who& w) const;   // the owner only
     bool mayRecord(const Who& w) const;     // the owner only

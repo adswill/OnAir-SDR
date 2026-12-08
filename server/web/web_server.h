@@ -89,6 +89,15 @@ private:
 // The file below `root` a request path names, or "" when it is not allowed (traversal, dot files, odd characters, outside the root)
 std::string staticPath(const std::string& root, const std::string& urlPath);
 const char* contentType(const std::string& path);
+// Who a connection is, from the socket's address and the X-Forwarded-For value (nullptr: no such header). The header is read only with
+// web_trust_proxy and only from a loopback socket, so a client that connects directly cannot change what it is. remote(): the connection
+// was forwarded by the relay or a reverse proxy for a visitor elsewhere.
+struct ProxyView {
+    std::string peer;
+    bool loopback = false, viaProxy = false;
+    bool remote() const { return viaProxy && !loopback; }
+};
+ProxyView proxyView(bool trustProxy, const std::string& socketPeer, const std::string* forwardedFor);
 bool privateAddress(const std::string& ipv4);   // 10/8, 172.16/12, 192.168/16, 169.254/16, 127/8, 100.64/10 (CGNAT)
 std::string urlDecodeStrict(const std::string& s, bool& ok);   // %XX only ('+' stays), %00 and bad escapes: ok = false
 

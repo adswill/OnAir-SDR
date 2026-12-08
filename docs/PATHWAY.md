@@ -2814,3 +2814,7 @@ Cause: four mode table rows had no subtitle, and 5.1's tr(nullptr) returned null
 ## 2026-12-08: integ-52 merges (satdata, dvbsx, timing, uat)
 
 Merged own52-satdata, own52-dvbsx, own52-timing and own52-uat; credits reworded for the parts now written from the specifications. The own52-dev sensor branches are combined separately. own52-dvbsip is not in integ-52.
+
+## 2026-12-08: web server remote role
+
+A login through the relay or a reverse proxy now gets the `remote` role (watch, listen, tune, mode, listening settings; all other changes refused). No transmit messages or admin API for forwarded connections. Branch feat52-remote; checked by CI only.

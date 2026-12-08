@@ -89,6 +89,13 @@ bool WebApp::viewerMayWatch(std::string& why) {
     return false;
 }
 
+// Anything not named here is refused for Role::Remote, new endpoints included.
+bool WebApp::remoteMayPost(const std::string& p) {
+    static const char* const allowed[] = {"mode", "frequency", "gain", "samplerate", "bandwidth", "demod"};
+    for (const char* a : allowed) if (p == a) return true;
+    return false;
+}
+
 // ---------------------------------------------------------------- HTTP
 bool WebApp::handle(const AppRequest& r, AppReply& out) {
     if (r.path == "/app") { out.status = 302; out.body.clear(); out.type = "text/plain"; out.headers = "Location: /app/\r\n"; return true; }
@@ -284,7 +291,7 @@ bool WebApp::api(const AppRequest& r, AppReply& out) {
             return true;
         }
         w = sessions_.identify("onair_session=" + tok, r.peer, r.loopback, r.viaProxy, now);
-        json(out, 200, "{\"ok\":true,\"role\":\"owner\",\"csrf\":" + jsonStr(w.csrf) + "}");
+        json(out, 200, "{\"ok\":true,\"role\":\"" + std::string(roleName(w.role)) + "\",\"csrf\":" + jsonStr(w.csrf) + "}");
         out.headers = Sessions::setCookie(tok, r.tls, sessions_.config().sessionHours);
         return true;
     }
@@ -301,6 +308,7 @@ bool WebApp::api(const AppRequest& r, AppReply& out) {
     }
     if (w.role == Role::None) { json(out, 401, "{\"error\":\"login\",\"needs\":" + jsonStr(w.why) + "}"); return true; }
     if (post && !sessions_.csrfOk(w, r.header("x-onair-csrf"))) { err(out, 403, "missing or wrong X-OnAir-CSRF header (GET /app/v1/session gives it)"); return true; }
+    if (post && w.role == Role::Remote && !remoteMayPost(p)) { err(out, 403, "not available through a relay or proxy"); return true; }
     // ---- a first password (an owner on this computer or the LAN), or a change
     if (p == "setup" && post) {
         if (w.role != Role::Owner || !w.implicit) { err(out, 403, "only an owner on this computer or the local network can set the first password"); return true; }

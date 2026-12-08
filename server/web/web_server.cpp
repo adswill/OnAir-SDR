@@ -106,6 +106,23 @@ static std::string trimStr(const std::string& s) {
     while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r')) b--;
     return s.substr(a, b - a);
 }
+
+ProxyView proxyView(bool trustProxy, const std::string& socketPeer, const std::string* forwardedFor) {
+    ProxyView v;
+    v.peer = socketPeer;
+    v.loopback = socketPeer.compare(0, 4, "127.") == 0;
+    if (!trustProxy || !v.loopback) return v;
+    v.viaProxy = true;
+    if (forwardedFor) {   // the last address is the one the proxy saw
+        std::string a = *forwardedFor;
+        const size_t c = a.rfind(',');
+        if (c != std::string::npos) a = a.substr(c + 1);
+        a = trimStr(a);
+        if (!a.empty() && a.size() < 64) { v.peer = a; v.loopback = false; }
+    }
+    return v;
+}
+
 static const char* reason(int c) {
     switch (c) {
     case 101: return "Switching Protocols"; case 200: return "OK"; case 204: return "No Content"; case 302: return "Found"; case 304: return "Not Modified"; case 400: return "Bad Request";
@@ -353,7 +370,7 @@ struct WebServer::Impl {
                 tokens -= 1;
                 ClientMsg m;
                 std::string code, why;
-                if (!parseClientMsg(f.payload, m, code, why, hub.allowTx())) {
+                if (!parseClientMsg(f.payload, m, code, why, hub.allowTx() && !(r.viaProxy && !r.loopbackPeer))) {
                     sendText(errMsg(code, why));
                     if (!id && code != err::Forbidden) { closeWith(4000, "bad message"); closing = true; }
                     continue;
@@ -459,6 +476,7 @@ struct WebServer::Impl {
 
     // ---- admin API
     void admin(const Io& io, const Req& r) {
+        if (r.viaProxy && !r.loopbackPeer) { replyErr(io, 403, "the admin API does not answer through a relay or proxy"); return; }
         if (!r.loopbackPeer && !cfg.adminLan) { replyErr(io, 403, "the admin API answers on this computer only (admin_lan=1 to change)"); return; }
         if (cfg.auth.adminToken.size() < 24) { replyErr(io, 404, "no admin token configured"); return; }
         auto o = r.h.find("origin");
@@ -658,16 +676,10 @@ struct WebServer::Impl {
         r.peer = peer;
         std::string fwdKey;   // the forwarded address this connection is counted under (empty: counted by socket peer only)
         if (readRequest(io, r)) {
-            if (cfg.trustProxy && r.loopbackPeer) {
-                r.viaProxy = true;
-                auto xf = r.h.find("x-forwarded-for");
-                if (xf != r.h.end()) {   // the last address is the one the proxy saw
-                    std::string v = xf->second;
-                    const size_t c = v.rfind(',');
-                    if (c != std::string::npos) v = v.substr(c + 1);
-                    v = trimStr(v);
-                    if (!v.empty() && v.size() < 64) { r.peer = v; r.loopbackPeer = false; }
-                }
+            const auto xf = r.h.find("x-forwarded-for");
+            const ProxyView pv = proxyView(cfg.trustProxy, peer, xf == r.h.end() ? nullptr : &xf->second);
+            r.peer = pv.peer; r.loopbackPeer = pv.loopback; r.viaProxy = pv.viaProxy;
+            if (pv.viaProxy) {
                 // behind the trusted proxy every listener arrives from loopback, so the per-address cap counts the forwarded address
                 bool over = false;
                 {
