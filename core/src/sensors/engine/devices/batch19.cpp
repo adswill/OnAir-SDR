@@ -59,8 +59,8 @@ int mcPower(BitRows& rows, const RecordSink& sink) {
         const Bytes b = row.extract(pos + 16, 48);
         if (crc16(b.data(), 4, 0x1021, 0xaa55) != (b[4] << 8 | b[5])) { why = kRejectIntegrity; continue; }
         Record r = rec("McPower-Kinetic");
-        r.add("id", fmt("%04x", b[0] << 8 | b[1])).add("button_left", (b[2] >> 6) & 1).add("button_right", (b[2] >> 5) & 1)
-            .add("counter", b[2] & 15).add("flags", fmt("%02x", b[3])).add("mic", "CRC");
+        r.add("id", b[0] << 8 | b[1]).add("button_left", (b[2] >> 6) & 1).add("button_right", (b[2] >> 5) & 1)
+            .add("counter", b[2] & 15).add("flags", b[3]).add("mic", "CRC");
         return one(sink, r);
     }
     return why;
@@ -76,7 +76,7 @@ int quinetic(BitRows& rows, const RecordSink& sink) {
     if (crc16(b.data(), 5, 0x1021, 0x1d0f)) return kRejectIntegrity;
     if (b[2] == 192) return kRejectContent;   // release
     Record r = rec("Quinetic");
-    r.add("id", fmt("%04x", b[0] << 8 | b[1])).add("channel", b[2]).add("mic", "CRC");
+    r.add("id", b[0] << 8 | b[1]).add("channel", b[2]).add("mic", "CRC");
     return one(sink, r);
 }
 
@@ -153,7 +153,7 @@ int rojaFlex(BitRows& rows, const RecordSink& sink) {
     const char* model = (cmd & 15) == 5 ? "RojaFlex-Shutter" : (cmd & 15) == 0xa ? (crc ? "RojaFlex-Remote" : "RojaFlex-Bridge") : "RojaFlex-Other";
     const unsigned id = (unsigned)b[1] << 20 | b[2] << 12 | b[3] << 4 | b[4] >> 4;
     Record r = rec(model);
-    r.add("id", fmt("%07x", id)).add("channel", b[4] & 15).add("token", fmt("%04x", b[7] << 8 | b[8])).add("cmd_id", fmt("%02x", cmd))
+    r.add("id", id).add("channel", b[4] & 15).add("token", b[7] << 8 | b[8]).add("cmd_id", cmd)
         .add("cmd_name", rojaCommand(cmd)).add("cmd_value", b[6]).addIf(crc, "mic", "CRC");
     return one(sink, r);
 }
@@ -169,7 +169,7 @@ int markisol(BitRows& rows, const RecordSink& sink) {
         static const char* const named[16] = {"Limit (0)", "Down (1)", "? (2)", "H-Down (3)", "Confirm (4)", "Stop (5)", "? (6)", "? (7)",
             "? (8)", "? (9)", "? (10)", "? (11)", "Up (12)", "Limit (13)", "H-Up (14)", "? (15)"};
         Record r = rec("Markisol");
-        r.add("id", fmt("%04X", b[0] << 8 | b[1])).add("control", named[control]).add("channel", b[2] & 15)
+        r.add("id", b[0] << 8 | b[1]).add("control", named[control]).add("channel", b[2] & 15)
             .add("zone", 1 + ((b[2] >> 5) & 1) + 2 * (b[3] >> 7)).add("mic", "CHECKSUM");
         return one(sink, r);
     }
@@ -218,7 +218,7 @@ int somfyRts(BitRows& rows, const RecordSink& sink) {
     const uint8_t x = xorBytes(b.data(), 7);
     if ((x >> 4) ^ (x & 15)) return kRejectIntegrity;
     Record r = rec("Somfy-RTS");
-    r.add("id", fmt("%06X", (unsigned)b[6] << 16 | b[5] << 8 | b[4])).add("control", somfyControl(b[1] >> 4, b[0]))
+    r.add("id", (unsigned)b[6] << 16 | b[5] << 8 | b[4]).add("control", somfyControl(b[1] >> 4, b[0]))
         .add("counter", b[2] << 8 | b[3]).add("retransmission", repeat ? 1 : 0).add("mic", "CHECKSUM");
     return one(sink, r);
 }
@@ -240,7 +240,7 @@ int somfyIo(BitRows& rows, const RecordSink& sink) {
     if (sealed) msgLen -= 8;
     const unsigned tail = 9 + msgLen;
     Record r = rec("Somfy-IOHC");
-    r.add("id", hexText(b.data() + 5, 3)).add("dst_id", hexText(b.data() + 2, 3)).add("msg_type", fmt("%02x", b[8]))
+    r.add("id", b[5] << 16 | b[6] << 8 | b[7]).add("dst_id", b[2] << 16 | b[3] << 8 | b[4]).add("msg_type", b[8])
         .add("msg", hexText(b.data() + 9, msgLen)).add("mode", oneWay ? "One-way" : "Two-way").add("version", b[1] & 3);
     if (oneWay) r.add("counter", sealed ? b[tail] << 8 | b[tail + 1] : 0).add("mac", sealed ? hexText(b.data() + tail + 2, 6) : std::string());
     r.add("flag_end", b[0] >> 7).add("flag_start", (b[0] >> 6) & 1).add("flag_mode", (b[0] >> 5) & 1).add("flag_beacon", b[1] >> 7)
