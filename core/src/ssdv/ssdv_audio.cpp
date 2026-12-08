@@ -1,4 +1,5 @@
 // SSDV from a WAV recording: see ssdv_audio.h
+#include "dect2/common/incognito.h"
 #include "dect2/ssdv/ssdv_audio.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/common/mathconst.h"
@@ -101,7 +102,7 @@ bool ssdvWavToCf32File(const std::string& wavPath, const std::string& cf32Path, 
     if (!ssdvAudioToIq(w.mono, w.rate, iq, outRate, err)) return false;
     // a second of unmodulated carrier first and last: the front end settles, and the end of the picture is not cut at the last sample
     std::vector<std::complex<float>> lead((size_t)outRate / 2, iq.front()), tail((size_t)outRate / 2, iq.back());
-    std::ofstream o(std::filesystem::u8path(cf32Path), std::ios::binary | std::ios::trunc);
+    dect2::SaveStream o(std::filesystem::u8path(cf32Path), std::ios::binary | std::ios::trunc);
     if (!o) { err = "cannot write " + cf32Path; return false; }
     o.write((const char*)lead.data(), (std::streamsize)(lead.size() * 8));
     o.write((const char*)iq.data(), (std::streamsize)(iq.size() * 8));

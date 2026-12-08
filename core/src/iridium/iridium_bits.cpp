@@ -1,4 +1,5 @@
 // Iridium bursts as gr-iridium iridium-extractor "RAW:" lines (see iridium_bits.h).
+#include "dect2/common/incognito.h"
 #include "dect2/common/u8file.h"
 #include "dect2/iridium/iridium_bits.h"
 #include "dect2/iridium/iridium_phy.h"
@@ -40,9 +41,9 @@ bool IridiumBitsWriter::open(const std::string& path, std::string* err) {
         const std::filesystem::path p = dect2::u8file(path);
         if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
 #ifdef _WIN32
-        f_ = _wfopen(p.c_str(), L"wb");
+        f_ = dect2::saveWfopen(p.c_str(), L"wb");
 #else
-        f_ = fopen(p.c_str(), "wb");
+        f_ = dect2::saveFopen(p.c_str(), "wb");
 #endif
     } catch (const std::exception&) { f_ = nullptr; }
     if (!f_) { if (err) *err = "cannot write " + path; return false; }
@@ -77,7 +78,7 @@ static sock_t makeSock(bool tcp, const sockaddr_in& to) {
 #else
         timeval tv{0, 300000}; setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char*)&tv, sizeof tv);
 #endif
-        if (connect(s, (const sockaddr*)&to, sizeof to) != 0) { sockClose(s); return kBadSock; }
+        if (dect2::netgate::connect(s, (const sockaddr*)&to, sizeof to) != 0) { sockClose(s); return kBadSock; }
     }
     return s;
 }

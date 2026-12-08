@@ -3,6 +3,7 @@
 
 // PSK demodulator receiver (pskdsp_rx.h): search span, blind analysis (with a zoom for narrow signals), continuous demodulation with
 // Doppler following, bit decoding, saving.
+#include "dect2/common/incognito.h"
 #include "dect2/pskdsp/pskdsp_rx.h"
 #include "dect2/pskdsp/pskdsp.h"
 #include "dect2/pskdsp/pskdsp_tel.h"
@@ -85,7 +86,7 @@ struct PskdReceiver::Impl {
     std::vector<float> eyeNew;
     pskd::Bits newBits;
     std::vector<uint8_t> tailForSync;
-    std::ofstream save; std::string savePathOpen; uint8_t saveAcc = 0; int saveN = 0;
+    dect2::SaveStream save; std::string savePathOpen; uint8_t saveAcc = 0; int saveN = 0;
 
     void logf(const std::string& s) {
         std::function<void(const std::string&)> cb;

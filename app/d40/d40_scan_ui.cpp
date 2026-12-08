@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Sweep scanner: activity map per cell and hour (saved, merged over days), new-signal alert against it, classification of the persistent signals. docs/WIRING-4.0.md
+#include "dect2/common/incognito.h"
 #include "d40_ui.h"
 #include "../ui/typography.h"
 #include "dect2/d40/scan_d40.h"
@@ -47,8 +48,8 @@ void load() {
     if (h) { std::stringstream b; b << h.rdbuf(); heat.load(b.str()); }
 }
 void save() {
-    std::ofstream f(path(), std::ios::trunc); if (f) f << map.save();
-    std::ofstream h(heatPath(), std::ios::trunc); if (h) h << heat.save();
+    dect2::SaveStream f(path(), std::ios::trunc); if (f) f << map.save();
+    dect2::SaveStream h(heatPath(), std::ios::trunc); if (h) h << heat.save();
 }
 }  // namespace
 

@@ -84,7 +84,7 @@ inline sock_t tcpConnect(const std::string& host, int port, int timeoutMs, std::
     hints.ai_socktype = SOCK_STREAM;
     addrinfo* res = nullptr;
     const std::string ps = std::to_string(port);
-    if (getaddrinfo(host.c_str(), ps.c_str(), &hints, &res) != 0 || !res) {
+    if (dect2::netgate::resolve(host.c_str(), ps.c_str(), &hints, &res) != 0 || !res) {
         err = "cannot find the address " + host;
         return kBadSock;
     }
@@ -97,7 +97,7 @@ inline sock_t tcpConnect(const std::string& host, int port, int timeoutMs, std::
         { int one = 1; setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one); }
 #endif
         sockSetNonBlocking(s, true);
-        int r = connect(s, ai->ai_addr, (int)ai->ai_addrlen);
+        int r = dect2::netgate::connect(s, ai->ai_addr, (int)ai->ai_addrlen);
         bool connected = r == 0;
         if (!connected) {
 #ifdef _WIN32

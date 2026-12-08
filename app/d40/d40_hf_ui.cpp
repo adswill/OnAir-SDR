@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // HF beacons: the beacon frequency that has been best at this hour of day at this site, learned from the receiver's own readings and kept between runs. docs/WIRING-4.0.md
+#include "dect2/common/incognito.h"
 #include "d40_ui.h"
 #include "../ui/typography.h"
 #include "dect2/d40/hf_e40.h"
@@ -38,7 +39,7 @@ void d40HfbFeed(const std::vector<double>& khz, const dect2::HfbTelemetry& t) {
         dirty = true;
     }
     const double now = (double)std::time(nullptr);
-    if (dirty && now - lastSave > 300) { lastSave = now; dirty = false; std::ofstream f(path(), std::ios::binary | std::ios::trunc); f << clk.save(); }
+    if (dirty && now - lastSave > 300) { lastSave = now; dirty = false; dect2::SaveStream f(path(), std::ios::binary | std::ios::trunc); f << clk.save(); }
 }
 
 void d40HfbBestCard() {

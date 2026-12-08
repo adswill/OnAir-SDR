@@ -7,6 +7,7 @@
 // of the Source panel ...); the tool windows that draw themselves (map, passes, rotator, scanner, frequencies, memory) are placed on the
 // canvas as they are. A block is drawn with the receiver of the Source block it is linked to (several radios: one Source block per
 // receiver, the RX 1 / + receivers of receivers.h). The model, its file form and the templates are canvas_model.h.
+#include "dect2/common/incognito.h"
 #include "canvas.h"
 #include "canvas_model.h"
 #include "../state/receivers.h"
@@ -87,7 +88,7 @@ std::string filePath() { return plat::dataDir() + "/workspaces-blocks.txt"; }
 void markDirty() { if (!S.dirty) S.dirtyAt = ImGui::GetTime(); S.dirty = true; }
 
 void saveNow() {
-    std::ofstream f(filePath(), std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(filePath(), std::ios::binary | std::ios::trunc);
     if (f) f << writeMany(S.all);
     S.dirty = false;
     GlobalPrefs gp;
@@ -756,7 +757,7 @@ void toolbarRow(Workspace& w) {
     if (ImGui::Button(tr("Export..."))) {
         const std::string p = plat::saveFileDialog((w.name + ".onairws").c_str());
         if (!p.empty()) {
-            std::ofstream f(p, std::ios::binary | std::ios::trunc);
+            dect2::SaveStream f(p, std::ios::binary | std::ios::trunc);
             f << serialise(w);
             note(f ? std::string(tr("Exported to ")) + p : std::string(tr("Could not write ")) + p);
         }

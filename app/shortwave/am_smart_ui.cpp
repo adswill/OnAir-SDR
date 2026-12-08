@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // AM on shortwave and medium wave: the census of the capture, what is this station (an estimate), and playing the better of two frequencies. docs/SMART-fmam-3.7.md
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "../ui/typography.h"
 #include "transcribe/transcribe_app.h"
@@ -140,7 +141,7 @@ void amSmartPanel(App& a) {
             ImGui::BeginDisabled(!rep || !name[0]);
             if (ImGui::SmallButton(tr("Learn"))) {
                 gId.teachInterval(name, print);
-                std::ofstream f(plat::dataDir() + "/sw_interval_signals.tsv", std::ios::app);
+                dect2::SaveStream f(plat::dataDir() + "/sw_interval_signals.tsv", std::ios::app);
                 if (f) { f << name << "\t"; for (float v : print) f << v << " "; f << "\n"; }
                 name[0] = 0;
             }

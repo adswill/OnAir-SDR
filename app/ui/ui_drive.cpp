@@ -9,6 +9,7 @@
 // Environment: DECT2_UIDRIVE = search | modes | buttons      what to do
 //              DECT2_UIDRIVE_UI = new | classic | touch     in which interface
 //              DECT2_UIDRIVE_SHARD = k/n                    modes and buttons: every n-th one starting at k (1-based)
+#include "dect2/common/incognito.h"
 #include "ui_drive.h"
 #include "../app.h"
 #include "../i18n/i18n.h"
@@ -77,7 +78,7 @@ bool gCutShort = false;                     // a part of the buttons crawl ran o
 FILE* out() {
     static FILE* f = [] {
         const char* p = std::getenv("DECT2_UIDRIVE_LOG");
-        FILE* x = p && *p ? std::fopen(p, "w") : nullptr;
+        FILE* x = p && *p ? dect2::saveFopen(p, "w") : nullptr;
         return x ? x : stdout;
     }();
     return f;

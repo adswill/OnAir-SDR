@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // RF fingerprint of an NFM / WFM / AM transmitter: see core/include/dect2/fingerprint/rf_fingerprint.h and docs/RF-FINGERPRINT.md.
+#include "dect2/common/incognito.h"
 #include "dect2/fingerprint/rf_fingerprint.h"
 #include <algorithm>
 #include <cmath>
@@ -735,7 +736,7 @@ bool Library::fromText(const std::string& s) {
 }
 
 bool Library::save(const std::string& path) const {
-    std::ofstream o(path, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream o(path, std::ios::binary | std::ios::trunc);
     if (!o) return false;
     o << toText();
     return (bool)o;

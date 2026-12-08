@@ -3,6 +3,7 @@
 
 // HFDL nearby ground stations (hfdl_stations.h): the opt-in background fetch of the hfdl.observer list with its cache, the position, the Nearby
 // view (nearest first: distance, bearing, the active frequencies as tune buttons, when each list was updated, live or squitter) and the tune.
+#include "dect2/common/incognito.h"
 #include "hfdl_stations.h"
 #include "app.h"
 #include "ui/theme.h"
@@ -83,7 +84,7 @@ void saveCacheIfDirty() {
         F.cacheDirty = false;
         text.swap(F.cacheText); t = F.fetchedSec;
     }
-    std::ofstream f(cachePath(), std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(cachePath(), std::ios::binary | std::ios::trunc);
     f << (long long)t << "\n" << text;
 }
 

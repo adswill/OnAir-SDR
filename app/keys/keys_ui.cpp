@@ -4,6 +4,7 @@
 // The Keys window (Tools > Voice keys; also reached from the "encrypted: add your key" text of every voice panel): the user's own
 // decryption keys for digital voice (docs/KEYS.md). Nothing is decrypted until the first-use notice is accepted. The window never
 // writes a key to a log or the console; keys show masked unless the user presses Reveal; the logic is in keys_logic.*.
+#include "dect2/common/incognito.h"
 #include "keys_ui.h"
 #include "keys_logic.h"
 #include "../app.h"
@@ -132,7 +133,7 @@ void lockNow() {
 void init() {
     if (S.inited) return;
     S.inited = true;
-    S.keychain = plat::installKeychainProvider();
+    if (!dect2::incognito::active()) S.keychain = plat::installKeychainProvider();   // the system keychain outlives the window
     vk::store().setLegalAccepted(plat::prefs().getB(kLegalPref, false));
     if (vk::store().legalAccepted()) tryLoad(std::string());
 }
@@ -395,7 +396,7 @@ void exportDialog() {
             if (S.exportEncrypted) err = vk::encryptStore(vk::store().list(), {}, S.pass, bytes);
             else bytes = vk::store().exportCsv();
             if (err.empty()) {
-                std::ofstream o(dect2::u8file(path), std::ios::binary | std::ios::trunc);
+                dect2::SaveStream o(dect2::u8file(path), std::ios::binary | std::ios::trunc);
                 o.write(bytes.data(), (std::streamsize)bytes.size());
                 if (!o) { DIAG(918455, "Writing the key export file %s failed (the folder may be read-only or the disk full), so it was not saved.", path.c_str()); err = "The file could not be written."; }
             }

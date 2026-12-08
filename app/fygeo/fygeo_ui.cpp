@@ -3,6 +3,7 @@
 
 // FengYun geostationary screens (FY-4A / FY-4B LRIT, FY-4A HRIT-II/III, FY-2 S-VISSR): the same product list and picture viewer as GOES and Elektro-L,
 // the DVB-S2 / BPSK lock stages of the link, the bit error ratio of S-VISSR and a plain-text hint when nothing decodes.
+#include "dect2/common/incognito.h"
 #include "ui/kit/mode_panel.h"
 #include "app.h"
 #include "panels/gallery.h"
@@ -89,7 +90,7 @@ std::shared_ptr<Product> selected(const FygeoTelemetry& t) {
 }
 
 bool writeFile(const std::string& path, const uint8_t* d, size_t n) {
-    std::ofstream o(std::filesystem::path(reinterpret_cast<const uint8_t*>(path.c_str()) ? reinterpret_cast<const char8_t*>(path.c_str()) : u8""), std::ios::binary);
+    dect2::SaveStream o(std::filesystem::path(reinterpret_cast<const uint8_t*>(path.c_str()) ? reinterpret_cast<const char8_t*>(path.c_str()) : u8""), std::ios::binary);
     if (!o) return false;
     o.write((const char*)d, (std::streamsize)n);
     return (bool)o;

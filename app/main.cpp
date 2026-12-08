@@ -17,6 +17,7 @@
 #include "transcribe/transcribe_app.h"
 #include "state/tune_worker.h"
 #include "ui/touch.h"
+#include "ui/incognito_ui.h"
 #include "dect2/source/iq_file.h"
 #include "panels/gallery.h"
 #include "panels/debug_report.h"
@@ -410,6 +411,7 @@ static void frame(void* p) {
         popOutFrame(app);
         ownWindowFrame(app);   // the Memory window on another screen: its own context, switched in and out
         keepWindowsReachable();
+        incognitoBadge();
         ImGui::Render();
         a11y::treeFrame(window);   // #667: the screen reader tree of this frame (ui/a11y_tree.h)
         uidrive::frameEnd(app, window);
@@ -435,6 +437,7 @@ static void frame(void* p) {
 }
 
 static int appMain(int argc, char** argv) {
+    incognitoArgs(argc, argv);   // before anything starts: nothing may reach the network first
 #ifndef __EMSCRIPTEN__
     dect2::crash::install();   // first: a crash from here on leaves a report
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Reference datasets: manifest, versions, validation, layering and the user's override files (see datasets.h). No network code here.
+#include "dect2/common/incognito.h"
 #include "dect2/packs/datasets.h"
 #include "dect2/channels/freq_db.h"
 #include "dect2/common/u8file.h"
@@ -462,11 +463,11 @@ bool writeAtomic(const fs::path& p, const std::string& body, std::string& err) {
     fs::create_directories(p.parent_path(), ec);
     const fs::path tmp = p.string() + ".part";
     {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        dect2::SaveStream f(tmp, std::ios::binary | std::ios::trunc);
         f.write(body.data(), (std::streamsize)body.size());
         if (!f) { err = "cannot write " + p.string(); return false; }
     }
-    fs::rename(tmp, p, ec);
+    dect2::saveRename(tmp, p, ec);
     if (ec) { err = "cannot write " + p.string() + ": " + ec.message(); return false; }
     return true;
 }
@@ -534,9 +535,9 @@ bool importFolder(const Descriptor& d, const std::string& folder, Validation& v,
 bool resetToBundled(const std::string& id, std::string& err) {
     if (gDir.empty() || !safeId(id)) { err = "bad dataset id"; return false; }
     std::error_code ec;
-    fs::remove(dirOf(id) / "override.dat", ec);
-    fs::remove(dirOf(id) / "meta.txt", ec);
-    fs::remove(dirOf(id), ec);
+    dect2::saveRemove(dirOf(id) / "override.dat", ec);
+    dect2::saveRemove(dirOf(id) / "meta.txt", ec);
+    dect2::saveRemove(dirOf(id), ec);
     return true;
 }
 

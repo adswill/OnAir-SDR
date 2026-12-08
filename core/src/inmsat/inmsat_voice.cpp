@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Voice mixer and call recorder of the Inmarsat all-carriers mode (inmsat_voice.h).
+#include "dect2/common/incognito.h"
 #include "dect2/inmsat/inmsat_voice.h"
 #include "dect2/codec/codec_registry.h"
 #include <algorithm>
@@ -25,7 +26,7 @@ struct Wav {
     std::FILE* f = nullptr;
     uint32_t bytes = 0;
     bool open(const std::string& path, int rate) {
-        f = std::fopen(path.c_str(), "wb");
+        f = dect2::saveFopen(path.c_str(), "wb");
         if (!f) return false;
         std::fwrite("RIFF", 1, 4, f); wr32(f, 0); std::fwrite("WAVEfmt ", 1, 8, f);
         wr32(f, 16); wr16(f, 1); wr16(f, 1); wr32(f, (uint32_t)rate); wr32(f, (uint32_t)rate * 2); wr16(f, 2); wr16(f, 16);
@@ -107,7 +108,7 @@ struct VoiceMixer::Impl {
         char nm[96];
         std::snprintf(nm, sizeof nm, "inmarsat_%ld_%d", (long)std::lround(c.info.freqHz / 1000), ++callCounter);
         const std::string base = recDir + "/" + nm;
-        c.raw = std::fopen((base + ".bits").c_str(), "wb");
+        c.raw = dect2::saveFopen((base + ".bits").c_str(), "wb");
         if (c.raw) c.info.rawFile = base + ".bits";
         if (c.dec && c.wav.open(base + ".wav", c.dec->sampleRate())) c.info.recording = base + ".wav";
     }

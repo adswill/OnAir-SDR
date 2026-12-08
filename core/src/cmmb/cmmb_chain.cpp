@@ -16,6 +16,7 @@
 // The LDPC decoding runs on the worker threads. The slots come back in order through poll(), so a
 // slot that is late never reorders the packets; when the workers are too far behind the oldest
 // waiting slot is dropped (the stream keeps flowing) and counted.
+#include "dect2/common/incognito.h"
 #include "dect2/cmmb/cmmb_chain.h"
 #include "dect2/common/stage_prof.h"
 #include <cstdlib>
@@ -319,7 +320,7 @@ void ChainState::decodeSlot(LdpcDecoder& dec, const Job& job, Result& r) {
     }
     // TEMPORARY: the decoded codewords of the first slots
     if (dump && job.seq < 2) {
-        FILE* f = std::fopen("/Volumes/data-ext/tmp/cmmb_cw.bin", job.seq == 0 ? "wb" : "ab");
+        FILE* f = dect2::saveFopen("/Volumes/data-ext/tmp/cmmb_cw.bin", job.seq == 0 ? "wb" : "ab");
         if (f) {
             std::fwrite(dumpCw.data(), 1, dumpCw.size(), f);
             std::fclose(f);
@@ -327,7 +328,7 @@ void ChainState::decodeSlot(LdpcDecoder& dec, const Job& job, Result& r) {
     }
     // TEMPORARY: the raw byte stream of the first slots, before the byte interleaver is undone
     if (dump3 && job.seq < 40) {
-        FILE* f = std::fopen("/Volumes/data-ext/tmp/cmmb_raw.bin", "ab");
+        FILE* f = dect2::saveFopen("/Volumes/data-ext/tmp/cmmb_raw.bin", "ab");
         if (f) {
             std::fwrite(r.bytes.data(), 1, r.bytes.size(), f);
             std::fclose(f);
@@ -337,7 +338,7 @@ void ChainState::decodeSlot(LdpcDecoder& dec, const Job& job, Result& r) {
     // Nothing is extracted or permuted here: this is the payload of the slot as the LDPC gives it,
     // so the position of the transport stream grid can be found from the data itself.
     if (dumpBits && job.seq < 2) {
-        FILE* f = std::fopen("/Volumes/data-ext/tmp/cmmb_bits.bin", "ab");
+        FILE* f = dect2::saveFopen("/Volumes/data-ext/tmp/cmmb_bits.bin", "ab");
         if (f) {
             std::fwrite(r.allBits.data(), 1, r.allBits.size(), f);
             std::fclose(f);
@@ -434,7 +435,7 @@ void ChainState::processBlocks(const Chain::PacketCb& cb) {
         // TEMPORARY: the payload of the first blocks, to look at the byte stream itself
         if (std::getenv("CMMB_DUMP2") && dumpedBlocks < 2) {
             dumpedBlocks++;
-            FILE* f = std::fopen("/Volumes/data-ext/tmp/cmmb_payload.bin", dumpedBlocks == 1 ? "wb" : "ab");
+            FILE* f = dect2::saveFopen("/Volumes/data-ext/tmp/cmmb_payload.bin", dumpedBlocks == 1 ? "wb" : "ab");
             if (f) {
                 // the whole matrix of the byte interleaver, the MI rows of 240 bytes: the
                 // information region and the parity region of every row
@@ -489,7 +490,7 @@ void ChainState::processBlocks(const Chain::PacketCb& cb) {
                 if (std::getenv("CMMB_DUMP_MFS")) {
                     static int mfsDumped = 0;
                     if (mfsDumped < 8) {
-                        FILE* f = std::fopen("/Volumes/data-ext/tmp/cmmb_mfs.bin",
+                        FILE* f = dect2::saveFopen("/Volumes/data-ext/tmp/cmmb_mfs.bin",
                                              mfsDumped == 0 ? "wb" : "ab");
                         if (f) {
                             std::fwrite(packets.data(), 1, packets.size(), f);
@@ -621,7 +622,7 @@ void ChainState::pushSlot(const cf32* carriers, size_t count) {
         static int done = 0;
         if (done < 1) {
             done++;
-            FILE* f = std::fopen("/Volumes/data-ext/tmp/cmmb_pilots.txt", "w");
+            FILE* f = dect2::saveFopen("/Volumes/data-ext/tmp/cmmb_pilots.txt", "w");
             if (f) {
                 for (int n = 0; n < g.symbols; n++) {
                     const cf32* c = carriers + (size_t)n * (size_t)g.validCarriers;
@@ -695,7 +696,7 @@ void ChainState::pushSlot(const cf32* carriers, size_t count) {
             static int dumped = 0;
             if (dumped < 2) {
                 dumped++;
-                FILE* f = std::fopen("/tmp/eq_dump.txt", dumped == 1 ? "w" : "a");
+                FILE* f = dect2::saveFopen("/tmp/eq_dump.txt", dumped == 1 ? "w" : "a");
                 if (f) {
                     for (size_t i = 0; i < symBuf.size() && i < 40000; i++)
                         std::fprintf(f, "%zu %.6f %.6f\n", i, (double)symBuf[i].real(), (double)symBuf[i].imag());
@@ -757,7 +758,7 @@ void ChainState::pushSlot(const cf32* carriers, size_t count) {
         static int dumped = 0;
         if (dumped < 1) {
             dumped++;
-            FILE* f = std::fopen("/Volumes/data-ext/tmp/cmmb_slot.bin", "wb");
+            FILE* f = dect2::saveFopen("/Volumes/data-ext/tmp/cmmb_slot.bin", "wb");
             if (f) {
                 std::fwrite(deintBuf.data(), sizeof(float), deintBuf.size(), f);
                 std::fclose(f);

@@ -255,7 +255,7 @@ struct Chromecaster::Impl {
 #else
         fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
 #endif
-        int rc = ::connect(fd, (sockaddr*)&a, sizeof a);
+        int rc = dect2::netgate::connect(fd, (sockaddr*)&a, sizeof a);
         if (rc != 0) {
             if (sockWait(fd, true, 4000) <= 0) { closeAll(); err = d.name + " did not answer"; return false; }
         }

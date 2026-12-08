@@ -12754,6 +12754,12 @@ The artist in the first programme's song data.	第一套节目歌曲信息中的
 Logo image	台标图片
 A PNG or JPEG of at most 64 KB, sent as the first programme's picture. Empty: the built-in logo.	不超过 64 KB 的 PNG 或 JPEG，作为第一套节目的图片发送。留空：使用内置台标。
 The logo must be a PNG or JPEG file of at most 64 KB: the built-in logo is sent.	台标必须是不超过 64 KB 的 PNG 或 JPEG 文件：将发送内置台标。
+New incognito window	新建无痕窗口
+INCOGNITO	无痕模式
+OnAir reaches only this computer and your local network; web links, other programs, plugins, casting and location are off. Recording and saving are off, and settings, history and logs are thrown away when this window closes. Your operating system and radio drivers may keep records of their own, and a radio transmission is not hidden.	OnAir 只访问本机和你的局域网；网页链接、其他程序、插件、投屏和定位均已关闭。录制和保存已关闭，设置、历史和日志会在本窗口关闭时删除。操作系统和无线电驱动可能保留它们自己的记录，无线电发射也不会被隐藏。
+Recording and saving are off in incognito.	无痕模式下已关闭录制和保存。
+Opening other programs and web links is off in incognito.	无痕模式下已关闭打开其他程序和网页链接。
+Casting is off in incognito.	无痕模式下已关闭投屏。
 Skywave (simulated radio)	天波（模拟电台）
 SKYWAVE NOT CONNECTED	Skywave 未连接
 SKYWAVE: NOT ALLOWED TO TRANSMIT YET	Skywave：暂时不允许发射
@@ -12794,6 +12800,7 @@ Very quiet	非常安静
 Local noise	本地噪声
 Go on air	开始通联
 This installation has no Skywave engine.	此安装不包含 Skywave 引擎。
+Skywave is off in incognito.	无痕模式下 Skywave 已关闭。
 Online, %d players	在线，%d 位玩家
 Open in RX tab	在接收页打开
 Connect to Skywave?	连接到 Skywave？

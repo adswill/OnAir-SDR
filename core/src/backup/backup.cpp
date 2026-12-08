@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/backup/backup.h"
 #include "dect2/common/u8file.h"
 #include "dect2/mesh/mesh_crypto.h"
@@ -459,14 +460,14 @@ static bool writeAtomicP(const fs::path& p, const std::string& data) {
     if (p.has_parent_path()) fs::create_directories(p.parent_path(), ec);
     fs::path tmp = p; tmp += ".onairtmp";
     {
-        std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+        dect2::SaveStream o(tmp, std::ios::binary | std::ios::trunc);
         if (!o) return false;
         o.write(data.data(), (std::streamsize)data.size());
         o.flush();
-        if (!o) { o.close(); fs::remove(tmp, ec); return false; }
+        if (!o) { o.close(); dect2::saveRemove(tmp, ec); return false; }
     }
-    fs::rename(tmp, p, ec);
-    if (ec) { fs::remove(tmp, ec); return false; }
+    dect2::saveRename(tmp, p, ec);
+    if (ec) { dect2::saveRemove(tmp, ec); return false; }
     return true;
 }
 bool writeFileAtomic(const std::string& path, const std::string& data) { return writeAtomicP(u8file(path), data); }

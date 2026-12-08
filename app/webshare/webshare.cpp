@@ -8,6 +8,7 @@
 // Nothing here waits on the UI thread: every file wait, process start and network request runs in a job thread with a time limit and a cancel flag, the
 // window only reads the state those jobs leave behind. Everything runs as child programs with logs under <data>/webshare/, so closing OnAir ends the sharing.
 // Docs: docs/ONAIR-WEB-SHARING.md and docs/ONAIR-WEB.md.
+#include "dect2/common/incognito.h"
 #include "webshare.h"
 #include "webshare_core.h"
 #include "qr.h"
@@ -97,7 +98,7 @@ std::string slurp(const fs::path& p, size_t maxBytes = 1 << 20) {
 void writeFile(const fs::path& p, const std::string& text, bool secret) {
     std::error_code ec;
     {
-        std::ofstream f(p, std::ios::trunc | std::ios::binary);
+        dect2::SaveStream f(p, std::ios::trunc | std::ios::binary);
         f << text;
     }
     if (secret) fs::permissions(p, fs::perms::owner_read | fs::perms::owner_write, ec);
@@ -194,7 +195,7 @@ void endLeftovers() {
         if (!now.empty() && now.find(nm) != std::string::npos) { plat::stopChild(p); for (int i = 0; i < 30 && plat::childAlive(p); i++) std::this_thread::sleep_for(std::chrono::milliseconds(100)); if (plat::childAlive(p)) plat::killChild(p); }
     }
     std::error_code ec;
-    fs::remove(pf, ec);
+    dect2::saveRemove(pf, ec);
 }
 void notePids() {
     std::ostringstream o;
@@ -225,7 +226,7 @@ std::string curlPostJson(const std::string& url, const std::string& json, const 
     std::atomic<bool> never{false};
     const int rc = dect2::curlRun(a, &out, never);
     std::error_code ec;
-    fs::remove(body, ec);
+    dect2::saveRemove(body, ec);
     *status = (rc == 0 && out.compare(0, 5, "HTTP/") == 0) ? atoi(out.c_str() + 9) : 0;
     const size_t b = out.find("\r\n\r\n");
     return b == std::string::npos ? std::string() : out.substr(b + 4);
@@ -323,7 +324,7 @@ void shareWorker(ShareSettings S, RigCaps rig, Plan plan) {
     g.cancel = false;
     auto bail = [](const std::string& why, const std::string& adv) { fail(why, adv); endChild(g.tunnelPid); endChild(g.dirPid); endChild(g.serverPid); g.shareRunning = false; };
     { std::lock_guard<std::mutex> l(g.m); g.url.clear(); g.error.clear(); g.advice.clear(); g.stats = ShareStats{}; g.publicState = -1; g.publicNote.clear(); g.applyNote.clear(); g.relay = RelayView{}; g.relayFallback = false; g.users.clear(); g.bans.clear(); g.inviteNote.clear(); g.inviteLinkText.clear(); }
-    { std::error_code ec; fs::remove(dir() / "web_relay_status.json", ec); }
+    { std::error_code ec; dect2::saveRemove(dir() / "web_relay_status.json", ec); }
     g.phase = Phase::Starting;
     setStage(tr("Cleaning up an earlier run ..."));
     endLeftovers();
@@ -516,8 +517,8 @@ void stopWorker() {
     endChild(g.tunnelPid);
     endChild(g.serverPid);
     std::error_code ec;
-    fs::remove(dir() / "pids.txt", ec);
-    fs::remove(dir() / "admin.hdr", ec);
+    dect2::saveRemove(dir() / "pids.txt", ec);
+    dect2::saveRemove(dir() / "admin.hdr", ec);
     {
         std::lock_guard<std::mutex> l(g.m);
         g.url.clear(); g.stage.clear(); g.stats = ShareStats{}; g.publicState = -1;
@@ -560,7 +561,7 @@ void downloadWorker(ShareSettings S, RigCaps rig, Plan plan) {
     const long tp = plat::spawnChild("/usr/bin/tar", {"-xzf", dst.string(), "-C", dir().string()}, (dir() / "untar.log").string(), err);
     for (int i = 0; i < 300 && tp && plat::childAlive(tp); i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     std::error_code ec;
-    fs::remove(dst, ec);
+    dect2::saveRemove(dst, ec);
 #endif
 #ifndef _WIN32
     std::error_code ec2;
@@ -598,7 +599,7 @@ void previewWorker(ShareSettings S, Plan plan, std::string url) {
 void listWorker(ShareSettings S, Plan plan, std::string url, std::string ack) {
     endChild(g.dirPid);
     std::error_code ec;
-    fs::remove(dir() / "web_directory_status.json", ec);
+    dect2::saveRemove(dir() / "web_directory_status.json", ec);
     writeFile(dir() / "directory.conf", buildDirectoryConf(S, plan, g.port, url, ack, (dir() / "web_directory.key").string()), true);
     std::string err;
     const long pid = plat::spawnChild(serverBinary(), {"--config", (dir() / "directory.conf").string(), "--directory-run"}, (dir() / "directory.log").string(), err);
@@ -622,7 +623,7 @@ void removeWorker(ShareSettings S, Plan plan, std::string url) {
     if (pid && plat::childAlive(pid)) plat::killChild(pid);
     const std::string out = slurp(log, 4096);
     std::error_code ec;
-    fs::remove(dir() / "web_directory_status.json", ec);
+    dect2::saveRemove(dir() / "web_directory_status.json", ec);
     std::lock_guard<std::mutex> l(g.m);
     g.s2 = Step2State{};
     g.s2Sig.clear();
@@ -1469,7 +1470,7 @@ void stopAll() {
     }
     for (auto* p : {&g.dirPid, &g.tunnelPid, &g.serverPid}) { const long pid = p->exchange(0); if (pid > 0) plat::stopChild(pid); }
     std::error_code ec;
-    fs::remove(dir() / "pids.txt", ec);
+    dect2::saveRemove(dir() / "pids.txt", ec);
     g.phase = Phase::Idle;
 }
 

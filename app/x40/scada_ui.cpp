@@ -3,6 +3,7 @@
 
 // The screen of the SCADA radio telemetry mode (x40 variant Scada, docs/SCADA-4.1.md): a Messages tab, a Devices tab with the register map
 // seen so far, and the CSV / JSON export. Receive only: nothing on this screen sends or replays a frame.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "dect2/x40/scada_proto.h"
 #include "dect2/x40/x40_rx.h"
@@ -67,7 +68,7 @@ void exportFile(ScadaView& v, bool json) {
     if (p.empty()) return;
     std::string body;
     { Store& st = store(); std::lock_guard<std::mutex> lk(st.mu); body = json ? st.tr.json() : st.tr.csv(); }
-    std::ofstream f(std::filesystem::u8path(p), std::ios::binary);
+    dect2::SaveStream f(std::filesystem::u8path(p), std::ios::binary);
     f << body;
     if (f) { char b[600]; snprintf(b, sizeof b, tr("saved %s"), p.c_str()); v.note = b; }
     else v.note = DIAG_TEXT(603403, "Writing the SCADA export %s failed (the folder may be read-only or the disk full), so nothing was saved.", p.c_str());

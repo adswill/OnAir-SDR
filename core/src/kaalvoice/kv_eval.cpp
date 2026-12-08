@@ -3,6 +3,7 @@
 
 // Objective evaluator and synthetic test speech for the KAAL voice codecs (see kaal_voice_eval.h). The synthesiser uses the codec's
 // own deterministic math so the test signals (and the golden digests built on them) are the same on every platform.
+#include "dect2/common/incognito.h"
 #include "dect2/kaalvoice/kaal_voice_eval.h"
 #include "kv_internal.h"
 #include <algorithm>
@@ -546,7 +547,7 @@ bool readWav(const std::string& path, std::vector<int16_t>& pcm, int& fs) {
 }
 
 bool writeWav(const std::string& path, const std::vector<int16_t>& pcm, int fs) {
-    FILE* f = std::fopen(path.c_str(), "wb");
+    FILE* f = dect2::saveFopen(path.c_str(), "wb");
     if (!f) return false;
     const uint32_t dl = (uint32_t)pcm.size() * 2;
     uint8_t h[44] = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 1, 0};

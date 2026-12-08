@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/net/netgate.h"
+#include "dect2/common/incognito.h"
 #include "dect2/plugin/host.h"
 #include "dect2/automation/engine.h"
 #include "dect2/automation/json_mini.h"
@@ -70,8 +72,8 @@ bool writeFileAtomic(const fs::path& p, const std::string& data) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
     const fs::path t = p.string() + ".tmp";
-    { std::ofstream f(t, std::ios::binary | std::ios::trunc); if (!f) return false; f << data; if (!f) return false; }
-    fs::rename(t, p, ec);
+    { dect2::SaveStream f(t, std::ios::binary | std::ios::trunc); if (!f) return false; f << data; if (!f) return false; }
+    dect2::saveRename(t, p, ec);
     return !ec;
 }
 std::string sanitizeType(const std::string& t) {
@@ -237,7 +239,7 @@ void Manager::beginSession() {
         p_->safe = true;
         p_->safeReason = "OnAir SDR did not shut down cleanly while plugin code was running" + (who.empty() ? std::string() : " (" + who + ")");
         writeFileAtomic(safeFlagPath(cfg_), p_->safeReason);
-        fs::remove(markerPath(cfg_), ec);
+        dect2::saveRemove(markerPath(cfg_), ec);
         // the plugin that was running stays off until the user turns it on again
         for (const std::string& id : [&] { std::vector<std::string> v; std::stringstream ss(m); std::string x; while (std::getline(ss, x, ',')) { while (!x.empty() && (x.back() == '\n' || x.back() == ' ')) x.pop_back(); if (!x.empty()) v.push_back(x); } return v; }())
             if (p_->state.count(id)) p_->state[id].enabled = false;
@@ -251,7 +253,7 @@ void Manager::beginSession() {
 }
 void Manager::endSession() {
     std::lock_guard<std::mutex> lk(p_->mu);
-    if (p_->markerWritten) { std::error_code ec; fs::remove(markerPath(cfg_), ec); p_->markerWritten = false; }
+    if (p_->markerWritten) { std::error_code ec; dect2::saveRemove(markerPath(cfg_), ec); p_->markerWritten = false; }
 }
 bool Manager::safeMode() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->safe || p_->forced; }
 std::string Manager::safeModeReason() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->forced && p_->safeReason.empty() ? "safe mode was switched on" : p_->safeReason; }
@@ -259,7 +261,7 @@ void Manager::leaveSafeMode() {
     stopAll();
     std::lock_guard<std::mutex> lk(p_->mu);
     std::error_code ec;
-    fs::remove(safeFlagPath(cfg_), ec);
+    dect2::saveRemove(safeFlagPath(cfg_), ec);
     p_->safe = false; p_->forced = false; p_->safeReason.clear();
 }
 void Manager::forceSafeMode(bool on) { if (on) stopAll(); std::lock_guard<std::mutex> lk(p_->mu); p_->forced = on; }
@@ -399,7 +401,8 @@ Runner* Manager::start(const std::string& id, const std::string& modeId, std::st
         return sink ? (*sink)(id, pcm, n, rate) : 0;
     };
     std::unique_ptr<Runner> r;
-    if (outOfProcess(id)) r = startProcess(o, err);
+    if (netgate::active()) err = "Plugins are off in incognito: their code could send or save anything.";
+    else if (outOfProcess(id)) r = startProcess(o, err);
     else r = startInProcess(o, err);
     if (!r) { logTo(*p_, id, 3, "start failed: " + err); return nullptr; }
     // the marker: from now on a crash of this process points at this plugin (in-process plugins only; a helper process cannot take the app down)
@@ -438,7 +441,7 @@ void Manager::stop(const std::string& id, const std::string& modeId) {
     bool any = false;
     for (auto& kv : p_->slots) if (kv.second->pluginId == id) any = true;
     if (!any) p_->inUse.erase(id);
-    if (p_->inUse.empty() && p_->markerWritten) { std::error_code ec; fs::remove(markerPath(cfg_), ec); p_->markerWritten = false; }
+    if (p_->inUse.empty() && p_->markerWritten) { std::error_code ec; dect2::saveRemove(markerPath(cfg_), ec); p_->markerWritten = false; }
 }
 void Manager::stopAll() {
     std::vector<std::pair<std::string, std::string>> v;
@@ -527,29 +530,29 @@ bool Manager::installBytes(const std::vector<uint8_t>& zip, std::string& id, std
     // unpack to a temporary folder, then swap it in
     std::error_code ec;
     const fs::path base = cfg_.pluginsDir, tmp = base / (".install-" + m.id), dest = base / m.id;
-    fs::remove_all(tmp, ec);
+    dect2::saveRemoveAll(tmp, ec);
     fs::create_directories(tmp, ec);
     for (const auto& e : z.entries()) {
         if (prefix.size() && e.name.compare(0, prefix.size(), prefix) != 0) continue;
         const std::string rel = e.name.substr(prefix.size());
         if (rel.empty() || e.dir) continue;
-        if (!safeZipName(rel)) { err = "unsafe file name in the zip"; fs::remove_all(tmp, ec); return false; }
+        if (!safeZipName(rel)) { err = "unsafe file name in the zip"; dect2::saveRemoveAll(tmp, ec); return false; }
         std::vector<uint8_t> data;
-        if (!z.read(e, data, err)) { fs::remove_all(tmp, ec); return false; }
+        if (!z.read(e, data, err)) { dect2::saveRemoveAll(tmp, ec); return false; }
         const fs::path target = tmp / rel;
         fs::create_directories(target.parent_path(), ec);
-        std::ofstream o(target, std::ios::binary | std::ios::trunc);
+        dect2::SaveStream o(target, std::ios::binary | std::ios::trunc);
         o.write((const char*)data.data(), (std::streamsize)data.size());
-        if (!o) { err = "cannot write " + rel; fs::remove_all(tmp, ec); return false; }
+        if (!o) { err = "cannot write " + rel; dect2::saveRemoveAll(tmp, ec); return false; }
     }
     stop(m.id, "");
     { std::string mid; for (const auto& md : m.modes) stop(m.id, md.id); (void)mid; }
     { Entry old; if (find(m.id, old) && !old.libraryPath.empty()) evictLibrary(old.libraryPath); }
     evictLibrary((dest / m.libraryFile()).string());   // an update must run the new code, and Windows cannot delete a loaded DLL
-    { std::error_code de; if (fs::exists(dest / "data", de)) { fs::remove_all(tmp / "data", de); fs::rename(dest / "data", tmp / "data", de); } }   // the plugin's saved data survives the update
-    fs::remove_all(dest, ec);
-    fs::rename(tmp, dest, ec);
-    if (ec) { err = "cannot move the plugin into place: " + ec.message(); fs::remove_all(tmp, ec); return false; }
+    { std::error_code de; if (fs::exists(dest / "data", de)) { dect2::saveRemoveAll(tmp / "data", de); dect2::saveRename(dest / "data", tmp / "data", de); } }   // the plugin's saved data survives the update
+    dect2::saveRemoveAll(dest, ec);
+    dect2::saveRename(tmp, dest, ec);
+    if (ec) { err = "cannot move the plugin into place: " + ec.message(); dect2::saveRemoveAll(tmp, ec); return false; }
     id = m.id;
     scan();
     return true;
@@ -563,7 +566,7 @@ bool Manager::remove(const std::string& id, std::string& err) {
     stop(id, "");
     if (!e.libraryPath.empty()) evictLibrary(e.libraryPath);   // Windows cannot delete a loaded DLL
     std::error_code ec;
-    fs::remove_all(fs::path(cfg_.pluginsDir) / id, ec);
+    dect2::saveRemoveAll(fs::path(cfg_.pluginsDir) / id, ec);
     if (ec) { err = ec.message(); return false; }
     { std::lock_guard<std::mutex> lk(p_->mu); p_->state.erase(id); p_->settings.erase(id); saveState(*p_, cfg_); }
     scan();

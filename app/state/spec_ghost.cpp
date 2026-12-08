@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "spec_ghost.h"
 #include <algorithm>
 #include <cmath>
@@ -65,7 +66,7 @@ std::string fileFor(const std::string& dir, int64_t when) { return (fs::path(dir
 
 bool save(const std::string& dir, const Snap& s) {
     std::error_code ec; fs::create_directories(dir, ec);
-    std::ofstream f(fileFor(dir, s.when), std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(fileFor(dir, s.when), std::ios::binary | std::ios::trunc);
     if (!f) return false;
     f.precision(9);
     f << "OAGHOST1 " << s.loMhz << ' ' << s.hiMhz << ' ' << (long long)s.when << ' ' << s.db.size() << ' ' << s.label << '\n';
@@ -120,7 +121,7 @@ int prune(const std::string& dir, int keep) {
     if (keep <= 0) return 0;
     const auto all = list(dir);
     int gone = 0;
-    for (size_t i = (size_t)keep; i < all.size(); i++) { std::error_code ec; if (fs::remove(all[i].path, ec)) gone++; }
+    for (size_t i = (size_t)keep; i < all.size(); i++) { std::error_code ec; if (dect2::saveRemove(all[i].path, ec)) gone++; }
     return gone;
 }
 

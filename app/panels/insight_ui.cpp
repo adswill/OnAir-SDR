@@ -4,6 +4,7 @@
 // Insights (View > Insights; docs/SMART5-ham-3.9.md, SMART5-voice-3.9.md, SMART5-pager-3.9.md, SMART5-hfutil-3.9.md): what the smart analysers of
 // core/include/dect2/insight found in this receiver's own decodes. On by default; they are fed through the automation analyser hook and the FT8 view,
 // and every finding also goes on as an automation event "insight.<kind>". Offline; per talkgroup or system, never per radio.
+#include "dect2/common/incognito.h"
 #include "../d40/d40_ui.h"
 #include "../app.h"
 #include "dect2/insight/live.h"
@@ -39,7 +40,7 @@ struct State {
 
 std::string fieldPath(const char* name) { return plat::dataDir() + "/insight_" + name + ".txt"; }
 std::string readFile(const std::string& p) { std::ifstream in(p); std::stringstream ss; ss << in.rdbuf(); return ss.str(); }
-void writeFile(const std::string& p, const std::string& text) { std::ofstream out(p, std::ios::trunc); out << text; }
+void writeFile(const std::string& p, const std::string& text) { dect2::SaveStream out(p, std::ios::trunc); out << text; }
 
 std::set<std::string> mineSet() {
     std::set<std::string> m; std::istringstream in(plat::prefs().getS("wmbusMine", ""));

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/map/scroll_zoom.h"
 #include "dect2/common/thread_name.h"
 #include "adsb_map.h"
@@ -53,7 +54,7 @@ bool fetchTile(const std::string& url, const std::string& part) {
     const plat::HttpResult r = plat::httpCall("GET", url, "", "", {}, kUserAgent, 12, 4u << 20);
     if (r.status == 403 || r.status == 429) { blockedCode = r.status; return false; }
     if (r.status != 200 || r.body.size() < 100) return false;
-    FILE* f = fopen(part.c_str(), "wb");
+    FILE* f = dect2::saveFopen(part.c_str(), "wb");
     if (!f) return false;
     const bool ok = fwrite(r.body.data(), 1, r.body.size(), f) == r.body.size();
     fclose(f);
@@ -101,7 +102,7 @@ void mbOpen(const std::string& path, int mode) {
     mbClose();
     mbPath = path; mbError.clear();
     std::error_code ec;
-    fs::remove_all(fsPath(mbx), ec);   // the copies of another file
+    dect2::saveRemoveAll(fsPath(mbx), ec);   // the copies of another file
     if (path.empty() || mode == 0) return;
     if (mb.open(path, &mbError)) mbMode = mode;
 }
@@ -115,12 +116,12 @@ std::string fromMb(int z, int x, int y) {   // the file of a tile of the MBTiles
     std::error_code ec;
     fs::create_directories(fsPath(p).parent_path(), ec);
     const std::string part = p + ".part";
-    FILE* f = fopen(part.c_str(), "wb");
+    FILE* f = dect2::saveFopen(part.c_str(), "wb");
     if (!f) return std::string();
     const bool w = fwrite(d.data(), 1, d.size(), f) == d.size();
     fclose(f);
-    if (!w) { fs::remove(fsPath(part), ec); return std::string(); }
-    fs::rename(fsPath(part), fsPath(p), ec);
+    if (!w) { dect2::saveRemove(fsPath(part), ec); return std::string(); }
+    dect2::saveRename(fsPath(part), fsPath(p), ec);
     return !ec && exists(p) ? p : std::string();
 }
 
@@ -141,7 +142,7 @@ void moveTree(const std::string& from, const std::string& to) {
     if (!fs::exists(f, ec)) return;
     if (!fs::exists(t, ec)) {   // the usual case: a single rename
         fs::create_directories(t.parent_path(), ec);
-        fs::rename(f, t, ec);
+        dect2::saveRename(f, t, ec);
         if (!ec) return;
     }
     std::vector<fs::path> files;
@@ -153,10 +154,10 @@ void moveTree(const std::string& from, const std::string& to) {
         std::error_code e;
         if (fs::exists(d, e)) continue;
         fs::create_directories(d.parent_path(), e);
-        fs::rename(p, d, e);
-        if (e) { e.clear(); fs::copy_file(p, d, e); }   // on another disk
+        dect2::saveRename(p, d, e);
+        if (e) { e.clear(); dect2::saveCopyFile(p, d, e); }   // on another disk
     }
-    fs::remove_all(f, ec);
+    dect2::saveRemoveAll(f, ec);
 }
 
 // the folders, once: this session's starts empty (a crash leaves one behind), the tiles of versions that kept them in the cache are moved over
@@ -180,7 +181,7 @@ void init() {
     gridColor = std::clamp((int)plat::prefs().getI("mapGridColor", 2), 0, 4);
     gridThicknessTenths = std::clamp((int)plat::prefs().getI("mapGridThickness10", 15), 5, 30);
     std::error_code ec;
-    fs::remove_all(fsPath(temp), ec);
+    dect2::saveRemoveAll(fsPath(temp), ec);
     moveTree(cache + "/osm", kept);
     mbOpen(plat::prefs().getS("mapMbPath", ""), (int)plat::prefs().getI("mapMbMode", 1));
 }
@@ -220,10 +221,10 @@ void run(int workerIndex) {
             const std::string url = tileurl::expand(tileTpl, z, x, y);
             const std::string part = path + ".part";
             if (!ec && fetchTile(url, part)) {
-                fs::rename(fsPath(part), fsPath(path), ec);
+                dect2::saveRename(fsPath(part), fsPath(path), ec);
                 ok = !ec && exists(path);
             }
-            if (!ok) fs::remove(fsPath(part), ec);
+            if (!ok) dect2::saveRemove(fsPath(part), ec);
             else if (++fetchCount % 50 == 0) {
                 std::lock_guard<std::mutex> capLock(capMu);
                 enforceCaps();   // periodic disk-cap maintenance, never in parallel with itself
@@ -396,7 +397,7 @@ std::string sizeText(uint64_t b) {
 
 const char* zoomName(int z) { return z <= 4 ? "continents" : z <= 7 ? "countries" : z <= 10 ? "regions" : z <= 13 ? "cities" : z <= 16 ? "streets" : "buildings"; }
 
-void removeZoom(const std::string& root, int z) { std::error_code ec; fs::remove_all(fsPath(root + "/" + std::to_string(z)), ec); }
+void removeZoom(const std::string& root, int z) { std::error_code ec; dect2::saveRemoveAll(fsPath(root + "/" + std::to_string(z)), ec); }
 
 } // namespace
 
@@ -674,10 +675,10 @@ void dlStart(std::vector<dect2::TileKey> list) {
             const std::string part = path + ".part";
             bool ok = false;
             if (!ec && fetchTile(url, part)) {
-                fs::rename(fsPath(part), fsPath(path), ec);
+                dect2::saveRename(fsPath(part), fsPath(path), ec);
                 ok = !ec && exists(path);
             }
-            if (!ok) { fs::remove(fsPath(part), ec); dlFailed++; }
+            if (!ok) { dect2::saveRemove(fsPath(part), ec); dlFailed++; }
             consecutive = ok ? 0 : consecutive + 1;
             dlDone++;
             if (ok && ++fetched % 50 == 0) enforceCaps();
@@ -860,7 +861,7 @@ void tilesMenu(ImVec4 buttonColour) {
             ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.4f, 1), "Delete all %ld tiles (%s)?", nk + nt, sizeText(uk.size() + ut.size()).c_str());
             if (ImGui::Button("Delete")) {
                 std::error_code ec;
-                fs::remove_all(fsPath(kept), ec); fs::remove_all(fsPath(temp), ec);
+                dect2::saveRemoveAll(fsPath(kept), ec); dect2::saveRemoveAll(fsPath(temp), ec);
                 countedAt = -1e9; confirm = false;
             }
             ImGui::SameLine();
@@ -1052,7 +1053,7 @@ void shutdown() {
         for (auto& worker : workers) if (worker.joinable()) worker.join();
         workers.clear();
     }
-    if (inited && !temp.empty()) { std::error_code ec; fs::remove_all(fsPath(temp), ec); }   // this session's tiles (those kept are elsewhere)
+    if (inited && !temp.empty()) { std::error_code ec; dect2::saveRemoveAll(fsPath(temp), ec); }   // this session's tiles (those kept are elsewhere)
 }
 
 namespace { struct Closer { ~Closer() { shutdown(); } } closer; }   // the downloader thread must be joined before the program ends

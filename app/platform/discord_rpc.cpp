@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "../../core/src/net/netcompat.h"   // netgate: incognito
 #include "dect2/common/thread_name.h"
 #include "discord_rpc.h"
 #include <algorithm>
@@ -121,7 +122,7 @@ struct Conn {
 #ifdef SO_NOSIGPIPE
             int one = 1; setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
-            if (::connect(s, (sockaddr*)&sa, sizeof sa) == 0) { fd = s; return true; }
+            if (dect2::netgate::connect(s, (sockaddr*)&sa, sizeof sa) == 0) { fd = s; return true; }
             ::close(s);
         }
         return false;

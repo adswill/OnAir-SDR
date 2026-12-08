@@ -5,6 +5,7 @@
 // lab tries demodulators, finds the baud rate, slices bits, tries the line codings, looks for a preamble / sync word and a CRC, and shows
 // which bytes are constant, counters, checksums or data. The result exports as a protocol description. The stages are in
 // core/src/protolab; this file is the window only. Nothing here decrypts anything.
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/diag.h"
 #include "../app.h"
@@ -157,7 +158,7 @@ void analysePasted() {
 bool saveText(const char* suggest, const std::string& text) {
     const std::string p = saveFileDialog(suggest);
     if (p.empty()) return false;
-    std::ofstream f(dect2::u8file(p), std::ios::binary);
+    dect2::SaveStream f(dect2::u8file(p), std::ios::binary);
     f << text;
     return (bool)f;
 }

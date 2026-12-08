@@ -4,6 +4,7 @@
 // The Conversations window (View > Conversations): SSB voice found on the captured span and organised into conversations to listen to. The finding and the
 // grouping are in core/src/ssbconv (docs/SSB-CONVERSATIONS.md); this file is the window, the sample tap, the worker thread, Listen / auto-listen through the
 // Multi-VFO channel (the radio is not retuned while the signal is inside the span), the clip files and the events for the automations / integrations.
+#include "dect2/common/incognito.h"
 #include "../app.h"
 #include "dect2/automation/engine.h"
 #include "dect2/common/thread_name.h"
@@ -267,7 +268,7 @@ std::string clockOf(double t) { const std::string f = sc::ConversationBook::fmtT
 
 bool writeFile(const std::string& path, const std::string& text) {
     std::error_code ec; fs::create_directories(fs::path(path).parent_path(), ec);
-    std::ofstream o(dect2::u8file(path), std::ios::binary | std::ios::trunc);
+    dect2::SaveStream o(dect2::u8file(path), std::ios::binary | std::ios::trunc);
     if (!o) return false;
     o << text;
     return (bool)o;

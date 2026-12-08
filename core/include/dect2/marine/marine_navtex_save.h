@@ -5,6 +5,7 @@
 // The receiver already merges repeats of one message into one entry; this also remembers (as 64 bit hashes, so the memory stays small
 // however long the session runs) what it has written, so a message heard again later, or an entry that is only updated, is not written twice.
 #pragma once
+#include "dect2/common/incognito.h"
 #include "marine_tel.h"
 #include <cstdint>
 #include <cstdio>
@@ -85,7 +86,7 @@ private:
             file = folder / fsPath(name);
             if (!fs::exists(file, ec)) break;
         }
-        std::ofstream f(file, std::ios::binary);
+        dect2::SaveStream f(file, std::ios::binary);
         if (!f) { err_ = "could not write to " + dir + " (disk full or read-only?)"; return false; }
         char hdr[400];
         snprintf(hdr, sizeof hdr, "NAVTEX %s\nreceived: %s\nfrequency: ", m.header.c_str(), stamp);

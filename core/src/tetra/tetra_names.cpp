@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/tetra/tetra_names.h"
 #include <algorithm>
 #include <atomic>
@@ -245,7 +246,7 @@ bool tetraNamesSaveFile(const std::string& path, const TetraNames& from) {
     std::error_code ec;
     const auto p = u8p(path);
     if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path(), ec);
-    std::ofstream f(p, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(p, std::ios::binary | std::ios::trunc);
     if (!f) return false;
     f << from.exportCsv(true);
     return (bool)f;

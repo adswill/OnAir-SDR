@@ -109,7 +109,7 @@ sock_t udpSocket(int recvMs) {
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_ANY);
-    if (bind(s, (const sockaddr*)&a, sizeof a) != 0) { sockClose(s); return kBadSock; }
+    if (dect2::netgate::bind(s, (const sockaddr*)&a, sizeof a) != 0) { sockClose(s); return kBadSock; }
 #ifdef _WIN32
     BOOL off = FALSE;
     DWORD got = 0;
@@ -135,7 +135,7 @@ bool resolve4(const std::string& host, int port, sockaddr_in& out) {
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_DGRAM;
     addrinfo* res = nullptr;
-    if (getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) return false;
+    if (dect2::netgate::resolve(host.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) return false;
     memcpy(&out, res->ai_addr, sizeof out);
     freeaddrinfo(res);
     return true;

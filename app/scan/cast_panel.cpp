@@ -3,6 +3,7 @@
 
 // Cast to a TV or speaker (DLNA / UPnP renderers on the home network). Outputs tab, below the network tuner. The network is searched only when
 // the user presses "Find devices"; the playing service goes out as a transport stream from the network tuner (docs/CAST.md).
+#include "dect2/net/netgate.h"
 #include "../app.h"
 #include "dect2/net/cast.h"
 #include "dect2/net/chromecast.h"
@@ -10,7 +11,10 @@
 
 static bool gCasting = false;   // shared with the Cast buttons of the TV and radio panels
 
+// incognito: a TV on the network is another computer, and the system keeps the devices it has played to
+[[maybe_unused]] static const char* const kNoCastText = N_("Casting is off in incognito.");
 void castPanel(App& a) {
+    if (dect2::netgate::active()) { ImGui::TextDisabled("%s", tr(kNoCastText)); return; }
     static dect2::cast::Caster caster;
     static dect2::cast::Chromecaster chrome;
     static int pick = -1;
@@ -87,6 +91,13 @@ void castPanel(App& a) {
 
 // The Cast button of the TV and radio panels: opens the same device list; shows Stop while casting.
 void castButton(App& a) {
+    if (dect2::netgate::active()) {
+        ImGui::BeginDisabled();
+        ImGui::Button((std::string(tr("Cast")) + "##castbtn").c_str());
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr(kNoCastText));
+        return;
+    }
     if (ImGui::Button(((gCasting ? std::string(tr("Stop cast")) : std::string(tr("Cast"))) + "##castbtn").c_str())) {
         ImGui::OpenPopup("##castpop");   // while casting, the list has the stop button
     }

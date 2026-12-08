@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "ease_ui.h"
 #include "dect2/ease/ease.h"
 #include "dect2/engine/mode_tuning.h"
@@ -105,7 +106,7 @@ std::string readAll(const std::string& path) {
 }
 bool writeAll(const std::string& path, const std::string& data) {
     std::error_code ec; fs::create_directories(fs::u8path(path).parent_path(), ec);
-    std::ofstream o(fs::u8path(path), std::ios::binary | std::ios::trunc);
+    dect2::SaveStream o(fs::u8path(path), std::ios::binary | std::ios::trunc);
     o << data; return (bool)o;
 }
 // Open Repeater download on request: the user's own API key, 30 requests a day per key, so one request per click (up to 3 pages) and a cache
@@ -209,7 +210,7 @@ void repeaterPicker(App& a, const char* mode) {
         if (!p.empty() && repRead(p)) {
             std::error_code ec;
             fs::create_directories(fs::u8path(plat::dataDir() + "/repeaters"), ec);
-            fs::copy_file(fs::u8path(p), fs::u8path(repPath()), fs::copy_options::overwrite_existing, ec);
+            dect2::saveCopyFile(fs::u8path(p), fs::u8path(repPath()), fs::copy_options::overwrite_existing, ec);
         }
     }
     ImGui::SameLine();

@@ -147,7 +147,7 @@ struct Feeds::Impl {
         a.sin_family = AF_INET;
         a.sin_addr.s_addr = htonl(live.lan ? INADDR_ANY : INADDR_LOOPBACK);
         a.sin_port = htons((uint16_t)port);
-        if (port <= 0 || port > 65535 || bind(ls, (sockaddr*)&a, sizeof a) != 0 || listen(ls, 8) != 0) {
+        if (port <= 0 || port > 65535 || dect2::netgate::bind(ls, (sockaddr*)&a, sizeof a) != 0 || listen(ls, 8) != 0) {
             st[id].lastError = "cannot listen on TCP port " + std::to_string(port) + " (in use by another program?)";
             sockClose(ls);
             return;
@@ -167,7 +167,7 @@ struct Feeds::Impl {
         hints.ai_family = AF_INET;
         hints.ai_socktype = SOCK_DGRAM;
         addrinfo* res = nullptr;
-        if (port <= 0 || port > 65535 || getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) {
+        if (port <= 0 || port > 65535 || dect2::netgate::resolve(host.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) {
             st[id].lastError = "cannot find the address " + host + ":" + std::to_string(port);
             if (res) freeaddrinfo(res);
             return;

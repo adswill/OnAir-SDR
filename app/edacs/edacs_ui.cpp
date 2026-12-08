@@ -5,6 +5,7 @@
 // site information read from the control channel, the voice channel table with its activity, and the following of one analog voice channel.
 // Control data, analog voice, and ProVoice through the user-installed IMBE plug-in; nothing encrypted is handled. The data words are shown raw next to what the
 // published message layout makes of them (core/include/dect2/edacs/edacs_msg.h); only frames whose first message passes its BCH check are listed.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "dect2/edacs/edacs_rx.h"
 #include "dect2/edacs/edacs_tel.h"
@@ -92,7 +93,7 @@ void applyTable(App& a) {
     a.engine.edacs().setLcnTable(t);
     S.pushedTableHash = hashOf(S.table);
     S.status = std::to_string(t.size()) + " channels" + (err.empty() ? "" : ". " + err);
-    std::ofstream f(std::filesystem::u8path(tablePath()), std::ios::binary);
+    dect2::SaveStream f(std::filesystem::u8path(tablePath()), std::ios::binary);
     if (f) f << S.table;
 }
 

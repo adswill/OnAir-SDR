@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/ham/ham.h"
 #include "dect2/ham/ham_safety.h"
 #include <algorithm>
@@ -176,7 +177,7 @@ bool adifAppend(const std::string& path, const QsoRecord& q, std::string& err) {
     err.clear();
     bool isNew = false;
     { std::ifstream t(path, std::ios::binary); isNew = !t.good() || t.peek() == std::ifstream::traits_type::eof(); }
-    std::ofstream o(path, std::ios::binary | std::ios::app);
+    dect2::SaveStream o(path, std::ios::binary | std::ios::app);
     if (!o) { err = "cannot write " + path; return false; }
     if (isNew) o << adifHeader();
     o << adifRecord(q);

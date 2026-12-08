@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/fastscan/floor.h"
 #include <algorithm>
 #include <cmath>
@@ -45,7 +46,7 @@ void DynamicFloor::update(size_t first, const float* x, size_t n, double now, fl
 // ---- persistence
 namespace { const uint32_t kMagic = 0x464c4f31u; }   // "FLO1"
 bool DynamicFloor::save(const std::string& path, double startHz, double stepHz) const {
-    FILE* f = fopen(path.c_str(), "wb");
+    FILE* f = dect2::saveFopen(path.c_str(), "wb");
     if (!f) return false;
     const uint64_t n = floor_.size();
     bool ok = fwrite(&kMagic, 4, 1, f) == 1 && fwrite(&startHz, 8, 1, f) == 1 && fwrite(&stepHz, 8, 1, f) == 1 && fwrite(&n, 8, 1, f) == 1;

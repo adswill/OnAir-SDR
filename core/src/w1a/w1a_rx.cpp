@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // W1A voiceband modes receiver and engine test signal (see w1a_rx.h).
+#include "dect2/common/incognito.h"
 #include "dect2/w1a/w1a_rx.h"
 #include "dect2/w1a/w1a_dsp.h"
 #include "dect2/w1a/w1a_tel.h"
@@ -61,7 +62,7 @@ public:
     ~WavOut() { close(); }
     bool open(const std::string& path, int rate) {
         close();
-        f_ = fopen(path.c_str(), "wb");
+        f_ = dect2::saveFopen(path.c_str(), "wb");
         if (!f_) return false;
         rate_ = rate; bytes_ = 0;
         header();

@@ -4,6 +4,7 @@
 // Tools > Propagation, Advanced mode: every input of the model (transmitter, receiver chain and SDR, path, ionosphere, atmosphere, terrain),
 // the link budget term by term with an explanation on each, sweeps (signal vs distance, range vs power and frequency, the HF MUF over the
 // day), CSV export and a second scenario to compare. See prop_ui.cpp for the window, the worker and the map.
+#include "dect2/common/incognito.h"
 #include "prop_internal.h"
 #include "../gfx/plot.h"
 #include "../platform/platform.h"
@@ -297,7 +298,7 @@ void startTileDownload(State& S, const pr::Scenario& s) {
             if (fs::exists(P(f), ec) && fs::file_size(P(f), ec) > 1000) { files.push_back(f); have++; continue; }
             { std::lock_guard<std::mutex> lk(T.dlMu); T.dlMsg = "downloading " + pr::demTileName(t.first, t.second) + "..."; }
             if (plat::fetchUrl(pr::demTileUrl(t.first, t.second), f, "OnAir")) { files.push_back(f); ok++; }
-            else { fs::remove(P(f), ec); bad++; }
+            else { dect2::saveRemove(P(f), ec); bad++; }
         }
         char b[200];
         std::snprintf(b, sizeof b, "%d tile(s) downloaded, %d already here%s", ok, have,

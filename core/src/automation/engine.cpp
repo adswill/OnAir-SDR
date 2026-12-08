@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/diag.h"
 #include "dect2/automation/engine.h"
@@ -241,7 +242,7 @@ bool Engine::Impl::doLog(const std::map<std::string, std::string>& raw, const Ev
     const fs::path p = u8path(dir) / u8path(name + ".csv");
     const bool fresh = !fs::exists(p, ec);
     if (!fresh && fs::file_size(p, ec) > (5u << 20)) { desc = "log: " + name + ".csv is full (5 MB)"; return false; }
-    std::ofstream f(p, std::ios::app | std::ios::binary);
+    dect2::SaveStream f(p, std::ios::app | std::ios::binary);
     if (!f) { DIAG(531427, "The automation log file %s.csv could not be opened for writing (the folder may be read-only), so the row was not saved.", name.c_str()); desc = "log: cannot write " + name + ".csv"; return false; }
     if (fresh && !fromScript && rowT.empty()) f << "time,rule,type,mode,freq_mhz,fields\n";
     f << line << "\n";

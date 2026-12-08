@@ -5,6 +5,7 @@
 // its box. Drag a window by its title onto a target to dock it, drag a docked window or tab out to float it again; the bars
 // between boxes resize. The layout is kept per mode in that mode's layout file (state/layout.cpp) next to the floating positions;
 // named layouts are in dataDir()/dock_layouts.txt. Off by default: everything floats as before.
+#include "dect2/common/incognito.h"
 #include "ui2_internal.h"
 #include "dock_tree.h"
 #include "../canvas/canvas.h"
@@ -156,7 +157,7 @@ void loadNamed() {
     std::stringstream ss; ss << f.rdbuf();
     gNamed = dock::parseNamed(ss.str());
 }
-void saveNamed() { std::ofstream f(namedPath(), std::ios::binary | std::ios::trunc); f << dock::writeNamed(gNamed); }
+void saveNamed() { dect2::SaveStream f(namedPath(), std::ios::binary | std::ios::trunc); f << dock::writeNamed(gNamed); }
 
 void applyTree(const dock::Node& t) {
     gTree = t;

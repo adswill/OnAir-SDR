@@ -5,6 +5,7 @@
 // presets, squelch (auto or level), AGC or a fixed gain, de-emphasis, CW pitch, the shared volume, an S-meter and recording to WAV,
 // over the spectrum and the waterfall. On those plots the channel is a marker: a click puts it there (inside the band the radio
 // covers, without retuning; outside it the radio is retuned), its filter edges can be dragged.
+#include "../ui/incognito_ui.h"
 #include "../ui/kit/kit.h"
 #include "app.h"
 #include "dect2/general/sig_guess.h"
@@ -1294,11 +1295,13 @@ void generalRecordButton(App& a) {
     const bool au = grx(a).recording();
     const float d = ImGui::GetFrameHeight();
     const ImVec2 p = ImGui::GetCursorScreenPos();
+    noSaveBegin();
     ImGui::InvisibleButton("##grec", ImVec2(d, d));
     const bool hov = ImGui::IsItemHovered();
     if (ImGui::IsItemClicked()) {
         if (ImGui::GetIO().KeyShift) toggleIqRecording(a); else audioRecordToggle(a);
     }
+    noSaveEnd();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 c(p.x + d * 0.5f, p.y + d * 0.5f);
     const bool on = iq || au;

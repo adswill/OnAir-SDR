@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // DGPS beacon screens: the station ID, bit rate, carrier offset, level, message counts, the decoded messages (corrections, reference station position, almanac, text).
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "dect2/common/time_fmt.h"
 #include "dect2/dgps/dgps_engine.h"
@@ -35,7 +36,7 @@ std::vector<Station> stationsOf(const dect2::DgpsTelemetry& t) {
 }
 
 bool exportStations(const std::string& path, const std::vector<Station>& v) {
-    FILE* f = fopen(path.c_str(), "w");
+    FILE* f = dect2::saveFopen(path.c_str(), "w");
     if (!f) return false;
     fprintf(f, "station,latitude,longitude,frequency_khz,range_km,bit_rate,reference\n");
     for (const Station& s : v) fprintf(f, "%d,%.5f,%.5f,%.1f,%d,%d,%d\n", s.id, s.lat, s.lon, s.khz, s.rangeKm, s.bitRate, s.reference ? 1 : 0);

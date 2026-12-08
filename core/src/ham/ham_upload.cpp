@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/net/netgate.h"
+#include "dect2/common/incognito.h"
 #include "dect2/net/map_guard.h"
 #include "dect2/ham/ham_upload.h"
 #include "../net/netcompat.h"
@@ -108,6 +110,7 @@ UpTransport curlTransport() {
         if (!r.status) { DIAG(933739, "The browser's log upload request got no HTTP answer from the server, so the upload failed."); r.err = "connection failed"; }
         return r;
 #endif
+        if (!dect2::netgate::urlAllowed(url)) { r.err = "incognito: nothing is sent"; return r; }
         const char* t = getenv("TMPDIR"); if (!t) t = getenv("TEMP"); if (!t) t = "/tmp";
         const std::string stem = std::string(t) + "/onair_up_" + std::to_string((long long)time(nullptr)) + "_" + std::to_string(rand());
         const std::string outF = stem + ".out", codeF = stem + ".code";
@@ -129,7 +132,7 @@ UpTransport curlTransport() {
         r.status = atoi(code.c_str());
         std::ostringstream ss; ss << of.rdbuf(); r.body = ss.str();
         if (!r.status) { DIAG(172369, "The log upload request got no HTTP answer from the server, so the upload failed."); r.err = "connection failed"; }
-        std::remove(outF.c_str()); std::remove(codeF.c_str());
+        dect2::saveRemoveC(outF.c_str()); dect2::saveRemoveC(codeF.c_str());
         return r;
     };
 }
@@ -148,7 +151,7 @@ size_t HamUploader::pendingCount() const {
 bool HamUploader::save() {
     if (path_.empty()) return true;
     {
-        std::ofstream o(path_ + ".tmp", std::ios::trunc);
+        dect2::SaveStream o(path_ + ".tmp", std::ios::trunc);
         for (const UpItem& i : q_) {
             o << clean(adifRecord(i.q));
             for (int k = 0; k < kUpServices; k++) o << '\t' << i.s[k].st << ':' << i.s[k].attempts << ':' << i.s[k].nextTry << ':' << clean(i.s[k].reason);
@@ -157,8 +160,8 @@ bool HamUploader::save() {
         o.flush();
         if (!o) return false;
     }
-    std::remove(path_.c_str());
-    return std::rename((path_ + ".tmp").c_str(), path_.c_str()) == 0;
+    dect2::saveRemoveC(path_.c_str());
+    return dect2::saveRenameC((path_ + ".tmp").c_str(), path_.c_str()) == 0;
 }
 bool HamUploader::load(const std::string& path) {
     std::lock_guard<std::mutex> lk(mu_);

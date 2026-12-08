@@ -1,5 +1,6 @@
 // SondeHub radiosonde upload (sondehub.h): the telemetry and listener JSON, gzip, the batch and the upload thread.
 // The HTTPS requests go through the app's HTTP client (dect2/tv/iptv.h: OpenSSL on Linux, the system TLS on macOS and Windows).
+#include "dect2/common/incognito.h"
 #include "dect2/net/map_guard.h"
 #include "dect2/net/sondehub.h"
 #include "dect2/net/sonde_activity.h"
@@ -376,7 +377,7 @@ struct SondeHub::Impl {
         if (lp.empty()) return;
         std::string a = ans.size() > 2000 ? ans.substr(0, 2000) + "..." : ans;
         for (char& ch : a) if (ch == '\n' || ch == '\r') ch = ' ';
-        if (FILE* f = fopen(lp.c_str(), "ab")) { fprintf(f, "# %s: %s%s%s\n", what.c_str(), code ? ("HTTP " + std::to_string(code)).c_str() : "no answer", a.empty() ? "" : " ", a.empty() ? err.c_str() : a.c_str()); fclose(f); }
+        if (FILE* f = dect2::saveFopen(lp.c_str(), "ab")) { fprintf(f, "# %s: %s%s%s\n", what.c_str(), code ? ("HTTP " + std::to_string(code)).c_str() : "no answer", a.empty() ? "" : " ", a.empty() ? err.c_str() : a.c_str()); fclose(f); }
     }
 
     void doListener(const SondeHubConfig& c, const SondeHubStation& s, uint64_t myGen) {
@@ -499,7 +500,7 @@ void SondeHub::frame(const SondeInfo& s, double wallUtc) {
     if (I.batch.add(id.serial, id.frame, js, id.slow, steadyNowSec())) {
         I.sondesInBatch.insert(id.type + ":" + id.serial);
         const std::string lp = sondehub::logPath();   // developers: every submitted object, one JSON per line
-        if (!lp.empty()) { if (FILE* f = fopen(lp.c_str(), "ab")) { fputs(js.c_str(), f); fputc('\n', f); fclose(f); } }
+        if (!lp.empty()) { if (FILE* f = dect2::saveFopen(lp.c_str(), "ab")) { fputs(js.c_str(), f); fputc('\n', f); fclose(f); } }
     }
     else if (I.batch.size() >= sondehub::Batch::kMax) I.stat.dropped++;
 }

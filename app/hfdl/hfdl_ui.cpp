@@ -4,6 +4,7 @@
 // HFDL screens: the message log with a filter and a detail pane (ACARS text), a map of the ground stations and the aircraft positions,
 // the aircraft, the ground stations with their status, the channel list with its activity, and the range plot (furthest position report
 // per bearing from the receiver). Band presets in the tuner.
+#include "dect2/common/incognito.h"
 #include "acars/acars_wx_ui.h"
 #include "dect2/common/time_fmt.h"
 #include "ui/kit/session_list.h"
@@ -225,7 +226,7 @@ void learnerTick(App& a) {
     for (const auto& r : L.rows()) sq += (uint64_t)r.squitters;
     if (sq == savedSquitters) return;
     savedSquitters = sq;
-    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(path, std::ios::binary | std::ios::trunc);
     f << L.save();
 }
 

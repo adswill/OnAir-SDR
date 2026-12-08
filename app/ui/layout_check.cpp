@@ -5,6 +5,7 @@
 // run past the edge of their window or are squashed narrower than their label. Dear ImGui's test-engine hooks report every item with its
 // rectangle, and the copy of imgui_draw.cpp that CMake makes for this build reports every piece of text drawn. DECT2_LAYOUT_AT seconds after
 // the start (default 3, at the latest at frame 390) one frame is checked and the findings are written to DECT2_LAYOUT_REPORT; DECT2_LAYOUT_EXIT=1 then ends the program.
+#include "dect2/common/incognito.h"
 #ifdef DECT2_UI_LAYOUT_CHECK
 #include "../app.h"
 #include "imgui_internal.h"
@@ -221,7 +222,7 @@ void report() {
     check(f);
     std::set<std::string> seen;
     const char* path = getenv("DECT2_LAYOUT_REPORT");
-    FILE* fp = path ? fopen(path, "w") : stderr;
+    FILE* fp = path ? dect2::saveFopen(path, "w") : stderr;
     if (!fp) fp = stderr;
     fprintf(fp, "# display %.0fx%.0f scale %.2f logical %.0fx%.0f frame %d tag %s\n", g.IO.DisplaySize.x, g.IO.DisplaySize.y, gUi, g.IO.DisplaySize.x / gUi, g.IO.DisplaySize.y / gUi, g.FrameCount, getenv("DECT2_LAYOUT_TAG") ? getenv("DECT2_LAYOUT_TAG") : "");
     std::string tabs;

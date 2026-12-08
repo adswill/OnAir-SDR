@@ -1,4 +1,5 @@
 // Iridium unknown-burst log (see iridium_unknown.h).
+#include "dect2/common/incognito.h"
 #include "dect2/common/u8file.h"
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/iridium/iridium_unknown.h"
@@ -106,9 +107,9 @@ static FILE* openW(const std::string& path) {
         const std::filesystem::path p = dect2::u8file(path);
         if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
 #ifdef _WIN32
-        return _wfopen(p.c_str(), L"wb");
+        return dect2::saveWfopen(p.c_str(), L"wb");
 #else
-        return fopen(p.c_str(), "wb");
+        return dect2::saveFopen(p.c_str(), "wb");
 #endif
     } catch (const std::exception&) { return nullptr; }
 }

@@ -5,6 +5,7 @@
 // One record per frame: the 16-byte record header (time, length) and the PSDU with its FCS, never decrypted. The byte layouts come from
 // wire_format.h (the same writer the PCAP files of the other modes use). ZigbeeReceiver owns the file and writes under its own lock.
 #pragma once
+#include "dect2/common/incognito.h"
 #include "dect2/wirecap/wire_chan.h"
 #include "dect2/wirecap/wire_format.h"
 #include <cstddef>
@@ -34,7 +35,7 @@ public:
 
     bool open(const std::string& file) {
         close();
-        f_ = std::fopen(file.c_str(), "wb");
+        f_ = dect2::saveFopen(file.c_str(), "wb");
         if (!f_) return false;
         path = file; packets = 0;
         const wire::Bytes h = pcapFileHeader();

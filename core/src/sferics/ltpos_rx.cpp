@@ -113,7 +113,7 @@ struct LtPosReceiver::Impl {
             hints.ai_family = AF_INET;
             hints.ai_socktype = SOCK_DGRAM;
             addrinfo* res = nullptr;
-            if (s.host.empty() || getaddrinfo(s.host.c_str(), std::to_string(s.port).c_str(), &hints, &res) != 0 || !res) {
+            if (s.host.empty() || dect2::netgate::resolve(s.host.c_str(), std::to_string(s.port).c_str(), &hints, &res) != 0 || !res) {
                 if (res) freeaddrinfo(res);
                 netStatus = "cannot find the server " + s.host;
                 sockClose(sock); sock = kBadSock;
@@ -127,7 +127,7 @@ struct LtPosReceiver::Impl {
             a.sin_family = AF_INET;
             a.sin_addr.s_addr = htonl(INADDR_ANY);
             a.sin_port = htons((uint16_t)s.port);
-            if (bind(sock, (const sockaddr*)&a, sizeof a) != 0) {
+            if (dect2::netgate::bind(sock, (const sockaddr*)&a, sizeof a) != 0) {
                 netStatus = "cannot listen on port " + std::to_string(s.port) + " (in use?)";
                 sockClose(sock); sock = kBadSock;
                 return;
