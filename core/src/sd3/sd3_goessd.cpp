@@ -43,6 +43,7 @@ void GoesSdDecoder::reset() {
     locked_ = false;
     next_ = 0;
     m2_ = m4_ = 0;
+    seen_ = 0;
     info_.clear();
     infoBase_ = decided_ = 0;
     inRun_ = pending_ = quietSeen_ = partial_ = false;
@@ -62,8 +63,9 @@ void GoesSdDecoder::resetPicture() {
 void GoesSdDecoder::push(float x) {
     st_.push(x);
     const int64_t t = st_.end() - 1;
-    m2_ += 0.0002f * (x * x - m2_);
-    m4_ += 0.0002f * (x * x * x * x - m4_);
+    const float w = std::max(0.0002f, 1.f / (float)std::min<int64_t>(++seen_, 5000));   // a plain average until there is enough
+    m2_ += w * (x * x - m2_);
+    m4_ += w * (x * x * x * x - m4_);
     if (t - st_.begin() >= kSdSyncBits) {
         const float* s = st_.at(t - kSdSyncBits);
         float c = 0;
@@ -87,7 +89,7 @@ void GoesSdDecoder::search() {
     const float mean = (sum - top) / n, dev = std::sqrt(std::max(1e-12f, (sum2 - top * top) / n - mean * mean));
     // the frame begins 13 symbols before the sync word ends
     const int phase = (int)((best + kSdFrameBits - (kSdSyncBits - 1)) % kSdFrameBits);
-    if (top > mean + 6.f * dev) {
+    if (seen_ >= 12 * kSdFrameBits && top > mean + 6.f * dev) {   // a dozen frames before anything is believed
         if (!locked_ || (phase != phase_ && top > acc_[(size_t)((phase_ + kSdSyncBits - 1) % kSdFrameBits)] + 3.f * dev)) {
             flush();
             phase_ = phase;

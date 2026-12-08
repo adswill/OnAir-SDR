@@ -56,7 +56,8 @@ private:
     int phase_ = -1;
     bool locked_ = false;
     int64_t next_ = 0;
-    float m2_ = 0, m4_ = 0;
+    float m2_ = 0, m4_ = 0;                      // of the symbols: their amplitude and noise
+    int64_t seen_ = 0;                           // symbols since the reset
 
     std::deque<Frame> info_;
     int64_t infoBase_ = 0, decided_ = 0;
