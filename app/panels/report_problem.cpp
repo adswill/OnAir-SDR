@@ -6,6 +6,7 @@
 #include "report_problem.h"
 #include "../i18n/i18n.h"
 #include "../ui/scale.h"
+#include "dect2/common/report_redact.h"
 #include "dect2/engine/crash_report.h"
 #include <algorithm>
 #include <cctype>
@@ -83,7 +84,7 @@ std::string clean(const std::string& text) {
     std::string s = replaceAll(text, dect2::crash::logDir(), "<OnAir SDR folder>");
     const std::string home = homeDir();
     if (home.size() > 1) s = replaceAll(s, home, "~");
-    return shortenPaths(s);
+    return dect2::redactAddresses(shortenPaths(s));   // and no network addresses or positions
 }
 
 bool mayHoldSecret(const std::string& line) {
