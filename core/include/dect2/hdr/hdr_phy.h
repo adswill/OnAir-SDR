@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // HD Radio physical layer: the OFDM transmitters and receivers for FM and AM. The FM side is in hdr_phy.cpp.
-// Receivers take complex baseband at kRateFm / kRateAm (hdr_fec.h) with the carrier near zero, and transmitters give the same.
+// Both receivers take complex baseband at kRateFm (hdr_fec.h) with the carrier near zero, and both transmitters give the same;
+// the AM side changes to and from its own kRateAm itself.
 #pragma once
 #include "dect2/common/ring.h"
 #include <cstddef>
