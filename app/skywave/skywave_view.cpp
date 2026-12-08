@@ -7,6 +7,7 @@
 #include "../adsb/adsb_map.h"
 #include "../general/general_panels.h"
 #include "../ui/kit/theme_tokens.h"
+#include "../ui/ui2_internal.h"
 #include "../ui/view_switch.h"
 #include "dect2/general/general_rx.h"
 #include "dect2/geo/maidenhead.h"
@@ -109,14 +110,10 @@ void header(App& a) {
     const kit::Tokens& t = kit::tokens();
     const float y = ImGui::GetCursorPosY(), line = ImGui::GetFrameHeight();
     char b[48];
-    const long hz = std::lround(dialHz(a));
-    snprintf(b, sizeof b, "%ld.%03ld.%02ld", hz / 1000000, hz / 1000 % 1000, hz % 1000 / 10);
-    ImGui::SetWindowFontScale(2.4f);
-    ImGui::TextUnformatted(b);
-    ImGui::SetWindowFontScale(1.f);
-    ImGui::SameLine(0, 6 * gUi);
+    double mhz = dialHz(a) / 1e6;   // the RX tab's readout: wheel, arrows, typing
+    ui2::freqDigitsFor(a, mhz, [&a](double v) { tune(a, std::round(v * 1e6), ""); }, 34.f);
     const float rowY = y + line * 0.5f;
-    ImGui::SetCursorPosY(rowY); ImGui::TextDisabled("MHz");
+    ImGui::SameLine();
     const int demods[] = {dect2::GenUsb, dect2::GenLsb, dect2::GenAm, dect2::GenCw, dect2::GenNfm};
     const char* names[] = {"USB", "LSB", "AM", "CW", "FM"};
     for (int i = 0; i < 5; i++) {
