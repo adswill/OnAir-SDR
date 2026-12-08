@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Decode e-Czas time packets from audio WAV recordings (scratchpad/eczas_recordings/).
+// Decode e-Czas time packets from receiver audio: a generated recording, and WAV recordings when present (scratchpad/eczas_recordings/).
+#include "dect2/eczas/eczas_gen.h"
 #include "dect2/eczas/eczas_live.h"
+#include "dect2/eczas/eczas_rx.h"
 #include "dect2/eczas/eczas_tel.h"
 #include <cmath>
 #include <cstdio>
@@ -94,13 +96,57 @@ static void checkLive(const std::vector<int16_t>& pcm, double rate, const char* 
     CHECK(bad == 0, "%s: %d stamps disagree with the signal time of the recording", name, bad);
 }
 
+// The whole-recording decoder: stamps are whole slots, agree with the position in the recording and carry the offset
+static void checkOffline(const std::vector<float>& audio, double rate, double tone, const char* name, size_t minPackets, int tz) {
+    using namespace dect2::eczas;
+    size_t ok = 0;
+    int bad = 0;
+    double first = 0;
+    for (const auto& p : decodeRecording(audio.data(), audio.size(), rate, tone)) {
+        if (p.time.status != DecodeStatus::CrcOk) continue;
+        const double lead = (double)p.time.utcSec - p.bit0Sample / kSymbolRateHz;
+        if (!ok++) first = lead;
+        if (std::fabs(lead - first) > 0.5 || p.time.utcSec % 3 != 0 || p.time.tzHours != tz) bad++;
+    }
+    printf("%s (offline): %zu time packets\n", name, ok);
+    CHECK(ok >= minPackets, "%s: %zu time packets offline, at least %zu expected", name, ok, minPackets);
+    CHECK(bad == 0, "%s: %d offline packets disagree with the recording", name, bad);
+}
+
+// a minute of the test signal as receiver audio: five time packets (slots 0, 4, 8, 12, 16)
+static void checkGenerated(double rate, double cfo, double snr) {
+    dect2::EczasGenConfig c;
+    c.rate = rate;
+    c.dialOffsetHz = 1000;
+    c.cfoHz = cfo;
+    c.snrDb = snr;
+    c.startUtc = 1786000000 - 1786000000 % 60 - 1;
+    c.tzHours = 2;
+    dect2::EczasGenerator g(c);
+    std::vector<dect2::cf32> iq((size_t)(62 * rate));
+    g.generate(iq.data(), iq.size());
+    std::vector<float> audio(iq.size());
+    for (size_t i = 0; i < iq.size(); i++) audio[i] = iq[i].real();
+    char name[64];
+    snprintf(name, sizeof name, "generated %.0f Hz, %+.0f Hz, %.0f dB", rate, cfo, snr);
+    checkOffline(audio, rate, 1000, name, 5, 2);
+}
+
 int main() {
+    checkGenerated(8000, 0, 40);
+    checkGenerated(48000, 37, 28);
+    checkGenerated(11025, -80, 28);
     for (const char* base : {"224k_1836", "224k_2102"}) {
         std::vector<int16_t> pcm;
         double rate = 0;
         const std::string p = std::string(DECT2_SOURCE_DIR) + "/scratchpad/eczas_recordings/" + base + ".wav";
-        if (loadWavMono16(p, pcm, rate)) checkLive(pcm, rate, base, std::string(base) == "224k_1836" ? 3 : 25, 2);
-        else printf("%s: not found, skipped\n", p.c_str());
+        if (loadWavMono16(p, pcm, rate)) {
+            const size_t minPackets = std::string(base) == "224k_1836" ? 3 : 25;
+            checkLive(pcm, rate, base, minPackets, 2);
+            std::vector<float> audio(pcm.size());
+            for (size_t i = 0; i < pcm.size(); i++) audio[i] = pcm[i] / 32768.f;
+            checkOffline(audio, rate, 1000, base, minPackets, 2);
+        } else printf("%s: not found, skipped\n", p.c_str());
     }
     return fails ? 1 : 0;
 }

@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <vector>
 
 namespace dect2::eczas {
 
@@ -66,5 +67,10 @@ private:
     std::deque<EczasRxPacket> queue_;
     EczasRxStats stats_;
 };
+
+// Decodes a whole recording of a receiver's audio (real samples, the carrier a tone near toneHz) in one pass. Unlike the streaming receiver it
+// may look ahead: the carrier frequency comes from the whole file and the phase reference is centred on the sample it judges. Returns every frame
+// read, oldest first; bit0Sample / kSymbolRateHz is the time of bit 0 in seconds from the start of the recording.
+std::vector<EczasRxPacket> decodeRecording(const float* audio, size_t n, double rateHz, double toneHz = 1000);
 
 } // namespace dect2::eczas

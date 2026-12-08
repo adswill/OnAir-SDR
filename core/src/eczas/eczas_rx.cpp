@@ -10,6 +10,7 @@
 #include "dect2/eczas/eczas_rx.h"
 #include <algorithm>
 #include <cmath>
+#include <complex>
 
 namespace dect2::eczas {
 namespace {
@@ -144,6 +145,85 @@ void EczasFrameReader::finishGroup() {
         queue_.push_back(best_.pkt);
     }
     best_ = Candidate();
+}
+
+namespace {
+
+using cd = std::complex<double>;
+
+// mean over [i - half, i + half], cut at the ends: no delay
+std::vector<cd> centredMean(const std::vector<cd>& x, size_t half) {
+    std::vector<cd> sum(x.size() + 1), out(x.size());
+    for (size_t i = 0; i < x.size(); i++) sum[i + 1] = sum[i] + x[i];
+    for (size_t i = 0; i < x.size(); i++) {
+        const size_t a = i > half ? i - half : 0, b = std::min(x.size(), i + half + 1);
+        out[i] = (sum[b] - sum[a]) / (double)(b - a);
+    }
+    return out;
+}
+
+} // namespace
+
+std::vector<EczasRxPacket> decodeRecording(const float* audio, size_t n, double rateHz, double toneHz) {
+    std::vector<EczasRxPacket> out;
+    if (!audio || !(rateHz >= 4 * kSymbolRateHz) || !std::isfinite(toneHz)) return out;
+    constexpr double kTwoPi = 6.283185307179586;
+    constexpr double kKeyingRad = kTwoPi / 10;              // 36 degrees between the two keying states (GUM)
+    constexpr size_t kRefHalf = (size_t)kSymbolRateHz / 2;  // the phase reference is the mean over one second
+
+    // the tone to 0 Hz, averaged down to the symbol sample rate
+    std::vector<cd> z;
+    cd acc = 0;
+    size_t inBin = 0;
+    for (size_t i = 0; i < n; i++) {
+        const double v = std::isfinite(audio[i]) ? audio[i] : 0.f;
+        acc += v * std::polar(1.0, -kTwoPi * std::fmod(toneHz * (double)i / rateHz, 1.0));
+        inBin++;
+        if ((double)(i + 1) >= (double)(z.size() + 1) * rateHz / kSymbolRateHz) {
+            z.push_back(acc / (double)inBin);
+            acc = 0;
+            inBin = 0;
+        }
+    }
+    if (z.size() < (size_t)kFrameBits * kSamplesPerBit) return out;
+
+    // what is left of the carrier frequency, from the mean turn between neighbours of the filtered signal
+    std::vector<cd> y;
+    for (int pass = 0; pass < 3; pass++) {
+        y = centredMean(z, kSamplesPerBit / 2);
+        cd turn = 0;
+        for (size_t i = 1; i < y.size(); i++) turn += y[i] * std::conj(y[i - 1]);
+        const double step = std::arg(turn);
+        for (size_t i = 0; i < z.size(); i++) z[i] *= std::polar(1.0, -std::fmod(step * (double)i, kTwoPi));
+    }
+    y = centredMean(z, kSamplesPerBit / 2);
+    const std::vector<cd> ref = centredMean(y, kRefHalf);
+
+    EczasFrameReader step(Detector::Step), state(Detector::State);
+    auto take = [&out](EczasFrameReader& r) {
+        EczasRxPacket p;
+        while (r.pop(p)) {
+            auto same = std::find_if(out.begin(), out.end(), [&](const EczasRxPacket& q) {
+                return std::fabs(q.bit0Sample - p.bit0Sample) < (double)(kFrameBits * kSamplesPerBit);
+            });
+            if (same == out.end()) out.push_back(p);
+            else if (p.time.status == DecodeStatus::CrcOk && same->time.status != DecodeStatus::CrcOk) *same = p;
+        }
+    };
+    const size_t tail = 2 * kGroupSamples;   // lets the readers close the last group
+    for (size_t i = 0; i < y.size() + tail; i++) {
+        float dStep = 0, dState = 0;
+        if (i < y.size()) {
+            if (i >= (size_t)kSamplesPerBit) dStep = (float)(std::arg(y[i] * std::conj(y[i - kSamplesPerBit])) / kKeyingRad);
+            dState = (float)(std::arg(y[i] * std::conj(ref[i])) / (0.5 * kKeyingRad));
+        }
+        step.feed(dStep);
+        state.feed(dState);
+        take(step);
+        take(state);
+    }
+    std::sort(out.begin(), out.end(), [](const EczasRxPacket& a, const EczasRxPacket& b) { return a.bit0Sample < b.bit0Sample; });
+    return out;
 }
 
 } // namespace dect2::eczas
