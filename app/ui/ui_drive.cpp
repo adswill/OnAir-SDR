@@ -563,7 +563,8 @@ void scenarioModes(int shard, int shards) {
 bool leftAlone(const std::string& label) {
     static const char* const part[] = {"Quit", "Exit", "Restart", "Update now", "Install", "Uninstall", "Download", "Upload", "Publish", "Send", "Submit", "Share on", "Sign in", "Log in",
                                        "Classic interface", "New interface", "Touch interface", "Touch", "Language", "Restore the default view", "Fullscreen", "Full screen",
-                                       "Factory", "Erase", "Delete all", "Star on GitHub", "Transmit", "Arm"};
+                                       "Factory", "Erase", "Delete all", "Star on GitHub", "Transmit", "Arm",
+                                       "incognito window"};   // starts a second copy of the app
     const std::string s = shown(label);
     for (const char* p : part) if (s.find(p) != std::string::npos) return true;
     return false;
