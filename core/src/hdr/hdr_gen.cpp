@@ -133,7 +133,8 @@ struct Content {
     void topPsd(int prog) {
         if (psd[prog].size() > 300) return;
         const HdrTestContent::Prog& p = progInfo(prog);
-        const std::vector<uint8_t> tag = id3Tag(p.title, p.artist, p.album, p.genre);
+        const std::vector<uint8_t> tag = id3Tag(p.title, p.artist, p.album, p.genre,
+                                                     prog == 0 ? info.artLot : -1, kMimePrimaryImage);
         hdlcAppend(psd[prog], aasFrame(prog == 0 ? 0x5100 : (uint16_t)(0x5200 + prog), psdSeq[prog]++, tag));
     }
     void topFixed(size_t need) {

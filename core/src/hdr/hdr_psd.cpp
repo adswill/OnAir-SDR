@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/hdr/hdr_psd.h"
-#include <algorithm>
 #include <cstring>
 
 namespace dect2 { namespace hdr {
@@ -50,12 +49,18 @@ void textFrame(std::vector<uint8_t>& out, const char* id, const std::string& val
 }
 }
 
-std::vector<uint8_t> id3Tag(const std::string& title, const std::string& artist, const std::string& album, const std::string& genre) {
+std::vector<uint8_t> id3Tag(const std::string& title, const std::string& artist, const std::string& album, const std::string& genre,
+                            int xhdrLot, uint32_t xhdrMime) {
     std::vector<uint8_t> body;
     textFrame(body, "TIT2", title);
     textFrame(body, "TPE1", artist);
     textFrame(body, "TALB", album);
     textFrame(body, "TCON", genre);
+    if (xhdrLot >= 0) {   // frame size 8, no flags; content type, action 0 (show), 2 parameter bytes: the file identifier
+        body.insert(body.end(), {'X', 'H', 'D', 'R', 0, 0, 0, 8, 0, 0});
+        for (int i = 0; i < 4; i++) body.push_back((uint8_t)(xhdrMime >> (8 * i)));
+        body.insert(body.end(), {0, 2, (uint8_t)xhdrLot, (uint8_t)(xhdrLot >> 8)});
+    }
     std::vector<uint8_t> tag = {'I', 'D', '3', 3, 0, 0};
     for (int i = 3; i >= 0; i--) tag.push_back((uint8_t)((body.size() >> (7 * i)) & 0x7F));
     tag.insert(tag.end(), body.begin(), body.end());
@@ -63,10 +68,11 @@ std::vector<uint8_t> id3Tag(const std::string& title, const std::string& artist,
 }
 
 bool parseId3(const uint8_t* p, size_t n, PsdTag& out) {
-    if (n < 10 || std::memcmp(p, "ID3", 3) != 0 || p[3] != 3) return false;
+    if (n < 10 || std::memcmp(p, "ID3", 3) != 0 || p[3] != 3 || p[5] != 0) return false;
     size_t size = 0;
     for (int i = 6; i < 10; i++) size = (size << 7) | (p[i] & 0x7F);
-    const size_t end = std::min(n, size + 10);
+    if (size > n - 10) return false;
+    const size_t end = size + 10;
     out = PsdTag();
     for (size_t at = 10; at + 10 <= end && p[at];) {
         const std::string id((const char*)p + at, 4);
@@ -78,7 +84,12 @@ bool parseId3(const uint8_t* p, size_t n, PsdTag& out) {
         if (len == 0) continue;
         size_t k = 1;
         const int enc = f[0];
-        if (id == "TIT2") out.title = text(f, len, k, enc);
+        if (id == "XHDR") {                   // content type, action, parameter count, parameters
+            if (len >= 4) out.xhdrMime = (uint32_t)f[0] | (uint32_t)f[1] << 8 | (uint32_t)f[2] << 16 | (uint32_t)f[3] << 24;
+            if (len < 6 || len != 6u + f[5]) continue;
+            if (f[4] == 0 && f[5] == 2) out.xhdrLot = f[6] | f[7] << 8;
+            else if (f[4] == 1 && f[5] == 0) out.xhdrDrop = true;
+        } else if (id == "TIT2") out.title = text(f, len, k, enc);
         else if (id == "TPE1") out.artist = text(f, len, k, enc);
         else if (id == "TALB") out.album = text(f, len, k, enc);
         else if (id == "TCON") out.genre = text(f, len, k, enc);
