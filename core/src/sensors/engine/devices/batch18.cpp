@@ -81,7 +81,7 @@ int lightwaveRf(BitRows& rows, const RecordSink& sink) {
     unsigned id = 0;
     for (unsigned i = 4; i < 10; i++) id = id << 4 | n[i];
     Record r = rec("Lightwave-RF");
-    r.add("id", format("%06x", id)).add("subunit", n[2]).add("command", n[3]).add("parameter", n[0] << 4 | n[1]);
+    r.add("id", id).add("subunit", n[2]).add("command", n[3]).add("parameter", n[0] << 4 | n[1]);
     return one(sink, r);
 }
 
@@ -192,8 +192,8 @@ int insteonPacket(const Row& row, unsigned at, const RecordSink& sink) {
     for (const uint8_t v : b) payload += format("%02X", v);
     Record r = rec("Insteon");
     r.add("from_id", from).add("to_id", to).add("msg_type", b[0] >> 5).add("msg_str", types[b[0] >> 5]).add("extended", extended ? 1 : 0)
-        .add("hopsmax", b[0] & 3).add("hopsleft", (b[0] >> 2) & 3).add("formatted", formatted).add("payload", payload).add("cmd_dat", data)
-        .add("mic", "CRC");
+        .add("hopsmax", b[0] & 3).add("hopsleft", (b[0] >> 2) & 3).add("formatted", formatted).add("mic", "CRC").add("payload", payload)
+        .add("cmd_dat", data);
     return one(sink, r);
 }
 
@@ -282,7 +282,7 @@ int activLink(BitRows& rows, const RecordSink& sink) {
     static const char* const alerts[4] = {"Normal", "High", "High", "Full"};
     const int closed = b[5] >> 6 & 1, opened = b[5] >> 5 & 1, knock = b[5] >> 4 & 1;
     Record r = rec("Honeywell-ActivLink");
-    r.add("subtype", subtype).add("id", format("%x", bitsAt(row, 0, 20))).add("battery_ok", b[5] & 2 ? 0 : 1).add("alert", alerts[b[4] & 3])
+    r.add("subtype", subtype).add("id", bitsAt(row, 0, 20)).add("battery_ok", b[5] & 2 ? 0 : 1).add("alert", alerts[b[4] & 3])
         .add("secret_knock", type == 5 ? 0 : knock).add("open", opened == closed ? -1 : opened).add("tampered", type == 5 ? knock : 0)
         .add("relay", b[5] >> 3 & 1).add("mic", "PARITY");
     return one(sink, r);
@@ -300,7 +300,7 @@ int ht680(BitRows& rows, const RecordSink& sink) {
         std::string tri;
         for (unsigned k = 0; k < 18; k++) tri += "0XZ1"[data(2 * k, 2)];
         Record r = rec("HT680-Remote");
-        r.add("id", format("0x%06X", data(0, 20))).add("button1", button(30)).add("button2", button(28)).add("button3", button(24))
+        r.add("id", data(0, 20)).add("button1", button(30)).add("button2", button(28)).add("button3", button(24))
             .add("button4", button(22)).add("tristate", tri);
         return one(sink, r);
     }
