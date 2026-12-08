@@ -4227,6 +4227,10 @@ if(DECT2_BUILD_TESTS)
   if(TEST hfdig_ft8)   # takes about 30 s; ends itself after 3 min (a HamDRM search loop once never returned at 384 ksps, #776)
     set_tests_properties(hfdig_ft8 PROPERTIES TIMEOUT 300)
   endif()
+  if(TARGET test_sensors_oldnew)   # compares the two decoder sets: the previous library's headers and the test tables
+    target_include_directories(test_sensors_oldnew PRIVATE third_party/rtl_433/include)
+    target_compile_definitions(test_sensors_oldnew PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
+  endif()
   foreach(t test_sensors_families test_sensors_vectors test_sensors_views)   # read the repository's test tables
     if(TARGET ${t})
       target_compile_definitions(${t} PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
