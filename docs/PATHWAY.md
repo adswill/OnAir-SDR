@@ -2782,3 +2782,7 @@ First test against a real SimTX: it connected, then dropped after 3 s with SimTX
 - Merged: KiwiSDR fake-server fix (Windows) and the swarm pairing race (token saved before OK; also in 5.1).
 - Mode search click-through run hidden on macOS: about 2,300 queries in each of the new and classic interfaces, no crash; stopped by a 240 s limit, not run to the end.
 - Not released: full tests not finished, Skywave engine not in the packages (feat52-engine is local only), SKYWAVE_DEFAULT_SERVER not set, Windows/Linux engine untested, version still 5.1.
+
+## 2026-12-08 Click-through test of the real app (feat52-uidrive)
+
+CI now drives the app itself: every mode, every search box and the main buttons, failing on a crash, hang or broken control (docs/UI-DRIVE.md). It runs in the CI workflow (Linux; macOS on tags, nightly and on request) and on the shipped packages in release.yml. Found and fixed: the Antenna designer abort, four modes that could not be selected, a passive radar freeze, a crash on a channel wider than the capture, and a Direction finder freeze when a Dual AD9361 board is not there. The reported mode-search crash was reproduced; integ-52 already had its fix. Passed on Linux and macOS from source at 19c9ad644, on the Linux packages at 19c9ad644 and on the Windows package at 365aa5b42. Not run: the macOS packages, because the Intel disk image fails with "No space left on device" (runs 47928682088 and 47957717185, cause not established), which also skips the macOS start check. The per-run time limit went from 2400 s to 3000 s (not run since).
