@@ -432,7 +432,7 @@ std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& m, const TxReque
         if (ftxm >= 0) {
             const std::string msg = txFtxMessage(r);
             if (msg.empty()) return nullptr;
-            auto audio = makeFtxTxAudio(ftxm, msg, r.toneHz > 100 ? r.toneHz : 1500, r.variant == 1, r.loop);
+            auto audio = makeFtxTxAudio(ftxm, msg, r.toneHz > 100 ? r.toneHz : 1500, r.variant == 1, true);   // always on the UTC slot: the fifth argument is utcAlign, not the repeat switch
             if (!audio) return nullptr;   // not encodable: makeTxGenerator says so instead of sending the demo
             return makeHfdigSynthFromAudio(std::move(audio), s, rate, r.variant == 1);
         }
