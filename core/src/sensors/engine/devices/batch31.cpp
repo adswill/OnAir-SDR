@@ -140,12 +140,11 @@ int omni(BitRows& rows, const RecordSink& sink) {
 }
 
 int elvEm1000(BitRows& rows, const RecordSink& sink) {
-    if (rows.size() < 3) return kRejectLength;
-    for (unsigned k = 0; k < 3; k++)
-        if (rows[k].size() < 107) return kRejectLength;
+    // the first three rows vote byte by byte, whatever their lengths; a missing row reads as zeros
     Row all;
     for (unsigned i = 0; i < 14; i++) {
-        const uint8_t x = rows[0].byteAt(8 * i), y = rows[1].byteAt(8 * i), z = rows[2].byteAt(8 * i);
+        const auto at = [&](unsigned k) -> uint8_t { return k < rows.size() ? rows[k].byteAt(8 * i) : 0; };
+        const uint8_t x = at(0), y = at(1), z = at(2);
         if (x != y && x != z && y != z) return kRejectIntegrity;
         all.pushBits(x == y || x == z ? x : y, 8);
     }
