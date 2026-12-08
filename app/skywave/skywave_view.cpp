@@ -117,9 +117,9 @@ void header(App& a) {
     ImGui::SameLine(0, 6 * gUi);
     const float rowY = y + line * 0.5f;
     ImGui::SetCursorPosY(rowY); ImGui::TextDisabled("MHz");
-    const int demods[] = {dect2::GenUsb, dect2::GenLsb, dect2::GenAm, dect2::GenCw};
-    const char* names[] = {"USB", "LSB", "AM", "CW"};
-    for (int i = 0; i < 4; i++) {
+    const int demods[] = {dect2::GenUsb, dect2::GenLsb, dect2::GenAm, dect2::GenCw, dect2::GenNfm};
+    const char* names[] = {"USB", "LSB", "AM", "CW", "FM"};
+    for (int i = 0; i < 5; i++) {
         ImGui::SameLine(0, i ? 2 * gUi : 14 * gUi); ImGui::SetCursorPosY(rowY);
         const bool sel = generalApiDemod() == demods[i];
         if (sel) { ImGui::PushStyleColor(ImGuiCol_Button, t.accent); ImGui::PushStyleColor(ImGuiCol_Text, t.bg0); }
