@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // DAB FM announcement support and switching (FIG 0/27, 0/28) and FIC re-direction (FIG 0/31), read from the FIG data field: f[0] is the FIG
-// header byte (the extension), the records follow it. The layouts are those of the existing FIG analyser (dab_fig_0b.cpp, EN 300 401 clauses
-// 8.1.11.2.1, 8.1.11.2.2 and 8.1.12). A record cut short by the end of the field is dropped whole.
+// header byte (the extension), the records follow it. The layouts are those of EN 300 401 V1.4.1 clauses
+// 8.1.11.2.1, 8.1.11.2.2 and 8.1.12. A record cut short by the end of the field is dropped whole.
 #pragma once
 #include "dab_tel.h"
 #include <cstddef>

@@ -1,7 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
 // DAB fast information channel analysis: every FIG the receiver sees, kept as raw bytes, and a decoder that turns each one into a tree of
-// fields (ETSI EN 300 401 clause 5.2 and 8, TS 101 756). The field decoding follows the FIG analyser of etisnoop
-// (https://github.com/Opendigitalradio/etisnoop, GPL-3.0-or-later, Copyright (C) 2014 CSP Innovazione nelle ICT, 2018 Matthias P. Braendli,
-// 2015 Data Path), reworked to work on a single FIG with no global state.
+// fields (ETSI EN 300 401 clauses 5.2, 6 and 8; the code tables of ETSI TS 101 756). Features dropped from V2.1.1 follow V1.4.1.
 #pragma once
 #include <cstdint>
 #include <map>
@@ -104,7 +105,7 @@ DabFigContext dabFigContext(const DabFicAnalysis& a);
 DabFigDecoded dabFigDecode(const DabFigRecord& r, const DabFigContext& ctx);
 const char* dabFigName(int type, int ext);           // "Ensemble information", "Programme service label" ...
 std::string dabFigHeader(const DabFigRecord& r);     // "0/2 C/N 0 OE 0 P/D 1"
-// The whole analysis as text, FIG by FIG, in the layout of etisnoop
+// The whole analysis as text: the FIGs grouped by type and extension, each with its decoded lines
 std::string dabFicText(const DabFicAnalysis& a);
 
 } // namespace dect2
