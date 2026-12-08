@@ -9,6 +9,7 @@
 #include "../state/receivers.h"
 #include "supporters_data.h"
 #include <ctime>
+#include "../ext/extension.h"
 
 namespace {
 Updater& U(App& a) {
@@ -205,6 +206,7 @@ void updateButton(App& a) {
         ImGui::BeginDisabled(busy);
         if (ImGui::Button(tr("Check now"))) { a.updSkip.clear(); u.check(a.updPre); }
         ImGui::EndDisabled();
+        ext::updateNotice();
         ImGui::Separator();
         bool ch = false;
         ch |= ImGui::Checkbox(tr("Check for updates automatically"), &a.updCheck);

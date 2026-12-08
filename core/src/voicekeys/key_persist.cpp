@@ -49,6 +49,9 @@ void setSecretProvider(SecretGet get, SecretSet set, SecretDel del) {
     gGet = std::move(get); gSet = std::move(set); gDel = std::move(del);
 }
 bool haveSecretProvider() { return (bool)gGet && (bool)gSet; }
+bool secretGet(const std::string& account, std::vector<uint8_t>& out) { return gGet && gGet(account, out); }
+bool secretSet(const std::string& account, const std::vector<uint8_t>& data) { return gSet && gSet(account, data); }
+bool secretDel(const std::string& account) { return gDel && gDel(account); }
 
 bool keychainMasterKey(std::vector<uint8_t>& out, bool createIfMissing) {
     if (!haveSecretProvider()) return false;

@@ -25,6 +25,7 @@
 #include <mutex>
 #include <sstream>
 #include <thread>
+#include "../ext/extension.h"
 
 namespace {
 namespace wl = dect2::watchlist;
@@ -176,6 +177,7 @@ void start() {
     load();
     loadBuffers();
     wl::global().setSink(&gSink);
+    ext::watchWatchlist(wl::global());
     wl::global().start();
     apply();
     if (!S.lists.empty()) select(0);

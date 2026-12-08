@@ -29,6 +29,10 @@ using SecretSet = std::function<bool(const std::string& account, const std::vect
 using SecretDel = std::function<bool(const std::string& account)>;
 void setSecretProvider(SecretGet get, SecretSet set, SecretDel del = {});
 bool haveSecretProvider();
+// Other small secrets through the same provider, under their own account labels. False when there is no provider or the item is absent.
+bool secretGet(const std::string& account, std::vector<uint8_t>& out);
+bool secretSet(const std::string& account, const std::vector<uint8_t>& data);
+bool secretDel(const std::string& account);
 
 // The label used with the secret provider.
 extern const char* const kMasterAccount;

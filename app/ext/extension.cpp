@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// Compiled only with an extension module (CMake adds it when ONAIR_EXT_DIR is set).
+#include "extension.h"
+#include "../app.h"
+#include "../platform/keychain.h"
+#include "../platform/platform.h"
+#include "dect2/automation/engine.h"
+#include "dect2/common/incognito.h"
+#include "dect2/engine/updater.h"
+#include "dect2/ext/extension.h"
+
+namespace ext {
+
+namespace {
+std::string gMode;
+int gFamily = -1;
+onair_ext::Extension& E() { return onair_ext::extension(); }
+}
+
+void start(App& a) {
+    static onair_ext::Host h;
+    h.dataDir = plat::dataDir();
+    h.version = ONAIR_VERSION;
+    h.https = [](const std::string& method, const std::string& url, const std::string& body, const std::string& type,
+                 const std::vector<std::string>& headers, const std::string& agent, int timeoutSec, size_t maxReply) {
+        const plat::HttpResult r = plat::httpCall(method, url, body, type, headers, agent, timeoutSec, maxReply);
+        return onair_ext::HttpReply{r.status, r.net, r.body, r.detail};
+    };
+    if (!dect2::incognito::active()) plat::installKeychainProvider();
+    onair_ext::bindSecrets(h, h.dataDir + "/ext");
+    if (E().event) {
+        namespace au = dect2::automation;
+        au::global().setListener([](const au::Event& ev) { onair_ext::EventNote n; if (onair_ext::noteOfEvent(ev, n)) E().event(n); },
+                                 au::familyBit(au::FSignal) | au::familyBit(au::FDsc) | au::familyBit(au::FImage));
+    }
+    if (E().start) E().start(h);
+    tick(a);
+}
+
+void tick(App& a) {
+    if (a.family != gFamily) {
+        gFamily = a.family;
+        gMode.clear();
+        for (const ModeDef& m : allModes()) if (m.family == a.family) { gMode = m.name; break; }
+    }
+    if (E().tick) E().tick();
+}
+
+void shutdown() {
+    dect2::automation::global().setListener({}, 0);
+    dect2::watchlist::global().setOnHit({});
+    if (E().shutdown) E().shutdown();
+}
+
+bool hasTopBar() { return (bool)E().topBar; }
+void topBar() { if (E().topBar) E().topBar(); }
+const char* settingsTitle() { return E().settingsPanel && !E().settingsTitle.empty() ? E().settingsTitle.c_str() : nullptr; }
+void settingsPanel() { if (E().settingsPanel) E().settingsPanel(); }
+
+void pictureSaved(const std::string& path, const std::string& source) {
+    if (E().pictureSaved) E().pictureSaved({path, source, "picture"});
+}
+
+void exportWritten(const std::string& path, const std::string& kind) {
+    if (E().exportWritten && onair_ext::exportShareable(kind)) E().exportWritten({path, gMode, kind});
+}
+
+void watchWatchlist(dect2::watchlist::Watcher& w) {
+    if (!E().event) return;
+    w.setOnHit([](const dect2::watchlist::Hit& h) { onair_ext::EventNote n; if (onair_ext::noteOfHit(h, n)) E().event(n); });
+}
+
+void updateNotice() {
+    onair_ext::UpdateNotice n;
+    if (!E().updateNotice || !E().updateNotice(n) || n.text.empty()) return;
+    ImGui::Separator();
+    ImGui::TextUnformatted(n.text.c_str());
+    if (!n.url.empty() && ImGui::Button(tr("Open"))) dect2::openUrl(n.url);
+}
+
+}  // namespace ext

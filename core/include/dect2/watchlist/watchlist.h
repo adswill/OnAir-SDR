@@ -116,6 +116,7 @@ public:
     void setSettings(const Settings& s);
     Settings settings() const;
     void setSink(Sink* s);
+    void setOnHit(std::function<void(const Hit&)> f);   // every delivered alert, on the worker thread
     void setClock(std::function<double()> now);    // tests
 
     // For the decoder's thread: queues the event (cheap, never blocks); a worker thread matches and delivers. Events nobody watches for are dropped at once.

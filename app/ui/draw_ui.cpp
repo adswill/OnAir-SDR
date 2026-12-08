@@ -30,6 +30,7 @@
 #include "top_row.h"
 #include "dect2/codec/codec_guard.h"
 #include "input_map.h"
+#include "../ext/extension.h"
 
 bool gIdentifyDev = false;   // --identify
 
@@ -133,7 +134,7 @@ static void classicTopBar(App& a, ImVec2 disp) {
     const ImVec2 sw0 = ImGui::GetCursorScreenPos();
     // the right-hand buttons: laid out by toprow::layout (ui/top_row.h) from the widths they had last frame, never on top of the mode
     // selector or of each other (a button drawn over another gets no clicks: #139, #424)
-    enum { BRadio, BSupport, BUpdate, BClear, BLang, BServer, BNewUi, BTouch, BTour, BCount };
+    enum { BRadio, BExt, BSupport, BUpdate, BClear, BLang, BServer, BNewUi, BTouch, BTour, BCount };
     static float sW[BCount] = {};   // each button's width as drawn last frame
     static float sRowW = 0;         // all of them with their spacing: the mode selector keeps that much room
     const float sp = ImGui::GetStyle().ItemSpacing.x;
@@ -152,11 +153,11 @@ static void classicTopBar(App& a, ImVec2 disp) {
     const char* langName = L[0].name;
     for (int i = 0; i < nl; i++) if (!strcmp(i18n::current(), L[i].code)) langName = L[i].name;
     auto est = [&](const char* t) { return ImGui::CalcTextSize(t, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2; };
-    const float guess[BCount] = {est(tr("Radio settings*")), est(tr("Support")), est("v" ONAIR_VERSION), est(tr("Clear all##clearall")), est(langName),
+    const float guess[BCount] = {est(tr("Radio settings*")), 80 * gUi, est(tr("Support")), est("v" ONAIR_VERSION), est(tr("Clear all##clearall")), est(langName),
                                  est(tr("Server")), est(tr("New interface")), est(tr("Touch")), est(tr("Tour"))};
     std::vector<int> ids;
     std::vector<float> w;
-    for (int k = 0; k < BCount; k++) { if (k == BRadio && !radio) continue; ids.push_back(k); w.push_back(sW[k] > 0 ? sW[k] : guess[k]); }
+    for (int k = 0; k < BCount; k++) { if ((k == BRadio && !radio) || (k == BExt && !ext::hasTopBar())) continue; ids.push_back(k); w.push_back(sW[k] > 0 ? sW[k] : guess[k]); }
     const std::vector<toprow::Place> pl = toprow::layout(w, leftEnd, lineStart, right, sp, 12 * gUi);
     float rowW = 0;
     for (size_t i = 0; i < ids.size(); i++) {
@@ -164,6 +165,7 @@ static void classicTopBar(App& a, ImVec2 disp) {
         ImGui::BeginGroup();
         switch (ids[i]) {
         case BRadio: radioSettingsUi(a, false); break;
+        case BExt: ext::topBar(); break;
         case BSupport: supportButton(); break;
         case BUpdate: updateButton(a); break;
         case BClear: clearAllButtonAt(a, false); break;

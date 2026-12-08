@@ -32,6 +32,7 @@
 #include "../state/picsave.h"
 #include <fstream>
 #include <sstream>
+#include "../ext/extension.h"
 
 namespace fs = std::filesystem;
 using namespace dect2::img;
@@ -250,6 +251,7 @@ void emitDone() {
     for (auto it = gPending.begin(); it != gPending.end();) {
         if (now - it->second.lastWall < kDoneSec) { ++it; continue; }
         const Pending& p = it->second;
+        ext::pictureSaved(p.path, p.source);
         if (dect2::automation::wants(dect2::automation::FImage)) {
             dect2::automation::Event ev("image.done");
             ev.at(now, p.source, 0);
