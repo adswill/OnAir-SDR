@@ -483,14 +483,16 @@ struct SwarmCtlServer::Impl {
                     std::lock_guard<std::mutex> g(mu);
                     reply = pair.handle(line, peer, steadyMs());
                 }
+                // the token goes into the book before the OK is sent: the client may open its session the moment it reads the OK
+                const bool ok = reply.compare(0, 11, "OAPAIR1 OK ") == 0;
+                std::string token, who;
+                std::function<void(const std::string&, const std::string&)> cb;
+                if (ok) {
+                    std::lock_guard<std::mutex> g(mu);
+                    if (pair.takePaired(token, who)) { book.add(token, "paired " + peer.substr(0, peer.find(':'))); st.paired++; cb = onPaired; }
+                }
                 if (!sockSendAll(s, (reply + "\n").data(), reply.size() + 1)) return;
-                if (reply.compare(0, 11, "OAPAIR1 OK ") == 0) {
-                    std::string token, who;
-                    std::function<void(const std::string&, const std::string&)> cb;
-                    {
-                        std::lock_guard<std::mutex> g(mu);
-                        if (pair.takePaired(token, who)) { book.add(token, "paired " + peer.substr(0, peer.find(':'))); st.paired++; cb = onPaired; }
-                    }
+                if (ok) {
                     if (cb) cb(token, peer);
                     return;
                 }
