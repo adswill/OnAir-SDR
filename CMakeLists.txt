@@ -2554,6 +2554,9 @@ if(DECT2_BUILD_TESTS)
   target_include_directories(test_discord_rpc PRIVATE app core/include)
   find_package(Threads REQUIRED)
   target_link_libraries(test_discord_rpc PRIVATE Threads::Threads)
+  if(WIN32)
+    target_link_libraries(test_discord_rpc PRIVATE ws2_32)   # netgate.cpp uses sockets
+  endif()
   add_test(NAME discord_rpc COMMAND test_discord_rpc)
   if(DECT2_BUILD_APP)   # the catalogs are generated with the app
     add_executable(test_i18n tests/app/test_i18n.cpp app/i18n/i18n.cpp)
