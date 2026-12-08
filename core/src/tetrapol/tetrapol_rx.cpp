@@ -761,6 +761,7 @@ void TetrapolReceiver::setCenterHz(double hz) {
     std::lock_guard<std::mutex> lk(p_->mu);
     p_->centreHz = hz;
     p_->tel.centerHz = hz;
+    p_->tel.seq++;
 }
 void TetrapolReceiver::setSpacingHz(int hz) {
     std::lock_guard<std::mutex> lk(p_->mu);

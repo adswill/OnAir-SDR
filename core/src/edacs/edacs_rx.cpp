@@ -560,7 +560,7 @@ void EdacsReceiver::configure(double inputRateHz) {
     p_->one.setCentreHz(p_->centreHz);
 }
 void EdacsReceiver::setSignalOffset(double hz) { std::lock_guard<std::mutex> lk(p_->mu); p_->offHz = hz; p_->fm.setOffset(hz); }
-void EdacsReceiver::setCenterHz(double hz) { std::lock_guard<std::mutex> lk(p_->mu); p_->centreHz = hz; p_->tel.centerHz = hz; if (p_->fft) p_->resizeChannels(); p_->one.setCentreHz(hz); }
+void EdacsReceiver::setCenterHz(double hz) { std::lock_guard<std::mutex> lk(p_->mu); p_->centreHz = hz; p_->tel.centerHz = hz; if (p_->fft) p_->resizeChannels(); p_->one.setCentreHz(hz); p_->tel.seq++; }
 void EdacsReceiver::setInverted(bool inv) { std::lock_guard<std::mutex> lk(p_->mu); p_->inverted = inv; p_->tel.inverted = inv; p_->tel.seq++; }
 bool EdacsReceiver::ready() const { return p_->rateSet; }
 void EdacsReceiver::reset() { std::lock_guard<std::mutex> lk(p_->mu); p_->clearState(); }
