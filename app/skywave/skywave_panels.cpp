@@ -203,6 +203,7 @@ void satellitesPanel(App& a) {
                 ImGui::TextDisabled(tr("max %.0f deg"), x.maxElevationDeg);
             }
         } else if (!tv) bandplan(a, x);
+        if (tv && ImGui::SmallButton(tr("Send TV"))) sendSatelliteTv(a, x);
         ImGui::PopID();
     }
     if (!any) ImGui::TextDisabled("-");

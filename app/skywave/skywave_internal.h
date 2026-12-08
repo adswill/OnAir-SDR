@@ -58,6 +58,7 @@ void addLog(const std::string& text);
 void fillDemo(App& a);
 // dialOffsetHz is from the transponder's lower edge; ignored for a single channel
 void workSatellite(App& a, const sw::Station& sat, double dialOffsetHz, const std::string& mode);
+void sendSatelliteTv(App& a, const sw::Station& sat);   // the TX view, set up for the satellite TV uplink
 double txHz(const App& a);           // the uplink while split, else the dial
 void splitCheck(App& a);       // the dial left the downlink: split off
 

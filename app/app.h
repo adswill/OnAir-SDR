@@ -1398,6 +1398,7 @@ void dvbsStatusRows(App& a, const DvbsTelemetry& t, bool on, bool run);   // dvb
 bool dvbsAutoService();         // dvbs_ui.cpp: start the only service of a DVB-S/S2 signal by itself (#322)
 double dvbsSymbolRateMsym();   // dvbs_ui.cpp: the manual DVB-S/S2 symbol rate in Msym/s (0 = from the spectrum)
 void dvbsSetSymbolRate(App& a, double msym);   // dvbs_ui.cpp: the DVB-S/S2 symbol rate, set from elsewhere (the spectrum explorer)
+void dvbsHoldForSkywave(double msym);          // dvbs_ui.cpp: the symbol rate (standard automatic) while the Skywave radio is used, not saved
 // wb_ui.cpp: the Signal workbench. A file dropped on the window opens in it (the mode is selected); the dev flags open and drive it for --shot runs
 void wbQueueDrop(const char* path);
 void wbDropTick(App& a);

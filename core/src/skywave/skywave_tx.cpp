@@ -125,6 +125,15 @@ TxRequest wideRequest(const std::string& modeId, const std::string& from, const 
     return r;
 }
 
+double satTvSymbolRate(const std::vector<WideSignal>& wide, double downHz) {
+    for (const WideSignal& w : wide) {
+        if (w.modeId != "dvbs" || std::fabs(w.freqHz - downHz) > 500e3) continue;
+        const double rs = wideRequest(w.modeId, w.from, w.params).synth.modeVal[0];
+        if (rs > 0) return rs;
+    }
+    return kSatTvSymbolRate;
+}
+
 namespace {
 
 double signalBandwidthHz(const TxModeSpec& m, const TxRequest& r) {

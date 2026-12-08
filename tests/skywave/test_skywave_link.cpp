@@ -4,6 +4,7 @@
 // variable SKYWAVE_TEST_ROLE says how it behaves.
 #include "../../core/src/net/netcompat.h"
 #include "dect2/skywave/skywave_source.h"
+#include "dect2/dvbs/dvbs_rx.h"
 #include "dect2/tx/tx.h"
 #include "dect2/tx/tx_params.h"
 #include "dect2/skywave/skywave_client.h"
@@ -240,9 +241,47 @@ static void checkParams() {
     CHECK(r.text.size() == 255 && r.services.empty() && r.serviceId == 65535 && r.kind == 0 && r.synth.modeOpt[0] == 0 && r.opt.empty());
 }
 
+// Satellite TV: what the transmit side sends, rebuilt as another player's radio does it, locks with the settings the receiver is given
+static void checkSatTv() {
+    const TxModeSpec* m = txModeById("dvbs");
+    CHECK(m);
+    if (!m) return;
+    TxRequest r;
+    r.modeId = "dvbs";
+    for (const TxParamDef& d : txParams(*m, TxParamCtx{})) {
+        if (d.key == std::string("dvbs.std")) txParamApply(d, 0, {}, r);
+        if (d.key == std::string("dvbs.symrate")) txParamApply(d, 2e6, {}, r);
+    }
+    const double down = 10495e6;
+    const std::vector<WideSignal> on = {{"1", "X1", "dvbs", paramsJson(r), down, 2.7e6, -60}};
+    CHECK(satTvSymbolRate(on, down) == 2e6 && satTvSymbolRate(on, down + 3e6) == kSatTvSymbolRate && satTvSymbolRate({}, down) == kSatTvSymbolRate);
+    for (const TxParamDef& d : txParams(*m, TxParamCtx{}))
+        if (d.key == std::string("dvbs.symrate")) txParamApply(d, kSatTvSymbolRate, {}, r);
+    const double rate = 10.24e6;
+    std::string err;
+    const auto gen = makeTxGenerator(*m, wideRequest("dvbs", "X1", paramsJson(r)), rate, err);
+    CHECK(gen);
+    if (!gen) return;
+    DvbsReceiver rx;
+    rx.setBlocking(true);
+    rx.configure(rate);
+    rx.setSymbolRate(kSatTvSymbolRate);
+    std::vector<cf32> buf(65536);
+    const double step = 2 * 3.14159265358979 * txModeTuneOffsetHz(*m) / rate;
+    double phase = 0;
+    for (size_t done = 0; done < (size_t)(1.5 * rate); done += buf.size()) {
+        gen->generate(buf.data(), buf.size());
+        for (cf32& v : buf) { v *= cf32((float)std::cos(phase), (float)std::sin(phase)); phase = std::remainder(phase + step, 2 * 3.14159265358979); }
+        rx.feed(buf.data(), buf.size());
+    }
+    DvbsTelemetry t;
+    CHECK(rx.telemetry(t, 0) && t.standard == 2 && t.tsLock);
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]) == "--connect") return fakeEngine(argv[2]);
     checkVoice();
+    checkSatTv();
     Client& c = Client::instance();
     std::string err;
     Setup setup;

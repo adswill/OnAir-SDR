@@ -15,6 +15,7 @@
 #include "dect2/geo/maidenhead.h"
 #include "dect2/net/netgate.h"
 #include "dect2/skywave/skywave_source.h"
+#include "dect2/skywave/skywave_tx.h"
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -159,9 +160,10 @@ static std::string madeCall() {
     return c;
 }
 
-static bool onSkyRadio(const App& a) {
-    return a.family == 55 && a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[a.devIdx].board == "skywave";
+static bool onSkyDevice(const App& a) {
+    return a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[a.devIdx].board == "skywave";
 }
+static bool onSkyRadio(const App& a) { return a.family == 55 && onSkyDevice(a); }
 
 // the receiver on the Skywave radio, on the remembered dial and demodulator
 static bool startRadio(App& a) {
@@ -306,7 +308,7 @@ double txHz(const App& a) {
 // A wide transmission that started while listening: the radio raised its rate, a retune makes the engine restart its receivers at it
 static void followWideRate(App& a) {
     static double asked = 0;
-    if (!onSkyRadio(a) || !a.engine.running()) { asked = 0; return; }
+    if (!onSkyDevice(a) || !a.engine.running()) { asked = 0; return; }
     double need = 0;
     for (const auto& w : sw::Client::instance().wideSignals()) need = std::max(need, dect2::skywave::wideRateNeeded(w, dialHz(a)));
     if (need > a.engine.sampleRate() && need != asked) {
@@ -323,22 +325,46 @@ void splitCheck(App& a) {
     if (off < -slack || off > p.widthHz + slack) p = {};
 }
 
+// The satellite TV picture: the main receiver on the DVB-S/S2 decoder, set up for what the uplink sends
+static void watchSatelliteTv(App& a, double downHz) {
+    if (st().demo) { a.freqMhz = downHz / 1e6; return; }
+    refreshDevices(a);
+    const int dev = skywaveDevice(a);
+    if (dev < 0) return;
+    if (a.engine.running()) a.engine.stop();
+    dvbsHoldForSkywave(sw::satTvSymbolRate(sw::Client::instance().wideSignals(), downHz) / 1e6);
+    selectMode(a, 6, nullptr);   // from the Skywave tab this also shows the receiver
+    a.devIdx = dev;
+    a.freqMhz = downHz / 1e6;
+    startReceiver(a);
+}
+
+void sendSatelliteTv(App& a, const sw::Station& sat) {
+    State& s = st();
+    s.selected = sat.id;
+    s.followHz = 0;
+    stopTx();
+    const double up = sat.uplinkHz + 4e6, down = sat.freqHz + 4e6;
+    tune(a, down, "");
+    s.split = {sat.id, sat.mode, down, up, 0};
+    if (txapi::selectMode(a, "dvbs")) {
+        txapi::setParam("dvbs.std", 0);
+        txapi::setParam("dvbs.symrate", sw::kSatTvSymbolRate);
+        txapi::setFrequencyMhz(up / 1e6);
+        txOpenSkywave();
+    }
+    addLog("Satellite TV: up 2405.500 MHz, down 10495.000 MHz");
+}
+
 void workSatellite(App& a, const sw::Station& sat, double dialOffsetHz, const std::string& mode) {
     State& s = st();
     s.selected = sat.id;
     s.followHz = 0;
-    if (sat.id == "sat:geotv") {   // 8 MHz wide: DVB-S2 in the middle, from the TX tab
+    if (sat.id == "sat:geotv") {   // 8 MHz wide: DVB-S2 in the middle
         stopTx();
-        const double up = sat.uplinkHz + 4e6, down = sat.freqHz + 4e6;
-        tune(a, down, "");
-        s.split = {sat.id, sat.mode, down, up, 0};
-        if (txapi::selectMode(a, "dvbs")) {
-            txapi::setParam("dvbs.std", 0);
-            txapi::setParam("dvbs.symrate", 4e6);
-            txapi::setFrequencyMhz(up / 1e6);
-            txOpenSkywave();
-        }
-        addLog("Satellite TV: up 2405.500 MHz, down 10495.000 MHz");
+        s.split = {sat.id, sat.mode, sat.freqHz + 4e6, sat.uplinkHz + 4e6, 0};
+        watchSatelliteTv(a, s.split.downHz);
+        addLog("Satellite TV: receiving 10495.000 MHz");
         return;
     }
     const double width = sat.mode == "linear" ? 500e3 : 0;

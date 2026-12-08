@@ -12859,3 +12859,4 @@ On air from another program	另一个程序正在发射
 Use other programs	使用其他程序
 IQ (float, 48k)	IQ（浮点，48k）
 Wide signal from %s on %.3f MHz: tune there to receive it	来自 %s 的宽带信号，频率 %.3f MHz：调谐到那里即可接收
+Send TV	发送电视

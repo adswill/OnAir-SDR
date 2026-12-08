@@ -19,6 +19,8 @@ struct State {
     int txPol = 0, lnbPol = 0;          // polarisation of the wanted transponder / of the LNB supply (0 not set, 1 vertical, 2 horizontal): only used for a warning
     double searchSince = -1;            // ImGui time when the receiver started looking without finding a carrier
     double pushedSr = -1; int pushedStd = -1;
+    bool held = false;                  // Skywave's satellite TV set the two below for as long as its radio is used; they are not saved
+    double heldSr = 0, ownSr = 0; int ownStd = 0;
     uint64_t lastSeq = 0;
     bool autoSvc = true;                // start the only service of a signal by itself, and follow it when retuning (#322)
     dect2::AutoServiceState as;
@@ -43,8 +45,8 @@ void loadState() {
 
 void saveState(App& a) {
     plat::Prefs& d = plat::prefs();
-    d.setD("dvbsSr", S.srMsym);
-    d.setI("dvbsStd", S.stdHint);
+    d.setD("dvbsSr", S.held && S.srMsym == S.heldSr ? S.ownSr : S.srMsym);
+    d.setI("dvbsStd", S.held && S.stdHint == 0 ? S.ownStd : S.stdHint);
     d.setI("dvbsTxPol", S.txPol);
     d.setI("dvbsLnbPol", S.lnbPol);
     d.setB("dvbsAutoSvc", S.autoSvc);
@@ -119,6 +121,10 @@ const char* kTipTs = "Transport stream: packets are flowing to the demultiplexer
 
 void tick(App& a) {
     loadState();
+    if (S.held && a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[a.devIdx].board != "skywave") {   // another radio: the user's own settings again
+        S.held = false;
+        S.srMsym = S.ownSr; S.stdHint = S.ownStd;
+    }
     const bool run = a.engine.running();
     if (run && (!S.wasRunning || S.pushedSr != S.srMsym || S.pushedStd != S.stdHint)) {
         a.engine.dvbs().setSymbolRate(S.srMsym * 1e6);
@@ -943,6 +949,13 @@ void dvbsSetSymbolRate(App& a, double msym) {
     loadState();
     S.srMsym = std::max(0.0, msym);
     saveState(a);
+}
+
+void dvbsHoldForSkywave(double msym) {
+    loadState();
+    if (!S.held) { S.ownSr = S.srMsym; S.ownStd = S.stdHint; S.held = true; }
+    S.srMsym = S.heldSr = msym;
+    S.stdHint = 0;
 }
 
 // The lamps and readouts of a DVB-S/S2 report that is not the first mode's (QO-100's decoder panel)
