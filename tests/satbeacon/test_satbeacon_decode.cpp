@@ -55,8 +55,11 @@ int main() {
         CHECK(info(t, "Orbit, position, ephemeris") && info(t, "Orbit, position, ephemeris")->value == "not found", "no orbit");
         CHECK(info(t, "Transponders and channels") && info(t, "Transponders and channels")->value == "not found", "no transponders");
         CHECK(info(t, "Text") && info(t, "Text")->value == "none", "no text");
-        const SbInfo* s = info(t, "Satellite");
-        CHECK(s && s->confidence == 1 && s->value.find("BSAT-4b") == 0 && s->how.rfind("estimated", 0) == 0, "satellite estimated from the frequency: %s", s ? s->value.c_str() : "missing");
+        // a beacon on a listed frequency is named, as an estimate
+        SbTelemetry near;
+        a.fill(near, 11702.9e6);
+        const SbInfo* s = info(near, "Satellite");
+        CHECK(s && s->confidence == 1 && s->value.find("BSAT-4a") == 0 && s->how.rfind("estimated", 0) == 0, "satellite estimated from the frequency: %s", s ? s->value.c_str() : "missing");
         CHECK(info(t, "Frame health") && info(t, "Frame health")->value.find("64 of 64") == 0, "frame health");
         const std::string csv = sbExportCsv(t), js = sbExportJson(t);
         CHECK(csv.find("field,\"Sync word\",\"FAF320\"") != std::string::npos, "csv has the sync word");

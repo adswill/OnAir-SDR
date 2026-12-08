@@ -117,7 +117,7 @@ void Analyzer::fill(SbTelemetry& t, double rfHz) const {
                      best->mhz, best->pol[0] ? ", " : "", best->pol, bd / 1e3, rfHz / 1e6, best->confirmed ? "operator or regulator figure" : "community list, unconfirmed", best->source), 1);
             info("Orbital slot", fmt("%.1f E", best->posE), "estimated: from the satellite above", 1);
         } else {
-            info("Satellite", "not identified", rfHz > 0 ? "no published Ku beacon within 600 kHz of the measured frequency (table of 87 beacons, 110 to 180 E); the frames carry no name that could be read" : "the radio's frequency is not known", 0);
+            info("Satellite", "not identified", rfHz > 0 ? fmt("no published Ku beacon within 600 kHz of the measured frequency (table of %zu beacons); the frames carry no name that could be read", nb) : std::string("the radio's frequency is not known"), 0);
         }
         if (rfHz > 0) info("Beacon frequency", fmt("%.4f MHz", rfHz / 1e6), "measured: the radio's centre plus the carrier's offset", 2);
     }

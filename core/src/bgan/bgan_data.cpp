@@ -1,36 +1,46 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// BGAN forward-bearer user data (bgan_data.h).
-//
-// The IPv4 carving rule (accept a candidate only when its header checksum is valid, plus version, header length and total length) and the idea of
-// writing the carved packets as a raw-IP pcap come from DecBGAN by Arclamp (CasualArclamp), https://github.com/CasualArclamp/DecBGAN-deprecated,
-// rewritten here in C++ on top of the receiver's own PDU walk. Its licence:
-//
-//   MIT License
-//   Copyright (c) 2026 Arclamp
-//   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the
-//   "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish,
-//   distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the
-//   following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
-//   Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-//   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-//   CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
-//   OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+// BGAN forward-bearer user data (bgan_data.h). The PDU layout is the one bgan_sig.cpp reads (ETSI TS 102 744-3-1), the IPv4 header is RFC 791.
 #include "dect2/bgan/bgan_data.h"
 #include "dect2/bgan/bgan_sig.h"
-#include "dect2/wirecap/wire_chan.h"
-#include "dect2/wirecap/wire_format.h"
+#include "dect2/common/incognito.h"
 #include <algorithm>
 #include <cstdio>
 
 namespace dect2::bgan {
 
 namespace {
-bool crcOk(const uint8_t* d, size_t contentEnd) {   // d[0..contentEnd) is the PDU, the two CRC octets follow
-    const uint16_t c = crcX25(d, contentEnd);
-    return d[contentEnd] == (c & 255) && d[contentEnd + 1] == (c >> 8);
+
+constexpr double kStaleSeconds = 5.0;     // a partly received packet older than this is given up
+constexpr size_t kMaxHostPairs = 4096;
+
+// At the start of `d`: the length of a whole IPv4 packet, 0 when more bytes are needed to tell or to finish it, -1 when none starts here.
+int probeIpv4(const uint8_t* d, size_t n) {
+    if (n == 0) return 0;
+    if (d[0] >> 4 != 4 || (d[0] & 15) < 5) return -1;
+    const size_t hl = size_t(d[0] & 15) * 4;
+    if (n < hl) return 0;
+    const size_t len = size_t(d[2] << 8 | d[3]);
+    if (len < hl || dvbsip::inetChecksum(d, hl) != 0) return -1;
+    if (n < len) return 0;
+    dvbsip::IpInfo info;
+    return dvbsip::parseIp(d, len, info) ? int(len) : -1;
 }
+
+void le32(std::string& s, uint32_t v) { for (int i = 0; i < 4; i++) s.push_back(char(v >> (8 * i) & 255)); }
+void le16(std::string& s, uint16_t v) { s.push_back(char(v & 255)); s.push_back(char(v >> 8)); }
+
+} // namespace
+
+std::vector<Carved> carveIpv4(const uint8_t* d, size_t n) {
+    std::vector<Carved> out;
+    for (size_t i = 0; i < n;) {
+        const int len = probeIpv4(d + i, n - i);
+        if (len > 0) { out.push_back({ i, size_t(len) }); i += size_t(len); }
+        else i++;
+    }
+    return out;
 }
 
 std::vector<ConnPdu> connectionPdus(const uint8_t* d, size_t n, uint64_t* pdus, uint64_t* bad) {
@@ -38,131 +48,160 @@ std::vector<ConnPdu> connectionPdus(const uint8_t* d, size_t n, uint64_t* pdus, 
     size_t p = 0;
     while (p + 2 < n) {
         const int b0 = d[p];
-        if (b0 == 0) break;                          // padding after the last PDU
+        if (b0 == 0) {                                        // padding to the end of the block
+            if (std::any_of(d + p, d + n, [](uint8_t v) { return v != 0; }) && bad) ++*bad;
+            break;
+        }
         const bool follows = b0 & 0x80, lenFlag = b0 & 0x40;
         const int addr = b0 >> 4 & 3;
         size_t hdr;
         if (addr == 0) hdr = 1;
         else if (addr == 1) hdr = 2;
         else if (addr == 2 && !(b0 & 8)) hdr = 4;
-        else break;                                   // addressed common signalling: not read
-        size_t lenField = 0;
-        if (lenFlag) { if (p + hdr >= n) break; lenField = d[p + hdr]; hdr += 1; }
-        const size_t contentEnd = lenFlag ? p + hdr + lenField : std::min(n - 2, p + hdr + 256);
-        if (contentEnd + 2 > n || !crcOk(d + p, contentEnd - p)) { if (bad) (*bad)++; break; }
-        if (pdus) (*pdus)++;
+        else if (addr == 2) break;                            // addressed common signalling: not read
+        else { if (bad) ++*bad; break; }
+        size_t end;
+        if (lenFlag) {
+            if (p + hdr >= n) break;
+            end = p + hdr + 1 + d[p + hdr];
+            hdr += 1;
+        } else end = std::min(n - 2, p + hdr + 256);
+        if (end + 2 > n || crcX25(d + p, end - p) != uint16_t(d[end] | d[end + 1] << 8)) { if (bad) ++*bad; break; }
+        if (pdus) ++*pdus;
         if (addr == 1) {
             size_t q = p + hdr;
             bool more = follows;
-            while (more && q < contentEnd) {          // the BCtSDUs come first
+            while (more && q < end) {                         // step over the BCtSDUs
                 const int sb = d[q];
                 more = sb & 0x80;
-                size_t slen, pay;
-                if (!(sb & 0x40)) { slen = size_t(sb & 7) + 1; pay = q + 1; }
-                else { if (q + 1 >= contentEnd) { q = contentEnd; break; } slen = size_t(d[q + 1]) + 1; pay = q + 2; }
-                q = pay + slen;
+                if (!(sb & 0x40)) q += 2 + size_t(sb & 7);
+                else if (q + 1 < end) q += 3 + size_t(d[q + 1]);
+                else q = end;
             }
-            if (q > contentEnd) q = contentEnd;
-            ConnPdu c;
-            c.tbcn = (b0 & 15) << 8 | d[p + 1];
-            c.payload.assign(d + q, d + contentEnd);
-            out.push_back(std::move(c));
+            if (q < end) out.push_back({ (b0 & 15) << 8 | d[p + 1], std::vector<uint8_t>(d + q, d + end) });
         }
-        p = contentEnd + 2;
+        p = end + 2;
     }
     return out;
 }
 
-std::vector<Carved> carveIpv4(const uint8_t* d, size_t n) {
-    std::vector<Carved> out;
-    for (const auto& f : dvbsip::blindIpv4Search(d, n)) {
-        const uint8_t* ip = d + f.first;
-        if (ip[8] == 0) continue;                                         // a live packet has a TTL
-        if (!ip[12] && !ip[13] && !ip[14] && !ip[15]) continue;           // and a source
-        out.push_back({f.first, f.second.len});
-    }
-    return out;
+void DataSink::setEnabled(bool on) {
+    std::lock_guard<std::mutex> lk(mu_);
+    on_ = on;
+    if (!on) streams_.clear();
 }
 
-void DataSink::setEnabled(bool on) { std::lock_guard<std::mutex> lk(mu_); on_ = on; }
-bool DataSink::enabled() const { std::lock_guard<std::mutex> lk(mu_); return on_; }
+bool DataSink::enabled() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return on_;
+}
 
 void DataSink::clear() {
     std::lock_guard<std::mutex> lk(mu_);
-    streams_.clear(); pkts_.clear(); pktBytes_ = 0; stats_.clear(); hosts_.clear();
+    streams_.clear();
+    pkts_.clear();
+    hosts_.clear();
+    stats_.clear();
+    pktBytes_ = 0;
     pdus_ = bad_ = connPdus_ = payloadBytes_ = dropped_ = 0;
 }
 
 void DataSink::addBlock(int carrierId, const uint8_t* d, size_t n, double now) {
     std::lock_guard<std::mutex> lk(mu_);
     if (!on_) return;
-    for (const ConnPdu& c : connectionPdus(d, n, &pdus_, &bad_)) {
+    const uint64_t badBefore = bad_;
+    const std::vector<ConnPdu> found = connectionPdus(d, n, &pdus_, &bad_);
+    const int64_t base = int64_t(carrierId) * 65536;
+    for (const ConnPdu& c : found) {
         connPdus_++;
         payloadBytes_ += c.payload.size();
-        Stream& s = streams_[int64_t(carrierId) << 16 | c.tbcn];
+        Stream& s = streams_[base + c.tbcn];
+        if (now - s.last > kStaleSeconds) s.buf.clear();
+        s.last = now;
         s.buf.insert(s.buf.end(), c.payload.begin(), c.payload.end());
-        size_t used = 0;
-        for (const Carved& k : carveIpv4(s.buf.data(), s.buf.size())) {
-            if (pktBytes_ + k.len > memoryLimitBytes) { dropped_++; used = k.offset + k.len; continue; }
-            Pkt pk; pk.t = now; pk.ip.assign(s.buf.begin() + long(k.offset), s.buf.begin() + long(k.offset + k.len));
+        size_t i = 0;
+        while (i < s.buf.size()) {
+            const uint8_t* at = s.buf.data() + i;
+            const int len = probeIpv4(at, s.buf.size() - i);
+            if (len == 0) break;                              // the rest comes in a later PDU
+            if (len < 0) { i++; continue; }
             dvbsip::IpInfo info;
-            if (dvbsip::parseIp(pk.ip.data(), pk.ip.size(), info)) {
-                stats_.add(info, dvbsip::udpChecksumOk(pk.ip.data(), info));
-                hosts_[dvbsip::addrString(info.src, false) + " -> " + dvbsip::addrString(info.dst, false)]++;
-            }
-            pktBytes_ += pk.ip.size();
-            pkts_.push_back(std::move(pk));
-            used = k.offset + k.len;
+            dvbsip::parseIp(at, size_t(len), info);
+            stats_.add(info, dvbsip::udpChecksumOk(at, info));
+            const std::string pair = dvbsip::addrString(info.src, false) + " -> " + dvbsip::addrString(info.dst, false);
+            if (hosts_.size() < kMaxHostPairs || hosts_.count(pair)) hosts_[pair]++;
+            if (pktBytes_ + size_t(len) <= memoryLimitBytes) { pkts_.push_back({ now, std::vector<uint8_t>(at, at + len) }); pktBytes_ += size_t(len); }
+            else dropped_++;
+            i += size_t(len);
         }
-        if (used) s.buf.erase(s.buf.begin(), s.buf.begin() + long(used));
-        if (s.buf.size() > 4096) s.buf.erase(s.buf.begin(), s.buf.end() - 1600);   // a packet is at most 1500 octets plus what is still to arrive
+        s.buf.erase(s.buf.begin(), s.buf.begin() + long(i));
     }
+    // a damaged PDU leaves a hole in some connection of this carrier: do not join across it
+    if (bad_ != badBefore) streams_.erase(streams_.lower_bound(base), streams_.lower_bound(base + 65536));
 }
 
-uint64_t DataSink::packets() const { std::lock_guard<std::mutex> lk(mu_); return pkts_.size(); }
+uint64_t DataSink::packets() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return pkts_.size();
+}
 
 std::string DataSink::summary() const {
     std::lock_guard<std::mutex> lk(mu_);
-    if (!on_) return "User data capture is off.";
     char b[256];
-    std::snprintf(b, sizeof b, "%llu connection PDUs, %llu payload octets, %llu IPv4 packets (%llu octets)", (unsigned long long)connPdus_,
-                  (unsigned long long)payloadBytes_, (unsigned long long)pkts_.size(), (unsigned long long)pktBytes_);
+    std::snprintf(b, sizeof b, "%llu IPv4 packets (%llu bytes) from %llu connection PDUs, %llu PDUs read, %llu damaged.",
+                  (unsigned long long)stats_.packets, (unsigned long long)stats_.bytes, (unsigned long long)connPdus_,
+                  (unsigned long long)pdus_, (unsigned long long)bad_);
     std::string s = b;
-    if (dropped_) { std::snprintf(b, sizeof b, ", %llu not kept (memory limit)", (unsigned long long)dropped_); s += b; }
-    if (!stats_.protocols.empty()) {
-        s += "; protocols:";
-        for (const auto& p : stats_.protocols) { std::snprintf(b, sizeof b, " %s %llu", dvbsip::protocolName(p.first), (unsigned long long)p.second); s += b; }
+    for (const auto& pr : stats_.protocols) {
+        std::snprintf(b, sizeof b, " %s %llu.", dvbsip::protocolName(pr.first), (unsigned long long)pr.second);
+        s += b;
     }
-    std::vector<std::pair<uint64_t, std::string>> h;
-    for (const auto& e : hosts_) h.push_back({e.second, e.first});
-    std::sort(h.rbegin(), h.rend());
-    for (size_t i = 0; i < h.size() && i < 5; i++) { std::snprintf(b, sizeof b, "\n  %s: %llu packets", h[i].second.c_str(), (unsigned long long)h[i].first); s += b; }
-    auto ports = [&](const char* nm, const std::map<uint16_t, uint64_t>& m) {
-        std::vector<std::pair<uint64_t, uint16_t>> v;
-        for (const auto& e : m) v.push_back({e.second, e.first});
-        std::sort(v.rbegin(), v.rend());
-        if (v.empty()) return;
-        s += std::string("\n  ") + nm + " ports:";
-        for (size_t i = 0; i < v.size() && i < 6; i++) { std::snprintf(b, sizeof b, " %u (%llu)", v[i].second, (unsigned long long)v[i].first); s += b; }
+    auto top = [&](const char* title, const auto& m, auto name) {
+        std::vector<std::pair<uint64_t, std::string>> v;
+        for (const auto& e : m) v.push_back({ e.second, name(e.first) });
+        std::stable_sort(v.begin(), v.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
+        if (v.size() > 4) v.resize(4);
+        for (size_t i = 0; i < v.size(); i++) s += (i ? std::string(", ") : std::string(title)) + v[i].second + " (" + std::to_string(v[i].first) + ")";
+        if (!v.empty()) s += ".";
     };
-    ports("TCP", stats_.tcpPorts);
-    ports("UDP", stats_.udpPorts);
+    auto port = [](uint16_t p) { return std::to_string(p); };
+    top(" UDP ports: ", stats_.udpPorts, port);
+    top(" TCP ports: ", stats_.tcpPorts, port);
+    top(" Hosts: ", hosts_, [](const std::string& h) { return h; });
+    if (dropped_) s += " " + std::to_string(dropped_) + " packets not kept (memory limit).";
     return s;
-}
-
-int DataSink::savePcap(const std::string& path, double t0) const {
-    std::lock_guard<std::mutex> lk(mu_);
-    dvbsip::PcapWriter w;
-    if (!w.open(path)) return -1;
-    for (const Pkt& p : pkts_) w.write(t0 + p.t, p.ip.data(), p.ip.size());
-    return int(pkts_.size());
 }
 
 std::string DataSink::pcapBytes(double t0) const {
     std::lock_guard<std::mutex> lk(mu_);
-    wire::Bytes out = wire::pcapFileHeader(wire::kLinkRaw, 65535);
-    for (const Pkt& p : pkts_) wire::appendPcapRecord(out, int64_t((t0 + p.t) * 1e6), p.ip.data(), p.ip.size());
-    return std::string(out.begin(), out.end());
+    std::string s;
+    s.reserve(24 + pktBytes_ + 16 * pkts_.size());
+    le32(s, 0xA1B2C3D4u); le16(s, 2); le16(s, 4); le32(s, 0); le32(s, 0); le32(s, 65535); le32(s, 101);
+    for (const Pkt& p : pkts_) {
+        const double t = std::max(0.0, t0 + p.t);
+        const uint32_t sec = uint32_t(t);
+        le32(s, sec);
+        le32(s, uint32_t((t - sec) * 1e6));
+        le32(s, uint32_t(p.ip.size()));
+        le32(s, uint32_t(p.ip.size()));
+        s.append(p.ip.begin(), p.ip.end());
+    }
+    return s;
+}
+
+int DataSink::savePcap(const std::string& path, double t0) const {
+    const std::string s = pcapBytes(t0);
+    FILE* f = dect2::saveFopen(path.c_str(), "wb");
+    if (!f) return -1;
+    const bool ok = std::fwrite(s.data(), 1, s.size(), f) == s.size();
+    if (std::fclose(f) != 0 || !ok) return -1;
+    int count = 0;
+    for (size_t o = 24; o + 16 <= s.size(); count++) {
+        uint32_t len = 0;
+        for (int i = 0; i < 4; i++) len |= uint32_t(uint8_t(s[o + 8 + size_t(i)])) << (8 * i);
+        o += 16 + len;
+    }
+    return count;
 }
 
 } // namespace dect2::bgan

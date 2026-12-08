@@ -4,8 +4,6 @@
 // BGAN forward-bearer user data (ETSI TS 102 744-3-1): the connection Bearer Control PDUs of the decoded FEC blocks (CRC checked), their payload kept per
 // connection (TBCN), IPv4 packets carved out of it (header checksum must hold), a plain summary (counts, protocols, hosts, ports) and a pcap file the
 // user saves. Off by default. The program never shows packet content; the summary is counts only.
-// The carving method (a packet is accepted only when its IPv4 header checksum is valid) and the pcap layout follow DecBGAN by Arclamp (CasualArclamp),
-// MIT licence, see bgan_data.cpp.
 #pragma once
 #include "dect2/dvbs/dvbs_ip.h"
 #include <cstddef>
@@ -36,7 +34,7 @@ public:
     std::string pcapBytes(double t0 = 0) const;       // the same file as a byte string (the program's save dialog writes strings)
     size_t memoryLimitBytes = 64u << 20;
 private:
-    struct Stream { std::vector<uint8_t> buf; };
+    struct Stream { std::vector<uint8_t> buf; double last = 0; };
     struct Pkt { double t; std::vector<uint8_t> ip; };
     mutable std::mutex mu_;
     bool on_ = false;
