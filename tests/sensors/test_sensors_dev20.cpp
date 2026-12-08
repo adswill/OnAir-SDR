@@ -10,11 +10,13 @@ using namespace dect2::subghz;
 int main() {
     for (const dev20::Frame& f : dev20::frames()) {
         BitRows rows;
-        CHECK(BitRows::parse(f.code, rows), "parse %s", f.code.c_str());
         DeviceSet set;
         set.select({f.num});
         std::vector<std::string> got;
-        set.decodeRows(rows, [&](const Record& r) { got.push_back(r.json()); });
+        for (const std::string& code : dev20::packets(f)) {
+            CHECK(BitRows::parse(code, rows), "parse %s", code.c_str());
+            set.decodeRows(rows, [&](const Record& r) { got.push_back(r.json()); });
+        }
         CHECK(!got.empty(), "protocol %u took nothing from %s", f.num, f.code.c_str());
         if (!got.empty())
             for (const std::string& w : f.want)

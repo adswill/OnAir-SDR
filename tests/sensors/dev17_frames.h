@@ -56,7 +56,7 @@ inline std::vector<Frame> frames() {
     f.push_back({51, bits(paired(nx)), R"({"model":"Proove-Security","id":1234567,"channel":1,"state":"OFF","unit":2,"group":1})", true});
     f.push_back({14, "{8}00{64}56123456780005e0", R"({"model":"Intertechno-Remote","id":"5612345678","slave":0,"master":14,"command":5})"});
     // house A, unit 1, on
-    f.push_back({22, "{8}00{32}609f00ff", R"({"model":"X10-RF","id":1,"channel":"A","state":"ON","data":"609f00ff","mic":"PARITY"})"});
+    f.push_back({22, "{8}00{32}609f00ff", R"({"model":"X10-RF","id":1,"channel":"A","state":"ON","data":1621033215,"mic":"PARITY"})"});
     // n0 = 2, n1 = 9, n2 = 0xE; a value bit of 1 is sent as 10, 0 as 11
     std::string wm;
     for (const unsigned n : {2u, 9u, 14u})

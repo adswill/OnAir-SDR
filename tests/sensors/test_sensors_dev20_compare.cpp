@@ -11,22 +11,24 @@ using namespace dect2::subghz;
 int main() {
     dect2::SensorsReceiver rx;
     for (const dev20::Frame& f : dev20::frames()) {
-        BitRows rows;
-        BitRows::parse(f.code, rows);
         DeviceSet set;
         set.select({f.num});
-        std::string now, before;
-        set.decodeRows(rows, [&](const Record& r) { now += r.json() + "\n"; });
         rx.setProtocolsOnly({f.num});
-        std::vector<std::string> lines;
-        rx.decodeCode(f.code, &lines);
-        for (const auto& l : lines) before += l + "\n";
+        std::string now, before;
+        for (const std::string& code : dev20::packets(f)) {
+            BitRows rows;
+            BitRows::parse(code, rows);
+            set.decodeRows(rows, [&](const Record& r) { now += r.json() + "\n"; });
+            std::vector<std::string> lines;
+            rx.decodeCode(code, &lines);
+            for (const auto& l : lines) before += l + "\n";
+        }
         CHECK(now == before, "protocol %u %s\n new: %s old: %s", f.num, f.code.c_str(), now.c_str(), before.c_str());
     }
     for (const dev20::Frame& f : dev20::frames()) {
         if (f.num != 178) continue;
-        const size_t cut = f.code.find('{', 1);
-        for (const std::string& code : {f.code.substr(0, cut), f.code.substr(cut), f.code}) {
+        const auto p = dev20::packets(f);
+        for (const std::string& code : {p[0], "{8}00" + p[1], p[1]}) {
             rx.setProtocolsOnly({178});
             std::vector<std::string> lines;
             rx.decodeCode(code, &lines);

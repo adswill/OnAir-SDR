@@ -82,7 +82,6 @@ int martec(BitRows& rows, const RecordSink& sink) {
     const int i = exactRow(rows, 22, 2);
     if (i < 0) return kRejectLength;
     const Row& row = rows[(unsigned)i];
-    if (bitsAt(row, 0, 4) != 0x8) return kRejectNotMine;
     const unsigned body = bitsAt(row, 1, 16);
     if (!body) return kRejectContent;
     if ((((body >> 12) + (body >> 8) + (body >> 4) + body) & 15) != bitsAt(row, 18, 4)) return kRejectIntegrity;

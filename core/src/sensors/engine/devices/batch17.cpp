@@ -112,8 +112,7 @@ int x10(BitRows& rows, const RecordSink& sink) {
         id = 0;
         state = b[2] == 0x98 ? "DIM" : b[2] == 0x88 ? "BRI" : b[2] == 0x90 ? "ALL LTS ON" : b[2] == 0x80 ? "ALL OFF" : "UNKNOWN";
     }
-    char data[9];
-    std::snprintf(data, sizeof data, "%02x%02x%02x%02x", b[0], b[1], b[2], b[3]);
+    const unsigned data = (unsigned)b[0] << 24 | (unsigned)b[1] << 16 | (unsigned)b[2] << 8 | (unsigned)b[3];
     Record r = rec("X10-RF");
     r.add("id", id).add("channel", std::string(1, (char)('A' + house))).add("state", state).add("data", data).add("mic", "PARITY");
     return one(sink, r);
