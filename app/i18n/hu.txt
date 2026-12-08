@@ -4988,7 +4988,10 @@ All	Mind
 None	Egy sem
 Record##chvrec	Rögzítés##chvrec
 One WAV file per transmission, for every channel of the span: time, channel and frequency in the name.	Adásonként egy WAV-fájl, a tartomány minden csatornájához: az idő, a csatorna és a frekvencia a névben.
-Automatic: the strongest open channel plays. Click a channel in the list to listen to it.	Automatikus: a legerősebb nyitott csatorna szól. Kattintson egy csatornára a listában, hogy hallgassa.
+Automatic: the tuned frequency plays when it is open, else the strongest open channel. Click a channel in the list to listen to it.	Automatikus: a hangolt frekvencia szól, ha nyitva van, különben a legerősebb nyitott csatorna. Kattintson egy csatornára a listában a meghallgatásához.
+Automatic: the tuned frequency, else the strongest open channel	Automatikus: a hangolt frekvencia, különben a legerősebb nyitott csatorna
+DMR voice needs the AMBE+2 codec that you install (docs/CODECS.md).	A DMR-hanghoz az Ön által telepített AMBE+2 kodek szükséges (docs/CODECS.md).
+encrypted (silent)	titkosított (néma)
 Listen on	Hallgatás ezen
 On the air at minutes	Adásban percenként
 past the hour (5 minute slots, UTC)	az óra után (5 perces rések, UTC)

@@ -5226,7 +5226,10 @@ Automatic##vgpid	自动##vgpid
 Automatic: steps the radio across the band, a few seconds at each step, and lists every BGAN carrier it can identify.	自动：让电台步进扫过整个频段，每步停留数秒，列出它能识别的每个 BGAN 载波。
 Automatic: the downlink above 430 MHz, the uplink below (and for a file)	自动：430 MHz 以上为下行，以下为上行（文件同理）
 Automatic: the strongest open channel	自动：最强的空闲信道
-Automatic: the strongest open channel plays. Click a channel in the list to listen to it.	自动：播放最强的空闲信道。点击列表中的频道可收听它。
+Automatic: the tuned frequency plays when it is open, else the strongest open channel. Click a channel in the list to listen to it.	自动：当前调谐频率开启时播放它，否则播放最强的开启信道。点击列表中的信道即可收听。
+Automatic: the tuned frequency, else the strongest open channel	自动：当前调谐频率，否则最强的开启信道
+DMR voice needs the AMBE+2 codec that you install (docs/CODECS.md).	DMR 语音需要您自行安装 AMBE+2 编解码器（docs/CODECS.md）。
+encrypted (silent)	已加密（静音）
 Automatic: these run on what the receiver already measures. Findings also go to View > Insights.	自动：这些功能运行在接收机已有的测量上。发现也会送到「视图 > 洞察」。
 Automatic|4096|8192|16384|32768|65536|131072|262144	自动|4096|8192|16384|32768|65536|131072|262144
 Automation: band hopping	自动化：波段跳转

@@ -266,14 +266,18 @@ private:
         if (open_ && plan_ == Demod::Auto) carrierS_ += 0.2 * (carrierShare() - carrierS_);
         const Demod want = decide(ovr);
         const bool envAllowed = (plan_ == Demod::Auto && (ovr < 0 || ovr == (int)Demod::Auto)) || want == Demod::Am || want == Demod::Usb || want == Demod::Lsb;
-        const bool fmOpen = !envOnly_ && quiet > thr;
+        // a DMR handset on simplex sends 27.5 ms bursts every 60 ms: the smoothed measure never gets over the noise of the gaps. While DMR decodes,
+        // one quiet block in the last 100 ms holds the squelch open, so the transmission is one call (logged and recorded)
+        if (qInst > thr) burst_ = 10; else if (burst_ > 0) burst_--;
+        const bool dmrSig = dmrInfo_.now && burst_ > 0;
+        const bool fmOpen = !envOnly_ && (quiet > thr || dmrSig);
         bool rose = false;
         const bool envSig = envAllowed && finderActive_ && (envOnly_ || plan_ == Demod::Auto || want != Demod::Nfm);
         // an FM signal that has opened is held by the quieting measure alone (the finder's activity lags and would keep the noise open)
         const bool sig = (open_ && cur_ == Demod::Nfm && !envOnly_) ? fmOpen : (fmOpen || envSig);
         if (!open_) {
             if (sig) {
-                if (++above_ >= (fmOpen ? 2 : 1)) {
+                if (++above_ >= (fmOpen && !dmrSig ? 2 : 1)) {
                     open_ = true; rose = true; hang_ = fmOpen ? kHangFm : kHangEnv; votes_ = 0; centroidAcc_ = 0; centroidN_ = 0; cvAcc_ = 0; carrierS_ = 1.0;
                     if (plan_ == Demod::Auto) autoDemod_ = fmOpen ? Demod::Nfm : Demod::Am;
                     cur_ = decide(ovr);
@@ -430,6 +434,7 @@ private:
     std::string callDmr_[2];             // who talked in this transmission, per slot
     bool recDmr_ = false;                // this transmission is DMR: only decoded voice is recorded
     uint64_t dmrSeq_ = 0;
+    int burst_ = 0;                      // blocks left since the last quiet one (DMR bursts)
 };
 
 // ---- one wireless microphone candidate: wide FM at 192 kHz
