@@ -405,7 +405,7 @@ struct Sd3Receiver::Impl {
 
     void onFrame(const uint8_t* f) {
         // GVAR: the 64 bit search is only the fallback for a signal in which the long synchronisation code is not found
-        if (gvar && gLastHit >= 0 && gSoft.end() - gLastHit < 4 * (int64_t)(kGvarBytes * 8)) return;
+        if (gvar && (!gPending.empty() || (gLastHit >= 0 && gSoft.end() - gLastHit < 4 * (int64_t)(kGvarBytes * 8)))) return;
         tel.asmHits++;
         if (gvar) { gvarFrame(f); return; }
         if (mdl) { std::vector<uint8_t> v(f, f + 464); for (auto& b : v) b ^= 0xFF; tel.blocksOk++; logFrame(v.data(), v.size(), true); markGood(); return; }
@@ -486,7 +486,14 @@ struct Sd3Receiver::Impl {
         for (const auto& h : gHits) { tel.asmHits++; gPending.push_back(h); }
         const int64_t lead = kGvarPreambleBits - 64, full = (int64_t)kGvarBytes * 8;
         while (!gPending.empty()) {
-            const int64_t start = gPending.front().at + lead;
+            // Blocks are scrambled with the register the long code comes from, so their fill can match half of it, and before the first
+            // real code nothing tells how a real one scores. Each hit therefore waits a block's length and gives way to a far stronger one.
+            const auto& first = gPending.front();
+            if (gSoft.end() < first.at + full) break;
+            bool outdone = false;
+            for (const auto& o : gPending) outdone = outdone || (o.at - first.at < full && 0.72f * o.score > first.score);
+            if (outdone) { gPending.pop_front(); continue; }
+            const int64_t start = first.at + lead;
             int64_t n = full;
             if (gPending.size() > 1) n = std::min(n, gPending[1].at - start);    // blocks differ in length: the next code ends this one
             if (gSoft.end() < start + n) break;
