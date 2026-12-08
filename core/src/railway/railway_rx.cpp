@@ -1,105 +1,212 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// KLW and TDCS receivers: the shared demodulator, one message history per protocol.
 #include "dect2/railway/railway_rx.h"
 #include "dect2/railway/railway_modem.h"
+#include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <ctime>
 #include <mutex>
-#include <sstream>
 
 namespace dect2 {
 namespace {
-ModeTuning tuning(bool tdcs) {
+
+constexpr size_t kHistory = 400;
+
+ModeTuning tuning(int stdMode, const char* id, const char* name, double mhz) {
     ModeTuning t;
-    // Tuning uses engine standards; sample/telemetry routing uses active standards.
-    t.stdMode = tdcs ? railway::kTdcsStandard : railway::kKlwStandard;
-    t.id = tdcs ? "tdcs" : "klw"; t.name = tdcs ? "TDCS" : "KLW";
-    t.minMhz = 400; t.maxMhz = 900; t.defMhz = tdcs ? 457.550 : 866.2375;
-    t.sampleRate = 960000; t.basebandHz = 150000; t.bandwidthMhz = 0.035; t.minSampleRate = 192000; t.tuneOffsetHz = 50000;
+    t.stdMode = stdMode;
+    t.id = id;
+    t.name = name;
+    t.minMhz = 400;
+    t.maxMhz = 900;
+    t.defMhz = mhz;
+    t.sampleRate = 960000;
+    t.minSampleRate = 192000;
+    t.basebandHz = 150000;
+    t.bandwidthMhz = 0.035;
+    t.tuneOffsetHz = 50000;
     return t;
 }
+
+template <class T>
+bool number(const std::string& s, T& v) {
+    const auto r = std::from_chars(s.data(), s.data() + s.size(), v);
+    return !s.empty() && r.ec == std::errc() && r.ptr == s.data() + s.size();
 }
-ModeTuning klwTuning() { return tuning(false); }
-ModeTuning tdcsTuning() { return tuning(true); }
+
+bool unhex(const std::string& s, std::vector<uint8_t>& out) {
+    if (s.empty() || s.size() % 2 != 0 || s.size() > 514) return false;
+    auto value = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
+    out.clear();
+    for (size_t i = 0; i < s.size(); i += 2) {
+        const int hi = value(s[i]), lo = value(s[i + 1]);
+        if (hi < 0 || lo < 0) return false;
+        out.push_back(uint8_t(hi * 16 + lo));
+    }
+    return true;
+}
+
+} // namespace
+
+ModeTuning klwTuning() { return tuning(railway::kKlwStandard, "klw", "KLW", 866.2375); }
+ModeTuning tdcsTuning() { return tuning(railway::kTdcsStandard, "tdcs", "TDCS", 457.550); }
+
 struct RailwayReceiver::Impl {
-    explicit Impl(railway::Protocol p) : protocol(p) {}
     mutable std::mutex mu;
-    railway::Protocol protocol;
+    railway::Protocol protocol = railway::Protocol::Klw;
     RailwayTelemetry tel;
-    railway::Modem modem;
-    bool ready = false;
-    double offset = 0, lastPublish = 0, lastMessage = -1e9;
+    railway::IqDemod demod;
+    std::vector<railway::Message> found;
     std::function<void(const std::string&)> log;
+    double rate = 0, offset = 0, centre = 0, lastPublish = 0, lastMessage = -1e9;
+    bool ready = false;
+
+    void publish() {
+        const double now = demod.timeSec();
+        tel.timeSec = now;
+        tel.levelDb = float(demod.levelDb());
+        tel.cfoHz = demod.cfoHz();
+        tel.blocks = demod.syncWords();
+        tel.blocksBad = demod.failures();
+        tel.state = now - lastMessage < 30.0 ? 2 : 1;
+        tel.seq++;
+        lastPublish = now;
+    }
 };
-RailwayReceiver::RailwayReceiver(railway::Protocol p) : p_(std::make_unique<Impl>(p)) {}
+
+RailwayReceiver::RailwayReceiver(railway::Protocol protocol) : p_(std::make_unique<Impl>()) { p_->protocol = protocol; }
 RailwayReceiver::~RailwayReceiver() = default;
+
 void RailwayReceiver::configure(double rate) {
-    std::lock_guard<std::mutex> lock(p_->mu);
-    p_->ready = std::isfinite(rate) && rate >= klwTuning().minSampleRate;
-    if (p_->ready) p_->modem.configure(rate);
-    p_->tel.inputRate = rate; p_->tel.state = p_->ready ? 1 : 0; p_->tel.seq++;
-    p_->lastPublish = 0; p_->lastMessage = -1e9;
+    std::lock_guard<std::mutex> lk(p_->mu);
+    p_->rate = rate;
+    p_->ready = std::isfinite(rate) && rate >= 192000 && p_->demod.configure(rate);
+    p_->demod.setOffset(p_->offset);
+    p_->lastPublish = 0;
+    p_->lastMessage = -1e9;
+    p_->tel.inputRate = rate;
+    p_->tel.state = p_->ready ? 1 : 0;
+    p_->tel.seq++;
 }
-void RailwayReceiver::setSignalOffset(double hz) { std::lock_guard<std::mutex> lock(p_->mu); p_->offset = hz; p_->modem.setOffset(hz); }
-void RailwayReceiver::setCenterHz(double hz) { std::lock_guard<std::mutex> lock(p_->mu); p_->tel.centerHz = hz; }
-bool RailwayReceiver::ready() const { std::lock_guard<std::mutex> lock(p_->mu); return p_->ready; }
+
+void RailwayReceiver::setSignalOffset(double hz) {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    p_->offset = hz;
+    p_->demod.setOffset(hz);
+}
+
+void RailwayReceiver::setCenterHz(double hz) {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    p_->centre = hz;
+    p_->tel.centerHz = hz;
+}
+
+bool RailwayReceiver::ready() const {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    return p_->ready;
+}
+
 void RailwayReceiver::reset() {
-    std::lock_guard<std::mutex> lock(p_->mu);
-    p_->modem.reset(); p_->modem.setOffset(p_->offset);
-    const auto seq = p_->tel.seq; const double rate = p_->tel.inputRate, center = p_->tel.centerHz;
+    std::lock_guard<std::mutex> lk(p_->mu);
+    p_->demod.reset();
+    p_->lastPublish = 0;
+    p_->lastMessage = -1e9;
+    const uint64_t seq = p_->tel.seq;
     p_->tel = RailwayTelemetry();
-    p_->tel.seq = seq + 1; p_->tel.inputRate = rate; p_->tel.centerHz = center; p_->tel.state = p_->ready ? 1 : 0;
-    p_->lastPublish = 0; p_->lastMessage = -1e9;
+    p_->tel.seq = seq + 1;
+    p_->tel.inputRate = p_->rate;
+    p_->tel.centerHz = p_->centre;
+    p_->tel.state = p_->ready ? 1 : 0;
 }
+
 void RailwayReceiver::clearMessages() {
-    std::lock_guard<std::mutex> lock(p_->mu);
-    p_->tel.messages.clear(); p_->tel.dataValid = false; p_->tel.state = p_->ready ? 1 : 0; p_->lastMessage = -1e9; p_->tel.seq++;
+    std::lock_guard<std::mutex> lk(p_->mu);
+    p_->tel.messages.clear();
+    p_->tel.dataValid = false;
+    p_->tel.state = p_->ready ? 1 : 0;
+    p_->lastMessage = -1e9;
+    p_->tel.seq++;
 }
+
 void RailwayReceiver::feed(const cf32* iq, size_t n) {
     if (!iq || !n) return;
-    std::lock_guard<std::mutex> lock(p_->mu);
+    std::lock_guard<std::mutex> lk(p_->mu);
     if (!p_->ready) return;
-    std::vector<railway::Message> found; p_->modem.feed(iq, n, found);
-    for (auto& m : found) {
+    p_->found.clear();
+    p_->demod.feed(iq, n, p_->found);
+    bool added = false;
+    for (railway::Message& m : p_->found) {
         if (m.protocol != p_->protocol) continue;
-        m.wallTime = (int64_t)std::time(nullptr);
-        if (p_->tel.messages.size() >= 400) p_->tel.messages.pop_back();
-        p_->tel.messages.insert(p_->tel.messages.begin(), std::move(m)); p_->tel.blocksOk++;
-        p_->lastMessage = p_->modem.timeSec(); p_->tel.dataValid = true;
-        if (p_->log) p_->log(railwaySummary(p_->tel, p_->protocol == railway::Protocol::Tdcs ? "TDCS" : "KLW"));
+        m.wallTime = int64_t(std::time(nullptr));
+        p_->lastMessage = m.timeSec;
+        auto& list = p_->tel.messages;
+        if (list.size() >= kHistory) list.pop_back();
+        list.insert(list.begin(), std::move(m));
+        p_->tel.blocksOk++;
+        p_->tel.dataValid = true;
+        p_->tel.state = 2;
+        added = true;
+        if (p_->log) p_->log(railwaySummary(p_->tel, p_->protocol == railway::Protocol::Klw ? "KLW" : "TDCS"));
     }
-    const double now = p_->modem.timeSec();
-    if (!found.empty() || now - p_->lastPublish >= 0.25) {
-        p_->lastPublish = now; p_->tel.timeSec = now; p_->tel.levelDb = p_->modem.levelDb();
-        p_->tel.cfoHz = p_->modem.frequencyErrorHz();
-        p_->tel.blocks = p_->modem.syncs(); p_->tel.blocksBad = p_->modem.failures();
-        p_->tel.state = now - p_->lastMessage < 30 ? 2 : 1; p_->tel.seq++;
-    }
+    if (added || p_->demod.timeSec() - p_->lastPublish >= 0.25) p_->publish();
 }
+
 bool RailwayReceiver::telemetry(RailwayTelemetry& out, uint64_t lastSeq) {
-    std::lock_guard<std::mutex> lock(p_->mu); if (p_->tel.seq <= lastSeq) return false; out = p_->tel; return true;
+    std::lock_guard<std::mutex> lk(p_->mu);
+    if (p_->tel.seq <= lastSeq) return false;
+    out = p_->tel;
+    return true;
 }
+
+// Results file: "cir1", then one line per message: wall time, corrected bits, the frame in hex.
 std::string RailwayReceiver::saveResults() const {
-    std::lock_guard<std::mutex> lock(p_->mu); std::string s = "cir1\n";
-    const char* h = "0123456789abcdef";
+    std::lock_guard<std::mutex> lk(p_->mu);
+    static const char digits[] = "0123456789abcdef";
+    std::string s = "cir1\n";
     for (const auto& m : p_->tel.messages) {
-        s += std::to_string(m.wallTime) + '\t' + std::to_string(m.correctedBits) + '\t';
-        for (auto b : m.raw) { s += h[b >> 4]; s += h[b & 15]; } s += '\n';
+        s += std::to_string((long long)m.wallTime) + '\t' + std::to_string(m.correctedBits) + '\t';
+        for (uint8_t b : m.raw) {
+            s += digits[b >> 4];
+            s += digits[b & 15];
+        }
+        s += '\n';
     }
     return s;
 }
+
 bool RailwayReceiver::loadResults(const std::string& blob) {
     if (blob.compare(0, 5, "cir1\n") != 0) return false;
-    std::istringstream input(blob.substr(5)); std::string line; std::vector<railway::Message> messages;
-    while (std::getline(input, line) && messages.size() < 400) {
-        std::istringstream row(line); int64_t wall; int corrected; std::string raw, extra;
-        if (!(row >> wall >> corrected >> raw) || (row >> extra) || raw.size() > 514 || raw.size() % 2 || raw.find_first_not_of("0123456789abcdef") != std::string::npos || corrected < 0 || corrected > 258) return false;
-        std::vector<uint8_t> frame;
-        for (size_t i = 0; i < raw.size(); i += 2) frame.push_back(uint8_t(std::stoul(raw.substr(i, 2), nullptr, 16)));
+    std::lock_guard<std::mutex> lk(p_->mu);
+    std::vector<railway::Message> messages;
+    std::vector<uint8_t> frame;
+    for (size_t i = 5; i < blob.size() && messages.size() < kHistory;) {
+        const size_t end = std::min(blob.find('\n', i), blob.size());
+        const std::string line = blob.substr(i, end - i);
+        i = end + 1;
+        const size_t a = line.find('\t');
+        const size_t b = a == std::string::npos ? a : line.find('\t', a + 1);
+        if (b == std::string::npos) return false;
+        long long wall = 0;
+        int corrected = 0;
         railway::Message m;
-        if (!railway::parseFrame(frame, m) || m.protocol != p_->protocol) return false;
-        m.wallTime = wall; m.correctedBits = corrected; messages.push_back(std::move(m));
+        if (!number(line.substr(0, a), wall) || !number(line.substr(a + 1, b - a - 1), corrected) || corrected < 0 || corrected > 258) return false;
+        if (!unhex(line.substr(b + 1), frame) || !railway::parseFrame(frame, m) || m.protocol != p_->protocol) return false;
+        m.wallTime = wall;
+        m.correctedBits = corrected;
+        messages.push_back(std::move(m));
     }
-    std::lock_guard<std::mutex> lock(p_->mu);
-    p_->tel.messages = std::move(messages); p_->tel.dataValid = !p_->tel.messages.empty(); p_->tel.seq++; return true;
+    p_->tel.messages = std::move(messages);
+    p_->tel.dataValid = !p_->tel.messages.empty();
+    p_->tel.seq++;
+    return true;
 }
-void RailwayReceiver::setLogCallback(std::function<void(const std::string&)> cb) { std::lock_guard<std::mutex> lock(p_->mu); p_->log = std::move(cb); }
+
+void RailwayReceiver::setLogCallback(std::function<void(const std::string&)> cb) {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    p_->log = std::move(cb);
+}
+
 } // namespace dect2
