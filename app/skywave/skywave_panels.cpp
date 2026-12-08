@@ -36,6 +36,16 @@ std::string sUnits(double dbm) {
     else snprintf(b, sizeof b, "S%d", std::clamp((int)std::lround(9 + (dbm + 73) / 6), 0, 9));
     return b;
 }
+const char* kindName(const std::string& k) {
+    return k == "broadcast" ? tr("Broadcast") : k == "time" ? tr("Time") : k == "beacon" ? tr("Beacon") : k == "utility" ? tr("Utility")
+         : k == "bot" ? tr("Bot") : k == "player" ? tr("Player") : k == "satellite" ? tr("Satellite") : k == "repeater" ? tr("Repeater")
+         : k == "net" ? tr("Net") : k.c_str();
+}
+std::string modeName(std::string m) {
+    if (m == "linear") return "SSB";
+    for (char& c : m) c = (char)std::toupper((unsigned char)c);
+    return m;
+}
 
 }  // namespace
 
@@ -51,19 +61,23 @@ void stationsPanel(App& a) {
     std::vector<Row> v = rows();
     const std::string q = lower(s.filter);
     std::erase_if(v, [&](const Row& r) { return (s.kind && r.kind != ids[s.kind]) || (!q.empty() && lower(r.name).find(q) == std::string::npos); });
-    if (!ImGui::BeginTable("##skylist", 3, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_Sortable)) return;
+    if (!ImGui::BeginTable("##skylist", 4, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_Sortable)) return;
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableSetupColumn(tr("Station"), ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("00000.000").x);
-    ImGui::TableSetupColumn(tr("Signal"), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending, ImGui::CalcTextSize("S9+30 ").x);
+    // the fixed columns fit their header (with the sort arrow) as well as their widest value
+    const auto width = [](const char* head, const char* value) { return std::max(ImGui::CalcTextSize(head).x + ImGui::GetFontSize(), ImGui::CalcTextSize(value).x); };
+    ImGui::TableSetupColumn(tr("Mode"), ImGuiTableColumnFlags_WidthFixed, width(tr("Mode"), "RTTY"));
+    ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed, width("MHz", "00000.000"));
+    ImGui::TableSetupColumn(tr("Signal"), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending, width(tr("Signal"), "S9+30"));
     ImGui::TableHeadersRow();
     if (const ImGuiTableSortSpecs* sp = ImGui::TableGetSortSpecs(); sp && sp->SpecsCount) {
         const int col = sp->Specs[0].ColumnIndex;
         const bool up = sp->Specs[0].SortDirection == ImGuiSortDirection_Ascending;
         std::stable_sort(v.begin(), v.end(), [&](const Row& x, const Row& y) {
+            if (col == 3 && x.onAir != y.onAir) return x.onAir;   // by signal: what can be heard now always comes first
             const Row& l = up ? x : y;
             const Row& r = up ? y : x;
-            return col == 0 ? l.name < r.name : col == 1 ? l.hz < r.hz : l.dbm < r.dbm;
+            return col == 0 ? l.name < r.name : col == 1 ? l.mode < r.mode : col == 2 ? l.hz < r.hz : l.dbm < r.dbm;
         });
     }
     for (const Row& r : v) {
@@ -72,7 +86,14 @@ void stationsPanel(App& a) {
         ImGui::PushID(r.id.c_str());
         if (!r.onAir) ImGui::PushStyleColor(ImGuiCol_Text, kit::tokens().textDim);
         const char* label = r.id == "sat:geotv" ? tr("Satellite TV") : r.name.c_str();
-        if (ImGui::Selectable(label, s.selected == r.id, ImGuiSelectableFlags_SpanAllColumns)) {
+        // a long name wraps onto a second line instead of being cut off
+        const float nameW = ImGui::GetContentRegionAvail().x;
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const bool clicked = ImGui::Selectable("##row", s.selected == r.id, ImGuiSelectableFlags_SpanAllColumns, ImVec2(0, ImGui::CalcTextSize(label, nullptr, false, nameW).y));
+        if (r.km > 0) ImGui::SetItemTooltip("%s, %.0f km", kindName(r.kind), r.km);
+        else ImGui::SetItemTooltip("%s", kindName(r.kind));
+        ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), ImGui::GetFontSize(), at, ImGui::GetColorU32(ImGuiCol_Text), label, nullptr, nameW);
+        if (clicked) {
             s.selected = r.id;
             if (r.kind == "satellite" || r.kind == "repeater") {   // split: receive here, transmit on the input
                 for (const auto& x : s.snap.stations) if (x.id == r.id) { workSatellite(a, x, 200e3, r.kind == "repeater" || x.mode == "fm" ? "fm" : "usb"); break; }
@@ -90,6 +111,7 @@ void stationsPanel(App& a) {
             else ImGui::TextDisabled(tr("starts in %.0f min"), std::max(1.0, std::ceil(wait / 60)));
         }
         if (!r.upInRange) ImGui::TextDisabled("%s", tr("Out of range of its input"));
+        ImGui::TableNextColumn(); ImGui::TextUnformatted(modeName(r.mode).c_str());
         ImGui::TableNextColumn(); ImGui::Text("%.3f", r.hz / 1e6);
         ImGui::TableNextColumn(); ImGui::TextUnformatted(r.onAir ? sUnits(r.dbm).c_str() : "-");
         if (!r.onAir) ImGui::PopStyleColor();

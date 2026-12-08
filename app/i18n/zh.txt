@@ -12807,7 +12807,6 @@ Residential	居民区
 Rural	乡村
 Very quiet	非常安静
 Local noise	本地噪声
-Go on air	开始通联
 This installation has no Skywave engine.	此安装不包含 Skywave 引擎。
 Skywave is off in incognito.	无痕模式下 Skywave 已关闭。
 Online, %d players	在线，%d 位玩家
@@ -12826,7 +12825,6 @@ No microphone	没有麦克风
 This sample rate cannot be sent	无法发送此采样率
 OPEN SKYWAVE	打开 SKYWAVE
 Connect to Skywave?	连接到 Skywave？
-You need to connect to use Skywave.	需要连接才能使用 Skywave。
 Skywave	天波
 Broadcast	广播
 Utility	公用业务
@@ -12852,3 +12850,7 @@ Talk and listen with other people over a simulated sky, without a radio	在模�
 Only what lies within %.0f Hz either side of the middle gets through.	只有中心两侧各 %.0f Hz 以内的部分能够通过。
 The same number as SimTX's Bandwidth. 0: automatic.	与 SimTX 的 Bandwidth 数值相同。0：自动。
 This mode needs about %.0f Hz: part of it is cut off and it may not decode.	此模式大约需要 %.0f Hz：部分信号会被切掉，可能无法解码。
+Bot	机器人
+Player	玩家
+Repeater	中继台
+Net	网络通联
