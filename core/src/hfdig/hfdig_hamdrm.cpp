@@ -6,11 +6,13 @@
 #include "dect2/drm/drm_fft.h"
 #include "hfdig_hamdrm_int.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <deque>
 #include <map>
+#include <memory>
 
 namespace dect2 {
 
@@ -135,7 +137,8 @@ struct HfdigHamdrm::Impl {
         }
         run();
         // keep the buffer short
-        const int64_t keep = state == 0 ? 0 : symStart - bbBase - 400;
+        // during frame sync the last two frames are read again, so they have to stay
+        const int64_t keep = state == 0 ? 0 : symStart - bbBase - 400 - (state == 1 ? (int64_t)2 * g.ns * g.len() : 0);
         if (keep > 8192) { bb.erase(bb.begin(), bb.begin() + (long)keep); bbBase += keep; }
     }
 
