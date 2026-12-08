@@ -227,13 +227,30 @@ void skyConditions() {
     ImGui::EndTable();
 }
 
+// the user's own receive site always, and every other site that hears this station
+static void heardAt() {
+    const State& s = st();
+    if (s.snap.reach.list.empty()) return;
+    std::string line = std::string(tr("Heard at")) + ": ";
+    int n = 0;
+    for (const auto& r : s.snap.reach.list) {
+        const char* how = r.snrDb >= 10 ? tr("strong") : r.snrDb >= 0 ? tr("weak") : tr("not heard");
+        if (r.snrDb < 0 && r.site != s.setup.rxSite) continue;
+        std::string name = r.site;
+        for (const auto& x : s.snap.sites) if (x.id == r.site) name = x.name;
+        line += (n++ ? ", " : "") + name + " " + how;
+    }
+    if (!n) line += tr("not heard");
+    ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", line.c_str()); ImGui::PopTextWrapPos();
+}
+
 void txPanelBox(App& a) {
     State& s = st();
     const kit::Tokens& t = kit::tokens();
     ImGui::SeparatorText(tr("Transmit"));
-    const bool can = s.snap.canTransmit && s.snap.link == sw::LinkState::Online;
-    if (!can) ImGui::TextDisabled("%s", s.snap.signedIn ? tr("Not allowed on this frequency") : tr("Sign in to transmit"));
-    ImGui::BeginDisabled(!can);
+    const char* why = s.demo ? nullptr : skyWhyNot(s.snap);
+    const bool can = !why;
+    if (why) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", why); ImGui::PopTextWrapPos(); }
     ImGui::RadioButton(tr("Voice"), &s.txTab, 0); ImGui::SameLine();
     ImGui::RadioButton("CW", &s.txTab, 1);
     const float maxW = (float)sw::limitsFor(txHz(a)).maxPowerW;
@@ -241,24 +258,42 @@ void txPanelBox(App& a) {
     ImGui::SetNextItemWidth(-1);
     if (ImGui::SliderFloat("##skypower", &p, 1, maxW, "%.0f W", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp)) s.setup.powerW = p;
     if (ImGui::IsItemDeactivatedAfterEdit()) { save(); if (!s.demo) sw::Client::instance().configure(s.setup); }
+    // Space is the same as holding the button, from a fresh press outside a text field
+    static bool space = false;
+    if (ImGui::IsKeyPressed(ImGuiKey_Space, false) && !ImGui::GetIO().WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) space = true;
+    if (!ImGui::IsKeyDown(ImGuiKey_Space)) space = false;
     const ImVec2 big(-1, ImGui::GetFrameHeight() * 2);
-    const bool on = transmitting();
+    const bool on = transmitting() && (s.demo || s.snap.onAir);
     if (on) { ImGui::PushStyleColor(ImGuiCol_Button, t.error); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, t.error); ImGui::PushStyleColor(ImGuiCol_ButtonActive, t.error); }
-    ImGui::Button(on ? tr("ON AIR") : s.txTab == 0 ? tr("Hold to talk") : tr("Hold to key"), big);
-    const bool held = can && ImGui::IsItemActive();
+    ImGui::BeginDisabled(!can);
+    const std::string label = std::string(on ? tr("ON AIR") : s.txTab == 0 ? tr("Hold to talk") : tr("Hold to key")) + "###skyptt";
+    ImGui::Button(label.c_str(), big);
+    const bool held = can && (ImGui::IsItemActive() || space);
+    ImGui::EndDisabled();
     if (on) ImGui::PopStyleColor(3);
-    if (s.txTab == 0) { keyHold(a, false); pttHold(a, held); }
-    else {
+    if (s.txTab == 0) {
+        keyHold(a, false); pttHold(a, held);
+        if (talking() || sendingFile()) ImGui::ProgressBar(std::sqrt(txLevel()), ImVec2(-1, 5 * gUi), "");
+        if (sendingFile()) {
+            if (ImGui::Button(tr("Stop"), ImVec2(-1, 0))) stopTx();
+        } else {
+            ImGui::BeginDisabled(!can || transmitting());
+            if (ImGui::Button(tr("Send a file"), ImVec2(-1, 0))) sendFile(a, openFileDialog());
+            ImGui::EndDisabled();
+        }
+    } else {
         pttHold(a, false); keyHold(a, held);
         ImGui::SetNextItemWidth(-1);
         const bool enter = ImGui::InputTextWithHint("##skycw", tr("Type and press Enter"), s.cwText, sizeof s.cwText, ImGuiInputTextFlags_EnterReturnsTrue);
-        if (enter) { sendCw(a, s.cwText); s.cwText[0] = 0; }
+        if (enter && can) { sendCw(a, s.cwText); s.cwText[0] = 0; }
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.6f);
         ImGui::SliderInt("##skywpm", &s.wpm, 8, 35, "%d WPM");
+        if (ImGui::IsItemDeactivatedAfterEdit()) save();
         ImGui::SameLine();
         if (ImGui::Button(tr("Stop"), ImVec2(-1, 0))) stopTx();
     }
-    ImGui::EndDisabled();
+    if (!txMessage().empty()) { ImGui::PushTextWrapPos(0); ImGui::TextColored(t.error, "%s", tr(txMessage().c_str())); ImGui::PopTextWrapPos(); }
+    heardAt();
     ImGui::SetNextItemWidth(-1);
     if (ImGui::BeginCombo("##skymode", tr("Other modes in TX"), ImGuiComboFlags_HeightLarge)) {
         for (const auto& m : dect2::txModes())

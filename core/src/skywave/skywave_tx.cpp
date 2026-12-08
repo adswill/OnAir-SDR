@@ -55,7 +55,7 @@ public:
         if (!m) { err = "this mode cannot be transmitted by OnAir SDR"; return false; }
         const Snapshot s = Client::instance().snapshot();
         if (s.link != LinkState::Online) { err = "Skywave is not connected" + (s.reason.empty() ? std::string() : ": " + s.reason); return false; }
-        if (!s.canTransmit) { err = "Skywave does not allow this station to transmit yet"; return false; }
+        if (!s.canTransmit) { err = s.reason.empty() ? std::string("Listen only") : "Listen only: " + s.reason; return false; }
         rate_ = t.sampleRate > 0 ? t.sampleRate : 48000;
         // the generator puts the signal this far below the radio's centre; here it is moved back to the middle, so only its own width is sent
         shiftHz_ = txModeTuneOffsetHz(*m);

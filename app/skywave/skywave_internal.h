@@ -60,7 +60,12 @@ void splitCheck(const App& a);       // the dial left the downlink: split off
 
 // skywave_tx.cpp
 bool transmitting();
-void pttHold(App& a, bool down);      // microphone, upper sideband
+bool talking();                       // the microphone is on the air
+bool sendingFile();
+float txLevel();                      // the audio going out, 0 to 1
+const std::string& txMessage();       // why the last transmission did not start or was ended
+void pttHold(App& a, bool down);      // microphone, in the receiver's mode (USB, LSB, AM, FM)
+void sendFile(App& a, const std::string& path);   // a WAV file, the same way
 void keyHold(App& a, bool down);      // straight key
 void sendCw(App& a, const std::string& text);
 void stopTx();

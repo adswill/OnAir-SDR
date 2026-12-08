@@ -16,3 +16,5 @@ inline bool skyOffered() {
 bool& skyViewFlag();      // never saved; DECT2_SKYVIEW opens it (=demo fills it with sample data, =setup shows the first screen)
 void skyPanel(App& a);    // the body of the view
 void skyTick(App& a);     // every frame: microphone to the engine, and no transmission once the view is left
+// why this station cannot transmit now, translated, the same words in both tabs; nullptr: it can
+const char* skyWhyNot(const dect2::skywave::Snapshot& k);
