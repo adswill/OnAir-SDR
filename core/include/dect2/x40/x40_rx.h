@@ -27,7 +27,7 @@ enum Variant : int { RcPpm, Uvb76, Graves, Jove, Beacon, Em4100, UhfRfid, Qi, Fm
                FskModem,   // feat40-modes4: families 780 and up
                SsrInt,   // feat40-modes4: families 781 and up
                Dcr,      // feat40-dcr: family 782 (Japan digital convenience radio, ARIB STD-T98 vol. 3), docs/DCR-4.0.md
-               Xpa, Xpa2, Crowd36, F01, F06, Gw,   // feat40-rivet: the HF modes taken over from Rivet, families 370 - 375 (docs/RIVET-MODES-4.0.md)
+               Xpa, Xpa2, Crowd36, F01, F06, Gw,   // HF utility stations, families 370 - 375 (docs/RIVET-MODES-4.0.md)
                Gsc,   // feat41-gsc: Golay paging, family 330, docs/GSC-4.1.md
                Stl,   // feat41-stl: STL link (analogue studio-to-transmitter links), family 785, docs/STL-4.1.md
                Scada, // feat41-scada: SCADA radio telemetry (Modbus RTU, DNP3), family 862, docs/SCADA-4.1.md
