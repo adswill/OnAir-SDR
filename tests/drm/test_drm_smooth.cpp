@@ -136,12 +136,10 @@ int main() {
     // The regression thresholds: made-up sound (concealed or muted) and dropouts (silence or underrun) in seconds per minute, locks lost. Set at
     // about 1.5 times what the receiver measured when they were written (docs/DRM-AUDIT.md has both, and the numbers before the audit).
     // sro: the clock offset the receiver must report within 10 ppm (in fading channels the delay wanders; that must not read as a clock offset)
-    // secs: measure over this much signal instead of the survey's length. Near the edge a few bad frames decide the figure, and which frames they are
-    // depends on the bits sent as much as on the noise: over 40 noise seeds the typical 60 to 90 s run is clean, a few are not.
-    struct Reg { const char* name; double maxConceal, maxDropout; int maxLost = 0; int minResync = 0; double sro = 1e9; double secs = 0; };
+    struct Reg { const char* name; double maxConceal, maxDropout; int maxLost = 0; int minResync = 0; double sro = 1e9; };
     const Reg regs[] = {
         {"B 64-QAM AWGN 18 dB", 0.1, 0.05},
-        {"B 64-QAM AWGN 16 dB", 0.5, 0.3, 0, 0, 1e9, 300},
+        {"B 64-QAM AWGN 16 dB", 0.5, 0.3},
         {"B 16-QAM AWGN 10 dB", 0.3, 0.2},
         {"B 16-QAM AWGN 9 dB", 2.0, 1.0},
         {"C 16-QAM AWGN 14 dB", 0.1, 0.05},
@@ -154,7 +152,7 @@ int main() {
         {"D 16-QAM channel 6 20 dB", 0.3, 0.2},
         {"B 16-QAM Rayleigh 0.20 Hz 22 dB", 0.3, 0.2},
         {"B 16-QAM Rayleigh 2.00 Hz 22 dB", 1.0, 0.5},
-        {"B 16-QAM hole 0.3 s / 15 s", 0.5, 0.3, 0, 0, 1e9, 300},
+        {"B 16-QAM hole 0.3 s / 15 s", 0.5, 0.3},
         {"B 16-QAM hole 2.0 s / 15 s", 14.0, 10.0},
         {"B 16-QAM hole 5.0 s / 15 s", 26.0, 24.0},
         {"B 16-QAM 2 s zeros at 20 s", 4.0, 3.0},
@@ -170,11 +168,9 @@ int main() {
         const Case* c = nullptr;
         for (const Case& k : all) if (k.name == g.name) c = &k;
         if (!c) { jprintf("FAIL: no case '%s'\n", g.name); fails++; continue; }
-        Case k = *c;
-        if (g.secs > 0) k.secs = g.secs;
-        jobs.add([g, k] {
-            const Out o = runCase(k);
-            line(k, o);
+        jobs.add([g, c] {
+            const Out o = runCase(*c);
+            line(*c, o);
             CHECK(o.r.lockSecs > 0 && o.r.lockSecs < 6.5, "%s: lock after %.1f s", g.name, o.r.lockSecs);
             CHECK(o.conceal <= g.maxConceal, "%s: %.2f s/min made up (at most %.2f)", g.name, o.conceal, g.maxConceal);
             CHECK(o.l.dropoutSecsPerMin() <= g.maxDropout, "%s: %.2f s/min of dropouts (at most %.2f)", g.name, o.l.dropoutSecsPerMin(), g.maxDropout);
