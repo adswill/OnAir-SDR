@@ -8489,5 +8489,3 @@ RadioReference...	RadioReference...
 Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.	Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.
 User name	User name
 ZIP code	ZIP code
-DMR voice needs the AMBE+2 codec that you install (docs/CODECS.md).	La voix DMR nécessite le codec AMBE+2 que vous installez (docs/CODECS.md).
-encrypted (silent)	chiffré (silencieux)

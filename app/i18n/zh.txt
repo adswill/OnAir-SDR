@@ -12844,5 +12844,3 @@ This mode needs about %.0f Hz: part of it is cut off and it may not decode.	此�
 Audio clips OnAir SDR makes by itself, one per transmission, are deleted when the transmission was shorter than this. A recording you start and stop yourself as one file is kept. 0: keep everything.	OnAir SDR 自动生成的音频片段（每次发射一个），若该次发射短于此时长，将被删除。您自己开始和停止的单个文件录音会保留。0：全部保留。
 Delete clips shorter than (s)	删除短于此时长的片段（秒）
 Delete short clips	删除过短片段
-DMR voice needs the AMBE+2 codec that you install (docs/CODECS.md).	DMR 语音需要您自行安装 AMBE+2 编解码器（docs/CODECS.md）。
-encrypted (silent)	已加密（静音）

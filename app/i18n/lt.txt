@@ -9339,5 +9339,3 @@ Open Settings	Atidaryti nustatymus
 Bigger / smaller text	Didesnis / mažesnis tekstas
 Next window	Kitas langas
 Accessibility	Prieinamumas
-DMR voice needs the AMBE+2 codec that you install (docs/CODECS.md).	DMR balsui reikia AMBE+2 kodeko, kurį įdiegiate patys (docs/CODECS.md).
-encrypted (silent)	šifruota (nutildyta)
