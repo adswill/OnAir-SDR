@@ -64,6 +64,7 @@ running transmission's frequency, else the last one sent since the last `tune`, 
 ## Preset receive sites (ids)
 `namerica`, `samerica`, `europe`, `africa`, `mideast`, `asia`, `seasia`, `australia`, `russia`. The engine serves each as rtl_tcp on
 127.0.0.1 (ports 7370 to 7378 in that order, only rendering while a program is connected), so SDR++ and others can use them.
+Where another program already has a port, that site's `rtlPort` in `sites` is 0.
 
 ## Limits (enforced by OnAir, the engine and the server)
 Below 30 MHz: 500 kHz, 1500 W. Below 300 MHz: 5 MHz, 1000 W. Below 3 GHz: 10 MHz, 500 W. Above: 10 MHz, 50 W.

@@ -868,15 +868,14 @@ pub fn run(stream: TcpStream, ipc_token: &str) -> Result<(), &'static str> {
     });
     let hello = json!({"type": "hello", "token": ipc_token, "version": 1});
     out.send((KIND_JSON, hello.to_string().into_bytes())).map_err(|_| "socket")?;
-    let list: Vec<Value> = SITES.iter().map(|s| json!({"id": s.id, "name": s.name, "lat": s.lat, "lon": s.lon, "rtlPort": s.port})).collect();
+    let air = SharedAir::default();
+    let list = crate::rtl::serve_all(&SITES, &air);
     out.send((KIND_JSON, json!({"type": "sites", "list": list}).to_string().into_bytes())).map_err(|_| "socket")?;
 
     let (inbox, inbox_rx) = mpsc::channel();
     let tx = inbox.clone();
     thread::spawn(move || read_loop(reader, tx));
 
-    let air = SharedAir::default();
-    crate::rtl::serve_all(&air);
     let mut c = Control::new(out, inbox, air, server_url());
     events(&mut c, &inbox_rx);
     // End a running transmission and leave the server before going.
