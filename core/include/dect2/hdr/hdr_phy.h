@@ -84,6 +84,7 @@ public:
 private:
     std::vector<cf32> X_;
     std::vector<float> shape_;
+    std::vector<cf32> over_;     // pulses that reach into the next block
 };
 cf32 amQam64(int w);
 cf32 amQam16(int w);
