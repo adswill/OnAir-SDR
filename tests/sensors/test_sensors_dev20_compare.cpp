@@ -25,16 +25,5 @@ int main() {
         }
         CHECK(now == before, "protocol %u %s\n new: %s old: %s", f.num, f.code.c_str(), now.c_str(), before.c_str());
     }
-    for (const dev20::Frame& f : dev20::frames()) {
-        if (f.num != 178) continue;
-        const auto p = dev20::packets(f);
-        for (const std::string& code : {p[0], "{8}00" + p[1], p[1]}) {
-            rx.setProtocolsOnly({178});
-            std::vector<std::string> lines;
-            rx.decodeCode(code, &lines);
-            printf("PROBE 178 %s -> %s\n", code.c_str(), lines.empty() ? "" : lines[0].c_str());
-        }
-    }
-    CHECK(false, "probe");
     return testSummary("sensors_dev20_compare");
 }

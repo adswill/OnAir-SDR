@@ -155,9 +155,9 @@ int secOneEmit(const SecOne& first, const SecOne& second, const RecordSink& sink
 int secplusOne(BitRows& rows, const RecordSink& sink) {
     thread_local Pairing<SecOne> pairing;
     int n = 0, why = kRejectLength;
-    for (unsigned k = 0; k < rows.size(); k++) {
-        if (rows[k].size() < 84 || rows[k].size() > 130) continue;
-        const Row& row = rows[k];
+    // only the first row of a packet is read
+    if (!rows.empty() && rows[0].size() >= 84 && rows[0].size() <= 130) {
+        const Row& row = rows[0];
 
         static const uint8_t lowStart = 0x02, highStart = 0x07;
         unsigned from = 0;
