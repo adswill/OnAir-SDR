@@ -305,7 +305,7 @@ void mainScreen(App& a) {
     const float h = ImGui::GetContentRegionAvail().y;
     ImGui::BeginChild("##skyspec", ImVec2(0, std::floor(h * 0.55f)), 0, ImGuiWindowFlags_NoScrollbar);
     static float frac = 0.45f;
-    spectrumWaterfall(a, frac, true);
+    spectrumWaterfall(a, frac, true, true);
     ImGui::EndChild();
     mapPanel(a, ImGui::GetContentRegionAvail());
     ImGui::EndChild();
