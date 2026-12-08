@@ -1,0 +1,30 @@
+# Tests of the Skywave helper program (skywave-engine/, Rust). Runs when it changes, on all three desktop systems.
+name: Skywave engine
+
+on:
+  push:
+    paths: ['skywave-engine/**', '.github/workflows/skywave-engine.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: skywave-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: cargo test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Engine host
+        run: cargo test --locked --manifest-path skywave-engine/engine-host/Cargo.toml
+      - name: Simulation library
+        run: cargo test --manifest-path skywave-engine/Cargo.toml --features ws
