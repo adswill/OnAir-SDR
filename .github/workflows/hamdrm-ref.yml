@@ -1,0 +1,19 @@
+name: HamDRM reference vectors
+on:
+  push:
+    branches: [tmp-hamdrm-ref]
+permissions:
+  contents: read
+jobs:
+  gen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y qtbase5-dev libfftw3-dev
+      - run: cd .hamdrm-ref && timeout 600 bash run.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vectors
+          path: .hamdrm-ref/out
+          retention-days: 2
