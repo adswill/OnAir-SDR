@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The ATSC 3.0 programme guide (ESG, A/332), written from ATSC A/332 (Service Announcement) and the OMA BCAST Service Guide 1.0 it builds on:
-//   - the guide is a service of its own in the SLT (service category 4), delivered over ROUTE like the others: its S-TSID names LCT channels
-//     that carry the Service Guide Delivery Descriptor (SGDD, XML) and Service Guide Delivery Units (SGDU, binary), both usually gzipped;
-//   - an SGDU holds XML fragments: Service (a channel, with its major.minor number), Content (a programme: name, description, rating) and
-//     Schedule (which Content plays on which Service, and when: PresentationWindow start and end in NTP seconds);
-//   - EsgStore keeps the newest version of each fragment and joins them into programmes per SLT service id, in the EpgEvent form the TV
-//     guide already shows for DVB EIT and ATSC PSIP.
+// The electronic service guide of ATSC 3.0 (A/332), which uses the fragments and delivery structures of the OMA BCAST Service Guide:
+// Service Guide Delivery Units (binary, section 5.4.1.3) carry XML fragments, and a Service Guide Delivery Descriptor lists them.
+// Of the fragments, Service (a channel), Content (a programme) and Schedule (when a programme is on a channel) are read.
 #pragma once
 #include "atsc3_ip.h"
 #include "dect2/tv/ts.h"
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <mutex>
@@ -20,47 +17,42 @@
 namespace dect2 {
 namespace atsc3 {
 
-// The guide's service numbers in the TV guide (EpgEvent maps, EpgDb ServiceKey::sid): kGuideSidBase + the SLT service id. The remuxed
-// transport stream plays every service as its program 1, so the SLT ids cannot be used as they are; above 0xFFFF they meet no program number.
+// Keys of the ATSC 3.0 guide in the TV guide. A service is kGuideSidBase + its SLT service id, which is above every MPEG program
+// number; in the guide database a multiplex is {kGuideOnid, broadcast stream id}.
 constexpr int kGuideSidBase = 0x10000;
-// ... and in the guide database (EpgDb ServiceKey) a multiplex is {kGuideOnid, its broadcast stream id}: the SLT service ids of two
-// multiplexes may be the same, and the remuxed stream's own ids are the same for all of them.
 constexpr int kGuideOnid = 0xA330;
 
 struct SgFragment {
     uint32_t transportId = 0, version = 0;
-    int encoding = 0;   // 0 XML, others (SDP, MBMS USD, ...) are kept as they are and not read
-    int type = 0;       // for XML: 1 Service, 2 Content, 3 Schedule (OMA BCAST SG 5.4.1.4)
+    int encoding = 0;   // 0: XML; the other encodings are not read further
+    int type = 0;       // XML only: 1 Service, 2 Content, 3 Schedule
     std::string xml;
 };
-// Reads a decompressed SGDU (header, fragment table, payload). False when the unit is damaged; never reads past `size`.
+// An uncompressed delivery unit. False when a count or offset does not fit in `size`.
 bool parseSgdu(const uint8_t* data, size_t size, std::vector<SgFragment>& out);
 
 class EsgStore {
 public:
-    // A delivery object of the guide service: an SGDU or the SGDD, gzipped or not. Returns the number of fragments that were new or newer
-    // (0 for the SGDD, whose list of fragments is kept for complete()).
+    // A file of the guide service, gzip or plain: a delivery unit or a delivery descriptor. Returns how many fragments were new or newer.
     size_t pushObject(const std::vector<uint8_t>& data);
-    // The programmes per SLT service id, sorted by start time. A guide Service is matched to the SLT by its globalServiceID, or else by
-    // its major.minor channel number.
+    // Programmes by SLT service id, in start order. A guide channel is matched by globalServiceID, otherwise by its channel number.
     std::map<int, std::vector<EpgEvent>> events(const std::vector<SltService>& slt) const;
-    // Whether every fragment the delivery descriptors (SGDD) list has arrived: the guide is whole. False while no SGDD has come.
-    bool complete() const;
-    size_t fragments() const { std::lock_guard<std::mutex> lk(mu_); return services_.size() + contents_.size() + schedules_.size(); }
+    bool complete() const;      // a descriptor has arrived and every Service, Content and Schedule fragment it lists is held
+    size_t fragments() const;
     void clear();
-    static constexpr size_t kMaxFragments = 20000;   // a guide of a week for a few dozen channels is a few thousand
+    static constexpr size_t kMaxFragments = 20000;
 
 private:
-    struct Service { uint32_t version = 0; std::string globalId; int major = 0, minor = 0; };
-    struct Content { uint32_t version = 0; std::string title, text, lang; };
-    struct Window { std::string contentId; int64_t start = 0, end = 0; };
-    struct Schedule { uint32_t version = 0; std::string serviceId; std::vector<Window> windows; };
-    bool take(const SgFragment& f);   // under mu_
+    struct Channel { uint32_t version = 0; std::string globalId; int major = 0, minor = 0; };
+    struct Programme { uint32_t version = 0; std::string title, text, lang; };
+    struct Airing { std::string programmeId; int64_t start = 0, end = 0; };
+    struct Listing { uint32_t version = 0; std::string channelId; std::vector<Airing> airings; };
+    bool takeFragment(const SgFragment& f);   // mu_ held
     mutable std::mutex mu_;
-    std::map<std::string, Service> services_;     // by fragment id
-    std::map<std::string, Content> contents_;
-    std::map<std::string, Schedule> schedules_;
-    std::map<std::string, std::vector<std::string>> expected_;   // by SGDD id: the ids of the Service, Content and Schedule fragments it lists
+    std::map<std::string, Channel> channels_;       // all three by fragment id
+    std::map<std::string, Programme> programmes_;
+    std::map<std::string, Listing> listings_;
+    std::map<std::string, std::vector<std::string>> listed_;   // by descriptor id
 };
 
 } // namespace atsc3
