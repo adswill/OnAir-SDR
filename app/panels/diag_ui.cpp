@@ -3,6 +3,7 @@
 
 // Radio problems where the user looks: the listing error, a failed start, a frequency the radio cannot tune and the USB hints, all under the
 // radio picker, plus a "Copy diagnostics" button that puts what a bug report needs on the clipboard.
+#include "dect2/audio/clip_min.h"
 #include "dect2/common/incognito.h"
 #include "dect2/common/u8file.h"
 #include "dect2/source/gain.h"
@@ -315,6 +316,15 @@ void audioRecordUi(App& a, int part = 0) {
         if (ImGui::Checkbox(tr("Split"), &a.audioRecSplit)) plat::prefs().setB("audioRecSplit", a.audioRecSplit);
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("One file per transmission: a new file starts after 3 s of silence"));
+    }
+    flowNext(6 * gUi);
+    {
+        float sec = (float)dect2::clipmin::seconds();
+        ImGui::SetNextItemWidth(ImGui::CalcTextSize("000.0 s").x + 2 * ImGui::GetStyle().FramePadding.x);
+        if (ImGui::DragFloat("##clipmin", &sec, 0.1f, 0.f, 600.f, sec > 0 ? "%.1f s" : tr("off"), ImGuiSliderFlags_AlwaysClamp)) dect2::clipmin::setSeconds(sec);
+        if (ImGui::IsItemDeactivatedAfterEdit()) plat::prefs().setD("clipMinSec", dect2::clipmin::seconds());
+        ImGui::SameLine(); ImGui::TextUnformatted(tr("Delete short clips"));
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Audio clips OnAir SDR makes by itself, one per transmission, are deleted when the transmission was shorter than this. A recording you start and stop yourself as one file is kept. 0: keep everything."));
     }
     flowNext(6 * gUi);
     if (ImGui::Checkbox(tr("Keep recording"), &a.audioRecKeep)) plat::prefs().setB("audioRecKeep", a.audioRecKeep);

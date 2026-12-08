@@ -5,6 +5,7 @@
 // setting and per category, a marker for what differs from the default, and an Advanced foldout per category. The rows are in
 // settings_table.h; here each row is bound to the field that holds its value (the same fields the old menus use, saved by
 // app/state/prefs.cpp), so a row without a field is not shown. Docs: docs/SETTINGS.md.
+#include "dect2/audio/clip_min.h"
 #include "dect2/common/incognito.h"
 #include "a11y_options.h"
 #include "dect2/audio/dolby_audio.h"
@@ -146,6 +147,7 @@ const std::map<std::string, Bind>& binds() {
         SW_PTA("recNamePattern", dect2::setRecordingNamePattern(plat::prefs().getS("recNamePattern", ""))); SW_PI("recSplitMb", 0); SW_PI("recMinFreeMb", 200);
         SW_NBA("recSigmf", a.recSigmf, a.engine.setRecordSigmf(a.recSigmf));
         NB("audioRecFmt", a.audioRecFmt); NB("audioRecGate", a.audioRecGate); NB("audioRecSplit", a.audioRecSplit); NB("audioRecKeep", a.audioRecKeep);
+        m["clipMinSec"] = Bind{[](App&) -> double { return dect2::clipmin::seconds(); }, [](App&, double v) { dect2::clipmin::setSeconds(v); plat::prefs().setD("clipMinSec", dect2::clipmin::seconds()); }, nullptr, nullptr};
         SW_NBA("tvBufMb", a.tvBufMb, { a.engine.player().setBufferMB(a.tvBufMb); a.tvBufMb = a.engine.player().bufferMB(); });
         SW_PB("notifySystem", true); SW_PB("notifyBanner", true); SW_PI("notifyBannerSec", 10); SW_PB("notifySound", true); SW_PB("cueLock", false); SW_PB("cueLost", false); SW_PB("cueFound", false); SW_PB("cuePass", false); SW_PI("cueVol", 50); SW_PB("notifyQuiet", false); SW_PI("notifyQuietFrom", 1320); SW_PI("notifyQuietTo", 420);
         SW_PT("mapTileUrl"); SW_PI("mapCapMb", 500); SW_PB("mapKeepTiles", true); SW_PB("adsbMap", true);

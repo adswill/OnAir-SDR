@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/audio/clip_min.h"
 #include "dect2/common/incognito.h"
 #include "dect2/fastscan/record.h"
 #include "dect2/common/threadpool.h"
@@ -266,6 +267,12 @@ void RecorderBank::finish(Rec& r) {
     }
     fclose(r.f);
     r.f = nullptr;
+    // audio only (IQ slices are not clips); start() took a name that was free
+    if (!r.iqMode && r.tap.outRate() > 0 && dect2::clipmin::tooShort(r.bytes / 2.0 / r.tap.outRate())) {
+        std::error_code ec;
+        dect2::saveRemove(u8file(r.path), ec);
+        return;
+    }
     bytesDone_ += r.bytes;
     if (r.iqMode) {
         SigmfInfo i;

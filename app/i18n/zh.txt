@@ -12841,3 +12841,6 @@ Talk and listen with other people over a simulated sky, without a radio	在模�
 Only what lies within %.0f Hz either side of the middle gets through.	只有中心两侧各 %.0f Hz 以内的部分能够通过。
 The same number as SimTX's Bandwidth. 0: automatic.	与 SimTX 的 Bandwidth 数值相同。0：自动。
 This mode needs about %.0f Hz: part of it is cut off and it may not decode.	此模式大约需要 %.0f Hz：部分信号会被切掉，可能无法解码。
+Audio clips OnAir SDR makes by itself, one per transmission, are deleted when the transmission was shorter than this. A recording you start and stop yourself as one file is kept. 0: keep everything.	OnAir SDR 自动生成的音频片段（每次发射一个），若该次发射短于此时长，将被删除。您自己开始和停止的单个文件录音会保留。0：全部保留。
+Delete clips shorter than (s)	删除短于此时长的片段（秒）
+Delete short clips	删除过短片段
