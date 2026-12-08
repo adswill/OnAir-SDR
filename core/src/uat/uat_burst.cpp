@@ -313,7 +313,8 @@ void UatDemod::bitValues(size_t at, int nbits, double omega, double dc) {
     value_.resize((size_t)nbits);
     const size_t data = at + kSyncSpan;
     if (prefilter_ <= 0) {
-        for (int k = 0; k < nbits; k++) value_[k] = (float)(bit_[data + (size_t)k * kSps] - dc);
+        // one phase step in the middle of each bit, nothing averaged
+        for (int k = 0; k < nbits; k++) value_[k] = (float)(disc_[data + (size_t)k * kSps + kSps / 2] - dc / 3);
         return;
     }
     const Detector& det = detector();
