@@ -2818,3 +2818,6 @@ Merged own52-satdata, own52-dvbsx, own52-timing and own52-uat; credits reworded 
 ## 2026-12-08: integ-52 merges (atscmmt, railway, squelch)
 
 Merged own52-atscmmt, own52-railway and feat52-squelch: new ATSC 3.0 MMTP and service guide code, new LBJ / KLW / TDCS code, tone squelch (CTCSS / DCS) in the General receiver. Railway credits reworded as thanks. Checked by lint only; CI runs on the push.
+
+## 2026-12-09 Docker and Pi images without libfaad2
+libfaad2 removed from the Docker and Raspberry Pi image builds; docs/CODECS.md and the DAB panel say how to add it. Test: testWithoutFaad in test_dab_pad; the Pi image check refuses a preinstalled codec. codec2 varicode.c stays: it is part of the bundled codec2 library.

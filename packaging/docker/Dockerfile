@@ -10,7 +10,7 @@ ARG ONAIR_VERSION=5.2
 ARG TARGETARCH
 
 # The release .deb: it carries its own FFmpeg and the libraries of the radios OnAir drives itself; the SoapySDR modules add the rest.
-# libfaad2: the SBR and parametric stereo of DAB+ HE-AAC stations (found at run time). codec2 comes with OnAir; mbelib does not (docs/CODECS.md).
+# codec2 comes with OnAir. Codecs the user installs (libfaad2, mbelib, ...) are not in the image (docs/CODECS.md).
 # fonts-wqy-microhei: Chinese for the UI (one of the fonts OnAir looks for) in 5 MB, instead of the 90 MB of Noto CJK.
 # debs/ in the build context (the release workflow puts its own build there: the release is still a draft then, which has no anonymous download) wins over the download.
 RUN --mount=type=bind,source=.,target=/ctx set -eux; \
@@ -19,7 +19,7 @@ RUN --mount=type=bind,source=.,target=/ctx set -eux; \
     if ls /ctx/debs/onair_*_"$arch".deb >/dev/null 2>&1; then cp /ctx/debs/onair_*_"$arch".deb /tmp/onair.deb; else \
     curl -fsSL --retry 8 --retry-all-errors --retry-delay 30 -o /tmp/onair.deb \
       "https://github.com/adswill/OnAir-SDR/releases/download/v${ONAIR_VERSION}/onair_${ONAIR_VERSION}_${arch}.deb"; fi; \
-    apt-get install -y --no-install-recommends /tmp/onair.deb zenity soapysdr-module-all libfaad2 fonts-dejavu-core fonts-wqy-microhei; \
+    apt-get install -y --no-install-recommends /tmp/onair.deb zenity soapysdr-module-all fonts-dejavu-core fonts-wqy-microhei; \
     # Docker Engine (the base image can run Docker inside), the compiler tool chain, every locale at once (the one LANG names is
     # made at the start instead, init-onair) and Noto CJK. Matched by name so that the same list works on x86-64 and arm64.
     dpkg-query -W -f='${Package}\n' | grep -E '^(docker-ce(-cli)?|docker-(buildx|compose)-plugin|containerd\.io|iptables|nftables|cmake(-data)?|git(-man)?|locales-all|fonts-noto-cjk|(gcc|g\+\+)(-[0-9]+)?(-[a-z0-9_-]+-linux-gnu)?|lib(stdc\+\+|gcc)-[0-9]+-dev|libc6-dev|libc-dev-bin|linux-libc-dev|lib(asan|tsan|lsan|ubsan|hwasan)[0-9]+|binutils(-common|-[a-z0-9_-]+-linux-gnu)?|libbinutils|libgprofng0|libctf0|libctf-nobfd0|libsframe1)$' | xargs -r apt-get purge -y; \

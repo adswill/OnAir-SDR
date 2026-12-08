@@ -24,6 +24,7 @@ chk "onair user" bash -c "grep -q '^onair:' '$R/etc/passwd'"
 chk "hostname onair" grep -qx onair "$R/etc/hostname"
 chk "boot config template" test -f "$R/boot/firmware/onair-config.txt"
 chk "SoapySDR modules" bash -c "ls '$R'/usr/lib/*/SoapySDR/modules*/ | grep -q ."
+chk "no user-installed codec preinstalled (docs/CODECS.md)" bash -c "! ls '$R'/usr/lib/*/libfaad.so* '$R'/usr/lib/*/libfdk-aac.so* '$R'/usr/lib/*/libmbe*.so*"
 
 # run the first-boot script and the server inside the image (own hostname namespace: the runner's name must not change)
 UP="--userspec=onair:plugdev"
