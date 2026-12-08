@@ -369,17 +369,6 @@ jobs:
             printf '%s' "$NOTARY_API_KEY_P8_BASE64" | base64 -d > "$RUNNER_TEMP/notary.p8"
             { echo "ONAIR_NOTARY_KEY_FILE=$RUNNER_TEMP/notary.p8"; echo "ONAIR_NOTARY_KEY_ID=$NOTARY_KEY_ID"; echo "ONAIR_NOTARY_ISSUER=$NOTARY_ISSUER_ID"; } >> "$GITHUB_ENV"
           fi
-      # The Intel runner has little free disk: with the objects, their DWARF and the .dmg it ran out in hdiutil. Nothing removed here is used by the build.
-      - name: Free disk space (Intel runner)
-        if: matrix.arch == 'x86_64'
-        run: |
-          df -h /
-          keep=$(cd "$(xcode-select -p)/../.." && pwd -P)   # the selected Xcode stays
-          for x in /Applications/Xcode*.app; do
-            [ -L "$x" ] || [ "$(cd "$x" && pwd -P)" = "$keep" ] || sudo rm -rf "$x"
-          done
-          sudo rm -rf /Library/Developer/CoreSimulator/Caches /Library/Developer/CoreSimulator/Images "$HOME/Library/Developer/CoreSimulator" "$HOME/Library/Android/sdk"
-          df -h /
       - name: Build the app and the .dmg
         run: FFMPEG_PREFIX="$HOME/ffmpeg" tools/package/make_dmg.sh "${{ needs.version.outputs.ver }}"
       - name: Debug symbols

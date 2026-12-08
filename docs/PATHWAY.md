@@ -2796,4 +2796,4 @@ Cause: four mode table rows had no subtitle, and 5.1's tr(nullptr) returned null
 - iq_modes, tdscdma, ft4: no code change. Linux run 47984039379: iq_modes and the tdscdma row passed; ft4 failed "neg" this time ("snr" in the 5.2 full run), so that row varies between runs. v5.1 on the same runner read +6.0 dB on the ATSC centre bin of the clean signal, the same figure that failed 5.2.
 
 ## 2026-12-08: Intel Mac disk image "No space left on device"
-- `hdiutil create` failed in the x86_64 release job (5.2 builds). The job now removes unused Xcodes, simulators and the Android SDK on the Intel runner, clones the staging copy, and gives hdiutil an explicit temporary image size. `df -h` lines added around build, image and symbols.
+- Cause: not a full runner disk (107 GB free in the Intel job). `hdiutil create -srcfolder` sized its temporary image too small. `make_dmg.sh` now passes `-size` (staged size x 1.25 + 200 MB) and clones the staging copy. `df -h` lines added around build, image and symbols. Run 48008181725: both disk image jobs green.
