@@ -474,7 +474,7 @@ namespace {
 
 class RttyTestAudio : public HfdigTestAudio {
 public:
-    RttyTestAudio(int baudIdx, int shiftIdx, bool reverse, double lowToneHz, const char* text) {
+    RttyTestAudio(int baudIdx, int shiftIdx, bool reverse, double lowToneHz, const char* text, bool repeat = true) : repeat_(repeat) {
         const int bi = std::clamp(baudIdx, 0, kRttyBauds - 1), si = std::clamp(shiftIdx, 0, kRttyShifts - 1);
         step_ = kRttyBaudTable[bi] / kFs;
         const double lo = lowToneHz > 0 ? lowToneHz : 2125.0;
@@ -507,14 +507,24 @@ public:
     }
     void generate(float* out, size_t n) override {
         for (size_t i = 0; i < n; i++) {
+            if (done_) { out[i] = 0.f; continue; }
             rem_ -= step_;
-            while (rem_ <= 0) { idx_ = (idx_ + 1) % segs_.size(); rem_ += segs_[idx_].len; }
+            while (rem_ <= 0) { if (!repeat_ && idx_ + 1 == segs_.size()) { done_ = true; break; } idx_ = (idx_ + 1) % segs_.size(); rem_ += segs_[idx_].len; }
+            if (done_) { out[i] = 0.f; continue; }
             phase_ += segs_[idx_].mark ? markW_ : spaceW_;
             if (phase_ > 2 * kPi) phase_ -= 2 * kPi;
-            out[i] = 0.5f * (float)std::sin(phase_);
+            float g = 0.5f;
+            if (!repeat_) {   // one pass: 5 ms ramps, so that keying on and off does not click
+                if (made_ < 40) g *= (float)made_++ / 40.f;
+                if (idx_ + 1 == segs_.size()) g *= (float)std::min(1.0, rem_ / (40 * step_));
+            }
+            out[i] = g * (float)std::sin(phase_);
         }
     }
+    bool finished() const override { return done_; }
 private:
+    bool repeat_ = true, done_ = false;
+    int made_ = 0;
     struct Seg { bool mark; double len; };
     std::vector<Seg> segs_;
     size_t idx_ = 0;
@@ -527,8 +537,8 @@ std::unique_ptr<HfdigTestAudio> makeRttyTestAudio(const SynthConfig& cfg) {
     return std::make_unique<RttyTestAudio>(cfg.modeOpt[1], cfg.modeOpt[2], cfg.modeOpt[3] != 0, cfg.modeVal[0], kRttyTestText);
 }
 
-std::unique_ptr<HfdigTestAudio> makeRttyTxAudio(const std::string& text, int baudIdx, int shiftIdx, bool reverse, double lowToneHz) {
-    return std::make_unique<RttyTestAudio>(baudIdx, shiftIdx, reverse, lowToneHz, text.c_str());
+std::unique_ptr<HfdigTestAudio> makeRttyTxAudio(const std::string& text, int baudIdx, int shiftIdx, bool reverse, double lowToneHz, bool repeat) {
+    return std::make_unique<RttyTestAudio>(baudIdx, shiftIdx, reverse, lowToneHz, text.c_str(), repeat);
 }
 
 } // namespace dect2

@@ -154,7 +154,9 @@ struct TxRequest {
     SynthConfig synth;
     double bandwidthMhz = 8;       // DVB-T2 / DVB-T channel width
     TxTune tune;                   // frequency, gain, ...; sampleRate: 0 = automatic, positive = operator-requested TX Fs
-    bool loop = true;              // true: until stopped; false: one pass of onceSeconds, then it stops by itself
+    bool loop = true;              // repeat on/off. Off: a txModeRepeats() mode sends one complete message, the others run for onceSeconds; then it stops by itself
+    double repeatPauseSec = 0;     // txModeRepeats() modes with loop on: silence (no carrier) between two messages
+    int repeatCount = 0;           // and how many times the message goes out; 0 = until stopped
     double onceSeconds = 10;
     std::string callsign;          // FT8, APRS, D-STAR, M17, …
     std::string grid;              // Maidenhead (FT8 / WSPR)
@@ -220,6 +222,8 @@ std::string txVocoderNote(const TxModeSpec& m);
 bool txModeNeedsAudio(const TxModeSpec& m, const TxRequest& r);
 // A mode whose generator ends by itself (a message or a file sent a set number of times: KAPP, KAFT, KAWS). Into an IQ file it is written as fast as it is made.
 bool txModeFinite(const TxModeSpec& m);
+// A message mode whose generator sends one complete message when loop is off (RTTY, SSTV, the keyboard modes, CP16): loop / repeatPauseSec / repeatCount apply to it.
+bool txModeRepeats(const TxModeSpec& m);
 
 // FT8 / FT4 / WSPR / JT* message built from callsign, grid, dest, text and kind. Empty when those fields are empty (the demo stations are used).
 std::string txFtxMessage(const TxRequest& r);

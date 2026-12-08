@@ -84,6 +84,7 @@ public:
         sendChar(0);
         for (int ch : {13, 2, 13}) sendChar(ch);
     }
+    double tailSec() const override { return (4 * std::max(1, p_.depth) + 40) * (double)p_.symlen / p_.fs; }
     void next(std::vector<float>& out, TextSrc& src) override {
         if (pending_.empty()) sendChar(src.next());
         const std::vector<float> v = std::move(pending_);

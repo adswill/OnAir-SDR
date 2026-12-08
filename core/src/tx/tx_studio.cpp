@@ -77,7 +77,8 @@ bool studioGenerate(const TxModeSpec& mode, const TxRequest& rin, double rateHz,
     r.videoSrc = 0;
     r.pullAudio = nullptr;
     r.pullVideo = nullptr;
-    r.loop = false;
+    r.loop = txModeRepeats(mode) && mode.stdMode == 27 && mode.variant != 1;   // the keyboard modes and RTTY fill the asked length with the text, as before
+    r.repeatCount = 0; r.repeatPauseSec = 0;
     if (rateHz <= 0) rateHz = txRequestRate(mode, r, TxRateLimits{});
     if (rateHz <= 0) { err = "no sample rate"; return false; }
     r.tune.sampleRate = rateHz;

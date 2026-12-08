@@ -48,7 +48,7 @@ std::vector<RttyAutoHyp> rttyAutoAnalyse(const float* audio, size_t n, int maxHy
 
 class HfdigTestAudio;
 // Custom RTTY audio (8000 Hz). Empty text sends kRttyTestText. reverse: the mark is the upper tone. USB/LSB is the HF mixer, not this flag.
-std::unique_ptr<HfdigTestAudio> makeRttyTxAudio(const std::string& text, int baudIdx, int shiftIdx, bool reverse, double lowToneHz = 2125);
+std::unique_ptr<HfdigTestAudio> makeRttyTxAudio(const std::string& text, int baudIdx, int shiftIdx, bool reverse, double lowToneHz = 2125, bool repeat = true);   // repeat false: once, then finished()
 
 struct HfdigRttyTelemetry {
     int state = 0;                   // 0 searching for a signal, 1 locked to a pair of tones, 2 receiving characters

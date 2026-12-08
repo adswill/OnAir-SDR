@@ -382,6 +382,10 @@ std::string txVocoderNote(const TxModeSpec& m) {
 
 bool txModeFinite(const TxModeSpec& m) { return m.id && (std::string(m.id) == "kapp" || std::string(m.id) == "kaft" || std::string(m.id) == "kavb" || std::string(m.id) == "kaws" || std::string(m.id) == "esubghz" || std::string(m.id) == "cp16" || std::string(m.id) == "meshcore" || std::string(m.id) == "winlinkpkt" || std::string(m.id) == "winlinkardop"); }
 
+bool txModeRepeats(const TxModeSpec& m) {
+    return m.stdMode == 882 || (m.stdMode == 27 && (m.variant == 0 || m.variant == 1 || (m.variant >= 26 && m.variant <= 31)));
+}
+
 bool txModeNeedsAudio(const TxModeSpec& m, const TxRequest& r) {
     if (r.carrierTune) return false;
     const std::string id = m.id ? m.id : "";
@@ -487,6 +491,42 @@ private:
     ExactResampler rs_;
     std::vector<cf32> pending_, in_buf_;
     size_t pos_ = 0;
+};
+
+// One message again and again: when the one-pass generator has finished, silence (no carrier) for the pause, then a new one
+class RepeatGen : public TxGenerator {
+public:
+    using Make = std::function<std::unique_ptr<TxGenerator>()>;
+    RepeatGen(std::unique_ptr<TxGenerator> first, Make make, double pauseSec, int count)
+        : g_(std::move(first)), make_(std::move(make)), rate_(g_->sampleRate()), count_(count),
+          pause_((uint64_t)(std::max(0.0, std::min(86400.0, pauseSec)) * rate_)) {}
+    double sampleRate() const override { return rate_; }
+    bool finished() const override { return done_; }
+    void generate(cf32* out, size_t n) override {
+        const size_t piece = std::max<size_t>(64, (size_t)(rate_ * 0.01));   // the end of a message is found to within 10 ms
+        for (size_t i = 0; i < n;) {
+            size_t k = std::min(piece, n - i);
+            if (done_ || silence_ > 0) {
+                if (!done_) { k = (size_t)std::min<uint64_t>(k, silence_); silence_ -= k; }
+                std::fill(out + i, out + i + k, cf32(0.f, 0.f));
+            } else {
+                g_->generate(out + i, k);
+                if (g_->finished()) {
+                    if (count_ > 0 && ++passes_ >= count_) done_ = true;
+                    else if (auto next = make_()) { g_ = std::move(next); silence_ = pause_; }
+                    else done_ = true;
+                }
+            }
+            i += k;
+        }
+    }
+private:
+    std::unique_ptr<TxGenerator> g_;
+    Make make_;
+    double rate_;
+    int count_, passes_ = 0;
+    uint64_t pause_, silence_ = 0;
+    bool done_ = false;
 };
 
 // moves a generator's signal: what sits at shiftHz comes out at 0 Hz
@@ -890,6 +930,14 @@ static std::unique_ptr<TxGenerator> makeSlowTxGenerator(const TxModeSpec& m, con
 }
 
 std::unique_ptr<TxGenerator> makeTxGenerator(const TxModeSpec& m, const TxRequest& r, double rateHz, std::string& err) {
+    if (r.loop && txModeRepeats(m)) {
+        auto one = std::make_shared<TxRequest>(r);
+        one->loop = false;
+        auto first = makeTxGenerator(m, *one, rateHz, err);
+        if (!first) return nullptr;
+        const_cast<TxRequest&>(r).fileNote = one->fileNote;
+        return std::make_unique<RepeatGen>(std::move(first), [m, one, rateHz] { std::string e; return makeTxGenerator(m, *one, rateHz, e); }, r.repeatPauseSec, r.repeatCount);
+    }
     if (r.anyRate && rateHz > 0) {
         const double own = txListenerRate(0, txMinRateHz(m, r, true));   // at least 48 kHz, and at least what the mode needs
         if (rateHz < own - 0.5) return makeSlowTxGenerator(m, r, own, rateHz, err);
@@ -1411,6 +1459,7 @@ bool TxSession::start(std::unique_ptr<TxSink> sink, const TxRequest& r, const Tx
     }
     char b[400];
     snprintf(b, sizeof b, "%s %s on %s, %.3f Msps, gain %.1f dB%s, %s", dry_ ? "TEST (no RF)" : sink_->name() == "Skywave" ? "SKYWAVE (simulator)" : "TRANSMITTING", mode->name, mhzText(r.tune.centerHz).c_str(), rate_ / 1e6, r.tune.gainDb, r.tune.ampOn ? " + amplifier" : "",
+             txModeRepeats(*mode) ? (!r.loop ? "one message" : r.repeatCount > 0 ? "repeated" : "until stopped") :
              r.loop ? "until stopped" : (std::to_string(r.onceSeconds).substr(0, std::to_string(r.onceSeconds).find('.') + 2) + " s, one pass").c_str());
     note(b);
     if (req_.anyRate && rate_ < txMinRateHz(*mode, req_, true)) {
@@ -1442,7 +1491,9 @@ void txOutputStage(const TxRequest& r, cf32* x, size_t n, uint64_t firstSample, 
 }
 
 void TxSession::generatorLoop() {
-    uint64_t limit = req_.loop ? ~0ull : (uint64_t)(std::max(0.1, req_.onceSeconds) * rate_);
+    const TxModeSpec* spec = txModeById(req_.modeId);
+    uint64_t limit = req_.loop || (spec && txModeRepeats(*spec)) ? ~0ull :   // a message mode ends after its message, however long that is
+                      (uint64_t)(std::max(0.1, req_.onceSeconds) * rate_);
     if (const double tot = txTimeoutSec(req_); tot > 0) {   // the operator's timeout timer (tx_control.h): ends any transmission, with the key-down fade
         const uint64_t totN = (uint64_t)std::max<double>(1.0, tot * rate_);
         if (totN < limit) { limit = totN; note("timeout timer: the transmission ends after " + std::to_string((int)std::lround(tot)) + " s"); }

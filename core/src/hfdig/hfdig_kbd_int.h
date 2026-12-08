@@ -105,18 +105,20 @@ inline unsigned grayCode(unsigned b) { return b ^ (b >> 1); }
 inline unsigned binaryCode(unsigned g) { for (unsigned s = 16; s; s >>= 1) g ^= g >> s; return g; }
 
 // ------------------------------------------------------------------ transmitters
-// Characters for a modulator: the text, repeated; `pos` counts what was taken
+// Characters for a modulator: the text, repeated (once: then NULs, with `done` set); `pos` counts what was taken
 struct TextSrc {
     std::string text;
     size_t pos = 0;
     uint64_t sent = 0;
-    int next() { if (text.empty()) return 0; const int c = (uint8_t)text[pos]; pos = (pos + 1) % text.size(); sent++; return c; }
+    bool once = false, done = false;
+    int next() { if (text.empty() || done) { done = once; return 0; } const int c = (uint8_t)text[pos]; pos = (pos + 1) % text.size(); sent++; done = once && pos == 0; return c; }
 };
 // A modulator produces the audio of the text, a piece at a time (a symbol or a block), at the centre it was made for, and has no
 // clock error; Tx adds the lead-in, the clock error and the amplitude.
 struct Modulator {
     virtual ~Modulator() = default;
     virtual void next(std::vector<float>& out, TextSrc& src) = 0;   // append audio (the amplitude about +-1)
+    virtual double tailSec() const { return 0; }                    // idle audio needed after the last character before it can be decoded (interleavers)
     virtual void finish(std::vector<float>&) {}                     // the burst ends here: append the tail (and the end tones of Olivia)
 };
 std::unique_ptr<Modulator> makeOliviaMod(const KbdConfig& c, double centreHz);

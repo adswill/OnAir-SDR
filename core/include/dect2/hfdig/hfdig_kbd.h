@@ -134,6 +134,7 @@ struct KbdTxConfig {
     double offsetHz = 0;                // added to the centre
     double clockPpm = 0;                // sample clock error of the transmitter
     double amp = 0.5;                   // peak
+    bool repeat = true;                 // false: the text once, the end of the burst, then finished()
     double pauseSec = 0;                // silence after each pass of the text
     double leadSec = 0.3;
     // MFSK: a picture sent once, after `pictureAfterChars` characters of the text (fldigi's transmitter: header, flush, prologue, pixels, flush)

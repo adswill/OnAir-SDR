@@ -437,7 +437,7 @@ std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& m, const TxReque
             return makeHfdigSynthFromAudio(std::move(audio), s, rate, r.variant == 1);
         }
         if (which == 0) {
-            auto audio = makeRttyTxAudio(r.text, r.baudIdx, r.shiftIdx, r.reverse, std::max(100.0, r.o("rtty.markHz", 2125)));
+            auto audio = makeRttyTxAudio(r.text, r.baudIdx, r.shiftIdx, r.reverse, std::max(100.0, r.o("rtty.markHz", 2125)), r.loop);
             return makeHfdigSynthFromAudio(std::move(audio), s, rate, r.variant == 1);
         }
         if (which >= 26 && which <= 31) {
@@ -454,6 +454,7 @@ std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& m, const TxReque
             }
             k.cfg.autoParams = false;
             k.cfg.edgeTones = ham::kbdEdgeTones();   // the same switch as the ham keyboard (Settings, ham.oliviaEdgeTones)
+            k.repeat = r.loop;
             auto audio = makeKbdTx(k);
             // the sideband is the mode's own key kbd.lsb, not r.variant: that is another payload's field (the RTTY sideband, the PSK variant, the SSTV
             // mode), which put the signal on the lower sideband, below the dial, whenever it was 1 (#225)
@@ -474,7 +475,7 @@ std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& m, const TxReque
             return nullptr;
         }
         if (which == 1) {   // SSTV
-            if (r.file.empty() && r.callsign.empty() && r.text.empty()) return nullptr;
+            if (r.loop && r.file.empty() && r.callsign.empty() && r.text.empty()) return nullptr;   // one pass: the test picture once, not the endless demo
             const auto& info = sstvModeInfo(std::max(0, r.variant));
             std::vector<uint8_t> rgb;
             if (!loadPpm(r.file, info.width, info.height, rgb)) sstvTestPicture(info.width, info.height, rgb);

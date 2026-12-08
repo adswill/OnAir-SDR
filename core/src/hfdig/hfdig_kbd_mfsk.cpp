@@ -74,6 +74,7 @@ public:
         preBits_ = longMode_ ? 0 : p_.preamble / 3;
         started_ = false;
     }
+    double tailSec() const override { return (p_.symbits * p_.depth + 30) * (double)p_.symlen / p_.fs; }
     void next(std::vector<float>& out, TextSrc& src) override {
         // send bits until one symbol has gone out
         const uint64_t before = symbols_;

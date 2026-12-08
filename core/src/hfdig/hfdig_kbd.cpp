@@ -343,13 +343,30 @@ public:
         default: mod_ = kbd::makeHellMod(k, centre); break;
         }
         src_.text = c.text;
+        src_.once = !c.repeat;
+        tail_ = mod_ ? mod_->tailSec() : 0;
         raw_.assign((size_t)(c.leadSec * kbd::kFs), 0.f);
         // normalise the amplitude: the modulators send about +-1 at the peak; the first symbols tell
     }
     void generate(float* out, size_t n) override {
         const double step = 1.0 + c_.clockPpm * 1e-6;
         for (size_t i = 0; i < n; i++) {
-            while ((size_t)pos_ + 2 >= raw_.size()) { if (mod_) mod_->next(raw_, src_); else raw_.push_back(0); }
+            while ((size_t)pos_ + 2 >= raw_.size()) {
+                if (over_) { std::fill(out + i, out + n, 0.f); return; }
+                if (!mod_) { raw_.push_back(0); continue; }
+                if (ended_) { over_ = true; std::fill(out + i, out + n, 0.f); return; }
+                if (src_.done && tail_ <= 0) {   // one pass: the end of the burst, then a second of silence so that the receiver has all of it
+                    mod_->finish(raw_);
+                    raw_.insert(raw_.end(), (size_t)kbd::kFs, 0.f);
+                    ended_ = true;
+                    break;
+                }
+                const bool wasDone = src_.done;
+                const size_t before = raw_.size();
+                mod_->next(raw_, src_);
+                if (wasDone) tail_ -= (double)(raw_.size() - before) / kbd::kFs;
+            }
+            if (ended_ && (size_t)pos_ + 2 >= raw_.size()) { over_ = true; std::fill(out + i, out + n, 0.f); return; }
             const size_t k = (size_t)pos_;
             const double fr = pos_ - (double)k;
             out[i] = (float)(c_.amp * ((1 - fr) * raw_[k] + fr * raw_[k + 1]));
@@ -357,7 +374,10 @@ public:
             if (pos_ > 16384) { const size_t drop = (size_t)pos_ - 8; raw_.erase(raw_.begin(), raw_.begin() + drop); pos_ -= (double)drop; }
         }
     }
+    bool finished() const override { return over_; }
 private:
+    double tail_ = 0;
+    bool ended_ = false, over_ = false;
     KbdTxConfig c_;
     std::unique_ptr<kbd::Modulator> mod_;
     kbd::TextSrc src_;
