@@ -10,6 +10,7 @@
 mod air;
 mod chan;
 mod control;
+mod extiq;
 mod frame;
 mod key;
 mod lists;

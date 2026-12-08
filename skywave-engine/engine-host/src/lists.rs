@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use crate::data::settings::Settings;
 use crate::data::station_rows::StationRow;
 use crate::air::{Air, OWN_ID};
-use crate::chan::{self, GEO_LON, GEO_SHIFT_HZ, GEO_UP, LEO, LEO_DOWN_HZ, LEO_UP_HZ};
+use crate::chan::{self, GEO_LON, GEO_SHIFT_HZ, GEO_TV_UP, GEO_UP, LEO, LEO_DOWN_HZ, LEO_UP_HZ};
 use crate::engine::world::{Net, NETS, NET_CONTROL_W};
 use crate::repeaters::REPEATERS;
 use crate::rx::noise_dbm;
@@ -93,7 +93,7 @@ fn entry(s: &Settings, id: String, name: &str, kind: &str, mode: &str, freq_hz: 
 
 /// The two relays. Beside the station fields: the uplink, where each end (`me` transmitting,
 /// the site receiving) sees them, and for the low orbit the next pass both ends share.
-fn satellites(s: &Settings, site: &Site, me: LatLon, unix: f64) -> [Value; 2] {
+fn satellites(s: &Settings, site: &Site, me: LatLon, unix: f64) -> [Value; 3] {
     use onair_skywave::space::satellite::{doppler_hz, look_angles, path_loss_db, position};
     let rx = LatLon::new(site.lat, site.lon);
     let at = chan::leo_time(unix);
@@ -103,10 +103,13 @@ fn satellites(s: &Settings, site: &Site, me: LatLon, unix: f64) -> [Value; 2] {
     let geo_el = chan::geo_elevation_deg(rx);
     let mut geo = entry(s, "sat:geo".into(), "Geostationary relay (up 2400.000-2400.500 MHz)", "satellite", "linear",
         GEO_UP.0 + GEO_SHIFT_HZ, LatLon::new(0.0, GEO_LON), 10.0, (geo_el > 0.0).then_some(-130.0));
+    let mut tv = entry(s, "sat:geotv".into(), "Geostationary TV transponder (up 2401.500-2409.500 MHz)", "satellite", "dvbs2",
+        GEO_TV_UP.0 + GEO_SHIFT_HZ, LatLon::new(0.0, GEO_LON), 10.0, (geo_el > 0.0).then_some(-130.0));
     let mut leo = entry(s, "sat:leo".into(), "Low-orbit FM repeater (up 145.990 MHz)", "satellite", "fm", LEO_DOWN_HZ, LatLon::new(lat, lon), LEO.eirp_w, down);
     leo["dopplerHz"] = json!(doppler_hz(&LEO, at, site.lat, site.lon).round());
     for (v, up, down_el, up_el) in [
         (&mut geo, GEO_UP.0, geo_el, chan::geo_elevation_deg(me)),
+        (&mut tv, GEO_TV_UP.0, geo_el, chan::geo_elevation_deg(me)),
         (&mut leo, LEO_UP_HZ, el, look_angles(&LEO, at, me.lat_deg, me.lon_deg).0),
     ] {
         v["uplinkHz"] = json!(up);
@@ -122,7 +125,7 @@ fn satellites(s: &Settings, site: &Site, me: LatLon, unix: f64) -> [Value; 2] {
         let after = (0..).map(|i| start + f64::from(i) * 15.0).take_while(|t| *t <= end).map(up);
         leo["maxElevationDeg"] = json!(round1(before.chain(after).fold(0.0, f64::max)));
     }
-    [geo, leo]
+    [geo, leo, tv]
 }
 
 /// The ground repeaters that reach the site; `upInRange`: the user's station reaches it.
@@ -290,7 +293,8 @@ mod tests {
             assert!(list.iter().all(|e| !e[k].is_null()), "{k}");
         }
         let sats: Vec<&Value> = list.iter().filter(|e| e["kind"] == "satellite").collect();
-        assert_eq!(sats.len(), 2);
+        assert_eq!(sats.len(), 3);
+        assert!(sats.iter().any(|e| e["id"] == "sat:geotv" && e["uplinkHz"] == 2_401.5e6));
         assert!(sats.iter().all(|e| e["uplinkHz"].is_number() && e["elevationDeg"].is_number() && e["upElevationDeg"].is_number()));
         assert!(sats.iter().any(|e| e["passStartUnix"].is_number()));
         let rpts: Vec<&Value> = list.iter().filter(|e| e["kind"] == "repeater").collect();

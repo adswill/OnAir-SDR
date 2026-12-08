@@ -19,6 +19,8 @@ use crate::repeaters::{self, Repeater};
 use crate::sites::{Site, RX_HEIGHT_M};
 
 pub const GEO_UP: (f64, f64) = (2_400.0e6, 2_400.5e6);
+/// The wideband (television) window of the same satellite.
+pub const GEO_TV_UP: (f64, f64) = (2_401.5e6, 2_409.5e6);
 pub const GEO_SHIFT_HZ: f64 = 8_089.5e6;
 pub const LEO_UP_HZ: f64 = 145.990e6;
 pub const LEO_DOWN_HZ: f64 = 437.800e6;
@@ -99,6 +101,22 @@ pub fn limits(freq_hz: f64) -> (f64, f64) {
     }
 }
 
+/// Whether a transmit frequency goes up to the geostationary satellite.
+pub fn via_geo(freq_hz: f64) -> bool {
+    [GEO_UP, GEO_TV_UP].iter().any(|w| freq_hz >= w.0 && freq_hz <= w.1)
+}
+
+/// Why a satellite input does not take a signal this wide.
+pub fn uplink_refusal(freq_hz: f64, bandwidth_hz: f64) -> Option<&'static str> {
+    if freq_hz >= GEO_UP.0 && freq_hz <= GEO_UP.1 && bandwidth_hz > 500e3 {
+        Some("The narrowband satellite uplink takes at most 500 kHz.")
+    } else if (freq_hz - LEO_UP_HZ).abs() <= LEO_UP_HALF_HZ && bandwidth_hz > 25e3 {
+        Some("The low-orbit FM repeater takes at most 25 kHz.")
+    } else {
+        None
+    }
+}
+
 /// Distance to the radio horizon between two antennas, km (4/3 earth).
 pub fn horizon_km(h1_m: f64, h2_m: f64) -> f64 {
     4.12 * (h1_m.max(1.0).sqrt() + h2_m.max(1.0).sqrt())
@@ -118,7 +136,7 @@ pub fn path(src: &Source, site: &Site, space: &SpaceWeather, unix: f64) -> Optio
     let rx_pos = LatLon::new(site.lat, site.lon);
     let km = great_circle_km(src.pos, rx_pos);
     let f_mhz = src.freq_hz / 1e6;
-    if src.freq_hz >= GEO_UP.0 && src.freq_hz <= GEO_UP.1 {
+    if via_geo(src.freq_hz) {
         // Flat transponder: level follows the uplink power, a quarter second away.
         let seen = geo_elevation_deg(src.pos) > 0.0 && geo_elevation_deg(rx_pos) > 0.0;
         return seen.then(|| Path {
@@ -215,6 +233,8 @@ mod tests {
         assert!(path(&src(2_400.25e6, 52.0, 5.0), find("namerica"), &s, w).is_none());
         // Nor can a station that does not see the relay get up to it.
         assert!(path(&src(2_400.25e6, 40.0, -105.0), find("europe"), &s, w).is_none());
+        let tv = path(&src(2_405.0e6, 52.0, 5.0), find("africa"), &s, w).unwrap();
+        assert_eq!((tv.freq_hz, tv.delay_s), (10_494.5e6, 0.25));
         assert!(geo_elevation_deg(LatLon::new(0.0, GEO_LON)) > 89.0);
         assert!((geo_elevation_deg(LatLon::new(52.22, 6.89)) - 28.0).abs() < 3.0);
     }

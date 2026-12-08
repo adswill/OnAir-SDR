@@ -58,6 +58,8 @@ const JOIN_WAIT: Duration = Duration::from_secs(10);
 enum Input {
     Json(Value),
     Iq(Vec<C>),
+    /// From another program on the IQ port; `None`: it stopped.
+    Ext(Option<Vec<C>>),
     /// Answer of the guest sign-in for this callsign.
     Guest(String, Result<String, Failure>),
     /// Body of `GET /sky`.
@@ -196,6 +198,9 @@ pub fn tx_meta(m: &Value, from: &str, station: &Station) -> Result<Meta, &'stati
     if !(bandwidth > 0.0 && bandwidth <= max_bw) {
         return Err("This signal is wider than the limit for its frequency.");
     }
+    if let Some(why) = crate::chan::uplink_refusal(freq, bandwidth) {
+        return Err(why);
+    }
     let rate = m["sampleRate"].as_f64().unwrap_or(48_000.0);
     let wide = m["wide"].as_bool().unwrap_or(false);
     if !wide && !(rate >= 1000.0 && rate <= MAX_IQ_RATE) {
@@ -330,6 +335,12 @@ struct Control {
     wanted_connect: bool,
     humans: u32,
     tx: Option<OwnTx>,
+    /// The running transmission comes from the IQ port.
+    ext: bool,
+    /// Refused or stopped: not keyed again until the program has stopped.
+    ext_blocked: bool,
+    /// 0: not listening.
+    iq_port: u16,
     /// Last transmit frequency since the last `tune`.
     sent_hz: Option<f64>,
     /// Wide transmissions announced to OnAir.
@@ -372,6 +383,9 @@ impl Control {
             wanted_connect: false,
             humans: 0,
             tx: None,
+            ext: false,
+            ext_blocked: false,
+            iq_port: 0,
             sent_hz: None,
             wide: HashSet::new(),
             weather: None,
@@ -585,6 +599,10 @@ impl Control {
             Err(e) => return self.error(e),
         };
         self.tx_stop();
+        // A new own wide signal is announced afresh.
+        if self.wide.remove(&OWN_ID) {
+            self.say(json!({"type": "wideEnd", "id": OWN_ID.to_string()}));
+        }
         // A wide signal sends no samples, so its rate stays as it is.
         let up = Upload::new(meta.sample_rate, if meta.wide { meta.sample_rate } else { meta.bandwidth_hz });
         if let Some(r) = &self.relay {
@@ -619,8 +637,33 @@ impl Control {
 
     /// Samples from OnAir. They replace the keyer, so a `cw` sent as samples is not doubled.
     fn tx_iq(&mut self, samples: Vec<C>) {
+        if self.ext {
+            return;
+        }
         if let Some(t) = self.tx.as_mut() {
             t.keyer = None;
+        }
+        self.send_samples(samples);
+    }
+
+    /// Samples from the IQ port key a transmission on the user's transmit frequency, unless
+    /// the app itself is transmitting.
+    fn ext_iq(&mut self, samples: Option<Vec<C>>) {
+        let Some(samples) = samples else {
+            if self.ext {
+                self.tx_stop();
+            }
+            self.ext_blocked = false;
+            return;
+        };
+        if self.ext_blocked || !self.can_transmit() || (self.tx.is_some() && !self.ext) {
+            return;
+        }
+        if self.tx.is_none() {
+            let hz = self.sent_hz.unwrap_or(self.centre_hz);
+            self.tx_start(&json!({"freqHz": hz, "sampleRate": crate::extiq::RATE, "bandwidthHz": crate::extiq::RATE, "modeId": "iq"}));
+            self.ext = self.tx.is_some();
+            self.ext_blocked = !self.ext;
         }
         self.send_samples(samples);
     }
@@ -640,6 +683,7 @@ impl Control {
 
     fn tx_stop(&mut self) {
         let Some(mut t) = self.tx.take() else { return };
+        self.ext = false;
         if let Some(r) = &self.relay {
             if let Some(b) = t.up.finish() {
                 r.send(Out::Chunk(b));
@@ -661,7 +705,10 @@ impl Control {
             }
             "txStart" => self.tx_start(m),
             "txKey" => self.tx_key(m["down"].as_bool().unwrap_or(false)),
-            "txStop" => self.tx_stop(),
+            "txStop" => {
+                self.ext_blocked |= self.ext;
+                self.tx_stop();
+            }
             "chat" => {
                 let channel = m["room"].as_str().and_then(|r| r.parse::<u8>().ok()).filter(|c| *c <= 9).unwrap_or(0);
                 let text = m["text"].as_str().unwrap_or("").to_string();
@@ -732,6 +779,7 @@ impl Control {
                     // Nothing is on air: drop it without a `txEnd`.
                     ("error", _) if m["code"] == "txRefused" => {
                         self.tx = None;
+                        self.ext_blocked |= std::mem::take(&mut self.ext);
                         self.air.lock().unwrap().end(OWN_ID);
                         self.error(m["text"].as_str().unwrap_or("The server refused the transmission."));
                     }
@@ -756,7 +804,8 @@ impl Control {
         let mut now = HashSet::new();
         let mut say = Vec::new();
         for (id, m) in air.on_air() {
-            if !m.wide || *id == OWN_ID {
+            // The own one comes back only from the satellite.
+            if !m.wide || (*id == OWN_ID && !crate::chan::via_geo(m.source.freq_hz)) {
                 continue;
             }
             let Some(p) = crate::chan::path(&m.source, self.site(), &air.weather, unix_now()) else { continue };
@@ -785,6 +834,7 @@ impl Control {
         self.retry(false);
         self.logs();
         if self.tx.as_ref().is_some_and(|t| t.started.elapsed() > MAX_TX_TIME) {
+            self.ext_blocked |= self.ext;
             self.tx_stop();
             self.error("A transmission can last 10 minutes at most.");
         }
@@ -837,6 +887,7 @@ impl Control {
         let smeter = f64::from(self.rx.smeter_dbm());
         self.say(json!({"type": "status", "link": link, "reason": reason, "reasonCode": reason_code, "callsign": self.call,
             "signedIn": self.token.is_some(), "canTransmit": self.can_transmit(), "onAir": self.tx.is_some(),
+            "externalTx": self.ext, "iqPort": self.iq_port,
             "playersOnline": self.humans, "smeterDbm": (smeter * 10.0).round() / 10.0, "rxSite": self.station.site}));
     }
 
@@ -914,6 +965,7 @@ fn events(c: &mut Control, rx: &Receiver<Input>) {
                 }
             }
             Ok(Input::Iq(s)) => c.tx_iq(s),
+            Ok(Input::Ext(s)) => c.ext_iq(s),
             Ok(Input::Guest(call, token)) => c.guest(&call, token),
             Ok(Input::Sky(b)) => c.new_sky(&b),
             Ok(Input::Closed) | Err(RecvTimeoutError::Disconnected) => return,
@@ -971,6 +1023,8 @@ pub fn run(stream: TcpStream, ipc_token: &str) -> Result<(), &'static str> {
     c.key_file = device_key_path();
     // SKYWAVE_TOKEN: a token made by hand, for servers without guest sign-in.
     c.by_hand = std::env::var("SKYWAVE_TOKEN").ok().filter(|t| !t.is_empty());
+    let ext = c.inbox.clone();
+    c.iq_port = crate::extiq::serve(crate::extiq::PORT, move |s| ext.send(Input::Ext(s)).is_ok());
     events(&mut c, &inbox_rx);
     // End a running transmission and leave the server before going.
     c.disconnect();
@@ -1088,6 +1142,68 @@ mod tests {
         };
         assert_eq!((status["link"].as_str(), status["reasonCode"].as_str()), (Some("offline"), Some("too-many-connections")));
         assert!(status["reason"].as_str().unwrap().contains("Too many"));
+    }
+
+    #[test]
+    fn satellite_inputs_refuse_what_is_too_wide() {
+        let st = Station::default();
+        let try_bw = |hz: f64, bw: f64| tx_meta(&json!({"freqHz": hz, "bandwidthHz": bw, "sampleRate": 1e7, "wide": true}), "A", &st).map(|_| ());
+        assert!(try_bw(2_400.25e6, 600e3).unwrap_err().contains("500 kHz"));
+        assert!(try_bw(145.99e6, 30e3).unwrap_err().contains("25 kHz"));
+        assert!(try_bw(2_400.25e6, 500e3).is_ok() && try_bw(145.99e6, 25e3).is_ok() && try_bw(2_405e6, 8e6).is_ok());
+    }
+
+    #[test]
+    fn the_sender_receives_its_own_television_from_the_satellite() {
+        let (mut c, out) = joined();
+        c.message(&json!({"type": "configure", "lat": 52.0, "lon": 5.0, "rxSite": "europe", "callsign": "N0ME"}));
+        (c.joined, c.token) = (true, Some("t".into()));
+        let start = |hz: f64| json!({"type": "txStart", "freqHz": hz, "bandwidthHz": 2e6, "sampleRate": 4e6, "wide": true, "modeId": "dvbs2"});
+        c.message(&start(2_405.0e6));
+        c.wide_signals();
+        let begun = said(&out, "wideBegin");
+        assert_eq!((begun.len(), begun[0]["freqHz"].as_f64()), (1, Some(10_494.5e6)));
+        // On the ground the sender does not get itself back.
+        c.message(&start(433.0e6));
+        c.wide_signals();
+        assert!(said(&out, "wideBegin").is_empty());
+    }
+
+    #[test]
+    fn another_program_keys_a_transmission_under_the_usual_rules() {
+        let (mut c, out) = joined();
+        let on = |c: &Control| {
+            c.status();
+            let s = said(&out, "status").remove(0);
+            (s["externalTx"] == true, s["onAir"] == true)
+        };
+        let chunk = || Some(vec![C::cis(0.0); 480]);
+        c.joined = false;
+        c.ext_iq(chunk());
+        assert_eq!(on(&c), (false, false), "not joined");
+        c.joined = true;
+        c.message(&json!({"type": "tune", "centerHz": 14.1e6}));
+        c.ext_iq(chunk());
+        assert_eq!(on(&c), (true, true));
+        assert_eq!(c.tx.as_ref().unwrap().meta.source.freq_hz, 14.1e6);
+        c.ext_iq(None);
+        assert_eq!(on(&c), (false, false));
+        // The app's own transmission is never replaced.
+        c.message(&json!({"type": "txStart", "freqHz": 7.1e6, "modeId": "usb"}));
+        c.ext_iq(chunk());
+        assert_eq!(on(&c), (false, true));
+        c.message(&json!({"type": "txStop"}));
+        // A refusal is said once and holds until the program stops.
+        c.message(&json!({"type": "tune", "centerHz": 145.99e6}));
+        c.ext_iq(chunk());
+        c.ext_iq(chunk());
+        assert_eq!(said(&out, "error").len(), 1);
+        c.ext_iq(None);
+        c.message(&json!({"type": "tune", "centerHz": 14.1e6}));
+        c.ext_iq(chunk());
+        c.relay_event(Event::Json(json!({"type": "error", "code": "txRefused", "text": "Daily airtime used."})));
+        c.ext_iq(chunk());
+        assert_eq!(on(&c), (false, false));
     }
 
     #[test]
