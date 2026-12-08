@@ -84,7 +84,7 @@ struct HfdigHamdrm::Impl {
     int misses = 0, occGuess = 1;
     std::deque<Sym> syms;
     std::deque<Cells> il;                // the cell deinterleaver
-    int ilKey = -1;
+    int ilKey = -1, newKey = -1;         // parameters in use; others seen in the last frame
     std::unique_ptr<drm::MlcCode> code;
     int codeKey = -1;
     char call[9] = {};
@@ -266,7 +266,7 @@ struct HfdigHamdrm::Impl {
         cfo += bq * g.spacing;
         phase = 0; phaseAt = symStart;
         state = 2; symNo = 0; nextFrame = 0; misses = 0;
-        syms.clear(); il.clear(); ilKey = -1;
+        syms.clear(); il.clear(); ilKey = -1; newKey = -1;
         inUnit = false; continuity = -1;
         callHave = 0; callsign.clear();
         lockNo++;
@@ -450,6 +450,10 @@ struct HfdigHamdrm::Impl {
             scramble(fb, kFacBits);
             ok = facParse(fb, f);
         }
+        const int key = ((f.occ * 2 + f.shortIl) * 3 + f.qam) * 2 + f.prot;
+        // the FAC has only a CRC-8, so noise or a fade passes it now and then: other parameters count when two frames in a row say so
+        if (ok && ilKey >= 0 && key != ilKey && key != newKey) { newKey = key; ok = false; }
+        else if (ok) newKey = -1;
         if (!ok) { tel.framesBad++; il.clear(); inUnit = false; return; }
         occGuess = f.occ;
         const Layout& Lc = layoutOf(mode, f.occ);
@@ -460,7 +464,6 @@ struct HfdigHamdrm::Impl {
             callsign.clear();
             for (char c : call) if (c > 32 && c < 127) callsign += c;
         }
-        const int key = ((f.occ * 2 + f.shortIl) * 3 + f.qam) * 2 + f.prot;
         if (key != ilKey) { il.clear(); ilKey = key; inUnit = false; }
         il.emplace_back();
         equalise(H, Lc.msc, Lc.g.kmin, il.back());
