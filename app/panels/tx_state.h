@@ -44,6 +44,8 @@ struct TxUi {
     bool gainSet = false, ampOn = false, loop = true;
     int txCh = 0;                            // 0 = TX1. Shown when the radio has, or may have, more than one output
     int onceSeconds = 10;
+    double repeatPauseSec = 0;               // txModeRepeats() modes: silence between two messages, and how many go out (0 = until stopped); saved
+    int repeatCount = 0;
     bool view = false;                       // TX view (never saved)
     bool claimed = false, askNotice = false;
     std::string error, radioName, modeName, fileNote;

@@ -155,7 +155,10 @@ void schedulePanel(TxUi& s, bool running) {
         rowLabel(tr("Times in all"), tr("How many transmissions the schedule makes, the first included. 0: until Stop is pressed."));
         if (ImGui::InputInt("##txschedn", &s.schedCount, 0, 0)) { s.schedCount = std::max(0, s.schedCount); ch = true; }
         const auto tot = s.pv.find("tx.totSec");
-        if (s.loop && (tot == s.pv.end() || tot->second <= 0)) ImGui::TextDisabled("%s", tr("A repeat needs an end: turn off Repeat until stopped, or set the timeout timer."));
+        const TxModeSpec* m = txModeById(s.modeId);
+        const bool repeats = m && txModeRepeats(*m);
+        if (s.loop && !(repeats && s.repeatCount > 0) && (tot == s.pv.end() || tot->second <= 0))
+            ImGui::TextDisabled("%s", repeats ? tr("A repeat needs an end: turn off Repeat, set Times, or set the timeout timer.") : tr("A repeat needs an end: turn off Repeat until stopped, or set the timeout timer."));
     }
     ImGui::EndDisabled();
     if (ch) saveControl(s);

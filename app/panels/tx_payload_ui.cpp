@@ -596,12 +596,35 @@ void customRow(TxUi& s, const TxModeSpec& mode, const PDef& d, bool running) {
     // scene.options is drawn by stepSettings (it needs the receiver's own options widget)
 }
 
+// A message mode (txModeRepeats): one complete message, or again after a pause, a number of times
+static void repeatRow(TxUi& s, bool running) {
+    ImGui::BeginDisabled(running);
+    ImGui::Checkbox(tr("Repeat"), &s.loop);
+    if (s.loop) {
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(80 * gUi);
+        if (ImGui::InputDouble(tr("Pause (s)"), &s.repeatPauseSec, 0, 0, "%.1f")) {
+            s.repeatPauseSec = std::max(0.0, std::min(86400.0, s.repeatPauseSec));
+            plat::basePrefs().setD("tx.repeatPauseSec", s.repeatPauseSec);
+        }
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(60 * gUi);
+        if (ImGui::InputInt(tr("Times"), &s.repeatCount, 0, 0)) {
+            s.repeatCount = std::max(0, s.repeatCount);
+            plat::basePrefs().setI("tx.repeatCount", s.repeatCount);
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("How many times the message is sent. 0: until stopped."));
+    }
+    ImGui::EndDisabled();
+}
+
 // What to send: the Simple rows of the mode's table, then the notes that belong to the mode (never a block)
 void payloadPanel(TxUi& s, const TxModeSpec& mode, bool running) {
     loadPayloadPrefs(s);
     const std::string id = mode.id ? mode.id : "";
     typo::separatorText(tr("What to send"));
     simpleRows(s, mode, running);
+    if (txModeRepeats(mode)) repeatRow(s, running);
     const TxPayloadKind k = txPayloadKind(id);
     if (id == "sstv") sstvEditorPanel(s, running);
     if (id == "hell") hellFontRow();

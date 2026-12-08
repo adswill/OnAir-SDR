@@ -12857,3 +12857,7 @@ Net	网络通联
 Not connected	未连接
 On air from another program	另一个程序正在发射
 Other programs: 127.0.0.1:%d (float IQ, 48k)	其他程序：127.0.0.1:%d（浮点 IQ，48k）
+Pause (s)	间隔（秒）
+Times	次数
+How many times the message is sent. 0: until stopped.	消息发送的次数。0：直到停止。
+A repeat needs an end: turn off Repeat, set Times, or set the timeout timer.	重复发射需要一个终点：关闭「重复」，设置次数，或设置超时定时器。

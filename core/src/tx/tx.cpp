@@ -1492,7 +1492,7 @@ void txOutputStage(const TxRequest& r, cf32* x, size_t n, uint64_t firstSample, 
 
 void TxSession::generatorLoop() {
     const TxModeSpec* spec = txModeById(req_.modeId);
-    uint64_t limit = req_.loop || (spec && txModeRepeats(*spec)) ? ~0ull :   // a message mode ends after its message, however long that is
+    uint64_t limit = req_.loop || (spec && txModeRepeats(*spec) && !req_.carrierTune) ? ~0ull :   // a message mode ends after its message, however long that is (a carrier has none)
                       (uint64_t)(std::max(0.1, req_.onceSeconds) * rate_);
     if (const double tot = txTimeoutSec(req_); tot > 0) {   // the operator's timeout timer (tx_control.h): ends any transmission, with the key-down fade
         const uint64_t totN = (uint64_t)std::max<double>(1.0, tot * rate_);

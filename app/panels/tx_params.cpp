@@ -350,16 +350,18 @@ void advancedPanel(TxUi& s, const TxModeSpec& mode, bool running) {
         }
         if (sec == TxPGroup::Timing) {
             const float labW = std::max(140.f * gUi, ImGui::GetContentRegionAvail().x * 0.42f);
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(tr("Repeat until stopped"));
-            ImGui::SameLine(labW);
-            ImGui::Checkbox("##txloop", &s.loop);
-            if (!s.loop) {
+            if (!txModeRepeats(mode)) {   // a message mode has Repeat, Pause and Times beside its text (tx_payload_ui.cpp)
                 ImGui::AlignTextToFramePadding();
-                ImGui::TextUnformatted(tr("seconds"));
+                ImGui::TextUnformatted(tr("Repeat until stopped"));
                 ImGui::SameLine(labW);
-                ImGui::SetNextItemWidth(-1);
-                ImGui::SliderInt("##txonce", &s.onceSeconds, 1, 3600);
+                ImGui::Checkbox("##txloop", &s.loop);
+                if (!s.loop) {
+                    ImGui::AlignTextToFramePadding();
+                    ImGui::TextUnformatted(tr("seconds"));
+                    ImGui::SameLine(labW);
+                    ImGui::SetNextItemWidth(-1);
+                    ImGui::SliderInt("##txonce", &s.onceSeconds, 1, 3600);
+                }
             }
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(tr("TX sample rate"));

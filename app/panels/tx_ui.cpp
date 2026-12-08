@@ -161,6 +161,8 @@ void loadPayloadPrefs(TxUi& s) {
     s.meshCallInMsg = p.getB("tx.meshCallInMsg", false);
     s.meshNodeInfo = p.getB("tx.meshNodeInfo", true);
     s.offsetMhz = p.getD("tx.offsetMhz", 0);
+    s.repeatPauseSec = std::max(0.0, std::min(86400.0, p.getD("tx.repeatPauseSec", 0)));
+    s.repeatCount = std::max(0, (int)p.getI("tx.repeatCount", 0));
     s.dryRun = p.getB("tx.dryRun", false);
     s.destKind = std::max(0, std::min(4, (int)p.getI("tx.destKind", 0)));
     if (s.destKind == 4 && !skyInstalled()) s.destKind = 0;
@@ -224,6 +226,8 @@ TxRequest makeReq(const TxUi& s, const TxModeSpec& mode, bool carrier) {
     r.bandwidthMhz = kTxBw[s.bwIdx];
     r.loop = s.loop;
     r.onceSeconds = s.onceSeconds;
+    r.repeatPauseSec = s.repeatPauseSec;
+    r.repeatCount = s.repeatCount;
     r.tune.centerHz = s.freqMhz * 1e6;
     r.tune.offsetHz = s.offsetMhz * 1e6;
     r.tune.sampleRate = s.autoSampleRate ? 0 : s.sampleRateMsps * 1e6;
@@ -376,7 +380,8 @@ bool startTx(App& a, TxUi& s, const DeviceInfo* radio, const TxModeSpec* mode, b
         fc.format = (IqFileFormat)std::max(0, std::min(kIqFileFormats - 1, s.ifFormat));
         fc.centerHz = req.tune.centerHz;
         const bool fileAudio = txModeNeedsAudio(*mode, req) && !carrier && req.audioSrc == 1;
-        fc.paced = !fileAudio && s.loop && !txModeFinite(*mode);   // a WAV file (or a one-pass transmission) is written as fast as it is made; the rest at its own speed
+        const bool endless = txModeRepeats(*mode) ? s.loop && s.repeatCount == 0 : s.loop && !txModeFinite(*mode);
+        fc.paced = !fileAudio && endless;   // a WAV file (or a transmission that ends by itself) is written as fast as it is made; the rest at its own speed
         fc.description = mode->id ? mode->id : "";
         fc.path = iqFilePath(s.ifPath, iqFileBaseName(mode->id ? mode->id : "tx", req.tune.centerHz, req.tune.sampleRate), fc.format);
         s.ifCounters = std::make_shared<IqFileTxCounters>();

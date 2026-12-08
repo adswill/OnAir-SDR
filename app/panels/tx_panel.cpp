@@ -193,10 +193,12 @@ std::string remainingText(const TxUi& s, const TxModeSpec* mode, bool running) {
     if (!running) return "";
     const double el = ImGui::GetTime() - s.startedAt;
     double left = -1;
-    if (!s.loop && !(mode && txModeFinite(*mode))) left = s.onceSeconds - el;
+    const bool repeats = mode && txModeRepeats(*mode);   // loop and Times say when a message mode ends (CP16 is also a finite one)
+    const bool byMessage = repeats ? !s.loop || s.repeatCount > 0 : mode && txModeFinite(*mode);
+    if (!s.loop && !byMessage) left = s.onceSeconds - el;
     const auto tot = s.pv.find("tx.totSec");
     if (tot != s.pv.end() && tot->second > 0) left = left < 0 ? tot->second - el : std::min(left, tot->second - el);
-    if (mode && txModeFinite(*mode) && left < 0) return tr("until the message is sent");
+    if (byMessage && left < 0) return tr("until the message is sent");
     if (left < 0) return tr("until stopped");
     return std::string(tr("ends in ")) + elapsedText(std::max(0.0, left));
 }

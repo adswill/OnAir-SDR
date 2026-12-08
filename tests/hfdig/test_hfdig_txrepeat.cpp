@@ -103,6 +103,15 @@ int main() {
     printf("     built %.2f s into the slot, signal at %.2f s, slot time %.2f\n", at, (double)onset / 8000, slot);
     check(onset && std::fabs(slot - 0.5) < 0.3, "ft8 stays on the slot with repeat off");
 
+    // a carrier tune has no message to end on: with repeat off it still stops after the asked seconds
+    TxRequest c = r;
+    c.loop = false; c.carrierTune = true; c.onceSeconds = 0.5; c.tune.centerHz = 14.07e6;
+    TxSession s;
+    check(s.start(makeNullTxSink(), c, TxRateLimits{}, err), "carrier session starts");
+    for (int i = 0; i < 100 && s.running(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    check(!s.running(), "a carrier tune with repeat off ends by itself");
+    s.stop();
+
     printf(fails ? "FAILED %d\n" : "all passed\n", fails);
     return fails ? 1 : 0;
 }

@@ -261,6 +261,8 @@ struct Host : RemoteApiHost {
             if (flag("amp", f)) s.ampOn = f;
             if (flag("loop", f)) s.loop = f;
             if (num("seconds", v) && v >= 0.1) { s.onceSeconds = (int)v; s.loop = false; }
+            if (num("pause", v) && v >= 0) { s.repeatPauseSec = std::min(v, 86400.0); s.loop = true; }   // message modes; after "seconds", which only turns their repeat off
+            if (num("times", v) && v >= 0) { s.repeatCount = (int)std::min(v, 1e9); s.loop = true; }
             if (flag("test", f)) s.dryRun = f;
             auto setc = [&](const char* k, char* dst, size_t n) { if (str(k, t)) snprintf(dst, n, "%s", t.c_str()); };
             setc("callsign", s.callsign, sizeof s.callsign); setc("grid", s.grid, sizeof s.grid); setc("dest", s.dest, sizeof s.dest);
