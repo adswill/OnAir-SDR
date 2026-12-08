@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <vector>
+QString rxDRMImagesPath;
 bool stopDRM = false;
 unsigned int txTransportID = 0;
 int numTxFrames = 0;
