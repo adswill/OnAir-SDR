@@ -332,21 +332,6 @@ SPDX-FileCopyrightText = [
 ]
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
-# etisnoop FIG analyser (GPL-3.0-or-later)
-[[annotations]]
-path = [
-  "core/src/dab/dab_fig*",
-  "core/include/dect2/dab/dab_fig.h",
-]
-precedence = "closest"
-SPDX-FileCopyrightText = [
-  "Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors",
-  "Copyright (C) 2014 CSP Innovazione nelle ICT s.c.a r.l.",
-  "Copyright (C) 2018 Matthias P. Braendli",
-  "Copyright (C) 2015 Data Path",
-]
-SPDX-License-Identifier = "GPL-3.0-or-later"
-
 # nrsc5 (Theori and contributors; THIRD_PARTY.md says GPL-3.0-or-later, the file headers say GPL-3.0: owner to confirm)
 [[annotations]]
 path = [
@@ -526,25 +511,7 @@ precedence = "closest"
 SPDX-FileCopyrightText = "Copyright (c) the original Gradle authors"
 SPDX-License-Identifier = "Apache-2.0"
 
-# ssdv (Philip Heron, GPL-3.0-or-later; rs8.c is Phil Karn's Reed-Solomon library, LGPL) and the stb single-file headers (public domain / MIT).
-[[annotations]]
-path = [
-  "third_party/ssdv/ssdv.c",
-  "third_party/ssdv/ssdv.h",
-]
-precedence = "closest"
-SPDX-FileCopyrightText = "Copyright 2011-2016 Philip Heron <phil@sanslogic.co.uk>"
-SPDX-License-Identifier = "GPL-3.0-or-later"
-
-[[annotations]]
-path = [
-  "third_party/ssdv/rs8.c",
-  "third_party/ssdv/rs8.h",
-]
-precedence = "closest"
-SPDX-FileCopyrightText = "Copyright 2003-2004 Phil Karn, KA9Q; tweaked by Philip Heron"
-SPDX-License-Identifier = "LicenseRef-Karn-LGPL"
-
+# The stb single-file headers (public domain / MIT).
 [[annotations]]
 path = [
   "third_party/stb/stb_image.h",

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // SSDV wiring: the tuning is registered under its engine standard, the mode row, family and poll-slot counts, the engine cases, the panel hook,
-// the doc page and the panel / mode row carry the honesty strings (GPL notice, limits).
+// the doc page and the panel / mode row carry the honesty strings (credits, limits).
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -34,8 +34,8 @@ int main() {
     const std::string modes = readFile("core/src/engine/modes.cpp");
     CHECK(has(modes, "ssdvTuning()") && has(modes, "case 208: return makeSsdvSynth") && has(modes, "case 207: return ssdvSummary"), "modes.cpp wiring");
     const std::string doc = readFile("docs/ssdv.md");
-    CHECK(has(doc, "GPL-3.0") && has(doc, "fsphil") && has(doc, "Wenet") && has(doc, "not handled") && has(doc, "user test with a real recording"), "the help page names the licence and the limits");
-    CHECK(has(readFile("THIRD_PARTY.md"), "fsphil/ssdv"), "THIRD_PARTY.md names ssdv");
+    CHECK(has(doc, "OnAir's own code") && has(doc, "fsphil") && has(doc, "Wenet") && has(doc, "not handled") && has(doc, "user test with a real recording"), "the help page names the format's author and the limits");
+    CHECK(has(readFile("THIRD_PARTY.md"), "fsphil/ssdv"), "THIRD_PARTY.md names the SSDV format");
     const std::string ui = readFile("app/ssdv/ssdv_ui.cpp");
     CHECK(has(ui, "SSDV") && has(ui, "Save PNG"), "the panel");
     const std::string tbl = readFile("app/ui/mode_table.cpp");

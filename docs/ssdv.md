@@ -60,7 +60,7 @@ reference test vector (`tests/ssdv/wenet_vector.h`) is from the same repository.
 
 ## How it was checked
 
-With the SSDV encoder's own packets of a test picture (the encoder of the same library) as 2-FSK / GFSK in the generator: clean at 1200 - 19200 baud
+With the SSDV encoder's own packets of a test picture (OnAir's own encoder) as 2-FSK / GFSK in the generator: clean at 1200 - 19200 baud
 and RTTY-framed at 300 / 600 baud; carrier offsets of +-3 kHz, swapped frequencies, a clock off by 1000 ppm, a carrier drift of 200 Hz/s, noise (Eb/N0
 16 dB), all of them together, packets with 6 wrong bytes (the Reed-Solomon code repairs them); a fixed wrong speed gives nothing; noise gives nothing.
 The picture counts as received when its JPEG is byte for byte the one the packets give directly. No real recording was used.

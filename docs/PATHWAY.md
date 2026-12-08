@@ -2802,3 +2802,11 @@ Cause: four mode table rows had no subtitle, and 5.1's tr(nullptr) returned null
 - #857 adapted: the 5.2 recorder splits into numbered files at the size cap instead of stopping, so the server no longer reports a cap stop.
 ## 2026-12-08: Intel Mac disk image "No space left on device"
 - Cause: not a full runner disk (107 GB free in the Intel job). `hdiutil create -srcfolder` sized its temporary image too small. `make_dmg.sh` now passes `-size` (staged size x 1.25 + 200 MB) and clones the staging copy. `df -h` lines added around build, image and symbols. Run 48008181725: both disk image jobs green.
+
+## 2026-12-08: merges into integ-52
+
+- NeQuick-G: the unused port and its tests are removed (1f7b37154).
+- Emergency fixes: every APRS Mic-E message type is named; ADS-C keeps the emergency report and reads the disconnect reason.
+- SSDV: OnAir's own packet check, Reed-Solomon, picture decoder and encoder, with test vectors; third_party/ssdv removed, credits updated.
+- DAB: new FIG decoder; credits updated.
+- Sensors: new sub-GHz decoding engine (core/src/sensors/engine). third_party/rtl_433 is still in the build, so its credit stays.

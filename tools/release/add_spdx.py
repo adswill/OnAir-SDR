@@ -17,7 +17,7 @@ Files are skipped (and counted) when
   - they already contain SPDX-License-Identifier in the first 30 lines (idempotent),
   - they are vendored (third_party/), build output, node_modules, or generated (header says generated / do not edit, .inc),
   - the REUSE.toml entry that covers them names another holder or a non-OnAir licence set: files derived from other projects
-    (DecSAT, nrsc5, etisnoop, ...) keep their notice and are listed under "other holder"; --derived adds the full SPDX block
+    (DecSAT, nrsc5, ...) keep their notice and are listed under "other holder"; --derived adds the full SPDX block
     for them (all holders of the entry) above the existing notice: review that diff by hand before committing,
   - their first lines show a copyright notice of someone else,
   - THIRD_PARTY.md names them (or their directory) in "Where used" and its "How" column says the code or tables were

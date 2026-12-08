@@ -17,7 +17,7 @@ The DAB data layers (ETSI EN 300 401, TS 101 756, EN 301 234, TS 102 563, TS 102
 
 Stays in C++: the ensemble, service and label tables with the FIG 2 segment store (`DabReceiver` in `dab_rx.cpp`), the sub-channel size / bit rate tables (`dab_fec.cpp`), the MOT object / directory reassembly (`MotDecoder`), the
 data group, dynamic label and slide show assembly (`DabPadDecoder`, image decoding with FFmpeg), the SPI service information XML, the JML object parser (it inflates), the packet data unit reassembly, the FIG analyser text
-decoder (`dab_fig*.cpp`, 1200 lines of etisnoop-style text for the analyser panel) and the DAB generator.
+decoder (`dab_fig*.cpp`, 1200 lines of text for the analyser panel) and the DAB generator.
 
 `dab_proto.h` is the C++ / Rust boundary (namespace `dect2::dabp`); `dab_proto_rs.cpp` implements it (the C++ copy is deleted). Golden-vector test:
 `tests/dab/test_dab_proto_rs.cpp` (about 15 M results hashed at the default 200000 iterations per family), fuzz target `fuzz_dab_proto`. C ABI: `src/ffi.rs`, header `core/include/dect2/rs/dab.h`, symbols prefixed `onair_dab_`.
