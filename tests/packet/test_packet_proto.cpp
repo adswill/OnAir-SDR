@@ -142,15 +142,15 @@ static void testAprs() {
         };
         const char* std8[8] = {"Emergency", "Priority", "Special", "Committed", "Returning", "In Service", "En Route", "Off Duty"};
         for (int b = 0; b < 8; b++) {
-            a = P(dest(b, 0), info, &ok);
+            a = P(dest(b, 0).c_str(), info, &ok);
             CHECK(ok && a.micEStatus == std8[b] && a.summary.find(std8[b]) != std::string::npos, "mic-e standard %d '%s' / '%s'", b, a.micEStatus.c_str(), a.summary.c_str());
         }
         for (int b = 1; b < 8; b++) {
-            a = P(dest(0, b), info, &ok);
+            a = P(dest(0, b).c_str(), info, &ok);
             const std::string want = "Custom-" + std::to_string(7 - b);
             CHECK(ok && a.micEStatus == want && a.summary.find(want) != std::string::npos, "mic-e custom %d '%s'", b, a.micEStatus.c_str());
         }
-        a = P(dest(4, 2), info, &ok);
+        a = P(dest(4, 2).c_str(), info, &ok);
         CHECK(ok && a.micEStatus.empty(), "mic-e mixed bits '%s'", a.micEStatus.c_str());
     }
     // object
