@@ -436,6 +436,18 @@ bool readTrun(const Box& b, const Tfhd& def, MpuFragment& out) {
     return true;
 }
 
+// The trun that goes out: data offset, and duration, size and flags of every sample, with composition offsets when the track has them.
+void layOutTrun(MpuFragment& f) {
+    f.trunFlags = 0x000701 | (f.hasCompositionOffsets ? 0x800 : 0);
+    f.trunEntries.clear();
+    for (size_t i = 0; i < f.sizes.size(); i++) {
+        put(f.trunEntries, f.durations[i], 4);
+        put(f.trunEntries, f.sizes[i], 4);
+        put(f.trunEntries, f.flags[i], 4);
+        if (f.hasCompositionOffsets) put(f.trunEntries, (uint32_t)f.compositionOffsets[i], 4);
+    }
+}
+
 }  // namespace
 
 bool readMpuFragment(const uint8_t* data, size_t size, const MpuInit& init, MpuFragment& out) {
@@ -479,6 +491,7 @@ bool readMpuFragment(const uint8_t* data, size_t size, const MpuInit& init, MpuF
             }
         }
     }
+    layOutTrun(out);
     return found && !out.sizes.empty();
 }
 
@@ -491,17 +504,11 @@ std::vector<uint8_t> buildMediaSegment(const MpuFragment& f, uint32_t fragmentNu
     if (f.descriptionIndex) put(tfhd, f.descriptionIndex, 4);
     put(tfdt, 0x01000000, 4);
     put(tfdt, baseTime, 8);
-    const uint32_t flags = 0x000701 | (f.hasCompositionOffsets ? 0x800 : 0);
-    put(trun, 0x01000000 | flags, 4);   // version 1: signed composition offsets
+    put(trun, 0x01000000 | f.trunFlags, 4);   // version 1: signed composition offsets
     put(trun, f.sizes.size(), 4);
     const size_t offsetAt = trun.size();
     put(trun, 0, 4);
-    for (size_t i = 0; i < f.sizes.size(); i++) {
-        put(trun, f.durations[i], 4);
-        put(trun, f.sizes[i], 4);
-        put(trun, f.flags[i], 4);
-        if (f.hasCompositionOffsets) put(trun, (uint32_t)f.compositionOffsets[i], 4);
-    }
+    append(trun, f.trunEntries.data(), f.trunEntries.size());
     const size_t mfhdBox = mfhd.size() + 8, tfhdBox = tfhd.size() + 8, tfdtBox = tfdt.size() + 8, trunBox = trun.size() + 8;
     const size_t moofSize = 8 + mfhdBox + 8 + tfhdBox + tfdtBox + trunBox + f.trafOther.size();
     std::vector<uint8_t> offset;
@@ -606,6 +613,7 @@ bool keepSamples(const MpuFragment& f, const std::vector<char>& keep, MpuFragmen
             addBox(out.trafOther, "sdtp", body);
         }
     }
+    layOutTrun(out);
     return !out.sizes.empty();
 }
 
@@ -832,6 +840,7 @@ struct MmtpService::Impl {
         }
         if (complete < n && !final) return false;
 
+        if (rebuilt) layOutTrun(f);
         MpuFragment out = f;
         uint64_t lead = 0;
         std::vector<char> keep(n, 1);

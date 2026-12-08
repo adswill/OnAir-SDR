@@ -99,6 +99,8 @@ struct MpuFragment {
     bool hasCompositionOffsets = false;
     uint32_t hintSize = 0;                 // bytes of hint sample in front of the media in each data unit's first piece
     uint64_t mediaBytes = 0;
+    uint32_t trunFlags = 0;                // tr_flags of the trun that is written for these samples
+    std::vector<uint8_t> trunEntries;      // and its per-sample entries
     std::vector<uint8_t> trafOther;        // other boxes of the media traf, copied through
 };
 // `data` is a moof, possibly followed by the header of its mdat.
