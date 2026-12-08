@@ -11,14 +11,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
-#include "dect2/skywave/skywave_client.h"
+#include "../skywave/skywave_view.h"
 
 float drawViewSwitch(bool transmitting, float totalW) {
     struct Seg { const char* label; Ic icon; };
     const Seg segs[5] = {{tr("RX"), Ic::Antenna}, {tr("TX"), Ic::Radio}, {tr("Ham"), Ic::Wave}, {tr("Scan"), Ic::Scan}, {tr("Skywave"), Ic::Antenna}};
     // the Skywave engine is a helper program: no tab on touch screens (and the web build, which is one) unless it is installed
-    static const bool sky = !dect2::skywave::Client::enginePath().empty() || std::getenv("DECT2_SKYVIEW") != nullptr;
-    const int n = sky ? 5 : 4;
+    const int n = skyOffered() ? 5 : 4;
     const kit::Tokens& t = kit::tokens();
     // Settings > Appearance > "RX / TX / Ham / Scan buttons size": 1 = the default big bar, 0.5 - 1.5
     const float sc = std::clamp((float)plat::prefs().getD("viewSwitchScale", 1.0), 0.5f, 1.5f);

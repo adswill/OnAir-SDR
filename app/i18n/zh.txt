@@ -12811,6 +12811,12 @@ This installation has no Skywave engine.	此安装不包含 Skywave 引擎。
 Skywave is off in incognito.	无痕模式下 Skywave 已关闭。
 Online, %d players	在线，%d 位玩家
 Open in RX tab	在接收页打开
+Radio with other people over a simulated sky.	在模拟天空中与他人通联。
+Change	更改
+Listen only	仅收听
+Skywave stopped.	Skywave 已停止。
+Callsign: 3 to 10 letters and digits, at least one letter	呼号：3 到 10 个字母和数字，至少含一个字母
+Grid square not recognised	无法识别网格定位
 Connect to Skywave?	连接到 Skywave？
 You need to connect to use Skywave.	需要连接才能使用 Skywave。
 Skywave	天波

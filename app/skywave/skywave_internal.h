@@ -19,7 +19,15 @@ struct Split {   // satellite working: the dial is the downlink, transmit goes t
 struct State {
     sw::Setup setup;
     sw::Snapshot snap;
-    bool loaded = false, demo = false, online = false, editStation = false, asked = false, declined = false;
+    bool loaded = false, demo = false, online = false, editStation = false, asked = false;
+    bool generated = false;    // the callsign was made up here
+    bool pickStation = false;  // no remembered dial: tune the strongest broadcast station once the list is there
+    bool retried = false;      // the one automatic restart of a dead link is used up
+    int callTries = 0;         // new callsigns made because one was taken
+    double callTriedAt = 0, deadSince = 0, noticeUntil = 0;
+    uint64_t noticeSeq = 0;
+    std::string notice;
+    sw::Setup edit;            // the station form works on a copy
     std::string selected, error;   // selected: a station id or a player callsign
     char filter[40] = {}, call[16] = {}, grid[8] = {}, chat[160] = {}, cwText[120] = {};
     int kind = 0, sort = 0, wpm = 18, txTab = 0;
@@ -33,6 +41,11 @@ void load();
 void save();
 bool engineHere();
 bool goOnAir(App& a);
+void connectSky(App& a);             // one click: fill in what is missing, then on air
+void reconnect(App& a);              // restart the helper and the radio
+void restoreRadio(App& a);           // entering the tab: the receiver back on Skywave and its last dial
+void follow(App& a);                 // every frame while online: notices, taken callsign, first station, remembered dial
+bool validCall(const std::string& c);
 void openInRx(App& a);               // the main receiver, on the Skywave radio
 void setSite(const std::string& id);
 const sw::Site* site();

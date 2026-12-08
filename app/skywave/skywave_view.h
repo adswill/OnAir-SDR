@@ -4,6 +4,14 @@
 // The Skywave view: the online HF sky simulator, shown in place of the receiver (docs/SKYWAVE-ENGINE.md).
 #pragma once
 struct App;
+#include "dect2/skywave/skywave_client.h"
+#include <cstdlib>
+
+// whether this installation offers Skywave at all: the same answer for the tab and the Advanced menu
+inline bool skyOffered() {
+    static const bool v = !dect2::skywave::Client::enginePath().empty() || std::getenv("DECT2_SKYVIEW") != nullptr;
+    return v;
+}
 
 bool& skyViewFlag();      // never saved; DECT2_SKYVIEW opens it (=demo fills it with sample data, =setup shows the first screen)
 void skyPanel(App& a);    // the body of the view
