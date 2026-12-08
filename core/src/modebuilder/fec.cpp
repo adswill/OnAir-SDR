@@ -54,7 +54,7 @@ std::vector<int> ReedSolomon::encode(const std::vector<int>& data) const {
     return cw;
 }
 
-int ReedSolomon::decode(std::vector<int>& cw) const {
+int ReedSolomon::decode(std::vector<int>& cw, const std::vector<int>& erasures) const {
     if (!ok_) return -1;
     const int nk = n_ - k_;
     const int L = (int)cw.size();
@@ -70,10 +70,19 @@ int ReedSolomon::decode(std::vector<int>& cw) const {
         any |= s != 0;
     }
     if (!any) return 0;
-    // Berlekamp-Massey
-    std::vector<int> lam{1}, B{1};
-    int Ldeg = 0, mm = 1, b = 1;
-    for (int r = 0; r < nk; r++) {
+    // Berlekamp-Massey, started from the erasure locator
+    const int ne = (int)erasures.size();
+    if (ne > nk) return -1;
+    std::vector<int> lam{1};
+    for (int i : erasures) {
+        if (i < 0 || i >= L) return -1;
+        const int X = pw((long long)(L - 1 - i) * prim_);
+        lam.push_back(0);
+        for (size_t j = lam.size() - 1; j > 0; j--) lam[j] ^= mul(lam[j - 1], X);
+    }
+    std::vector<int> B = lam;
+    int Ldeg = ne, mm = 1, b = 1;
+    for (int r = ne; r < nk; r++) {
         int d = S[(size_t)r];
         for (int i = 1; i <= Ldeg && i < (int)lam.size(); i++) d ^= mul(lam[(size_t)i], S[(size_t)(r - i)]);
         if (d == 0) { mm++; continue; }
@@ -81,12 +90,12 @@ int ReedSolomon::decode(std::vector<int>& cw) const {
         std::vector<int> T = lam;
         if (lam.size() < B.size() + (size_t)mm) lam.resize(B.size() + (size_t)mm, 0);
         for (size_t i = 0; i < B.size(); i++) lam[i + (size_t)mm] ^= mul(coef, B[i]);
-        if (2 * Ldeg <= r) { Ldeg = r + 1 - Ldeg; B = T; b = d; mm = 1; }
+        if (2 * Ldeg <= r + ne) { Ldeg = r + 1 + ne - Ldeg; B = T; b = d; mm = 1; }
         else mm++;
     }
     while (lam.size() > 1 && lam.back() == 0) lam.pop_back();
     const int nerr = (int)lam.size() - 1;
-    if (nerr != Ldeg || nerr == 0 || 2 * nerr > nk) return -1;
+    if (nerr != Ldeg || nerr == 0 || 2 * nerr - ne > nk) return -1;
     // Chien search over the positions that exist (a shortened code word has fewer)
     std::vector<int> where;   // indices into cw
     for (int i = 0; i < L; i++) {

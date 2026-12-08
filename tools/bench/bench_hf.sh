@@ -8,7 +8,7 @@ set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=${1:-/tmp/onair-bench-hf}; [ "$#" -gt 0 ] && shift; [ "$1" = "--" ] && shift
 mkdir -p "$OUT/obj"; cd "$ROOT"
-CXXFLAGS="-std=c++20 -O3 -DNDEBUG -Icore/include -Icore/src -Ithird_party/uat_fec -w $BENCH_CXXFLAGS"
+CXXFLAGS="-std=c++20 -O3 -DNDEBUG -Icore/include -Icore/src -w $BENCH_CXXFLAGS"
 for s in core/src/hfdig/*.cpp core/src/psk/*.cpp core/src/js8/*.cpp core/src/cw/*.cpp core/src/hfdl/*.cpp core/src/ale/*.cpp core/src/codec/codec_paths.cpp tools/bench/bench_hf.cpp; do
   o="$OUT/obj/$(echo "$s" | tr '/' '_').o"
   if [ ! -f "$o" ] || [ "$s" -nt "$o" ] || [ -n "$(find core/src/hfdig core/include -name '*.h' -newer "$o" | head -1)" ]; then echo "$s $o"; fi
