@@ -1467,7 +1467,7 @@ static bool set_908(Engine& e, const std::string& n, double v) {
     if (n == "setChannelMask") { call(r, &Rx<decltype(r)>::setChannelMask, v); return true; }
     return false;
 }
-static const char kOpt_909[] = R"JSON([{"n":"setDeviationHz","k":"num","l":"Deviation Hz","h":"FM deviation of 112 levels (default 1.9 MHz)","u":"Hz","t":"s"}])JSON";
+static const char kOpt_909[] = R"JSON([{"n":"setDeviationHz","k":"num","l":"Deviation Hz","h":"FM deviation (Hz)","u":"Hz","t":"s"}])JSON";
 static bool set_909(Engine& e, const std::string& n, double v) {
     auto& r = e.muse();
     if (n == "setDeviationHz") { call(r, &Rx<decltype(r)>::setDeviationHz, v); return true; }
