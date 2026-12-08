@@ -113,7 +113,7 @@ int orionEndpoint(BitRows& rows, const RecordSink& sink) {
     const uint32_t id = le(&b[5], 4), daily = le(&b[16], 4);
     Record r = rec("Orion-Endpoint");
     r.add("id", id).add("endpoint_model", endpointModel(id)).add("leaking", (b[10] >> 5) & 1).add("reading", le(&b[12], 4))
-        .addIf(daily != 0, "daily_reading", daily).add("flags_1", hexText(&b[9], 3)).add("flags_2", hexText(&b[20], 1)).add("mic", "CRC");
+        .addIf(daily != 0, "daily_reading", daily).add("flags_1", be(&b[9], 3)).add("flags_2", b[20]).add("mic", "CRC");
     return one(sink, r);
 }
 
@@ -247,8 +247,8 @@ int gridstream(BitRows& rows, const RecordSink& sink) {
     const uint8_t init[2] = {(uint8_t)(net->init >> 8), (uint8_t)net->init};
     Record r = rec("LandisGyr-GS");
     r.add("networkID", hexText(init, 2)).add("location", net->location).add("provider", net->provider).add("subtype", subtype)
-        .add("protoversion", version).add("ci", ci).addIf(subtype != 0xd2, "id", id).addIf(!wan.empty(), "wanaddress", wan)
-        .addIf(!dest.empty(), "destaddress", dest).addIf(stamped, "timestamp", stamp).addIf(uptime > 0, "uptime", uptime).add("mic", "CRC");
+        .add("protoversion", version).add("ci", ci).add("mic", "CRC").addIf(subtype != 0xd2, "id", id).addIf(!wan.empty(), "wanaddress", wan)
+        .addIf(!dest.empty(), "destaddress", dest).addIf(stamped, "timestamp", stamp).addIf(uptime > 0, "uptime", uptime);
     return one(sink, r);
 }
 
@@ -416,7 +416,7 @@ int silverSpring(BitRows& rows, const RecordSink& sink) {
     std::string tlvs, routes, ipv6;
     while (i < len) {
         if (d6 && len - i == 4) {
-            tlvs += crc32Mpeg(p.data(), i) == be(&p[i], 4) ? ":ok" : ":bad";
+            tlvs += crc32Mpeg(p.data(), i) == be(&p[i], 4) ? " :ok" : " :bad";
             checked = true;
             break;
         }
@@ -429,7 +429,7 @@ int silverSpring(BitRows& rows, const RecordSink& sink) {
         tlvs += tlvName(t);
         if (t.m) {
             anyM = true;
-            if (t.type == 17 && t.len >= 2) tlvs += "{" + tlvName(tlvHeader(v)) + "}";
+            if (t.type == 17 && t.len >= 2) tlvs += "{ " + tlvName(tlvHeader(v)) + "}";
             if (t.type == 16 && t.len >= 1) {
                 if (v[0] == 0x21) routeObjects(v, t.len, routes);
                 else if (t.len >= 4) {
@@ -457,7 +457,7 @@ int silverSpring(BitRows& rows, const RecordSink& sink) {
 
     const uint8_t seedByte = (uint8_t)seed;
     Record r = rec("SilverSpring-Mesh");
-    r.addIf(!dst.empty(), "dst_id", dst).addIf(!src.empty(), "src_id", src).add("channel", f[0]).add("seed", hexText(&seedByte, 1)).add("len", len);
+    r.addIf(!dst.empty(), "dst_id", dst).addIf(!src.empty(), "src_id", src).add("channel", f[0]).add("seed", seedByte).add("len", len);
     if (link) r.add("link", link);
     if (d4 >= 0) r.add("seq_num", d4 & 0x3ff).add("frag_num", (d4 >> 10) & 15).add("frag_more", (d4 >> 14) & 1).add("retry", (d4 >> 15) & 1);
     r.addIf(fet >= 0, "fet", fet).addIf(haveRssi, "rssi", rssi);

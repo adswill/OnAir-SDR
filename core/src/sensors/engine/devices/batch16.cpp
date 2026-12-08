@@ -96,10 +96,8 @@ int cttTag(BitRows& rows, const RecordSink& sink) {
             for (const uint8_t m : motus) found = found || m == b[k];
             if (!found) valid = 0;
         }
-        char id[16];
-        std::snprintf(id, sizeof id, "0x%08X", (unsigned)be(b.data(), 4));
         Record r = rec("CTT-Tag");
-        r.add("id", std::string(id)).add("valid_motus", valid).add("mic", "CRC");
+        r.add("id", be(b.data(), 4)).add("valid_motus", valid).add("mic", "CRC");
         n += one(sink, r);
     }
     return n ? n : why;
@@ -140,7 +138,7 @@ int oilSmart(BitRows& rows, const RecordSink& sink) {
         const Bytes b = data.extract(0, 64);
         if (crc8Reflected(b.data(), 7, 0x31, 0) != b[7]) { why = kRejectIntegrity; continue; }
         Record r = rec("Oil-Ultrasonic");
-        r.add("id", hexText(b.data(), 4)).add("depth_cm", (b[5] & 1) << 8 | b[6]).add("txstatus", b[4] & 0x40 ? "Rapid" : "Normal")
+        r.add("id", be(b.data(), 4)).add("depth_cm", (b[5] & 1) << 8 | b[6]).add("txstatus", b[4] & 0x40 ? "Rapid" : "Normal")
             .add("temp_ok", b[4] & 0x30 ? 1 : 0).add("battery_ok", (b[4] >> 2) & 1).add("sensor", b[4] & 3).add("counter", b[5] >> 4)
             .add("unknown", (b[5] & 0x0c) >> 1).add("mic", "CRC");
         n += one(sink, r);
@@ -166,7 +164,7 @@ int oilStandard(BitRows& rows, const RecordSink& sink) {
         if (depth > 305) { why = kRejectContent; continue; }
         const uint8_t flags = (uint8_t)(b[2] & ~0x0a);
         Record r = rec("Oil-SonicStd");
-        r.add("id", hexText(b.data(), 2)).add("flags", hexText(&flags, 1)).add("alarm", (b[2] >> 3) & 1)
+        r.add("id", be(b.data(), 2)).add("flags", flags).add("alarm", (b[2] >> 3) & 1)
             .add("binding_countdown", rebinding ? b[3] : 0).add("depth_cm", depth);
         n += one(sink, r);
     }
@@ -186,10 +184,8 @@ int watchmanSonic(BitRows& rows, const RecordSink& sink) {
         if (crc8Reflected(b.data(), 7, 0x31, 0) != b[7]) { why = kRejectIntegrity; continue; }
         const int maybeTemp = b[5] >> 2;
         const bool rebinding = b[4] & 1;
-        char id[16];
-        std::snprintf(id, sizeof id, "%06x", (unsigned)be(b.data(), 4));
         Record r = rec("Oil-SonicSmart");
-        r.add("id", std::string(id)).add("flags", hexText(&b[4], 1)).add("maybetemp", maybeTemp)
+        r.add("id", be(b.data(), 4)).add("flags", b[4]).add("maybetemp", maybeTemp)
             .add("temperature_C", (145 - 5 * maybeTemp) / 3.0).add("binding_countdown", rebinding ? b[6] : 0)
             .add("depth_cm", rebinding ? 0 : (b[5] & 3) << 8 | b[6]);
         n += one(sink, r);
@@ -210,16 +206,14 @@ int watchmanAdvanced(BitRows& rows, const RecordSink& sink) {
     if (crc != be(&b[15], 2) && crc != be(shifted.data(), 2)) return kRejectIntegrity;
     const unsigned code = be(&b[1], 2);
     if (code != 0x0401 && code != 0x0106 && code != 0x0101) return kRejectContent;
-    char id[16];
-    std::snprintf(id, sizeof id, "%08u", (unsigned)be(&b[3], 3));
     std::string version;
     for (int i = 11; i <= 14; i++) {
         if (i > 11) version += ".";
         version += std::to_string(b[i] & 15);
     }
     Record r = rec("Oil-SonicAdv");
-    r.add("id", std::string(id)).add("version", version).add("temperature_C", (double)((b[7] - 72) / 2))
-        .add("depth_cm", (int)(be(&b[9], 2) & 0xfff)).add("status", hexText(&b[6], 1)).add("mic", "CRC");
+    r.add("id", be(&b[3], 3)).add("version", version).add("temperature_C", (double)((b[7] - 72) / 2))
+        .add("depth_cm", (int)(be(&b[9], 2) & 0xfff)).add("status", b[6]).add("mic", "CRC");
     return one(sink, r);
 }
 
@@ -265,9 +259,8 @@ int hotRod(BitRows& rows, const RecordSink& sink) {
         if (digit > 9) return kRejectContent;
         volume = volume * 10 + digit;
     }
-    static const char* digits = "0123456789abcdef";
     Record r = rec("Mueller-HotRod");
-    r.add("id", hexText(b.data(), 4)).add("volume_gal", volume).add("flag", std::string(1, digits[b[7] & 15])).add("mic", "CRC");
+    r.add("id", hexText(b.data(), 4)).add("volume_gal", volume).add("flag", b[7] & 15).add("mic", "CRC");
     return one(sink, r);
 }
 
