@@ -420,9 +420,6 @@ if(NOT MSVC)
   set_source_files_properties(${ONAIR_R433_SRC} PROPERTIES COMPILE_OPTIONS "-w")
 endif()
 target_include_directories(dect2core PRIVATE third_party/rtl_433/include)
-target_sources(dect2core PRIVATE third_party/ssdv/ssdv.c third_party/ssdv/rs8.c)   # SSDV packet decoder / encoder (fsphil/ssdv, GPL-3.0-or-later; rs8.c Phil Karn LGPL), see THIRD_PARTY.md
-target_include_directories(dect2core PRIVATE third_party/ssdv)
-set_source_files_properties(third_party/ssdv/ssdv.c third_party/ssdv/rs8.c PROPERTIES LANGUAGE C)
 # libacars (szpajder/libacars, MIT, third_party/libacars): the asn1c tables, runtime and text formatter of the FANS-1/A CPDLC messages, see THIRD_PARTY.md
 file(GLOB ONAIR_LA_SRC CONFIGURE_DEPENDS third_party/libacars/libacars/*.c third_party/libacars/libacars/asn1/*.c)
 target_sources(dect2core PRIVATE ${ONAIR_LA_SRC})

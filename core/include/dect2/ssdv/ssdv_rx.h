@@ -6,7 +6,7 @@
 //   - plain bit streams at 1200, 2400, 4800, 9600 and 19200 baud;
 //   - bytes framed RTTY style (start bit, 8 data bits LSB first, two stop bits) at 300, 600 and 1200 baud.
 // Both frequency polarities are tried. A 0x55 0x66 / 0x55 0x67 sync word (one bit error allowed) starts a packet of 256 bytes; the CRC-32 and the
-// Reed-Solomon code of SSDV (third_party/ssdv) decide. Good packets are collected per picture (callsign and image id); the JPEG is rebuilt as
+// Reed-Solomon code of SSDV (ssdv_proto.h) decide. Good packets are collected per picture (callsign and image id); the JPEG is rebuilt as
 // packets arrive and written to the save folder when it is complete (or after 20 s of silence).
 // Wenet (115.2 kbaud with LDPC, or 96 kbaud raw scrambled; wenet.h) has its own wide front end and is tried at the same time at 700 kHz and above.
 // Not handled: scrambled / AX.25 / IL2P framing and the 4FSK Horus layers, LoRa. See docs/ssdv.md.
