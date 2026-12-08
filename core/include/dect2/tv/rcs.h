@@ -1,7 +1,6 @@
 // DVB-RCS / RCS2 forward-link signalling in a transport stream (EN 301 790 section 8.5; EN 301 545-2 section 6.4): what a VSAT hub's outbound tells its
 // terminals about the return link. The PMT lists the signalling PIDs with an RCS content descriptor (tag 0xA7) and gives the Network Clock Reference as the
 // programme's PCR PID; the tables are the RMT, SCT, FCT, TCT, CMT, TBTP and TIM. Signalling only: nothing is decoded that carries user traffic.
-// Reading of the tables follows DecSAT's crates/decsat-ts/src/rcs.rs (GPL-3.0-or-later, made by CasualArclamp), rewritten in C++.
 #pragma once
 #include <cstdint>
 #include <map>
