@@ -129,15 +129,17 @@ constexpr uint32_t kOwnBits = (3u << 20) | (1u << 18);
 
 uint32_t rowBit(uint32_t word, int row) { return (word >> (31 - row)) & 1u; }
 
-// band pass for both sidebands (about 115 to 215 kHz either side): keeps the analog host out of the timing search
-std::vector<float> sidebandFilter() {
-    std::vector<float> t((size_t)kTaps);
+// band pass for the sideband above the carrier (about 115 to 215 kHz); its conjugate passes the one below. Keeps the analog host out of the
+// timing search
+std::vector<cf32> sidebandFilter() {
+    std::vector<cf32> t((size_t)kTaps);
     for (int i = 0; i < kTaps; i++) {
         const double n = i - kTapDelay;
         const double fc = 50000.0 / kRateFm;
         const double lp = n == 0 ? 2 * fc : std::sin(2 * kPi * fc * n) / (kPi * n);
         const double win = 0.42 - 0.5 * std::cos(2 * kPi * i / (kTaps - 1)) + 0.08 * std::cos(4 * kPi * i / (kTaps - 1));
-        t[(size_t)i] = (float)(2 * lp * win * std::cos(2 * kPi * 164000.0 / kRateFm * n));
+        const double a = 2 * kPi * 164000.0 / kRateFm * n;
+        t[(size_t)i] = cf32((float)(lp * win * std::cos(a)), (float)(lp * win * std::sin(a)));
     }
     return t;
 }
@@ -147,7 +149,8 @@ std::vector<float> sidebandFilter() {
 struct FmRx::Impl {
     L1Sink* sink;
     L1Stats st;
-    std::vector<float> shape = pulseShape(), taps = sidebandFilter();
+    std::vector<float> shape = pulseShape();
+    std::vector<cf32> taps = sidebandFilter();
     Fft fft{kFftFm};
     std::vector<cf32> work = std::vector<cf32>((size_t)kFftFm);
 
@@ -225,34 +228,45 @@ struct FmRx::Impl {
         const int64_t from = (int64_t)pos;
         if (end() - from < len + kTaps) return false;
         const cf32* x = buf.data() + (from - base);
-        std::vector<cf32> r((size_t)len);
+        // each sideband on its own, then both together: one of them may be under a neighbouring station
+        std::vector<cf32> r[2] = {std::vector<cf32>((size_t)len), std::vector<cf32>((size_t)len)};
         for (int i = 0; i < len; i++) {
-            float re = 0, im = 0;
-            for (int j = 0; j < kTaps; j++) { re += taps[(size_t)j] * x[i + j].real(); im += taps[(size_t)j] * x[i + j].imag(); }
-            r[(size_t)i] = cf32(re, im);
+            cf32 a(0, 0), b(0, 0);                    // the real and imaginary parts of the taps, applied apart
+            for (int j = 0; j < kTaps; j++) { a += x[i + j] * taps[(size_t)j].real(); b += x[i + j] * taps[(size_t)j].imag(); }
+            const cf32 jb(-b.imag(), b.real());
+            r[0][(size_t)i] = a + jb;
+            r[1][(size_t)i] = a - jb;
         }
-        std::vector<cf32> prod((size_t)(kSymFm + kCpFm));
-        std::vector<float> power((size_t)(kSymFm + kCpFm), 0.f);
-        for (int s = 0; s < kAcqSyms; s++)
-            for (int u = 0; u < kSymFm + kCpFm && s * kSymFm + u + kFftFm < len; u++) {
-                const cf32 a = r[(size_t)(s * kSymFm + u)], b = r[(size_t)(s * kSymFm + u + kFftFm)];
-                prod[(size_t)u] += a * std::conj(b);
-                power[(size_t)u] += 0.5f * (std::norm(a) + std::norm(b));
-            }
         float best = 0;
         int bestT = 0;
         cf32 bestC(0, 0);
-        for (int t = 0; t < kSymFm; t++) {
-            cf32 c(0, 0);
-            float e = 0;
-            for (int m = 0; m < kCpFm; m++) {
-                const float g = shape[(size_t)m] * shape[(size_t)(kFftFm + m)];
-                c += prod[(size_t)(t + m)] * g;
-                e += power[(size_t)(t + m)] * g;
-            }
-            const float rho = e > 0 ? std::abs(c) / e : 0.f;
-            if (rho > best) { best = rho; bestT = t; bestC = c; }
+        std::vector<cf32> prod[2];
+        std::vector<float> power[2];
+        for (int side = 0; side < 2; side++) {
+            prod[side].assign((size_t)(kSymFm + kCpFm), cf32(0, 0));
+            power[side].assign((size_t)(kSymFm + kCpFm), 0.f);
+            for (int s = 0; s < kAcqSyms; s++)
+                for (int u = 0; u < kSymFm + kCpFm && s * kSymFm + u + kFftFm < len; u++) {
+                    const cf32 a = r[side][(size_t)(s * kSymFm + u)], b = r[side][(size_t)(s * kSymFm + u + kFftFm)];
+                    prod[side][(size_t)u] += a * std::conj(b);
+                    power[side][(size_t)u] += 0.5f * (std::norm(a) + std::norm(b));
+                }
         }
+        for (int use = 1; use <= 3; use++)            // bit 0: one sideband, bit 1: the other
+            for (int t = 0; t < kSymFm; t++) {
+                cf32 c(0, 0);
+                float e = 0;
+                for (int side = 0; side < 2; side++) {
+                    if (!(use & (1 << side))) continue;
+                    for (int m = 0; m < kCpFm; m++) {
+                        const float g = shape[(size_t)m] * shape[(size_t)(kFftFm + m)];
+                        c += prod[side][(size_t)(t + m)] * g;
+                        e += power[side][(size_t)(t + m)] * g;
+                    }
+                }
+                const float rho = e > 0 ? std::abs(c) / e : 0.f;
+                if (rho > best) { best = rho; bestT = t; bestC = c; }
+            }
         if (best < 0.15f) {
             pos += kAcqSyms * kSymFm;
             return true;

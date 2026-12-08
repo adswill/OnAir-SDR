@@ -201,7 +201,7 @@ struct HdrReceiver::Impl {
         // the sample clock error the AM receiver measures is taken out in the resampler (FM copes with its pilots)
         double ppm;
         if (band == 2 && am.clockPpm(ppm) && std::fabs(ppm) > 0.5) rs.scaleStep(1 + ppm * 1e-6);
-        // the mirrored spectrum: AM block sync only on the conjugated input, three failed FM P1 frames and not one good one, or (the last
+        // the mirrored spectrum: AM block sync only on the conjugated input, three failed P1 frames and not one good one, or (the last
         // resort) no P1 frame at all for a long time
         const bool noneGood = std::max(fmSink.lastP1, amSink.lastP1) < mirrorSince;
         if (band == 0 && noneGood) {
@@ -209,7 +209,7 @@ struct HdrReceiver::Impl {
             for (size_t i = 0; i < bb.size(); i++) bbm[i] = std::conj(bb[i]);
             amM.feed(bbm.data(), bbm.size());
         }
-        if (noneGood && ((band == 0 && amM.state() == 2 && am.state() != 2) || (band == 1 && fmSink.badP1 >= 3) || now - mirrorSince > kMirrorWait)) {
+        if (noneGood && ((band == 0 && amM.state() == 2 && am.state() != 2) || (band == 1 && fmSink.badP1 >= 3) || (band == 2 && amSink.badP1 >= 3) || now - mirrorSince > kMirrorWait)) {
             mirror = !mirror;
             mirrorSince = now;
             band = 0; lostFor = 0; fm.reset(); am.reset(); amM.reset();
