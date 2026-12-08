@@ -13,6 +13,8 @@
 #include <filesystem>
 #include <sys/sysctl.h>
 #include <unistd.h>
+#include <sys/sysctl.h>
+#include <unistd.h>
 #import <Cocoa/Cocoa.h>
 #import <CoreLocation/CoreLocation.h>
 #import <ImageIO/ImageIO.h>
@@ -269,7 +271,7 @@ bool postJsonReply(const std::string& url, const std::string& json, const std::s
 
 std::string openFileDialog() {
     if (std::getenv("DECT2_NO_EXTERNAL")) return {};   // the click-through test (docs/UI-DRIVE.md): a dialog would wait for a person
-    DialogScope blocked;
+    DialogScope dialog;
     NSOpenPanel* p = [NSOpenPanel openPanel];
     p.canChooseFiles = YES; p.canChooseDirectories = NO; p.allowsMultipleSelection = NO;
     if ([p runModal] == NSModalResponseOK) return std::string(p.URL.path.UTF8String);
@@ -278,7 +280,7 @@ std::string openFileDialog() {
 
 std::string openFolderDialog() {
     if (std::getenv("DECT2_NO_EXTERNAL")) return {};   // the click-through test (docs/UI-DRIVE.md): a dialog would wait for a person
-    DialogScope blocked;
+    DialogScope dialog;
     NSOpenPanel* p = [NSOpenPanel openPanel];
     p.canChooseFiles = NO; p.canChooseDirectories = YES; p.canCreateDirectories = YES; p.allowsMultipleSelection = NO;
     if ([p runModal] == NSModalResponseOK) return std::string(p.URL.path.UTF8String);
@@ -287,8 +289,8 @@ std::string openFolderDialog() {
 
 std::string saveFileDialog(const char* name) {
     if (std::getenv("DECT2_NO_EXTERNAL")) return {};   // the click-through test (docs/UI-DRIVE.md): a dialog would wait for a person
+    DialogScope dialog;
     if (!dect2::incognito::maySave()) return {};
-    DialogScope blocked;
     NSSavePanel* p = [NSSavePanel savePanel];
     p.nameFieldStringValue = [NSString stringWithUTF8String:name];
     if ([p runModal] == NSModalResponseOK) return std::string(p.URL.path.UTF8String);
@@ -386,6 +388,7 @@ struct DefaultsPrefs : Prefs {
 // also as an alert: started from the Finder, a message on stderr is never seen and the app just disappears. May run before main()
 // (the processor check in main.cpp), so it makes the application object itself.
 void showFatalError(const char* title, const char* text) {
+    DialogScope dialog;
     fprintf(stderr, "%s: %s\n", title, text);
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -415,11 +418,11 @@ std::string uiLanguage() {
 }
 
 bool debuggerAttached() {
-    std::array<int, 4> mib{CTL_KERN, KERN_PROC, KERN_PROC_PID, (int)getpid()};
-    struct kinfo_proc info{};
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, (int)getpid()};
+    struct kinfo_proc info {};
     size_t size = sizeof info;
-    if (sysctl(mib.data(), (u_int)mib.size(), &info, &size, nullptr, 0) != 0) return false;
-    return (info.kp_proc.p_flag & P_TRACED) != 0;   // the process is being traced: a debugger is attached
+    if (sysctl(mib, 4, &info, &size, nullptr, 0) != 0) return false;
+    return (info.kp_proc.p_flag & P_TRACED) != 0;
 }
 
 }

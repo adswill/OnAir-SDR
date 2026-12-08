@@ -509,7 +509,7 @@ void makeDirs(const std::string& path) {
 bool replaceFile(const std::string& from, const std::string& to) { return dect2::incognito::mayWrite(from) && dect2::incognito::mayWrite(to) && MoveFileExW(wide(from).c_str(), wide(to).c_str(), MOVEFILE_REPLACE_EXISTING) != 0; }
 
 std::string fileDialog(bool save, const char* name) {
-    DialogScope blocked;
+    DialogScope dialog;
     wchar_t buf[MAX_PATH * 4] = {0};
     if (save && name) wcsncpy(buf, wide(name).c_str(), MAX_PATH - 1);
     OPENFILENAMEW o{};
@@ -661,6 +661,7 @@ struct FilePrefs : Prefs {
 Prefs& basePrefs() { static FilePrefs p; return p; }
 
 void showFatalError(const char* title, const char* text) {
+    DialogScope dialog;
 #ifdef _WIN32
     MessageBoxA(nullptr, text, title, MB_OK | MB_ICONERROR);
 #else
@@ -689,6 +690,7 @@ std::string saveFileDialog(const char* name) { return std::getenv("DECT2_NO_EXTE
 // this thread; a thread that has it already (S_FALSE, or another apartment) is left as it is.
 std::string openFolderDialog() {
     if (std::getenv("DECT2_NO_EXTERNAL")) return {};   // the click-through test (docs/UI-DRIVE.md): a dialog would wait for a person
+    DialogScope dialog;
     const HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     BROWSEINFOW bi{};
     bi.hwndOwner = GetActiveWindow();
@@ -706,7 +708,7 @@ std::string openFolderDialog() {
 #else
 std::string openFolderDialog() {
     if (std::getenv("DECT2_NO_EXTERNAL")) return {};   // the click-through test (docs/UI-DRIVE.md): a dialog would wait for a person
-    DialogScope blocked;
+    DialogScope dialog;
     if (haveProgram("zenity")) return capture("zenity --file-selection --directory --title='Choose a folder' 2>/dev/null");
     if (haveProgram("kdialog")) return capture("kdialog --getexistingdirectory \"$HOME\" 2>/dev/null");
     fprintf(stderr, "no folder dialog available (install zenity or kdialog); type the path in the text field instead\n");
@@ -715,7 +717,7 @@ std::string openFolderDialog() {
 
 std::string openFileDialog() {
     if (std::getenv("DECT2_NO_EXTERNAL")) return {};   // the click-through test (docs/UI-DRIVE.md): a dialog would wait for a person
-    DialogScope blocked;
+    DialogScope dialog;
     if (haveProgram("zenity")) return capture("zenity --file-selection --title='Open' 2>/dev/null");
     if (haveProgram("kdialog")) return capture("kdialog --getopenfilename \"$HOME\" 2>/dev/null");
     fprintf(stderr, "no file dialog available (install zenity or kdialog); type the path in the text field instead\n");
@@ -724,8 +726,8 @@ std::string openFileDialog() {
 
 std::string saveFileDialog(const char* name) {
     if (std::getenv("DECT2_NO_EXTERNAL")) return {};   // the click-through test (docs/UI-DRIVE.md): a dialog would wait for a person
+    DialogScope dialog;
     if (!dect2::incognito::maySave()) return {};
-    DialogScope blocked;
     if (haveProgram("zenity")) return capture("zenity --file-selection --save --confirm-overwrite --filename=" + shellQuote(name) + " 2>/dev/null");
     if (haveProgram("kdialog")) return capture("kdialog --getsavefilename " + shellQuote(name) + " 2>/dev/null");
     fprintf(stderr, "no file dialog available (install zenity or kdialog); type the path in the text field instead\n");
@@ -826,13 +828,21 @@ std::string uiLanguage() {
 }
 
 bool debuggerAttached() {
-#ifdef _WIN32
-    return IsDebuggerPresent() != FALSE;
+#if defined(_WIN32)
+    return IsDebuggerPresent() != 0;
+#elif defined(__linux__)
+    std::FILE* f = std::fopen("/proc/self/status", "r");
+    if (!f) return false;
+    char line[256];
+    long tracer = 0;
+    while (std::fgets(line, sizeof line, f))
+        if (std::strncmp(line, "TracerPid:", 10) == 0) {
+            tracer = std::strtol(line + 10, nullptr, 10);
+            break;
+        }
+    std::fclose(f);
+    return tracer != 0;
 #else
-    std::ifstream f("/proc/self/status");   // Linux: TracerPid is the process id of the debugger, 0 without one
-    std::string line;
-    while (std::getline(f, line))
-        if (line.rfind("TracerPid:", 0) == 0) return std::atoi(line.c_str() + 10) != 0;
     return false;
 #endif
 }

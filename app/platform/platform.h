@@ -14,16 +14,23 @@ namespace plat {
 // A message the user must see before the program exits (a message box on Windows, standard error elsewhere).
 void showFatalError(const char* title, const char* text);
 
-// While a dialog of the system is open the main loop stands still: the hang watchdog (app/panels/debug_report.cpp) does not count that.
-inline std::atomic<int>& dialogDepth() { static std::atomic<int> d{0}; return d; }
-// True while a debugger is attached to OnAir: the hang watchdog then waits, as a stop at a breakpoint is not a hang.
-bool debuggerAttached();
+// Raised while a blocking system dialog is open, so that the hang watchdog does not count the wait.
+inline std::atomic<int>& dialogDepth() {
+    static std::atomic<int> depth{0};
+    return depth;
+}
 struct DialogScope {
-    DialogScope() { dialogDepth().fetch_add(1); }
-    ~DialogScope() { dialogDepth().fetch_sub(1); }
+    DialogScope() { ++dialogDepth(); }
+    ~DialogScope() { --dialogDepth(); }
     DialogScope(const DialogScope&) = delete;
     DialogScope& operator=(const DialogScope&) = delete;
 };
+
+#ifdef __EMSCRIPTEN__
+inline bool debuggerAttached() { return false; }
+#else
+bool debuggerAttached();
+#endif
 
 std::string openFileDialog();
 std::string saveFileDialog(const char* defaultName);
