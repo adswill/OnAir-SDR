@@ -110,7 +110,7 @@ int porsche(BitRows& rows, const RecordSink& sink) {
         const Bytes b = m.extract(0, 80);
         if (crc16(b.data(), 8, 0x1021, 0xffff) != (b[8] << 8 | b[9])) return kRejectIntegrity;
         Record o = rec("Porsche");
-        o.add("id", hexNumber(be32(b, 0), 8)).add("pressure_kPa", b[4] * 5 / 2 - 100).add("temperature_C", b[5] - 40.0)
+        o.add("id", hexNumber(be32(b, 0), 8)).add("pressure_kPa", (double)(b[4] * 5 / 2 - 100)).add("temperature_C", b[5] - 40.0)
             .add("flags", b[6] << 8 | b[7]).add("mic", "CRC");
         return one(sink, o);
     });
@@ -143,8 +143,8 @@ int renault0435r(BitRows& rows, const RecordSink& sink) {
         if (b[8] && !(hasTick && count <= 30)) return kRejectContent;
         Record o = rec("Renault-0435R");
         o.add("id", hexBytes(b, 0, 3)).add("flags", hexNumber(b[3], 2)).add("pressure_kPa", b[4] / 0.75)
-            .add("temperature_C", b[5] - 50.0).add("centrifugal_acc", b[6] * 5.0).add("has_tick", hasTick)
-            .add("tick", hasTick ? count : count - 128).add("mic", "CHECKSUM");
+            .add("temperature_C", b[5] - 50.0).add("centrifugal_acc", b[6] * 5.0).add("mic", "CHECKSUM").add("has_tick", hasTick)
+            .add("tick", hasTick ? count : count - 128);
         return one(sink, o);
     });
 }

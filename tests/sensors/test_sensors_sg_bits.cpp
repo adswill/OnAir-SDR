@@ -70,6 +70,12 @@ int main() {
     CHECK(row("011001" "11" "01").manchesterDecode(0, out) == 6 && str(out) == "101", "manchester");
     out.clear();
     CHECK(row("11" "01" "00" "00").diffManchesterDecode(0, out) == 6 && str(out) == "101", "diff manchester %s", str(out).c_str());
+    out.clear();
+    CHECK(row("01" "1").manchesterDecode(0, out) == 4 && str(out) == "10", "manchester pair past the end %s", str(out).c_str());
+    out.clear();
+    CHECK(row("1" "00" "11").diffManchesterDecode(0, out) == 5 && str(out) == "11", "diff manchester starting a bit early %s", str(out).c_str());
+    out.clear();
+    CHECK(row("10" "11").diffManchesterDecode(0, out, 2) == 4 && str(out) == "01", "diff manchester leading zero %s", str(out).c_str());
 
     BitRows rows;
     CHECK(BitRows::parse("{24}0xa9878c", rows) && rows.size() == 1 && rows[0].size() == 24, "parse");

@@ -54,7 +54,7 @@ public:
 
     // pairs 01 -> 1, 10 -> 0, stops at an equal pair or after maxBits; appends to out and returns the input position reached
     unsigned manchesterDecode(unsigned from, Row& out, unsigned maxBits = kMaxRowBits) const;
-    // every period starts with a level change, no change inside it = 1, a change = 0; stops where the boundary change is missing
+    // no change inside a period = 1, a change = 0; `from` may be one bit early; after that, stops where the boundary change is missing
     unsigned diffManchesterDecode(unsigned from, Row& out, unsigned maxBits = kMaxRowBits) const;
 
     bool sameAs(const Row& other) const;                    // same length and content

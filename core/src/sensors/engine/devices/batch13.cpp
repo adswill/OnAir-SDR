@@ -413,9 +413,7 @@ void dataRecords(Record& r, const uint8_t* d, size_t len) {
                                                    {"minimum_humidity_1h", "minimum_humidity_24h", nullptr, nullptr}};
             const char* name = function < 3 ? keys[function][storage & 3] : nullptr;
             if (!name) continue;
-            char s[48];
-            std::snprintf(s, sizeof s, "%.1f %%", (double)raw * (code == 0x1a ? 0.1 : 1.0));
-            r.add(name, s);
+            r.add(name, (double)raw * (code == 0x1a ? 0.1 : 1.0));
         } else if (vif == 0xfd) {
             const unsigned code = first & 0x7f;
             if (!haveFirst) continue;
@@ -590,7 +588,8 @@ int mbusSR(BitRows& rows, const RecordSink& sink, bool modeS) {
     static const uint8_t syncR[4] = {0x55, 0x54, 0x76, 0x96};
     if (rows.empty() || rows[0].size() < 136 || rows[0].size() > 2112) return kRejectLength;
     Row row = rows[0];
-    if (modeS && row.find(downlink, 24) < row.size()) row.invert();
+    // the mode T downlink pattern with at least one bit after it: not a mode S frame
+    if (modeS && row.find(downlink, 24) + 24 < row.size()) return kRejectNotMine;
     const unsigned width = modeS ? 24 : 32;
     unsigned p = row.find(modeS ? syncS : syncR, width);
     if (p >= row.size()) return kRejectNotMine;
