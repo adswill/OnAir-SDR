@@ -916,6 +916,7 @@ void Engine::checkRateAndResetState(const DeviceInfo& dev, const TuneSettings& t
     for (auto& s : modeSeq_) s = 0;
     atscSeq_ = 0; logAState_ = -1;
     activeStd_ = activeStdFor(stdMode_.load());
+    placedAct_ = activeStd_.load();   // started on this frequency: a gain change must not place (and reset) it again
     autoMark_ = 0; lastLockSec_ = 0; logTMode_ = logTGi_ = logTTps_ = -1; logTFec_ = false;
     {
         std::lock_guard<std::mutex> lk(tsMu_);

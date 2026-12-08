@@ -30,6 +30,8 @@ body = place[place.index("void Engine::placeReceiver("):place.index("void Engine
 placed = {v for v, _ in re.findall(r"\b((?:rx|extra)\w+_)(?:\[[^\]]*\])?\.(" + SETTER + r")\(", body)}
 
 missing = sorted(set(members) - placed)
+if "placedAct_ = activeStd_.load();" not in read(os.path.join(root, "src", "engine", "engine_start.cpp")):
+    sys.exit("check_retune_placement: start() must record the receiver it placed, or the first gain change resets it")
 if len(members) < 60:
     sys.exit("check_retune_placement: only %d receivers found, the parser no longer matches engine.h" % len(members))
 if missing:
