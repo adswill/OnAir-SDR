@@ -21,6 +21,8 @@ struct Station {
     double rangeKm = 0;                          // repeaters: freqHz is the output, uplinkHz the input
     bool upInRange = false;                      // repeaters: this station reaches the input
     double nextUnix = 0;                         // nets: the next start, 0 while running
+    std::string gen, params;                     // catalogue stations: the transmit mode id and its settings (JSON text), made on this computer
+    double bandwidthHz = 0;
 };
 struct Contact {   // a completed contact with a computer-run station, for the log
     std::string call, mode, rstSent, rstRcvd, grid;
@@ -133,6 +135,7 @@ public:
     // Whoever shows ON AIR must stop then. Cleared by the next txStart.
     bool txCut(std::string& why) const;
     std::vector<WideSignal> wideSignals() const;
+    std::vector<WideSignal> catalogueSignals() const;   // the catalogue stations heard now, as signals to make here
 
     void sendChat(const std::string& room, const std::string& text);
     Snapshot snapshot() const;

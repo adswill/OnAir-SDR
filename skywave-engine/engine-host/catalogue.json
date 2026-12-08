@@ -1,0 +1,8 @@
+[
+  {"id": "cat:ft8-20m", "name": "Q0SIM FT8 beacon (simulated)", "kind": "beacon", "modeId": "ft8", "freqHz": 14074000, "bandwidthHz": 3000,
+   "km": 1400, "bearingDeg": 60, "powerW": 100, "params": {"callsign": "Q0SIM", "grid": "AA00", "kind": 0}},
+  {"id": "cat:rtty-20m", "name": "Q0TTY RTTY bulletin (simulated)", "kind": "utility", "modeId": "rtty", "freqHz": 14085000, "bandwidthHz": 3000,
+   "km": 1100, "bearingDeg": 310, "powerW": 200, "params": {"callsign": "Q0TTY", "text": "THIS IS A SIMULATED STATION DE Q0TTY Q0TTY "}},
+  {"id": "cat:aprs-2m", "name": "Q0APR APRS beacon (simulated)", "kind": "beacon", "modeId": "packet", "freqHz": 144800000, "bandwidthHz": 16000,
+   "km": 15, "bearingDeg": 140, "powerW": 25, "params": {"callsign": "Q0APR", "text": "Simulated station"}}
+]

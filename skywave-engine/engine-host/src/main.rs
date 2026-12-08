@@ -8,6 +8,7 @@
 // The app modules below are shared as they are; the helper uses only part of each.
 
 mod air;
+mod catalogue;
 mod chan;
 mod control;
 mod extiq;

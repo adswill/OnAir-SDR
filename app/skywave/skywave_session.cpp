@@ -363,6 +363,18 @@ void tune(App& a, double hz, const std::string& mode) {
     tuneFreq(a, hz / 1e6);
 }
 
+bool tuneCatalogue(App& a, const std::string& id) {
+    for (const auto& x : st().snap.stations) {
+        if (x.id != id || x.gen.empty()) continue;
+        selectModeById(a, x.gen);
+        if (st().demo) a.freqMhz = x.freqHz / 1e6;
+        else tuneFreq(a, x.freqHz / 1e6);
+        addLog("Tuned " + x.name);
+        return true;
+    }
+    return false;
+}
+
 void fillDemo(App& a) {
     State& s = st();
     sw::Snapshot& n = s.snap;

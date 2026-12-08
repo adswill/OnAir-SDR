@@ -163,6 +163,24 @@ fn nets<'a>(s: &'a Settings, rows: &'a [StationRow], unix: f64) -> impl Iterator
     })
 }
 
+/// The catalogue stations: `gen`, `params` and `bandwidthHz` tell OnAir what to make.
+fn catalogue_stations(s: &Settings, site: &Site, space: &SpaceWeather, unix: f64) -> Vec<Value> {
+    crate::catalogue::entries()
+        .iter()
+        .map(|c| {
+            let text = |k: &str| c[k].as_str().unwrap_or_default();
+            let n = |k: &str| c[k].as_f64().unwrap_or(0.0);
+            let pos = destination(LatLon::new(site.lat, site.lon), n("bearingDeg"), n("km"));
+            let level = crate::catalogue::heard(c, pos, site, space, unix);
+            let mut e = entry(s, text("id").into(), text("name"), text("kind"), text("modeId"), n("freqHz"), pos, n("powerW"), level);
+            e["gen"] = json!(text("modeId"));
+            e["params"] = json!(c["params"].to_string());
+            e["bandwidthHz"] = json!(n("bandwidthHz"));
+            e
+        })
+        .collect()
+}
+
 /// `stations` (strongest first) as heard at the site, and `players`, which stays empty: the
 /// players are among the stations, and OnAir would show anyone in both lists twice.
 pub fn stations_and_players(
@@ -180,6 +198,7 @@ pub fn stations_and_players(
     stations.extend(nets(s, rows, unix));
     stations.extend(satellites(s, site, me, unix));
     stations.extend(repeaters(s, site, me));
+    stations.extend(catalogue_stations(s, site, &air.weather, unix));
     for (id, m) in air.on_air() {
         if *id == OWN_ID {
             continue;
@@ -193,7 +212,7 @@ pub fn stations_and_players(
     let level = |v: &Value| v["signalDbm"].as_f64().unwrap_or(-200.0);
     stations.sort_by(|a, b| level(b).total_cmp(&level(a)));
     // The relays, the nets and the players are always listed, however weak.
-    let always = |v: &Value| ["satellite", "repeater", "net", "player"].iter().any(|k| v["kind"] == *k);
+    let always = |v: &Value| ["satellite", "repeater", "net", "player"].iter().any(|k| v["kind"] == *k) || v.get("gen").is_some();
     let (mut kept, mut rest): (Vec<Value>, Vec<Value>) = stations.into_iter().partition(always);
     rest.truncate(MAX_STATIONS.saturating_sub(kept.len()));
     rest.append(&mut kept);

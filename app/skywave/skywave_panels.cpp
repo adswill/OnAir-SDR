@@ -108,7 +108,9 @@ void stationsPanel(App& a) {
         ImGui::GetWindowDrawList()->AddText(at, ImGui::GetColorU32(ImGuiCol_Text), ellipsize(label, nameW).c_str());
         if (clicked) {
             s.selected = r.id;
-            if (r.kind == "satellite" || r.kind == "repeater") {   // split: receive here, transmit on the input
+            if (tuneCatalogue(a, r.id)) {
+                s.split = {};
+            } else if (r.kind == "satellite" || r.kind == "repeater") {   // split: receive here, transmit on the input
                 for (const auto& x : s.snap.stations) if (x.id == r.id) { workSatellite(a, x, 200e3, r.kind == "repeater" || x.mode == "fm" ? "fm" : "usb"); break; }
             } else {
                 s.split = {};

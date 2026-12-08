@@ -53,6 +53,7 @@ void openInRx(App& a);               // the main receiver, on the Skywave radio
 void setSite(const std::string& id);
 const sw::Site* site();
 void tune(App& a, double hz, const std::string& mode);
+bool tuneCatalogue(App& a, const std::string& id);   // a catalogue station: its decoder and frequency; false: id is none
 double dialHz(const App& a);
 void addLog(const std::string& text);
 void fillDemo(App& a);

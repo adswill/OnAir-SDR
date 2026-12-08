@@ -2809,3 +2809,8 @@ HF bands stay buttons, the rest are under More; one "Use other programs" button 
 ## 2026-12-08: Skywave small windows (sky52-small)
 
 At 1000x650: one line per station name, all satellite segments named, taller spectrum and waterfall, no coordinates under the map credit, chat stays on screen under CW; no channel sharing in the spectrum menu. Checked by GitHub screenshots at 1000x650 and 1440x900 (run 48000753550); no local build.
+
+## 2026-12-08: Skywave station catalogue
+- Invented stations in OnAir's modes (`skywave-engine/engine-host/catalogue.json`): FT8, RTTY and APRS so far. The engine lists them with
+  path-model levels; the app makes the signal locally (`SignalMixer`), only for the 3 nearest the dial. Clicking one picks its decoder.
+- Test `skywave_catalogue` checks frequency and decode for every entry.

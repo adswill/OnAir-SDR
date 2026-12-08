@@ -2250,6 +2250,10 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_skywave_link tests/skywave/test_skywave_link.cpp)   # the Skywave engine link; the test is its own fake engine
   target_link_libraries(test_skywave_link PRIVATE dect2core)
   add_test(NAME skywave_link COMMAND test_skywave_link)
+  add_executable(test_skywave_catalogue tests/skywave/test_skywave_catalogue.cpp)   # every catalogue station: made at its frequency, and decoded
+  target_link_libraries(test_skywave_catalogue PRIVATE dect2core)
+  target_compile_definitions(test_skywave_catalogue PRIVATE ONAIR_SRC="${CMAKE_SOURCE_DIR}")
+  add_test(NAME skywave_catalogue COMMAND test_skywave_catalogue)
   add_executable(test_iqstream tests/source/test_iqstream.cpp)   # the IQ stream source against a fake sender on localhost
   target_link_libraries(test_iqstream PRIVATE dect2core)
   add_test(NAME native_iqstream COMMAND test_iqstream)

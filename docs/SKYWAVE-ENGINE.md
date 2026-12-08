@@ -63,6 +63,13 @@ the engine gets a guest token for the callsign by itself.
 | `token-rejected` | the server refused the token and its replacement; listening only | on a new callsign |
 | `banned` | the callsign is banned; listening only | on a new callsign |
 
+## Catalogue stations
+
+Invented stations in OnAir's own modes (`engine-host/catalogue.json`), placed at a set distance and bearing from each receive site.
+Their `stations` entries also carry `gen` (a transmit mode id), `params` (its settings, JSON in a string) and `bandwidthHz`; the level
+follows the path model. The engine renders nothing for them and nothing goes to the server: OnAir makes the signals of the (at most 3)
+entries at or near its dial. Selecting one in the app selects that mode's decoder.
+
 ## Computer-run stations
 
 `txStart` may carry `text` (at most 255 bytes): what is being typed or keyed. The engine gives it to its computer-run stations only;

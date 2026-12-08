@@ -26,6 +26,7 @@ void Client::txKey(bool) {}
 void Client::txStop() {}
 bool Client::txCut(std::string&) const { return false; }
 std::vector<WideSignal> Client::wideSignals() const { return {}; }
+std::vector<WideSignal> Client::catalogueSignals() const { return {}; }
 void Client::sendChat(const std::string&, const std::string&) {}
 Snapshot Client::snapshot() const { return {}; }
 }  // namespace dect2::skywave
@@ -524,6 +525,7 @@ struct Link {
                 s.passStartUnix = o.numOr("passStartUnix", 0); s.passEndUnix = o.numOr("passEndUnix", 0);
                 s.dopplerHz = o.numOr("dopplerHz", 0); s.maxElevationDeg = o.numOr("maxElevationDeg", 0); s.grid = o.strOr("grid");
                 s.rangeKm = o.numOr("rangeKm", 0); s.upInRange = o.boolOr("upInRange", false); s.nextUnix = o.numOr("nextUnix", 0);
+                s.gen = o.strOr("gen"); s.params = o.strOr("params"); s.bandwidthHz = o.numOr("bandwidthHz", 0);
                 snap.stations.push_back(std::move(s));
             }
         } else if (type == "players" && list && list->isArr()) {
@@ -661,6 +663,15 @@ std::vector<WideSignal> Client::wideSignals() const {
     Link& l = link();
     std::lock_guard<std::mutex> lk(l.mu);
     return l.wide;
+}
+
+std::vector<WideSignal> Client::catalogueSignals() const {
+    Link& l = link();
+    std::lock_guard<std::mutex> lk(l.mu);
+    std::vector<WideSignal> v;
+    for (const Station& s : l.snap.stations)
+        if (!s.gen.empty() && s.onAir) v.push_back({s.id, "", s.gen, s.params, s.freqHz, s.bandwidthHz, s.signalDbm});
+    return v;
 }
 
 void Client::txKey(bool down) {
