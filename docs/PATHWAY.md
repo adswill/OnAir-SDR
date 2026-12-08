@@ -2782,3 +2782,8 @@ First test against a real SimTX: it connected, then dropped after 3 s with SimTX
 - Merged: KiwiSDR fake-server fix (Windows) and the swarm pairing race (token saved before OK; also in 5.1).
 - Mode search click-through run hidden on macOS: about 2,300 queries in each of the new and classic interfaces, no crash; stopped by a 240 s limit, not run to the end.
 - Not released: full tests not finished, Skywave engine not in the packages (feat52-engine is local only), SKYWAVE_DEFAULT_SERVER not set, Windows/Linux engine untested, version still 5.1.
+
+## 2026-12-08: the four new 5.2 test failures
+
+- mcp: real fault. The DC spike rule took up to 12 kHz as the spike and swallowed the 10 kHz DRM signal on the centre. Fixed; macOS run 47984033103 passed.
+- iq_modes, tdscdma, ft4: no code change. Linux run 47984039379: iq_modes and the tdscdma row passed; ft4 failed "neg" this time ("snr" in the 5.2 full run), so that row varies between runs. v5.1 on the same runner read +6.0 dB on the ATSC centre bin of the clean signal, the same figure that failed 5.2.
