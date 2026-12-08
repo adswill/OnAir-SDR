@@ -110,6 +110,19 @@ int DeviceSet::runOne(const Entry& e, BitRows& rows, const RecordSink& sink) {
     return 0;
 }
 
+int DeviceSet::decode(const Package& p, const RecordSink& sink) {
+    std::vector<Entry> list = active();
+    list.erase(std::remove_if(list.begin(), list.end(), [&](const Entry& e) { return isFsk(e.dev->coding) != p.fsk; }), list.end());
+    std::stable_sort(list.begin(), list.end(), [](const Entry& a, const Entry& b) { return a.dev->priority < b.dev->priority; });
+    int total = 0;
+    for (size_t i = 0; i < list.size(); i++) {
+        if (total && list[i].dev->priority != list[i - 1].dev->priority) break;   // an earlier tier has already read this package
+        const Entry& e = list[i];
+        slice(p, e.dev->coding, e.dev->timing, [&](BitRows& rows) { total += runOne(e, rows, sink); });
+    }
+    return total;
+}
+
 int DeviceSet::decodeRows(const BitRows& rows, const RecordSink& sink) {
     int total = 0;
     for (const Entry& e : active()) {
