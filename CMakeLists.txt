@@ -3533,15 +3533,6 @@ if(DECT2_BUILD_TESTS)
   target_link_libraries(test_atsc3_route PRIVATE dect2core)
   add_test(NAME atsc3_route COMMAND test_atsc3_route)
 
-  add_executable(test_atsc3_mmtp tests/atsc3/test_atsc3_mmtp.cpp)
-  target_link_libraries(test_atsc3_mmtp PRIVATE dect2core)
-  add_test(NAME atsc3_mmtp COMMAND test_atsc3_mmtp ${ONAIR_ROOT}/tests/data/route_video.mp4 ${ONAIR_ROOT}/tests/data/route_audio.mp4)
-
-  add_executable(test_atsc3_mmtp_rec tests/atsc3/test_atsc3_mmtp_rec.cpp)   # an MMTP recording named by ONAIR_ATSC3_MMTP_REC; skipped without it
-  target_link_libraries(test_atsc3_mmtp_rec PRIVATE dect2core)
-  add_test(NAME atsc3_mmtp_rec COMMAND test_atsc3_mmtp_rec)
-  set_tests_properties(atsc3_mmtp_rec PROPERTIES SKIP_RETURN_CODE 77)
-
   add_executable(test_atsc3_remux tests/atsc3/test_atsc3_remux.cpp)
   target_link_libraries(test_atsc3_remux PRIVATE dect2core)
   add_test(NAME atsc3_remux COMMAND test_atsc3_remux ${ONAIR_ROOT}/tests/data/route_video.mp4 ${ONAIR_ROOT}/tests/data/route_audio.mp4)
@@ -3570,9 +3561,12 @@ if(DECT2_BUILD_TESTS)
   target_link_libraries(test_atsc3_plp_backoff PRIVATE dect2core)
   add_test(NAME atsc3_plp_backoff COMMAND test_atsc3_plp_backoff)
 
-  add_executable(test_atsc3_esg tests/atsc3/test_atsc3_esg.cpp)   # the ATSC 3.0 programme guide (A/332 ESG)
-  target_link_libraries(test_atsc3_esg PRIVATE dect2core)
-  add_test(NAME atsc3_esg COMMAND test_atsc3_esg)
+  add_executable(test_atsc3_mmt tests/atsc3/test_atsc3_mmt.cpp)
+  target_link_libraries(test_atsc3_mmt PRIVATE dect2core)
+  add_test(NAME atsc3_mmt COMMAND test_atsc3_mmt ${ONAIR_ROOT}/tests/data/route_video.mp4)
+  add_executable(test_atsc3_guide tests/atsc3/test_atsc3_guide.cpp)
+  target_link_libraries(test_atsc3_guide PRIVATE dect2core)
+  add_test(NAME atsc3_guide COMMAND test_atsc3_guide)
 
   add_executable(test_atsc3_receiver tests/atsc3/test_atsc3_receiver.cpp)
   target_link_libraries(test_atsc3_receiver PRIVATE dect2core)
