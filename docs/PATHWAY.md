@@ -2788,3 +2788,7 @@ First test against a real SimTX: it connected, then dropped after 3 s with SimTX
 - Voice follows the receiver (USB, LSB, AM, FM); it was always USB. A cut or refused transmission now stops and says why.
 - The transmit button kept losing its hold because its ImGui ID changed with the ON AIR label.
 - Open: no FM button in the Skywave header; holding to talk with a live microphone and the TX tab button were not tried on screen.
+
+## 2026-12-08 Skywave lists
+
+Station list (mode, tooltip, heard first, no clipping), chat only while connected with times, contacts shown and kept (none in incognito), external transmit input shown, two stale zh keys removed. Note: test_i18n embeds the catalogs at build time, so rebuild it before trusting a zh.txt change.
