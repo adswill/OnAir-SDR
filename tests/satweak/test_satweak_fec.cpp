@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Error-corrected satellite links at weak signals: good frames against Es/N0 with tuning offset, Doppler drift and symbol clock error
-// (docs/SAT-WEAK-5.2-FEC.md). Default: one point a link with a floor on the good frames. ONAIR_SATWEAK_BENCH=1: the sweep.
+// (docs/SAT-WEAK-5.2.md). Default: one point a link with a floor on the good frames. ONAIR_SATWEAK_BENCH=1: the sweep.
 #include "dect2/fy3/fy3_gen.h"
 #include "dect2/fy3/fy3_rx.h"
 #include "dect2/fy3/fy3_tel.h"
@@ -76,12 +76,12 @@ static Res meteorLrpt(double snr, double secs, uint32_t seed) {
 struct Link { const char* name; Res (*run)(double, double, uint32_t); double lo, hi, secs, at; unsigned long long floor; };
 
 int main() {
-    // floor: good frames at the point `at`; without the retries of satweak_fec.h it gives fewer (docs/SAT-WEAK-5.2-FEC.md)
+    // floor: good frames at the point `at`; without the retries of satweak_fec.h it gives fewer (docs/SAT-WEAK-5.2.md)
     const Link links[] = {
-        {"metop", metop, 2.5, 6.0, 2.0, 4.5, 1},
-        {"fy3", fy3Ahrpt, 2.5, 6.0, 2.0, 5.5, 1},
-        {"goes", goesHrit, -3.5, -1.0, 8.0, -2.25, 1},
-        {"meteor", meteorLrpt, 0.5, 3.0, 20.0, 1.75, 1},
+        {"metop", metop, 2.5, 6.0, 2.0, 4.5, 600},
+        {"fy3", fy3Ahrpt, 2.5, 6.0, 2.0, 5.5, 600},
+        {"goes", goesHrit, -3.5, -1.0, 8.0, -1.75, 100},
+        {"meteor", meteorLrpt, 0.5, 3.0, 20.0, 1.5, 50},
     };
     const bool bench = getenv("ONAIR_SATWEAK_BENCH") != nullptr;
     for (const Link& l : links) {

@@ -24,8 +24,8 @@ Frequencies in the first version of this request ("MPT near 1704.5 MHz") were mi
    Gardner timing with cubic interpolation, a Costas loop with a **soft-decision** detector (tanh at the confidence the measured Es/N0 allows) whose bandwidth
    narrows as it settles (0.02, 0.004, 0.0012 of the symbol rate) and opens again when the lock is lost.
 4. Soft symbols scaled by a **slow level estimate**: a fade lowers the confidence of the symbols instead of being normalised away.
-5. **Two independent K = 7 Viterbi decoders**, one for each QPSK rail (the FY-3 coding). The pairing of the code symbols and their polarity are found from the
-   path metrics (the right pairing scores far above the others), then the differential decoder, then the sync word under the eight ways the two rails can be
+5. **Two independent K = 7 Viterbi decoders**, one for each QPSK rail (the FY-3 coding): rate 3/4 on AHRPT, rate 1/2 on MPT. The pairing of the code symbols
+   (on AHRPT: where the puncturing pattern starts) is found from the path metrics (the right one scores far above the others), then the differential decoder, then the sync word under the eight ways the two rails can be
    arranged. All eight arrangements keep running, so a slip of the carrier loop by a quarter turn costs the frames of a few milliseconds, not a new search.
 6. CADU sync word 0x1ACFFC1D, CCSDS randomiser, Reed-Solomon (255,223) interleave 4, virtual channels, the satellite from the spacecraft id (FY-3A 49 ... FY-3H 68).
 7. Instruments: **VIRR** (FY-3A / B / C, virtual channel 5): frames of 26050 bytes on a 60-bit sync word, 10 channels of 2048 pixels of 10 bits, a time stamp, placed
@@ -39,7 +39,7 @@ Frequencies in the first version of this request ("MPT near 1704.5 MHz") were mi
 * The Picture tab shows the pass growing row by row; the instrument and the view (colour composite or one channel) are two combo boxes; Save PNG writes the picture
   as shown to `<data folder>/fy3/`.
 * **Why it does not decode yet** is a sentence on the Picture tab and the Receiver tab (no carrier / code not found / no frame sync / Reed-Solomon failing / sample rate too low).
-* **Margin**: the Receiver tab shows the measured Es/N0 against the 2.2 dB the decoder needs.
+* **Margin**: the Receiver tab shows the measured Es/N0 against what the decoder needs (5.0 dB on AHRPT, 2.2 dB on MPT).
 * **Next pass**: with the weather satellites' elements downloaded in the Satellites tab (and the position set) the tuner shows the next pass of the selected satellite.
 * The decoder takes Doppler of +-40 kHz and a rate of several hundred Hz/s, a sample-clock error of 300 ppm, an inverted spectrum or exchanged I and Q.
 
@@ -47,14 +47,19 @@ Frequencies in the first version of this request ("MPT near 1704.5 MHz") were mi
 
 Measured with `tools/fy3tool` (Es/N0 = energy of a QPSK symbol over the noise density, noise bandwidth = symbol rate; share of frames that pass Reed-Solomon):
 
+AHRPT is sent at code rate 3/4. Releases up to 5.1 decoded it at rate 1/2, which fits only OnAir's own old test signal: a real pass could not decode.
+With `tests/satweak/test_satweak_fec` (2.6 Msym/s at 6 Msps, 25 kHz off, 400 Hz/s, 30 ppm, three seeds), AHRPT gives 45% of the frames at 4.5 dB, 90% at
+4.75 dB and 99% at 5.0 dB. This has not been checked against a recording of a real pass.
+
+MPT (code rate 1/2):
+
 | Case | Needed Es/N0 (50% of frames) | Theory |
 |---|---|---|
 | Ideal chain (perfect carrier, timing, sync; soft Viterbi per rail, differential decoder, RS) | 1.78 dB | - |
-| FY-3 AHRPT, 2.6 Msym/s, 4-20 Msps | 1.95 dB | gap 0.17-0.21 dB |
 | FY-3 MPT, 18.7 Msym/s, 28 Msps | 1.72 dB (90%: 1.96, 99%: 2.37) | at theory (1141 of 1141 frames at 2.5 dB and up) |
 | FY-3 MPT, 18.7 Msym/s, 20 Msps | about 3 dB, erratic (65% at 3.5 dB, 17% at 4 dB), clean from 8 dB | 1.4 samples a symbol: too few |
 
-AHRPT also decodes through a Doppler ramp, clock error, off-centre carriers and a rate sweep (impairment table: `fy3tool imp`). MPT at 28 Msps decodes 100% at 5 dB
+AHRPT also decodes through a Doppler ramp, clock error, off-centre carriers and a rate sweep. MPT at 28 Msps decodes 100% at 5 dB
 through offsets of +-60 kHz, ramps of 500 Hz/s, +-300 ppm, IQ imbalance of 2 dB / 10 deg, a DC spike of 50%, phase noise of 30 Hz, fades, an inverted spectrum and exchanged
 I and Q. MPT needs at least 20 Msps (4 to 16 Msps cannot hold an 18.7 Msym/s signal); 28 Msps or more is advised.
 Reed-Solomon erasure decoding is not used (the sync loss costs frames instead).

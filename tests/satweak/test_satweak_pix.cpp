@@ -57,7 +57,8 @@ static FyResult runFy(double esn0, const Cond& c, int lines) {
     const double rate = 2.4e6;
     SvissrGenConfig g;
     g.rate = rate; g.snrDb = esn0; g.cfoHz = c.cfoHz; g.sroPpm = c.clockPpm;
-    g.firstLine = kFirst; g.lines = lines; g.picture = fyPicture;
+    // the generator starts its lines over after g.lines: it gets more than are fed, so the frame the end of the test cuts off is not a scored one
+    g.firstLine = kFirst; g.lines = lines + 4; g.picture = fyPicture;
     SvissrGenerator gen(g);
     FygeoReceiver rx;
     rx.setLink(kFy2Svissr);
@@ -120,7 +121,7 @@ static uint16_t gvarPicture(int ch, int y, int x) {
     return (uint16_t)std::lround(scene((float)x, kGvarRow0 + y * 0.5f, kGvarIrWidth, ch) * 1023);
 }
 
-struct GvarResult { Score ir, vis; uint64_t blocksOk = 0, blocksBad = 0; };
+struct GvarResult { Score ir, vis; uint64_t blocksOk = 0, blocksBad = 0; std::string log; };
 
 static GvarResult runGvar(double esn0, const Cond& c, int scans) {
     const double rate = 6e6;
@@ -164,7 +165,13 @@ static GvarResult runGvar(double esn0, const Cond& c, int scans) {
                 truth[(size_t)i] = (uint8_t)std::min(255, (sum + 8) / 16);
             }
             r.ir.add(ln->px.data(), truth);
+            Score one;
+            one.add(ln->px.data(), truth);
+            r.log += " scan" + std::to_string(s) + "=" + std::to_string((int)std::lround(one.psnr()));
         }
+    r.log += " | blocks (id, + header check passed):";
+    for (const auto& f : t.frames)
+        if (f.hex.size() >= 18) r.log += " " + f.hex.substr(16, 2) + (f.rsOk ? "+" : "-");
     if (t.image)
         for (int y = 0; y < 2 * scans && y < (int)t.image->line.size(); y++) {
             const auto& ln = t.image->line[(size_t)y];
@@ -287,6 +294,7 @@ int main() {
         const FyResult r = runFy(5.0, kRough, 10);
         fyRow(5.0, kRough, r);
         CHECK(r.ir.rows >= 7 && r.ir.psnr() >= 18, "S-VISSR: %d of %d rows, %.1f dB", r.ir.rows, r.ir.wanted, r.ir.psnr());
+        busyRow("S-VISSR");
     }
     {
         const GvarResult r = runGvar(8.0, kRough, 4);
@@ -294,11 +302,18 @@ int main() {
         CHECK(r.ir.rows >= 4 && r.ir.psnr() >= 30, "GVAR: %d of %d rows, %.1f dB", r.ir.rows, r.ir.wanted, r.ir.psnr());
         CHECK(r.blocksOk >= 40 && r.blocksOk <= 52, "GVAR: %llu blocks of 48 sent", (unsigned long long)r.blocksOk);
         CHECK(r.vis.rows >= 7 && r.vis.psnr() >= 28, "GVAR visible: %d rows, %.1f dB", r.vis.rows, r.vis.psnr());
+        busyRow("GVAR");
+    }
+    {
+        const GvarResult r = runGvar(5.0, kRough, 5);
+        gvarRow(5.0, kRough, r);
+        printf("GVAR 5 dB infrared PSNR by scan:%s\n", r.log.c_str());
     }
     {
         const GvarResult r = runSd(3.0, kRough, 2);
         sdRow(3.0, kRough, r);
         CHECK(r.ir.rows == 2 && r.ir.psnr() >= 25, "SD: %d of 2 rows, %.1f dB", r.ir.rows, r.ir.psnr());
+        busyRow("SD");
     }
     return fails ? 1 : 0;
 }
