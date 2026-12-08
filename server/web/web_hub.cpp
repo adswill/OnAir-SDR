@@ -597,6 +597,7 @@ void WebHub::sendState(Session& s) {
     std::ostringstream o;
     o << "{\"type\":\"state\",\"freq_hz\":" << jsonNumber(s.freqHz) << ",\"mode\":\"" << demodName(s.rx.demod) << "\",\"low_hz\":" << jsonNumber(s.rx.lowHz)
       << ",\"high_hz\":" << jsonNumber(s.rx.highHz) << ",\"squelch_db\":" << jsonNumber(s.rx.squelchDb) << ",\"agc\":\"" << agcName(s.rx.agc)
+      << "\",\"tone\":\"" << jsonEsc(s.rx.tone)
       << "\",\"gain_db\":" << jsonNumber(s.rx.gainDb) << ",\"deemph_us\":" << jsonNumber(s.rx.deemphUs)
       << ",\"audio\":{\"on\":" << (s.audioOn ? "true" : "false") << ",\"codec\":\"" << (s.codec == AudioCodec::Pcm16 ? "pcm16" : "adpcm") << "\",\"rate\":" << s.arate << "}"
       << ",\"spectrum\":{\"on\":" << (s.specOn ? "true" : "false") << ",\"bins\":" << s.bins << ",\"fps\":" << s.fps;
@@ -724,6 +725,7 @@ void WebHub::handle(int id, const ClientMsg& m) {
     } else if (m.type == ClientMsg::Rx) {
         if (m.hasSquelch) s.rx.squelchDb = m.squelchDb;
         if (m.hasAgc) s.rx.agc = m.agc;
+        if (m.hasTone) s.rx.tone = m.tone;
         if (m.hasGain) s.rx.gainDb = m.gainDb;
         if (m.hasDeemph) s.rx.deemphUs = m.deemphUs;
         s.dirty = true;

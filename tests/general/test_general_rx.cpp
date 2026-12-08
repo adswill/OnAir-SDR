@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 #include "dect2/common/mathconst.h"
+#include "dect2/tones/tones_proto.h"
 using namespace dect2;
 #include "../common/test_util.h"
 
@@ -636,6 +637,64 @@ int main() {
         CHECK(generalParseTone("88.5", t) && generalToneName(t) == "88.5", "parse 88.5");
         CHECK(generalParseTone("D023I", t) && t.dcsCode == 23 && t.dcsInverted && generalToneName(t) == "D023I", "parse D023I");
         CHECK(!generalParseTone("999", t) && !generalParseTone("D089N", t) && !generalParseTone("", t), "bad tones are refused");
+    }
+
+    // DCS tone squelch end to end: FM IQ with a code and speech-like audio through the whole receiver, both polarities
+    {
+        const double fs = 240000;
+        struct Res { double first = -1; int code = -1; bool inv = false; };
+        // send < 0: no code on the air. offHz: the station beside the dial frequency
+        auto go = [&](int gate, bool gateInv, int send, bool sendInv, double offHz) {
+            GeneralReceiver r;
+            r.configure(fs);
+            r.setSignalOffset(0);
+            r.setSilent(true);
+            r.setDemod(GenNfm);
+            r.setWidthHz(12500);
+            r.setSquelch(true, true, -60);
+            r.setToneGate(-1, gate, gateInv);
+            const uint32_t word = send < 0 ? 0 : tones::dcsWord(send);
+            std::mt19937 rng(11);
+            std::normal_distribution<float> noise(0.f, (float)std::sqrt(0.09 * std::pow(10.0, -30.0 / 10) * fs / 12500 / 2));
+            std::vector<cf32> buf(2400);
+            Res res;
+            uint64_t seq = 0, n = 0;
+            double ph = 0, p1 = 0, p2 = 0, bit = 0;
+            for (int blk = 0; blk < 500; blk++) {   // 5 s
+                for (cf32& z : buf) {
+                    const double t = (double)n++ / fs;
+                    const double syl = 0.5 + 0.5 * std::sin(2 * kPi * 3.1 * t), glide = std::sin(2 * kPi * 0.7 * t);
+                    p1 += 2 * kPi * (420 + 60 * glide) / fs; p2 += 2 * kPi * (2100 + 500 * glide) / fs;
+                    double dev = offHz + syl * (1500 * std::sin(p1) + 700 * std::sin(p2));
+                    if (send >= 0) {
+                        const bool one = ((word >> (int)(bit)) & 1) != 0;
+                        dev += (one != sendInv) ? 600.0 : -600.0;
+                        bit += 134.4 / fs;
+                        if (bit >= 23) bit -= 23;
+                    }
+                    ph = std::fmod(ph + 2 * kPi * dev / fs, 2 * kPi);
+                    z = cf32((float)(0.3 * std::cos(ph)) + noise(rng), (float)(0.3 * std::sin(ph)) + noise(rng));
+                }
+                r.feed(buf.data(), buf.size());
+                GeneralTelemetry g;
+                if (r.telemetry(g, seq)) {
+                    seq = g.seq;
+                    if (g.toneDcs >= 0) { res.code = g.toneDcs; res.inv = g.toneDcsInv; }
+                    if (g.squelchOpen && res.first < 0) res.first = (double)n / fs;
+                }
+            }
+            return res;
+        };
+        for (int code : {23, 754}) for (int inv = 0; inv < 2; inv++) for (double off : {0.0, 700.0, -700.0}) {
+            const Res a = go(code, inv != 0, code, inv != 0, off);
+            CHECK(a.first >= 0 && a.first < 2.0, "DCS %03d%c, %.0f Hz off: opened at %.2f s, heard %d%c", code, inv ? 'I' : 'N', off, a.first, a.code, a.inv ? 'I' : 'N');
+        }
+        const Res wrong = go(754, false, 23, false, 0);
+        CHECK(wrong.first < 0, "gate D754N, station D023N: opened at %.2f s", wrong.first);
+        const Res pol = go(23, true, 23, false, 0);
+        CHECK(pol.first < 0, "gate D023I, station D023N: opened at %.2f s", pol.first);
+        const Res none = go(23, false, -1, false, 0);
+        CHECK(none.first < 0 && none.code < 0, "gate D023N, no code on the air: opened at %.2f s, heard %d", none.first, none.code);
     }
 
     printf(fails ? "general rx: %d FAILED\n" : "general rx: all passed\n", fails);

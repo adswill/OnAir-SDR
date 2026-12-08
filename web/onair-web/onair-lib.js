@@ -10,6 +10,10 @@
   else root.OnAirLib = lib;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
+  // the tone squelch choices, as in the desktop program: the 50 CTCSS tones, then the DCS codes in both polarities
+  const CTCSS = "67.0 69.3 71.9 74.4 77.0 79.7 82.5 85.4 88.5 91.5 94.8 97.4 100.0 103.5 107.2 110.9 114.8 118.8 123.0 127.3 131.8 136.5 141.3 146.2 151.4 156.7 159.8 162.2 165.5 167.9 171.3 173.8 177.3 179.9 183.5 186.2 189.9 192.8 196.6 199.5 203.5 206.5 210.7 218.1 225.7 229.1 233.6 241.8 250.3 254.1".split(" ");
+  const DCS = "023 025 026 031 032 043 047 051 054 065 071 072 073 074 114 115 116 125 131 132 134 143 152 155 156 162 165 172 174 205 223 226 243 244 245 251 261 263 265 271 306 311 315 331 343 346 351 364 365 371 411 412 413 423 431 432 445 464 465 466 503 506 516 532 546 565 606 612 624 627 631 632 654 662 664 703 712 723 731 732 734 743 754".split(" ");
+  const TONES = CTCSS.concat(DCS.map((c) => "D" + c + "N"), DCS.map((c) => "D" + c + "I"));
 
   const PROTO = 1;
   const SUBPROTOCOL = "onair-web.v1";
@@ -105,6 +109,7 @@
       const m = { type: "rx" };
       if (o.squelch_db != null) m.squelch_db = Math.round(clamp(o.squelch_db, -200, 0));
       if (o.agc != null) m.agc = o.agc;
+      if (o.tone === "" || TONES.includes(o.tone)) m.tone = o.tone;
       if (o.gain_db != null) m.gain_db = Math.round(clamp(o.gain_db, -20, 60));
       if (o.deemph_us != null) m.deemph_us = o.deemph_us;
       return m;
@@ -421,7 +426,7 @@
     return out;
   }
 
-  return {
+  return { TONES,
     PROTO, SUBPROTOCOL, MODES, STEPS, STEP_TABLE, MODE_LIMITS, MODE_DEFAULT, MODE_BW_RANGE, PALETTE_NAMES, PALETTE_LABELS, MIN_SPAN,
     adpcmDecode, parseSpectrum, parseAudio, levelToDb, msg, parseServerText, closeAdvice, sanitizeText,
     formatFreq, parseFreq, stepLabel, snap, passband, bandwidthOf, captureBounds, fullBounds,

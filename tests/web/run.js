@@ -439,6 +439,15 @@ test("i18n: every language key exists in English, placeholders match, fallback w
   assert.strictEqual(I18N.pickLang("auto", ["lt-LT", "en"]), "lt"); assert.strictEqual(I18N.pickLang("auto", ["fr"]), "en"); assert.strictEqual(I18N.pickLang("de", ["lt"]), "de");
   for (const l of Object.keys(I18N.CAT)) assert.ok(I18N.coverage(l) > 0.2, l);
 });
+test("tone squelch choices match the receiver's tables, in both pages", () => {
+  const src = require("fs").readFileSync(path.join(__dirname, "../../core/src/tones/tones_proto.cpp"), "utf8");
+  const list = (re) => src.match(re)[1].split(",").map(Number);
+  const dcs = list(/kStdCodes\[\] = \{([^}]*)\}/).map((c) => String(c).padStart(3, "0"));
+  const want = list(/kCtcss\[kCtcssN\] = \{([^}]*)\}/).map((f) => f.toFixed(1)).concat(dcs.map((c) => "D" + c + "N"), dcs.map((c) => "D" + c + "I"));
+  assert.deepStrictEqual(require(path.join(__dirname, "../../web/onair-web/onair-lib.js")).TONES, want);
+  assert.deepStrictEqual(require(path.join(__dirname, "../../web/onair-app/lib.js")).TONES, want);
+});
+
 test("i18n: the page's data-i18n keys all exist", () => {
   const html = require("fs").readFileSync(path.join(__dirname, "../../web/onair-web/index.html"), "utf8");
   const keys = [...html.matchAll(/data-i18n(?:-title|-aria|-ph)?="([^"]+)"/g)].map((m) => m[1]);
