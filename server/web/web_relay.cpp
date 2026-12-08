@@ -70,9 +70,9 @@ std::string relayCanonical(const std::string& id, const std::string& pub, long l
     return "OnAir-Relay-v1\nid=" + id + "\npub=" + pub + "\nts=" + std::to_string(ts) + "\nnonce=" + nonce + "\n";
 }
 
-std::string relayHelloJson(const RelayConfig& c, const std::string& id, const std::string& pub, long long ts, const std::string& nonce, const std::string& sigHex) {
+std::string relayHelloJson(const RelayConfig& c, const std::string& id, const std::string& pub, long long ts, const std::string& nonce, const std::string& sigHex, const std::string& extraFields) {
     return "{\"type\":\"hello\",\"v\":1,\"id\":\"" + id + "\",\"pub\":\"" + pub + "\",\"ts\":" + std::to_string(ts) + ",\"nonce\":\"" + jsonEsc(nonce) + "\",\"name\":\"" +
-           jsonEsc(dirClean(c.name, 60)) + "\",\"max_conns\":" + std::to_string(c.maxConns) + ",\"client\":\"onair-server " + jsonEsc(dirClean(c.version, 20)) + "\"" + (c.listed ? ",\"public\":true" : "") + ",\"sig\":\"" + sigHex + "\"}";
+           jsonEsc(dirClean(c.name, 60)) + "\",\"max_conns\":" + std::to_string(c.maxConns) + ",\"client\":\"onair-server " + jsonEsc(dirClean(c.version, 20)) + "\"" + (c.listed ? ",\"public\":true" : "") + (extraFields.empty() ? std::string() : "," + extraFields) + ",\"sig\":\"" + sigHex + "\"}";
 }
 
 std::string relayFrame(uint8_t type, uint32_t id, const void* payload, size_t n) {
@@ -85,7 +85,7 @@ std::string relayFrame(uint8_t type, uint32_t id, const void* payload, size_t n)
 }
 
 bool relayParseFrame(const unsigned char* p, size_t n, uint8_t& type, uint32_t& id, const unsigned char*& payload, size_t& plen) {
-    if (n < 5 || p[0] < 1 || p[0] > 3) return false;
+    if (n < 5 || p[0] < 1 || p[0] > kRelayControl) return false;
     type = p[0];
     id = (uint32_t)p[1] << 24 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 8 | p[4];
     payload = p + 5;
@@ -122,7 +122,7 @@ std::string relayRewriteHead(const std::string& head, const std::string& ip) {
         if (i > 0) {
             const std::string l = lower(lines[i]);
             if (l.compare(0, 16, "x-forwarded-for:") == 0 || l.compare(0, 10, "x-real-ip:") == 0 || l.compare(0, 10, "forwarded:") == 0 ||
-                l.compare(0, 18, "x-forwarded-host:") == 0 || l.compare(0, 19, "x-forwarded-proto:") == 0) continue;
+                l.compare(0, 18, "x-forwarded-host:") == 0 || l.compare(0, 19, "x-forwarded-proto:") == 0 || l.compare(0, 13, "x-onair-pass:") == 0) continue;
             if (!upgrade && l.compare(0, 11, "connection:") == 0) continue;
             if (lines[i].empty()) continue;
         }
@@ -425,7 +425,8 @@ private:
 
     // One connection to the relay, from connect to the end. code / msg: why it ended.
     void session(std::string& code, std::string& msg, bool& fatal) {
-        std::string err;
+        std::string err, extra;
+        if (c_.helloExtra && !c_.helloExtra(extra, err)) { code = "not_ready"; msg = err; return; }
         Link link;
         link.io.s = dect2::tcpConnect(url_.host, url_.port, 10000, err);
         if (link.io.s == dect2::kBadSock) {
@@ -479,7 +480,7 @@ private:
         const std::string text = relayCanonical(id_, pub_, ts, nn->str);
         uint8_t sig[64];
         mc::ed25519Sign(seed_, (const uint8_t*)text.data(), text.size(), sig);
-        if (!link.sendText(relayHelloJson(c_, id_, pub_, ts, nn->str, mc::hexEncode(sig, 64)))) { code = "unreachable"; msg = "the connection dropped"; return; }
+        if (!link.sendText(relayHelloJson(c_, id_, pub_, ts, nn->str, mc::hexEncode(sig, 64), extra))) { code = "unreachable"; msg = "the connection dropped"; return; }
         if (link.readMsg(m, 15000, stop_) != Link::Got::Text) { code = "unreachable"; msg = "the relay did not answer the hello"; return; }
         Json r;
         if (!jsonParse(std::string(m.begin(), m.end()), r, err) || r.kind != Json::Obj) { code = "rejected"; msg = "the relay's answer is not valid"; return; }
@@ -508,6 +509,7 @@ private:
         bool was = false;
         if (!v->closing.compare_exchange_strong(was, true)) return;
         if (v->local != dect2::kBadSock) dect2::sockShutdown(v->local);
+        if (c_.closed) c_.closed(v->id);
         if (tell && link) { const std::string f = relayFrame(kRelayClose, v->id, nullptr, 0); link->sendBin(f); }
     }
 
@@ -591,7 +593,9 @@ private:
             const std::string h = v->head.substr(0, e + 4), rest = v->head.substr(e + 4);
             v->head.clear();
             v->headDone = true;
-            out = relayRewriteHead(h, v->ip) + rest;
+            std::string first = relayRewriteHead(h, v->ip);
+            if (c_.admit && !c_.admit(id, first)) { closeConn(v, &link, true); return; }
+            out = first + rest;
         } else out.assign((const char*)p, n);
         if (!dect2::sockSendAll(v->local, out.data(), out.size())) closeConn(v, &link, true);
     }
@@ -612,7 +616,9 @@ private:
                 else {
                     std::shared_ptr<VConn> v;
                     { std::lock_guard<std::mutex> lk(cm_); auto it = conns_.find(id); if (it != conns_.end()) v = it->second; }
-                    if (v) closeConn(v, nullptr, false);
+                    if (!v) {}
+                    else if (type == kRelayClose) closeConn(v, nullptr, false);
+                    else if (c_.control && !v->closing) c_.control(id, std::string((const char*)pl, pn));
                 }
             } else if (g == Link::Got::Text) {
                 Json j; std::string e;
@@ -626,6 +632,11 @@ private:
             reap();
             if (t != lastSt) {
                 lastSt = t;
+                if (c_.keep) {
+                    std::vector<std::shared_ptr<VConn>> open;
+                    { std::lock_guard<std::mutex> lk(cm_); for (auto& kv : conns_) open.push_back(kv.second); }
+                    for (auto& v : open) if (!v->closing && !c_.keep(v->id)) closeConn(v, &link, true);
+                }
                 int n;
                 { std::lock_guard<std::mutex> lk(cm_); n = (int)conns_.size(); }
                 if (t - lastWrite_ >= 2) {
