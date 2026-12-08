@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/scan/hit_log.h"
 #include <algorithm>
 #include <cctype>
@@ -370,18 +371,18 @@ bool HitLogFile::append(const HitRecord& h, std::string& err) const {
     if (ec) size = 0;
     ec.clear();
     if (maxBytes > 0 && size > 0 && size + line.size() > maxBytes) {
-        if (keep <= 0) fs::remove(p, ec);
+        if (keep <= 0) dect2::saveRemove(p, ec);
         else {
-            fs::remove(hitLogRotatedName(path, keep), ec);
+            dect2::saveRemove(hitLogRotatedName(path, keep), ec);
             for (int n = keep - 1; n >= 1; n--) {
                 const std::string from = hitLogRotatedName(path, n);
-                if (fs::exists(from, ec)) fs::rename(from, hitLogRotatedName(path, n + 1), ec);
+                if (fs::exists(from, ec)) dect2::saveRename(from, hitLogRotatedName(path, n + 1), ec);
             }
-            fs::rename(p, hitLogRotatedName(path, 1), ec);
+            dect2::saveRename(p, hitLogRotatedName(path, 1), ec);
         }
         if (ec) { err = "cannot rotate " + path + ": " + ec.message(); return false; }
     }
-    std::ofstream f(p, std::ios::binary | std::ios::app);
+    dect2::SaveStream f(p, std::ios::binary | std::ios::app);
     if (!f) { err = "cannot open " + path; return false; }
     f << line;
     f.flush();

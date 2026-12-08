@@ -212,6 +212,7 @@ struct AacFrameEncoder::Impl {
             int e = b;
             while (e < c.maxSfb && c.bandCb[(size_t)e] == c.bandCb[(size_t)b]) e++;
             s.put((uint32_t)c.bandCb[(size_t)b], 5);
+            if (c.bandCb[(size_t)b] == 11) { b++; continue; }   // VCB11: one band per section, no length
             int len = e - b;
             while (len >= 31) { s.put(31, 5); len -= 31; }
             s.put((uint32_t)len, 5);

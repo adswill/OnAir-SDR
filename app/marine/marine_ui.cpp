@@ -3,6 +3,7 @@
 
 // Marine screens: the NAVTEX messages grouped by station with the text panel, the DSC calls (distress in red, the position on a small
 // map), the weather fax picture (zoom, pan, slant, save as PNG) and a tuning aid (the audio spectrum with the tones each service expects).
+#include "dect2/common/incognito.h"
 #include "dect2/common/time_fmt.h"
 #include "app.h"
 #include "../ui/typography.h"
@@ -324,7 +325,7 @@ void saveNamesSoon() {
     const std::string path = plat::dataDir() + "/ship_names.tsv";
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::u8path(plat::dataDir()), ec);
-    std::ofstream out(std::filesystem::u8path(path), std::ios::binary);
+    dect2::SaveStream out(std::filesystem::u8path(path), std::ios::binary);
     out << dect2::marine::ShipDb::global().exportTsv();
 }
 
@@ -541,7 +542,7 @@ void dscView(App& a) {
     ImGui::SameLine();
     if (ImGui::Button(tr("Export CSV")) && !t.dsc.empty()) {
         const std::string p = saveFileDialog("dsc_calls.csv");
-        if (!p.empty()) { std::ofstream f(std::filesystem::u8path(p), std::ios::binary); f << dscCsv(t.dsc); { char mb[600]; snprintf(mb, sizeof mb, f ? tr("saved %s") : tr("could not write %s"), p.c_str()); S.dscMsg = mb; } }
+        if (!p.empty()) { dect2::SaveStream f(std::filesystem::u8path(p), std::ios::binary); f << dscCsv(t.dsc); { char mb[600]; snprintf(mb, sizeof mb, f ? tr("saved %s") : tr("could not write %s"), p.c_str()); S.dscMsg = mb; } }
     }
     ImGui::SameLine();
     importUi();
@@ -1155,7 +1156,7 @@ void collectFixes(const dect2::MarineTelemetry& t) {
 }
 
 bool writeText(const std::string& path, const std::string& text) {
-    std::ofstream f(std::filesystem::u8path(path), std::ios::binary);
+    dect2::SaveStream f(std::filesystem::u8path(path), std::ios::binary);
     f << text;
     return (bool)f;
 }

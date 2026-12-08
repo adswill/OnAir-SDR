@@ -302,7 +302,7 @@ bool Server::start(int fallbackPort, std::string& message, bool loopbackOnly, in
         a.sin_family = AF_INET;
         a.sin_port = htons((uint16_t)port);
         a.sin_addr.s_addr = htonl(loopbackOnly ? 0x7F000001u : 0u);
-        if (bind(s, (sockaddr*)&a, sizeof a) == 0) { usedPort = port; break; }
+        if (dect2::netgate::bind(s, (sockaddr*)&a, sizeof a) == 0) { usedPort = port; break; }
         why = port < 1024 ? "port " + std::to_string(port) + " needs administrator rights" : "port " + std::to_string(port) + " is in use";
         sockClose(s);
         s = kBadSock;

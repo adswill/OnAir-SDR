@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/tv/timeshift.h"
 #include "dect2/tv/ts_record.h"
 #include "dect2/common/u8file.h"
@@ -68,7 +69,7 @@ bool DiskTimeshift::open(const TimeshiftConfig& c) {
     // left-overs of an earlier run (a crash): only our own file pattern
     for (auto& e : std::filesystem::directory_iterator(u8file(c.dir), ec)) {
         const std::string n = e.path().filename().string();
-        if (n.size() == 15 && n.compare(0, 3, "ts_") == 0 && n.compare(11, 4, ".seg") == 0) { std::error_code e2; std::filesystem::remove(e.path(), e2); }
+        if (n.size() == 15 && n.compare(0, 3, "ts_") == 0 && n.compare(11, 4, ".seg") == 0) { std::error_code e2; dect2::saveRemove(e.path(), e2); }
     }
     std::lock_guard<std::mutex> lk(mu_);
     cfg_ = c;
@@ -82,7 +83,7 @@ void DiskTimeshift::removeAllLocked() {
     if (w_) { fclose(w_); w_ = nullptr; }
     if (r_) { fclose(r_); r_ = nullptr; rSeg_ = (size_t)-1; }
     std::error_code ec;
-    for (auto& s : segs_) std::filesystem::remove(u8file(s.path), ec);
+    for (auto& s : segs_) dect2::saveRemove(u8file(s.path), ec);
     segs_.clear();
 }
 
@@ -128,7 +129,7 @@ void DiskTimeshift::trimLocked() {
         if (r_ && rSeg_ == 0) { fclose(r_); r_ = nullptr; rSeg_ = (size_t)-1; }
         else if (r_ && rSeg_ != (size_t)-1) rSeg_--;
         std::error_code ec;
-        std::filesystem::remove(u8file(segs_.front().path), ec);
+        dect2::saveRemove(u8file(segs_.front().path), ec);
         segs_.pop_front();
         tl_.trimBefore(segs_.front().first);
     }

@@ -64,7 +64,7 @@ int main() {
             const long long n = sockRecv(c, b, sizeof b);
             if (n <= 0) break;
             got.append(b, (size_t)n);
-            if (got.find("vers OnAir") != std::string::npos && got.find("\r\n") != std::string::npos && got.find("logresp") == std::string::npos) { const char* ok = "# logresp CW1234 unverified\r\n"; sockSendAll(c, ok, strlen(ok)); }
+            if (got.find("vers OnAir-SDR") != std::string::npos && got.find("\r\n") != std::string::npos && got.find("logresp") == std::string::npos) { const char* ok = "# logresp CW1234 unverified\r\n"; sockSendAll(c, ok, strlen(ok)); }
         }
         sockClose(c);
     });
@@ -72,6 +72,6 @@ int main() {
     const bool sent = pwsCwopSend("CW1234", "", p, err, "127.0.0.1", ntohs(a.sin_port));
     th.join();
     sockClose(ls);
-    CHECK(sent && got.find("user CW1234 pass -1 vers OnAir") == 0 && got.find(p + "\r\n") != std::string::npos, "sent: %s", err.c_str());
+    CHECK(sent && got.find("user CW1234 pass -1 vers OnAir-SDR") == 0 && got.find(p + "\r\n") != std::string::npos, "sent: %s", err.c_str());
     return testSummary("sensors_pws");
 }

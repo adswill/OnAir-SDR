@@ -5,6 +5,7 @@
 // tunes and switches mode the way the mode list does (setMode, then startReceiver), listens for the dwell time, stops on activity (channel
 // power over the noise in the mode's bandwidth, or the mode's own telemetry saying it decodes), holds while active plus a hang time, then
 // moves on. Skip, lockout, a priority entry checked every N seconds, and a log of the hits. The state machine is app/scan/scan_list.h.
+#include "dect2/common/incognito.h"
 #include "../app.h"
 #include "../state/results_export.h"
 #include "dect2/results/results_io.h"
@@ -273,7 +274,7 @@ void listTable(App& a) {
     ImGui::SameLine();
     if (ImGui::Button(tr("Export CSV..."))) {
         const std::string p = saveFileDialog("scanlist.csv");
-        if (!p.empty()) { std::ofstream f(dect2::u8file(p), std::ios::binary); f << scanlist::toCsv(S.m.list); S.msg = std::string(tr(f ? "exported" : "could not write")) + " " + p; }
+        if (!p.empty()) { dect2::SaveStream f(dect2::u8file(p), std::ios::binary); f << scanlist::toCsv(S.m.list); S.msg = std::string(tr(f ? "exported" : "could not write")) + " " + p; }
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(run || S.m.list.empty());

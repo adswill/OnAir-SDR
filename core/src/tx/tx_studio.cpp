@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/tx/tx_studio.h"
 #include "dect2/engine/engine.h"
 #include "dect2/engine/mode_tuning.h"
@@ -223,7 +224,7 @@ bool studioWrite(const std::string& base, const StudioSignal& s, StudioFormat f,
     std::error_code ec;
     const fs::path parent = fs::path(dataPath).parent_path();
     if (!parent.empty()) fs::create_directories(parent, ec);
-    FILE* fp = fopen(dataPath.c_str(), "wb");
+    FILE* fp = dect2::saveFopen(dataPath.c_str(), "wb");
     if (!fp) { err = "cannot write " + dataPath + ": " + strerror(errno); return false; }
     bool ok = true;
     std::vector<uint8_t> buf;
@@ -285,7 +286,7 @@ bool studioWrite(const std::string& base, const StudioSignal& s, StudioFormat f,
     if (fclose(fp) != 0) ok = false;
     if (!ok) { err = "write failed: " + dataPath; return false; }
 
-    FILE* mp = fopen(metaPath.c_str(), "wb");
+    FILE* mp = dect2::saveFopen(metaPath.c_str(), "wb");
     if (!mp) { err = "cannot write " + metaPath; return false; }
     std::string j;
     const std::string fields = onairFields(info, s, f, f == StudioFormat::SigMF ? "    " : "  ");
@@ -313,11 +314,11 @@ StudioLoopback studioLoopback(const TxModeSpec& m, const StudioSignal& s, double
     char nm[64];
     snprintf(nm, sizeof nm, "onair_txstudio_%llu.cf32", (unsigned long long)std::chrono::steady_clock::now().time_since_epoch().count());
     const std::string path = (fs::temp_directory_path(ec) / nm).string();
-    FILE* fp = fopen(path.c_str(), "wb");
+    FILE* fp = dect2::saveFopen(path.c_str(), "wb");
     if (!fp) { d.summary = "cannot write the temporary file"; return d; }
     const bool wrote = fwrite(s.iq.data(), sizeof(cf32), s.iq.size(), fp) == s.iq.size();
     fclose(fp);
-    if (!wrote) { fs::remove(path, ec); d.summary = "cannot write the temporary file"; return d; }
+    if (!wrote) { dect2::saveRemove(path, ec); d.summary = "cannot write the temporary file"; return d; }
     Engine e;
     DeviceInfo dev; dev.kind = DeviceInfo::File; dev.name = "TX studio";
     const ModeTuning* mt = modeTuning(m.stdMode);
@@ -327,7 +328,7 @@ StudioLoopback studioLoopback(const TxModeSpec& m, const StudioSignal& s, double
     t.bandwidthMhz = m.stdMode == 3 || m.stdMode == 6 ? 6 : m.stdMode == 4 ? 1.536 : m.stdMode == 0 ? 8 : mt ? mt->bandwidthMhz : 8;
     FileOptions fo; fo.path = path; fo.format = FileFormat::CF32; fo.sampleRate = s.rateHz; fo.loop = true;
     e.setStandard(m.stdMode == 0 ? m.variant : m.stdMode);
-    if (!e.start(dev, t, fo)) { fs::remove(path, ec); d.summary = "the receiver did not start"; return d; }
+    if (!e.start(dev, t, fo)) { dect2::saveRemove(path, ec); d.summary = "the receiver did not start"; return d; }
     d.ran = true;
     const bool needServices = m.stdMode == 0 || m.stdMode == 3 || m.stdMode == 6 || m.stdMode == 8 || m.stdMode == 9;   // TV modes carry a transport stream
     RxTelemetry rx;
@@ -352,7 +353,7 @@ StudioLoopback studioLoopback(const TxModeSpec& m, const StudioSignal& s, double
         if (d.locked && (d.services || !needServices)) break;
     }
     e.stop();
-    fs::remove(path, ec);
+    dect2::saveRemove(path, ec);
     char b[160];
     const bool cut = cancel && cancel->load();
     snprintf(b, sizeof b, "%s: lock %s, SNR %.1f dB, %llu blocks%s", cut ? "cancelled" : d.locked ? "decoded" : "NOT decoded", d.locked ? "yes" : "no", d.snrDb,

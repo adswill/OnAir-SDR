@@ -141,6 +141,9 @@ bool Engine::start(const DeviceInfo& dev, const TuneSettings& tune, const FileOp
         const double lim = 0.45 * rate_.load();
         decodeShiftHz_ = std::min(lim, std::max(-lim, tune.centerHz - fileCentreHz_.load()));
     } else fileCentreHz_ = 0;
+    drmSearch_ = dev.kind == DeviceInfo::File && std::fabs(decodeShiftHz_.load()) <= 600;   // drmSearchFile(): only while the box is on the centre
+    drmSearchFind_.reset();
+    autoVfoHz_ = 0;
     dcn_.set(rate_.load()); dcn_.reset();
     decodeMix_.set(decodeShiftHz_.load(), rate_.load());   // sticky tuning, mixed just before the receiver (after the offset resampler)
     {

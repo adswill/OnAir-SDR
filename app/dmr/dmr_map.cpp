@@ -4,6 +4,7 @@
 // DMR Map and Table sub-tabs: the LRRP positions of the radios (see core/src/dmr/dmr_lrrp.cpp)
 // drawn on the shared slippy map, with Src / TG / age filters, per-radio movement tracks, a table
 // of the received positions and a CSV export.
+#include "dect2/common/incognito.h"
 #include "map/my_location.h"
 #include "dmr_map.h"
 #include "app.h"
@@ -503,7 +504,7 @@ void dmrTable(App& a) {
                          loc.hasFix ? "fix" : (loc.resultCode == 16 ? "nofix" : "status"));
                 csv += row;
             }
-            std::ofstream f(dect2::u8file(p), std::ios::binary);
+            dect2::SaveStream f(dect2::u8file(p), std::ios::binary);
             if (f) { f << csv; f.close(); S.msg = "saved " + p; } else S.msg = "could not write " + p;
         }
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/common/u8file.h"
 #include "dect2/common/diag.h"
 #include "dect2/source/iq_file.h"
@@ -174,10 +175,10 @@ static bool convertPrivately(const std::string& src, const std::filesystem::path
     fchmod(fd, 0600);
     close(fd);
     const std::string tmp = buf.data();
-    if (!blue::convertToCf32(src, tmp, err)) { std::remove(tmp.c_str()); return false; }
+    if (!blue::convertToCf32(src, tmp, err)) { dect2::saveRemoveC(tmp.c_str()); return false; }
     std::error_code ec;
-    std::filesystem::rename(tmp, target, ec);
-    if (ec) { DIAG_ERROR(383811, "The converted copy of the BLUE file could not be moved into place, so the file is not opened."); std::remove(tmp.c_str()); err = "cannot place the converted copy"; return false; }
+    dect2::saveRename(tmp, target, ec);
+    if (ec) { DIAG_ERROR(383811, "The converted copy of the BLUE file could not be moved into place, so the file is not opened."); dect2::saveRemoveC(tmp.c_str()); err = "cannot place the converted copy"; return false; }
     return true;
 #endif
 }
@@ -327,7 +328,7 @@ const char* sigmfDatatype(FileFormat fmt, bool be) {
 
 bool writeSigmfMeta(const std::string& metaPath, FileFormat fmt, bool be, double rate, double center, uint64_t sampleStart,
                     const std::string& description, std::string& err) {
-    std::ofstream f(fsPath(metaPath), std::ios::binary);
+    dect2::SaveStream f(fsPath(metaPath), std::ios::binary);
     if (!f) { DIAG_ERROR(873979, "The SigMF meta file %s could not be created, so the recording has no meta file.", metaPath.c_str()); err = "cannot create " + metaPath; return false; }
     const std::string b = filesp::sigmfToolMeta(sigmfDatatype(fmt, be), rate, center, sampleStart, description);   // the text: files_proto.cpp (C++) or the Rust crate onair_files
     f << b;

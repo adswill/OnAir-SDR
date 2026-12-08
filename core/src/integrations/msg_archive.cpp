@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/integrations/msg_archive.h"
 #include "dect2/automation/json_mini.h"
 #include "dect2/integrations/integrations.h"
@@ -127,7 +128,7 @@ std::string archiveWrite(const ArchiveSettings& s, const au::Event& ev) {
         const std::string rec = archiveRecordJson(ev);
         const bool fresh = !fs::exists(p, ec) || fs::file_size(p, ec) < 4;
         if (fresh) {
-            std::ofstream o(p, std::ios::binary | std::ios::trunc);
+            dect2::SaveStream o(p, std::ios::binary | std::ios::trunc);
             if (!o) return "cannot write " + p.string();
             o << "[\n" << rec << "\n]\n";
             return o ? std::string() : "write failed";
@@ -139,7 +140,7 @@ std::string archiveWrite(const ArchiveSettings& s, const au::Event& ev) {
         return o ? std::string() : "write failed";
     }
     const bool fresh = !fs::exists(p, ec) || fs::file_size(p, ec) == 0;
-    std::ofstream o(p, std::ios::binary | std::ios::app);
+    dect2::SaveStream o(p, std::ios::binary | std::ios::app);
     if (!o) return "cannot write " + p.string();
     if (s.format == ArchiveFormat::Csv) {
         if (fresh) o << archiveCsvHeader() << "\n";

@@ -312,7 +312,7 @@ const ModeUi* modeUi(int family) {
     case 208: return &kInmsatUi;
     case 209: return &kIptvUi;
     case 360: return &kRcLinkUi;
-    case 600: return &kXlinkUi;
+    case 600: case 601: return &kXlinkUi;   // 601: the narrow-band members (NPR-70, WINMOR, mioty, DECT NR+)
     case 210: return &kNrf24Ui;
     case 241: return &kSensorsUi;
     case 245: return &kBganUi;

@@ -5,6 +5,7 @@
 // keyed tone and the text), FSK441, ISCAT and PI4 (a list of decodes), Throb (running text), SuperSID (VLF station levels and the sudden changes of a solar
 // flare), the riometer (absorption against a sidereal quiet-day curve) and pulsar folding (profile, S/N, and what antenna it takes).
 // Auto is on for every mode; the manual settings sit under the decoder options and turn Auto off when changed.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "gfx/gfx.h"
 #include "i18n/i18n.h"
@@ -391,7 +392,7 @@ void evtTab(App& a, const HamsciTelemetry& t, State& s, int K) {
     ImGui::SameLine();
     if (ImGui::SmallButton((std::string(tr("Save CSV files")) + "##evsv").c_str())) {
         const std::string base = plat::dataDir() + "/" + hamsciId(K);
-        std::ofstream f1(base + "_events.csv", std::ios::binary), f2(base + "_trend.csv", std::ios::binary);
+        dect2::SaveStream f1(base + "_events.csv", std::ios::binary), f2(base + "_trend.csv", std::ios::binary);
         if (f1 && f2) { f1 << r.evtExportCsv(); f2 << r.evtExportTrendCsv(); s.saved = base + "_events.csv, " + base + "_trend.csv"; }
         else s.saved = tr("could not write to the data folder");
     }

@@ -18,7 +18,7 @@ int freeLocalPort(int start) {
         a.sin_family = AF_INET;
         a.sin_port = htons((unsigned short)p);
         a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        const bool ok = bind(s, (const sockaddr*)&a, sizeof a) == 0;
+        const bool ok = dect2::netgate::bind(s, (const sockaddr*)&a, sizeof a) == 0;
         dect2::sockClose(s);
         if (ok) return p;
     }
@@ -35,7 +35,7 @@ std::string lanAddress() {
     to.sin_port = htons(9);
     to.sin_addr.s_addr = htonl(0xC0A80101);   // 192.168.1.1: a connect() on UDP only picks the route, no packet leaves
     std::string r;
-    if (connect(s, (const sockaddr*)&to, sizeof to) == 0) {
+    if (dect2::netgate::connect(s, (const sockaddr*)&to, sizeof to) == 0) {
         sockaddr_in me{};
         socklen_t len = sizeof me;
         if (getsockname(s, (sockaddr*)&me, &len) == 0) {

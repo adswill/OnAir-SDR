@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 
 namespace skyui {
 namespace {
@@ -53,7 +54,7 @@ void stationsPanel(App& a) {
     if (!ImGui::BeginTable("##skylist", 3, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_Sortable)) return;
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableSetupColumn(tr("Station"), ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("00.000").x);
+    ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("00000.000").x);
     ImGui::TableSetupColumn(tr("Signal"), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending, ImGui::CalcTextSize("S9+30 ").x);
     ImGui::TableHeadersRow();
     if (const ImGuiTableSortSpecs* sp = ImGui::TableGetSortSpecs(); sp && sp->SpecsCount) {
@@ -72,10 +73,15 @@ void stationsPanel(App& a) {
         if (!r.onAir) ImGui::PushStyleColor(ImGuiCol_Text, kit::tokens().textDim);
         if (ImGui::Selectable(r.name.c_str(), s.selected == r.id, ImGuiSelectableFlags_SpanAllColumns)) {
             s.selected = r.id;
-            tune(a, r.hz, r.mode);
-            char b[120];
-            snprintf(b, sizeof b, "Tuned %.3f MHz %s", r.hz / 1e6, r.name.c_str());
-            addLog(b);
+            if (r.kind == "satellite") {
+                for (const auto& x : s.snap.stations) if (x.id == r.id) { workSatellite(a, x, 200e3, x.mode == "fm" ? "fm" : "usb"); break; }
+            } else {
+                s.split = {};
+                tune(a, r.hz, r.mode);
+                char b[120];
+                snprintf(b, sizeof b, "Tuned %.3f MHz %s", r.hz / 1e6, r.name.c_str());
+                addLog(b);
+            }
         }
         ImGui::TableNextColumn(); ImGui::Text("%.3f", r.hz / 1e6);
         ImGui::TableNextColumn(); ImGui::TextUnformatted(r.onAir ? sUnits(r.dbm).c_str() : "-");
@@ -83,6 +89,66 @@ void stationsPanel(App& a) {
         ImGui::PopID();
     }
     ImGui::EndTable();
+}
+
+namespace {
+
+// the geostationary transponder's bandplan, kHz above the lower edge; a click works that spot
+void bandplan(App& a, const sw::Station& sat) {
+    struct Seg { float lo, hi; const char* name; const char* mode; };
+    const Seg segs[] = {{5, 40, "CW", "cw"}, {40, 150, "Digi", "usb"}, {150, 495, "SSB", "usb"}};
+    const kit::Tokens& t = kit::tokens();
+    const float w = ImGui::GetContentRegionAvail().x, h = ImGui::GetTextLineHeight() + 6 * gUi;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const bool clicked = ImGui::InvisibleButton("##plan", ImVec2(w, h));
+    const float khz = std::clamp((ImGui::GetIO().MousePos.x - p.x) / w * 500.f, 0.f, 500.f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), kit::u32(t.bg2));
+    for (const Seg& g : segs) {
+        const ImVec2 q0(p.x + w * g.lo / 500 + 1, p.y), q1(p.x + w * g.hi / 500, p.y + h);
+        const bool over = ImGui::IsItemHovered() && khz >= g.lo && khz < g.hi;
+        dl->AddRectFilled(q0, q1, kit::u32(over ? t.accent : t.bg3));
+        const ImVec2 n = ImGui::CalcTextSize(g.name);
+        if (n.x < q1.x - q0.x) dl->AddText(ImVec2((q0.x + q1.x - n.x) / 2, p.y + 3 * gUi), kit::u32(over ? t.bg0 : t.text), g.name);
+        if (clicked && over) workSatellite(a, sat, std::round(khz * 10) * 100, g.mode);
+    }
+    const Split& s = st().split;
+    if (s.id == sat.id) {
+        const float x = p.x + w * (float)std::clamp((dialHz(a) - s.downHz) / s.widthHz, 0.0, 1.0);
+        dl->AddLine(ImVec2(x, p.y - 2 * gUi), ImVec2(x, p.y + h + 2 * gUi), kit::u32(t.warn), 2 * gUi);
+    }
+}
+
+}  // namespace
+
+void satellitesPanel(App& a) {
+    State& s = st();
+    const kit::Tokens& t = kit::tokens();
+    ImGui::SeparatorText(tr("Satellites"));
+    const double now = (double)std::time(nullptr);
+    bool any = false;
+    for (const auto& x : s.snap.stations) {
+        if (x.kind != "satellite" || x.uplinkHz <= 0) continue;
+        any = true;
+        const bool fm = x.mode == "fm";
+        ImGui::PushID(x.id.c_str());
+        if (ImGui::Selectable(fm ? tr("Low orbit, FM") : tr("Geostationary, linear"), s.split.id == x.id))
+            workSatellite(a, x, 200e3, fm ? "fm" : "usb");
+        ImGui::TextDisabled("%s", tr("Up")); ImGui::SameLine(); ImGui::Text("%.3f", x.uplinkHz / 1e6);
+        ImGui::SameLine(0, 12 * gUi);
+        ImGui::TextDisabled("%s", tr("Down")); ImGui::SameLine(); ImGui::Text("%.3f", x.freqHz / 1e6);
+        const bool visible = x.elevationDeg > 0 && x.upElevationDeg > 0;
+        if (visible) ImGui::TextColored(t.ok, tr("Visible, %.0f deg"), x.elevationDeg);
+        else ImGui::TextDisabled("%s", tr("Not visible"));
+        if (fm) {
+            ImGui::SameLine(0, 12 * gUi);
+            if (x.passEndUnix <= now) ImGui::TextDisabled("%s", tr("No pass soon"));
+            else if (x.passStartUnix <= now) ImGui::Text(tr("Pass ends in %.0f min"), std::ceil((x.passEndUnix - now) / 60));
+            else ImGui::Text(tr("Pass in %.0f min"), std::ceil((x.passStartUnix - now) / 60));
+        } else bandplan(a, x);
+        ImGui::PopID();
+    }
+    if (!any) ImGui::TextDisabled("-");
 }
 
 void mapPanel(App&, ImVec2 size) {
@@ -170,7 +236,7 @@ void txPanelBox(App& a) {
     ImGui::BeginDisabled(!can);
     ImGui::RadioButton(tr("Voice"), &s.txTab, 0); ImGui::SameLine();
     ImGui::RadioButton("CW", &s.txTab, 1);
-    const float maxW = (float)sw::limitsFor(dialHz(a)).maxPowerW;
+    const float maxW = (float)sw::limitsFor(txHz(a)).maxPowerW;
     float p = std::min((float)s.setup.powerW, maxW);
     ImGui::SetNextItemWidth(-1);
     if (ImGui::SliderFloat("##skypower", &p, 1, maxW, "%.0f W", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp)) s.setup.powerW = p;
@@ -199,7 +265,7 @@ void txPanelBox(App& a) {
             if (ImGui::Selectable(m.name)) {
                 stopTx();
                 txapi::selectMode(a, m.id);
-                txapi::setFrequencyMhz(a.freqMhz);
+                txapi::setFrequencyMhz(txHz(a) / 1e6);
                 txOpenSkywave();
             }
         ImGui::EndCombo();

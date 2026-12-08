@@ -1,4 +1,5 @@
 // See sd3_rx.h. Link parameters from SatDump (GPL-3.0, Copyright Aang23 and contributors); code written for OnAir.
+#include "dect2/common/incognito.h"
 #include "dect2/sd3/sd3_rx.h"
 #include "dect2/sd3/sd3_proto.h"
 #include "sd3_demod.h"
@@ -48,7 +49,7 @@ private:
             lk.unlock();
             std::error_code ec;
             std::filesystem::create_directories(std::filesystem::path(j.first).parent_path(), ec);
-            std::ofstream f(j.first, std::ios::binary);
+            dect2::SaveStream f(j.first, std::ios::binary);
             if (f) f.write((const char*)j.second.data(), (std::streamsize)j.second.size());
             lk.lock();
         }

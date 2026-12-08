@@ -4,6 +4,7 @@
 // Radios added by address: the Network radios window (PlutoSDR by IP, rtl_tcp, SoapyRemote, SpyServer, Hermes Lite 2,
 // Red Pitaya) and the Hamlib rigs window (model search, serial port, baud rate), plus following a rig's dial.
 // Split from toolbar.cpp.
+#include "dect2/common/incognito.h"
 #include "dect2/audio/audioin.h"
 #include "dect2/common/thread_name.h"
 #include "../app.h"
@@ -162,6 +163,15 @@ void netRadioWindow(App& a) {
         a.netAddErr.clear();
         if (netTypeSearches(t)) { a.netAddHost[0] = 0; startNetDiscovery(a); }   // its address comes from the answers
     }
+    ImGui::SameLine();
+    if (ImGui::SmallButton(tr("SimTX on this computer"))) {   // SimTX's receive bridge is an rtl_tcp server: Connect then adds it
+        a.netAddType = NetRadio::RtlTcp;
+        a.netAddPort = netRadioDefaultPort(NetRadio::RtlTcp);
+        snprintf(a.netAddHost, sizeof a.netAddHost, "%s", "127.0.0.1");
+        memset(a.netAddPass, 0, sizeof a.netAddPass);   // no share token left over from another server
+        a.netAddErr.clear();
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Receive from SimTX: in SimTX open the Receive tab and press Start RX, then press Connect here. SimTX's public receiver is argon.simtx.net, port 1240."));
     const bool argsType = a.netAddType == NetRadio::SoapyArgs;
     if (argsType) {
         snprintf(a.netAddHost, sizeof a.netAddHost, "%s", "custom");
@@ -585,7 +595,7 @@ static void kiwiStartFetch(App& a) {
         std::stringstream ss;
         ss << in.rdbuf();
         in.close();
-        std::remove(tmp.c_str());
+        dect2::saveRemoveC(tmp.c_str());
         f->list = parseKiwiList(ss.str().substr(0, 32u << 20));
         f->ok = !f->list.empty();
         if (!f->ok) f->err = "parse";

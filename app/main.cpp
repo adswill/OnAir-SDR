@@ -17,6 +17,7 @@
 #include "transcribe/transcribe_app.h"
 #include "state/tune_worker.h"
 #include "ui/touch.h"
+#include "ui/incognito_ui.h"
 #include "dect2/source/iq_file.h"
 #include "panels/gallery.h"
 #include "panels/debug_report.h"
@@ -40,6 +41,7 @@
 #include "dect2/power/power.h"
 #include "ui/input_map.h"
 #include "ui/a11y_tree.h"
+#include "ui/ui_drive.h"
 #include "web/ui_web.h"
 #include "web/store_web.h"
 #ifdef __EMSCRIPTEN__
@@ -97,7 +99,7 @@ struct PaceInfo { double interval = 0; bool battery = false, occluded = false; }
 static PaceInfo paceFrame(GLFWwindow* window, App& app, const DevOpts& o, double& frameNext, double& lastInputT) {
     const double t = glfwGetTime();
     pace::State ps;
-    ps.shot = o.shotPath != nullptr;
+    ps.shot = o.shotPath != nullptr || uidrive::active();
     ps.shown = glfwGetWindowAttrib(window, GLFW_VISIBLE) && !glfwGetWindowAttrib(window, GLFW_ICONIFIED);
     ps.occluded = ps.shown && ::power::windowOccluded(window);
     ps.popOut = popOutShown();
@@ -128,8 +130,8 @@ static PaceInfo paceFrame(GLFWwindow* window, App& app, const DevOpts& o, double
 static bool minimisedFrame(GLFWwindow* window, App& app, const DevOpts& o, int& w, int& h) {
     glfwGetFramebufferSize(window, &w, &h);
     // Remote Desktop disconnected or screen locked: no window is drawn (any GL call can crash the driver) until the desktop is back (#783)
-    if (!o.shotPath && ::power::sessionAway()) { glfwWaitEventsTimeout(0.25); return true; }
-    const bool skipDraw = !o.shotPath && !gNoOsWindows && app.reduceCpuHidden && !glfwGetWindowAttrib(window, GLFW_VISIBLE);
+    if (!o.shotPath && !uidrive::active() && ::power::sessionAway()) { glfwWaitEventsTimeout(0.25); return true; }
+    const bool skipDraw = !o.shotPath && !uidrive::active() && !gNoOsWindows && app.reduceCpuHidden && !glfwGetWindowAttrib(window, GLFW_VISIBLE);
                 if (skipDraw || w == 0 || h == 0 || glfwGetWindowAttrib(window, GLFW_ICONIFIED)) {
                     // minimised: nothing to draw in the main window, but the pop-out video window stays and keeps playing
                     if (!popOutShown() && !ownWindowShown()) { glfwWaitEventsTimeout(0.1); return true; }
@@ -232,6 +234,7 @@ static void devAutomation(App& app, DevOpts& o) {
         }
     }
     if (o.fileVfoMhz > 0 && fileVfoActive(app) && glfwGetTime() > 2.0) { fileSetVfo(app, o.fileVfoMhz); o.fileVfoMhz = 0; }
+    if (double hz = 0; app.engine.takeAutoVfo(hz)) { app.freqMhz = hz / 1e6; app.tune.centerHz = hz; app.peak.clear(); }   // the receiver found its station in a recording
     if (o.fmScanAuto && app.fmMode && app.engine.running() && glfwGetTime() > 3.0) {
         o.fmScanAuto = false;
         app.fmScan.running = true; app.fmScan.phase = 0; app.fmScan.idx = -1; app.fmScan.t0 = 0; app.fmScan.results.clear(); app.fmScan.cand.clear(); app.fmScan.savedFreq = app.freqMhz;
@@ -388,6 +391,7 @@ static void frame(void* p) {
         gfxBackend->newFrame(w, h, app.highContrast ? kClearHc : (app.lightUi || (app.newUi && app.uiTheme == 7)) ? kClearLight : kClear);
         webUiFrame();   // the browser build: canvas size, keys and cursor (empty elsewhere)
         ImGui_ImplGlfw_NewFrame();
+        uidrive::input();   // the click-through test (ui/ui_drive.h); nothing otherwise
         applyDisplayScale(window, app, baseStyle);
         ImGui::NewFrame();
         textSizeKeys(app);
@@ -408,8 +412,10 @@ static void frame(void* p) {
         popOutFrame(app);
         ownWindowFrame(app);   // the Memory window on another screen: its own context, switched in and out
         keepWindowsReachable();
+        incognitoBadge();
         ImGui::Render();
         a11y::treeFrame(window);   // #667: the screen reader tree of this frame (ui/a11y_tree.h)
+        uidrive::frameEnd(app, window);
         if (app.highContrast) lightenDrawData(ImGui::GetDrawData(), false, true);   // High contrast wins over Light
         else if (app.lightUi || (app.newUi && app.uiTheme == 7)) lightenDrawData(ImGui::GetDrawData());
         perfLog(tUi0);
@@ -432,6 +438,7 @@ static void frame(void* p) {
 }
 
 static int appMain(int argc, char** argv) {
+    incognitoArgs(argc, argv);   // before anything starts: nothing may reach the network first
 #ifndef __EMSCRIPTEN__
     dect2::crash::install();   // first: a crash from here on leaves a report
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
@@ -540,6 +547,8 @@ static int appMain(int argc, char** argv) {
     if (!o.shotPath && argc <= 1 && touch::autoTouch(gWorkAreaW, gWorkAreaH, touch::touchChosen(app.touchUi, plat::prefs().has("touchAutoSeen")))) {   // #139: a small screen starts in the touch interface (View > Touch interface turns it off)
         app.touchUi = true; plat::prefs().setB("touchAutoSeen", true); savePrefs(app);
     }
+    if (uidrive::wanted()) rcaps::setUnpaced(true);
+    uidrive::start(app);
 #ifdef __EMSCRIPTEN__
     static LoopCtx ctx;
 #else
@@ -558,6 +567,7 @@ static int appMain(int argc, char** argv) {
     while (!glfwWindowShouldClose(window)) frame(&ctx);
 #endif
     shutdownApp(app, gfxBackend, window);
+    if (const int r = uidrive::exitCode()) return r;   // the click-through test failed, or the window closed before it ended
     return gIdCheckFailed ? 3 : 0;
 }
 

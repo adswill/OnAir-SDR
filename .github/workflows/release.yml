@@ -249,7 +249,7 @@ jobs:
     needs: [version, windows-installer]
     if: needs.windows-installer.result == 'success'
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 150
     defaults: { run: { shell: bash } }
     env: { MESA_VER: "26.3.1" }
     steps:
@@ -274,6 +274,10 @@ jobs:
           SETUP=$(cygpath -w "$(ls dist/OnAir-*-windows-x64-setup.exe)")
           powershell -NoProfile -Command "\$p = Start-Process -FilePath '$SETUP' -ArgumentList '/S','/D=C:\OnAirTest' -Wait -PassThru; exit \$p.ExitCode"
           tools/release/win_start_check.sh "$(find /c/OnAirTest -maxdepth 2 -iname OnAir.exe | head -1)" out installed
+      - name: Click through the shipped app (searches, modes, buttons; docs/UI-DRIVE.md)
+        env: { GALLIUM_DRIVER: llvmpipe, MESA_GL_VERSION_OVERRIDE: "3.3" }
+        run: |
+          tools/ui_drive.sh "$(find "$PWD/zip" -iname OnAir.exe | head -1)" out/uidrive search:new modes:new:1/2 search:classic buttons:new
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: windows-start-check, path: out, retention-days: 7 }
@@ -506,7 +510,7 @@ jobs:
     needs: [version, macos]
     if: ${{ !cancelled() && needs.macos.result == 'success' }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -521,6 +525,14 @@ jobs:
         with: { name: "macos-dmg-${{ matrix.arch }}", path: dist }
       - name: Open the disk image, verify the signature and the libraries, start the app twice and every bundled program
         run: tools/release/mac_start_check.sh "$(ls dist/OnAir-*-macos-${{ matrix.arch }}.dmg)" out "$SIGNED"
+      - name: Click through the shipped app (searches, modes, buttons; docs/UI-DRIVE.md)
+        run: |
+          set -eu
+          mkdir -p mnt app
+          hdiutil attach -nobrowse -readonly -mountpoint "$PWD/mnt" "$(ls dist/OnAir-*-macos-${{ matrix.arch }}.dmg)" > /dev/null
+          ditto mnt/OnAir.app app/OnAir.app
+          hdiutil detach "$PWD/mnt" > /dev/null
+          tools/ui_drive.sh "$PWD/app/OnAir.app/Contents/MacOS/OnAir" out/uidrive search:new modes:new:1/4 search:classic buttons:new
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: "macos-start-check-${{ matrix.arch }}", path: out, retention-days: 7 }
@@ -532,7 +544,7 @@ jobs:
     needs: [version, linux]
     if: ${{ !cancelled() && needs.linux.result == 'success' }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -553,6 +565,15 @@ jobs:
             echo "::endgroup::"
           done
           exit $fail
+      - name: Click through the shipped app (searches, modes, buttons; docs/UI-DRIVE.md)
+        if: matrix.image == 'ubuntu:24.04'
+        run: |
+          set -eu
+          tools/release/retry.sh sudo apt-get update
+          tools/release/retry.sh sudo apt-get install -y -o Acquire::Retries=5 xvfb libgl1-mesa-dri
+          mkdir -p pkg && tar xzf dist/onair-*-portable.tar.gz -C pkg
+          APP=$(ls -d "$PWD"/pkg/onair-*-portable)/bin/onair
+          xvfb-run -a -s "-screen 0 1360x900x24" tools/ui_drive.sh "$APP" out/uidrive search:new modes:new:1/4 search:classic buttons:new
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: "linux-start-check-${{ matrix.arch }}-${{ strategy.job-index }}", path: out, retention-days: 7 }

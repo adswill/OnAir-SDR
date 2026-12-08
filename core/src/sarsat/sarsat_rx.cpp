@@ -6,6 +6,7 @@
 // Demodulator: the burst is rotated to zero frequency; each bit is two half-bit vector sums, and the angle between them (Manchester phase modulation of
 // +-1.1 rad turns the carrier phase by +2.2 rad between the halves of a bit, whatever the carrier phase is) gives the bit. Bit timing, bit rate (+-1 %) and
 // polarity are found by sliding the 24 sync bits over the burst; the best candidates are decoded and the one the BCH check repairs with the fewest changes wins.
+#include "dect2/common/incognito.h"
 #include "dect2/sarsat/sarsat_rx.h"
 #include "dect2/sarsat/sarsat_tel.h"
 #include "dect2/sarsat/sgb_rx.h"
@@ -433,7 +434,7 @@ bool writeBasebandWav(const std::string& path, const std::vector<cf32>& y, doubl
     float peak = 0;
     for (const cf32& v : y) peak = std::max(peak, std::max(std::fabs(v.real()), std::fabs(v.imag())));
     const float g = peak > 0 ? 0.9f / peak : 1.f;
-    FILE* fp = std::fopen(path.c_str(), "wb");
+    FILE* fp = dect2::saveFopen(path.c_str(), "wb");
     if (!fp) return false;
     auto u32 = [&](uint32_t v) { uint8_t b[4] = {(uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24)}; return std::fwrite(b, 1, 4, fp) == 4; };
     auto u16 = [&](uint16_t v) { uint8_t b[2] = {(uint8_t)v, (uint8_t)(v >> 8)}; return std::fwrite(b, 1, 2, fp) == 2; };
@@ -663,7 +664,7 @@ struct SarsatReceiver::Impl {
         snprintf(name, sizeof name, "sarsat-%04d%02d%02d-%02d%02d%02d-%03llu-c%+.0fHz-%s.wav", g.tm_year + 1900, g.tm_mon + 1, g.tm_mday, g.tm_hour, g.tm_min, g.tm_sec,
                  (unsigned long long)(n % 1000), offHz + carrier, hexId.empty() ? "undecoded" : hexId.c_str());
         const std::string path = dir + "/" + name;
-        if (!writeBasebandWav(path, y, sarsat::kFs)) { std::remove(path.c_str()); if (log) log("COSPAS-SARSAT: the baseband file could not be written to " + dir); return; }
+        if (!writeBasebandWav(path, y, sarsat::kFs)) { dect2::saveRemoveC(path.c_str()); if (log) log("COSPAS-SARSAT: the baseband file could not be written to " + dir); return; }
         std::lock_guard<std::mutex> lk(ex->mu);
         ex->count++; ex->last = path;
     }

@@ -4,6 +4,7 @@
 // The new interface: the shell around the body (menu bar, top bar with the mode combo and summary, bottom bar, the
 // mode list and side bar, the status line and the log console).
 // Split from ui2.cpp; the shared declarations are in ui2_internal.h.
+#include "dect2/common/incognito.h"
 #include "view_switch.h"
 #include "streamer.h"
 #include "transcribe/transcribe_app.h"
@@ -18,6 +19,7 @@
 #include "../codec/speech_codec_ui.h"
 #include "../voice/voice_monitor_ui.h"
 #include "ui_common.h"
+#include "incognito_ui.h"
 #include "tour_logic.h"
 #include "touch_logic.h"   // the touch control sizes (View > Touch control size)
 #include "status_strip.h"
@@ -41,6 +43,7 @@
 #include "../panels/backup_ui.h"
 #include "../badges/badges_ui.h"
 #include "../gfx/render_caps.h"
+#include "ui_drive.h"
 
 // the byte length of the UTF-8 character that starts with `lead` (1 for ASCII and for a stray byte)
 static size_t utf8Len(char lead) { const unsigned char c = (unsigned char)lead; return c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1; }
@@ -141,7 +144,7 @@ void modeList(App& a) {
     auto textOn = [&](contrast::Rgb fill, ImVec4 t) { return col(rowtint::liftText(fill, rgb(t), look)); };
     const float sp = ImGui::GetStyle().ItemSpacing.y;   // the fills reach over the gap below a row, so a category reads as one block
     ImFont* semi = typo::fonts().semibold;
-    static char q[32] = "";
+    static char q[64] = "";
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##modeside", tr("search modes (FT8, LoRa, APRS...)"), q, sizeof q);
     if (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape)) q[0] = 0;
@@ -194,6 +197,7 @@ void modeList(App& a) {
             const float h = ImGui::GetFrameHeight() - 2 * gUi, w = ImGui::GetContentRegionAvail().x;
             ImGui::PushID(i);
             const bool clicked = ImGui::InvisibleButton("##mode", ImVec2(w, h));
+            uidrive::tagMode(i);
             ImGui::PopID();
             const bool hov = ImGui::IsItemHovered();
             const bool focus = ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;
@@ -370,7 +374,7 @@ void sideLogBody(App& a) {
     const std::vector<std::string> all = a.engine.logSnapshot(nl);
     if (ImGui::SmallButton(tr("Save log..."))) {   // the lines shown below, as a text file to send with a bug report
         const std::string path = saveFileDialog("onair-log.txt");
-        if (!path.empty()) { if (FILE* f = fopen(path.c_str(), "wb")) { for (const std::string& l : all) { fputs(l.c_str(), f); fputc('\n', f); } fclose(f); } }
+        if (!path.empty()) { if (FILE* f = dect2::saveFopen(path.c_str(), "wb")) { for (const std::string& l : all) { fputs(l.c_str(), f); fputc('\n', f); } fclose(f); } }
     }
     ImGui::BeginChild("##logc", ImVec2(0, std::max(40.f * gUi, ImGui::GetContentRegionAvail().y - 4 * gUi)), ImGuiChildFlags_Borders);
     size_t n = 0;
@@ -926,6 +930,7 @@ static void fullMenus(App& a) {
         ImGui::Separator();
         workspaceMenu(a);
         ImGui::Separator();
+        incognitoMenuItem();
         if (ImGui::MenuItem(tr("Streamer mode"), nullptr, streamer::on())) plat::prefs().setB("streamerMode", !streamer::on());   // hides the location and addresses (Settings > Streamer)
         ImGui::Separator();
         if (ImGui::MenuItem(tr("Exit program"), "Alt+F4")) { if (gWindow) glfwSetWindowShouldClose(gWindow, GLFW_TRUE); }
@@ -1055,7 +1060,9 @@ static void simpleMenuBar(App& a) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(tr("Record"))) {
+        noSaveBegin();
         if (ImGui::MenuItem(tr("Record the radio signal (IQ)"))) toggleIqRecording(a);
+        noSaveEnd();
         toolById(a, T::Recordings);
         toolById(a, T::Scheduler);
         toolById(a, T::Backup);

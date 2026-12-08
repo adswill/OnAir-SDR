@@ -204,5 +204,13 @@ own sites) and keep its licence. The choice is remembered (setting `hellFont`). 
 so the fldigi-compatible picture is unchanged. Transmitting is still behind Arm; a missing licence or a frequency outside the amateur bands is a warning (see HAM_PLAN.md, "Warnings, not locks").
 
 ## Send to the receiver over the network, or to a sound card
-Send to > Network (to RX): choose UDP or TCP, the address (default 127.0.0.1) and the port (default 7355), then TRANSMIT. In the receiver's radio list pick OnAir TX (UDP) or OnAir TX (TCP); it takes the sample rate and the centre frequency from the stream. For another computer: UDP, send to its address and add an IQ stream (UDP) network radio there that listens on 0.0.0.0; or TCP, serve on 0.0.0.0 and add an IQ stream (TCP) radio with the sender's address.
+Send to > Network / SimTX: choose UDP or TCP, the address (default 127.0.0.1) and the port (default 7355), then TRANSMIT. In the receiver's radio list pick OnAir TX (UDP) or OnAir TX (TCP); it takes the sample rate and the centre frequency from the stream. For another computer: UDP, send to its address and add an IQ stream (UDP) network radio there that listens on 0.0.0.0; or TCP, serve on 0.0.0.0 and add an IQ stream (TCP) radio with the sender's address.
 Send to > Sound card: the signal is played on the chosen output device (left = I, right = Q; Mono sends the real part on both), for a cable into another radio or a virtual audio cable. No radio is opened and no ARM is needed.
+
+### SimTX
+
+[SimTX](https://simtx.net/) is a separate shortwave radio simulator. OnAir SDR links to its desktop app both ways.
+
+Transmit into SimTX: in SimTX choose the transmission source GNU Radio IQ (IQ Port 7355 unless you change it) and set the bandwidth; start it there. In OnAir SDR choose Send to > Network / SimTX > SimTX, with the same port and a sample rate equal to that bandwidth, then press SEND TO SIMTX. OnAir SDR connects to SimTX as a GNU Radio TCP sink does and sends interleaved float32 I and Q, with no header. SimTX sets the frequency: the OnAir SDR frequency is not sent. Do not use the TCP choice for this: it makes OnAir SDR listen on the port, and SimTX is already listening there ("port is in use or not allowed").
+
+Receive from SimTX: in SimTX open the Receive tab and press Start RX. In OnAir SDR add a network radio, press SimTX on this computer and Connect (rtl_tcp at 127.0.0.1:1234). SimTX's public receiver is rtl_tcp at argon.simtx.net:1240. OnAir SDR may note that the tuner cannot receive below 24 MHz on its own; with SimTX that note can be ignored.

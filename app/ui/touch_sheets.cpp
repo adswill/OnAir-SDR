@@ -10,6 +10,7 @@
 #include "../platform/platform.h"
 #include "theme.h"
 #include "scale.h"
+#include "ui_drive.h"
 #include <cstdlib>
 
 namespace touch {
@@ -159,7 +160,7 @@ void modePickerSheet(App& a, ImVec2 disp) {
     (void)disp;
     if (gOpenModes) { ImGui::OpenPopup("tsheet_full_modes"); gOpenModes = false; }
     if (!beginSheet("modes", tr("Mode"), true)) return;
-    static char q[48] = "";
+    static char q[64] = "";
     if (ImGui::IsWindowAppearing()) q[0] = 0;
     const float kb = keyboardAvailable() ? ImGui::CalcTextSize(tr("Keyboard")).x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetStyle().ItemSpacing.x : 0.f;
     ImGui::SetNextItemWidth(kb > 0 ? -kb : -FLT_MIN);
@@ -182,6 +183,7 @@ void modePickerSheet(App& a, ImVec2 disp) {
             ImGui::PushID(&m);
             const ImVec2 p = ImGui::GetCursorScreenPos();
             if (ImGui::InvisibleButton("##tile", ImVec2(tw, th))) { selectMode(a, m.family, m.subId); if (!a.engine.running()) closeSheet(); }
+            uidrive::tagMode((int)(&m - kModes));
             const bool sel = modeSelected(a, m), held = ImGui::IsItemActive();
             dl->AddRectFilled(p, ImVec2(p.x + tw, p.y + th), shade(m.col, sel ? 0.55f : held ? 0.45f : 0.28f), 8.f * dpi());
             dl->AddRectFilled(p, ImVec2(p.x + 6 * dpi(), p.y + th), m.col, 8.f * dpi(), ImDrawFlags_RoundCornersLeft);

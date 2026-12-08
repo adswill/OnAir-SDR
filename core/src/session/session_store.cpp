@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/session/session_store.h"
 #include "dect2/common/diag.h"
 #include "dect2/session/record_rules.h"
@@ -303,10 +304,10 @@ struct SessionStore::Impl {
             if (!insideRoots(r, roots)) continue;
             std::error_code ec;
             const fs::path p = pathOf(r);
-            if (fs::is_regular_file(p, ec)) fs::remove(p, ec);
+            if (fs::is_regular_file(p, ec)) dect2::saveRemove(p, ec);
             fs::path j = p; j.replace_extension(".json");
-            if (j != p) fs::remove(j, ec);
-            if (strOf(p.extension()) == ".sigmf-data") { fs::path m = p; m.replace_extension(".sigmf-meta"); fs::remove(m, ec); }
+            if (j != p) dect2::saveRemove(j, ec);
+            if (strOf(p.extension()) == ".sigmf-data") { fs::path m = p; m.replace_extension(".sigmf-meta"); dect2::saveRemove(m, ec); }
         }
     }
 

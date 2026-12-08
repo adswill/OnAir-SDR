@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "../incognito_ui.h"
 #include "record_rules_ui.h"
 #include "app.h"
 #include "dect2/session/record_rules.h"
@@ -71,7 +72,10 @@ bool recordThisButton(const Session& s) {
     else return false;
     const bool had = rr.has(r.mode, r.field, r.match);
     if (had && rr.enabled()) { ImGui::TextDisabled("%s", tr("Already recording this")); return false; }
-    if (!ImGui::Button(had ? tr("Turn recording on") : tr("Record this"))) return false;
+    noSaveBegin();
+    const bool hit = ImGui::Button(had ? tr("Turn recording on") : tr("Record this"));
+    noSaveEnd();
+    if (!hit) return false;
     if (s.verdict == (uint8_t)Verdict::Encrypted) return false;
     r.name = r.match;
     rr.add(r);

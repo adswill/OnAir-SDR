@@ -3,6 +3,7 @@
 
 // Screens of the X-band links (families 530 - 549, one receiver class): the channels and products of the pass, Save, and the main path: play a recording through the receiver.
 // docs/SAT-XBAND-3.8.md.
+#include "dect2/common/incognito.h"
 #include "ui/kit/mode_panel.h"
 #include "app.h"
 #include "gfx/gfx.h"
@@ -161,7 +162,7 @@ void tab(App& a) {
     if (ImGui::Button(tr("Save loop")) && !s.loop.empty()) {
         const auto gif = rx.loopGif(s.loop, 50);
         const std::string f = saveFolder(P) + "/loop.gif";
-        std::FILE* o = std::fopen(f.c_str(), "wb");
+        std::FILE* o = dect2::saveFopen(f.c_str(), "wb");
         if (o) { std::fwrite(gif.data(), 1, gif.size(), o); std::fclose(o); s.msg = "saved " + f; } else s.msg = "could not write " + f;
     }
     flowNext(5 * gUi);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include <cstdlib>
 #include "recdir.h"
 #include <cstdio>
 #include <filesystem>
@@ -38,6 +39,7 @@ std::string recordingsSub(const char* name) {
 }
 
 void revealFolder(const std::string& dir) {
+    if (std::getenv("DECT2_NO_EXTERNAL")) return;   // the click-through test (docs/UI-DRIVE.md)
     std::error_code ec;
     fs::create_directories(P(dir), ec);
     std::string err;

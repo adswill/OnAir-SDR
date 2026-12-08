@@ -12,6 +12,7 @@
 #include "scale.h"
 #include <cstring>
 #include "input_map.h"
+#include "ui_drive.h"
 
 namespace {
 
@@ -411,6 +412,7 @@ void modePicker(App& a) {
             ImGui::PushID(mi);
             const ImVec2 p = ImGui::GetCursorScreenPos(), size(cols.tileW, tileH);
             const bool clicked = ImGui::InvisibleButton("##t", size);
+            uidrive::tagMode(mi);
             const bool hov = ImGui::IsItemHovered();
             const ImVec2 mp = io.MousePos;
             const float sr = 8 * gUi;

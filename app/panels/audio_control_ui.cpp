@@ -6,6 +6,7 @@
 // presets, notch (manual and automatic), AGC, de-emphasis, stereo, clarifier / CW pitch, output device, latency, recorder, mute / solo of the
 // receivers, a level meter with a clip light and the audio spectrum + waterfall strip (click it to put the notch there).
 // The settings of a mode are saved in the preferences as one string, "acl.<family>"; the decoders always get the untouched sound.
+#include "../ui/incognito_ui.h"
 #include "../ui/kit/kit.h"
 #include "../app.h"
 #include "state/presets_app.h"
@@ -195,7 +196,10 @@ bool recordButton(App& a, AudioControlSettings& s) {
     } else {
         ImGui::BeginDisabled(!a.engine.running());
         kit::recordingsButton("ac"); ImGui::SameLine();
-        if (ImGui::SmallButton(tr("Record audio (WAV)"))) {
+        noSaveBegin();
+        const bool start = ImGui::SmallButton(tr("Record audio (WAV)"));
+        noSaveEnd();
+        if (start) {
             dect2::AudioRecOptions o;
             o.format = dect2::AudioRecFormat::Wav;
             const int m = a.engine.standardMode();

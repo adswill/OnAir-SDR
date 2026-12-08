@@ -3,6 +3,7 @@
 
 // HF propagation dashboard: which bands are open now (from what this receiver heard in the last 30 minutes), a 24 hour history per band and the
 // band to try now. See hfprop_ui.h.
+#include "dect2/common/incognito.h"
 #include "dect2/common/timecompat.h"
 #include "hfprop_ui.h"
 #include "dect2/geo/maidenhead.h"
@@ -46,7 +47,7 @@ void ensureLoaded() {
 void maybeSave() {
     if (!G.dirty || utcNow() - G.lastSave < 300) return;
     G.lastSave = utcNow(); G.dirty = false;
-    std::ofstream f(path(), std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(path(), std::ios::binary | std::ios::trunc);
     f << G.m.save();
 }
 

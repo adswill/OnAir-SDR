@@ -338,7 +338,7 @@ bool AsterixReceiver::startUdp(int port, bool lan, const std::string& group, std
     a.sin_port = htons((uint16_t)port);
     const bool multi = !group.empty();
     a.sin_addr.s_addr = htonl(lan || multi ? INADDR_ANY : INADDR_LOOPBACK);
-    if (::bind(s, (const sockaddr*)&a, sizeof a) != 0) { err = "cannot listen on UDP port " + std::to_string(port) + " (in use?)"; sockClose(s); return false; }
+    if (dect2::netgate::bind(s, (const sockaddr*)&a, sizeof a) != 0) { err = "cannot listen on UDP port " + std::to_string(port) + " (in use?)"; sockClose(s); return false; }
     if (multi) {
         ip_mreq mr;
         std::memset(&mr, 0, sizeof mr);

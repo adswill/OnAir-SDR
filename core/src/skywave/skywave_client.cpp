@@ -32,6 +32,8 @@ Snapshot Client::snapshot() const { return {}; }
 
 #include "../net/netcompat.h"   // (winsock2.h before windows.h)
 #include "dect2/mcp/mcp.h"
+#include "dect2/common/incognito.h"
+#include "dect2/net/netgate.h"
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -248,6 +250,8 @@ struct Link {
 
     bool start(const Setup& s, std::string& err) {
         std::lock_guard<std::mutex> lk(ctl);
+        // the engine is a program with its own internet connection, which the network gate cannot hold back
+        if (netgate::active() || incognito::active()) { err = "Skywave is off in incognito."; return false; }
         if (alive) { { std::lock_guard<std::mutex> l2(mu); setup = s; } sendConfigure(); return true; }
         finish();   // what a failed run left behind
         const std::string path = Client::enginePath();
@@ -258,7 +262,7 @@ struct Link {
         a.sin_family = AF_INET;
         a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         socklen_t len = sizeof a;
-        if (listener == kBadSock || bind(listener, (const sockaddr*)&a, sizeof a) != 0 || listen(listener, 4) != 0 || getsockname(listener, (sockaddr*)&a, &len) != 0) {
+        if (listener == kBadSock || netgate::bind(listener, (const sockaddr*)&a, sizeof a) != 0 || listen(listener, 4) != 0 || getsockname(listener, (sockaddr*)&a, &len) != 0) {
             err = "OnAir could not open a local connection for the Skywave engine.";
             finish();
             return false;
@@ -472,6 +476,8 @@ struct Link {
                 s.signalDbm = o.numOr("signalDbm", -200); s.snrDb = o.numOr("snrDb", -100);
                 s.distanceKm = o.numOr("distanceKm", 0); s.bearingDeg = o.numOr("bearingDeg", 0);
                 s.onAir = o.boolOr("onAir", false);
+                s.uplinkHz = o.numOr("uplinkHz", 0); s.elevationDeg = o.numOr("elevationDeg", 0); s.upElevationDeg = o.numOr("upElevationDeg", 0);
+                s.passStartUnix = o.numOr("passStartUnix", 0); s.passEndUnix = o.numOr("passEndUnix", 0);
                 snap.stations.push_back(std::move(s));
             }
         } else if (type == "players" && list && list->isArr()) {

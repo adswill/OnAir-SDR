@@ -3,6 +3,7 @@
 
 // The Messages window (View > Messages): the unified database of decoded messages (core/src/msgdb) with search, filters, a timeline, export and the
 // retention settings. The database is fed by a tap on the automation event bus; voice and encrypted content never reaches it.
+#include "dect2/common/incognito.h"
 #include "dect2/common/time_fmt.h"
 #include "dect2/common/diag.h"
 #include "../app.h"
@@ -54,7 +55,7 @@ std::string dir() { return plat::dataDir() + "/messages"; }
 void saveSettings() {
     std::error_code ec;
     fs::create_directories(fs::path(reinterpret_cast<const char8_t*>(dir().c_str())), ec);
-    std::ofstream o(dect2::u8file(dir() + "/settings.txt"));
+    dect2::SaveStream o(dect2::u8file(dir() + "/settings.txt"));
     o << "record=" << S.record << "\nmax_rows_k=" << S.maxRowsK << "\nmax_mb=" << S.maxMB << "\nkeep_days=" << S.keepDays << "\n";
 }
 
@@ -138,7 +139,7 @@ void exportButton(const char* label, const char* fmt, const char* ext) {
     if (path.empty()) return;
     mdb::Filter f = filter();
     f.oldestFirst = true;
-    std::ofstream o(dect2::u8file(path), std::ios::binary);
+    dect2::SaveStream o(dect2::u8file(path), std::ios::binary);
     o << mdb::global().exportAs(f, fmt);
     o.flush();
     if (!o) DIAG(706513, "Writing the message database export %s failed (the folder may be read-only or the disk full), so nothing was saved.", path.c_str());
@@ -169,7 +170,7 @@ void exportGeoButton(const char* label, dect2::xport::Format fmt) {
     }
     const std::string path = saveFileDialog((std::string("messages-") + std::to_string((long long)au::wallNow()) + xp::formatExt(fmt)).c_str());
     if (path.empty()) return;
-    std::ofstream o(dect2::u8file(path), std::ios::binary);
+    dect2::SaveStream o(dect2::u8file(path), std::ios::binary);
     o << data;
     o.flush();
     if (!o) DIAG(510847, "Writing the message export file %s failed (the folder may be read-only or the disk full), so nothing was saved.", path.c_str());

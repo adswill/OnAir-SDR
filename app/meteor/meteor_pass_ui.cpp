@@ -3,6 +3,7 @@
 
 // Meteor-M pass report card: one row per pass (maximum elevation, SNR, % frames decoded, lines, gaps), compared with earlier passes at a similar
 // elevation; kept in <data folder>/stats/meteor-passes.csv. Core: dect2/meteor/pass_report.h.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "panels/gallery.h"
 #include "dect2/geo/passes.h"
@@ -43,7 +44,7 @@ void append(const dect2::PassReport& p) {
     std::error_code ec;
     fs::create_directories(file().parent_path(), ec);
     const bool fresh = !fs::exists(file(), ec);
-    std::ofstream o(file(), std::ios::binary | std::ios::app);
+    dect2::SaveStream o(file(), std::ios::binary | std::ios::app);
     o << dect2::passCsv({p}, fresh);
 }
 void finishPass(dect2::PassReport p) {

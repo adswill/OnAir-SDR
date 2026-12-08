@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The plugin store client (see core/include/dect2/pstore/store.h and docs/PLUGIN-MARKETPLACE-3.9.md).
+#include "dect2/common/incognito.h"
 #include "dect2/pstore/store.h"
 #include "dect2/automation/json_mini.h"
 #include "dect2/mesh/mesh_crypto.h"
@@ -36,8 +37,8 @@ bool writeAtomic(const fs::path& p, const std::string& data) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
     const fs::path t = p.string() + ".tmp";
-    { std::ofstream f(t, std::ios::binary | std::ios::trunc); if (!f) return false; f << data; if (!f) return false; }
-    fs::rename(t, p, ec);
+    { dect2::SaveStream f(t, std::ios::binary | std::ios::trunc); if (!f) return false; f << data; if (!f) return false; }
+    dect2::saveRename(t, p, ec);
     return !ec;
 }
 bool startsWith(const std::string& s, const char* p) { return s.compare(0, strlen(p), p) == 0; }
@@ -413,9 +414,9 @@ bool inspectPackage(const std::vector<uint8_t>& zip, const std::string& hostVers
 }
 bool copyTree(const fs::path& from, const fs::path& to) {
     std::error_code ec;
-    fs::remove_all(to, ec);
+    dect2::saveRemoveAll(to, ec);
     fs::create_directories(to.parent_path(), ec);
-    fs::copy(from, to, fs::copy_options::recursive, ec);
+    dect2::saveCopy(from, to, fs::copy_options::recursive, ec);
     return !ec;
 }
 } // namespace
@@ -460,14 +461,14 @@ Result Store::install(const std::string& id, bool confirmedNative, const std::fu
     std::string installedId;
     auto rollBack = [&](const std::string& reason) {
         std::error_code ec;
-        if (backedUp) { fs::remove_all(live, ec); copyTree(backup, live); p_->mgr->scan(); }
+        if (backedUp) { dect2::saveRemoveAll(live, ec); copyTree(backup, live); p_->mgr->scan(); }
         r.error = "Not installed: " + reason + (backedUp ? " The previous version was kept." : "");
         return r;
     };
     if (!p_->mgr->installBytes(pkg, installedId, err)) return rollBack(err + ".");
     plugin::Entry now;
     if (!p_->mgr->find(id, now) || !now.valid || now.m.version != l.version) return rollBack("the installed plugin did not check out.");
-    { std::error_code ec; fs::remove_all(backup, ec); }
+    { std::error_code ec; dect2::saveRemoveAll(backup, ec); }
     {
         std::lock_guard<std::mutex> lk(p_->mu);
         p_->installed[id] = Installed{l.version, l.review, nowIso()};

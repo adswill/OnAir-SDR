@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The view itself: the station set-up, then one screen with the frequency, bands, stations, spectrum, map and transmit.
+#include "dect2/net/netgate.h"
 #include "skywave_internal.h"
 #include "../adsb/adsb_map.h"
 #include "../general/general_panels.h"
@@ -52,7 +53,8 @@ void setupScreen(App& a) {
     }
     ImGui::Spacing();
     const bool engine = engineHere();
-    const bool ready = engine && placed && !s.setup.callsign.empty();
+    const bool hidden = dect2::netgate::active();
+    const bool ready = engine && !hidden && placed && !s.setup.callsign.empty();
     ImGui::BeginDisabled(!ready);
     ImGui::PushStyleColor(ImGuiCol_Button, kit::tokens().accent);
     ImGui::PushStyleColor(ImGuiCol_Text, kit::tokens().bg0);
@@ -63,7 +65,8 @@ void setupScreen(App& a) {
     }
     ImGui::PopStyleColor(2);
     ImGui::EndDisabled();
-    if (!engine) ImGui::TextDisabled("%s", tr("This installation has no Skywave engine."));
+    if (hidden) ImGui::TextDisabled("%s", tr("Skywave is off in incognito."));
+    else if (!engine) ImGui::TextDisabled("%s", tr("This installation has no Skywave engine."));
     else if (!s.error.empty()) ImGui::TextColored(kit::tokens().error, "%s", tr(s.error.c_str()));
     ImGui::EndChild();
     ImGui::SameLine(0, 12 * gUi);
@@ -141,6 +144,19 @@ void header(App& a) {
     ImGui::Dummy(ImVec2(0, 0));
 }
 
+// both frequencies while split is on
+void splitRow(App& a) {
+    State& s = st();
+    if (s.split.id.empty()) return;
+    const kit::Tokens& t = kit::tokens();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(tr("Split"));
+    ImGui::SameLine(0, 16 * gUi); ImGui::TextColored(t.accent, "%s %.4f MHz", tr("DOWN"), dialHz(a) / 1e6);
+    ImGui::SameLine(0, 16 * gUi); ImGui::TextColored(t.warn, "%s %.4f MHz", tr("UP"), txHz(a) / 1e6);
+    ImGui::SameLine(0, 16 * gUi);
+    if (ImGui::Button(tr("Split off"))) { stopTx(); s.split = {}; }
+}
+
 void bandRow(App& a) {
     const kit::Tokens& t = kit::tokens();
     const auto& bands = st().snap.sky.bands;
@@ -191,6 +207,7 @@ void receiverRow(App& a) {
 
 void mainScreen(App& a) {
     header(a);
+    splitRow(a);
     receiverRow(a);
     bandRow(a);
     ImGui::Spacing();
@@ -199,7 +216,13 @@ void mainScreen(App& a) {
     const float leftW = std::clamp(avail.x * 0.23f, 230 * gUi, 330 * gUi);
     const float rightW = std::clamp(avail.x * 0.19f, 210 * gUi, 290 * gUi);
     ImGui::BeginChild("##skyleft", ImVec2(leftW, 0));
+    static float satH = 0;   // as drawn last frame
+    ImGui::BeginChild("##skystations", ImVec2(0, std::max(160 * gUi, ImGui::GetContentRegionAvail().y - satH)));
     stationsPanel(a);
+    ImGui::EndChild();
+    const float satY = ImGui::GetCursorPosY();
+    satellitesPanel(a);
+    satH = ImGui::GetCursorPosY() - satY + ImGui::GetStyle().ItemSpacing.y;
     ImGui::EndChild();
     ImGui::SameLine(0, gap);
     ImGui::BeginChild("##skymid", ImVec2(std::max(200 * gUi, avail.x - leftW - rightW - 2 * gap), 0), 0, ImGuiWindowFlags_NoScrollbar);
@@ -259,5 +282,6 @@ void skyTick(App& a) {
     using namespace skyui;
     load();   // the radio list can start the Skywave radio without this tab: it needs the saved station
     if (currentView() != View::Sky && transmitting()) stopTx();   // never on air from a screen that does not show it
+    splitCheck(a);
     txPump(a);
 }

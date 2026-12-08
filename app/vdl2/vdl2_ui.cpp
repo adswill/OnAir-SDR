@@ -3,6 +3,7 @@
 
 // VDL Mode 2 screens: the message log with a filter and a detail pane, a map of the positions the messages carry, the aircraft and
 // ground stations, and the channel list with its activity.
+#include "dect2/common/incognito.h"
 #include "acars/acars_wx_ui.h"
 #include "dect2/common/time_fmt.h"
 #include "ui/kit/mode_panel.h"
@@ -260,7 +261,7 @@ void logExportRow() {
         const vdl2log::Fmt f = fmt == 0 ? vdl2log::Fmt::Csv : fmt == 1 ? vdl2log::Fmt::Json : vdl2log::Fmt::Text;
         const std::string path = saveFileDialog(("vdl2-log-" + resexp::stamp() + vdl2log::fmtExt(f)).c_str());
         if (!path.empty()) {
-            std::ofstream o(dect2::u8file(path), std::ios::binary);
+            dect2::SaveStream o(dect2::u8file(path), std::ios::binary);
             o << gLog.render(f);
             o.flush();
             note = o ? "saved " + path : "could not write " + path;

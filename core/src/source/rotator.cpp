@@ -301,7 +301,7 @@ bool openTcp(const std::string& host, int port, Io& io, std::string& err) {
         sockClose(s);
         return false;
     }
-    if (connect(s, (sockaddr*)&a, sizeof a) != 0) {
+    if (dect2::netgate::connect(s, (sockaddr*)&a, sizeof a) != 0) {
          DIAG_ERROR(276577, "Connecting to the rotator at %s port %d failed, so the rotator is not controlled.", host.c_str(), (int)port);
          err = "cannot connect to " + host + ":" + std::to_string(port);
         sockClose(s);

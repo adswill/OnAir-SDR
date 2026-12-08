@@ -4,6 +4,7 @@
 // FM: RDS-TMC traffic messages in plain words with the user's own event list and location table, and the TMC log (dect2/fm/tmc_db.h,
 // docs/TMC-PLAIN-3.9.md). The imported files are copied to the settings folder ("tmc") and read again at every start. No table ships with
 // OnAir: without the files the messages keep their codes, with a "?" that says how to import them.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "../ui/typography.h"
 #include "dect2/common/u8file.h"
@@ -56,7 +57,7 @@ bool importFile(const std::string& src, std::string& msg) {
     std::string ext = name.extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return (char)std::tolower(c); });
     if (ext != ".csv" && ext != ".txt" && ext != ".dat" && ext != ".tsv") name += ".csv";   // the folder loader reads these
-    std::filesystem::copy_file(from, dir / name, std::filesystem::copy_options::overwrite_existing, ec);
+    dect2::saveCopyFile(from, dir / name, std::filesystem::copy_options::overwrite_existing, ec);
     if (ec) { msg = std::string(tr("Could not copy the file into the settings folder")) + ": " + ec.message(); return false; }
     reload();
     msg = r.message;
@@ -159,7 +160,7 @@ void fmTmcPanel(App& a) {
         ImGui::SameLine();
         if (ImGui::Button(tr("Remove all"))) {
             std::error_code ec;
-            std::filesystem::remove_all(dect2::u8file(tmcFolder()), ec);
+            dect2::saveRemoveAll(dect2::u8file(tmcFolder()), ec);
             reload();
             gMsg = tr("The TMC files were removed from the settings folder.");
         }

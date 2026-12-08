@@ -4,6 +4,7 @@
 // The receiver-range view shared by ADS-B and AIS: a polar plot (north up) of the furthest position heard in each 5 degree sector, rings in
 // the display unit, a rolling-window choice, Reset, and export to PNG or CSV. The maths is dect2/geo/rangeplot.h; this is only drawing.
 #pragma once
+#include "dect2/common/incognito.h"
 #include "../app.h"
 #include "dect2/geo/rangeplot.h"
 #include "../state/results_export.h"
@@ -50,7 +51,7 @@ inline void rangeView(RangeView& v, ImVec2 size, double unitPerKm, const char* u
     if (ImGui::Button(tr("Save CSV..."))) {
         const std::string path = saveFileDialog((std::string("range-") + kind + "-" + resexp::stamp() + ".csv").c_str());
         if (!path.empty()) {
-            std::ofstream o(dect2::u8file(path), std::ios::binary);
+            dect2::SaveStream o(dect2::u8file(path), std::ios::binary);
             o << rp.toCsv(now);
             o.flush();
             v.note = (o ? std::string(tr("saved")) : std::string(tr("could not write"))) + " " + path;

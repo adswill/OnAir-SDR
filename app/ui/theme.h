@@ -13,6 +13,8 @@ inline ImVec4& accentRef() { static ImVec4 v(0.45f, 0.72f, 0.82f, 1.f); return v
 inline ImVec4 accent(float a = 1.f) { ImVec4 c = accentRef(); c.w = a; return c; }
 inline ImVec4 okGreen() { return ImVec4(0.40f, 0.76f, 0.52f, 1); }
 inline ImVec4 warnAmber() { return ImVec4(0.90f, 0.70f, 0.28f, 1); }
+inline ImVec4 incognitoFill() { return ImVec4(0.42f, 0.18f, 0.62f, 1); }   // the INCOGNITO badge, white label
+inline ImVec4 incognitoLabel() { return ImVec4(1, 1, 1, 1); }
 inline ImVec4 badRed() { return ImVec4(0.88f, 0.38f, 0.34f, 1); }
 // the tab strips: the selected tab is a filled calm blue (white label, about 5:1), the others stay flat, a hover is a light veil; no bar above
 // the tab. Set after every palette (and in High contrast), so every strip that uses the style colours looks the same. In the Light theme the

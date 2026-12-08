@@ -3,6 +3,7 @@
 
 // SITOR screens: the SITOR-B (FEC) text of NAVTEX and HF coast stations as it is received, with the tone spacing, the symbol rate and the
 // character counts, and the SITOR-A / AMTOR (ARQ) monitor: selective call, blocks and repeats, link events and the text without repeats. The receiver is core/include/dect2/sitor/sitor_live.h (family 119, engine standard 121, active standard 120).
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "i18n/i18n.h"
 #include "dect2/sitor/sitor_history.h"
@@ -73,7 +74,7 @@ void tab(App& a) {
     if (ImGui::SmallButton(tr("Save..."))) {
         const std::string path = saveFileDialog("sitor.txt");
         if (!path.empty()) {
-            std::ofstream o(std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), std::ios::binary);
+            dect2::SaveStream o(std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), std::ios::binary);
             o << gHist.text;
             if (!t.arqText.empty()) o << "\n--- SITOR-A ---\n" << t.arqText << "\n";
         }

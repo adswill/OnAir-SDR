@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Decode help: see decode_progress.h.
+#include "dect2/common/incognito.h"
 #include "dect2/doctor/decode_progress.h"
 #include "dect2/source/gain.h"
 #include "dect2/common/u8file.h"
@@ -93,11 +94,11 @@ bool writeClip(const std::string& basePath, const cf32* x, size_t n, const ClipI
         d[2 * i + 1] = (int8_t)std::lround(std::clamp(x[i].imag() * g, -127.0f, 127.0f));
     }
     {
-        std::ofstream f(u8file(basePath + ".sigmf-data"), std::ios::binary);
+        dect2::SaveStream f(u8file(basePath + ".sigmf-data"), std::ios::binary);
         f.write((const char*)d.data(), (std::streamsize)d.size());
         if (!f) { if (err) *err = "could not write the data file"; return false; }
     }
-    std::ofstream m(u8file(basePath + ".sigmf-meta"), std::ios::binary);
+    dect2::SaveStream m(u8file(basePath + ".sigmf-meta"), std::ios::binary);
     m << clipMeta(info);
     if (!m) { if (err) *err = "could not write the meta file"; return false; }
     return true;

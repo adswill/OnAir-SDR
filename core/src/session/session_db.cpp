@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/session/session_db.h"
 #include "dect2/msgdb/msgdb.h"
 #include "dect2/session/privacy.h"
@@ -195,12 +196,12 @@ struct SessionDb::Impl {
     bool openFile(const std::string& p, std::string* err, bool* created, bool ownerOnly) {
         const bool existed = p == ":memory:" ? false : fs::exists(pathOf(p));
         *created = !existed;
-        memory = p == ":memory:";
+        memory = dect2::incognito::sqlitePath(p) == ":memory:";
         if (!memory && ownerOnly) {
             const fs::path parent = pathOf(p).parent_path();
             if (!parent.empty()) { const auto u8 = parent.u8string(); makeOwnerOnlyDir(std::string(reinterpret_cast<const char*>(u8.c_str()))); }
         }
-        int rc = sqlite3_open_v2(p.c_str(), &w, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr);
+        int rc = sqlite3_open_v2(dect2::incognito::sqlitePath(p).c_str(), &w, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr);
         if (rc != SQLITE_OK) {
             DIAG(183743, "The session database %s could not be opened (SQLite code %d), so session history is unavailable.", p.c_str(), rc);
             if (err) *err = w ? sqlite3_errmsg(w) : "out of memory";
@@ -269,10 +270,10 @@ bool SessionDb::open(const std::string& path, std::string* err, OpenInfo* info, 
     std::error_code ec;
     if (!fs::exists(pathOf(path), ec)) return false;
     const std::string moved = path + ".corrupt-" + std::to_string(nowMsReal());
-    fs::rename(pathOf(path), pathOf(moved), ec);
+    dect2::saveRename(pathOf(path), pathOf(moved), ec);
     if (ec) return false;
-    fs::remove(pathOf(path + "-wal"), ec);
-    fs::remove(pathOf(path + "-shm"), ec);
+    dect2::saveRemove(pathOf(path + "-wal"), ec);
+    dect2::saveRemove(pathOf(path + "-shm"), ec);
     if (!p_->openFile(path, err, &created, ownerOnly)) { p_->closeAll(); return false; }
     oi.created = true;
     oi.quarantined = true;

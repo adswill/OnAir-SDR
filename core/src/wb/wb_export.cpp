@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/wb/wb_export.h"
 #include "dect2/source/iq_file.h"
 #include "dect2/wb/wb_dsp.h"
@@ -37,7 +38,7 @@ const char* exportExt(int fmt) { return fmt == ExWav ? "wav" : fmt == ExCf32 ? "
 std::string withExt(const std::string& path, const std::string& ext) { return stripExt(path) + "." + ext; }
 
 bool writeTextFile(const std::string& path, const std::string& text, std::string& err) {
-    FILE* f = fopen(path.c_str(), "wb");
+    FILE* f = dect2::saveFopen(path.c_str(), "wb");
     if (!f) { err = "cannot write " + path; return false; }
     fwrite(text.data(), 1, text.size(), f);
     fclose(f);
@@ -45,7 +46,7 @@ bool writeTextFile(const std::string& path, const std::string& text, std::string
 }
 
 bool writeWavMono16(const std::string& path, const std::vector<float>& a, int rate, std::string& err) {
-    FILE* f = fopen(path.c_str(), "wb");
+    FILE* f = dect2::saveFopen(path.c_str(), "wb");
     if (!f) { err = "cannot write " + path; return false; }
     uint8_t h[44];
     wavHeader(h, 1, 1, rate, 16, (uint64_t)a.size() * 2);
@@ -78,7 +79,7 @@ bool exportSelection(const Source& s, uint64_t t0, uint64_t t1, double f0, doubl
     if (fmt == ExSigmf) path = base + ".sigmf-data";
     else if (fmt == ExCf32) path = base + ".cf32";
     else path = base + ".wav";
-    FILE* f = fopen(path.c_str(), "wb");
+    FILE* f = dect2::saveFopen(path.c_str(), "wb");
     if (!f) { err = "cannot write " + path; return false; }
     const bool mono = real && fmt == ExWav;
     const uint64_t total = band ? ex.size() : n;

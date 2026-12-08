@@ -5,6 +5,7 @@
 // their Doppler, scans the span for narrow carriers, identifies each (CW, AFSK, FSK / GMSK, BPSK and its baud rate) and decodes it. The view
 // shows the next passes, the carriers with what each is doing, the decoded packets with their telemetry, and the exports (SatNOGS-ready file,
 // CSV, KISS). Everything manual is under Advanced.
+#include "dect2/common/incognito.h"
 #include <set>
 #include "app.h"
 #include "dect2/cubesat/cubesat_smart.h"
@@ -189,7 +190,7 @@ void exportAll(App& a, const std::vector<SmartPacket>& v) {
     double lat, lon;
     receiverLocation(lat, lon);
     const std::string s = stamp();
-    auto put = [&](const std::string& name, const std::string& body) { std::ofstream f(dir + "/" + name, std::ios::binary); f << body; };
+    auto put = [&](const std::string& name, const std::string& body) { dect2::SaveStream f(dir + "/" + name, std::ios::binary); f << body; };
     put("cubesat-" + s + "-satnogs.jsonl", exportSatnogsJson(v, "OnAir", lat, lon));
     put("cubesat-" + s + ".csv", exportCsv(v));
     put("cubesat-" + s + ".kiss", exportKiss(v));

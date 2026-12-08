@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "picsave_ui.h"
 #include "../app.h"
 #include "../state/picsave.h"
@@ -51,10 +52,11 @@ std::string saveRgba(const char* mode, time_t t, const uint8_t* rgba, int w, int
 }
 
 std::string saveCopy(const char* mode, time_t t, const std::string& pngFile) {
+    if (!dect2::incognito::maySave()) return {};
     const std::string path = target(mode, t);
     if (path.empty()) return "";
     std::error_code ec;
-    fs::copy_file(P(pngFile), P(path), fs::copy_options::none, ec);
+    dect2::saveCopyFile(P(pngFile), P(path), fs::copy_options::none, ec);
     if (ec) { say(picsave::failText(folder(), false), true); return ""; }
     say(picsave::savedText(path), false, path);
     return path;

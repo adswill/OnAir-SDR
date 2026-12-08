@@ -15,6 +15,7 @@
 // retries cover a lost ACK). The identity and the contacts are kept in the app's data folder (meshcore-node.txt, readable only by the
 // user); nothing is uploaded. Not tested on the air against a MeshCore radio yet: interoperability was checked against the firmware's own
 // code on a computer (tests/mesh/test_mesh_meshcore_node.cpp).
+#include "dect2/common/incognito.h"
 #include "mesh_internal.h"
 #include "dect2/common/diag.h"
 #include "dect2/common/time_fmt.h"
@@ -88,15 +89,15 @@ std::string nodeFile() { return plat::dataDir() + "/meshcore-node.txt"; }
 void save() {
     const std::string path = nodeFile(), tmp = path + ".part";
     {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        dect2::SaveStream f(tmp, std::ios::binary | std::ios::trunc);
         if (!f) return;
         f << D.node.save();
     }
 #ifndef _WIN32
     chmod(tmp.c_str(), 0600);   // the private key: for this user only
 #endif
-    std::remove(path.c_str());
-    std::rename(tmp.c_str(), path.c_str());
+    dect2::saveRemoveC(path.c_str());
+    dect2::saveRenameC(tmp.c_str(), path.c_str());
     D.dirty = false;
     D.lastSave = mono();
 }

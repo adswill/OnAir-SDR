@@ -6,6 +6,7 @@
 // map of the towers: looked up on OpenCelliD with the user's own API key (only the cell identity and the key are sent; cached on disk), or
 // from a tower position file the user downloads (OpenCelliD CSV: radio,mcc,net,area,cell,unit,lon,lat,...). Data (c) OpenCelliD, CC BY-SA
 // 4.0; nothing is bundled. Only what cells broadcast to every phone is shown.
+#include "dect2/common/incognito.h"
 #include <set>
 #include "app.h"
 #include "state/results_export.h"
@@ -134,10 +135,10 @@ dect2::OcidLookup& ocid() {
     if (!S.ocid) {
         const std::string tmp = plat::cacheDir() + "/ocid-answer.json";
         S.ocid = std::make_unique<dect2::OcidLookup>([tmp](const std::string& url, std::string& body) {
-            std::remove(tmp.c_str());
+            dect2::saveRemoveC(tmp.c_str());
             if (!plat::fetchUrl(url, tmp, "OnAir/" ONAIR_VERSION)) return false;
             std::ifstream f(tmp); std::stringstream ss; ss << f.rdbuf(); body = ss.str();
-            std::remove(tmp.c_str());
+            dect2::saveRemoveC(tmp.c_str());
             return true;
         }, plat::dataDir() + "/opencellid-cache.csv");
     }

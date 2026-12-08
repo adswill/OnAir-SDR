@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "wx_overlay.h"
 #include "dect2/common/diag.h"
 #include "../app.h"
@@ -110,11 +111,11 @@ void exportFiles() {
     const std::string base = dir + "/" + stamp() + (S.kind == State::Swath ? "-meteor" : "-goes");
     std::vector<uint8_t> tif;
     bool good = geoTiffRgba(g, tif);
-    if (good) { std::ofstream o(std::filesystem::path(reinterpret_cast<const char8_t*>((base + ".tif").c_str())), std::ios::binary); o.write((const char*)tif.data(), (std::streamsize)tif.size()); good = (bool)o; }
+    if (good) { dect2::SaveStream o(std::filesystem::path(reinterpret_cast<const char8_t*>((base + ".tif").c_str())), std::ios::binary); o.write((const char*)tif.data(), (std::streamsize)tif.size()); good = (bool)o; }
     const std::vector<uint8_t> rgba = rasterBytes(g);
     const bool png = gfx::writePng((base + ".png").c_str(), rgba.data(), g.w, g.h);
     const std::string kml = kmlGroundOverlay(S.label, std::filesystem::path(base + ".png").filename().string(), g, S.opacity);
-    { std::ofstream o(std::filesystem::path(reinterpret_cast<const char8_t*>((base + ".kml").c_str()))); o << kml; }
+    { dect2::SaveStream o(std::filesystem::path(reinterpret_cast<const char8_t*>((base + ".kml").c_str()))); o << kml; }
     if (!(good && png)) DIAG(940933, "Writing the weather overlay files in %s failed (the folder may be read-only or the disk full), so the export is incomplete.", dir.c_str());
     S.msg = good && png ? "saved " + base + ".tif / .kml / .png" : "could not write the files in " + dir;
 }

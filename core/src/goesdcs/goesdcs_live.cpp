@@ -6,6 +6,7 @@
 //   Scanner  : averaged spectrum, local noise floor, carrier lines that persist
 //   Slot     : one followed carrier: mixer, CIC to ~9.6 kHz, carrier PLL, data = quadrature part against the carrier,
 //              five bit rate / coding hypotheses with eight bit phases each searching for preamble + frame sync, then bit timing loop and the report
+#include "dect2/common/incognito.h"
 #include "dect2/goesdcs/goesdcs_live.h"
 #include "dect2/goesdcs/goesdcs_proto.h"
 #include "dect2/goesdcs/goesdcs_tel.h"
@@ -315,7 +316,7 @@ struct GoesDcsReceiver::Impl {
         std::stable_sort(plats.begin(), plats.end(), [](const DcsPlatform& a, const DcsPlatform& b) { return a.lastTime > b.lastTime; });
         if (plats.size() > kDcsPlatMax) plats.pop_back();
         if (!logPath.empty()) {
-            FILE* f = fopen(logPath.c_str(), "ab");
+            FILE* f = dect2::saveFopen(logPath.c_str(), "ab");
             if (f) {
                 fseek(f, 0, SEEK_END);
                 if (ftell(f) == 0) fputs("id,unix_time,address,channel,freq_hz,bps,coding,snr_db,format,eot,parity_errors,text\n", f);

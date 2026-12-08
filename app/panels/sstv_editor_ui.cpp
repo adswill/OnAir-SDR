@@ -4,6 +4,7 @@
 // The SSTV picture editor in the transmit panel (under "What to send" of the SSTV mode): a preview of the picture, a layer list, a header
 // bar, text and image layers, quick texts and named layouts. The picture is drawn by core/src/ham/ham_sstv_editor.cpp; with "Send the
 // editor picture" ticked it is written to a PPM in the data folder and that file becomes the picture the transmitter sends.
+#include "dect2/common/incognito.h"
 #include "../ui/kit/kit.h"
 #include "../app.h"
 #include "../i18n/i18n.h"
@@ -84,7 +85,7 @@ std::string readFile(const std::string& p) {
     return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
 }
 bool writeFile(const std::string& p, const std::string& d) {
-    std::ofstream f(p, std::ios::binary);
+    dect2::SaveStream f(p, std::ios::binary);
     if (!f) return false;
     f.write(d.data(), (std::streamsize)d.size());
     return (bool)f;

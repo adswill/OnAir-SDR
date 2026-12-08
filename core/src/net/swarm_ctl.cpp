@@ -483,14 +483,16 @@ struct SwarmCtlServer::Impl {
                     std::lock_guard<std::mutex> g(mu);
                     reply = pair.handle(line, peer, steadyMs());
                 }
+                // the token goes into the book before the OK is sent: the client may open its session the moment it reads the OK
+                const bool ok = reply.compare(0, 11, "OAPAIR1 OK ") == 0;
+                std::string token, who;
+                std::function<void(const std::string&, const std::string&)> cb;
+                if (ok) {
+                    std::lock_guard<std::mutex> g(mu);
+                    if (pair.takePaired(token, who)) { book.add(token, "paired " + peer.substr(0, peer.find(':'))); st.paired++; cb = onPaired; }
+                }
                 if (!sockSendAll(s, (reply + "\n").data(), reply.size() + 1)) return;
-                if (reply.compare(0, 11, "OAPAIR1 OK ") == 0) {
-                    std::string token, who;
-                    std::function<void(const std::string&, const std::string&)> cb;
-                    {
-                        std::lock_guard<std::mutex> g(mu);
-                        if (pair.takePaired(token, who)) { book.add(token, "paired " + peer.substr(0, peer.find(':'))); st.paired++; cb = onPaired; }
-                    }
+                if (ok) {
                     if (cb) cb(token, peer);
                     return;
                 }
@@ -572,7 +574,7 @@ bool SwarmCtlServer::start(int port, bool allowLoopback, std::string& err) {
     setsockopt(d.ls, SOL_SOCKET, SO_REUSEADDR, (const char*)&one, sizeof one);
     sockaddr_in a{};
     a.sin_family = AF_INET; a.sin_port = htons((uint16_t)port); a.sin_addr.s_addr = htonl(INADDR_ANY);
-    if (bind(d.ls, (sockaddr*)&a, sizeof a) != 0 || listen(d.ls, 8) != 0) { err = "cannot listen on port " + std::to_string(port); sockClose(d.ls); d.ls = kBadSock; return false; }
+    if (dect2::netgate::bind(d.ls, (sockaddr*)&a, sizeof a) != 0 || listen(d.ls, 8) != 0) { err = "cannot listen on port " + std::to_string(port); sockClose(d.ls); d.ls = kBadSock; return false; }
     socklen_t sl = sizeof a;
     getsockname(d.ls, (sockaddr*)&a, &sl);
     d.allowLoop = allowLoopback;

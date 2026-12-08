@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "tetra_names_ui.h"
 #include "app.h"
 #include "dect2/common/diag.h"
@@ -162,7 +163,7 @@ void view(App& a) {
     if (ImGui::Button(tr("Export ...##tn"))) {
         const std::string p = saveFileDialog("tetra_names.csv");
         if (!p.empty()) {
-            std::ofstream f(fs::path(reinterpret_cast<const char8_t*>(p.c_str())), std::ios::binary);
+            dect2::SaveStream f(fs::path(reinterpret_cast<const char8_t*>(p.c_str())), std::ios::binary);
             if (f) { f << snap.exportCsv(true); gMsg = tr("exported"); }
             else { DIAG(829354, "Writing the TETRA name export file %s failed (the folder may be read-only), so nothing was exported.", p.c_str()); gMsg = tr("could not write the file"); }
         }
