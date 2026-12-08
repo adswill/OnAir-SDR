@@ -1053,6 +1053,11 @@ bool MmtpService::push(const UdpDatagram& d) {
         std::lock_guard<std::mutex> lk(p_->mu);
         MmtpPacket p;
         p_->st.packets++;
+        if (p_->st.packets <= 12 || (d.payload.size() > 1 && (d.payload[1] & 0x0F) != 0)) {
+            fprintf(stderr, "DBG pkt %ld len=%zu bytes", p_->st.packets, d.payload.size());
+            for (size_t i = 0; i < d.payload.size() && i < 40; i++) fprintf(stderr, " %02x", d.payload[i]);
+            fprintf(stderr, "\n");
+        }
         if (!parseMmtpPacket(d.payload.data(), d.payload.size(), p)) p_->st.bad++;
         else if (p.type == MmtpSignalling) p_->signallingPacket(p);
         else if (p.type == MmtpMpu) p_->mpuPacket(p);
