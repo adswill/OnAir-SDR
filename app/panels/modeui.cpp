@@ -325,7 +325,7 @@ const ModeUi* modeUi(int family) {
     case 865: return &kX40Ui[56];   // DARC
     case 862: return &kX40Ui[54];   // SCADA radio telemetry
     case 868: return &kX40Ui[55];   // RTK radio (RTCM3)
-    case 370: case 371: case 372: case 373: case 374: case 375: return &kX40Ui[46 + family - 370];   // the Rivet HF modes (x40 variants 46 - 51)
+    case 370: case 371: case 372: case 373: case 374: case 375: return &kX40Ui[46 + family - 370];   // the HF utility station modes (x40 variants 46 - 51)
     case 330: return &kX40Ui[52];
     case 460: case 461: case 462: case 463: case 464: case 465: return &kHamsciUi[family - 460];
     case 500: case 501: case 502: return &kHamsciUi[6 + family - 500];

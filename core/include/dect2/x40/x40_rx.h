@@ -27,7 +27,7 @@ enum Variant : int { RcPpm, Uvb76, Graves, Jove, Beacon, Em4100, UhfRfid, Qi, Fm
                FskModem,   // feat40-modes4: families 780 and up
                SsrInt,   // feat40-modes4: families 781 and up
                Dcr,      // feat40-dcr: family 782 (Japan digital convenience radio, ARIB STD-T98 vol. 3), docs/DCR-4.0.md
-               Xpa, Xpa2, Crowd36, F01, F06, Gw,   // feat40-rivet: the HF modes taken over from Rivet, families 370 - 375 (docs/RIVET-MODES-4.0.md)
+               Xpa, Xpa2, Crowd36, F01, F06, Gw,   // HF utility stations, families 370 - 375 (docs/RIVET-MODES-4.0.md)
                Gsc,   // feat41-gsc: Golay paging, family 330, docs/GSC-4.1.md
                Stl,   // feat41-stl: STL link (analogue studio-to-transmitter links), family 785, docs/STL-4.1.md
                Scada, // feat41-scada: SCADA radio telemetry (Modbus RTU, DNP3), family 862, docs/SCADA-4.1.md
@@ -36,7 +36,7 @@ enum Variant : int { RcPpm, Uvb76, Graves, Jove, Beacon, Em4100, UhfRfid, Qi, Fm
                kNumVariants };
 // variants 0 - 14: family 881 + v, active standard 882 + v, engine standard 883 + v, poll slot 881 + v.
 // variants 15 and up (third block): family 752 + (v - 15), active standard family + 1, engine standard family + 2, poll slot = family. kNumFamilies = 900 and kPollSeqSlots = 901 stay.
-// the Rivet block (variants Xpa and up): family 370 + (v - Xpa), the same layout.
+// the HF utility block (variants Xpa and up): family 370 + (v - Xpa), the same layout.
 constexpr int kFamilyBase = 880, kFirstBlock = 15, kThirdFamily = 752, kRivetFirst = Xpa, kRivetFamily = 370, kGscFamily = 330, kStlFirst = Stl, kStlFamily = 785, kScadaFamily = 862, kRtkFamily = 868, kDarcFamily = 865;   // Stl: its own number, family 785; Scada: its own number, family 862 (active 863, engine 864, poll slot 862) (783 / 784 are the active and engine standards of Dcr)
 constexpr int familyOfVariant(int v) { return v == Rtk ? kRtkFamily : v == Darc ? kDarcFamily : v == Scada ? kScadaFamily : v == Gsc ? kGscFamily : v < kFirstBlock ? kFamilyBase + 1 + v : v < kRivetFirst ? kThirdFamily + (v - kFirstBlock) : v < (int)Gsc ? kRivetFamily + (v - kRivetFirst) : kStlFamily + (v - kStlFirst); }
 constexpr int activeOfVariant(int v) { return familyOfVariant(v) + 1; }
