@@ -243,7 +243,8 @@ std::vector<std::string> utf8Chars(const std::string& s) {
     }
     return out;
 }
-void clearBox() { chord(ImGuiMod_Ctrl, ImGuiKey_A); press(ImGuiKey_Delete); }
+// ImGui swaps Cmd and Ctrl in key events on a Mac: "select all" there has to be sent as Super, or nothing is cleared
+void clearBox() { chord(ImGui::GetIO().ConfigMacOSXBehaviors ? ImGuiMod_Super : ImGuiMod_Ctrl, ImGuiKey_A); press(ImGuiKey_Delete); }
 // into the box that has the keyboard: one character a frame, as typed
 void typeText(const std::string& text) {
     for (const std::string& c : utf8Chars(text)) { chars(c); wait(); }
@@ -262,6 +263,15 @@ bool replaceText(ImGuiID id, const std::string& text) {
     clearBox();
     typeText(text);
     return true;
+}
+
+// The box holds what was just typed, or its start in a short box. Without this a box that is never cleared passes unnoticed.
+// (Characters beyond 16 bits are not kept as typed, so they are not compared.)
+bool holds(ImGuiID id, const std::string& text) {
+    for (const unsigned char c : text) if (c >= 0xF0) return true;
+    const ImGuiInputTextState& st = GImGui->InputTextState;
+    if (st.ID != id || !st.TextA.Data) return true;
+    return text.compare(0, std::strlen(st.TextA.Data), st.TextA.Data) == 0;
 }
 
 // what people type, and what breaks string code
@@ -459,6 +469,7 @@ void typeAll(const char* name, ImGuiID (*open)(), bool bigrams, bool names, bool
         if (!box) { fail(std::string("search: the ") + name + " search box went away after \"" + q[n ? n - 1 : 0] + "\""); say(screenState()); return; }
         say(std::string("search: ") + name + ": \"" + s + "\"");
         if (!replaceText(box, s)) say(std::string("search: ") + name + ": could not type, " + screenState());
+        else if (!holds(box, s)) { fail(std::string("search: the ") + name + " search box does not hold \"" + s + "\" after typing it"); return; }
         if (walk && n % 7 == 0) { press(ImGuiKey_DownArrow); press(ImGuiKey_DownArrow); press(ImGuiKey_UpArrow); press(ImGuiKey_PageDown); }
         n++;
     }
