@@ -1,4 +1,5 @@
 #pragma once
+#include "hdr_audio_pdu.h"
 #include "hdr_l2_frame.h"
 #include "hdr_names.h"
 #include "hdr_sis.h"
@@ -32,16 +33,6 @@ std::vector<uint8_t> sigTable(const std::vector<SigService>& services);
 
 struct LotFile { int lot; std::string name; uint32_t mime; std::vector<uint8_t> bytes; };
 std::vector<std::vector<uint8_t>> lotFragments(const LotFile& f, int repeat);
-
-struct AudioPduSpec {
-    int codecMode = 0, streamId = 0, program = 0, progType = 0, access = 0;
-    int pduSeq = 0, latency = 0, seq = 0;
-    std::vector<int> packetBytes;
-    uint8_t fill = 0;
-    int psdRoom = 0;
-};
-int audioPduHeaderBytes(const AudioPduSpec& s);
-std::vector<uint8_t> audioPdu(const AudioPduSpec& s, std::vector<uint8_t>& psd);
 
 struct FixedSpec { int subLen = 0; int cccWidth = 10; };
 void fixedRegion(const FixedSpec& f, std::vector<uint8_t>& sub, std::vector<uint8_t>& out);
