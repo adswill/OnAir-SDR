@@ -16,6 +16,7 @@ mod lists;
 mod relay;
 mod rtl;
 mod rx;
+mod signin;
 mod sites;
 mod tx;
 

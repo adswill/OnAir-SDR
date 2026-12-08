@@ -35,6 +35,7 @@ use crate::lists;
 use crate::net::state::{control_url_for, http_base, normalize_server_url};
 use crate::relay::{Event, Out, Relay};
 use crate::rx::{noise_dbm, settings_for, Rx, DEFAULT_RATE_HZ};
+use crate::signin::{self, Failure, Why};
 use crate::sites::{self, Site, SITES};
 use crate::tx::Upload;
 
@@ -51,12 +52,14 @@ const SKY_EVERY: Duration = Duration::from_secs(10);
 const SKY_FETCH_EVERY: Duration = Duration::from_secs(60);
 /// Most `listen` windows the server reads.
 const MAX_WINDOWS: usize = 10;
+/// A first link that has not joined after this long is reported as unreachable.
+const JOIN_WAIT: Duration = Duration::from_secs(10);
 
 enum Input {
     Json(Value),
     Iq(Vec<C>),
     /// Answer of the guest sign-in for this callsign.
-    Guest(String, Result<Option<String>, &'static str>),
+    Guest(String, Result<String, Failure>),
     /// Body of `GET /sky`.
     Sky(Vec<u8>),
     Closed,
@@ -68,15 +71,6 @@ fn server_url() -> Option<String> {
     env.as_deref()
         .and_then(|e| normalize_server_url(e).ok())
         .or_else(|| option_env!("SKYWAVE_DEFAULT_SERVER").and_then(|d| normalize_server_url(d).ok()))
-}
-
-/// Why the server said no to a guest, in words for the user.
-fn refusal(status: u16) -> Option<&'static str> {
-    match status {
-        409 => Some("Guest sign-in refused: this callsign is already in use. Listening only."),
-        429 => Some("Guest sign-in refused: too many sign-ins from this address, try again in an hour. Listening only."),
-        _ => None,
-    }
 }
 
 /// The file with this device's key: `SKYWAVE_DEVICE_KEY_FILE`, else the user's config directory.
@@ -121,27 +115,6 @@ fn device_key(path: &Path) -> Option<String> {
     }
     let _ = std::fs::remove_file(&tmp);
     read()
-}
-
-/// `POST /auth/guest`. `Ok(None)` when the server has guests switched off or cannot be asked.
-fn guest_token(url: &str, call: &str, key: Option<&str>) -> Result<Option<String>, &'static str> {
-    let Some(base) = http_base(url) else { return Ok(None) };
-    let mut body = json!({ "callsign": call });
-    if let Some(key) = key {
-        body["deviceKey"] = key.into();
-    }
-    let body = body.to_string();
-    let res = ureq::post(&format!("{base}/auth/guest"))
-        .timeout(Duration::from_secs(5))
-        .set("Content-Type", "application/json")
-        .send_string(&body);
-    let res = match res {
-        Ok(res) => res,
-        Err(ureq::Error::Status(code, _)) => return refusal(code).map_or(Ok(None), Err),
-        Err(_) => return Ok(None),
-    };
-    let v: Option<Value> = res.into_string().ok().and_then(|t| serde_json::from_str(&t).ok());
-    Ok(v.and_then(|v| v["token"].as_str().filter(|t| !t.is_empty()).map(str::to_string)))
 }
 
 /// `GET /sky`: the sky state, encoded.
@@ -336,8 +309,22 @@ struct Control {
     station: Station,
     call: String,
     token: Option<String>,
-    /// The guest sign-in is being asked; connect when it answers.
+    /// No link until the guest sign-in answers.
     signing_in: bool,
+    /// A guest sign-in request is in flight.
+    asking: bool,
+    /// Why there is no token.
+    problem: Option<Why>,
+    retry_at: Option<Instant>,
+    /// Passing failures in a row.
+    tries: u32,
+    /// A rejected token was already replaced once.
+    renewed: bool,
+    /// When the link was started.
+    linking_since: Instant,
+    /// This device's key file, and a token made by hand for servers without guest sign-in.
+    key_file: Option<PathBuf>,
+    by_hand: Option<String>,
     wanted_connect: bool,
     humans: u32,
     tx: Option<OwnTx>,
@@ -371,6 +358,14 @@ impl Control {
             call: String::new(),
             token: None,
             signing_in: false,
+            asking: false,
+            problem: None,
+            retry_at: None,
+            tries: 0,
+            renewed: false,
+            linking_since: Instant::now(),
+            key_file: None,
+            by_hand: None,
             wanted_connect: false,
             humans: 0,
             tx: None,
@@ -427,23 +422,113 @@ impl Control {
             return;
         };
         let relay_url = control_url_for(&url).replace("/ws/control", "/relay");
+        self.linking_since = Instant::now();
         self.relay = Some(Relay::start(relay_url, self.token.clone().unwrap_or_default()));
     }
 
+    /// Get a token before linking.
     fn sign_in(&mut self) {
-        let Some(url) = self.server.clone() else { return self.connect() };
+        if self.server.is_none() {
+            return self.connect();
+        }
         self.signing_in = true;
+        self.ask();
+    }
+
+    /// Ask for the guest token; the answer comes back as `Input::Guest`.
+    fn ask(&mut self) {
+        let Some(url) = self.server.clone() else { return };
+        (self.asking, self.retry_at) = (true, None);
         let (call, inbox) = (self.call.clone(), self.inbox.clone());
+        let (key_file, by_hand) = (self.key_file.clone(), self.by_hand.clone());
         thread::spawn(move || {
-            // SKYWAVE_TOKEN: a token made by hand, for servers without guest sign-in.
-            let by_hand = || std::env::var("SKYWAVE_TOKEN").ok().filter(|t| !t.is_empty());
-            let key = device_key_path().and_then(|p| device_key(&p));
-            let token = match guest_token(&url, &call, key.as_deref()) {
-                Ok(t) => Ok(t.or_else(by_hand)),
-                Err(why) => by_hand().map(Some).ok_or(why),
-            };
+            let key = key_file.and_then(|p| device_key(&p));
+            let token = signin::guest_token(&url, &call, key.as_deref()).or_else(|f| by_hand.ok_or(f));
             let _ = inbox.send(Input::Guest(call, token));
         });
+    }
+
+    fn guest(&mut self, call: &str, answer: Result<String, Failure>) {
+        if !self.asking || call != self.call {
+            return;
+        }
+        self.asking = false;
+        let waiting = std::mem::take(&mut self.signing_in);
+        match answer {
+            Ok(token) => {
+                (self.token, self.problem, self.tries) = (Some(token), None, 0);
+                self.connect();
+            }
+            Err(f) => {
+                self.fail(f.why);
+                self.retry_at = match f.why {
+                    Why::Unreachable | Why::ServerError => {
+                        self.tries += 1;
+                        Some(Instant::now() + signin::backoff(self.tries - 1))
+                    }
+                    Why::RateLimited => f.wait.map(|w| Instant::now() + w),
+                    _ => None,
+                };
+                if waiting {
+                    self.connect();
+                }
+            }
+        }
+    }
+
+    /// Keep the reason for `status`, and say it once.
+    fn fail(&mut self, why: Why) {
+        if self.problem != Some(why) {
+            self.problem = Some(why);
+            self.error(why.text());
+        }
+    }
+
+    /// Try again if a passing failure left us without a token. `link_up` does not wait for the
+    /// backoff, but nothing shortens the server's rate limit.
+    fn retry(&mut self, link_up: bool) {
+        let Some(why) = self.problem.filter(|w| w.may_pass()) else { return };
+        if self.asking || self.token.is_some() {
+            return;
+        }
+        let due = self.retry_at.is_some_and(|t| Instant::now() >= t);
+        let early = link_up && (why != Why::RateLimited || self.retry_at.is_none());
+        if due || early {
+            self.ask();
+        }
+    }
+
+    /// The server refused the token when we joined. Replace it once, then stay a listener.
+    fn token_refused(&mut self, text: &str) {
+        self.token = None;
+        // The link would go on joining with the same token.
+        self.disconnect();
+        if text == "token banned" {
+            self.fail(Why::Banned);
+        } else if !self.renewed {
+            self.renewed = true;
+            return self.sign_in();
+        } else {
+            self.fail(Why::TokenRejected);
+        }
+        self.connect();
+    }
+
+    /// `reasonCode` and `reason` of `status`: empty when all is well or still on the way.
+    fn why_not(&self) -> (&'static str, &'static str) {
+        if self.server.is_none() {
+            (Why::Unreachable.code(), "No server is configured.")
+        } else if let Some(w) = self.problem {
+            (w.code(), w.text())
+        } else if self.lost {
+            (Why::Unreachable.code(), "The link was lost; trying again.")
+        } else if self.wanted_connect && !self.signing_in && self.call.is_empty() {
+            (Why::CallsignInvalid.code(), Why::CallsignInvalid.text())
+        } else if !self.joined && self.relay.is_some() && self.linking_since.elapsed() >= JOIN_WAIT {
+            (Why::Unreachable.code(), Why::Unreachable.text())
+        } else {
+            ("", "")
+        }
     }
 
     fn configure(&mut self, m: &Value) {
@@ -457,7 +542,8 @@ impl Control {
         if call != self.call {
             self.call = call.clone();
             self.token = None;
-            self.signing_in = false;
+            (self.signing_in, self.asking, self.renewed) = (false, false, false);
+            (self.problem, self.retry_at, self.tries) = (None, None, 0);
             self.disconnect();
             self.wanted_connect = true;
             if call.is_empty() {
@@ -588,55 +674,72 @@ impl Control {
         let Some(r) = &self.relay else { return };
         let events: Vec<Event> = r.poll().collect();
         for e in events {
-            match e {
-                Event::Up => {
-                    self.listening = Value::Null;
-                    if let (Some(r), Some(t)) = (&self.relay, &mut self.tx) {
-                        // The new link has not counted the listeners yet.
-                        t.up.audience = 0;
-                        r.send(Out::Json(tx_begin(&t.meta, &self.station, t.up.rate)));
-                    }
+            if !self.relay_event(e) {
+                break; // the rest came from a link that is gone
+            }
+        }
+    }
+
+    /// Returns false when the event ended this link.
+    fn relay_event(&mut self, e: Event) -> bool {
+        match e {
+            Event::Up => {
+                self.listening = Value::Null;
+                if let (Some(r), Some(t)) = (&self.relay, &mut self.tx) {
+                    // The new link has not counted the listeners yet.
+                    t.up.audience = 0;
+                    r.send(Out::Json(tx_begin(&t.meta, &self.station, t.up.rate)));
                 }
-                Event::Down => {
-                    self.lost |= self.joined;
-                    self.joined = false;
-                    self.tx_stop();
-                    self.air.lock().unwrap().clear_others();
-                }
-                Event::Samples(id, seq, s) => self.air.lock().unwrap().push_at(u64::from(id), seq, &s),
-                Event::Json(m) => {
-                    let id = m["id"].as_u64().filter(|i| *i < OWN_ID);
-                    match (m["type"].as_str().unwrap_or(""), id) {
-                        ("txBegin", Some(id)) => {
-                            // Their station, not ours, where the message says nothing.
-                            if let Ok(meta) = tx_meta(&m, m["from"].as_str().unwrap_or("?"), &Station::default()) {
-                                self.air.lock().unwrap().begin(id, meta);
-                            }
+                self.retry(true);
+            }
+            Event::Down => {
+                self.lost |= self.joined;
+                self.joined = false;
+                self.tx_stop();
+                self.air.lock().unwrap().clear_others();
+            }
+            Event::Samples(id, seq, s) => self.air.lock().unwrap().push_at(u64::from(id), seq, &s),
+            Event::Json(m) => {
+                let id = m["id"].as_u64().filter(|i| *i < OWN_ID);
+                match (m["type"].as_str().unwrap_or(""), id) {
+                    ("txBegin", Some(id)) => {
+                        // Their station, not ours, where the message says nothing.
+                        if let Ok(meta) = tx_meta(&m, m["from"].as_str().unwrap_or("?"), &Station::default()) {
+                            self.air.lock().unwrap().begin(id, meta);
                         }
-                        ("txEnd", Some(id)) => self.air.lock().unwrap().end(id),
-                        ("online", _) => {
-                            self.joined = true;
-                            self.lost = false;
-                            self.set_humans(m["count"].as_u64().unwrap_or(0) as u32);
-                        }
-                        ("chat", _) => self.say(m),
-                        ("audience", _) => {
-                            if let Some(t) = &mut self.tx {
-                                t.up.audience = m["count"].as_u64().unwrap_or(0);
-                            }
-                        }
-                        // Nothing is on air: drop it without a `txEnd`.
-                        ("error", _) if m["code"] == "txRefused" => {
-                            self.tx = None;
-                            self.air.lock().unwrap().end(OWN_ID);
-                            self.error(m["text"].as_str().unwrap_or("The server refused the transmission."));
-                        }
-                        ("error", _) => self.error(&format!("Server: {}", m["text"].as_str().unwrap_or("refused"))),
-                        _ => {}
                     }
+                    ("txEnd", Some(id)) => self.air.lock().unwrap().end(id),
+                    ("online", _) => {
+                        self.joined = true;
+                        self.lost = false;
+                        self.renewed &= self.token.is_none();
+                        self.set_humans(m["count"].as_u64().unwrap_or(0) as u32);
+                    }
+                    ("chat", _) => self.say(m),
+                    ("audience", _) => {
+                        if let Some(t) = &mut self.tx {
+                            t.up.audience = m["count"].as_u64().unwrap_or(0);
+                        }
+                    }
+                    // Nothing is on air: drop it without a `txEnd`.
+                    ("error", _) if m["code"] == "txRefused" => {
+                        self.tx = None;
+                        self.air.lock().unwrap().end(OWN_ID);
+                        self.error(m["text"].as_str().unwrap_or("The server refused the transmission."));
+                    }
+                    ("error", _) => {
+                        let text = m["text"].as_str().unwrap_or("refused");
+                        self.error(&format!("Server: {text}"));
+                        if text.starts_with("token ") && self.token.is_some() {
+                            self.token_refused(text);
+                            return false;
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
+        true
     }
 
     /// `wideBegin` and `wideEnd` for transmissions too wide to carry as samples.
@@ -671,6 +774,7 @@ impl Control {
     /// Move network events into the receiver and to OnAir.
     fn pump(&mut self) {
         self.relay_events();
+        self.retry(false);
         self.logs();
         if self.tx.as_ref().is_some_and(|t| t.started.elapsed() > MAX_TX_TIME) {
             self.tx_stop();
@@ -714,19 +818,16 @@ impl Control {
     }
 
     fn status(&self) {
-        let (link, reason) = if self.joined {
-            ("online", "")
-        } else if self.lost {
-            ("offline", "The link was lost; trying again.")
-        } else if self.server.is_none() {
-            ("offline", "No server is configured.")
-        } else if self.signing_in || self.relay.is_some() || !self.wanted_connect {
-            ("connecting", "")
+        let link = if self.joined {
+            "online"
+        } else if !self.lost && self.server.is_some() && (self.signing_in || self.relay.is_some() || !self.wanted_connect) {
+            "connecting"
         } else {
-            ("offline", "")
+            "offline"
         };
+        let (reason_code, reason) = self.why_not();
         let smeter = f64::from(self.rx.smeter_dbm());
-        self.say(json!({"type": "status", "link": link, "reason": reason, "callsign": self.call,
+        self.say(json!({"type": "status", "link": link, "reason": reason, "reasonCode": reason_code, "callsign": self.call,
             "signedIn": self.token.is_some(), "canTransmit": self.can_transmit(), "onAir": self.tx.is_some(),
             "playersOnline": self.humans, "smeterDbm": (smeter * 10.0).round() / 10.0, "rxSite": self.station.site}));
     }
@@ -805,16 +906,7 @@ fn events(c: &mut Control, rx: &Receiver<Input>) {
                 }
             }
             Ok(Input::Iq(s)) => c.tx_iq(s),
-            Ok(Input::Guest(call, token)) => {
-                if c.signing_in && call == c.call {
-                    c.signing_in = false;
-                    c.token = token.unwrap_or_else(|why| {
-                        c.error(why);
-                        None
-                    });
-                    c.connect();
-                }
-            }
+            Ok(Input::Guest(call, token)) => c.guest(&call, token),
             Ok(Input::Sky(b)) => c.new_sky(&b),
             Ok(Input::Closed) | Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {}
@@ -869,6 +961,9 @@ pub fn run(stream: TcpStream, ipc_token: &str) -> Result<(), &'static str> {
     let air = SharedAir::default();
     crate::rtl::serve_all(&air);
     let mut c = Control::new(out, inbox, air, server_url());
+    c.key_file = device_key_path();
+    // SKYWAVE_TOKEN: a token made by hand, for servers without guest sign-in.
+    c.by_hand = std::env::var("SKYWAVE_TOKEN").ok().filter(|t| !t.is_empty());
     events(&mut c, &inbox_rx);
     // End a running transmission and leave the server before going.
     c.disconnect();
@@ -918,35 +1013,6 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_guest_is_told_why() {
-        use std::io::{BufRead, Read, Write};
-        for (status, word) in [(409, "in use"), (429, "too many")] {
-            let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            let url = format!("ws://{}/ws", srv.local_addr().unwrap());
-            let t = std::thread::spawn(move || {
-                let (mut s, _) = srv.accept().unwrap();
-                // Closing with unread request bytes resets the connection, which can lose the answer.
-                let mut r = std::io::BufReader::new(&s);
-                let (mut line, mut len) = (String::new(), 0);
-                while line != "\r\n" {
-                    line.clear();
-                    assert!(r.read_line(&mut line).unwrap() > 0, "request ended early");
-                    if let Some((k, v)) = line.split_once(':') {
-                        if k.eq_ignore_ascii_case("content-length") {
-                            len = v.trim().parse().unwrap();
-                        }
-                    }
-                }
-                r.read_exact(&mut vec![0; len]).unwrap();
-                write!(s, "HTTP/1.1 {status} No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
-            });
-            assert!(guest_token(&url, "T1AAA", None).unwrap_err().contains(word));
-            t.join().unwrap();
-        }
-        assert_eq!(refusal(404), None);
-    }
-
-    #[test]
     fn the_device_key_is_made_once_and_private() {
         let dir = std::env::temp_dir().join(format!("skywave-key-test-{}", std::process::id()));
         let path = dir.join("sub").join("device.key");
@@ -963,26 +1029,6 @@ mod tests {
         assert!(new.len() == 64 && new != key);
         assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn the_guest_sign_in_sends_the_device_key() {
-        use std::io::{Read, Write};
-        let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("ws://{}/ws", srv.local_addr().unwrap());
-        let t = std::thread::spawn(move || {
-            let (mut s, _) = srv.accept().unwrap();
-            let (mut got, mut buf) = (String::new(), [0; 1024]);
-            while !got.ends_with('}') {
-                let n = s.read(&mut buf).unwrap();
-                assert!(n > 0);
-                got.push_str(std::str::from_utf8(&buf[..n]).unwrap());
-            }
-            write!(s, "HTTP/1.1 200 OK\r\nContent-Length: 13\r\nConnection: close\r\n\r\n{{\"token\":\"t\"}}").unwrap();
-            got
-        });
-        assert_eq!(guest_token(&url, "T1AAA", Some("abc")), Ok(Some("t".to_string())));
-        assert!(t.join().unwrap().contains("\"deviceKey\":\"abc\""));
     }
 
     #[test]
@@ -1058,5 +1104,174 @@ mod tests {
         c.joined = false;
         c.lists();
         assert!(said(&out, "reach").is_empty());
+    }
+
+    /// A server on 127.0.0.1: `/auth/guest` answers from `guest` in turn (the last one repeats);
+    /// `/relay` refuses the token "bad" and lets everyone else in.
+    fn fake_server(guest: &'static [(u16, &'static str)]) -> (String, Arc<Mutex<Vec<String>>>) {
+        let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}/ws", srv.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        thread::spawn(move || {
+            let mut asked = 0;
+            for s in srv.incoming().flatten() {
+                let mut head = [0u8; 4];
+                while matches!(s.peek(&mut head), Ok(n) if n > 0 && n < 4) {}
+                if &head == b"POST" {
+                    let (status, token) = guest[asked.min(guest.len() - 1)];
+                    asked += 1;
+                    log.lock().unwrap().push("guest".to_string());
+                    crate::signin::tests::answer(s, status, "", &json!({ "token": token }).to_string());
+                    continue;
+                }
+                let log = log.clone();
+                thread::spawn(move || {
+                    let Ok(mut ws) = tungstenite::accept(s) else { return };
+                    let Ok(join) = ws.read() else { return };
+                    let join: Value = serde_json::from_str(join.to_text().unwrap_or("")).unwrap_or(Value::Null);
+                    let token = join["token"].as_str().unwrap_or("?").to_string();
+                    log.lock().unwrap().push(format!("join {token}"));
+                    let reply = if token == "bad" { json!({"type": "error", "text": "token invalid"}) } else { json!({"type": "online", "count": 1}) };
+                    let _ = ws.send(tungstenite::Message::Text(reply.to_string()));
+                    if token == "bad" {
+                        let _ = ws.close(None);
+                    }
+                    while ws.read().is_ok() {}
+                });
+            }
+        });
+        (url, seen)
+    }
+
+    fn engine(url: &str) -> (Control, Receiver<Input>, Receiver<(u8, Vec<u8>)>) {
+        let (out, out_rx) = mpsc::sync_channel(1024);
+        let (inbox, inbox_rx) = mpsc::channel();
+        (Control::new(out, inbox, SharedAir::default(), Some(url.to_string())), inbox_rx, out_rx)
+    }
+
+    /// Run the engine's sign-in and link until `done`.
+    fn until(c: &mut Control, inbox: &Receiver<Input>, done: impl Fn(&Control) -> bool) {
+        let end = Instant::now() + Duration::from_secs(15);
+        while !done(c) {
+            assert!(Instant::now() < end, "timed out: {:?}", c.why_not());
+            if let Ok(Input::Guest(call, token)) = inbox.recv_timeout(Duration::from_millis(10)) {
+                c.guest(&call, token);
+            }
+            c.relay_events();
+            c.retry(false);
+        }
+    }
+
+    fn status_of(c: &Control, out: &Receiver<(u8, Vec<u8>)>) -> (Value, Value, Value) {
+        while out.try_recv().is_ok() {}
+        c.status();
+        let s = said(out, "status").remove(0);
+        (s["reasonCode"].clone(), s["reason"].clone(), s["canTransmit"].clone())
+    }
+
+    #[test]
+    fn a_failed_sign_in_is_tried_again_after_a_wait() {
+        let (url, seen) = fake_server(&[(503, "")]);
+        let (mut c, inbox, out) = engine(&url);
+        c.call = "N0ME".into();
+        c.sign_in();
+        let Ok(Input::Guest(call, answer)) = inbox.recv_timeout(Duration::from_secs(10)) else { panic!("no answer") };
+        let before = Instant::now();
+        c.guest(&call, answer);
+        assert!(c.relay.is_some(), "listens meanwhile");
+        let wait = c.retry_at.expect("a retry is planned") - before;
+        assert!(wait >= Duration::from_secs(2) && wait < Duration::from_secs(3), "{wait:?}");
+        assert_eq!(status_of(&c, &out), ("server-error".into(), Why::ServerError.text().into(), false.into()));
+        c.retry(false);
+        assert!(!c.asking, "not before the wait is over");
+        c.retry_at = Some(Instant::now());
+        c.retry(false);
+        assert!(c.asking);
+        let Ok(Input::Guest(call, answer)) = inbox.recv_timeout(Duration::from_secs(10)) else { panic!("no answer") };
+        c.guest(&call, answer);
+        assert!(c.retry_at.unwrap() - Instant::now() > Duration::from_secs(3), "the wait doubles");
+        assert_eq!(seen.lock().unwrap().iter().filter(|s| *s == "guest").count(), 2);
+    }
+
+    #[test]
+    fn the_link_coming_up_signs_in_again() {
+        let (url, seen) = fake_server(&[(500, ""), (200, "good")]);
+        let (mut c, inbox, out) = engine(&url);
+        c.configure(&json!({"callsign": "n0me"}));
+        // Well before the 2 s backoff: only the link can have caused the second request.
+        let start = Instant::now();
+        until(&mut c, &inbox, |c| c.joined && c.token.is_some());
+        assert!(start.elapsed() < Duration::from_millis(1900), "{:?}", start.elapsed());
+        assert_eq!(status_of(&c, &out), ("".into(), "".into(), true.into()));
+        assert!(seen.lock().unwrap().contains(&"join good".to_string()));
+    }
+
+    #[test]
+    fn a_rate_limit_is_not_cut_short_by_the_link() {
+        let (mut c, _inbox, _out) = engine("ws://127.0.0.1:9/ws");
+        (c.call, c.asking) = ("N0ME".into(), true);
+        c.guest("N0ME", Err(Failure { why: Why::RateLimited, wait: Some(Duration::from_secs(3600)) }));
+        c.relay_event(Event::Up);
+        assert!(!c.asking);
+        c.retry_at = Some(Instant::now());
+        c.retry(false);
+        assert!(c.asking);
+    }
+
+    #[test]
+    fn a_lasting_refusal_is_kept_and_not_asked_again() {
+        let (url, seen) = fake_server(&[(409, "")]);
+        let (mut c, inbox, out) = engine(&url);
+        c.configure(&json!({"callsign": "N0ME"}));
+        until(&mut c, &inbox, |c| c.joined);
+        assert!(!c.asking && c.retry_at.is_none());
+        assert_eq!(said(&out, "error").len(), 1);
+        for _ in 0..2 {
+            assert_eq!(status_of(&c, &out), ("callsign-taken".into(), Why::CallsignTaken.text().into(), false.into()));
+        }
+        assert_eq!(seen.lock().unwrap().iter().filter(|s| *s == "guest").count(), 1);
+    }
+
+    #[test]
+    fn a_bad_callsign_is_explained_without_asking() {
+        let (url, seen) = fake_server(&[(200, "good")]);
+        let (mut c, inbox, out) = engine(&url);
+        c.configure(&json!({"callsign": "LY2EN/P"}));
+        until(&mut c, &inbox, |c| c.joined);
+        assert_eq!(status_of(&c, &out), ("callsign-invalid".into(), "Callsign: 3 to 10 letters and digits".into(), false.into()));
+        assert!(!seen.lock().unwrap().contains(&"guest".to_string()));
+    }
+
+    #[test]
+    fn a_rejected_token_is_replaced_once() {
+        let (url, seen) = fake_server(&[(200, "bad"), (200, "good")]);
+        let (mut c, inbox, out) = engine(&url);
+        c.configure(&json!({"callsign": "N0ME"}));
+        until(&mut c, &inbox, |c| c.joined);
+        assert_eq!(status_of(&c, &out), ("".into(), "".into(), true.into()));
+        assert_eq!(*seen.lock().unwrap(), ["guest", "join bad", "guest", "join good"]);
+    }
+
+    #[test]
+    fn a_token_rejected_twice_leaves_a_listener() {
+        let (url, seen) = fake_server(&[(200, "bad")]);
+        let (mut c, inbox, out) = engine(&url);
+        c.configure(&json!({"callsign": "N0ME"}));
+        until(&mut c, &inbox, |c| c.joined);
+        assert!(c.token.is_none() && !c.asking);
+        assert_eq!(status_of(&c, &out), ("token-rejected".into(), Why::TokenRejected.text().into(), false.into()));
+        assert_eq!(*seen.lock().unwrap(), ["guest", "join bad", "guest", "join bad", "join "]);
+    }
+
+    #[test]
+    fn a_banned_token_is_not_replaced() {
+        let (url, seen) = fake_server(&[(200, "good")]);
+        let (mut c, inbox, out) = engine(&url);
+        (c.call, c.token, c.wanted_connect) = ("N0ME".into(), Some("old".into()), true);
+        assert!(!c.relay_event(Event::Json(json!({"type": "error", "text": "token banned"}))));
+        until(&mut c, &inbox, |c| c.joined);
+        assert_eq!(status_of(&c, &out), ("banned".into(), Why::Banned.text().into(), false.into()));
+        assert_eq!(*seen.lock().unwrap(), ["join "]);
     }
 }

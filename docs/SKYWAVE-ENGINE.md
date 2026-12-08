@@ -30,7 +30,7 @@ The server address is the engine's business: the environment variable `SKYWAVE_S
 
 ## Engine to OnAir
 - `{"type":"hello","token","version":1}`
-- `{"type":"status","link":"connecting"|"online"|"offline","reason","callsign","signedIn","canTransmit","onAir","playersOnline","smeterDbm","rxSite"}` about 4 times a second
+- `{"type":"status","link":"connecting"|"online"|"offline","reasonCode","reason","callsign","signedIn","canTransmit","onAir","playersOnline","smeterDbm","rxSite"}` about 4 times a second
 - `{"type":"sites","list":[{"id","name","lat","lon","rtlPort"}]}` after hello
 - `{"type":"stations","list":[{"id","name","kind","mode","freqHz","lat","lon","powerW","signalDbm","snrDb","distanceKm","bearingDeg","onAir"}]}` once a second, strongest first, as heard at the receive site; kind includes "satellite"
   Other players on the air are entries here with kind "player", id `player:<n>` and also `grid`; `onAir` false means nothing of
@@ -40,7 +40,24 @@ The server address is the engine's business: the environment variable `SKYWAVE_S
 - `{"type":"sky","sfi","kIndex","aIndex","mufHz","xray","bands":[{"name","lowHz","highHz","state":0|1|2}]}` HF, VHF and UHF bands
 - `{"type":"chat","room","from","text","timeMs"}`
 - `{"type":"wideBegin","id","from","modeId","params":{},"freqHz","bandwidthHz","signalDbm"}`, `{"type":"wideEnd","id"}`
-- `{"type":"error","text"}`
+- `{"type":"error","text"}` a one-off event
+
+## Why transmitting is not possible
+
+`reasonCode` and `reason` (short plain English, for display) are in every `status`. Both are empty strings when all is well,
+and for the first moments of a connection (`link` "connecting", `canTransmit` false). There is no sign-in step for the user:
+the engine gets a guest token for the callsign by itself.
+
+| reasonCode | meaning | engine retries |
+|---|---|---|
+| `callsign-taken` | another device holds the callsign | on a new callsign |
+| `callsign-invalid` | not 3 to 10 letters and digits with a letter, or empty (checked before asking) | on a new callsign |
+| `rate-limited` | HTTP 429 | after Retry-After, else an hour |
+| `server-unreachable` | no answer, timeout, link lost, or no server configured | 2 s doubling to 60 s, and when the link comes up |
+| `server-error` | 5xx or an unreadable answer | as above |
+| `guests-off` | the server takes no guests | when the link comes up |
+| `token-rejected` | the server refused the token and its replacement; listening only | on a new callsign |
+| `banned` | the callsign is banned; listening only | on a new callsign |
 
 ## Computer-run stations
 
