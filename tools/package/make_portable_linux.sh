@@ -34,7 +34,7 @@ if [ -n "$FFP" ]; then
 fi
 for p in "$D"/bin/*; do patchelf --set-rpath '$ORIGIN/../lib/ffmpeg:$ORIGIN/../lib' "$p"; done   # (before ldd: FFmpeg is then found in the package)
 for p in "$D"/bin/*; do collect "$p"; done
-# the radio libraries (RTL-SDR, Airspy, BladeRF, LimeSDR, PlutoSDR, USRP), found by name next to the program
+# the radio libraries (Airspy, BladeRF, LimeSDR, PlutoSDR), found by name next to the program
 # codec2 (FreeDV and M17 speech, LGPL-2.1, third_party/codec2): its own shared library, next to the radio libraries (OnAir looks in ../lib of its program)
 cp -a "$B"/libcodec2.so* "$D/lib/" 2>/dev/null || echo "warning: no libcodec2 in $B (built with -DDECT2_BUNDLE_CODEC2=OFF?)"
 mkdir -p "$D/licenses/codec2"; cp $SRC/third_party/codec2/COPYING "$D/licenses/codec2/COPYING"; cp $SRC/third_party/codec2/README-OnAir.md "$D/licenses/codec2/NOTICE.md"
@@ -52,7 +52,7 @@ mkdir -p "$D/share/applications" "$D/share/icons"
 cp $SRC/packaging/linux/onair.desktop "$D/share/applications/"; cp $SRC/packaging/icons/onair_1024.png "$D/share/icons/onair.png"
 cp $SRC/LICENSE "$D/LICENSE"
 $SRC/tools/package/add_license_files.sh "$D" "$SRC"   # THIRD_PARTY.md, LICENSES/, LICENSE-NOTICES-BINARIES.md (licence of every bundled library, source offer)
-# the Debian copyright file of each bundled system library (the ones built here, RTL-SDR Blog and codec2, are covered by the files above)
+# the Debian copyright file of each bundled system library (the one built here, codec2, is covered by the files above)
 mkdir -p "$D/licenses/system-libs"
 for l in "$D"/lib/*.so.* "$D"/lib/ffmpeg/*.so.*; do
   b=$(basename "$(readlink -f "$l")")

@@ -35,7 +35,7 @@ jobs:
           "$dir/onair-scan.exe" > scan.txt 2>&1 || true
           cat scan.txt
           ok=1
-          for lib in librtlsdr.dll libairspy.dll libbladeRF.dll libiio.dll; do
+          for lib in libairspy.dll libbladeRF.dll libiio.dll; do
             if grep -qi "radio library: .*$lib" scan.txt; then echo "OK      $lib"; else echo "MISSING $lib"; ok=0; fi
           done
           if grep -qiE "does not load|loadModule.*fail|failed to load" scan.txt; then echo "a library or driver failed to load"; ok=0; fi

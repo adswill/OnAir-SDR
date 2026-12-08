@@ -18,15 +18,13 @@ BUILD=${ONAIR_WIN_BUILD:-build-windows}
 P=$ONAIR_WIN_PREFIX
 if [ -z "$ONAIR_WIN_PARTIAL" ]; then
   missing=""
-  for f in libSoapySDR librtlsdr libairspy libairspyhf libbladeRF libLimeSuite libiio FTD3XX; do [ -f "$P/bin/$f.dll" ] || missing="$missing bin/$f.dll"; done
+  for f in libSoapySDR libairspy libairspyhf libbladeRF libLimeSuite libiio FTD3XX; do [ -f "$P/bin/$f.dll" ] || missing="$missing bin/$f.dll"; done
   [ -f "$P/lib/SoapySDR/modules0.8/libremoteSupport.dll" ] || missing="$missing lib/SoapySDR/modules0.8/libremoteSupport.dll"
   [ -f "$P/lib/libssl.a" ] && [ -f "$P/lib/libcrypto.a" ] || missing="$missing lib/libssl.a lib/libcrypto.a (OpenSSL: cross_deps_windows.sh builds it)"
   for f in libusb-1.0 libstdc++-6 libgcc_s_seh-1 libwinpthread-1; do [ -f "$P/redist/$f.dll" ] || missing="$missing redist/$f.dll"; done
   for f in avutil swresample swscale avcodec avformat avdevice; do ls "$P"/bin/$f-*.dll >/dev/null 2>&1 || missing="$missing bin/$f-*.dll (FFmpeg is now the shared build)"; done
   [ -z "$missing" ] || { echo "error: not in $P:$missing"; echo "run tools/package/cross_deps_windows.sh first (or set ONAIR_WIN_PARTIAL=1 to package without them)"; exit 1; }
 fi
-# The RTL-SDR Blog V4 Lite needs librtlsdr 1.4.0 or later (#340): never package a prefix from before it
-if [ -f "$P/bin/librtlsdr.dll" ] && ! grep -aq "Blog V4L" "$P/bin/librtlsdr.dll"; then echo "error: $P/bin/librtlsdr.dll has no RTL-SDR Blog V4 Lite support: run tools/package/cross_deps_windows.sh"; exit 1; fi
 # Hamlib: always on. Without Hamlib in the prefix (the usual case) OnAir loads the user's libhamlib-4.dll at run time (DECT2_HAMLIB_DYNAMIC, #495);
 # a prefix that has it is linked or loaded the same way and its DLL is shipped below.
 HAMLIB_CMAKE=ON
@@ -61,7 +59,7 @@ done
 cp "$P/bin/libSoapySDR.dll" "$OUT/"
 # the radios OnAir drives by itself: their libraries next to the program (nothing to install). FTD3XX.dll is FTDI's USB 3 driver library that the
 # LimeSDR Mini needs; it is signed by FTDI, so it is copied as it is (not stripped).
-for d in librtlsdr libairspy libairspyhf libbladeRF libLimeSuite libiio FTD3XX; do if [ -f "$P/bin/$d.dll" ]; then cp "$P/bin/$d.dll" "$OUT/"; else echo "warning: $d.dll is missing in $P/bin (run cross_deps_windows.sh)"; fi; done
+for d in libairspy libairspyhf libbladeRF libLimeSuite libiio FTD3XX; do if [ -f "$P/bin/$d.dll" ]; then cp "$P/bin/$d.dll" "$OUT/"; else echo "warning: $d.dll is missing in $P/bin (run cross_deps_windows.sh)"; fi; done
 [ -n "$HAMLIB_DLL" ] && cp "$HAMLIB_DLL" "$OUT/"
 if [ -n "$HAMLIB_DLL" ]; then
   mkdir -p "$OUT/licenses/hamlib"

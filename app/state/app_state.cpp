@@ -254,6 +254,7 @@ void refreshDevices(App& a) {
         a.usbHints = usbRadioHints();   // sound cards do not mean a USB radio was found
     for (auto& h : sdrplayApiHints()) a.usbHints.push_back(h);
     for (auto& h : limeLibraryHints()) a.usbHints.push_back(h);
+    for (auto& h : uhdLibraryHints()) a.usbHints.push_back(h);
     for (auto& h : spectranApiHints()) a.usbHints.push_back(h);
     for (auto& h : rsaApiHints()) a.usbHints.push_back(h);
     for (auto& h : signalHoundApiHints()) a.usbHints.push_back(h);

@@ -71,9 +71,6 @@ if [ -f third_party/sddc_fx3/SDDC_FX3.img ]; then
   cp third_party/sddc_fx3/SDDC_FX3.img "$APP/Contents/MacOS/codecs/"
   cp third_party/sddc_fx3/README-OnAir.md "$APP/Contents/Resources/licenses/sddc_fx3/NOTICE.md"
 fi
-RTL_FW=$BUILD/rtlsdr-blog-framework
-bash tools/package/build_rtlsdr_blog_macos.sh "$RTL_FW"
-export ONAIR_RTLSDR_FRAMEWORK="$RTL_FW"
 python3 tools/package/bundle_macos.py "$APP" || { echo "Failed to bundle radio libraries"; exit 1; }
 python3 tools/package/check_macos_target.py "$APP"
 # FFmpeg licence notice and source offer (LGPL-2.1+): how the libraries in Contents/Frameworks were built, and the script that rebuilds them

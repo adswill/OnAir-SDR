@@ -32,7 +32,7 @@ runs:
       if: inputs.plat == 'linux' && steps.ffl.outputs.cache-hit != 'true'
       shell: bash
       run: tools/package/build_ffmpeg.sh "$HOME/ffmpeg"
-    - name: "Gather the radio libraries (RTL-SDR is built from the RTL-SDR Blog source: the distribution's librtlsdr0 cannot drive the V4)"
+    - name: "Gather the radio libraries"
       if: inputs.plat == 'linux'
       shell: bash
       run: tools/package/collect_radio_libs_linux.sh "$GITHUB_WORKSPACE/build/radiolibs"
@@ -40,7 +40,7 @@ runs:
     - name: Install dependencies (macOS)
       if: inputs.plat == 'macos'
       shell: bash
-      run: tools/release/retry.sh brew install cmake ninja pkg-config nasm ccache hackrf soapysdr soapyremote libusb glfw librtlsdr airspy airspyhf libbladerf limesuite uhd hamlib openssl@3   # radio libraries and Hamlib go into the app (tools/package/bundle_macos.py)
+      run: tools/release/retry.sh brew install cmake ninja pkg-config nasm ccache hackrf soapysdr soapyremote libusb glfw airspy airspyhf libbladerf limesuite hamlib openssl@3   # radio libraries and Hamlib go into the app (tools/package/bundle_macos.py)
     # No Homebrew FFmpeg (it is --enable-gpl): the LGPL shared build of tools/package/build_ffmpeg.sh, cached per architecture and script version
     - name: Cache the shared FFmpeg (macOS)
       if: inputs.plat == 'macos'

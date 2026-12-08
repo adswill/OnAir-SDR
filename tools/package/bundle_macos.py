@@ -32,8 +32,6 @@ def rpaths(path):
     return r
 
 SEARCH = []
-if os.environ.get("ONAIR_RTLSDR_FRAMEWORK"):
-    SEARCH.append(os.environ["ONAIR_RTLSDR_FRAMEWORK"])
 SEARCH += ["/opt/homebrew/lib", "/usr/local/lib", "/opt/homebrew/opt"]
 def resolve(dep, owner):
     d = os.path.dirname(owner)
@@ -67,9 +65,8 @@ bundled = []
 # to be installed next to it. Every version name a driver may ask for is kept (the symlinks of the Homebrew copy become symlinks here).
 # A missing one stops the build (a release without it would silently lose that radio), unless ONAIR_ALLOW_MISSING_RADIO_LIBS=1 (local test builds).
 # The value is how to get it. libiio has no Homebrew formula: Pluto users install ADI's libiio package, so it is optional here.
-REQUIRED = {"rtlsdr": "brew install librtlsdr", "airspy": "brew install airspy", "airspyhf": "brew install airspyhf",
-            "bladeRF": "brew install libbladerf", "LimeSuite": "brew install limesuite", "uhd": "brew install uhd",
-            "hamlib": "brew install hamlib"}
+REQUIRED = {"airspy": "brew install airspy", "airspyhf": "brew install airspyhf",
+            "bladeRF": "brew install libbladerf", "LimeSuite": "brew install limesuite", "hamlib": "brew install hamlib"}
 OPTIONAL = {"iio": "ADI's libiio package (github.com/analogdevicesinc/libiio/releases)"}
 allow_missing = os.environ.get("ONAIR_ALLOW_MISSING_RADIO_LIBS") == "1"
 links = []

@@ -5,7 +5,7 @@
 # Build OnAir for Windows (x86-64) in an MSYS2 UCRT64 shell and produce a portable .zip (and a setup .exe if NSIS is installed).
 #   tools/package/make_windows.sh [version]
 # Needs (pacman -S): mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,pkgconf,ffmpeg,glfw,hackrf,soapysdr,libiconv} zip, and nsis for the installer.
-# Radio libraries that pacman has (any of rtl-sdr, airspyone_host, airspyhf, bladerf, libiio, limesuite, uhd) are shipped too, with what they need.
+# Radio libraries that pacman has (any of airspyone_host, airspyhf, bladerf, libiio, limesuite) are shipped too, with what they need.
 # (The MINGW64 environment has no hackrf and soapysdr packages: use UCRT64.)
 # From macOS or Linux, tools/package/make_windows_cross.sh builds the same package with a cross-compiler.
 set -e
@@ -31,7 +31,7 @@ collect() {
 }
 collect "$OUT/OnAir.exe"; collect "$OUT/onair-cli.exe"; collect "$OUT/onair-scan.exe"
 # the radios OnAir drives by itself load their libraries at run time (nothing links them), so they are copied here
-for d in librtlsdr libairspy libairspyhf libbladeRF libLimeSuite libiio libuhd; do
+for d in libairspy libairspyhf libbladeRF libLimeSuite libiio; do
   [ -f "$PREFIX/bin/$d.dll" ] && { cp "$PREFIX/bin/$d.dll" "$OUT/"; collect "$OUT/$d.dll"; }
 done
 # SoapySDR drivers (generic radios): the program looks for them in lib/SoapySDR/modules0.8 next to it. Not those of RTL-SDR and Airspy: the native drivers win over them.
@@ -57,7 +57,7 @@ HackRF, RTL-SDR and Airspy radios: install the WinUSB driver once with Zadig (ht
 Airspy HF+ radios: the same, WinUSB with Zadig.
 Fobos SDR (agile firmware): copy RigExpert's 64-bit fobos_sdr.dll (libfobos-sdr-agile) next to OnAir.exe; the radio needs the WinUSB driver.
 SDRplay RSP radios: install the SDRplay API from sdrplay.com first (it brings the driver; no Zadig).
-USRP radios (Ettus): UHD is included; install its firmware and FPGA images once (uhd_images_downloader from the UHD package, files.ettus.com).
+USRP radios (Ettus): install UHD from Ettus (files.ettus.com) with its firmware and FPGA images (uhd_images_downloader); OnAir uses that UHD.
 LimeSDR Mini / Mini 2: the library is included; the radio needs FTDI's FT60x USB driver (Windows Update or ftdichip.com). LimeSDR-USB: install LimeSuite (limemicro.com or PothosSDR) first.
 PlutoSDR: install the PlutoSDR Windows drivers from Analog Devices (wiki.analog.com), or connect to it over the network.
 Video is decoded on the graphics chip and the error correction runs on the GPU when the computer has a suitable one (switchable in the player panel).

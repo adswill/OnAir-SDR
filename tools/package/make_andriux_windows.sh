@@ -67,7 +67,7 @@ done
 ls "$OUT"/avcodec-*.dll >/dev/null 2>&1 || { echo "ERROR: no avcodec-*.dll next to OnAir.exe (FFmpeg must be the shared build)" >&2; exit 1; }
 # OnAir loads native radio libraries dynamically, so ldd of OnAir.exe alone
 # cannot discover them.
-for name in librtlsdr libairspy libairspyhf libbladeRF libLimeSuite libiio libuhd; do
+for name in libairspy libairspyhf libbladeRF libLimeSuite libiio; do
   if [ -f "$PREFIX/bin/$name.dll" ]; then
     cp "$PREFIX/bin/$name.dll" "$OUT/"
     collect "$OUT/$name.dll"
