@@ -315,7 +315,7 @@ void tuner(App& a, bool& retune) {
         if (ImGui::Selectable(tr("Relay downlink 1679.85 MHz"), down)) { a.freqMhz = 1679.85; retune = true; }
         ImGui::EndCombo();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The satellite retransmits the uplink carriers at L band: GOES-East and West around 1679.85 MHz, EWS-G2 (the former GOES-15, over the Indian Ocean) around 1694.45 MHz. One dish hears a hemisphere of platforms. Tested on simulated signals only."));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s", tr("The satellite retransmits the uplink carriers around 1679.85 MHz: one dish hears a hemisphere of platforms. Tested on simulated signals only."), tr("EWS-G2 (the former GOES-15, over the Indian Ocean) does the same around 1694.45 MHz."));
     ImGui::TextDisabled("%s", tr("Channel plan"));
     const char* plans[4] = {tr("Auto (from the band)"), "GOES", "Meteosat", "Himawari"};
     int sel = S.plan + 1;

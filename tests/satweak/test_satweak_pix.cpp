@@ -3,7 +3,8 @@
 
 // Pictures from the downlinks with no error correction (FY-2 S-VISSR, GOES GVAR, GOES sensor data) at weak signals: how many scan lines arrive and
 // how close they are to what was sent, through a receiver with a tuning error, drift, phase noise and a clock error.
-// ONAIR_SATWEAK_BENCH=1 prints the whole table (every Es/N0 and condition, and the receiver's share of real time) and checks nothing.
+// Without ONAIR_SATWEAK_BENCH it checks one weak level per downlink; with it, it prints the whole table (every Es/N0 and condition,
+// and the receiver's share of real time) and checks nothing.
 #include "satweak_scene.h"
 #include "dect2/fygeo/fygeo_gen.h"
 #include "dect2/fygeo/fygeo_proto.h"
@@ -76,8 +77,11 @@ static FyResult runFy(double esn0, const Cond& c, int lines) {
         at += n;
     }
     rxSignal += (double)total / rate;
+    // silence until the receiver has reported again, so that the last line is in what it reports
+    std::fill(buf.begin(), buf.end(), cf32(0, 0));
+    for (int i = 0; i < 20; i++) rx.feed(buf.data(), buf.size());
     FygeoTelemetry t;
-    rx.telemetry(t, ~0ull);
+    rx.telemetry(t, 0);
     FyResult r;
     r.frames = t.blocksOk;
     r.ir.wanted = r.vis.wanted = lines;
@@ -278,6 +282,23 @@ int main() {
             for (double e : {-4.0, -2.0, 0.0, 2.0, 3.0, 5.0, 8.0}) sdRow(e, c, runSd(e, c, 2));
         busyRow("SD");
         return 0;
+    }
+    {
+        const FyResult r = runFy(5.0, kRough, 10);
+        fyRow(5.0, kRough, r);
+        CHECK(r.ir.rows >= 7 && r.ir.psnr() >= 18, "S-VISSR: %d of %d rows, %.1f dB", r.ir.rows, r.ir.wanted, r.ir.psnr());
+    }
+    {
+        const GvarResult r = runGvar(8.0, kRough, 4);
+        gvarRow(8.0, kRough, r);
+        CHECK(r.ir.rows >= 4 && r.ir.psnr() >= 30, "GVAR: %d of %d rows, %.1f dB", r.ir.rows, r.ir.wanted, r.ir.psnr());
+        CHECK(r.blocksOk >= 40 && r.blocksOk <= 52, "GVAR: %llu blocks of 48 sent", (unsigned long long)r.blocksOk);
+        CHECK(r.vis.rows >= 7 && r.vis.psnr() >= 28, "GVAR visible: %d rows, %.1f dB", r.vis.rows, r.vis.psnr());
+    }
+    {
+        const GvarResult r = runSd(3.0, kRough, 2);
+        sdRow(3.0, kRough, r);
+        CHECK(r.ir.rows == 2 && r.ir.psnr() >= 25, "SD: %d of 2 rows, %.1f dB", r.ir.rows, r.ir.psnr());
     }
     return fails ? 1 : 0;
 }

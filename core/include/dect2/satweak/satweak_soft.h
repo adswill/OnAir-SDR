@@ -45,7 +45,7 @@ public:
         float scale() const { return amp / (noise > 1e-12f ? noise : 1e-12f); }
     };
     void configure(const std::vector<float>& pattern, float sigmas = 6.f);
-    void reset(int64_t from = 0) { next_ = from; last_ = -1; }
+    void reset(int64_t from = 0) { next_ = from; last_ = -1; ref_ = 0; }
     // searches what has arrived since the last call; hits come in order
     void scan(const SoftStream& s, std::vector<Hit>& out);
     int length() const { return (int)pat_.size(); }
@@ -53,7 +53,7 @@ public:
 private:
     std::vector<float> pat_, specRe_, specIm_;
     int log2n_ = 0, n_ = 0;
-    float thr_ = 1;
+    float thr_ = 1, ref_ = 0;                 // ref_: what a real hit has scored lately
     int64_t next_ = 0, last_ = -1;
 };
 

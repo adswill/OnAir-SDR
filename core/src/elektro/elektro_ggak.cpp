@@ -3,10 +3,11 @@
 
 // Elektro-L GGAK demodulator and test generator (elektro_ggak.h).
 //
-// The downlink is phase modulation with part of the carrier left in it, and split-phase bits, which puts the data on a 5 kHz subcarrier
-// (SatDump's pm_demod demodulates it this way). So: find the carrier line, hold it with a phase locked loop, take the quadrature part,
-// bring the subcarrier down to zero, integrate over a bit, then BPSK and bit timing as usual. There is no error correction; what helps a
-// weak signal is that every frame is sent twice, so the soft values of the two copies are added when a copy alone fails its check.
+// The downlink is phase modulation with part of the carrier left in it, and split-phase bits (SatDump's pm_demod treats it so). So: find
+// the carrier line, hold it with a phase locked loop and take the quadrature part, which is the split-phase signal itself. A filter
+// matched to one split-phase bit (first half minus second half) and bit timing give the bits; only their sign is unknown, and the sync
+// word settles that. There is no error correction; what helps a weak signal is that every frame is sent twice, so the soft values of the
+// two copies are added when a copy alone fails its check.
 #include "dect2/elektro/elektro_ggak.h"
 #include "dect2/common/incognito.h"
 #include "dect2/dsp/rrc.h"
@@ -49,13 +50,13 @@ struct Fir {
     void clear() { std::fill(buf.begin(), buf.end(), cf32(0, 0)); pos = 0; }
 };
 
-inline cf32 cubic(const cf32* y, double t) {
+inline float cubic(const float* y, double t) {
     const int i = (int)std::floor(t);
     const float f = (float)(t - i);
-    const cf32 p0 = y[i - 1], p1 = y[i], p2 = y[i + 1], p3 = y[i + 2];
-    const cf32 a = -0.5f * p0 + 1.5f * p1 - 1.5f * p2 + 0.5f * p3;
-    const cf32 b = p0 - 2.5f * p1 + 2.f * p2 - 0.5f * p3;
-    const cf32 c = -0.5f * p0 + 0.5f * p2;
+    const float p0 = y[i - 1], p1 = y[i], p2 = y[i + 1], p3 = y[i + 2];
+    const float a = -0.5f * p0 + 1.5f * p1 - 1.5f * p2 + 0.5f * p3;
+    const float b = p0 - 2.5f * p1 + 2.f * p2 - 0.5f * p3;
+    const float c = -0.5f * p0 + 0.5f * p2;
     return ((a * f + b) * f + c) * f + p1;
 }
 
@@ -128,24 +129,23 @@ struct GgakReceiver::Impl {
     int D = 1, decPhase = 0;
     Fir lpf, box;
     double appliedOffset = 0, cfo = 0;
-    std::complex<double> nco{1, 0}, rot{1, 0}, sub{1, 0}, subRot{1, 0};
-    int ncoCount = 0, subCount = 0;
+    std::complex<double> nco{1, 0}, rot{1, 0};
+    int ncoCount = 0;
     // the carrier
     double pPhase = 0, pFreq = 0, pAlpha = 0, pBeta = 0;
     float ampAcq = 0, ampTrk = 0;
     float sumRe = 0, sumIm = 0, sumPow = 0, carrierMetric = 0;
+    float snr() const { return meanAbs * meanAbs / std::max(1e-4f, meanSq - meanAbs * meanAbs); }
     int blockN = 0, weakBlocks = 0;
     std::vector<double> candidates;              // carrier frequencies still to try, best first
     std::vector<float> candAmp;
     size_t candAt = 0;
     int64_t sinceCand = 0;
     // symbols
-    std::vector<cf32> y;
+    std::vector<float> y;                        // the matched filter's output
     double pos = 0, spsEst = 0, tAlpha = 0, tBeta = 0;
-    cf32 yprev{0, 0};
-    float agc = 1;
-    double cPhase = 0, cFreq = 0, cAlpha = 0, cBeta = 0;
-    float lockM = 0, meanAbs = 0.5f, meanIm2 = 0.1f;
+    float yprev = 0, agc = 1, power = 0;
+    float meanAbs = 0.8f, meanSq = 1.f;
     int64_t nSym = 0;
     bool acq = true, carrierLock = false, frameLock = false;
     std::vector<cf32> acqBuf;
@@ -209,12 +209,13 @@ struct GgakReceiver::Impl {
             for (auto& v : h) v = (float)(v / sum);
             lpf.set(h);
         }
-        const int n = std::max(2, (int)std::lround(sps));
-        box.set(std::vector<float>((size_t)n, 1.f / (float)n));      // a bit's integral; its nulls take out the subcarrier's image
-        const double w = -2 * kPi * symbolRate / fs2;
-        subRot = std::complex<double>(std::cos(w), std::sin(w));
+        // one split-phase bit, as the filter sees it: tap i covers the age [i, i + 1) samples, the newer half counts -1, the older +1
+        const int n = std::max(2, (int)std::ceil(sps - 1e-9));
+        std::vector<float> m((size_t)n);
+        auto overlap = [](double a, double b, double lo, double hi) { return std::max(0.0, std::min(b, hi) - std::max(a, lo)); };
+        for (int i = 0; i < n; i++) m[(size_t)i] = (float)((overlap(i, i + 1, sps / 2, sps) - overlap(i, i + 1, 0, sps / 2)) / sps);
+        box.set(m);
         fft = std::make_unique<Fft>(kAcqFft);
-        loopGains(0.004, 0.707, tAlpha, tBeta);
         loopGains(30.0 / fs2, 0.707, pAlpha, pBeta);
         softRing.assign(2 * (size_t)kGgakFrameBits, 0.f);
         resetState();
@@ -225,10 +226,10 @@ struct GgakReceiver::Impl {
         rot = std::complex<double>(std::cos(w), std::sin(w));
     }
     void resetSymbols() {
-        box.clear(); sub = 1; subCount = 0;
-        y.clear(); pos = 2 + sps; spsEst = sps; yprev = 0; agc = 1;
-        cPhase = 0; cFreq = 0; lockM = 0; nSym = 0;
-        loopGains(0.01, 0.707, cAlpha, cBeta);
+        box.clear();
+        y.clear(); pos = 2 + sps; spsEst = sps; yprev = 0; agc = 1; power = 0;
+        nSym = 0;
+        loopGains(0.008, 0.707, tAlpha, tBeta);
         resetBits();
     }
     void resetBits() { bitReg = 0; synced = false; frameLock = false; misses = 0; holding = false; prev.clear(); }
@@ -241,7 +242,7 @@ struct GgakReceiver::Impl {
         cfo = 0; appliedOffset = offset.load(); setRot(); nco = 1;
         lpf.clear(); decPhase = 0;
         pPhase = pFreq = 0; carrierMetric = 0;
-        meanAbs = 0.5f; meanIm2 = 0.1f;
+        meanAbs = 0.8f; meanSq = 1.f;
         resetAcq();
         resetSymbols();
         bits = 0; lastFrameBit = 0;
@@ -259,7 +260,7 @@ struct GgakReceiver::Impl {
             const double a = ex[(size_t)((at + d + kAcqFft) % kAcqFft)], b = ex[(size_t)((at - d + kAcqFft) % kAcqFft)];
             ab += a * b; aa += a * a; bb += b * b;
         }
-        return aa > 0 && bb > 0 ? ab / std::sqrt(aa * bb) : 0;
+        return aa > 0 && bb > 0 ? 2 * ab / (aa + bb) : 0;   // the two sides of a real signal are equally strong
     }
 
     void findCarrier() {
@@ -282,12 +283,13 @@ struct GgakReceiver::Impl {
             if (v > 5 * around) lines.push_back({v / around, k});
         }
         std::sort(lines.begin(), lines.end(), [](const Line& a, const Line& b) { return a.ratio > b.ratio; });
-        if (lines.size() > 8) lines.resize(8);
+        if (lines.size() > 16) lines.resize(16);
         std::vector<std::pair<double, Line>> ranked;
         for (const Line& l : lines) ranked.push_back({symmetry(ex, l.at), l});
         std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
         candidates.clear(); candAmp.clear();
         for (const auto& r : ranked) {
+            if (candidates.size() >= 6) break;
             const int k = r.second.at;
             const double a = std::log(p(k - 1) + 1e-30), b = std::log(p(k) + 1e-30), c = std::log(p(k + 1) + 1e-30);
             const double den = a - 2 * b + c, d = std::fabs(den) > 1e-9 ? std::max(-0.5, std::min(0.5, 0.5 * (a - c) / den)) : 0.0;
@@ -347,11 +349,8 @@ struct GgakReceiver::Impl {
             weakBlocks = carrierMetric < 2.f ? weakBlocks + 1 : 0;
         }
 
-        const cf32 m = cf32((float)sub.real(), (float)sub.imag()) * z.imag();
-        sub *= subRot;
-        if (++subCount >= 1024) { sub /= std::abs(sub); subCount = 0; }
-        box.push(m);
-        y.push_back(box.out());
+        box.push(cf32(z.imag(), 0.f));
+        y.push_back(box.out().real());
     }
 
     // give up on a carrier that gives no frames and take the next candidate, or look again
@@ -377,8 +376,7 @@ struct GgakReceiver::Impl {
         if (!o) return;
         std::fseek(o, 0, SEEK_END);
         if (std::ftell(o) == 0) std::fputs("unix_time,crc_ok,two_copies,snr_db,frame_hex\n", o);
-        const float n2 = std::max(1e-9f, 2 * meanIm2);
-        std::fprintf(o, "%lld,%d,%d,%.1f,", (long long)std::time(nullptr), f.crcOk ? 1 : 0, combined ? 1 : 0, 10 * std::log10(std::max(1e-6f, meanAbs * meanAbs / n2)));
+        std::fprintf(o, "%lld,%d,%d,%.1f,", (long long)std::time(nullptr), f.crcOk ? 1 : 0, combined ? 1 : 0, 10 * std::log10(std::max(1e-6f, snr())));
         for (int i = 0; i < kGgakFrameBytes; i++) std::fprintf(o, "%02x", f.raw[i]);
         std::fputc('\n', o);
         std::fclose(o);
@@ -425,7 +423,7 @@ struct GgakReceiver::Impl {
                 GgakFrame g = f;
                 toBytes(sum, g.raw);
                 ggakParse(g);
-                if (g.crcOk || !f.crcOk) { f = g; combined = true; }
+                if (g.crcOk) { f = g; combined = true; }
             }
         }
         prev = cur;
@@ -465,33 +463,26 @@ struct GgakReceiver::Impl {
         }
     }
 
-    void symbol(cf32 v) {
-        const cf32 z = v * cf32((float)std::cos(-cPhase), (float)std::sin(-cPhase));
-        const float re = z.real(), im = z.imag();
-        const float e = (re >= 0 ? im : -im);
-        cPhase += cAlpha * e + cFreq;
-        cFreq += cBeta * e;
-        if (cPhase > kPi) cPhase -= 2 * kPi; else if (cPhase < -kPi) cPhase += 2 * kPi;
-        const float p = re * re + im * im + 1e-12f;
-        lockM += 0.002f * ((re * re - im * im) / p - lockM);
-        meanAbs += 0.002f * (std::fabs(re) - meanAbs);
-        meanIm2 += 0.002f * (im * im - meanIm2);
-        constel.push_back(z);
+    void symbol(float a) {
+        const float k = std::max(0.002f, 1.f / (float)(nSym + 1));
+        meanAbs += k * (std::fabs(a) - meanAbs);
+        meanSq += k * (a * a - meanSq);
+        constel.push_back(cf32(a, 0.f));
         if (constel.size() > 256) constel.pop_front();
-        if (++nSym == 4000) loopGains(0.004, 0.707, cAlpha, cBeta);
-        bit(-re);
+        if (++nSym == 3000) loopGains(0.0015, 0.707, tAlpha, tBeta);
+        bit(-a);   // the sign of a 1; the sync word corrects it when the signal is the other way up
     }
 
     void timing() {
         if ((int)y.size() < 8) return;
         while (pos + 3 < (double)y.size() - 1) {
-            const cf32 a = cubic(y.data(), pos);
-            const cf32 b = cubic(y.data(), pos - spsEst / 2);
-            const float err = (yprev.real() - a.real()) * b.real() + (yprev.imag() - a.imag()) * b.imag();
+            const float a = cubic(y.data(), pos);
+            const float b = cubic(y.data(), pos - spsEst / 2);
+            const float err = (yprev - a) * b;   // Gardner: for a split-phase pulse its only stable point is the bit's end
             yprev = a;
-            const float p = std::norm(a);
-            if (nSym < 200 && p > 1e-20f) agc = 1.f / std::sqrt(p);   // start at the right size: the carrier's amplitude can be anything
-            else agc += 0.005f * agc * (1.f - agc * agc * p);
+            const float p = a * a;
+            if (std::isfinite(p)) power += std::max(0.002f, 1.f / (float)(nSym + 1)) * (p - power);
+            agc = power > 1e-30f ? 1.f / std::sqrt(power) : 1.f;
             const float e = std::isfinite(err) ? std::max(-2.f, std::min(2.f, err * agc * agc)) : 0.f;
             spsEst += tBeta * e;
             spsEst = std::max(sps * 0.995, std::min(sps * 1.005, spsEst));
@@ -499,7 +490,7 @@ struct GgakReceiver::Impl {
             // always moves forward (a negative step hung it) and never jumps past the buffer (fuzz_engine_modes)
             const double step = spsEst + tAlpha * e * sps;
             pos += std::max(0.5 * spsEst, std::min(2.0 * spsEst, step));
-            symbol(a * agc);
+            symbol(std::isfinite(a) ? a * agc : 0.f);
         }
         if (!(pos >= 0 && pos < 1e12)) pos = (double)y.size();   // never a NaN or a wild index into the cast below (UB) or into y
         const double dropD = std::floor(pos - spsEst - 4);
@@ -538,8 +529,7 @@ struct GgakReceiver::Impl {
         GgakTelemetry t;
         t.state = frameLock ? 2 : carrierLock ? 1 : 0;
         t.cfoHz = carrierHz();
-        const float n2 = std::max(1e-9f, 2 * meanIm2);
-        t.snrDb = (float)(10 * std::log10(std::max(1e-6f, meanAbs * meanAbs / n2)));
+        t.snrDb = (float)(10 * std::log10(std::max(1e-6f, snr())));
         t.levelDb = levelN ? (float)(10 * std::log10(std::max(1e-20, levelAcc / levelN))) : -200.f;
         levelAcc = 0; levelN = 0;
         t.dataValid = t.state >= 2;
@@ -549,7 +539,8 @@ struct GgakReceiver::Impl {
         t.symbolRate = fs2 / std::max(1e-9, spsEst);
         t.carrierLock = carrierLock || frameLock;
         t.frameLock = frameLock;
-        t.lockMetric = std::max(0.f, lockM);
+        // 0 for noise (where mean|a|^2 / mean a^2 is 2/pi), 1 for a clean signal
+        t.lockMetric = std::max(0.f, std::min(1.f, (meanAbs * meanAbs / std::max(1e-6f, meanSq) - 0.637f) / 0.363f));
         t.constellation.assign(constel.begin(), constel.end());
         auto push = [](std::deque<float>& h, float v) { h.push_back(v); if (h.size() > kHist) h.pop_front(); };
         push(snrH, t.snrDb);
