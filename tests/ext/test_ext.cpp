@@ -3,6 +3,7 @@
 
 // The extension interface with the test module compiled in: every hook reaches it, and private things do not.
 #include "module/seen.h"
+#include "dect2/adsb/adsb_manoeuvre.h"
 #include "dect2/automation/engine.h"
 #include "dect2/common/file_done.h"
 #include "dect2/ext/extension.h"
@@ -147,6 +148,20 @@ int main() {
     au::emit(au::Event("dsc.incident"));
     CHECK(extSeen()["event"] == 2);
     au::global().setListener({}, 0);
+
+    // an aircraft emergency keeps its squawk, taken from the text the detector really writes
+    for (int squawk : {7500, 7600, 7700, 0}) {
+        dect2::AdsbManoeuvreWatch watch;
+        dect2::AdsbManState st;
+        st.hex = "4CA123"; st.t = 1; st.squawk = squawk; st.emergency = squawk ? 0 : 2;
+        std::vector<dect2::AdsbManAlert> alerts;
+        watch.add(st, alerts);
+        CHECK(alerts.size() == 1);
+        au::Event em("insight.adsb_emergency");
+        em.str("key", st.hex).str("text", alerts.empty() ? std::string() : alerts[0].text);
+        onair_ext::EventNote x;
+        CHECK(onair_ext::noteOfEvent(em, x) && x.label == "aircraft 4CA123" && x.code == (squawk ? std::to_string(squawk) : std::string()));
+    }
 
     // onair-server: the subcommand hand-off, start (with secret storage) and stop
     const std::string dir = (std::filesystem::temp_directory_path() / "onair-test-ext").string();

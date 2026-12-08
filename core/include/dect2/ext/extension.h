@@ -37,7 +37,7 @@ struct Host {
 };
 
 struct FileInfo { std::string path, mode, kind; };                  // kind: "picture", or the name of the export ("adsb", "sonde" ...)
-struct EventNote { std::string kind; double time = 0; std::string label; };   // kind: "watchlist", "emergency" or "satellite_picture"
+struct EventNote { std::string kind; double time = 0; std::string label; std::string code = {}; };   // kind: "watchlist", "emergency" or "satellite_picture"; code: an aircraft's emergency squawk
 struct UpdateNotice { std::string text, url; };                     // shown in the Updates popup, url behind a button when not empty
 
 struct Extension {
@@ -104,7 +104,14 @@ inline bool noteOfHit(const dect2::watchlist::Hit& h, EventNote& out) {
 
 inline bool noteOfEvent(const dect2::automation::Event& e, EventNote& out) {
     auto field = [&](const char* k) { auto it = e.f.find(k); return it == e.f.end() ? std::string() : it->second.text(); };
-    if (e.type == "insight.adsb_emergency") out = {"emergency", e.time, "aircraft " + field("key")};
+    if (e.type == "insight.adsb_emergency") {
+        // the finding's text names the squawk ("... squawks 7600 (radio failure)"); an emergency state alone has none
+        const std::string text = field("text");
+        const size_t at = text.find(" squawks ");
+        std::string code = at == std::string::npos ? std::string() : text.substr(at + 9, 4);
+        if (code != "7500" && code != "7600" && code != "7700") code.clear();
+        out = {"emergency", e.time, "aircraft " + field("key"), code};
+    }
     else if (e.type == "dsc.incident") out = {"emergency", e.time, "marine distress"};
     else if (e.type == "image.done" && !field("satellite").empty()) out = {"satellite_picture", e.time, field("satellite")};
     else return false;
