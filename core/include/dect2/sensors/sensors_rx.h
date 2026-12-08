@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Sub-GHz sensors (433.92 MHz first, also 315, 868 and 915 MHz): pulse detector, slicers and device decoders of rtl_433 (third_party/rtl_433, GPL-2.0-or-later)
+// Sub-GHz sensors (433.92 MHz first, also 315, 868 and 915 MHz): the decoder program onair-rtl433 (rtl_433's pulse detector, slicers and device decoders)
 // behind the engine's receiver contract, a device table with history, an unknown signal analyser and flex-style custom decoders.
 //
 // Chain: the IQ stream (any rate; used as it is up to 1.1 Msps, faster inputs averaged down towards 1 Msps) -> 8-bit IQ as rtl_433 reads it -> AM envelope + FM discriminator -> rtl_433's pulse detector
@@ -74,6 +74,7 @@ public:
     // 4.0: a view onto one sensor family: only messages whose model contains one of the '|' separated parts, compared in lower case,
     // are reported (and the unknown signal analyser is silent); "" = every sensor (the Sub-GHz sensors mode). The user's protocol choice still applies.
     void setView(const std::string& patterns);
+    void killDecoderProgram();   // tests: as if it had crashed
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;

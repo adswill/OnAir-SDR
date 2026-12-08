@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Sub-GHz sensors telemetry, shared by the receiver and the UI.
-// The decoders come from rtl_433 (third_party/rtl_433, GPL-2.0-or-later); docs/SENSORS-3.7.md says which ones are supported and how they were tested.
+// The decoding is done by the program onair-rtl433 (sensors_rx.h); docs/SENSORS-3.7.md says which ones are supported and how they were tested.
 #pragma once
 #include <cstdint>
 #include <cstdio>
@@ -80,6 +80,7 @@ struct SensorsTelemetry {
     uint64_t packages = 0, ookPackages = 0, fskPackages = 0;
     unsigned protocols = 0;          // decoders running
     unsigned customProtocols = 0;
+    std::string problem;             // why nothing can be decoded (the decoder program is missing, ...), "" when all is well
     std::vector<SensorDevice> devices;     // most recently heard first
     std::vector<SensorUnknown> unknown;    // newest first
     std::vector<std::string> recent;       // JSON lines, newest first

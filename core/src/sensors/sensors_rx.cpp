@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Sub-GHz sensors receiver, see sensors_rx.h.
-// The pipeline in process() follows rtl_433's push_sdr_flow() (src/r_flow.c, GPL-2.0-or-later, (C) Benjamin Larsson, Tommy Vestermark,
-// Christian W. Zuckschwerdt and others) so that its own test recordings give the same pulse packages here.
+// Sub-GHz sensors receiver, see sensors_rx.h: the samples go to the decoder program (sensors_helper.h), its lines make the device table.
 #include "dect2/sensors/sensors_rx.h"
 #include "dect2/sensors/sensors_health.h"
 #include "dect2/sensors/sensors_names.h"
 #include "dect2/sensors/sensors_tel.h"
-#include "sensors_analyze.h"
+#include "sensors_helper.h"
 #include "dect2/automation/engine.h"
 #include "dect2/common/mathconst.h"
 #include <algorithm>
@@ -21,18 +19,7 @@
 #include <map>
 #include <mutex>
 #include <set>
-
-extern "C" {
-#include "baseband.h"
-#include "bitbuffer.h"
-#include "data.h"
-#include "list.h"
-#include "onair_rtl433.h"
-#include "pulse_data.h"
-#include "pulse_detect.h"
-#include "pulse_slicer.h"
-#include "r_device.h"
-}
+#include <string_view>
 
 namespace dect2 {
 
@@ -67,59 +54,97 @@ std::string numText(double v) {
     return b;
 }
 
-// the value of a data_t as rtl_433's JSON output prints it
-void valueJson(std::string& o, data_type_t type, data_value_t v);
-void dataJson(std::string& o, const data_t* d) {
-    o += '{';
-    bool first = true;
-    for (; d; d = d->next) {
-        if (!first) o += ',';
-        first = false;
-        jsonEscape(o, d->key);
-        o += ':';
-        valueJson(o, d->type, d->value);
+// ---- the program's JSON lines ----
+size_t skipString(std::string_view s, size_t i) {   // i at the opening quote; returns the position after the closing one
+    for (i++; i < s.size(); i++) {
+        if (s[i] == '\\') i++;
+        else if (s[i] == '"') return i + 1;
     }
-    o += '}';
+    return s.size();
 }
-void valueJson(std::string& o, data_type_t type, data_value_t v) {
-    switch (type) {
-    case DATA_INT: o += std::to_string(v.v_int); break;
-    case DATA_DOUBLE: o += num3(v.v_dbl); break;
-    case DATA_STRING: jsonEscape(o, (const char*)v.v_ptr); break;
-    case DATA_DATA: dataJson(o, (const data_t*)v.v_ptr); break;
-    case DATA_ARRAY: {
-        const data_array_t* a = (const data_array_t*)v.v_ptr;
-        o += '[';
-        for (int i = 0; a && i < a->num_values; i++) {
-            if (i) o += ',';
-            if (a->type == DATA_INT) o += std::to_string(((const int*)a->values)[i]);
-            else if (a->type == DATA_DOUBLE) o += num3(((const double*)a->values)[i]);
-            else if (a->type == DATA_STRING) jsonEscape(o, ((const char* const*)a->values)[i]);
-            else if (a->type == DATA_ARRAY) {
-                data_value_t e; e.v_ptr = ((void* const*)a->values)[i];
-                valueJson(o, DATA_ARRAY, e);
-            } else o += "null";
-        }
-        o += ']';
-        break;
+size_t skipValue(std::string_view s, size_t i) {
+    if (i < s.size() && s[i] == '"') return skipString(s, i);
+    int depth = 0;
+    while (i < s.size()) {
+        const char c = s[i];
+        if (c == '"') { i = skipString(s, i); continue; }
+        if (c == '{' || c == '[') depth++;
+        else if (c == '}' || c == ']') { if (!depth) return i; depth--; }
+        else if (c == ',' && !depth) return i;
+        i++;
     }
-    default: o += "null"; break;
+    return i;
+}
+std::string unquote(std::string_view v) {
+    std::string o;
+    if (v.size() < 2 || v.front() != '"') return o;
+    for (size_t i = 1; i + 1 < v.size(); i++) {
+        if (v[i] != '\\' || i + 2 >= v.size()) { o += v[i]; continue; }
+        const char c = v[++i];
+        if (c == 'n') o += '\n';
+        else if (c == 'u' && i + 4 < v.size()) { o += (char)std::strtol(std::string(v.substr(i + 1, 4)).c_str(), nullptr, 16); i += 4; }
+        else o += c;
     }
+    return o;
+}
+using Items = std::vector<std::pair<std::string, std::string_view>>;
+// an object's keys and raw values, in order
+Items items(std::string_view s) {
+    Items out;
+    if (s.empty() || s.front() != '{') return out;
+    size_t i = 1;
+    while (i < s.size() && s[i] == '"') {
+        const size_t k = skipString(s, i);
+        if (k >= s.size() || s[k] != ':') break;
+        const size_t e = skipValue(s, k + 1);
+        out.push_back({unquote(s.substr(i, k - i)), s.substr(k + 1, e - k - 1)});
+        i = e < s.size() && s[e] == ',' ? e + 1 : s.size();
+    }
+    return out;
+}
+std::string_view item(const Items& v, const char* key) {
+    for (const auto& e : v) if (e.first == key) return e.second;
+    return {};
+}
+double numberOf(std::string_view v) { return std::strtod(std::string(v).c_str(), nullptr); }
+std::vector<float> floats(std::string_view v) {
+    std::vector<float> out;
+    for (size_t i = 1; i + 1 < v.size();) {
+        const size_t e = skipValue(v, i);
+        out.push_back((float)numberOf(v.substr(i, e - i)));
+        i = e + 1;
+    }
+    return out;
 }
 
-void flatten(std::vector<SensorField>& out, const data_t* d, const std::string& prefix) {
-    for (; d; d = d->next) {
-        const std::string key = prefix + d->key;
+// the message as it is shown and exported: the program sends doubles in full, here they get three decimals (integers and strings stay)
+std::string rounded(std::string_view s) {
+    std::string o;
+    for (size_t i = 0; i < s.size();) {
+        size_t e = i + 1;
+        if (s[i] == '"') e = skipString(s, i);
+        else if (s[i] == '-' || std::isdigit((unsigned char)s[i])) {
+            while (e < s.size() && std::strchr("0123456789.eE+-", s[e])) e++;
+            const std::string n(s.substr(i, e - i));
+            if (n.find_first_of(".eE") != std::string::npos) { o += num3(std::strtod(n.c_str(), nullptr)); i = e; continue; }
+        }
+        o.append(s.substr(i, e - i));
+        i = e;
+    }
+    return o;
+}
+
+void flatten(std::vector<SensorField>& out, std::string_view obj, const std::string& prefix) {
+    for (const auto& e : items(obj)) {
+        const std::string key = prefix + e.first;
+        const std::string_view v = e.second;
         SensorField f;
         f.key = key;
-        switch (d->type) {
-        case DATA_INT: f.numeric = true; f.num = d->value.v_int; f.text = std::to_string(d->value.v_int); break;
-        case DATA_DOUBLE: f.numeric = true; f.num = d->value.v_dbl; f.text = numText(d->value.v_dbl); break;
-        case DATA_STRING: f.text = d->value.v_ptr ? (const char*)d->value.v_ptr : ""; break;
-        case DATA_DATA: flatten(out, (const data_t*)d->value.v_ptr, key + "."); continue;
-        case DATA_ARRAY: { std::string s; valueJson(s, DATA_ARRAY, d->value); f.text = s; break; }
-        default: continue;
-        }
+        if (v.empty() || v == "null") continue;
+        if (v.front() == '"') f.text = unquote(v);
+        else if (v.front() == '{') { flatten(out, v, key + "."); continue; }
+        else if (v.front() == '[') f.text = rounded(v);
+        else { f.numeric = true; f.num = numberOf(v); f.text = numText(f.num); }
         out.push_back(std::move(f));
     }
 }
@@ -142,66 +167,40 @@ std::string kindOf(const std::vector<SensorField>& f, const std::string& model) 
     return "other";
 }
 
-// one slicer with the rtl_433 dispatch (r_api.c run_ook_demods / run_fsk_demods)
-int runSlicer(const pulse_data_t* pd, r_device* d, bool fsk) {
-    switch (d->modulation) {
-    case OOK_PULSE_PCM: return fsk ? 0 : pulse_slicer_pcm(pd, d);
-    case OOK_PULSE_PPM: return fsk ? 0 : pulse_slicer_ppm(pd, d);
-    case OOK_PULSE_PWM: return fsk ? 0 : pulse_slicer_pwm(pd, d);
-    case OOK_PULSE_MANCHESTER_ZEROBIT: return fsk ? 0 : pulse_slicer_manchester_zerobit(pd, d);
-    case OOK_PULSE_PIWM_RAW: return fsk ? 0 : pulse_slicer_piwm_raw(pd, d);
-    case OOK_PULSE_PIWM_DC: return fsk ? 0 : pulse_slicer_piwm_dc(pd, d);
-    case OOK_PULSE_DMC: return fsk ? 0 : pulse_slicer_dmc(pd, d);
-    case OOK_PULSE_PWM_OSV1: return fsk ? 0 : pulse_slicer_osv1(pd, d);
-    case OOK_PULSE_NRZS: return fsk ? 0 : pulse_slicer_nrzs(pd, d);
-    case OOK_PULSE_RZI: return fsk ? 0 : pulse_slicer_rzi(pd, d);
-    case FSK_PULSE_PCM: return fsk ? pulse_slicer_pcm(pd, d) : 0;
-    case FSK_PULSE_PWM: return fsk ? pulse_slicer_pwm(pd, d) : 0;
-    case FSK_PULSE_MANCHESTER_ZEROBIT: return fsk ? pulse_slicer_manchester_zerobit(pd, d) : 0;
-    default: return 0;
-    }
-}
-
 } // namespace
 
 struct SensorsReceiver::Impl {
     // settings
     double inRate = 0, offsetHz = 0, centerHz = 433.92e6;
-    uint32_t rate = 0;                 // the rate of the pulse detector
+    uint32_t rate = 0;                 // the rate the decoder program is given
     int decim = 1;
     bool isReady = false;
     std::function<void(const std::string&)> logCb;
     std::function<void(const std::string&)> jsonCb;
     std::function<int64_t()> clock = wallNow;
-    int fskMode = FSK_PULSE_DETECT_OLD;   // classic: 2946 of 3031 rtl_433 test samples pass with it, 2147 with the auto mode of the vendored version
+    int fskMode = 0;                   // classic
     bool autoLevel = false;
-    float fixedLevel = 0.0f, minLevel = -12.1442f, minSnr = 9.0f;
-    float minLevelAuto = 0, noiseLevel = 0;
+    float fixedLevel = 0.0f, minLevel = -12.1442f;
     int removeAfter = 0;
     std::set<std::string> pinned;      // keys that are never removed (under setMu)
     std::mutex namesMu;
     std::map<std::string, std::string> names;   // the user's names by key (setNames, under namesMu)
     std::map<std::string, int64_t> lastEvent;   // sensor.reading: when each sensor last went out (telMu)
 
-    // decoders
-    std::vector<bool> on;              // by device index (protocol number - 1)
+    // decoders: the base set and the user's changes to it
+    std::string base = "default";
+    std::map<unsigned, bool> changes;
     std::vector<std::string> customSpecs;
-    std::vector<r_device*> devs, customDevs;
     std::mutex setMu;
-    bool dirty = true;
+    unsigned running = 0, runningCustom = 0;
     std::mutex viewMu;
     std::vector<std::string> viewPat;  // setView(): lower-case parts of the model names this view reports (empty: every sensor)
 
-    // pulse pipeline
-    pulse_detect_t* pd = nullptr;
-    pulse_data_t* pulse = nullptr;     // heap: the arrays are large
-    pulse_data_t* fskPulse = nullptr;
-    filter_state_t lp;
-    demodfm_state_t fm;
-    std::vector<uint16_t> tmp;
-    std::vector<int16_t> am, fmb;
-    uint64_t inputPos = 0;
-    bool haveFsk = true;
+    // the decoder program and what it reported
+    sensors::HelperLink link;
+    std::recursive_mutex drainMu;      // its lines are handled by whoever feeds, flushes or asks for the telemetry
+    std::string problem;
+    bool dropped = false;
     std::vector<uint8_t> u8;           // live: the 8-bit IQ gathered for the next block
     double accI = 0, accQ = 0; int accN = 0;
     cf32 rot = cf32(1, 0), rotStep = cf32(1, 0);
@@ -217,71 +216,76 @@ struct SensorsReceiver::Impl {
     uint64_t seq = 0, okMsgs = 0, badPk = 0, pk = 0, pkOok = 0, pkFsk = 0;
     float lastSnr = 0, lastRssi = -200;
     uint64_t nIn = 0;
-    int eventsInPackage = 0;
-    const pulse_data_t* curPd = nullptr;
     int64_t lastPrune = 0;
     uint64_t lastUnknownHash = 0; int64_t lastUnknownUtc = 0;
 
-    Impl() {
-        baseband_init();
-        pd = pulse_detect_create();
-        pulse = (pulse_data_t*)calloc(1, sizeof(pulse_data_t));
-        fskPulse = (pulse_data_t*)calloc(1, sizeof(pulse_data_t));
-        const unsigned n = onair_rtl433_device_count();
-        on.assign(n, false);
-        for (unsigned i = 0; i < n; i++) {
-            const r_device* d = onair_rtl433_device(i);
-            on[i] = d && d->decode_fn && d->disabled == 0;
-        }
-        std::memset(&lp, 0, sizeof lp);
-        std::memset(&fm, 0, sizeof fm);
-        baseband_low_pass_filter_reset(&lp);
-        baseband_demod_FM_reset(&fm);
-        pulse_detect_set_levels(pd, 0, fixedLevel, minLevel, minSnr, 0);
-    }
-    ~Impl() {
-        freeDevs();
-        pulse_detect_free(pd);
-        free(pulse);
-        free(fskPulse);
-    }
-    void freeDevs() {
-        for (auto* d : devs) { free(d->decode_ctx); free(d); }
-        for (auto* d : customDevs) { free(d->decode_ctx); free(d); }
-        devs.clear(); customDevs.clear();
-    }
     void say(const std::string& s) { if (logCb) logCb(s); }
 
-    static void outFn(r_device* d, data_t* data) {
-        Impl* self = (Impl*)d->output_ctx;
-        if (self) self->onData(d, data);
-        data_free(data);
+    std::string settings() {
+        std::lock_guard<std::mutex> lk(setMu);
+        char b[200];
+        std::snprintf(b, sizeof b, "rate %u\ncenter %.0f\nfsk %d\nautolevel %d\nlevel %.4f\nminlevel %.4f\nanalyse 1\n", rate, centerHz, fskMode,
+                      autoLevel ? 1 : 0, fixedLevel, minLevel);
+        std::string o = b;
+        o += "decoders " + base + "\n";
+        for (const auto& c : changes) o += (c.second ? "enable " : "disable ") + std::to_string(c.first) + "\n";
+        o += "noflex\n";
+        for (const auto& s : customSpecs) o += "flex " + s + "\n";
+        return o + "sync 0\n";
     }
 
-    void rebuild() {
-        freeDevs();
-        const unsigned n = onair_rtl433_device_count();
-        for (unsigned i = 0; i < n; i++) {
-            const r_device* src = onair_rtl433_device(i);
-            if (!src || !on[i] || !src->decode_fn || src->create_fn) continue;
-            r_device* d = (r_device*)malloc(sizeof(r_device));
-            *d = *src;
-            d->protocol_num = i + 1;
-            d->verbose = 0; d->verbose_bits = 0;
-            d->log_fn = nullptr;
-            d->output_fn = outFn;
-            d->output_ctx = this;
-            devs.push_back(d);
+    static std::string dataCommand(const uint8_t* iq, size_t nSamples) {
+        std::string o = "data " + std::to_string(2 * nSamples) + "\n";
+        o.append((const char*)iq, 2 * nSamples);
+        return o;
+    }
+
+    // live: never waits; the results come with a later call
+    void process(const uint8_t* iq, size_t n) {
+        link.setSettings(settings());
+        if (!link.send(dataCommand(iq, n), true) && !dropped) {
+            dropped = true;
+            say("Sensors: the decoder program cannot keep up, some of the signal was skipped");
         }
-        for (const auto& s : customSpecs) {
-            r_device* d = onair_rtl433_flex_create(s.c_str());
-            if (!d) continue;
-            d->verbose = 0; d->verbose_bits = 0; d->log_fn = nullptr;
-            d->output_fn = outFn; d->output_ctx = this;
-            d->priority = 0;
-            customDevs.push_back(d);
+    }
+
+    // offline: returns when the program has done it
+    void processNow(const std::string& commands) {
+        link.setSettings(settings());
+        link.sync(commands, 30000);
+    }
+
+    // handles what the program printed; true when there was something
+    bool drain() {
+        std::vector<std::string> lines;
+        link.take(lines);
+        const std::string why = link.problem();
+        if (why != problem) {
+            problem = why;
+            if (!why.empty()) say("Sensors: " + why);
+            std::lock_guard<std::mutex> lk(telMu);
+            seq++;
         }
-        dirty = false;
+        for (const auto& l : lines) onLine(l);
+        return !lines.empty();
+    }
+
+    void onLine(const std::string& line) {
+        const Items v = items(line);
+        const std::string type = unquote(item(v, "type"));
+        if (type == "message") onData(unquote(item(v, "name")), v);
+        else if (type == "package") {
+            std::lock_guard<std::mutex> lk(telMu);
+            pk++;
+            if (numberOf(item(v, "fsk")) != 0) pkFsk++; else pkOok++;
+            lastRssi = (float)numberOf(item(v, "rssi_db"));
+            lastSnr = (float)numberOf(item(v, "snr_db"));
+            if (numberOf(item(v, "decoded")) == 0) { badPk++; seq++; }
+        } else if (type == "unknown") onUnknown(v);
+        else if (type == "sync") {
+            running = (unsigned)numberOf(item(v, "decoders"));
+            runningCustom = (unsigned)numberOf(item(v, "custom"));
+        }
     }
 
     // ---- results ----
@@ -296,23 +300,23 @@ struct SensorsReceiver::Impl {
         }
         return false;
     }
-    void onData(r_device* d, data_t* data) {
+    void onData(const std::string& decoder, const Items& v) {
+        const std::string_view data = item(v, "data");
+        const bool haveLevel = !item(v, "rssi_db").empty();
         std::vector<SensorField> f;
         flatten(f, data, "");
         {   // a sensor-family entry (setView) reports its own family only; the package still counts as recognised
             const SensorField* vm = findField(f, "model");
-            const std::string vmodel = vm ? vm->text : std::string(d && d->name ? d->name : "?");
-            if (!viewAccepts(vmodel, kindOf(f, vmodel))) { eventsInPackage++; return; }
+            const std::string vmodel = vm ? vm->text : decoder;
+            if (!viewAccepts(vmodel, kindOf(f, vmodel))) return;
         }
-        std::string js;
-        dataJson(js, data);
+        const std::string js = rounded(data);
         if (jsonCb) jsonCb(js);
-        eventsInPackage++;
         const int64_t now = clock();
         std::lock_guard<std::mutex> lk(telMu);
         okMsgs++;
         const SensorField* mf = findField(f, "model");
-        std::string model = mf ? mf->text : (d && d->name ? d->name : "?");
+        std::string model = mf ? mf->text : decoder;
         std::string id, ch;
         if (auto* x = findField(f, "id")) id = x->text;
         if (auto* x = findField(f, "channel")) ch = x->text;
@@ -332,7 +336,7 @@ struct SensorsReceiver::Impl {
         dev->count++;
         dev->lastSeen = now;
         dev->json = js;
-        if (curPd) { dev->rssiDb = curPd->rssi_db; dev->snrDb = curPd->snr_db; }
+        if (haveLevel) { dev->rssiDb = (float)numberOf(item(v, "rssi_db")); dev->snrDb = (float)numberOf(item(v, "snr_db")); }
         for (const auto& nf : f) {
             bool done = false;
             for (auto& e : dev->latest) if (e.key == nf.key) { e = nf; done = true; break; }
@@ -354,7 +358,7 @@ struct SensorsReceiver::Impl {
         sensorHealthMessage(dev->health, *dev, dev->lastSeen);
         recent.insert(recent.begin(), js);
         if (recent.size() > kSensorsRecentMax) recent.pop_back();
-        lastSnr = curPd ? curPd->snr_db : lastSnr;
+        if (haveLevel) lastSnr = (float)numberOf(item(v, "snr_db"));
         seq++;
         // sensor.reading for the automations and Integrations: once per transmission (the radio's repeats within 2 s are one reading)
         if (automation::wants(automation::FSensor)) {
@@ -370,113 +374,27 @@ struct SensorsReceiver::Impl {
         }
     }
 
-    void calcRssiSnr(pulse_data_t* p) {
-        const float hi = p->ook_high_estimate > 0 ? (float)p->ook_high_estimate : 1.f;
-        const float lo = p->ook_low_estimate > 0 ? (float)p->ook_low_estimate : 1.f;
-        const int maxHigh = DB_TO_AMP(0);
-        const float mx = hi < maxHigh ? hi : (float)maxHigh;
-        const float asnr = mx / lo;
-        const float f1 = (float)p->fsk_f1_est / INT16_MAX * (float)rate / 2.0f;
-        const float f2 = (float)p->fsk_f2_est / INT16_MAX * (float)rate / 2.0f;
-        p->freq1_hz = f1 + (float)centerHz;
-        p->freq2_hz = f2 + (float)centerHz;
-        p->centerfreq_hz = (float)centerHz;
-        p->depth_bits = 8;
-        p->range_db = 42.1442f;
-        p->rssi_db = 10.0f * log10f(hi) - 42.1442f;
-        p->noise_db = 10.0f * log10f(lo) - 42.1442f;
-        p->snr_db = 10.0f * log10f(asnr);
-    }
-
-    int runDemods(const pulse_data_t* p, bool fsk) {
-        unsigned nextPrio = 0;
-        int events = 0;
-        for (unsigned prio = 0; !events && prio < 0xffffffffu; prio = nextPrio) {
-            nextPrio = 0xffffffffu;
-            auto each = [&](r_device* d) {
-                if (d->priority > prio && d->priority < nextPrio) nextPrio = d->priority;
-                if (d->priority != prio) return;
-                events += runSlicer(p, d, fsk);
-            };
-            for (auto* d : devs) each(d);
-            for (auto* d : customDevs) each(d);
-        }
-        return events;
-    }
-
-    void packageDone(pulse_data_t* p, bool fsk) {
-        calcRssiSnr(p);
-#ifdef SENS_DEBUG
-        fprintf(stderr, "PACKAGE %s\n", fsk ? "FSK" : "OOK"); pulse_data_print(p);
-#endif
-        pk++; if (fsk) pkFsk++; else pkOok++;
-        curPd = p;
-        eventsInPackage = 0;
-        const int ev = runDemods(p, fsk);
-        curPd = nullptr;
-        {
-            std::lock_guard<std::mutex> lk(telMu);
-            lastRssi = p->rssi_db; lastSnr = p->snr_db;
-        }
-        if (ev <= 0 && eventsInPackage == 0) {
-            // a package that nothing took: noise mostly; a clear one goes to the analyser
-            if (p->num_pulses >= 24 && p->snr_db >= 8.f) analyseUnknown(p, fsk);
-            std::lock_guard<std::mutex> lk(telMu);
-            badPk++; seq++;
-        }
-    }
-
-    void analyseUnknown(const pulse_data_t* p, bool fsk) {
-        SensorUnknown u;
-        uint64_t h = 1469598103934665603ull;
-        for (unsigned i = 0; i < p->num_pulses; i++) {
-            h = (h ^ (uint64_t)(p->pulse[i] / 4)) * 1099511628211ull;
-            h = (h ^ (uint64_t)(p->gap[i] / 4)) * 1099511628211ull;
-        }
+    void onUnknown(const Items& v) {
+        const uint64_t h = std::strtoull(unquote(item(v, "hash")).c_str(), nullptr, 10);
         const int64_t now = clock();
         if (h == lastUnknownHash && now - lastUnknownUtc < 3) return;   // the repeat of a package that was just shown
         lastUnknownHash = h; lastUnknownUtc = now;
-        sensors::analyse(p, fsk, u);
+        SensorUnknown u;
+        auto num = [&](const char* k) { return numberOf(item(v, k)); };
+        auto str = [&](const char* k) { return unquote(item(v, k)); };
         u.utc = now;
-        u.fsk = fsk;
-        u.rssiDb = p->rssi_db; u.snrDb = p->snr_db;
-        u.freqMHz = (fsk ? p->freq1_hz : p->centerfreq_hz) / 1e6;
+        u.fsk = num("fsk") != 0;
+        u.pulses = (int)num("pulses");
+        u.durationMs = num("duration_ms");
+        u.rssiDb = (float)num("rssi_db"); u.snrDb = (float)num("snr_db");
+        u.freqMHz = num("freq_mhz");
+        u.shortUs = num("short_us"); u.longUs = num("long_us"); u.gapLimitUs = num("gap_limit_us"); u.resetUs = num("reset_us");
+        u.guess = str("guess"); u.flexSpec = str("flex"); u.bits = str("bits"); u.hex = str("hex"); u.widths = str("widths"); u.modName = str("modulation");
+        u.pulseUs = floats(item(v, "pulse_us")); u.gapUs = floats(item(v, "gap_us"));
         std::lock_guard<std::mutex> lk(telMu);
         unknown.insert(unknown.begin(), std::move(u));
         if (unknown.size() > kSensorsUnknownMax) unknown.pop_back();
-    }
-
-    // rtl_433's push_sdr_flow() for one block of 8-bit IQ (n == 0: flush the package that is still open)
-    void process(const uint8_t* iq, size_t n, uint32_t fs) {
-        if (dirty) { std::lock_guard<std::mutex> lk(setMu); if (dirty) rebuild(); }
-        rate = fs;
-        if (n) {
-            tmp.resize(n); am.resize(n); fmb.resize(n);
-            const float avg = envelope_detect_nolut(iq, tmp.data(), (uint32_t)n);
-            if (autoLevel) {
-                if (minLevelAuto == 0.0f) minLevelAuto = minLevel;
-                if (noiseLevel == 0.0f) noiseLevel = minLevelAuto - 3.0f;
-                const bool noiseOnly = avg < noiseLevel + 3.0f;
-                if (noiseOnly) {
-                    noiseLevel = (noiseLevel * 7 + avg) / 8;
-                    if (noiseLevel < minLevel - 3.0f && std::fabs(minLevelAuto - noiseLevel - 3.0f) > 1.0f) {
-                        minLevelAuto = noiseLevel + 3.0f;
-                        pulse_detect_set_levels(pd, 0, fixedLevel, minLevelAuto, minSnr, 0);
-                    }
-                } else noiseLevel = (noiseLevel * 31 + avg) / 32;
-            }
-            baseband_low_pass_filter(&lp, tmp.data(), am.data(), (uint32_t)n);
-            const float fmLow = fskMode ? 0.2f : 0.1f;
-            baseband_demod_FM(&fm, iq, fmb.data(), (uint32_t)n, fs, fmLow);
-        }
-        int type = PULSE_DATA_OOK;
-        while (type) {
-            type = pulse_detect_package(pd, am.data(), fmb.data(), (int)n, fs, inputPos, pulse, fskPulse, (unsigned)fskMode);
-            if (type == PULSE_DATA_OOK) packageDone(pulse, false);
-            else if (type == PULSE_DATA_FSK) packageDone(fskPulse, true);
-        }
-        inputPos += n;
-        nIn += n;
+        seq++;
     }
 
     void prune(int64_t now) {
@@ -502,8 +420,9 @@ struct SensorsReceiver::Impl {
         pub.packages = pk; pub.ookPackages = pkOok; pub.fskPackages = pkFsk;
         pub.inputRate = inRate; pub.workRate = rate;
         pub.timeSec = rate ? (double)nIn / rate : 0;
-        pub.protocols = (unsigned)devs.size();
-        pub.customProtocols = (unsigned)customDevs.size();
+        pub.protocols = running;
+        pub.customProtocols = runningCustom;
+        pub.problem = problem;
         pub.devices = devices;
         { std::lock_guard<std::mutex> vl(viewMu); if (viewPat.empty()) pub.unknown = unknown; else pub.unknown.clear(); }
         pub.recent = recent;
@@ -517,8 +436,8 @@ void SensorsReceiver::setLogCallback(std::function<void(const std::string&)> cb)
 void SensorsReceiver::setJsonCallback(std::function<void(const std::string&)> cb) { p_->jsonCb = std::move(cb); }
 void SensorsReceiver::setClock(std::function<int64_t()> clk) { p_->clock = std::move(clk); }
 void SensorsReceiver::setFskMode(int m) { p_->fskMode = m; }
-void SensorsReceiver::setFixedLevelDb(float db) { p_->fixedLevel = db; pulse_detect_set_levels(p_->pd, 0, db, p_->minLevel, p_->minSnr, 0); }
-void SensorsReceiver::setMinLevelDb(float db) { p_->minLevel = db; pulse_detect_set_levels(p_->pd, 0, p_->fixedLevel, db, p_->minSnr, 0); }
+void SensorsReceiver::setFixedLevelDb(float db) { p_->fixedLevel = db; }
+void SensorsReceiver::setMinLevelDb(float db) { p_->minLevel = db; }
 void SensorsReceiver::setAutoLevel(bool on) { p_->autoLevel = on; }
 void SensorsReceiver::setRemoveAfterSec(int s) { p_->removeAfter = s; }
 void SensorsReceiver::setPinned(const std::vector<std::string>& keys) {
@@ -545,7 +464,7 @@ void SensorsReceiver::configure(double inputRateHz) {
     s.accI = s.accQ = 0; s.accN = 0;
     const double w = -2 * math::kPi * s.offsetHz / inputRateHz;
     s.rotStep = cf32((float)std::cos(w), (float)std::sin(w)); s.rot = cf32(1, 0);
-    s.say("Sensors: listening, " + std::to_string(s.devs.size()) + " decoders from rtl_433 (OOK and FSK, PWM / PPM / Manchester / PCM), pulse detector at " + std::to_string(s.rate / 1000) + " ksps");
+    s.say("Sensors: listening, rtl_433 decoders (OOK and FSK, PWM / PPM / Manchester / PCM), pulse detector at " + std::to_string(s.rate / 1000) + " ksps");
 }
 
 void SensorsReceiver::setSignalOffset(double hz) {
@@ -559,13 +478,12 @@ void SensorsReceiver::setSignalOffset(double hz) {
 
 void SensorsReceiver::reset() {
     Impl& s = *p_;
-    baseband_low_pass_filter_reset(&s.lp);
-    baseband_demod_FM_reset(&s.fm);
-    pulse_detect_reset(s.pd);
-    s.u8.clear(); s.accI = s.accQ = 0; s.accN = 0; s.inputPos = 0; s.nIn = 0;
-    s.minLevelAuto = s.noiseLevel = 0;
+    std::lock_guard<std::recursive_mutex> dl(s.drainMu);
+    s.u8.clear(); s.accI = s.accQ = 0; s.accN = 0; s.nIn = 0;
     s.announced = false;   // the first block of the new run is reported at once
-    pulse_detect_set_levels(s.pd, 0, s.fixedLevel, s.minLevel, s.minSnr, 0);
+    s.dropped = false;
+    s.link.clearQueue();
+    s.link.sendIfRunning("reset\n");
 }
 
 void SensorsReceiver::setView(const std::string& patterns) {
@@ -588,14 +506,26 @@ void SensorsReceiver::clearResults() {
 }
 
 void SensorsReceiver::feedCu8(const uint8_t* iq, size_t n, uint32_t rate) {
-    p_->process(iq, n, rate);
-    p_->publish();
+    Impl& s = *p_;
+    s.rate = rate;
+    s.processNow(Impl::dataCommand(iq, n));
+    std::lock_guard<std::recursive_mutex> dl(s.drainMu);
+    s.nIn += n;
+    s.drain();
+    s.publish();
 }
 
 void SensorsReceiver::flush() {
     Impl& s = *p_;
-    if (!s.u8.empty() && s.rate) { s.process(s.u8.data(), s.u8.size() / 2, s.rate); s.u8.clear(); }
-    if (s.rate) s.process(nullptr, 0, s.rate);
+    const size_t n = s.u8.size() / 2;
+    if (s.rate) {
+        std::string cmd = n ? Impl::dataCommand(s.u8.data(), n) : std::string();
+        s.processNow(cmd + "flush\n");
+    }
+    s.u8.clear();
+    std::lock_guard<std::recursive_mutex> dl(s.drainMu);
+    s.nIn += n;
+    s.drain();
     s.publish();
 }
 
@@ -616,8 +546,12 @@ void SensorsReceiver::feed(const cf32* x, size_t n) {
         }
     }
     if (s.u8.size() / 2 >= 32768) {
-        s.process(s.u8.data(), s.u8.size() / 2, s.rate);
+        const size_t k = s.u8.size() / 2;
+        s.process(s.u8.data(), k);
         s.u8.clear();
+        std::lock_guard<std::recursive_mutex> dl(s.drainMu);
+        s.nIn += k;
+        s.drain();
         s.publish();
     }
     // keep the unit-magnitude drift of the rotator in check
@@ -626,6 +560,10 @@ void SensorsReceiver::feed(const cf32* x, size_t n) {
 }
 
 bool SensorsReceiver::telemetry(SensorsTelemetry& out, uint64_t lastSeq) {
+    {   // results that arrived after the last block of a stream
+        std::unique_lock<std::recursive_mutex> dl(p_->drainMu, std::try_to_lock);
+        if (dl.owns_lock() && p_->drain()) p_->publish();
+    }
     std::lock_guard<std::mutex> lk(p_->telMu);
     if (p_->pub.seq <= lastSeq) return false;
     out = p_->pub;
@@ -638,67 +576,67 @@ int SensorsReceiver::setCustomDecoders(const std::vector<std::string>& specs) {
     for (const auto& sp : specs) if (checkFlexSpec(sp).empty()) ok.push_back(sp);
     std::lock_guard<std::mutex> lk(s.setMu);
     s.customSpecs = ok;
-    s.dirty = true;
     return (int)ok.size();
 }
 
 std::string SensorsReceiver::checkFlexSpec(const std::string& spec) {
     if (spec.empty()) return "empty";
-    // the flex parser prints its complaint to stderr and gives nothing back: name the usual mistakes here
-    r_device* d = onair_rtl433_flex_create(spec.c_str());
-    if (!d) return "not a valid flex decoder definition (needs n=name,m=OOK_PWM|OOK_PPM|OOK_PCM|OOK_MC_ZEROBIT|OOK_DMC|FSK_PCM|FSK_PWM|FSK_MC_ZEROBIT, s=, l=, r= in microseconds)";
-    free(d->decode_ctx);
-    free(d);
-    return "";
+    static const char* const kBad = "not a valid flex decoder definition (needs n=name,m=OOK_PWM|OOK_PPM|OOK_PCM|OOK_MC_ZEROBIT|OOK_DMC|FSK_PCM|FSK_PWM|FSK_MC_ZEROBIT, s=, l=, r= in microseconds)";
+    if (spec.find_first_of("\r\n") != std::string::npos) return kBad;
+    static std::mutex mu;
+    static std::map<std::string, bool> known;
+    std::lock_guard<std::mutex> lk(mu);
+    auto it = known.find(spec);
+    if (it == known.end()) {
+        // tried in a program of its own: whatever a definition does there, OnAir carries on
+        std::string out, err;
+        if (!sensors::helperRun({"--pipe"}, "flex " + spec + "\nquit\n", out, err)) return err;
+        if (known.size() > 500) known.clear();
+        it = known.emplace(spec, out.find("{\"type\":\"flex\",\"ok\":1}") != std::string::npos).first;
+    }
+    return it->second ? "" : kBad;
 }
 
 std::vector<SensorProtocolInfo> SensorsReceiver::protocols() {
-    std::vector<SensorProtocolInfo> v;
-    const unsigned n = onair_rtl433_device_count();
-    for (unsigned i = 0; i < n; i++) {
-        const r_device* d = onair_rtl433_device(i);
-        if (!d || !d->decode_fn || d->create_fn || d->disabled > 2) continue;
-        v.push_back({i + 1, d->name ? d->name : "", d->disabled == 0, d->modulation});
+    static std::mutex mu;
+    static std::vector<SensorProtocolInfo> list;
+    static std::chrono::steady_clock::time_point retry;
+    std::lock_guard<std::mutex> lk(mu);
+    if (!list.empty() || std::chrono::steady_clock::now() < retry) return list;
+    std::string out, err;
+    sensors::helperRun({"--list"}, "", out, err);
+    for (size_t from = 0, nl; (nl = out.find('\n', from)) != std::string::npos; from = nl + 1) {
+        const Items v = items(std::string_view(out).substr(from, nl - from));
+        const unsigned num = (unsigned)numberOf(item(v, "protocol"));
+        if (num) list.push_back({num, unquote(item(v, "name")), numberOf(item(v, "default")) != 0, (unsigned)numberOf(item(v, "modulation"))});
     }
-    return v;
+    if (list.empty()) retry = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    return list;
 }
 
 void SensorsReceiver::enableAll(bool includeDefaultOff) {
     Impl& s = *p_;
     std::lock_guard<std::mutex> lk(s.setMu);
-    const unsigned n = onair_rtl433_device_count();
-    for (unsigned i = 0; i < n; i++) {
-        const r_device* d = onair_rtl433_device(i);
-        s.on[i] = d && d->decode_fn && !d->create_fn && (d->disabled == 0 || (includeDefaultOff && d->disabled <= 2));
-    }
-    s.dirty = true;
+    s.base = includeDefaultOff ? "all" : "default";
+    s.changes.clear();
 }
 
 void SensorsReceiver::setProtocolEnabled(unsigned num, bool on) {
     Impl& s = *p_;
     std::lock_guard<std::mutex> lk(s.setMu);
-    if (num >= 1 && num <= s.on.size()) { s.on[num - 1] = on; s.dirty = true; }
+    if (num) s.changes[num] = on;
 }
 
 int SensorsReceiver::decodeCode(const std::string& code, std::vector<std::string>* json) {
     Impl& s = *p_;
-    if (s.dirty) { std::lock_guard<std::mutex> lk(s.setMu); if (s.dirty) s.rebuild(); }
+    std::string line = code;
+    for (auto& c : line) if (c == '\r' || c == '\n') c = ' ';
+    std::lock_guard<std::recursive_mutex> dl(s.drainMu);
     auto prev = s.jsonCb;
     s.jsonCb = [&](const std::string& j) { if (json) json->push_back(j); };
-    unsigned before = (unsigned)s.okMsgs;
-    s.curPd = nullptr;
-    unsigned nextPrio = 0;
-    int events = 0;
-    for (unsigned prio = 0; !events && prio < 0xffffffffu; prio = nextPrio) {
-        nextPrio = 0xffffffffu;
-        auto each = [&](r_device* d) {
-            if (d->priority > prio && d->priority < nextPrio) nextPrio = d->priority;
-            if (d->priority != prio) return;
-            events += pulse_slicer_string(code.c_str(), d);
-        };
-        for (auto* d : s.devs) each(d);
-        for (auto* d : s.customDevs) each(d);
-    }
+    const unsigned before = (unsigned)s.okMsgs;
+    s.processNow("code " + line + "\n");
+    s.drain();
     s.jsonCb = prev;
     s.publish();
     return (int)((unsigned)s.okMsgs - before);
@@ -707,10 +645,12 @@ int SensorsReceiver::decodeCode(const std::string& code, std::vector<std::string
 void SensorsReceiver::setProtocolsOnly(const std::vector<unsigned>& nums) {
     Impl& s = *p_;
     std::lock_guard<std::mutex> lk(s.setMu);
-    std::fill(s.on.begin(), s.on.end(), false);
-    for (unsigned n : nums) if (n >= 1 && n <= s.on.size()) s.on[n - 1] = true;
-    s.dirty = true;
+    s.base = "none";
+    s.changes.clear();
+    for (unsigned n : nums) if (n) s.changes[n] = true;
 }
+
+void SensorsReceiver::killDecoderProgram() { p_->link.kill(); }
 
 // ---- export ----
 std::string sensorsCsv(const SensorsTelemetry& t) {

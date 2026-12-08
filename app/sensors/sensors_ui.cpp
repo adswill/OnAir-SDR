@@ -202,6 +202,7 @@ void banner(App& a) {
     char cl[40]; snprintf(cl, sizeof cl, "%s##sens", tr("Clear"));
     if (ImGui::Button(cl)) a.engine.sensors().clearResults();
     flowEnd();
+    if (!a.rx.sensors.problem.empty()) ImGui::TextColored(pal::warnAmber(), "%s", tr(a.rx.sensors.problem.c_str()));
 }
 
 // ----- the sensor list -----

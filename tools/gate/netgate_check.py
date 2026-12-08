@@ -16,8 +16,9 @@ OWN = re.compile(r"\b(NSURLSession\s+\w+With|NSURLSession\s+sharedSession|WinHtt
 
 # another program is outside the gate: a file that starts one must ask netgate (or incognito) first
 PROG = re.compile(r"(?<![\w.>:])(?:::)?(?:std::)?(popen|_popen|system|posix_spawnp?|execvp?e?|CreateProcess[AW]?|ShellExecute(?:Ex)?[AW]?)\s*\(\s*[^)\s]")
-# only local tools with fixed arguments: on-screen keyboard, clipboard, error box, clock setting (asks for a password itself)
-LOCAL = {"app/ui/touch_sheets.cpp", "app/platform/clipimg.cpp", "core/src/time/time_ntp.cpp"}
+# only local tools with fixed arguments: on-screen keyboard, clipboard, error box, clock setting (asks for a password itself),
+# and the bundled sensor decoder program (pipes only: no connections, no files)
+LOCAL = {"app/ui/touch_sheets.cpp", "app/platform/clipimg.cpp", "core/src/time/time_ntp.cpp", "core/src/sensors/sensors_helper.cpp"}
 STRING = re.compile(r'R"\w*\(.*?\)\w*"|"(?:[^"\\]|\\.)*"')
 
 bad = []

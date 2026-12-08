@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Unknown signal analyser, see sensors_analyze.h. The width histogram idea and the guess names follow rtl_433's pulse analyser
+// Unknown signal analyser, see analyze.h. The width histogram idea and the guess names follow rtl_433's pulse analyser
 // (src/pulse_analyzer.c, GPL-2.0-or-later, (C) Benjamin Larsson, Christian W. Zuckschwerdt); the code is new.
-#include "sensors_analyze.h"
+#include "analyze.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -17,7 +17,7 @@ extern "C" {
 #include "r_device.h"
 }
 
-namespace dect2 { namespace sensors {
+namespace r433tool {
 
 namespace {
 
@@ -104,7 +104,7 @@ std::string fmtUs(double v) { char b[32]; std::snprintf(b, sizeof b, "%.0f", v);
 
 } // namespace
 
-void analyse(const pulse_data_t* p, bool fsk, SensorUnknown& out) {
+void analyse(const pulse_data_t* p, bool fsk, Unknown& out) {
     const unsigned n = p->num_pulses;
     const double us = 1e6 / (double)p->sample_rate;
     std::vector<double> P, G;
@@ -227,4 +227,4 @@ void analyse(const pulse_data_t* p, bool fsk, SensorUnknown& out) {
     out.flexSpec = spec;
 }
 
-} } // namespace dect2::sensors
+} // namespace r433tool

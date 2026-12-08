@@ -358,7 +358,7 @@ list(APPEND DECT2_MODES pactor)   # PACTOR-I monitor (family 203): core/src/pact
   list(APPEND DECT2_MODES cmmb)   # CMMB, the Chinese mobile multimedia broadcasting channel (family 901, GY/T 220.1-2006): core/src/cmmb, app/cmmb, tests/cmmb
   list(APPEND DECT2_MODES rpr)   # Robust Packet (RPR, family 899), physical layer only: core/src/rpr, app/rpr, tests/rpr (docs/rpr.md)
   list(APPEND DECT2_MODES pactorhf)   # PACTOR-II (family 237), -III (238) and -IV (239), physical layer only: core/src/pactorhf, app/pactorhf, tests/pactorhf (docs/pactorhf.md)
-  list(APPEND DECT2_MODES sensors)   # Sub-GHz sensors (family 241, docs/SENSORS-3.7.md): core/src/sensors, app/sensors, tests/sensors; decoders vendored from rtl_433 (third_party/rtl_433)
+  list(APPEND DECT2_MODES sensors)   # Sub-GHz sensors (family 241, docs/SENSORS-3.7.md): core/src/sensors, app/sensors, tests/sensors; decoding in the program onair-rtl433, below
   list(APPEND DECT2_MODES bgan)   # Inmarsat BGAN forward bearers, signalling plus opt-in user-data capture (family 245, docs/BGAN-3.7.md): core/src/bgan, app/bgan, tests/bgan
   list(APPEND DECT2_MODES hamsci)   # ham science (families 460 - 465 and 500 - 502, docs/HAM-SCIENCE-3.8.md): QRSS, DFCW, FSK441, ISCAT, PI4, Throb, SuperSID, riometer, pulsar: core/src/hamsci, app/hamsci, tests/hamsci
   list(APPEND DECT2_MODES sferics)   # Sferics / lightning (family 243): core/src/sferics, app/sferics, tests/sferics
@@ -412,14 +412,25 @@ if(NOT MSVC)
   set_source_files_properties(core/src/atsc3/atsc3_ldpc_q16.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")   # the correction's float arithmetic is not to be fused
 endif()
 set_source_files_properties(core/src/fygeo/fygeo_proto.cpp PROPERTIES COMPILE_DEFINITIONS "OPJ_STATIC")   # openjpeg.h without dllimport on Windows
-# rtl_433 (merbanan/rtl_433, GPL-2.0-or-later, third_party/rtl_433): pulse detector, slicers and the device decoders of the Sub-GHz sensors mode, see THIRD_PARTY.md
-file(GLOB ONAIR_R433_SRC CONFIGURE_DEPENDS third_party/rtl_433/src/*.c third_party/rtl_433/devices/*.c third_party/rtl_433/onair_glue.c)
-target_sources(dect2core PRIVATE ${ONAIR_R433_SRC})
-set_source_files_properties(${ONAIR_R433_SRC} PROPERTIES LANGUAGE C)
-if(NOT MSVC)
-  set_source_files_properties(${ONAIR_R433_SRC} PROPERTIES COMPILE_OPTIONS "-w")
+# onair-rtl433 (third_party/rtl_433, see its README.md): the pulse detector, slicers and device decoders of rtl_433 as a program of its own. The
+# Sub-GHz sensors mode runs it and talks to it over pipes; nothing of it is part of dect2core. Not for the browser and iOS, which start no programs.
+if(NOT EMSCRIPTEN AND NOT IOS)
+  file(GLOB ONAIR_R433_SRC CONFIGURE_DEPENDS third_party/rtl_433/src/*.c third_party/rtl_433/devices/*.c third_party/rtl_433/onair_glue.c)
+  add_executable(onair-rtl433 ${ONAIR_R433_SRC} third_party/rtl_433/tool/main.cpp third_party/rtl_433/tool/analyze.cpp)
+  target_include_directories(onair-rtl433 PRIVATE third_party/rtl_433/include)
+  if(NOT MSVC)
+    set_source_files_properties(${ONAIR_R433_SRC} PROPERTIES COMPILE_OPTIONS "-w")
+  endif()
+  if(UNIX)
+    target_link_libraries(onair-rtl433 PRIVATE m)
+  endif()
+  if(ANDROID)   # only what is named like a library is unpacked from the APK, into the one folder an app may run programs from
+    set_target_properties(onair-rtl433 PROPERTIES PREFIX "lib" OUTPUT_NAME "onair_rtl433" SUFFIX ".so" RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+    target_link_options(onair-rtl433 PRIVATE -static-libstdc++ -Wl,-z,max-page-size=16384 -Wl,--build-id=none)
+  endif()
+  add_dependencies(dect2core onair-rtl433)   # whatever uses the receiver library has the program next to it
 endif()
-target_include_directories(dect2core PRIVATE third_party/rtl_433/include)
+target_sources(dect2core PRIVATE core/src/sensors/sensors_helper.cpp)
 target_sources(dect2core PRIVATE third_party/ssdv/ssdv.c third_party/ssdv/rs8.c)   # SSDV packet decoder / encoder (fsphil/ssdv, GPL-3.0-or-later; rs8.c Phil Karn LGPL), see THIRD_PARTY.md
 target_include_directories(dect2core PRIVATE third_party/ssdv)
 set_source_files_properties(third_party/ssdv/ssdv.c third_party/ssdv/rs8.c PROPERTIES LANGUAGE C)
@@ -4441,6 +4452,7 @@ if(DECT2_BUILD_APP AND NOT APPLE AND NOT EMSCRIPTEN)   # Linux and Windows packa
     add_dependencies(dect2 onair-extcap)
     add_dependencies(dect2 onair-plugin-host ${ONAIR_PLUGIN_TARGETS})   # the packages build --target dect2 and install the plug-in helper and the examples next to it
   endif()
+  install(PROGRAMS $<TARGET_FILE:onair-rtl433> DESTINATION ${CMAKE_INSTALL_BINDIR})   # the sensor decoder program, next to onair
   install(PROGRAMS $<TARGET_FILE:onair-plugin-host> DESTINATION ${CMAKE_INSTALL_LIBDIR}/onair)
   install(PROGRAMS $<TARGET_FILE:onair-extcap> DESTINATION ${CMAKE_INSTALL_LIBDIR}/onair)
   # the headless server (docs/headless-server.md, docs/ONAIR-WEB.md) and its systemd unit (installed, not enabled: the admin turns it on)
