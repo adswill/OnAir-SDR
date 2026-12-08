@@ -164,26 +164,7 @@ bool tpsDecode(const uint8_t bits[68], Params& p, int& frameIdx, bool& odd, int 
 // ============================================================================ constellation (4.3.5)
 // Follows GNU Radio gr-dtv/lib/dvbt/dvbt_map_impl.cc (Copyright Free Software Foundation, Inc., GPL-3.0-or-later).
 void constellation(int mod, int hier, std::vector<cf32>& pts) {
-    const int m = bitsPerCell(mod);
-    const int size = 1 << m, alpha = alphaOf(hier);
-    float norm;
-    if (m == 2) norm = 1.f / std::sqrt(2.f);
-    else if (m == 4) norm = alpha == 1 ? 1.f / std::sqrt(10.f) : alpha == 2 ? 1.f / std::sqrt(20.f) : 1.f / std::sqrt(52.f);
-    else norm = alpha == 1 ? 1.f / std::sqrt(42.f) : alpha == 2 ? 1.f / std::sqrt(60.f) : 1.f / std::sqrt(108.f);
-    const int bitsPerAxis = m / 2, stepsPerAxis = (int)std::lround(std::sqrt((double)size)) / 2 - 1, step = 2;
-    pts.assign(size, cf32(0, 0));
-    for (int i = 0; i < size; i++) {
-        const int q = (i >> (2 * (bitsPerAxis - 1))) & 3;
-        const int sign0 = (q >> 1) ? -1 : 1, sign1 = (q & 1) ? -1 : 1;
-        int x = (i >> (bitsPerAxis - 1)) & ((1 << (bitsPerAxis - 1)) - 1);
-        int y = i & ((1 << (bitsPerAxis - 1)) - 1);
-        const int xval = alpha + (stepsPerAxis - x) * step, yval = alpha + (stepsPerAxis - y) * step;
-        int val = ((x >> 1) ^ x) << (bitsPerAxis - 1) | ((y >> 1) ^ y);
-        x = 0; y = 0;
-        for (int j = 0; j < bitsPerAxis - 1; j++) { x += ((val >> (1 + 2 * j)) & 1) << j; y += ((val >> (2 * j)) & 1) << j; }
-        val = (q << (2 * (bitsPerAxis - 1))) + (x << (bitsPerAxis - 1)) + y;
-        pts[val] = norm * cf32((float)(sign0 * xval), (float)(sign1 * yval));
-    }
+    (void)mod; (void)hier; pts.clear();   // to be written from ETSI EN 300 744 clause 4.3.5
 }
 
 // ============================================================================ transmit chain
