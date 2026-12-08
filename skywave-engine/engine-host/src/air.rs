@@ -414,4 +414,34 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_low_orbit_pass_carries_the_uplink_down_with_doppler() {
+        let site = crate::sites::find("europe");
+        let pos = onair_skywave::geo::LatLon::new(site.lat, site.lon);
+        let (start, end) = chan::leo_pass(pos, pos, 1_795_000_000.0).unwrap();
+        // Early in the pass, where the Doppler shift is large.
+        let unix = start + (end - start) * 0.2;
+        let source = chan::Source { freq_hz: chan::LEO_UP_HZ, power_w: 5.0, pos, antenna: Default::default(), height_m: 2.0 };
+        let path = chan::path(&source, site, &Default::default(), unix).unwrap();
+        assert!(path.shift_hz > 1000.0, "{}", path.shift_hz);
+        let mut air = Air::default();
+        air.begin(1, Meta { from: "A".into(), mode_id: "fm".into(), params: "{}".into(), bandwidth_hz: 8000.0, sample_rate: 8000.0, wide: false, source });
+        let tone: Vec<C> = (0..8000).map(|i| C::cis(std::f64::consts::TAU * 1000.0 * f64::from(i) / 8000.0)).collect();
+        air.push(1, &tone);
+        let (rate, centre) = (96_000.0, chan::LEO_DOWN_HZ);
+        let mut mixer = Mixer::default();
+        let mut buf = vec![0.0f32; 2 * 48_000];
+        mixer.mix(&air, &mut buf, rate, centre, site, unix, |_| 100.0);
+        // The last 100 ms, long past the jitter buffer, against the tone where it should be.
+        let hz = path.shift_hz + 1000.0;
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        for (i, p) in buf.chunks_exact(2).enumerate().skip(38_400) {
+            let (sin, cos) = (std::f64::consts::TAU * hz * i as f64 / rate).sin_cos();
+            re += f64::from(p[0]) * cos + f64::from(p[1]) * sin;
+            im += f64::from(p[1]) * cos - f64::from(p[0]) * sin;
+        }
+        let level = re.hypot(im) / 9600.0;
+        assert!(level > 50.0, "{level}");
+    }
 }

@@ -70,8 +70,9 @@ One geostationary relay at 25.9 deg E (uplink 2400.000-2400.500 MHz, heard on 10
 (uplink 145.990, downlink 437.800 MHz, only during passes). Either one relays only when the transmitting station and the receive site
 both have it above the horizon. The sender hears its own signal on the downlink.
 Their `stations` entries (ids `sat:geo`, `sat:leo`) also carry `uplinkHz` (lower edge), `elevationDeg` (from the receive site),
-`upElevationDeg` (from the user's station) and, for the low orbit, `passStartUnix` / `passEndUnix`: the current or next pass both ends
-share, absent if none within 48 hours.
+`upElevationDeg` (from the user's station) and, for the low orbit, `dopplerHz` (downlink shift at the receive site
+now), `maxElevationDeg` (highest in that pass, from the receive site) and `passStartUnix` / `passEndUnix`: the current or next pass both ends
+share. Without a pass within 48 hours those two and `maxElevationDeg` are absent.
 
 ## Engine to server relay (WebSocket `/relay`)
 - client: `{"type":"join","token"}` (empty token: listen only), `{"type":"listen","site"}`,

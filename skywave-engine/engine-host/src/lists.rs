@@ -92,7 +92,7 @@ fn entry(s: &Settings, id: String, name: &str, kind: &str, mode: &str, freq_hz: 
 /// The two relays. Beside the station fields: the uplink, where each end (`me` transmitting,
 /// the site receiving) sees them, and for the low orbit the next pass both ends share.
 fn satellites(s: &Settings, site: &Site, me: LatLon, unix: f64) -> [Value; 2] {
-    use onair_skywave::space::satellite::{look_angles, path_loss_db, position};
+    use onair_skywave::space::satellite::{doppler_hz, look_angles, path_loss_db, position};
     let rx = LatLon::new(site.lat, site.lon);
     let at = chan::leo_time(unix);
     let (lat, lon, _) = position(&LEO, at);
@@ -102,6 +102,7 @@ fn satellites(s: &Settings, site: &Site, me: LatLon, unix: f64) -> [Value; 2] {
     let mut geo = entry(s, "sat:geo".into(), "Geostationary relay (up 2400.000-2400.500 MHz)", "satellite", "linear",
         GEO_UP.0 + GEO_SHIFT_HZ, LatLon::new(0.0, GEO_LON), 10.0, (geo_el > 0.0).then_some(-130.0));
     let mut leo = entry(s, "sat:leo".into(), "Low-orbit FM repeater (up 145.990 MHz)", "satellite", "fm", LEO_DOWN_HZ, LatLon::new(lat, lon), LEO.eirp_w, down);
+    leo["dopplerHz"] = json!(doppler_hz(&LEO, at, site.lat, site.lon).round());
     for (v, up, down_el, up_el) in [
         (&mut geo, GEO_UP.0, geo_el, chan::geo_elevation_deg(me)),
         (&mut leo, LEO_UP_HZ, el, look_angles(&LEO, at, me.lat_deg, me.lon_deg).0),
@@ -113,6 +114,11 @@ fn satellites(s: &Settings, site: &Site, me: LatLon, unix: f64) -> [Value; 2] {
     if let Some((start, end)) = chan::leo_pass(me, rx, unix) {
         leo["passStartUnix"] = json!(start.round());
         leo["passEndUnix"] = json!(end.round());
+        // Highest at the receive site; a running pass counts from its real start.
+        let up = |t: f64| look_angles(&LEO, chan::leo_time(t), site.lat, site.lon).0;
+        let before = (1..240).map(|i| start - f64::from(i) * 15.0).map(up).take_while(|e| *e > 0.0);
+        let after = (0..).map(|i| start + f64::from(i) * 15.0).take_while(|t| *t <= end).map(up);
+        leo["maxElevationDeg"] = json!(round1(before.chain(after).fold(0.0, f64::max)));
     }
     [geo, leo]
 }
@@ -277,5 +283,22 @@ mod tests {
         assert_eq!(m["bands"].as_array().unwrap().len(), 16);
         assert!(m["bands"].as_array().unwrap().iter().any(|b| b["state"] != 0));
         assert_eq!((band_state(0.9), band_state(0.2), band_state(0.0)), (2, 1, 0));
+    }
+
+    #[test]
+    fn the_low_orbit_carries_its_doppler_and_peak_elevation() {
+        let site = crate::sites::find("europe");
+        let me = LatLon::new(site.lat, site.lon);
+        let (start, end) = chan::leo_pass(me, me, 1_795_000_000.0).unwrap();
+        let at = |t: f64| {
+            let s = crate::rx::settings_for(site, onair_skywave::noise::Environment::Rural, 437.8e6, 768_000.0);
+            satellites(&s, site, me, t)[1].clone()
+        };
+        let (early, late) = (at(start), at(end - 15.0));
+        assert!(early["dopplerHz"].as_f64().unwrap() > 1000.0 && late["dopplerHz"].as_f64().unwrap() < -1000.0);
+        let peak = early["maxElevationDeg"].as_f64().unwrap();
+        assert!(peak > 0.0 && peak >= early["elevationDeg"].as_f64().unwrap());
+        // The same pass, asked about when it is nearly over.
+        assert!((late["maxElevationDeg"].as_f64().unwrap() - peak).abs() < 1.0);
     }
 }
