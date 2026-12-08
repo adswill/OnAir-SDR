@@ -74,6 +74,7 @@ public:
         if (++sym_ >= p_.spb) sym_ = 0;
         for (int i = 0; i < p_.sep; i++) { out.push_back(tap_[tp_] * 0.5f); tap_[tp_] = 0; tp_ = (tp_ + 1) & wrap_; }
     }
+    bool pending() const override { return sym_ != 0; }
     void finish(std::vector<float>& out) override {
         if (!edge_) return;
         for (int i = 0; i < p_.symLen; i++) { out.push_back(tap_[tp_] * 0.5f); tap_[tp_] = 0; tp_ = (tp_ + 1) & wrap_; }

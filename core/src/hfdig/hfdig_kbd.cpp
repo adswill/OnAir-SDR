@@ -355,7 +355,7 @@ public:
                 if (over_) { std::fill(out + i, out + n, 0.f); return; }
                 if (!mod_) { raw_.push_back(0); continue; }
                 if (ended_) { over_ = true; std::fill(out + i, out + n, 0.f); return; }
-                if (src_.done && tail_ <= 0) {   // one pass: the end of the burst, then a second of silence so that the receiver has all of it
+                if (src_.done && tail_ <= 0 && !mod_->pending()) {   // one pass: the end of the burst, then a second of silence so that the receiver has all of it
                     mod_->finish(raw_);
                     raw_.insert(raw_.end(), (size_t)kbd::kFs, 0.f);
                     ended_ = true;

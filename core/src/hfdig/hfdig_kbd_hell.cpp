@@ -124,6 +124,7 @@ public:
         pixRate_ = 14 * p_.colRate;
         for (int i = 0; i < 3; i++) { pendChar('.'); }
     }
+    bool pending() const override { return !pix_.empty(); }
     void next(std::vector<float>& out, TextSrc& src) override {
         if (pix_.empty()) {
             int c = src.next();

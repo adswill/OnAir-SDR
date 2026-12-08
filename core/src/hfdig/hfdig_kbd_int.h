@@ -118,6 +118,7 @@ struct TextSrc {
 struct Modulator {
     virtual ~Modulator() = default;
     virtual void next(std::vector<float>& out, TextSrc& src) = 0;   // append audio (the amplitude about +-1)
+    virtual bool pending() const { return false; }                  // part of a block or character already taken from the text is still unsent
     virtual double tailSec() const { return 0; }                    // idle audio needed after the last character before it can be decoded (interleavers)
     virtual void finish(std::vector<float>&) {}                     // the burst ends here: append the tail (and the end tones of Olivia)
 };
