@@ -202,7 +202,7 @@ pub fn antenna(name: &str, height_m: f64, azimuth_deg: f64, freq_hz: f64) -> Ant
     let kind = match name.to_ascii_lowercase().as_str() {
         "isotropic" => AntennaKind::Isotropic,
         "vertical" => AntennaKind::QuarterWaveVertical,
-        "yagi" => AntennaKind::Yagi3El,
+        "yagi" | "yagi3" => AntennaKind::Yagi3El,
         "longwire" => AntennaKind::LongWire,
         "loop" => AntennaKind::MagneticLoop,
         _ => AntennaKind::HalfWaveDipole,
@@ -813,6 +813,20 @@ mod tests {
         let old = s.clone();
         s.configure(&json!({}));
         assert_eq!(s, old);
+    }
+
+    #[test]
+    fn every_antenna_and_noise_id_of_the_app_is_known() {
+        use AntennaKind::*;
+        // antIds and noiseIds in app/skywave/skywave_view.cpp.
+        for (id, kind) in [("dipole", HalfWaveDipole), ("vertical", QuarterWaveVertical), ("yagi3", Yagi3El), ("yagi", Yagi3El), ("longwire", LongWire)] {
+            assert_eq!(antenna(id, 10.0, 0.0, 14e6).kind, kind, "{id}");
+        }
+        for (id, env) in [("city", Environment::City), ("residential", Environment::Residential), ("rural", Environment::Rural), ("quiet", Environment::QuietRural)] {
+            let mut s = Station { noise: Environment::City, ..Station::default() };
+            s.configure(&json!({"noise": id}));
+            assert_eq!(s.noise, env, "{id}");
+        }
     }
 
     #[test]
