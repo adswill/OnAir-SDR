@@ -112,12 +112,14 @@ TxRequest wideRequest(const std::string& modeId, const std::string& from, const 
             note(q);
         }
     }
+    if (modeId == "dvbt2") widen(range, "t.s1", 4);   // two rows make it together (profile, then SISO / MISO)
     if (ctx.analogVoice) widen(range, "r.analogVoice", 1);
     widen(range, "r.variant", ctx.variant && modeId == "qo100" ? 1 : 0);
     numbers(r, [&](const std::string& k, auto& v) {
         const auto& a = range.at(k);
         v = static_cast<std::remove_reference_t<decltype(v)>>(read(k, a.first, a.second, (double)v));
     });
+    if (r.synth.tx.s1 == 2) r.synth.tx.s1 = 0;   // not a T2 preamble
     for (const auto& [k, a] : opt)
         if (const mcp::Json* v = j.get(k); v && v->isNum()) r.opt[k] = read(k, a.first, a.second, a.first);
     return r;
