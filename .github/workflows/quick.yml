@@ -197,6 +197,12 @@ jobs:
           fi
           if [ -d build-cmp ]; then echo "===== the same tests from $CMP ====="; ctest --test-dir build-cmp -j 4 -R "$R" --output-on-failure --timeout "$TEST_TIMEOUT" $V || true; fi
           exit $rc
+      - name: Backtrace (temporary)
+        if: always()
+        run: |
+          command -v gdb >/dev/null || sudo apt-get install -y gdb >/dev/null
+          gdb -batch -ex run -ex bt build/test_atsc3_mmtp 2>&1 | grep -E '^#|SIG|FAIL|Inferior' | head -30 || true
+
       - name: Upload SNR threshold CSV
         if: always() && inputs.os != 'windows'
         uses: actions/upload-artifact@v7
