@@ -24,6 +24,12 @@ int one(const RecordSink& sink, const Record& r) {
     return 1;
 }
 
+// closes an Oregon record with the kind of check it passed
+int checked(const RecordSink& sink, Record& r, const char* mic = "CHECKSUM") {
+    r.add("mic", mic);
+    return one(sink, r);
+}
+
 int hi(uint8_t b) { return b >> 4; }
 int lo(uint8_t b) { return b & 15; }
 bool bcd(uint8_t b) { return hi(b) <= 9 && lo(b) <= 9; }
@@ -188,7 +194,7 @@ int tx231(BitRows& rows, const RecordSink& sink) {
     std::snprintf(raw, sizeof raw, "%02x%02x%02x%02x%02x%02x", b[4], b[5], b[6], b[7], b[8], b[9]);
     Record r = rec("LaCrosse-TX231RW");
     ws6868Header(r, b);
-    r.add("data_raw", std::string(raw)).add("mic", "CRC");
+    r.add("data_raw", std::string(raw)).add("mic", "CHECKSUM");
     return one(sink, r);
 }
 
@@ -291,7 +297,7 @@ int oregonV2(const Row& row, const RecordSink& sink) {
         const int uvi = 10 * lo(b[4]) + hi(b[4]);
         if (!bcd(b[4]) || uvi > 25) return kRejectContent;
         r.add("id", lo(b[2]) | (b[3] & 0xf0)).add("uvi", (double)uvi).add("battery_ok", b[3] & 0x04 ? 0 : 1);
-        return one(sink, r);
+        return checked(sink, r);
     }
     oregonHeader(r, b);
     const auto tens = [&](int i) { return 10 * lo(b[i]) + hi(b[i]); };
@@ -305,16 +311,16 @@ int oregonV2(const Row& row, const RecordSink& sink) {
     case V2::Wind:
         r.add("wind_max_m_s", lo(b[5]) / 10.0 + hi(b[6]) + lo(b[6]) / 10.0)
             .add("wind_avg_m_s", hi(b[7]) / 10.0 + lo(b[7]) + hi(b[8]) / 10.0)
-            .add("wind_dir_deg", 100 * hi(b[5]) + 10 * lo(b[4]) + hi(b[4]));
+            .add("wind_dir_deg", (double)(100 * hi(b[5]) + 10 * lo(b[4]) + hi(b[4])));
         break;
     case V2::Pressure856:
     case V2::Pressure795:
         r.add("temperature_C", oregonTemp(b)).add("humidity", oregonHumidity(b))
-            .add("pressure_hPa", (lo(b[7]) | (b[8] & 0xf0)) + (t->what == V2::Pressure856 ? 856 : 795));
+            .add("pressure_hPa", (lo(b[7]) | (b[8] & 0xf0)) + (t->what == V2::Pressure856 ? 856.0 : 795.0));
         break;
     case V2::PressureWide:
         r.add("temperature_C", oregonTemp(b)).add("humidity", oregonHumidity(b))
-            .add("pressure_hPa", (lo(b[7]) | (b[8] & 0xf0)) * 2 + (b[8] & 1) + 600);
+            .add("pressure_hPa", (lo(b[7]) | (b[8] & 0xf0)) * 2 + (b[8] & 1) + 600.0);
         break;
     case V2::Rain:
         r.add("rain_rate_mm_h", (100 * lo(b[4]) + 10 * hi(b[4]) + hi(b[5])) / 10.0)
@@ -328,7 +334,7 @@ int oregonV2(const Row& row, const RecordSink& sink) {
     }
     case V2::Uv: break;
     }
-    return one(sink, r);
+    return checked(sink, r);
 }
 
 double scaledPower(uint8_t high, uint8_t low) { return std::floor((high << 8 | (low & 0xf0)) * 1.00625); }
@@ -351,7 +357,7 @@ int owl(Bytes b, unsigned bits, const RecordSink& sink) {
         total = total << 4 | lo(b[5]);
         Record r = rec("Oregon-CM160");
         r.add("id", lo(b[1])).add("power_W", amps * 0.07 * 230).add("energy_kWh", (double)total * 230 / 3600 / 1000 * 1.12);
-        return one(sink, r);
+        return checked(sink, r);
     }
     if (kind == 0x25 || kind == 0x26) {
         const bool three = kind == 0x25;
@@ -371,14 +377,14 @@ int owl(Bytes b, unsigned bits, const RecordSink& sink) {
             if (!sequence) energy = bigEndian(b, 10, 5) / 3.6e6;
         }
         r.addIf(energy != 0, "energy_kWh", energy).add("sequence", sequence);
-        return one(sink, r);
+        return three ? one(sink, r) : checked(sink, r);
     }
     if (kind == 0x60) {
         if (crc8(b.data() + 1, 10, 0x07, 0) != swapNibbles(b[11])) return kRejectIntegrity;
         for (int i = 0; i < 12; i++) b[i] = swapNibbles(b[i]);
         Record r = rec("Oregon-CM130");
         r.add("id", b[2]).add("power_W", (b[4] << 8 | b[3]) * 16).add("energy_kWh", bigEndian(b, 9, 6) / 8192);
-        return one(sink, r);
+        return checked(sink, r, "CRC");
     }
     return kRejectNotMine;
 }
@@ -412,21 +418,21 @@ int oregonV3(const Row& row, const RecordSink& sink) {
         Record r = rec("Oregon-THGR810");
         oregonHeader(r, b, b[1] & 1);
         r.add("temperature_C", oregonTemp(b)).add("humidity", oregonHumidity(b));
-        return one(sink, r);
+        return checked(sink, r);
     }
     if (type == 0xc844) {
         if (!nibbleSum(b, 12)) return kRejectIntegrity;
         Record r = rec("Oregon-THN802");
         oregonHeader(r, b);
         r.add("temperature_C", oregonTemp(b));
-        return one(sink, r);
+        return checked(sink, r);
     }
     if (type == 0xd874) {
         if (!nibbleSum(b, 13)) return kRejectIntegrity;
         Record r = rec("Oregon-UV800");
         oregonHeader(r, b);
         r.add("uvi", (double)(10 * lo(b[4]) + hi(b[4])));
-        return one(sink, r);
+        return checked(sink, r);
     }
     if (type == 0x2914 || type == 0x2d14) {
         if (!nibbleSum(b, 18)) return kRejectIntegrity;
@@ -437,7 +443,7 @@ int oregonV3(const Row& row, const RecordSink& sink) {
         oregonHeader(r, b);
         r.add("rain_rate_in_h", (1000 * lo(b[5]) + 100 * hi(b[5]) + 10 * lo(b[4]) + hi(b[4])) / 100.0)
             .add("rain_in", 100 * lo(b[8]) + 10 * hi(b[8]) + lo(b[7]) + hi(b[7]) / 10.0 + lo(b[6]) / 100.0 + hi(b[6]) / 1000.0);
-        return one(sink, r);
+        return checked(sink, r);
     }
     if (type == 0x1984 || type == 0x1994) {
         if (!nibbleSum(b, 17)) return kRejectIntegrity;
@@ -448,7 +454,7 @@ int oregonV3(const Row& row, const RecordSink& sink) {
         Record r = rec("Oregon-WGR800");
         oregonHeader(r, b);
         r.add("wind_max_m_s", gust).add("wind_avg_m_s", avg).add("wind_dir_deg", hi(b[4]) * 22.5);
-        return one(sink, r);
+        return checked(sink, r);
     }
     return owl(b, bits, sink);
 }
@@ -477,7 +483,7 @@ int oregonV1(BitRows& rows, const RecordSink& sink) {
         Record r = rec("Oregon-v1");
         r.add("id", lo(b[0])).add("channel", (b[0] >> 6) + 1).add("battery_ok", b[2] & 0x80 ? 0 : 1)
             .add("temperature_C", b[2] & 0x20 ? -t : t);
-        n += one(sink, r);
+        n += checked(sink, r);
     }
     return n ? n : why;
 }

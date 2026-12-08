@@ -11,6 +11,7 @@ using namespace dect2::subghz;
 int main() {
     dect2::SensorsReceiver rx;
     for (const dev03::Frame& f : dev03::frames()) {
+        std::fprintf(stderr, "protocol %u %s\n", f.num, f.code.c_str());
         BitRows rows;
         BitRows::parse(f.code, rows);
         DeviceSet set;

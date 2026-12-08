@@ -55,7 +55,7 @@ inline std::vector<Frame> frames() {
         R"({"model":"Fineoffset-WH0530","id":138,"battery_ok":1,"temperature_C":25.500,"rain_mm":0.600,"mic":"CRC"})");
     add(79, shifted(7, B(station.begin(), station.begin() + 7)));
     add(79, shifted(7, cat(station, {0, 0, 0})));
-    add(79, shifted(7, checked({0x52, 0x59, 0x00, 0x00, 0x24, 0x03, 0x15, 0x12, 0x34, 0x56})));
+    add(79, shifted(7, checked({0x52, 0x59, 0x00, 0x00, 0x24, 0x03, 0x15, 0x12, 0x34})));
 
     const B weather = {0x5f, 0x51, 0x93, 0x48, 0x00, 0x00, 0x12, 0x46, 0xaa};
     add(69, shifted(8, weather),

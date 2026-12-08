@@ -60,7 +60,7 @@ inline std::vector<Frame> frames() {
     add(150, row(cat({0xb4, 0x2b}, lsbFirst(crc31({0x12, 0x34, 0x06, 0x34, 55, 0x00, 0x30, 0x56})))));
 
     add(12, v2({0x1d, 0x20, 0x1a, 0x40, 0x43, 0x20, 0x65}, 15, 76),
-        R"({"model":"Oregon-THGR122N","id":74,"channel":1,"battery_ok":1,"temperature_C":23.400,"humidity":56})");
+        R"({"model":"Oregon-THGR122N","id":74,"channel":1,"battery_ok":1,"temperature_C":23.400,"humidity":56,"mic":"CHECKSUM"})");
     struct T { int type; unsigned sum, bits; };
     for (const T t : {T{0x1d30, 15, 68}, T{0x3d00, 17, 94}, T{0x5d60, 19, 92}, T{0x5d50, 19, 84}, T{0x2d10, 16, 80}, T{0xec40, 12, 76},
                       T{0xec40, 12, 64}, T{0x1cc3, 15, 80}, T{0xdcc3, 15, 173}, T{0x8ce3, 21, 100}, T{0xcc43, 12, 68}, T{0x5d53, 19, 92},
@@ -69,7 +69,7 @@ inline std::vector<Frame> frames() {
     add(12, v2({0xec, 0x70, 0x1a, 0x40, 0x40}, 12, 148));
 
     add(12, v3({0x19, 0x84, 0x00, 0xe0, 0x00, 0xc0, 0x00, 0x00, 0x00, 0x3d, 0x70}),
-        R"({"model":"Oregon-WGR800","id":224,"channel":0,"battery_ok":1,"wind_max_m_s":0.000,"wind_avg_m_s":0.000,"wind_dir_deg":0.000})");
+        R"({"model":"Oregon-WGR800","id":224,"channel":0,"battery_ok":1,"wind_max_m_s":0.000,"wind_avg_m_s":0.000,"wind_dir_deg":0.000,"mic":"CHECKSUM"})");
     for (const T t : {T{0xf824, 15, 0}, T{0xc844, 12, 0}, T{0xd874, 13, 0}, T{0x2914, 18, 0}}) {
         B b = summed({(uint8_t)(t.type >> 8), (uint8_t)t.type, 0x1a, 0x40, 0x43, 0x20, 0x65, 0x21, 0x43}, t.sum);
         b.resize(11);
@@ -94,7 +94,7 @@ inline std::vector<Frame> frames() {
     cm130.push_back(0);
     add(12, v3(cm130, {0x00, 0x00, 0x00, 0x00}));
 
-    add(50, row(lsbFirst({0x45, 0x34, 0x02, 0x7b})), R"({"model":"Oregon-v1","id":5,"channel":2,"battery_ok":1,"temperature_C":23.400})");
+    add(50, row(lsbFirst({0x45, 0x34, 0x02, 0x7b})), R"({"model":"Oregon-v1","id":5,"channel":2,"battery_ok":1,"temperature_C":23.400,"mic":"CHECKSUM"})");
     Row sl;
     sl.pushBits(2, 4);
     sl.pushBits(1, 2);
