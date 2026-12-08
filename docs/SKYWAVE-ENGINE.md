@@ -33,7 +33,10 @@ The server address is the engine's business: the environment variable `SKYWAVE_S
 - `{"type":"status","link":"connecting"|"online"|"offline","reason","callsign","signedIn","canTransmit","onAir","playersOnline","smeterDbm","rxSite"}` about 4 times a second
 - `{"type":"sites","list":[{"id","name","lat","lon","rtlPort"}]}` after hello
 - `{"type":"stations","list":[{"id","name","kind","mode","freqHz","lat","lon","powerW","signalDbm","snrDb","distanceKm","bearingDeg","onAir"}]}` once a second, strongest first, as heard at the receive site; kind includes "satellite"
-- `{"type":"players","list":[{"callsign","grid","mode","freqHz","snrDb","lat","lon","onAir"}]}`
+  Other players on the air are entries here with kind "player", id `player:<n>` and also `grid`; `onAir` false means nothing of
+  theirs reaches the site.
+- `{"type":"players","list":[]}` always empty now: players are listed in `stations` only. (OnAir shows both lists together, so
+  a player in both appeared twice. Older apps need no change.)
 - `{"type":"sky","sfi","kIndex","aIndex","mufHz","xray","bands":[{"name","lowHz","highHz","state":0|1|2}]}` HF, VHF and UHF bands
 - `{"type":"chat","room","from","text","timeMs"}`
 - `{"type":"wideBegin","id","from","modeId","params":{},"freqHz","bandwidthHz","signalDbm"}`, `{"type":"wideEnd","id"}`

@@ -117,7 +117,8 @@ fn satellites(s: &Settings, site: &Site, me: LatLon, unix: f64) -> [Value; 2] {
     [geo, leo]
 }
 
-/// `stations` (strongest first) and `players`, as heard at the site.
+/// `stations` (strongest first) as heard at the site, and `players`, which stays empty: the
+/// players are among the stations, and OnAir would show anyone in both lists twice.
 pub fn stations_and_players(
     s: &Settings,
     site: &Site,
@@ -129,29 +130,25 @@ pub fn stations_and_players(
 ) -> (Value, Value) {
     let mut stations: Vec<Value> = rows.iter().map(|r| station(s, r, kinds)).collect();
     stations.extend(satellites(s, site, me, unix));
-    let mut players = Vec::new();
     for (id, m) in air.on_air() {
         if *id == OWN_ID {
             continue;
         }
         let path = chan::path(&m.source, site, &air.weather, unix);
         let freq = path.map_or(m.source.freq_hz, |p| p.freq_hz);
-        let e = entry(s, format!("player:{id}"), &m.from, "player", &m.mode_id, freq, m.source.pos, m.source.power_w, path.map(|p| p.rx_dbw));
-        players.push(json!({
-            "callsign": m.from, "grid": grid_square(m.source.pos), "mode": m.mode_id, "freqHz": freq,
-            "snrDb": e["snrDb"], "lat": m.source.pos.lat_deg, "lon": m.source.pos.lon_deg, "onAir": true,
-        }));
+        let mut e = entry(s, format!("player:{id}"), &m.from, "player", &m.mode_id, freq, m.source.pos, m.source.power_w, path.map(|p| p.rx_dbw));
+        e["grid"] = json!(grid_square(m.source.pos));
         stations.push(e);
     }
     let level = |v: &Value| v["signalDbm"].as_f64().unwrap_or(-200.0);
     stations.sort_by(|a, b| level(b).total_cmp(&level(a)));
-    // The relays are always listed, however weak.
-    let (mut sats, mut rest): (Vec<Value>, Vec<Value>) = stations.into_iter().partition(|v| v["kind"] == "satellite");
-    rest.truncate(MAX_STATIONS - sats.len());
-    rest.append(&mut sats);
+    // The relays and the players are always listed, however weak.
+    let (mut kept, mut rest): (Vec<Value>, Vec<Value>) = stations.into_iter().partition(|v| v["kind"] == "satellite" || v["kind"] == "player");
+    rest.truncate(MAX_STATIONS.saturating_sub(kept.len()));
+    rest.append(&mut kept);
     rest.sort_by(|a, b| level(b).total_cmp(&level(a)));
     let stations = rest;
-    (json!({"type": "stations", "list": stations}), json!({"type": "players", "list": players}))
+    (json!({"type": "stations", "list": stations}), json!({"type": "players", "list": []}))
 }
 
 /// Point `km` from `from` on bearing `deg`.
@@ -249,6 +246,27 @@ mod tests {
         assert!(sats.iter().any(|e| e["passStartUnix"].is_number()));
         assert!(!list.iter().any(|e| e["kind"] == "bot"));
         assert_eq!(pl["list"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn a_player_is_listed_once_with_the_level_at_the_site() {
+        let (site, unix) = (crate::sites::find("europe"), 1_795_000_000.0);
+        let s = crate::rx::settings_for(site, onair_skywave::noise::Environment::Rural, 433e6, 768_000.0);
+        let st = crate::control::Station::default();
+        let at = json!({"freqHz": 433.0e6, "lat": site.lat + 0.05, "lon": site.lon, "modeId": "fm"});
+        let mut air = Air::default();
+        air.begin(7, crate::control::tx_meta(&at, "T1AAA", &st).unwrap());
+        let (stations, players) = stations_and_players(&s, site, &[], &air, unix, &world_kinds(), st.pos);
+        let shown: Vec<&Value> = [&stations, &players]
+            .iter()
+            .flat_map(|m| m["list"].as_array().unwrap())
+            .filter(|e| e["name"] == "T1AAA" || e["callsign"] == "T1AAA")
+            .collect();
+        assert_eq!(shown.len(), 1, "{shown:?}");
+        let rx_dbw = chan::path(&air.on_air().next().unwrap().1.source, site, &air.weather, unix).unwrap().rx_dbw;
+        assert_eq!(shown[0]["signalDbm"], json!(round1(rx_dbw + 30.0)));
+        assert_eq!(shown[0]["snrDb"], json!(round1(rx_dbw + 30.0 - noise_dbm(&s, 433e6))));
+        assert_eq!((&shown[0]["kind"], &shown[0]["grid"]), (&json!("player"), &json!(grid_square(LatLon::new(site.lat + 0.05, site.lon)))));
     }
 
     #[test]
