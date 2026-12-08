@@ -192,6 +192,7 @@ int main() {
         CHECK(ss.login("correct horse", "203.0.113.5", t, tok, why) && tok.size() == 64, "login gives a 64 hex token");
         w = ss.identify("onair_session=" + tok, "203.0.113.5", false, true, t + 1);
         CHECK(w.role == Role::Owner && w.loggedIn && !w.implicit && w.csrf.size() == 32, "the cookie makes an owner through the proxy");
+        CHECK(ss.csrfOk(w, w.csrf) && !ss.csrfOk(w, "") && !ss.csrfOk(w, "lan") && !ss.csrfOk(w, w.csrf + "x"), "csrf must match");
         CHECK(ss.mayControl(w) && ss.maySettings(w) && ss.mayRecord(w) && ss.mayTransmit(w), "through the proxy: every ability");
         w = ss.identify("onair_session=" + tok, "127.0.0.1", true, false, t + 1);
         CHECK(w.role == Role::Owner && ss.mayTransmit(w), "direct: the owner transmits");
@@ -199,7 +200,6 @@ int main() {
         CHECK(w.role == Role::Remote && ss.mayControl(w) && !ss.mayTransmit(w) && !ss.maySettings(w) && !ss.mayRecord(w), "limited listener: tune only");
         w = ss.identify("", "127.0.0.1", true, false, t + 1, true);
         CHECK(w.role == Role::None, "limited listener without a login: nobody, even from loopback");
-        CHECK(ss.csrfOk(w, w.csrf) && !ss.csrfOk(w, "") && !ss.csrfOk(w, "lan") && !ss.csrfOk(w, w.csrf + "x"), "csrf must match");
         w = ss.identify("other=1; onair_session=" + tok + "; x=2", "203.0.113.5", false, true, t + 1);
         CHECK(w.loggedIn, "cookie parsing among other cookies");
         CHECK(cookieValue("a=1; onair_session=abc; b=2", "onair_session") == "abc" && cookieValue("a=1", "onair_session").empty(), "cookieValue");
