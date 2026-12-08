@@ -45,7 +45,7 @@ static Res metop(double snr, double secs, uint32_t seed) {
     rx.configure(g.rate); rx.setVariant(1);
     return play<HrptTelemetry>(gen, rx, g.rate, secs);
 }
-static Res goes(double snr, double secs, uint32_t seed) {
+static Res goesHrit(double snr, double secs, uint32_t seed) {
     GoesGenConfig g;
     g.rate = 2.4e6; g.snrDb = snr; g.cfoHz = 12e3; g.sroPpm = 30; g.nrzm = true; g.seed = seed;
     GoesGenerator gen(g);
@@ -68,7 +68,7 @@ int main() {
     // floor: good frames at the point `at`; without the retries of satweak_fec.h it gives fewer (docs/SAT-WEAK-5.2-FEC.md)
     const Link links[] = {
         {"metop", metop, 0.5, 3.0, 2.0, 1.5, 1},
-        {"goes", goes, -3.5, -1.0, 8.0, -2.25, 1},
+        {"goes", goesHrit, -3.5, -1.0, 8.0, -2.25, 1},
         {"meteor", meteorLrpt, 0.5, 3.0, 20.0, 1.75, 1},
     };
     const bool bench = getenv("ONAIR_SATWEAK_BENCH") != nullptr;
