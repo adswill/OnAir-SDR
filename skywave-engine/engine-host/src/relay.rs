@@ -10,14 +10,31 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use onair_skywave::cplx::C;
 use serde_json::{json, Value};
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
-const PING_EVERY: Duration = Duration::from_secs(60);
+/// A link that lasted this long starts the retry backoff afresh.
+const STABLE: Duration = Duration::from_secs(60);
+/// A step of the wall clock this large between two turns of the loop: the computer slept.
+const JUMP: Duration = Duration::from_secs(30);
+
+/// How a silently dead link is noticed.
+#[derive(Clone, Copy)]
+struct Timing {
+    ping_every: Duration,
+    /// Nothing at all from the server for this long (a pong counts): drop the link.
+    dead_after: Duration,
+}
+
+const TIMING: Timing = Timing { ping_every: Duration::from_secs(20), dead_after: Duration::from_secs(65) };
+
+fn jumped(before: SystemTime, now: SystemTime) -> bool {
+    now.duration_since(before).is_ok_and(|d| d > JUMP)
+}
 
 pub fn encode_chunk(seq: u32, samples: &[C]) -> Vec<u8> {
     let peak = samples.iter().fold(0.0f64, |m, c| m.max(c.re.abs()).max(c.im.abs()));
@@ -70,6 +87,10 @@ pub struct Relay {
 impl Relay {
     /// `url` is the `/relay` address. It reconnects until dropped.
     pub fn start(url: String, token: String) -> Relay {
+        Relay::start_with(url, token, TIMING)
+    }
+
+    fn start_with(url: String, token: String, timing: Timing) -> Relay {
         let (out, out_rx) = mpsc::channel();
         let (ev_tx, events) = mpsc::sync_channel(512);
         let stop = Arc::new(AtomicBool::new(false));
@@ -79,9 +100,9 @@ impl Relay {
             while !flag.load(Ordering::Relaxed) {
                 if let Ok((ws, _)) = tungstenite::connect(url.as_str()) {
                     let up = Instant::now();
-                    session(ws, &token, &out_rx, &ev_tx, &flag);
+                    session(ws, &token, &out_rx, &ev_tx, &flag, timing);
                     let _ = ev_tx.send(Event::Down);
-                    if up.elapsed() >= PING_EVERY {
+                    if up.elapsed() >= STABLE {
                         wait = 1;
                     }
                 }
@@ -120,20 +141,31 @@ fn session(
     out: &Receiver<Out>,
     events: &mpsc::SyncSender<Event>,
     stop: &AtomicBool,
+    timing: Timing,
 ) {
     let timeout = Some(Duration::from_millis(5));
-    let _ = match ws.get_ref() {
-        MaybeTlsStream::Plain(s) => s.set_read_timeout(timeout),
-        MaybeTlsStream::Rustls(s) => s.sock.set_read_timeout(timeout),
-        _ => Ok(()),
+    let socket = match ws.get_ref() {
+        MaybeTlsStream::Plain(s) => Some(s),
+        MaybeTlsStream::Rustls(s) => Some(&s.sock),
+        _ => None,
     };
+    if let Some(s) = socket {
+        let _ = s.set_read_timeout(timeout);
+        // A dead link must not block a send for ever.
+        let _ = s.set_write_timeout(Some(timing.ping_every));
+    }
     if ws.send(Message::Text(json!({"type": "join", "token": token}).to_string())).is_err() || events.send(Event::Up).is_err() {
         return;
     }
     // A protocol ping frame costs the server nothing and keeps the connection from timing out.
-    let mut pinged = Instant::now();
+    let (mut pinged, mut heard, mut wall) = (Instant::now(), Instant::now(), SystemTime::now());
     while !stop.load(Ordering::Relaxed) {
-        if pinged.elapsed() >= PING_EVERY {
+        let now = SystemTime::now();
+        if jumped(wall, now) || heard.elapsed() >= timing.dead_after {
+            return;
+        }
+        wall = now;
+        if pinged.elapsed() >= timing.ping_every {
             pinged = Instant::now();
             if ws.send(Message::Ping(Vec::new())).is_err() {
                 return;
@@ -150,7 +182,11 @@ fn session(
                 return;
             }
         }
-        let ev = match ws.read() {
+        let read = ws.read();
+        if read.is_ok() {
+            heard = Instant::now();
+        }
+        let ev = match read {
             Ok(Message::Text(t)) => serde_json::from_str(&t).ok().map(Event::Json),
             Ok(Message::Binary(b)) => decode_from_server(&b).map(|(id, seq, s)| Event::Samples(id, seq, s)),
             Ok(Message::Close(_)) => return,
@@ -170,6 +206,64 @@ fn session(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::TcpListener;
+
+    const FAST: Timing = Timing { ping_every: Duration::from_millis(50), dead_after: Duration::from_millis(400) };
+
+    /// A WebSocket server on loopback. A mute one never reads, so it answers no ping.
+    fn fake(mute: bool) -> String {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}/relay", l.local_addr().unwrap());
+        thread::spawn(move || {
+            let mut kept = Vec::new();
+            for s in l.incoming().flatten() {
+                let mut ws = tungstenite::accept(s).unwrap();
+                if mute {
+                    kept.push(ws);
+                } else {
+                    thread::spawn(move || while ws.read().is_ok() {});
+                }
+            }
+        });
+        url
+    }
+
+    fn ups_and_downs(r: &Relay, time: Duration) -> (usize, usize) {
+        let (end, mut n) = (Instant::now() + time, (0, 0));
+        while Instant::now() < end {
+            for e in r.poll() {
+                match e {
+                    Event::Up => n.0 += 1,
+                    Event::Down => n.1 += 1,
+                    _ => {}
+                }
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        n
+    }
+
+    #[test]
+    fn a_silent_link_is_dropped_and_joined_again() {
+        let r = Relay::start_with(fake(true), String::new(), FAST);
+        let (up, down) = ups_and_downs(&r, Duration::from_millis(2500));
+        assert!(up >= 2 && down >= 1, "up {up}, down {down}");
+    }
+
+    #[test]
+    fn pongs_keep_a_quiet_link_up() {
+        let r = Relay::start_with(fake(false), String::new(), FAST);
+        assert_eq!(ups_and_downs(&r, Duration::from_millis(1500)), (1, 0));
+    }
+
+    #[test]
+    fn a_wall_clock_jump_is_a_drop() {
+        let t = SystemTime::now();
+        assert!(jumped(t, t + Duration::from_secs(120)));
+        assert!(!jumped(t, t + Duration::from_secs(2)));
+        // A clock set back is not a sleep.
+        assert!(!jumped(t, t - Duration::from_secs(120)));
+    }
 
     #[test]
     fn chunks_round_trip_with_the_id_in_front() {
