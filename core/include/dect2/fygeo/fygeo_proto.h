@@ -94,6 +94,9 @@ constexpr int kSvissrFrameBytes = 44356, kSvissrFrameBits = 354848, kSvissrPream
 constexpr int kSvissrIrWidth = 2291, kSvissrVisWidth = 9160, kSvissrMaxLines = 2501;
 constexpr uint64_t kSvissrMarker = 0b0100101110111011101110011001100110010101010101010111111111111111ull;
 constexpr uint16_t kSvissrPnSeed = 0b011001110011111;
+// where the picture words of a frame start (bit numbers): infrared channels 1 - 4 (8, 8, 8 and 10 bit words, sent inverted) and the four visible lines (6 bit)
+struct SvissrLayout { size_t irBit[4]; int irStride[4]; size_t visBit[4]; };
+SvissrLayout svissrLayout();
 
 // The scrambling of a frame: byte i is XORed with table[i], odd bytes then complemented. Self-inverse in the sense of svissrScramble(svissrDescramble(x)) = x.
 const std::vector<uint8_t>& svissrPnBytes();                         // the 44356 byte table

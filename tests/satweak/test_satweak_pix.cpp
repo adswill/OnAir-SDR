@@ -143,7 +143,12 @@ static GvarResult runGvar(double esn0, const Cond& c, int scans) {
             const auto& ln = t.image2->line[(size_t)s];
             if (!ln) continue;
             std::vector<uint8_t> truth((size_t)kGvarIrWidth / 2);
-            for (int i = 0; i < kGvarIrWidth / 2; i++) truth[(size_t)i] = (uint8_t)(gvarPicture(0, s * 2, i * 2) >> 2);
+            for (int i = 0; i < kGvarIrWidth / 2; i++) {   // the reduced picture: 2 x 2 pixels averaged
+                int sum = 0;
+                for (int dy = 0; dy < 2; dy++)
+                    for (int dx = 0; dx < 2; dx++) sum += gvarPicture(0, s * 2 + dy, i * 2 + dx);
+                truth[(size_t)i] = (uint8_t)std::min(255, (sum + 8) / 16);
+            }
             r.ir.add(ln->px.data(), truth);
         }
     if (t.image)
