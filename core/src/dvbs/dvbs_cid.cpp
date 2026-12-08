@@ -277,11 +277,11 @@ void Report::setUserText(const std::string& text) {
     }
 }
 
-// content ID 0 first, then the fields that hold data in ascending order, made even with another ID 0
+// content ID 0 first, then the fields that are set in ascending order (all seven of the user data, empty ones too), made even with another ID 0
 std::vector<std::vector<Field>> Report::frameFields() const {
     std::vector<Field> list{{0, 1}};
     for (int i = 1; i < 13; i++)
-        if (have[i] && (i < 6 || fields[i] != 0)) list.push_back({i, fields[i]});
+        if (have[i]) list.push_back({i, fields[i]});
     if (list.size() & 1) list.push_back({0, 1});
     std::vector<std::vector<Field>> out;
     for (size_t i = 0; i < list.size(); i += 2) out.push_back({list[i], list[i + 1]});

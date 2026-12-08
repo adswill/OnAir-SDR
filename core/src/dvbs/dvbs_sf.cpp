@@ -18,7 +18,9 @@ constexpr int kSearchStep = kSearchFft - kDiffLen + 1;
 constexpr int kPilotFields = 16;                                                       // fields examined to tell whether SF-pilots are on
 constexpr int kReadLen = kSfPilotAfter + (kPilotFields - 1) * kSfPilotPeriod + kSfPilotLen;
 constexpr int kSlip = 8;
-constexpr uint64_t kGiveUp = 2 * (uint64_t)kSfl + 65536;
+constexpr uint64_t kFirstSearch = 2 * (uint64_t)kSfl + 65536;                          // before a carrier is reported as having no super-frames
+constexpr uint64_t kRetrySearch = (uint64_t)kSfl + kReadLen;                           // then one super-frame's worth is searched again
+constexpr uint64_t kRest = 4 * (uint64_t)kSfl;                                         // after this many symbols passed straight through
 
 float parity(unsigned v) {
     int p = 0;
@@ -121,6 +123,7 @@ std::vector<cf32> sfPilotSymbols(int seq, const SfScrambler& reference, size_t a
 }
 
 SfStripper::SfStripper() : reference_(0), payload_(0), fft_(std::make_unique<Fft>(kSearchFft)) {
+    limit_ = kFirstSearch;
     sosf_ = sfSosfSymbols(0, reference_);
     pilot_ = sfPilotSequence(0);
     // the search correlates symbol-to-symbol phase steps, which a carrier offset only turns as a whole
@@ -134,7 +137,8 @@ SfStripper::SfStripper() : reference_(0), payload_(0), fft_(std::make_unique<Fft
 
 void SfStripper::reset() {
     buf_.clear();
-    base_ = scan_ = budget_ = start_ = 0;
+    base_ = scan_ = budget_ = rest_ = start_ = 0;
+    limit_ = kFirstSearch;
     haveStart_ = false;
     misses_ = 0;
     w_ = corr_ = 0;
@@ -273,7 +277,17 @@ bool SfStripper::search() {
 }
 
 void SfStripper::push(const cf32* in, size_t n, std::vector<cf32>& out) {
-    if (view_.noneFound) { out.insert(out.end(), in, in + n); return; }
+    if (rest_ > 0) {
+        const size_t k = (size_t)std::min<uint64_t>(rest_, n);
+        out.insert(out.end(), in, in + k);
+        base_ += k;
+        rest_ -= k;
+        if (rest_ > 0) return;
+        scan_ = base_;
+        budget_ = 0;
+        in += k;
+        n -= k;
+    }
     buf_.insert(buf_.end(), in, in + n);
     for (;;) {
         if (!view_.locked) {
@@ -282,14 +296,17 @@ void SfStripper::push(const cf32* in, size_t n, std::vector<cf32>& out) {
                 release(start_, out);
                 view_.locked = true;
                 view_.searching = false;
+                view_.noneFound = false;
                 misses_ = 0;
                 continue;
             }
-            if (budget_ >= kGiveUp) {
+            if (budget_ >= limit_) {
                 view_.noneFound = true;
                 view_.searching = false;
                 release(base_ + buf_.size(), out);
                 buf_.shrink_to_fit();
+                rest_ = kRest;
+                limit_ = kRetrySearch;
             } else {
                 release(scan_, out);
             }
@@ -317,6 +334,7 @@ void SfStripper::push(const cf32* in, size_t n, std::vector<cf32>& out) {
             haveStart_ = false;
             scan_ = base_;
             budget_ = 0;
+            limit_ = kFirstSearch;
         }
     }
 }

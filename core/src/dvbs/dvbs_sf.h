@@ -61,7 +61,7 @@ private:
     std::vector<cf32> sosf_, sosfDiff_, kernel_, work_;
     std::vector<float> pilot_;
     std::vector<cf32> buf_;
-    uint64_t base_ = 0, scan_ = 0, budget_ = 0, start_ = 0;
+    uint64_t base_ = 0, scan_ = 0, budget_ = 0, limit_ = 0, rest_ = 0, start_ = 0;
     bool haveStart_ = false;
     uint32_t misses_ = 0;
     double w_ = 0, corr_ = 0;
