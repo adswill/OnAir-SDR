@@ -42,8 +42,8 @@ cat > "$MNT/tmp/setup.sh" <<'EOS'
 set -eux
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-# the .deb brings its own FFmpeg and radio libraries; the SoapySDR modules add more radios, libfaad2 the SBR of DAB+ (as the Docker image)
-apt-get install -y --no-install-recommends /tmp/onair.deb avahi-daemon libnss-mdns soapysdr-module-all libfaad2 ca-certificates
+# the .deb brings its own FFmpeg and radio libraries; the SoapySDR modules add more radios. No libfaad2: the user installs codecs (docs/CODECS.md)
+apt-get install -y --no-install-recommends /tmp/onair.deb avahi-daemon libnss-mdns soapysdr-module-all ca-certificates
 getent passwd onair >/dev/null || useradd --system --home-dir /var/lib/onair --create-home --shell /usr/sbin/nologin --groups plugdev,audio onair
 systemctl enable avahi-daemon.service
 apt-get clean

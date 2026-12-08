@@ -524,7 +524,15 @@ Nothing to install, with one exception: the SBR and parametric stereo of DAB+ HE
 them to the 960-sample frames of DAB+ ("SBR with 960 frame length"), so without help those stations play the core only: band-limited, and
 HE-AAC v2 in mono. OnAir uses faad2 for them when it is installed (Linux: the `libfaad2` package; macOS: `brew install faad2`; Windows: a
 `libfaad.dll`, `libfaad2.dll` or `libfaad-2.dll` beside the program, for example the one that ships with QT-DAB). It is found at run time and not shipped; the DAB player panel says which decoder is working and whether SBR
-and PS are applied. Some xHE-AAC tools (harmonic SBR, PVC, inter-TES, MPEG Surround 212) are not in FFmpeg yet; DRM stations that use
+and PS are applied.
+
+The Docker image and the Raspberry Pi image do not contain faad2 either. To add it yourself:
+
+- Docker (the container is named `onair`): `docker exec -u root onair sh -c 'apt-get update && apt-get install -y libfaad2' && docker restart onair`.
+  Run it again after the container is recreated, for example after an image update.
+- Raspberry Pi image, in a shell on the Pi (SSH is off unless you turn it on, see [RASPBERRY-PI.md](RASPBERRY-PI.md)): `sudo apt update && sudo apt install -y libfaad2 && sudo systemctl restart onair-server`
+
+Some xHE-AAC tools (harmonic SBR, PVC, inter-TES, MPEG Surround 212) are not in FFmpeg yet; DRM stations that use
 them stay silent and the DRM view says so.
 
 ### xHE-AAC for DRM (optional libfdk-aac)

@@ -72,10 +72,13 @@ what a bug report needs.
 
 ## Notes
 
-- The image is the base image plus OnAir, `libfaad2` (DAB+ HE-AAC), SoapySDR modules and fonts, minus what OnAir does not use
+- The image is the base image plus OnAir, SoapySDR modules and fonts, minus what OnAir does not use
   (the Docker Engine inside the base, the compiler tool chain, `locales-all`, Noto CJK). It is flattened into one layer so that the
   removed files are really gone: about 1.7 GB instead of 2.9 GB. The base image's settings are therefore repeated in the
   `Dockerfile`; check them when the base changes.
+- **DAB+ HE-AAC** stations play band-limited until you add `libfaad2` yourself (it is not in the image):
+  `docker exec -u root onair sh -c 'apt-get update && apt-get install -y libfaad2' && docker restart onair`
+  (again after the container is recreated). See [docs/CODECS.md](../../docs/CODECS.md).
 - **HTTPS is required.** Browsers offer WebCodecs (the video and sound decoders the page uses) only on HTTPS or `localhost`; over plain
   HTTP from another computer the page stops with "This application requires a secure connection (HTTPS)". Use 3001 (HTTPS, self-signed),
   or a reverse proxy that serves HTTPS with your own certificate and passes on to 3000 (plain HTTP, WebSockets on). Publish 3000 only
