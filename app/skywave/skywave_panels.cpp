@@ -76,7 +76,9 @@ void stationsPanel(App& a) {
     const auto width = [](const char* head, const char* value) { return std::max(ImGui::CalcTextSize(head).x + ImGui::GetFontSize(), ImGui::CalcTextSize(value).x); };
     float modeW = width(tr("Mode"), "RTTY");
     for (const Row& r : v) modeW = std::max(modeW, ImGui::CalcTextSize(modeName(r.mode).c_str()).x);
-    ImGui::TableSetupColumn(tr("Mode"), ImGuiTableColumnFlags_WidthFixed, modeW);
+    // a narrow list keeps its width for the names; the mode is then in the tooltip
+    const bool narrow = ImGui::GetContentRegionAvail().x < 300 * gUi;
+    ImGui::TableSetupColumn(tr("Mode"), ImGuiTableColumnFlags_WidthFixed | (narrow ? ImGuiTableColumnFlags_Disabled : 0), modeW);
     ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed, width("MHz", "00000.000"));
     ImGui::TableSetupColumn(tr("Signal"), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending, width(tr("Signal"), "S9+30"));
     ImGui::TableHeadersRow();
@@ -96,13 +98,13 @@ void stationsPanel(App& a) {
         ImGui::PushID(r.id.c_str());
         if (!r.onAir) ImGui::PushStyleColor(ImGuiCol_Text, kit::tokens().textDim);
         const char* label = r.id == "sat:geotv" ? tr("Satellite TV") : r.name.c_str();
-        // a long name wraps onto a second line instead of being cut off
+        // one line per name; the whole of it is in the tooltip
         const float nameW = ImGui::GetContentRegionAvail().x;
         const ImVec2 at = ImGui::GetCursorScreenPos();
-        const bool clicked = ImGui::Selectable("##row", s.selected == r.id, ImGuiSelectableFlags_SpanAllColumns, ImVec2(0, ImGui::CalcTextSize(label, nullptr, false, nameW).y));
-        if (r.km > 0) ImGui::SetItemTooltip("%s, %.0f km", kindName(r.kind), r.km);
-        else ImGui::SetItemTooltip("%s", kindName(r.kind));
-        ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), ImGui::GetFontSize(), at, ImGui::GetColorU32(ImGuiCol_Text), label, nullptr, nameW);
+        const bool clicked = ImGui::Selectable("##row", s.selected == r.id, ImGuiSelectableFlags_SpanAllColumns, ImVec2(0, ImGui::GetTextLineHeight()));
+        if (r.km > 0) ImGui::SetItemTooltip("%s\n%s, %s, %.0f km", label, kindName(r.kind), modeName(r.mode).c_str(), r.km);
+        else ImGui::SetItemTooltip("%s\n%s, %s", label, kindName(r.kind), modeName(r.mode).c_str());
+        ImGui::GetWindowDrawList()->AddText(at, ImGui::GetColorU32(ImGuiCol_Text), ellipsize(label, nameW).c_str());
         if (clicked) {
             s.selected = r.id;
             if (r.kind == "satellite" || r.kind == "repeater") {   // split: receive here, transmit on the input
@@ -120,7 +122,10 @@ void stationsPanel(App& a) {
             if (r.nextUnix <= 0) ImGui::TextColored(kit::tokens().ok, "%s", tr("on now"));
             else ImGui::TextDisabled(tr("starts in %.0f min"), std::max(1.0, std::ceil(wait / 60)));
         }
-        if (!r.upInRange) ImGui::TextDisabled("%s", tr("Out of range of its input"));
+        if (!r.upInRange) {
+            ImGui::TextDisabled("%s", ellipsize(tr("Out of range of its input"), nameW).c_str());
+            ImGui::SetItemTooltip("%s", tr("Out of range of its input"));
+        }
         ImGui::TableNextColumn(); ImGui::TextUnformatted(modeName(r.mode).c_str());
         ImGui::TableNextColumn(); ImGui::Text("%.3f", r.hz / 1e6);
         ImGui::TableNextColumn(); ImGui::TextUnformatted(r.onAir ? sUnits(r.dbm).c_str() : "-");
@@ -140,11 +145,21 @@ void bandplan(App& a, const sw::Station& sat) {
     const float w = ImGui::GetContentRegionAvail().x, h = ImGui::GetTextLineHeight() + 6 * gUi;
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const bool clicked = ImGui::InvisibleButton("##plan", ImVec2(w, h));
-    const float khz = std::clamp((ImGui::GetIO().MousePos.x - p.x) / w * 500.f, 0.f, 500.f);
+    // pixels against kHz, piecewise: a narrow segment is widened until its name fits
+    const float at[] = {0, 5, 40, 150, 500};
+    float px[] = {0, w * 5 / 500, 0, 0, w};
+    px[2] = px[1] + std::max(w * 35 / 500, ImGui::CalcTextSize("CW").x + 8 * gUi);
+    px[3] = px[2] + std::max(w * 110 / 500, ImGui::CalcTextSize("Digi").x + 8 * gUi);
+    auto map = [](float v, const float* from, const float* to) {
+        int i = 0;
+        while (i < 3 && v > from[i + 1]) i++;
+        return to[i] + (to[i + 1] - to[i]) * std::clamp((v - from[i]) / (from[i + 1] - from[i]), 0.f, 1.f);
+    };
+    const float khz = map(ImGui::GetIO().MousePos.x - p.x, px, at);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), kit::u32(t.bg2));
     for (const Seg& g : segs) {
-        const ImVec2 q0(p.x + w * g.lo / 500 + 1, p.y), q1(p.x + w * g.hi / 500, p.y + h);
+        const ImVec2 q0(p.x + map(g.lo, at, px) + 1, p.y), q1(p.x + map(g.hi, at, px), p.y + h);
         const bool over = ImGui::IsItemHovered() && khz >= g.lo && khz < g.hi;
         dl->AddRectFilled(q0, q1, kit::u32(over ? t.accent : t.bg3));
         const ImVec2 n = ImGui::CalcTextSize(g.name);
@@ -153,7 +168,7 @@ void bandplan(App& a, const sw::Station& sat) {
     }
     const Split& s = st().split;
     if (s.id == sat.id) {
-        const float x = p.x + w * (float)std::clamp((dialHz(a) - s.downHz) / s.widthHz, 0.0, 1.0);
+        const float x = p.x + map((float)((dialHz(a) - s.downHz) / s.widthHz * 500), at, px);
         dl->AddLine(ImVec2(x, p.y - 2 * gUi), ImVec2(x, p.y + h + 2 * gUi), kit::u32(t.warn), 2 * gUi);
     }
 }
@@ -230,11 +245,17 @@ void mapPanel(App&, ImVec2 size) {
             prev = q;
         }
     }
+    auto label = [&](ImVec2 q, const char* text) {
+        const float line = ImGui::GetTextLineHeight();
+        q.x = std::clamp(q.x, p0.x + 6 * gUi, std::max(p0.x + 6 * gUi, p0.x + size.x - ImGui::CalcTextSize(text).x - 6 * gUi));
+        q.y = std::clamp(q.y, p0.y + 4 * gUi, std::max(p0.y + 4 * gUi, p0.y + size.y - 2 * line - 8 * gUi));
+        adsbmap::mapLabel(dl, q, kit::u32(t.text), text);
+    };
     for (const Row& r : v) {
         const ImVec2 q = adsbmap::project(r.lat, r.lon);
         const bool is = sel && r.id == sel->id;
         dl->AddCircleFilled(q, (is ? 6 : 3.5f) * gUi, kit::u32(is ? t.accent : r.kind == "player" ? t.ok : t.textDim));
-        if (is) adsbmap::mapLabel(dl, ImVec2(q.x + 9 * gUi, q.y - 7 * gUi), kit::u32(t.text), r.name.c_str());
+        if (is) label(ImVec2(q.x + 9 * gUi, q.y - 7 * gUi), r.name.c_str());
     }
     for (const auto& x : s.snap.sites) {
         const ImVec2 q = adsbmap::project(x.lat, x.lon);
@@ -244,7 +265,7 @@ void mapPanel(App&, ImVec2 size) {
     }
     const ImVec2 me = adsbmap::project(s.setup.lat, s.setup.lon);
     dl->AddCircleFilled(me, 5 * gUi, kit::u32(t.warn));
-    adsbmap::mapLabel(dl, ImVec2(me.x + 8 * gUi, me.y - 7 * gUi), kit::u32(t.text), s.setup.callsign.c_str());
+    label(ImVec2(me.x + 8 * gUi, me.y - 7 * gUi), s.setup.callsign.c_str());
     if (sel) {
         char b[96];
         snprintf(b, sizeof b, tr("%.0f km, bearing %.0f"), km, brg);
@@ -253,9 +274,18 @@ void mapPanel(App&, ImVec2 size) {
     dl->PopClipRect();
 }
 
-void skyConditions() {
+void skyConditions(bool tight) {
     const sw::Sky& k = st().snap.sky;
     ImGui::SeparatorText(tr("Sky conditions"));
+    if (tight) {
+        auto item = [](const char* name, const char* fmt, auto value) {
+            ImGui::TextDisabled("%s", name); ImGui::SameLine(); ImGui::Text(fmt, value);
+        };
+        item(tr("Solar flux"), "%.0f", k.sfi); ImGui::SameLine(0, 12 * gUi); item(tr("K index"), "%.0f", k.kIndex);
+        item(tr("Highest usable"), "%.1f MHz", k.mufHz / 1e6);
+        item(tr("X-ray"), "%s", k.xray.empty() ? "-" : k.xray.c_str());
+        return;
+    }
     if (!ImGui::BeginTable("##skycond", 2, ImGuiTableFlags_SizingStretchProp)) return;
     auto row = [](const char* name, const char* fmt, auto value) {
         ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::TextDisabled("%s", name);
@@ -269,7 +299,7 @@ void skyConditions() {
 }
 
 // the user's own receive site always, and every other site that hears this station
-static void heardAt() {
+static void heardAt(bool tight) {
     const State& s = st();
     if (s.snap.reach.list.empty()) return;
     std::string line = std::string(tr("Heard at")) + ": ";
@@ -282,10 +312,15 @@ static void heardAt() {
         line += (n++ ? ", " : "") + name + " " + how;
     }
     if (!n) line += tr("not heard");
+    if (tight) {
+        ImGui::TextDisabled("%s", ellipsize(line, ImGui::GetContentRegionAvail().x).c_str());
+        ImGui::SetItemTooltip("%s", line.c_str());
+        return;
+    }
     ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", line.c_str()); ImGui::PopTextWrapPos();
 }
 
-void txPanelBox(App& a) {
+void txPanelBox(App& a, bool tight) {
     State& s = st();
     const kit::Tokens& t = kit::tokens();
     ImGui::SeparatorText(tr("Transmit"));
@@ -294,6 +329,7 @@ void txPanelBox(App& a) {
     if (why) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", why); ImGui::PopTextWrapPos(); }
     ImGui::RadioButton(tr("Voice"), &s.txTab, 0); ImGui::SameLine();
     ImGui::RadioButton("CW", &s.txTab, 1);
+    if (tight) ImGui::SameLine();   // the power slider shares the line
     const float maxW = (float)sw::limitsFor(txHz(a)).maxPowerW;
     float p = std::min((float)s.setup.powerW, maxW);
     ImGui::SetNextItemWidth(-1);
@@ -303,7 +339,7 @@ void txPanelBox(App& a) {
     static bool space = false;
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false) && !ImGui::GetIO().WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) space = true;
     if (!ImGui::IsKeyDown(ImGuiKey_Space)) space = false;
-    const ImVec2 big(-1, ImGui::GetFrameHeight() * 2);
+    const ImVec2 big(-1, ImGui::GetFrameHeight() * (tight ? 1.4f : 2.f));
     const bool on = transmitting() && (s.demo || s.snap.onAir);
     if (on) { ImGui::PushStyleColor(ImGuiCol_Button, t.error); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, t.error); ImGui::PushStyleColor(ImGuiCol_ButtonActive, t.error); }
     ImGui::BeginDisabled(!can);
@@ -334,7 +370,7 @@ void txPanelBox(App& a) {
         if (ImGui::Button(tr("Stop"), ImVec2(-1, 0))) stopTx();
     }
     if (!txMessage().empty()) { ImGui::PushTextWrapPos(0); ImGui::TextColored(t.error, "%s", tr(txMessage().c_str())); ImGui::PopTextWrapPos(); }
-    heardAt();
+    heardAt(tight);
     ImGui::SetNextItemWidth(-1);
     if (ImGui::BeginCombo("##skymode", tr("Other modes in TX"), ImGuiComboFlags_HeightLarge)) {
         for (const auto& m : dect2::txModes())
