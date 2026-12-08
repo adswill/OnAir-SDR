@@ -14,6 +14,7 @@
 #include "../app.h"
 #include "../ui/view_switch.h"
 #include "../ui/view_switch_ui.h"
+#include "dect2/net/netgate.h"
 #include "dect2/common/diag.h"
 #include "dect2/hfdig/hfdig_sstv.h"
 #include "dect2/tv/videogen.h"
@@ -338,7 +339,7 @@ TxRequest makeReq(const TxUi& s, const TxModeSpec& mode, bool carrier) {
 }
 
 bool skyInstalled() {
-    static const bool yes = !dect2::skywave::Client::enginePath().empty();
+    static const bool yes = !dect2::netgate::active() && !dect2::skywave::Client::enginePath().empty();
     return yes;
 }
 

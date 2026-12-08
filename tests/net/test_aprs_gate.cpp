@@ -132,7 +132,7 @@ static void server() {
     CHECK(cl != kBadSock, "the iGate connected");
     if (cl == kBadSock) { F.stop(); return; }
     std::string got = readSome(cl, 1500);
-    CHECK(got.rfind("user LY1ABC-10 pass 20480 vers OnAir ", 0) == 0 && got.find("\r\n") != std::string::npos, "login line: %s", got.c_str());
+    CHECK(got.rfind("user LY1ABC-10 pass 20480 vers OnAir-SDR ", 0) == 0 && got.find("\r\n") != std::string::npos, "login line: %s", got.c_str());
     std::string hello = "# aprsc 2.1.5\r\n# logresp LY1ABC-10 verified, server T2TEST\r\nN0CALL>APRS,TCPIP*:>hostile line from the Internet\r\n";
     sockSendAll(cl, hello.data(), hello.size());
     CHECK(waitFor([&] { return F.status(kFeedAprsIs).active || F.status(kFeedAprsIs).state.find("verified") != std::string::npos; }), "verified: %s", F.status(kFeedAprsIs).state.c_str());

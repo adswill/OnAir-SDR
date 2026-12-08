@@ -23,6 +23,7 @@
 //
 // Template over the receiver and its telemetry so every mode uses the same machinery; the mode supplies a few hooks (WideOps).
 #pragma once
+#include "dect2/common/incognito.h"
 #include "wide_freq.h"
 #include "dect2/dsp/carrierfind.h"
 #include "dect2/common/threadpool.h"
@@ -110,7 +111,7 @@ struct WideIqWav {
     double rate = 0;
     bool open(const std::string& path, double r) {
         close();
-        f = std::fopen(path.c_str(), "wb");
+        f = dect2::saveFopen(path.c_str(), "wb");
         if (!f) return false;
         rate = r; frames = 0;
         header();

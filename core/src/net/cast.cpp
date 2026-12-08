@@ -233,7 +233,7 @@ int httpExchange(const std::string& host, int port, const std::string& request, 
     if (s == kBadSock) { err = "cannot open a socket"; return 0; }
     const int64_t end = nowMs() + timeoutMs;
     setNonBlocking(s, true);
-    int rc = connect(s, (sockaddr*)&to, sizeof to);
+    int rc = dect2::netgate::connect(s, (sockaddr*)&to, sizeof to);
     if (rc != 0 && !waitFd(s, true, timeoutMs)) { sockClose(s); err = "the device did not answer"; return 0; }
     int soerr = 0; socklen_t sl = sizeof soerr;
     getsockopt(s, SOL_SOCKET, SO_ERROR, (char*)&soerr, &sl);

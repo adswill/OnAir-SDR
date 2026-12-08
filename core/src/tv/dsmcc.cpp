@@ -1,4 +1,5 @@
 // DSM-CC data and object carousels (see dsmcc.h).
+#include "dect2/common/incognito.h"
 #include "dect2/tv/dsmcc.h"
 #include "dect2/common/inflate.h"
 #include "dect2/dvbs/dvbs_ip.h"
@@ -421,7 +422,7 @@ size_t DsmccDemux::extractTo(const std::string& dir, size_t maxBytes) const {
             const std::string full = dir + "/" + sub + "/" + rel;
             const size_t slash = full.find_last_of('/');
             if (!mkdirs(full.substr(0, slash))) continue;
-            std::ofstream o(full, std::ios::binary);
+            dect2::SaveStream o(full, std::ios::binary);
             if (!o) continue;
             o.write((const char*)f.data.data(), (std::streamsize)f.data.size());
             n++;
@@ -436,7 +437,7 @@ size_t DsmccDemux::extractTo(const std::string& dir, size_t maxBytes) const {
             html += "</div>";
         }
     }
-    if (n) { std::ofstream o(dir + "/index.html", std::ios::binary); o << html; }
+    if (n) { dect2::SaveStream o(dir + "/index.html", std::ios::binary); o << html; }
     return n;
 }
 

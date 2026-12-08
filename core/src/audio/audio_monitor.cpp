@@ -153,7 +153,7 @@ struct AudioMonitor::Impl {
         sockaddr_in a{};
         a.sin_family = AF_INET; a.sin_port = htons((uint16_t)c.port);
         a.sin_addr.s_addr = htonl(c.bindAll ? INADDR_ANY : INADDR_LOOPBACK);
-        if (bind(ls, (sockaddr*)&a, sizeof a) != 0 || listen(ls, 4) != 0) {
+        if (dect2::netgate::bind(ls, (sockaddr*)&a, sizeof a) != 0 || listen(ls, 4) != 0) {
             outError = "network stream: port " + std::to_string(c.port) + " is in use or not allowed";
             sockClose(ls); ls = kBadSock;
             return;

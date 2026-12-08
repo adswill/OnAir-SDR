@@ -7,6 +7,7 @@
 //   Slot     : one message: mixer, CIC to ~9.6 kHz, kept until decoded; carrier frequency from the carrier, root raised cosine matched filter,
 //              preamble + marker by correlation in six pieces (phase, frequency, level, timing), offset QPSK with a carrier loop and a Gardner loop,
 //              soft Viterbi, then the randomised Reed-Solomon frames and the CRC (hrdcp_proto.cpp)
+#include "dect2/common/incognito.h"
 #include "dect2/goesdcs/hrdcp_live.h"
 #include "dect2/goesdcs/hrdcp_proto.h"
 #include "dect2/goesdcs/goesdcs_proto.h"
@@ -425,7 +426,7 @@ struct HrdcpReceiver::Impl {
         std::stable_sort(plats.begin(), plats.end(), [](const DcsPlatform& a, const DcsPlatform& b) { return a.lastTime > b.lastTime; });
         if (plats.size() > kDcsPlatMax) plats.pop_back();
         if (!logPath.empty()) {
-            FILE* f = fopen(logPath.c_str(), "ab");
+            FILE* f = dect2::saveFopen(logPath.c_str(), "ab");
             if (f) {
                 fseek(f, 0, SEEK_END);
                 if (ftell(f) == 0) fputs("id,unix_time,address,channel,freq_hz,sequence,type,health,bytes,rs_corrected,format,data\n", f);

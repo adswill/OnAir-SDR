@@ -3,6 +3,7 @@
 
 // DRM screens: the Radio tab (the band presets, short wave and the VHF bands of DRM+, now playing, text message, time, signal summary), the services
 // list, status lamps, the analysis plots (FAC / SDC / MSC cells, channel, SNR), the Receiver tab with all telemetry and the options of the test signal.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "dect2/ease/ease.h"
 #include <memory>
@@ -502,7 +503,7 @@ void startFetch() {
         std::string html;
         if (ok) { std::ifstream f(std::filesystem::u8path(tmp), std::ios::binary); std::stringstream ss; ss << f.rdbuf(); html = ss.str(); }
         std::error_code ec;
-        std::filesystem::remove(std::filesystem::u8path(tmp), ec);
+        dect2::saveRemove(std::filesystem::u8path(tmp), ec);
         std::lock_guard<std::mutex> lk(job->mu);
         if (!ok || html.empty()) { job->msg = "the download did not work (offline, or the site did not answer)"; job->state = 3; return; }
         job->html = std::move(html);
@@ -522,7 +523,7 @@ void pollFetch() {
         std::string err;
         if (ds::parsePage(T.job->html, ns, err)) {
             T.s = std::move(ns);
-            std::ofstream f(std::filesystem::u8path(cachePath()), std::ios::binary | std::ios::trunc);
+            dect2::SaveStream f(std::filesystem::u8path(cachePath()), std::ios::binary | std::ios::trunc);
             f << T.job->html;
             T.fileDate = fileDateOf(cachePath());
             T.msg = tr("Schedule updated.");

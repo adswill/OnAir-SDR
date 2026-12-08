@@ -3,6 +3,7 @@
 
 // The shared Enhance control (see enhance_ui.h): settings per mode in the preferences, the enhancement on the thread pool, the
 // before/after view, the settings popup.
+#include "dect2/common/incognito.h"
 #include "../app.h"
 #include "enhance_ui.h"
 #include "../gfx/gfx.h"
@@ -328,7 +329,7 @@ void autoEnhanceFile(const std::string& source, const uint8_t* rgba, int w, int 
         if (gens[path] != g) return;
         if (gfx::writePng(tmp.c_str(), px.data(), out.w, out.h)) {
             std::error_code ec;
-            std::filesystem::rename(std::filesystem::path(reinterpret_cast<const char8_t*>(tmp.c_str())), std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), ec);
+            dect2::saveRename(std::filesystem::path(reinterpret_cast<const char8_t*>(tmp.c_str())), std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), ec);
         }
     });
 }

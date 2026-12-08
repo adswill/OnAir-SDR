@@ -5,6 +5,7 @@
 // centre, and a plain text list of the channels found (frequency, symbol rate, QAM, programme names from the SDT) that the mode can load later.
 // No radio and no decoder here: the scan loop feeds each try to the receiver and adds what locks.
 #pragma once
+#include "dect2/common/incognito.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -115,13 +116,13 @@ inline std::vector<CableChannel> dvbcScanListParse(const std::string& text) {
 // Writes the list to path through a temporary file and a rename, so a failed save leaves the previous list in place
 inline bool dvbcScanListSave(const std::string& path, const std::vector<CableChannel>& list) {
     const std::string tmp = path + ".tmp";
-    FILE* fp = fopen(tmp.c_str(), "wb");
+    FILE* fp = dect2::saveFopen(tmp.c_str(), "wb");
     if (!fp) return false;
     const std::string s = dvbcScanListText(list);
     const bool wrote = fwrite(s.data(), 1, s.size(), fp) == s.size();
     const bool closed = fclose(fp) == 0;
-    if (!wrote || !closed || std::rename(tmp.c_str(), path.c_str()) != 0) {
-        std::remove(tmp.c_str());
+    if (!wrote || !closed || dect2::saveRenameC(tmp.c_str(), path.c_str()) != 0) {
+        dect2::saveRemoveC(tmp.c_str());
         return false;
     }
     return true;

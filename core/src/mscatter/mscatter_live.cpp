@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Meteor scatter detector for the engine (see mscatter_live.h).
+#include "dect2/common/incognito.h"
 #include "dect2/mscatter/mscatter_live.h"
 #include "dect2/satmisc/line_tracker.h"
 #include "dect2/satmisc/sat_id.h"
@@ -108,7 +109,7 @@ struct MscatterLiveReceiver::Impl {
         if (pings.size() > kMsPingMax) pings.pop_back();
         const double bhz = pub.centreHz > 0 ? pub.centreHz + det.beaconHz() : 0.0;
         if (!logPath.empty()) {
-            FILE* f = fopen(logPath.c_str(), "ab");
+            FILE* f = dect2::saveFopen(logPath.c_str(), "ab");
             if (f) {
                 fseek(f, 0, SEEK_END);
                 if (ftell(f) == 0) { const std::string h = ms::csvHeader(); fwrite(h.data(), 1, h.size(), f); }

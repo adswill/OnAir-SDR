@@ -3,7 +3,7 @@
 // receiver's 250 kHz tune offset), and the Kiwi is tuned to the DIAL frequency: the engine's tune offset (a narrow-channel mode sits that far above
 // the dial in a normal radio's samples) is put back by a mixer here, so the same receivers work on a radio with a 12 kHz window.
 // Protocol: see the facts and their VERIFIED / ASSUMED marks in kiwisdr_proto.h. Public Kiwis are somebody's hobby: one connection per radio, a
-// keepalive every second (what the official page does), SET ident_user=OnAir so the owner sees who listens, and a growing pause (5 s .. 2 min,
+// keepalive every second (what the official page does), SET ident_user=OnAir%20SDR so the owner sees who listens, and a growing pause (5 s .. 2 min,
 // a minute at least after "busy" or a time limit) before every new connection after one was lost. A first connection that fails is not repeated.
 // The waterfall line geometry was checked against a real public KiwiSDR (1.902) on 2026-12-04; the rest against the fake in tests/source/test_kiwisdr.cpp.
 #include "../net/tcp_client.h"
@@ -202,7 +202,7 @@ private:
         bool refused = false;
         const std::string path = "/kiwi/" + std::to_string((long long)std::time(nullptr)) + "/W/F";
         std::string e;
-        if (ws.handshake(host_, port_, path, e) && ws.sendText(kiwi::authCmd(pw_)) && ws.sendText("SET ident_user=OnAir SDR") &&
+        if (ws.handshake(host_, port_, path, e) && ws.sendText(kiwi::authCmd(pw_)) && ws.sendText("SET ident_user=" + kiwi::urlEncode("OnAir SDR")) &&
             ws.sendText(kiwi::wfLevelCmd(-10, -110)) && ws.sendText("SET wf_speed=2") && ws.sendText("SET wf_comp=0")) {
             sentZoom_ = -1; sentCf_ = 0;
             { std::lock_guard<std::mutex> lk(mu_); zoomMax_ = kiwi::kWfZoomMax; fftBins_ = 0; }
@@ -327,7 +327,7 @@ protected:
         maxHz_ = info.maxHz;
         wfOn_ = !radioFlag(s, "nowf", false);   // the receiver's own waterfall next to the IQ stream (a second connection, as the Kiwi's page does)
         // set-up commands that need no tuning
-        bool ok = ws_.sendText("SET ident_user=OnAir SDR") && ws_.sendText("SET compression=0") && ws_.sendText("SET squelch=0 max=0") && ws_.sendText("SET genattn=0") && ws_.sendText("SET gen=0 mix=-1");
+        bool ok = ws_.sendText("SET ident_user=" + kiwi::urlEncode("OnAir SDR")) && ws_.sendText("SET compression=0") && ws_.sendText("SET squelch=0 max=0") && ws_.sendText("SET genattn=0") && ws_.sendText("SET gen=0 mix=-1");
         if (!ok) { closeWs(ws_); err = "KiwiSDR: the connection to " + addr_ + " dropped"; if (established_) schedule(Why::Closed); else openFailure_ = OpenFailure::Final; return false; }
         sockRecvTimeout(ws_.sock(), kKeepaliveMs);
         if (!configure(s, err, false)) { closeWs(ws_); if (established_) schedule(Why::Closed); else openFailure_ = OpenFailure::Final; return false; }

@@ -5,6 +5,7 @@
 // (APRS, pager, session and msg events) and by the FT8 view; the interface thread calls tick() about once a minute, which also sends
 // the findings on as automation events "insight.<kind>" (rules, notifications, integrations). The talkgroup heatmap is kept in a file.
 #pragma once
+#include "dect2/common/incognito.h"
 #include "dect2/automation/engine.h"
 #include "dect2/insight/hub.h"
 #include <fstream>
@@ -63,7 +64,7 @@ public:
     bool saveHeatmap(const std::string& path) {
         std::string text;
         { std::lock_guard<std::mutex> lk(mu_); text = hub_.heatmap().save(); }
-        std::ofstream out(path, std::ios::trunc);
+        dect2::SaveStream out(path, std::ios::trunc);
         out << text;
         return (bool)out;
     }

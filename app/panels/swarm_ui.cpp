@@ -5,6 +5,7 @@
 // channel (swarm_ctl), pooled results and tracks, coordinated scan and memory sync. Off every time the program starts; before it is switched on the
 // exact announcement is shown. The rules and the threat model are in core/include/dect2/net/swarm.h and docs/LAN-SWARM.md.
 // NOT yet compiled in the app (see docs/LAN-SWARM.md, NEEDS BUILD/TEST).
+#include "dect2/common/incognito.h"
 #include "../app.h"
 #include "../memory/memory_options.h"
 #include "../ui/typography.h"
@@ -277,7 +278,7 @@ void save(St& s) {   // caller holds s.mu
     std::error_code ec;
     fs::create_directories(fs::path(reinterpret_cast<const char8_t*>(plat::dataDir().c_str())), ec);
     {
-        std::ofstream o(dect2::u8file(filePath()));
+        dect2::SaveStream o(dect2::u8file(filePath()));
         o << "id " << s.ownId << "\n";
         for (auto& i : s.ins) o << "in\t" << i.first << "\t" << i.second << "\n";
         for (auto& p : s.outs) o << "out\t" << p.nodeId << "\t" << p.name << "\t" << p.token << "\n";

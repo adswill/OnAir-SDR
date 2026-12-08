@@ -5,6 +5,7 @@
 // fopen() is read in the ANSI code page, so a folder such as "OneDrive\Área de Trabalho" or a user name with an accent is not
 // found and the file is not written.
 #pragma once
+#include "incognito.h"
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -35,6 +36,7 @@ inline std::filesystem::path u8file(const std::string& p) {
 
 // fopen() for a UTF-8 path; mode is plain ASCII ("wb", "rb")
 inline FILE* u8fopen(const std::string& p, const char* mode) {
+    if (incognito::writeMode(mode) && !incognito::mayWrite(u8file(p))) return nullptr;
 #ifdef _WIN32
     std::wstring m;
     for (const char* c = mode; *c; c++) m += (wchar_t)*c;

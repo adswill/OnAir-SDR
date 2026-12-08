@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The view itself: the station set-up, then one screen with the frequency, bands, stations, spectrum, map and transmit.
+#include "dect2/net/netgate.h"
 #include "skywave_internal.h"
 #include "../adsb/adsb_map.h"
 #include "../general/general_panels.h"
@@ -52,7 +53,8 @@ void setupScreen(App& a) {
     }
     ImGui::Spacing();
     const bool engine = engineHere();
-    const bool ready = engine && placed && !s.setup.callsign.empty();
+    const bool hidden = dect2::netgate::active();
+    const bool ready = engine && !hidden && placed && !s.setup.callsign.empty();
     ImGui::BeginDisabled(!ready);
     ImGui::PushStyleColor(ImGuiCol_Button, kit::tokens().accent);
     ImGui::PushStyleColor(ImGuiCol_Text, kit::tokens().bg0);
@@ -63,7 +65,8 @@ void setupScreen(App& a) {
     }
     ImGui::PopStyleColor(2);
     ImGui::EndDisabled();
-    if (!engine) ImGui::TextDisabled("%s", tr("This installation has no Skywave engine."));
+    if (hidden) ImGui::TextDisabled("%s", tr("Skywave is off in incognito."));
+    else if (!engine) ImGui::TextDisabled("%s", tr("This installation has no Skywave engine."));
     else if (!s.error.empty()) ImGui::TextColored(kit::tokens().error, "%s", tr(s.error.c_str()));
     ImGui::EndChild();
     ImGui::SameLine(0, 12 * gUi);

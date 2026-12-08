@@ -4,6 +4,7 @@
 // HF ALE screens: the common ALE channels (HFN / amateur, upper sideband dial), the nets known, Listen, then three views: the event
 // log (UTC, frequency, from, to, call type, AMD text and commands, BER, SNR), the stations heard (address, last heard, count), and
 // every word decoded (type, characters, vote and Golay errors).
+#include "dect2/common/incognito.h"
 #include "dect2/common/time_fmt.h"
 #include "app.h"
 #include "dect2/common/diag.h"
@@ -280,7 +281,7 @@ void lqaTick() {   // the link-quality memory is kept between runs
     }
     if (utcNow() - lastSave < 300 || L.total() == saved) return;
     lastSave = utcNow(); saved = L.total();
-    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(path, std::ios::binary | std::ios::trunc);
     f << L.save();
 }
 

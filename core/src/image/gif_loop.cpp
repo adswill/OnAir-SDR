@@ -3,6 +3,7 @@
 
 // Animated grey GIF and full-disk loops: see gif_loop.h. The LZW coder follows the GIF89a specification (variable code size 9..12 bits,
 // clear and end codes, a clear when the table is full).
+#include "dect2/common/incognito.h"
 #include "dect2/image/gif_loop.h"
 #include "dect2/common/png.h"
 #include <algorithm>
@@ -83,8 +84,8 @@ bool gifWriteGray(const std::string& path, const std::vector<std::vector<uint8_t
     std::error_code ec;
     std::filesystem::create_directories(p.parent_path(), ec);
     const std::filesystem::path tmp = p.string() + ".tmp";
-    { std::ofstream f(tmp, std::ios::binary | std::ios::trunc); f.write((const char*)g.data(), (std::streamsize)g.size()); if (!f) { err = "cannot write " + path; return false; } }
-    std::filesystem::rename(tmp, p, ec);
+    { dect2::SaveStream f(tmp, std::ios::binary | std::ios::trunc); f.write((const char*)g.data(), (std::streamsize)g.size()); if (!f) { err = "cannot write " + path; return false; } }
+    dect2::saveRename(tmp, p, ec);
     if (ec) { err = ec.message(); return false; }
     return true;
 }

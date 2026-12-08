@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/geo/tilecache.h"
 #include <algorithm>
 #include <cmath>
@@ -120,7 +121,7 @@ long enforceCap(const std::string& root, uint64_t capBytes) {
     for (const F& f : files) {
         if (total <= capBytes) break;
         std::error_code e;
-        if (fs::remove(f.p, e) && !e) { total -= f.sz; removed++; }
+        if (dect2::saveRemove(f.p, e) && !e) { total -= f.sz; removed++; }
     }
     // empty x and z folders
     std::vector<fs::path> dirs;
@@ -128,7 +129,7 @@ long enforceCap(const std::string& root, uint64_t capBytes) {
     for (auto it = fs::recursive_directory_iterator(fsPath(root), ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
         if (it->is_directory(ec)) dirs.push_back(it->path());
     std::sort(dirs.begin(), dirs.end(), [](const fs::path& a, const fs::path& b) { return a.string().size() > b.string().size(); });
-    for (const auto& d : dirs) { std::error_code e; if (fs::is_empty(d, e) && !e) fs::remove(d, e); }
+    for (const auto& d : dirs) { std::error_code e; if (fs::is_empty(d, e) && !e) dect2::saveRemove(d, e); }
     return removed;
 }
 

@@ -6,6 +6,7 @@
 // stages (core/src/signallab) run on a worker thread; this file is the window: the stage results, the constellation, the bit viewer
 // (frames in a grid with a per-column heat map, field boundaries, interpretations, a diff of two frames), notes, and the exports
 // (the Mode Builder description of docs/SIGNAL-LAB.md, CSV, hex dump, the saved analysis). Nothing here decrypts anything.
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "../app.h"
 #include "../ui/ui_common.h"
@@ -202,7 +203,7 @@ void modify(const char* what, std::function<void(sl::Analysis&)> f) {
 bool saveText(const char* suggest, const std::string& text) {
     const std::string p = saveFileDialog(suggest);
     if (p.empty()) return false;
-    std::ofstream f(dect2::u8file(p), std::ios::binary);
+    dect2::SaveStream f(dect2::u8file(p), std::ios::binary);
     f << text;
     return (bool)f;
 }

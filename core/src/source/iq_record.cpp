@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/diag.h"
 #include "dect2/common/u8file.h"
@@ -183,7 +184,7 @@ void IqRecorder::writeSigmf(bool final) {
     }
     if (final) i.sampleCount = fileSamples_;   // only what reached the file: dropped and failed blocks are not in it
     FILE* f = nullptr;
-    try { f = fopen(dect2::u8file(curSigmfPath_).string().c_str(), "wb"); } catch (...) {}
+    try { f = dect2::saveFopen(dect2::u8file(curSigmfPath_).string().c_str(), "wb"); } catch (...) {}
     if (!f) return;
     const std::string j = sigmfAddGaps(sigmfAddExtra(sigmfMetaJson(i), sigmfHw_, sigmfGeo_, geoLat_, geoLon_), rel);
     const bool wrote = fwrite(j.data(), 1, j.size(), f) == j.size();
@@ -197,8 +198,8 @@ void IqRecorder::linkSigmfData() {
         curSigmfPath_ = base.string() + ".sigmf-meta";
         sigmfWhen_ = sigmfUtcNow();
         std::error_code ec;   // the same data under the name IQEngine looks for: a hard link, no second copy
-        std::filesystem::remove(base.string() + ".sigmf-data", ec);
-        std::filesystem::create_hard_link(p, base.string() + ".sigmf-data", ec);
+        dect2::saveRemove(base.string() + ".sigmf-data", ec);
+        dect2::saveHardLink(p, base.string() + ".sigmf-data", ec);
     } catch (...) { curSigmfPath_.clear(); }
 }
 
@@ -222,9 +223,9 @@ bool IqRecorder::openSegment(std::string& err) {   // the next numbered file (th
     } else {
         try {
 #ifdef _WIN32
-            file_ = _wfopen(dect2::u8file(np).c_str(), L"wb");
+            file_ = dect2::saveWfopen(dect2::u8file(np).c_str(), L"wb");
 #else
-            file_ = fopen(dect2::u8file(np).c_str(), "wb");
+            file_ = dect2::saveFopen(dect2::u8file(np).c_str(), "wb");
 #endif
         } catch (...) { file_ = nullptr; }
         if (!file_) { err = "cannot create " + np + ": " + strerror(errno); return false; }
@@ -255,6 +256,7 @@ void IqRecorder::resetCounters() {
 }
 
 bool IqRecorder::start(const std::string& path, FileFormat fmt, double rateHz, std::string& err) {
+    if (!dect2::incognito::maySave()) { err = dect2::incognito::kNoSave; return false; }
     stop();
     capHit_ = false;   // a new recording has not reached the cap (the BLUE branch below returns early, so this is first)
     if (fmt != FileFormat::CS8 && fmt != FileFormat::CF32 && fmt != FileFormat::CI16) { DIAG_ERROR(198861, "The IQ recording format is not 8-bit, 16-bit or float, so the recording does not start."); err = "only 8-bit, 16-bit and float files can be recorded"; return false; }
@@ -279,9 +281,9 @@ bool IqRecorder::start(const std::string& path, FileFormat fmt, double rateHz, s
         const std::filesystem::path p = dect2::u8file(path);
         if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
 #ifdef _WIN32
-        file_ = _wfopen(p.c_str(), L"wb");
+        file_ = dect2::saveWfopen(p.c_str(), L"wb");
 #else
-        file_ = fopen(p.c_str(), "wb");
+        file_ = dect2::saveFopen(p.c_str(), "wb");
 #endif
     } catch (const std::exception& e) { DIAG_ERROR(577367, "The folder for the IQ recording could not be created (%s), so the recording does not start.", e.what()); err = std::string("cannot create the folder: ") + e.what(); return false; }
     if (!file_) { DIAG_ERROR(728619, "The IQ recording file %s could not be created (%s), so the recording does not start.", path.c_str(), strerror(errno)); err = "cannot create " + path + ": " + strerror(errno); return false; }

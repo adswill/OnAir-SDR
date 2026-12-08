@@ -113,7 +113,7 @@ sock_t udpListen(const std::string& host, int port, std::string& err) {
     a.sin_family = AF_INET;
     a.sin_port = htons((uint16_t)port);
     a.sin_addr.s_addr = multi ? htonl(INADDR_ANY) : ip.s_addr;
-    if (bind(s, (const sockaddr*)&a, sizeof a) != 0) {
+    if (dect2::netgate::bind(s, (const sockaddr*)&a, sizeof a) != 0) {
         err = "cannot listen on UDP port " + std::to_string(port) + " at " + host + " (another program has the port, or the address is not one of this computer)";
         sockClose(s);
         return kBadSock;

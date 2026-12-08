@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include <functional>
+#include "dect2/net/netgate.h"
 #include "dect2/skywave/skywave_source.h"
 #include "dect2/common/diag.h"
 #include "dect2/common/thread_name.h"
@@ -709,7 +710,7 @@ std::vector<DeviceInfo> listRadios(std::string& err) {
         for (const auto& o : out) if (o.kind == d.kind && o.board == d.board && o.nativeArgs == d.nativeArgs) dup = true;
         if (!dup) out.push_back(d);
     }
-    if (!skywave::Client::enginePath().empty()) out.push_back(skywave::sourceDevice());   // ---- skywave
+    if (!netgate::active() && !skywave::Client::enginePath().empty()) out.push_back(skywave::sourceDevice());   // ---- skywave
     for (auto& d : hamlibRigDevices(hamlibRigs())) out.push_back(d);
     for (auto& d : synthGroupDevices(out)) out.push_back(d);   // the radio groups the user saved whose members are here (synth_group.h)
     const std::vector<std::string> hid = hiddenRadios();

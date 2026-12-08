@@ -5,6 +5,7 @@
 // and text. Used by the "Save..." button and the "Auto-save to file" switch of the message tabs. The time follows the Time display
 // setting (UTC or local, dect2/common/time_fmt.h); the data itself is never changed. Pure code: tests call it with an explicit zone.
 #pragma once
+#include "dect2/common/incognito.h"
 #include "time_fmt.h"
 #include "u8file.h"
 #include <cstdint>
@@ -56,7 +57,7 @@ inline std::string formatAll(const std::vector<Row>& rows, timefmt::Zone z, bool
 }
 
 inline bool saveAll(const std::string& path, const std::vector<Row>& rows, timefmt::Zone z, bool label, std::string& err) {
-    std::ofstream o(u8file(path), std::ios::binary);
+    dect2::SaveStream o(u8file(path), std::ios::binary);
     if (!o) { err = "cannot write " + path; return false; }
     o << formatAll(rows, z, label);
     o.flush();
@@ -92,7 +93,7 @@ public:
         const std::filesystem::path fp = u8file(p);
         if (fp.has_parent_path()) std::filesystem::create_directories(fp.parent_path(), ec);
         const bool fresh = !std::filesystem::exists(fp, ec);
-        std::ofstream o(fp, std::ios::binary | std::ios::app);
+        dect2::SaveStream o(fp, std::ios::binary | std::ios::app);
         if (!o) { err = "cannot write " + p; return false; }
         if (fresh) o << headerLine(z) << "\n";
         o << formatLine(r, z, label) << "\n";

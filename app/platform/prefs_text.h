@@ -6,6 +6,7 @@
 // back whole (#360: only the first MeshCore key came back after a restart). A file from before the escapes has no settingsFormat
 // line and is read as it is, so its Windows paths keep their single backslashes.
 #pragma once
+#include "dect2/common/incognito.h"
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -48,7 +49,7 @@ inline std::string fromFile(const std::string& raw, int format) { return format 
 
 // Writes body to p and reports whether every byte reached the file (a full disk fails at the flush or the close, not at the open).
 inline bool writeChecked(const std::filesystem::path& p, const std::string& body) {
-    std::ofstream f(p, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(p, std::ios::binary | std::ios::trunc);
     if (!f) return false;
     f.write(body.data(), (std::streamsize)body.size());
     f.flush();

@@ -3,6 +3,7 @@
 
 // Encrypted-at-rest persistence for the voice key store (see key_persist.h). AES-256-CTR + HMAC-SHA256 from dect2::meshcrypto.
 // Key material is never logged and never leaves this file in the clear.
+#include "dect2/common/incognito.h"
 #include "dect2/voicekeys/key_persist.h"
 #include "dect2/mesh/mesh_crypto.h"
 #include <cstring>
@@ -40,7 +41,13 @@ bool getBytes(const uint8_t*& p, const uint8_t* end, std::vector<uint8_t>& out) 
 const char kMagic[6] = {'O','A','V','K','1','\n'};
 } // namespace
 
-void setSecretProvider(SecretGet get, SecretSet set, SecretDel del) { gGet = std::move(get); gSet = std::move(set); gDel = std::move(del); }
+void setSecretProvider(SecretGet get, SecretSet set, SecretDel del) {
+    if (incognito::active()) {   // the keychain is read, never changed
+        set = [](const std::string&, const std::vector<uint8_t>&) { return false; };
+        del = [](const std::string&) { return false; };
+    }
+    gGet = std::move(get); gSet = std::move(set); gDel = std::move(del);
+}
 bool haveSecretProvider() { return (bool)gGet && (bool)gSet; }
 
 bool keychainMasterKey(std::vector<uint8_t>& out, bool createIfMissing) {
@@ -213,7 +220,7 @@ std::string saveToFile(const std::string& path, const std::string& passphrase) {
     const std::string err = encryptStore(store().list(), master, passphrase, fileBytes);
     std::fill(master.begin(), master.end(), (uint8_t)0);
     if (!err.empty()) return err;
-    std::ofstream o(path, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream o(path, std::ios::binary | std::ios::trunc);
     if (!o) return "could not open " + path + " for writing";
     o.write(fileBytes.data(), (std::streamsize)fileBytes.size());
     const bool wrote = (bool)o;
@@ -227,8 +234,8 @@ std::string saveToFile(const std::string& path, const std::string& passphrase) {
 std::string discardKeyFile(const std::string& path) {
     std::error_code ec;
     if (!std::filesystem::exists(path, ec)) return std::string();
-    std::filesystem::remove(path + ".discarded", ec);
-    std::filesystem::rename(path, path + ".discarded", ec);
+    dect2::saveRemove(path + ".discarded", ec);
+    dect2::saveRename(path, path + ".discarded", ec);
     return ec ? "could not move the old key file aside: " + ec.message() : std::string();
 }
 

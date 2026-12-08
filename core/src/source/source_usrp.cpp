@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Native driver for the USRP: the radio's own library is loaded at run time when it is installed. See native_common.h.
+#include "dect2/net/netgate.h"
 #include "dect2/source/usrp_args.h"
 #include "dect2/tx/tx_control.h"
 #include "dect2/common/diag.h"
@@ -205,6 +206,7 @@ bool usrpAcquire(const std::string& dargs, UhdApi::usrp_t** out) {
         uhd().strvec_free(&v);
     }
     for (const std::string& a : usrpOpenAttempts(dargs, oneB200)) {   // #804
+        if (!dect2::netgate::argsAllowed(a)) continue;   // incognito: no radio across the internet
         if (uhd().make(&d, a.c_str()) == 0 && d) break;
         if (d) uhd().free_(&d);
         d = nullptr;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/session/retention.h"
 #include "dect2/common/diag.h"
 #include <algorithm>
@@ -82,12 +83,12 @@ LibraryResult cleanLibrary(SessionDb& db, LinkType linkType, const LibraryRule& 
     auto drop = [&](Item& it) {
         std::error_code ec;
         const fs::path p = pathOf(it.ref);
-        if (fs::remove(p, ec)) {
+        if (dect2::saveRemove(p, ec)) {
             res.filesDeleted++;
             res.bytesFreed += it.bytes;
             res.deleted.push_back(it.ref);
         }
-        for (const fs::path& s : sidecars(p)) { std::error_code e2; fs::remove(s, e2); }
+        for (const fs::path& s : sidecars(p)) { std::error_code e2; dect2::saveRemove(s, e2); }
         db.removeLinksByRef(it.ref);
         it.gone = true;
         // an emptied day folder goes too (never the root itself)
@@ -96,7 +97,7 @@ LibraryResult cleanLibrary(SessionDb& db, LinkType linkType, const LibraryRule& 
         if (fs::is_empty(dir, e3) && !e3) {
             bool isRoot = false;
             for (const std::string& r : rule.roots) { std::error_code e4; if (fs::equivalent(dir, pathOf(r), e4)) isRoot = true; }
-            if (!isRoot) fs::remove(dir, e3);
+            if (!isRoot) dect2::saveRemove(dir, e3);
         }
     };
     std::sort(live.begin(), live.end(), [](const Item* a, const Item* b) { return a->wall < b->wall; });
@@ -136,8 +137,8 @@ bool moveToTrash(const std::string& path, const std::string& trashDir, int64_t n
     auto moveOne = [&](const fs::path& src) -> bool {
         fs::path dst = dir / src.filename();
         for (int k = 2; fs::exists(dst, ec) && k < 1000; k++) dst = dir / (src.stem().string() + "_" + std::to_string(k) + src.extension().string());
-        fs::rename(src, dst, ec);
-        if (ec) { fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec); if (!ec) fs::remove(src, ec); }
+        dect2::saveRename(src, dst, ec);
+        if (ec) { dect2::saveCopyFile(src, dst, fs::copy_options::overwrite_existing, ec); if (!ec) dect2::saveRemove(src, ec); }
         return !ec;
     };
     const bool ok = moveOne(p);
@@ -156,10 +157,10 @@ int purgeTrash(const std::string& trashDir, int days, int64_t nowMs) {
         std::error_code e2;
         if (it->is_directory(e2)) { dirs.push_back(it->path()); continue; }
         if (!it->is_regular_file(e2)) continue;
-        if (fileMs(it->last_write_time(e2)) < cutoff) { if (fs::remove(it->path(), e2)) n++; }
+        if (fileMs(it->last_write_time(e2)) < cutoff) { if (dect2::saveRemove(it->path(), e2)) n++; }
     }
     std::sort(dirs.begin(), dirs.end(), [](const fs::path& a, const fs::path& b) { return a.string().size() > b.string().size(); });
-    for (const fs::path& d : dirs) { std::error_code e3; if (fs::is_empty(d, e3) && !e3) fs::remove(d, e3); }
+    for (const fs::path& d : dirs) { std::error_code e3; if (fs::is_empty(d, e3) && !e3) dect2::saveRemove(d, e3); }
     return n;
 }
 

@@ -65,7 +65,7 @@ public:
             if (inet_pton(AF_INET, cfg_.host.empty() ? "127.0.0.1" : cfg_.host.c_str(), &to_.sin_addr) != 1) {
                 addrinfo hints{}, *res = nullptr;
                 hints.ai_family = AF_INET; hints.ai_socktype = SOCK_DGRAM;
-                if (getaddrinfo(cfg_.host.c_str(), nullptr, &hints, &res) != 0 || !res) { err = "the address \"" + cfg_.host + "\" was not found"; return false; }
+                if (dect2::netgate::resolve(cfg_.host.c_str(), nullptr, &hints, &res) != 0 || !res) { err = "the address \"" + cfg_.host + "\" was not found"; return false; }
                 to_.sin_addr = ((sockaddr_in*)res->ai_addr)->sin_addr;
                 freeaddrinfo(res);
             }

@@ -5,6 +5,7 @@
 // TV channel scan (DVB / ATSC / ISDB-T / DTMB), the experimental scanner's hit log, the VOR fix radials and the last weather fax picture. Saved beside the engine's files in <data folder>/results
 // (app-<name>.bin, results_io.h format: a file of another build is discarded) every 30 s and at exit, loaded at start; the interface
 // thread only. Each list is emptied by its own Clear.
+#include "dect2/common/incognito.h"
 #include "../app.h"
 #include "../platform/platform.h"
 #include "dect2/results/results_io.h"
@@ -73,7 +74,7 @@ void appResultsLoad(App& a) {
         if (s.load(a, blob)) { gHash[s.name] = dect2::results::detail::fnv1a(blob); continue; }
         f.close();
         std::error_code ec;
-        std::filesystem::remove(p, ec);
+        dect2::saveRemove(p, ec);
         a.engine.log(std::string("results: the saved ") + s.name + " list is from another version and was discarded");
     }
 }
@@ -93,13 +94,13 @@ void appResultsSave(App& a, bool now) {
         std::filesystem::path tmp = p;
         tmp += ".tmp";
         {
-            std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+            dect2::SaveStream f(tmp, std::ios::binary | std::ios::trunc);
             if (!f) continue;
             f.write(blob.data(), (std::streamsize)blob.size());
             if (!f) continue;
         }
-        std::filesystem::rename(tmp, p, ec);
-        if (ec) { std::filesystem::remove(tmp, ec); continue; }
+        dect2::saveRename(tmp, p, ec);
+        if (ec) { dect2::saveRemove(tmp, ec); continue; }
         gHash[s.name] = h;
     }
 }

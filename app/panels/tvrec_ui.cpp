@@ -4,6 +4,7 @@
 // The TV recorder in the interface: the programme guide grid (Guide tab), scheduled recordings and the recordings list (Recordings tab), and the
 // timeshift / playback bar of the Player tab. The work is in core/src/tv (epg, recorder, timeshift, playback); this file keeps the state, feeds it from
 // the engine's packet tap and draws it.
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/diag.h"
 #include "../app.h"
@@ -942,7 +943,7 @@ void tvRecordingsTab(App& a) {
                     const std::string dst = saveFileDialog((std::filesystem::path(e.tsPath).filename().string()).c_str());
                     if (!dst.empty()) {
                         std::error_code ec;
-                        std::filesystem::copy_file(u8file(e.tsPath), u8file(dst), std::filesystem::copy_options::overwrite_existing, ec);
+                        dect2::saveCopyFile(u8file(e.tsPath), u8file(dst), std::filesystem::copy_options::overwrite_existing, ec);
                         s.msg = ec ? "export failed: " + ec.message() : "exported to " + dst; s.msgT = t;
                     }
                 }

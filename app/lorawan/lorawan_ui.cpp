@@ -4,6 +4,7 @@
 // LoRaWAN (all channels) screens: the frame table (time, channel, SF, type, DevAddr, FCnt, FPort, level, SNR, MAC commands, payload bytes), the device list,
 // the channel list of the plan with its counters, the plan and options. LoRaWAN FSK frames (DR7, lorawan_fsk.h) are in the same table, marked "FSK DR7". Receive only: the payloads are encrypted with the devices' session keys
 // and are shown as bytes unless you import your own keys (Voice keys window); nothing is sent. "Level" is dB below full scale, not calibrated to dBm.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "ui/kit/export.h"
 #include "dect2/automation/rules.h"
@@ -107,7 +108,7 @@ void exportFrames(const dect2::LorawanTelemetry& t, const std::vector<size_t>& r
     const std::string name = "lorawan_frames_" + isoUtc((int64_t)std::time(nullptr)).substr(0, 10) + ".csv";
     const std::string p = saveFileDialog(name.c_str());
     if (p.empty()) return;
-    std::ofstream f(dect2::u8file(p), std::ios::binary);
+    dect2::SaveStream f(dect2::u8file(p), std::ios::binary);
     if (f) { f << framesCsv(t, rows); f.close(); }
     S.msg = f ? std::to_string(rows.size()) + " frames saved to " + p : "could not write " + p;
 }

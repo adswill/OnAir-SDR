@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/iono/iono_obs.h"
 
 #include <algorithm>
@@ -238,12 +239,12 @@ bool loadFile(const std::string& path, std::vector<Obs>& out) {
 bool saveFile(const std::string& path, const std::vector<Obs>& v) {
     const std::string tmp = path + ".tmp";
     {
-        std::ofstream f(tmp, std::ios::trunc);
+        dect2::SaveStream f(tmp, std::ios::trunc);
         if (!f) return false;
         for (const Obs& o : v) f << toLine(o) << '\n';
         if (!f) return false;
     }
-    return std::rename(tmp.c_str(), path.c_str()) == 0;
+    return dect2::saveRenameC(tmp.c_str(), path.c_str()) == 0;
 }
 std::string exportCsv(const std::vector<Obs>& v) {
     std::string s = "utc,freq_hz,band,source,snr_db,rx_lat,rx_lon,tx_lat,tx_lon,distance_km,bearing_deg,id\n";

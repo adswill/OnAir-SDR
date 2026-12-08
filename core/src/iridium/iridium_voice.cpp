@@ -1,5 +1,6 @@
 // Iridium voice calls (iridium_voice.h). Clean-room: only the frame layout the public iridium-toolkit descriptions give; the vocoder is the
 // user's plug-in (id "iridium", codec_registry.h).
+#include "dect2/common/incognito.h"
 #include "dect2/iridium/iridium_voice.h"
 #include "dect2/audio/audioout.h"
 #include "dect2/codec/codec_registry.h"
@@ -89,7 +90,7 @@ struct IridiumVoice::Impl {
         char name[160];
         snprintf(name, sizeof name, "/iridium-call-%03d-%.3fMHz-%s.wav", k.c.id, k.c.freqHz / 1e6, k.c.downlink ? "down" : "up");
         const std::string path = recDir + name;
-        FILE* f = fopen(path.c_str(), "wb");
+        FILE* f = dect2::saveFopen(path.c_str(), "wb");
         if (!f) { k.c.warning = "The recording could not be written: " + path; return; }
         auto u32 = [&](uint32_t v) { for (int i = 0; i < 4; i++) fputc(int((v >> (8 * i)) & 255), f); };
         auto u16 = [&](uint16_t v) { fputc(v & 255, f); fputc(v >> 8, f); };
@@ -100,7 +101,7 @@ struct IridiumVoice::Impl {
         for (int16_t s : k.pcm) u16(uint16_t(s));
         const bool wrote = fflush(f) == 0 && !ferror(f);
         fclose(f);
-        if (!wrote) { std::remove(path.c_str()); k.c.warning = "The recording could not be written (disk full?): " + path; return; }
+        if (!wrote) { dect2::saveRemoveC(path.c_str()); k.c.warning = "The recording could not be written (disk full?): " + path; return; }
         k.c.file = path;
         k.c.wallEnd = int64_t(std::time(nullptr));
     }

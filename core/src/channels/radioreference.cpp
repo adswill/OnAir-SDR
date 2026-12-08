@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // RadioReference import. See radioreference.h.
+#include "dect2/net/netgate.h"
+#include "dect2/common/incognito.h"
 #include "dect2/channels/radioreference.h"
 #include "dect2/common/xmlmini.h"
 #include <algorithm>
@@ -217,10 +219,11 @@ RrTransport rrCurlTransport() {
         r.err = "not available on this platform";
         return r;
 #else
+        if (!dect2::netgate::urlAllowed(url)) { r.err = "incognito: nothing is sent"; return r; }
         const char* t = getenv("TMPDIR"); if (!t) t = getenv("TEMP"); if (!t) t = "/tmp";
         const std::string stem = std::string(t) + "/onair_rr_" + std::to_string((long long)time(nullptr)) + "_" + std::to_string(rand());
         const std::string outF = stem + ".out", codeF = stem + ".code", inF = stem + ".in";
-        { std::ofstream f(inF, std::ios::binary); f << body; }   // the request holds the password: a private temp file, removed below, never argv
+        { dect2::SaveStream f(inF, std::ios::binary); f << body; }   // the request holds the password: a private temp file, removed below, never argv
         std::string cfg = "silent\nshow-error\nproto = \"=https\"\nmax-time = 45\nconnect-timeout = 15\nmax-filesize = 8388608\n";
         cfg += "url = \"" + url + "\"\nheader = \"Content-Type: text/xml; charset=utf-8\"\nheader = \"SOAPAction: " + action + "\"\nheader = \"User-Agent: OnAir-radioreference\"\n";
         cfg += "data-binary = \"@" + inF + "\"\noutput = \"" + outF + "\"\nwrite-out = \"%output{" + codeF + "}%{http_code}\"\n";
@@ -229,7 +232,7 @@ RrTransport rrCurlTransport() {
 #else
         FILE* p = popen("curl --config - >/dev/null 2>&1", "w");
 #endif
-        if (!p) { std::remove(inF.c_str()); r.err = "curl not available"; return r; }
+        if (!p) { dect2::saveRemoveC(inF.c_str()); r.err = "curl not available"; return r; }
         fwrite(cfg.data(), 1, cfg.size(), p);
         pclose(p);
         std::ifstream cf(codeF), of(outF, std::ios::binary);
@@ -237,7 +240,7 @@ RrTransport rrCurlTransport() {
         r.status = atoi(code.c_str());
         std::ostringstream ss; ss << of.rdbuf(); r.body = ss.str();
         if (!r.status) r.err = "connection failed";
-        std::remove(outF.c_str()); std::remove(codeF.c_str()); std::remove(inF.c_str());
+        dect2::saveRemoveC(outF.c_str()); dect2::saveRemoveC(codeF.c_str()); dect2::saveRemoveC(inF.c_str());
         return r;
 #endif
     };

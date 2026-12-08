@@ -4,6 +4,7 @@
 // Spectrum analyser screens: the sweep controls (range and presets, resolution, gains, averaging), one wide chart with live, peak-hold
 // and averaged traces or a persistence display, the band allocations in a strip above the chart (height from the font), a hover read-out, a marker and a delta marker,
 // the waterfall of the sweeps below, and CSV export of the current sweep.
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "app.h"
 #include "dect2/specan/burst_monitor.h"
@@ -403,7 +404,7 @@ void controls(App& a) {
     }
     if (S.autoKeep > 0 && !S.autoBusy.load()) {   // trim the oldest of the files this run wrote
         std::lock_guard<std::mutex> lk(autoMu());
-        while ((int)S.autoFiles.size() > S.autoKeep) { std::error_code ec; std::filesystem::remove(S.autoFiles.front(), ec); S.autoFiles.erase(S.autoFiles.begin()); }
+        while ((int)S.autoFiles.size() > S.autoKeep) { std::error_code ec; dect2::saveRemove(S.autoFiles.front(), ec); S.autoFiles.erase(S.autoFiles.begin()); }
     }
     if (range || other || !S.applied) { if (S.hiMhz < S.loMhz + 0.1f) S.hiMhz = S.loMhz + 0.1f; pushSettings(a, range); S.applied = true; }
 }

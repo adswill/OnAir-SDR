@@ -6,6 +6,7 @@
 // A data collection platform (river gauge, weather station, tide gauge, buoy) sends a short report on its own 1.5 kHz channel; the 8-hex-digit address
 // is a BCH-protected code. Reports can be appended to a CSV file for unattended runs.
 // The same screens serve the Meteosat HRDCP mode (family 700, hrdcp_live.h): its messages use the same report type with the HRDCP fields set.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "dect2/goesdcs/goesdcs_live.h"
 #include "dect2/goesdcs/hrdcp_live.h"
@@ -110,7 +111,7 @@ void importNames() {
     if (in) ss << in.rdbuf();
     dect2::dcs::StationNames t;
     if (!in || !t.loadText(ss.str())) { gNamesErr = true; gNamesMsg = tr("No platform rows found: use address, name, lat, lon, agency."); return; }
-    std::ofstream out(fsPath(namesFile()), std::ios::binary);
+    dect2::SaveStream out(fsPath(namesFile()), std::ios::binary);
     out << ss.str();
     gNames = std::move(t);
     gNamesLoaded = true;

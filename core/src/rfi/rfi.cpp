@@ -3,6 +3,7 @@
 
 // Interference hunter: see include/dect2/rfi/rfi.h and docs/rfi-hunter.md. Original code, written from the general shape of the problem
 // (spur picking against a running median, regular-grid fitting, rules of thumb for what typical interferers look like).
+#include "dect2/common/incognito.h"
 #include "dect2/rfi/rfi.h"
 #include <algorithm>
 #include <cmath>
@@ -476,7 +477,7 @@ static const char* alertTypeName(Alert::Type t) {
 }
 
 bool Monitor::exportLogCsv(const std::string& path, std::string& err) const {
-    FILE* f = fopen(path.c_str(), "w");
+    FILE* f = dect2::saveFopen(path.c_str(), "w");
     if (!f) { err = "cannot write " + path; return false; }
     fprintf(f, "unix_time,event,freq_hz,bandwidth_hz,level_db,source,confidence,comb_spacing_hz,comb_teeth\n");
     for (const Alert& a : log_)
@@ -486,7 +487,7 @@ bool Monitor::exportLogCsv(const std::string& path, std::string& err) const {
 }
 
 bool Monitor::exportFloorCsv(const std::string& path, std::string& err) const {
-    FILE* f = fopen(path.c_str(), "w");
+    FILE* f = dect2::saveFopen(path.c_str(), "w");
     if (!f) { err = "cannot write " + path; return false; }
     fprintf(f, "unix_time,floor_dbfs,change_vs_baseline_db\n");
     for (const FloorPoint& p : hist_) fprintf(f, "%.0f,%.2f,%.2f\n", p.time, p.floorDb, p.deltaDb);
@@ -577,7 +578,7 @@ static std::string isoTime(double t) {
 }
 
 bool Walk::exportCsv(const std::string& path, std::string& err) const {
-    FILE* f = fopen(path.c_str(), "w");
+    FILE* f = dect2::saveFopen(path.c_str(), "w");
     if (!f) { err = "cannot write " + path; return false; }
     fprintf(f, "time_utc,unix_time,latitude,longitude,power_dbfs,level_db,floor_dbfs,strongest_spur_hz,strongest_spur_db,source\n");
     for (const Reading& r : rd_) {
@@ -589,7 +590,7 @@ bool Walk::exportCsv(const std::string& path, std::string& err) const {
 }
 
 bool Walk::exportGpx(const std::string& path, std::string& err) const {
-    FILE* f = fopen(path.c_str(), "w");
+    FILE* f = dect2::saveFopen(path.c_str(), "w");
     if (!f) { err = "cannot write " + path; return false; }
     fprintf(f, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"OnAir SDR interference hunter\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n");
     for (const Reading& r : rd_) {

@@ -1,3 +1,4 @@
+#include "dect2/common/incognito.h"
 #include "dect2/transcribe/transcript.h"
 #include "dect2/acars/acars_log.h"
 #include "dect2/common/u8file.h"
@@ -277,8 +278,8 @@ void TranscriptStore::rewriteLocked() {
     for (const auto& e : v_) { const std::string l = transcriptToJson(e) + "\n"; fwrite(l.data(), 1, l.size(), f); }
     fclose(f);
     std::error_code ec;
-    std::filesystem::rename(u8file(tmp), u8file(path_), ec);
-    if (ec) std::filesystem::remove(u8file(tmp), ec);
+    dect2::saveRename(u8file(tmp), u8file(path_), ec);
+    if (ec) dect2::saveRemove(u8file(tmp), ec);
 }
 
 bool TranscriptStore::attachFile(const std::string& path, std::string* err) {

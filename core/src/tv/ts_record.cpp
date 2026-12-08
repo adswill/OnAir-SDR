@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/tv/ts_record.h"
 #include "dect2/common/u8file.h"
@@ -11,6 +12,7 @@
 namespace dect2 {
 
 bool TsWriter::open(const std::string& path, size_t maxQueueBytes) {
+    if (!dect2::incognito::maySave()) return false;
     close();
     FILE* f = u8fopen(path, "wb");
     if (!f) { DIAG_ERROR(606687, "The transport stream recording file %s could not be created, so nothing is recorded to it.", path.c_str()); return false; }

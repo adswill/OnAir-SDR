@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The community plugin marketplace client (see core/include/dect2/pstore/market.h and docs/PLUGIN-MARKETPLACE-4.0.md).
+#include "dect2/common/incognito.h"
 #include "dect2/pstore/market.h"
 #include "dect2/automation/json_mini.h"
 #include "dect2/plugin/zip.h"
@@ -37,9 +38,9 @@ bool writeFile(const fs::path& p, const std::string& data, bool priv) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
     const fs::path t = p.string() + ".tmp";
-    { std::ofstream f(t, std::ios::binary | std::ios::trunc); if (!f) return false; f << data; if (!f) return false; }
+    { dect2::SaveStream f(t, std::ios::binary | std::ios::trunc); if (!f) return false; f << data; if (!f) return false; }
     if (priv) fs::permissions(t, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace, ec);
-    fs::rename(t, p, ec);
+    dect2::saveRename(t, p, ec);
     return !ec;
 }
 bool isHexN(const std::string& s, size_t n) {
@@ -91,9 +92,9 @@ bool packageManifest(const plugin::ZipReader& z, const plugin::ZipEntry*& mf, st
 }
 bool copyTree(const fs::path& from, const fs::path& to) {
     std::error_code ec;
-    fs::remove_all(to, ec);
+    dect2::saveRemoveAll(to, ec);
     fs::create_directories(to.parent_path(), ec);
-    fs::copy(from, to, fs::copy_options::recursive, ec);
+    dect2::saveCopy(from, to, fs::copy_options::recursive, ec);
     return !ec;
 }
 } // namespace
@@ -204,7 +205,7 @@ struct Market::Impl {
         const bool parsed = aj::parse(r.body, out, pe) && out.type == aj::Value::Obj;
         if (r.status < 200 || r.status > 299) {
             setError(parsed && !out.str("error").empty() ? out.str("error").substr(0, 400) : "The marketplace answered HTTP " + std::to_string(r.status) + ".");
-            if (r.status == 401) { std::lock_guard<std::mutex> lk(mu); token.clear(); login.clear(); std::error_code ec; fs::remove(path("session.json"), ec); }
+            if (r.status == 401) { std::lock_guard<std::mutex> lk(mu); token.clear(); login.clear(); std::error_code ec; dect2::saveRemove(path("session.json"), ec); }
             return false;
         }
         if (!parsed) { setError("the marketplace sent an answer that is not JSON"); return false; }
@@ -397,7 +398,7 @@ Result Market::install(const std::string& id, bool confirmedUnreviewed, const st
     const bool backedUp = have && fs::exists(live) && copyTree(live, backup);
     auto rollBack = [&](const std::string& reason) {
         std::error_code ec;
-        if (backedUp) { fs::remove_all(live, ec); copyTree(backup, live); p_->mgr->scan(); }
+        if (backedUp) { dect2::saveRemoveAll(live, ec); copyTree(backup, live); p_->mgr->scan(); }
         r.error = "Not installed: " + reason + (backedUp ? " The previous version was kept." : "");
         return r;
     };
@@ -405,7 +406,7 @@ Result Market::install(const std::string& id, bool confirmedUnreviewed, const st
     if (!p_->mgr->installBytes(pkg, installedId, err)) return rollBack(err + ".");
     plugin::Entry now;
     if (!p_->mgr->find(id, now) || !now.valid || now.m.version != ver.version) return rollBack("the installed plugin did not check out.");
-    { std::error_code ec; fs::remove_all(backup, ec); }
+    { std::error_code ec; dect2::saveRemoveAll(backup, ec); }
     { std::lock_guard<std::mutex> lk(p_->mu); p_->installed[id] = ver.version; p_->saveState(); }
     r.ok = true; r.version = ver.version;
     return r;
@@ -449,7 +450,7 @@ void Market::signOut() {
     std::lock_guard<std::mutex> lk(p_->mu);
     p_->token.clear(); p_->login.clear();
     std::error_code ec;
-    fs::remove(p_->path("session.json"), ec);
+    dect2::saveRemove(p_->path("session.json"), ec);
 }
 bool Market::mine(std::vector<MarketItem>& out) {
     out.clear();

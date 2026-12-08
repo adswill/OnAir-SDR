@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/integrations/integrations.h"
 #include "../net/netcompat.h"
 #include "dect2/integrations/commands.h"
@@ -520,11 +521,11 @@ struct Hub::Impl {
             std::ifstream probe(j.path, std::ios::binary | std::ios::ate);
             if (probe && (long long)probe.tellg() > (long long)j.maxMegabytes * 1024 * 1024) {
                 probe.close();
-                std::remove((j.path + ".1").c_str());
-                std::rename(j.path.c_str(), (j.path + ".1").c_str());
+                dect2::saveRemoveC((j.path + ".1").c_str());
+                dect2::saveRenameC(j.path.c_str(), (j.path + ".1").c_str());
             }
         }
-        std::ofstream o(j.path, std::ios::binary | std::ios::app);
+        dect2::SaveStream o(j.path, std::ios::binary | std::ios::app);
         std::lock_guard<std::mutex> lk(mu);
         if (!o) { st.jsonlStatus = "cannot write the file"; return; }
         o << line << '\n';

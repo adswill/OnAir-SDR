@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Records board: see records_ui.h.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "adsb/records_ui.h"
 #include "dect2/common/records.h"
@@ -28,7 +29,7 @@ void load() {
 void save() {
     std::error_code ec;
     fs::create_directories(file().parent_path(), ec);
-    std::ofstream o(file(), std::ios::binary | std::ios::trunc);
+    dect2::SaveStream o(file(), std::ios::binary | std::ios::trunc);
     o << B.b.serialize();
     B.b.clearDirty();
 }

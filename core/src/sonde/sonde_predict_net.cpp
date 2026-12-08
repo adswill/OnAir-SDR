@@ -1,5 +1,6 @@
 // Wind forecasts for the landing prediction (sonde_predict.h): Open-Meteo pressure-level winds of the GFS model (https://open-meteo.com,
 // data CC BY 4.0, GFS from NOAA, public domain), parsed into ForecastWinds, fetched in the background and cached as files.
+#include "dect2/common/incognito.h"
 #include "dect2/sonde/sonde_predict.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/timecompat.h"
@@ -189,7 +190,7 @@ bool SondeWindFetcher::request(const std::vector<std::pair<double, double>>& pts
         if (ok && !dir.empty()) {
             std::error_code ec;
             std::filesystem::create_directories(u8p(dir), ec);
-            std::ofstream of(u8p(dir + "/" + key + ".json"), std::ios::binary);
+            dect2::SaveStream of(u8p(dir + "/" + key + ".json"), std::ios::binary);
             if (of) of << body;
         }
         w.fetchedUnix = systemNowSec();

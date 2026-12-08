@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/scan/learnwire.h"
 #include <cmath>
 #include <cstdio>
@@ -21,10 +22,10 @@ std::string learnLocationKey(bool positionSet, double lat, double lon, int regio
 }
 
 bool ScanLearn::save(const std::string& dir, const std::string& location, const std::string& serial) const {
-    std::ofstream a(at(dir, Learn::fileName(location, serial)));
+    dect2::SaveStream a(at(dir, Learn::fileName(location, serial)));
     if (!a) return false;
     learn.save(a, location, serial);
-    std::ofstream b(at(dir, SpurDb::fileName(serial)));
+    dect2::SaveStream b(at(dir, SpurDb::fileName(serial)));
     if (!b) return false;
     spurs.save(b, serial);
     return true;

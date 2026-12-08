@@ -3,6 +3,7 @@
 
 // DVB-NIP screens (receive only): the satellite lock lamps, the announcement documents (network and service information, service lists),
 // the files that arrive with a Save button, and the multicast sessions. The carrier controls are the DVB-S ones: symbol rate, Auto.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "gfx/gfx.h"
 #include "i18n/i18n.h"
@@ -125,7 +126,7 @@ void filesView(App& a) {
                 if (a.engine.dvbnip().fileData(f.location, data)) {
                     const std::string path = plat::saveFileDialog(name.c_str());
                     if (!path.empty()) {
-                        std::ofstream o(path, std::ios::binary);
+                        dect2::SaveStream o(path, std::ios::binary);
                         o.write((const char*)data.data(), (std::streamsize)data.size());
                         S.note = o ? std::string(tr("Saved")) + ": " + path : std::string(tr("Could not write")) + ": " + path;
                     }

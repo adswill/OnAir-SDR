@@ -51,7 +51,7 @@ bool Sender::configure(const std::string& host, int port) {
     netInit();
     addrinfo hints{}; hints.ai_family = AF_INET; hints.ai_socktype = SOCK_DGRAM;
     addrinfo* res = nullptr;
-    if (getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) { d.err = "cannot find " + host; if (res) freeaddrinfo(res); return false; }
+    if (dect2::netgate::resolve(host.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) { d.err = "cannot find " + host; if (res) freeaddrinfo(res); return false; }
     std::memcpy(&d.to, res->ai_addr, sizeof d.to); freeaddrinfo(res);
     d.s = socket(AF_INET, SOCK_DGRAM, 0);
     if (d.s == kBadSock) { d.err = "cannot open a socket"; return false; }

@@ -5,6 +5,7 @@
 // art; Data: the large objects and the other data services; Signal: the receiver's figures), the program list on the right, the status
 // lamps, the analysis row (constellation, MER, P1 frames), the Receiver tab and the options of the test signal. HD Radio sound is HDC, a
 // patented codec that OnAir does not ship: with the user's own patched FAAD2 the program selected on the right is played (hdr_hdc.h).
+#include "dect2/common/incognito.h"
 #include "dect2/hdr/hdr_maps.h"
 #include "dect2/common/png.h"
 #include <map>
@@ -136,7 +137,7 @@ const Pic* picture(App& a, const HdrLotInfo& l) {
         char name[64];
         snprintf(name, sizeof name, "/hdradio_%04X_%d.%s", l.port, l.lot, bytes[0] == 0xFF ? "jpg" : "img");
         const std::string path = plat::cacheDir() + name;
-        { std::ofstream f(path, std::ios::binary); f.write((const char*)bytes.data(), (std::streamsize)bytes.size()); }
+        { dect2::SaveStream f(path, std::ios::binary); f.write((const char*)bytes.data(), (std::streamsize)bytes.size()); }
         if (!plat::decodeImage(path, w, h, px) || w <= 0 || h <= 0 || w > 2048 || h > 2048) return nullptr;
     }
     if (!p.img || p.w != w || p.h != h) { delete p.img; p.img = gGfx->createImage(w, h, 0xFF000000u); }

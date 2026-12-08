@@ -130,11 +130,11 @@ struct Stream::Impl {
         if (inet_pton(AF_INET, u.host.c_str(), &grp) == 1) multicast = (ntohl(grp.s_addr) >> 28) == 0xE;
         else if (!u.host.empty() && u.host != "@" ) {
             addrinfo hints{}, *res = nullptr; hints.ai_family = AF_INET;
-            if (getaddrinfo(u.host.c_str(), nullptr, &hints, &res) == 0 && res) { grp = ((sockaddr_in*)res->ai_addr)->sin_addr; multicast = (ntohl(grp.s_addr) >> 28) == 0xE; freeaddrinfo(res); }
+            if (dect2::netgate::resolve(u.host.c_str(), nullptr, &hints, &res) == 0 && res) { grp = ((sockaddr_in*)res->ai_addr)->sin_addr; multicast = (ntohl(grp.s_addr) >> 28) == 0xE; freeaddrinfo(res); }
             else { sockClose(s); return "cannot find the address " + u.host; }
         }
         a.sin_addr.s_addr = multicast ? htonl(INADDR_ANY) : (u.host.empty() || u.host == "@" || ntohl(grp.s_addr) == 0 ? htonl(INADDR_ANY) : grp.s_addr);
-        if (bind(s, (sockaddr*)&a, sizeof a) != 0) { sockClose(s); return "cannot listen on UDP port " + std::to_string(u.port) + " (is another program using it?)"; }
+        if (dect2::netgate::bind(s, (sockaddr*)&a, sizeof a) != 0) { sockClose(s); return "cannot listen on UDP port " + std::to_string(u.port) + " (is another program using it?)"; }
         if (multicast) {
             ip_mreq m{}; m.imr_multiaddr = grp;
             if (!opt.multicastIface.empty()) inet_pton(AF_INET, opt.multicastIface.c_str(), &m.imr_interface); else m.imr_interface.s_addr = htonl(INADDR_ANY);

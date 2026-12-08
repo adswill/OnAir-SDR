@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Elektro-L N3 / N4 / N5 HRIT / LRIT screens: the same xRIT product list as GOES, with satellite and link presets.
+#include "dect2/common/incognito.h"
 #include "ui/kit/mode_panel.h"
 #include "app.h"
 #include "panels/gallery.h"
@@ -86,7 +87,7 @@ std::shared_ptr<Product> selected(const GoesTelemetry& t) {
 }
 
 bool writeFile(const std::string& path, const uint8_t* d, size_t n) {
-    std::ofstream o(std::filesystem::path(reinterpret_cast<const uint8_t*>(path.c_str()) ? reinterpret_cast<const char8_t*>(path.c_str()) : u8""), std::ios::binary);
+    dect2::SaveStream o(std::filesystem::path(reinterpret_cast<const uint8_t*>(path.c_str()) ? reinterpret_cast<const char8_t*>(path.c_str()) : u8""), std::ios::binary);
     if (!o) return false;
     o.write((const char*)d, (std::streamsize)n);
     return (bool)o;

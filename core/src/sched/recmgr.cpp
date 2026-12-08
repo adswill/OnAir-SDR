@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/sched/recmgr.h"
 #include "dect2/common/diag.h"
 #include "dect2/automation/json_mini.h"
@@ -375,7 +376,7 @@ static bool copyRange(const std::string& src, const std::string& dst, uint64_t o
     }
     fclose(in);
     if (fclose(out) != 0 && ok) { err = "write failed"; ok = false; }
-    if (!ok) { std::error_code ec; fs::remove(u8file(dst), ec); }
+    if (!ok) { std::error_code ec; dect2::saveRemove(u8file(dst), ec); }
     return ok;
 }
 
@@ -511,14 +512,14 @@ bool convertIq(const std::string& src, const std::string& sf, const std::string&
     }
     fclose(in);
     if (fclose(out) != 0 && ok) { err = "write failed"; ok = false; }
-    if (!ok) { std::error_code ec; fs::remove(u8file(dst), ec); }
+    if (!ok) { std::error_code ec; dect2::saveRemove(u8file(dst), ec); }
     return ok;
 }
 
 bool copyFile(const std::string& src, const std::string& dst, std::string& err) {
     std::error_code ec;
     if (fs::exists(u8file(dst), ec)) { err = "the target exists: " + dst; return false; }
-    fs::copy_file(u8file(src), u8file(dst), ec);
+    dect2::saveCopyFile(u8file(src), u8file(dst), ec);
     if (ec) { err = ec.message(); return false; }
     return true;
 }
@@ -546,8 +547,8 @@ bool renameEntry(const Entry& e, const std::string& base, std::string& newPath, 
     }
     size_t done = 0;
     for (auto& m : moves) {
-        fs::rename(m.first, m.second, ec);
-        if (ec) { err = ec.message(); for (size_t i = 0; i < done; i++) fs::rename(moves[i].second, moves[i].first, ec); return false; }
+        dect2::saveRename(m.first, m.second, ec);
+        if (ec) { err = ec.message(); for (size_t i = 0; i < done; i++) dect2::saveRename(moves[i].second, moves[i].first, ec); return false; }
         done++;
     }
     newPath = moves[0].second.string();
@@ -572,11 +573,11 @@ void writeJournal(const std::string& d, const std::vector<TrashItem>& items) {
 }
 bool moveFile(const fs::path& a, const fs::path& b, std::string& err) {
     std::error_code ec;
-    fs::rename(a, b, ec);
+    dect2::saveRename(a, b, ec);
     if (!ec) return true;
-    fs::copy_file(a, b, fs::copy_options::none, ec);   // another volume
+    dect2::saveCopyFile(a, b, fs::copy_options::none, ec);   // another volume
     if (ec) { err = ec.message(); return false; }
-    fs::remove(a, ec);
+    dect2::saveRemove(a, ec);
     return true;
 }
 }  // namespace
@@ -621,7 +622,7 @@ bool restoreFromTrash(const std::string& dir, const std::string& group, std::str
         fs::create_directories(u8file(t.original).parent_path(), ec);
         if (!moveFile(u8file(t.stored), u8file(t.original), err)) return false;
     }
-    fs::remove(u8file(dir) / group, ec);
+    dect2::saveRemove(u8file(dir) / group, ec);
     writeJournal(dir, rest);
     return true;
 }
@@ -633,8 +634,8 @@ uint64_t purgeTrash(const std::string& dir, int days, int64_t now) {
     for (auto& t : items) {
         if (days > 0 && t.when > now - (int64_t)days * 86400) { keep.push_back(t); continue; }
         freed += fileSize(t.stored);
-        fs::remove(u8file(t.stored), ec);
-        fs::remove(u8file(t.stored).parent_path(), ec);   // only when empty
+        dect2::saveRemove(u8file(t.stored), ec);
+        dect2::saveRemove(u8file(t.stored).parent_path(), ec);   // only when empty
     }
     writeJournal(dir, keep);
     return freed;

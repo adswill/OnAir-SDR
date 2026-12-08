@@ -7,6 +7,7 @@
 // A synchronous fetch blocks its thread, so it is for worker threads only: the page's main thread is refused (code -3). While the
 // request is in flight the browser gives no progress and no abort, so tick() and cancel are used before and after it, not during.
 
+#include "dect2/common/incognito.h"
 #if defined(__EMSCRIPTEN__)
 #include "http_web.h"
 #include <emscripten/fetch.h>
@@ -190,7 +191,7 @@ int webCurl(const std::vector<std::string>& args, std::string* out, const std::a
     int rc = fetchOnce(r, rep, cancel);
     tick();
     if (rc == 0 && !r.outFile.empty()) {
-        std::ofstream o(r.outFile, std::ios::binary | std::ios::trunc);
+        dect2::SaveStream o(r.outFile, std::ios::binary | std::ios::trunc);
         if (!o.write(rep.body.data(), (std::streamsize)rep.body.size())) rc = kWriteError;
     }
     else if (rc == 0 && out) {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/packs/packs.h"
 #include <algorithm>
@@ -240,12 +241,12 @@ bool PackManager::writeRecord(const Pack& p, const std::vector<PackFile>& files,
     fs::create_directories(u8file(metaDir()), ec);
     const std::string path = recPath(metaDir(), p.id), tmp = path + ".part";
     {
-        std::ofstream o(u8file(tmp), std::ios::binary | std::ios::trunc);
+        dect2::SaveStream o(u8file(tmp), std::ios::binary | std::ios::trunc);
         o << (long long)std::time(nullptr) << "\t" << bytes << "\t" << (p.root == Root::Cache ? "cache" : "data") << "\n";
         for (size_t i = 0; i < files.size(); i++) o << files[i].rel << "\t" << hashes[i] << "\n";
         if (!o) return false;
     }
-    fs::rename(u8file(tmp), u8file(path), ec);
+    dect2::saveRename(u8file(tmp), u8file(path), ec);
     return !ec;
 }
 
@@ -290,13 +291,13 @@ void PackManager::run(Pack p) {
             done += have; doneBytes_ = done; doneFiles_ = (long)i + 1;
             continue;
         }
-        fs::remove(u8file(part), ec);
+        dect2::saveRemove(u8file(part), ec);
         const uint64_t maxB = f.bytes ? f.bytes + (f.bytes >> 6) + 4096 : (p.tiles ? (4u << 20) : (1024ull << 20));
         int rc = 0;
         for (int attempt = 0; attempt < 3; attempt++) {   // a short network hiccup or a busy server should not fail the pack
             if (attempt > 0) {
                 for (int w = 0; w < 20 && !cancel_; w++) std::this_thread::sleep_for(std::chrono::milliseconds(100 * attempt));
-                fs::remove(u8file(part), ec);
+                dect2::saveRemove(u8file(part), ec);
             }
             if (cancel_) break;
             rc = fetch_(f.url, part, maxB, cancel_, [&] {
@@ -306,17 +307,17 @@ void PackManager::run(Pack p) {
             });
             if (rc == 0 || rc == -1 || rc == 22) break;   // 22 = the server answered with an error (e.g. file not published): retrying will not help
         }
-        if (rc == -1 || cancel_) { fs::remove(u8file(part), ec); state_ = State::Cancelled; return; }
-        if (rc != 0) { fs::remove(u8file(part), ec); fail("download of " + f.rel + " failed: " + fetchErrorText(rc) + " (" + f.url + ")"); return; }
+        if (rc == -1 || cancel_) { dect2::saveRemove(u8file(part), ec); state_ = State::Cancelled; return; }
+        if (rc != 0) { dect2::saveRemove(u8file(part), ec); fail("download of " + f.rel + " failed: " + fetchErrorText(rc) + " (" + f.url + ")"); return; }
         const auto sz = fs::file_size(u8file(part), ec);
-        if (ec || sz == 0 || (f.bytes && sz != f.bytes)) { fs::remove(u8file(part), ec); fail(f.rel + ": the downloaded file has the wrong size, not used"); return; }
+        if (ec || sz == 0 || (f.bytes && sz != f.bytes)) { dect2::saveRemove(u8file(part), ec); fail(f.rel + ": the downloaded file has the wrong size, not used"); return; }
         if (!p.tiles) {
             const std::string h = sha256File(part);
-            if (!f.sha256.empty() && h != f.sha256) { fs::remove(u8file(part), ec); fail(f.rel + ": the SHA-256 does not match the expected one, deleted"); return; }
+            if (!f.sha256.empty() && h != f.sha256) { dect2::saveRemove(u8file(part), ec); fail(f.rel + ": the SHA-256 does not match the expected one, deleted"); return; }
             hashes[i] = h;
         }
-        fs::remove(u8file(dst), ec);
-        fs::rename(u8file(part), u8file(dst), ec);
+        dect2::saveRemove(u8file(dst), ec);
+        dect2::saveRename(u8file(part), u8file(dst), ec);
         if (ec) { fail("cannot move " + f.rel + " into place: " + ec.message()); return; }
         done += sz; doneBytes_ = done; doneFiles_ = (long)i + 1;
         if (p.tiles && gapMs_ > 0) std::this_thread::sleep_for(std::chrono::milliseconds(gapMs_));
@@ -362,13 +363,13 @@ bool PackManager::remove(const std::string& id) {
     while (std::getline(f, line)) {
         const auto c = splitTabs(line);
         if (c.empty() || !safeRel(c[0])) continue;
-        fs::remove(u8file(root(*p) + "/" + c[0]), ec);
+        dect2::saveRemove(u8file(root(*p) + "/" + c[0]), ec);
         // empty folders of tiles go too, up to the pack's own folder
         auto d = u8file(root(*p) + "/" + c[0]).parent_path();
-        for (int k = 0; p->tiles && k < 4 && !ec && fs::is_empty(d, ec) && !ec; k++) { fs::remove(d, ec); d = d.parent_path(); }
+        for (int k = 0; p->tiles && k < 4 && !ec && fs::is_empty(d, ec) && !ec; k++) { dect2::saveRemove(d, ec); d = d.parent_path(); }
     }
     f.close();
-    fs::remove(u8file(rp), ec);
+    dect2::saveRemove(u8file(rp), ec);
     return true;
 }
 

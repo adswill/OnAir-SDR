@@ -5,6 +5,7 @@
 // setting and per category, a marker for what differs from the default, and an Advanced foldout per category. The rows are in
 // settings_table.h; here each row is bound to the field that holds its value (the same fields the old menus use, saved by
 // app/state/prefs.cpp), so a row without a field is not shown. Docs: docs/SETTINGS.md.
+#include "dect2/common/incognito.h"
 #include "a11y_options.h"
 #include "dect2/audio/dolby_audio.h"
 #include "../app.h"
@@ -287,7 +288,7 @@ std::string profileText(App& a) {
     const size_t nl = e.find('\n');   // the "# OnAir settings" line: the profile has its own header
     return profileCompose(nl == std::string::npos ? e : e.substr(nl + 1), inputmap::exportText(inputmap::settings()));
 }
-bool writeFile(const std::string& path, const std::string& text) { std::ofstream f(dect2::u8file(path)); f << text; return (bool)f; }
+bool writeFile(const std::string& path, const std::string& text) { dect2::SaveStream f(dect2::u8file(path)); f << text; return (bool)f; }
 bool readFile(const std::string& path, std::string& text) { std::ifstream f(dect2::u8file(path)); if (!f) return false; std::stringstream ss; ss << f.rdbuf(); text = ss.str(); return true; }
 // apply a profile's text: the settings, then the keys when the file has them; the number of settings read (-1: not a profile)
 int applyProfile(App& a, const std::string& text) {
@@ -324,7 +325,7 @@ void profilesRow(App& a) {
     else {
         if (ImGui::Button(tr("Yes, delete it"))) {
             std::error_code ec;
-            std::filesystem::remove(u8p(profileDir() + "/" + names[(size_t)U.profSel] + kProfileExt), ec);
+            dect2::saveRemove(u8p(profileDir() + "/" + names[(size_t)U.profSel] + kProfileExt), ec);
             if (cur == names[(size_t)U.profSel]) plat::prefs().setS("settingsProfile", "");
             U.status = ec ? tr("Could not delete it") : tr("Profile deleted");
             U.profSel = -1; U.profDelAsk = false;
@@ -513,14 +514,14 @@ void customRow(App& a, const Info& i) {
             size_t n = 0;
             const std::vector<std::string> lines = a.engine.logSnapshot(n);
             const std::string path = plat::dataDir() + "/onair-log.txt";
-            std::ofstream f(dect2::u8file(path));
+            dect2::SaveStream f(dect2::u8file(path));
             for (const std::string& l : lines) f << l << "\n";
             U.status = f ? std::string(tr("Saved ")) + path : std::string(tr("Could not write ")) + path;
         }
     } else if (k == "exportImport") {
         const std::string path = settingsFilePath();
         if (ImGui::Button(tr("Export"))) {
-            std::ofstream f(dect2::u8file(path));
+            dect2::SaveStream f(dect2::u8file(path));
             f << exportAll(a);
             U.status = f ? std::string(tr("Exported to ")) + path : std::string(tr("Could not write ")) + path;
         }

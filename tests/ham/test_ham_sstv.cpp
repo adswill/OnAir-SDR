@@ -103,7 +103,7 @@ int main() {
         std::vector<uint8_t> pp(ppm.begin(), ppm.end()); pp.insert(pp.end(), src.rgb.begin(), src.rgb.end());
         CHECK(sstvLoadPicture(writeFile("onair_sstv_test.ppm", pp), c, err) && c.rgb == src.rgb, "PPM reads back (%s)", err.c_str());
         std::vector<uint8_t> junk = {0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3};
-        CHECK(!sstvDecodePicture(junk, a, err) && err.find("JPEG") != std::string::npos, "JPEG refused with a hint: %s", err.c_str());
+        CHECK(!sstvDecodePicture(junk, a, err) && err.find("cannot be decoded") != std::string::npos, "a damaged JPEG is refused: %s", err.c_str());
         CHECK(!sstvLoadPicture("/nonexistent/x.png", a, err), "missing file");
         std::vector<uint8_t> cut = bmp(src); cut.resize(1000);
         CHECK(!sstvDecodePicture(cut, a, err), "a cut BMP is refused");

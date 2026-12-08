@@ -9,6 +9,7 @@
 // Environment: DECT2_UIDRIVE = search | modes | buttons      what to do
 //              DECT2_UIDRIVE_UI = new | classic | touch     in which interface
 //              DECT2_UIDRIVE_SHARD = k/n                    modes and buttons: every n-th one starting at k (1-based)
+#include "dect2/common/incognito.h"
 #include "ui_drive.h"
 #include "../app.h"
 #include "../i18n/i18n.h"
@@ -77,7 +78,7 @@ bool gCutShort = false;                     // a part of the buttons crawl ran o
 FILE* out() {
     static FILE* f = [] {
         const char* p = std::getenv("DECT2_UIDRIVE_LOG");
-        FILE* x = p && *p ? std::fopen(p, "w") : nullptr;
+        FILE* x = p && *p ? dect2::saveFopen(p, "w") : nullptr;
         return x ? x : stdout;
     }();
     return f;
@@ -243,7 +244,8 @@ std::vector<std::string> utf8Chars(const std::string& s) {
     }
     return out;
 }
-void clearBox() { chord(ImGuiMod_Ctrl, ImGuiKey_A); press(ImGuiKey_Delete); }
+// ImGui swaps Cmd and Ctrl in key events on a Mac: "select all" there has to be sent as Super, or nothing is cleared
+void clearBox() { chord(ImGui::GetIO().ConfigMacOSXBehaviors ? ImGuiMod_Super : ImGuiMod_Ctrl, ImGuiKey_A); press(ImGuiKey_Delete); }
 // into the box that has the keyboard: one character a frame, as typed
 void typeText(const std::string& text) {
     for (const std::string& c : utf8Chars(text)) { chars(c); wait(); }
@@ -262,6 +264,15 @@ bool replaceText(ImGuiID id, const std::string& text) {
     clearBox();
     typeText(text);
     return true;
+}
+
+// The box holds what was just typed, or its start in a short box. Without this a box that is never cleared passes unnoticed.
+// (Characters beyond 16 bits are not kept as typed, so they are not compared.)
+bool holds(ImGuiID id, const std::string& text) {
+    for (const unsigned char c : text) if (c >= 0xF0) return true;
+    const ImGuiInputTextState& st = GImGui->InputTextState;
+    if (st.ID != id || !st.TextA.Data) return true;
+    return text.compare(0, std::strlen(st.TextA.Data), st.TextA.Data) == 0;
 }
 
 // what people type, and what breaks string code
@@ -387,6 +398,22 @@ void scrollTops() {
 }
 // Start without a radio: the app picks the first radio it finds, and a runner has a network transmitter entry that never starts
 void useTestSignal() { if (!gApp->engine.running()) gApp->devIdx = 0; }
+// Starts or stops with the run button of whatever is on screen: an icon in most of the new interface ("##run", "##railRun"),
+// a "Start"/"Stop" button elsewhere. The new interface's Space key covers a layout that draws neither.
+void setRunning(bool want) {
+    if (gApp->engine.running() == want) return;
+    if (want) useTestSignal();
+    const std::string word = tr(want ? "Start" : "Stop");
+    ImGuiID id = 0;
+    for (const Item& it : gLast) {
+        const bool icon = it.label == "##railRun" || (it.label.size() >= 5 && it.label.compare(it.label.size() - 5, 5, "##run") == 0);
+        if (!it.disabled && (icon || shown(it.label) == word)) { id = it.id; break; }
+    }
+    if (id) click(id);
+    else if (gUi_ == Ui::New) press(ImGuiKey_Space);
+    const double t0 = now();
+    while (now() - t0 < 0.6) wait();
+}
 
 // the search box of the interface's own mode list, opened when it is not on screen
 ImGuiID modeListBox() {
@@ -443,6 +470,7 @@ void typeAll(const char* name, ImGuiID (*open)(), bool bigrams, bool names, bool
         if (!box) { fail(std::string("search: the ") + name + " search box went away after \"" + q[n ? n - 1 : 0] + "\""); say(screenState()); return; }
         say(std::string("search: ") + name + ": \"" + s + "\"");
         if (!replaceText(box, s)) say(std::string("search: ") + name + ": could not type, " + screenState());
+        else if (!holds(box, s)) { fail(std::string("search: the ") + name + " search box does not hold \"" + s + "\" after typing it"); return; }
         if (walk && n % 7 == 0) { press(ImGuiKey_DownArrow); press(ImGuiKey_DownArrow); press(ImGuiKey_UpArrow); press(ImGuiKey_PageDown); }
         n++;
     }
@@ -484,19 +512,11 @@ void scenarioSearch() {
 
 // ---------------------------------------------------------------------------------------------------- scenario: every mode
 void startStopAndTabs(const ModeDef& m) {
-    App& a = *gApp;
-    const std::string start = tr("Start"), stop = tr("Stop");
     useTestSignal();
     scrollTops();
-    ImGuiID go = 0;
-    for (const Item& it : gLast) if (!it.disabled && (shown(it.label) == start)) { go = it.id; break; }
-    if (go) {
-        say(std::string("modes: Start ") + m.name);
-        click(go);
-        const double t0 = now();
-        while (now() - t0 < 0.6) wait();
-        if (a.engine.running()) gModesStarted++;
-    }
+    if (!gApp->engine.running()) say(std::string("modes: Start ") + m.name);
+    setRunning(true);
+    if (gApp->engine.running()) gModesStarted++;
     // every tab the mode shows, once
     std::vector<ImGuiID> tabs;
     for (const Item& it : gLast) if (it.kind == ImGuiA11yValue_Tab && !it.disabled) tabs.push_back(it.id);
@@ -507,7 +527,8 @@ void startStopAndTabs(const ModeDef& m) {
         click(t);
         wait(4);
     }
-    for (const Item& it : gLast) if (!it.disabled && shown(it.label) == stop) { const ImGuiID id = it.id; say(std::string("modes: Stop ") + m.name); click(id); break; }
+    say(std::string("modes: Stop ") + m.name);
+    setRunning(false);
     wait(2);
 }
 
@@ -662,16 +683,16 @@ void scenarioButtons(int shard, int shards) {
     }
     // the receiver running on the test signal, and the main screen's controls again
     say("buttons: with the receiver running");
-    useTestSignal();
     scrollTops();
-    if (clickShown(tr("Start"))) {
+    setRunning(true);
+    if (gApp->engine.running()) {
         wait(60);
         Crawl r;
         r.budget = 800;
         r.deadline = now() + 240;
         r.windows("running", {}, 1);
         closeExtras(base);
-        clickShown(tr("Stop"));
+        setRunning(false);
     }
     // every layout of the new interface, receiver running
     if (gUi_ == Ui::New) {
@@ -679,14 +700,14 @@ void scenarioButtons(int shard, int shards) {
             say("buttons: layout " + std::to_string(v));
             gApp->uiVariant = v;
             wait(10);
-            useTestSignal();
-            if (clickShown(tr("Start"))) wait(20);
+            setRunning(true);
+            wait(20);
             Crawl l;
             l.budget = 60;
             l.deadline = now() + 20;
             l.windows("layout " + std::to_string(v), {}, 1);
             closeExtras(base);
-            clickShown(tr("Stop"));
+            setRunning(false);
             wait(3);
         }
         gApp->uiVariant = 0;

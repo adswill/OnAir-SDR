@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Minimal PNG writer (stored deflate blocks), used for --shot screenshots on back ends without an image library.
+#include "dect2/common/incognito.h"
 #include "gfx.h"
 #include "dect2/common/u8file.h"
 #include <algorithm>
@@ -29,6 +30,7 @@ void chunk(FILE* f, const char* type, const std::vector<uint8_t>& data) {
 }
 
 bool writePng(const char* path, const uint8_t* rgba, int w, int h) {
+    if (!dect2::incognito::maySave()) return false;
     initCrc();
     FILE* f = dect2::u8fopen(path, "wb");
     if (!f) return false;

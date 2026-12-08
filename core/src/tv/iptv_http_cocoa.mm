@@ -5,6 +5,7 @@
 // Plain http never comes here (iptv_http.cpp does it with sockets). The response body is handed over as it arrives.
 #import <Foundation/Foundation.h>
 #include "dect2/tv/iptv.h"
+#include "dect2/net/netgate.h"
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -89,6 +90,7 @@ public:
 }
 
 std::unique_ptr<HttpBody> httpOpenPlatform(const std::string& url, const HttpOptions& o, HttpResult& r, bool& handled) {
+    if (!dect2::netgate::urlAllowed(url)) { handled = false; return nullptr; }   // incognito: the built-in client, whose connections are gated
     handled = true;
     @autoreleasepool {
         NSURL* nu = [NSURL URLWithString:[NSString stringWithUTF8String:url.c_str()]];

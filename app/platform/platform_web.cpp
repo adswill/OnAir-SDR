@@ -5,6 +5,7 @@
 // platform.h. Everything else the desktop files give the app is here too, in the browser's terms: settings and the data folder live in the
 // browser store (/onair, IndexedDB: app/web/store_web.h) and survive a reload, there is no network stack of its own (no curl), no system
 // fonts and no location service.
+#include "dect2/common/incognito.h"
 #ifdef __EMSCRIPTEN__
 #include "platform.h"
 #include "dect2/common/png.h"
@@ -154,7 +155,7 @@ struct FilePrefs : Prefs {
     void setChannels(const std::vector<Channel>& c) override { channels = c; dirty = true; }
     // The whole file as the desktop writes it.
     bool writeTo(const std::string& file) {
-        std::ofstream f(file, std::ios::trunc);
+        dect2::SaveStream f(file, std::ios::trunc);
         if (!f) return false;
         f << prefstext::kFormatKey << "=" << prefstext::kFormat << "\n";
         for (auto& e : kv) f << e.first << "=" << prefstext::escape(e.second) << "\n";

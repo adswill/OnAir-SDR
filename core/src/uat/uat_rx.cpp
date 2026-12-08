@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/session/mode_adapters.h"
 #include "dect2/uat/uat_rx.h"
 #include "dect2/uat/uat_demod.h"
@@ -27,7 +28,7 @@ struct UatReceiver::Impl {
     bool snrInit = false;
     std::mutex rawMu;
     std::string rawPath;
-    std::ofstream rawF; uint64_t rawBytes = 0;   // kept open; the log stops growing at 64 MB
+    dect2::SaveStream rawF; uint64_t rawBytes = 0;   // kept open; the log stops growing at 64 MB
 };
 
 UatReceiver::UatReceiver() : p_(std::make_unique<Impl>()) {
