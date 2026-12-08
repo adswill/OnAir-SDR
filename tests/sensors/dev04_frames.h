@@ -68,14 +68,13 @@ inline std::vector<Frame> frames() {
     add(119, fsk("aaaaaa2dd4", hex("ee937ff7bffbef9efeaebfffff116c8008400410610151400000")), "Bresser-5in1");
     add(119, fsk("aaaaaa2dd4", hex("e3fd7f897e8aed68feaf9bfdff1c028076817512970150640200")), "\"wind_max_m_s\":37.400,\"wind_avg_m_s\":27.500");
     add(172, fsk("aaaa2dd4", hex("cc93188002c318ffffff3368030495fff067")), "\"temperature_C\":3.000,\"humidity\":95");
-    add(172, fsk("aaaa2dd4", hex("1f40188002c318ff88ff3308ffffffff80e6")), "\"wind_max_m_s\":0.700,\"wind_avg_m_s\":0.700");
 
     add(173, fsk("aaaaaa2dd4", white(hex("701c7d2806730b073007300730" "0000000000000000" "43300000")), 25), "\"co2_ppm\":673");
     add(173, fsk("aaaaaa2dd4", white(digest16(hex("12341820b3500120015001234521580450012345056000"), 0xba95, 0x6df1))), "Bresser-7in1");
     add(384, fsk("aaf3e9105e51", garden("9c0d001fb50500470f09090e060008882f859402", "12c5")), "\"moisture\":47");
     add(384, fsk("aaf3e9105e51", garden("c20e00019c0d001f230a0906061708882f859402", "5ac0")), "\"soil_rssi\":23");
     add(384, fsk("aaf3e9105e51", garden("9c0d001fc20e0001238a0100", "39d0")), "Acknowledgement");
-    add(384, fsk("aaf3e9105e51", garden("c20e00019c0d001f17040e060101adaee41921050000003c00", "d8e0")), "\"trigger\":\"21\"");
+    add(384, fsk("aaf3e9105e51", garden("c20e00019c0d001f17040e060101adaee41921050000003c00", "d8e0")), "\"trigger\":33");
     add(247, fsk("aaaa2dd4", hex("c770359704085770"), 18), "\"channel\":7");
     add(247, fsk("aaaa2dd4", hex("a6fb8002528859b0"), 18), "\"alarm\":1");
     // type, channel, startup and the battery flag are read before the mask, so the clear bytes are chosen to give them

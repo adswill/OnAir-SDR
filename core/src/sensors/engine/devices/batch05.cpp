@@ -74,7 +74,7 @@ int bresser7in1(BitRows& rows, const RecordSink& sink) {
         r.add("id", id).addIf(startup, "startup", 1).add("temperature_C", t / 10.0).add("humidity", digits(b, 32, 2));
         if (full) r.add("wind_max_m_s", digits(b, 14, 3) / 10.0).add("wind_avg_m_s", digits(b, 17, 3) / 10.0).add("wind_dir_deg", digits(b, 8, 3));
         r.add("rain_mm", digits(b, 20, 6) / 10.0);
-        if (full) r.add("light_klx", light / 1000.0).add("light_lux", light).add("uvi", digits(b, 40, 3) / 10.0);
+        if (full) r.add("light_klx", light / 1000.0).add("light_lux", (double)light).add("uvi", digits(b, 40, 3) / 10.0);
         if (type == 13 && hi(b[23]) < 10) r.add("temperature_1_C", hi(b[22]) * 10 + lo(b[22]) + hi(b[23]) / 10.0);
         r.add("battery_ok", battery).add("mic", "CRC");
         return one(sink, r);
@@ -108,15 +108,15 @@ Value plans(const Bytes& b, unsigned len) {
         Value v;
         v.add("plan", i + 1).add("enabled", p[0] >> 7).add("irrigation", p[2] & 0x80 ? "misting" : "normal")
             .add("start_hour", (p[2] & 7) << 2 | p[1] >> 6).add("start_minute", p[1] & 0x3f).add("day_mode", modes[(p[2] >> 3) & 7])
-            .add("weekday_mask", hexNumber(p[0] & 0x7f, 2)).add("duration_s", p[3] | p[4] << 8).add("water_limit_l", (p[5] | p[6] << 8) / 10.0);
+            .add("weekday_mask", p[0] & 0x7f).add("duration_s", p[3] | p[4] << 8).add("water_limit_l", (p[5] | p[6] << 8) / 10.0);
         a.push(v);
     }
     return a;
 }
 
-void soilReading(Record& r, const Bytes& b, unsigned battery, unsigned moisture, unsigned temp) {
-    r.add("battery_ok", b[battery] & 0x10 ? 0 : 1).add("battery_level", b[battery] & 15).add("moisture", b[moisture])
-        .add("temperature_F", sle16(b, temp) / 10.0);
+void soilReading(Record& r, const Bytes& b, unsigned battery, unsigned moisture, unsigned temp, int rssi) {
+    r.add("temperature_F", sle16(b, temp) / 10.0).add("moisture", b[moisture]).addIf(rssi >= 0, "soil_rssi", rssi)
+        .add("battery_ok", b[battery] & 0x10 ? 0 : 1).add("battery_level", b[battery] & 15);
 }
 
 int garden(BitRows& rows, const RecordSink& sink) {
@@ -131,12 +131,13 @@ int garden(BitRows& rows, const RecordSink& sink) {
     const char* model = top == 0x47 ? "Bresser-SoilMoisture" : top == 0x1f ? "Bresser-WaterTimer" : top == 0x01 ? "Bresser-Gateway" : "Bresser-Garden";
 
     const char* name = "Unknown msg";
-    Record f;   // the fields of this message type
+    Record h, f;   // fields ahead of the recipient, and after the message type
     bool ack = false, length = false, msg = false, station = false;
     const std::string payload = hexText(&b[11], len);
     if (type == 0x01 && (len == 7 || len == 8)) {
         name = "Init Pairing";
-        f.add("device_type", b[11]).add("firmware", b[17]);
+        h.add("device_type", b[11]);
+        f.add("firmware", b[17]);
         length = msg = true;
     } else if (type == 0x81 && len == 16) {
         name = "Pairing ack";
@@ -144,26 +145,26 @@ int garden(BitRows& rows, const RecordSink& sink) {
     } else if (type == 0x03 && len == 7) {
         name = "Soil telemetry";
         station = true;
-        f.add("device_type", b[11]);
-        soilReading(f, b, 12, 14, 16);
+        h.add("device_type", b[11]);
+        soilReading(f, b, 12, 14, 16, -1);
     } else if ((type == 0x09 || type == 0x0a) && len == 9) {
         name = type == 0x09 ? "Soil telemetry" : "Relay telemetry";
         station = true;
-        f.add("device_type", b[11]).add("sensor_number", b[12]);
-        soilReading(f, b, 14, 16, 18);
-        if (type == 0x0a) f.add("soil_rssi", b[13]);
+        h.add("device_type", b[11]).add("sensor_number", b[12]);
+        soilReading(f, b, 14, 16, 18, type == 0x0a ? b[13] : -1);
     } else if ((type == 0x83 || type == 0x84 || type == 0x89 || type == 0x8a) && len == 1) {
         name = "Acknowledgement";
         ack = length = true;
     } else if (type == 0x04 && len == 14) {
         name = "Watering";
         station = true;
-        f.add("sensor_number", b[11]).add("programme", hexNumber(b[14] << 8 | b[15], 4)).add("cycle_counter", le16(b, 16))
-            .add("trigger", hexNumber(b[18], 2)).add("water_usage_l", le16(b, 19) / 10.0).add("duration_s", le16(b, 23));
+        h.add("sensor_number", b[11]);
+        f.add("programme", b[14] << 8 | b[15]).add("cycle_counter", le16(b, 16))
+            .add("trigger", b[18]).add("water_usage_l", le16(b, 19) / 10.0).add("duration_s", le16(b, 23));
     } else if (type == 0x85 && len == 15) {
         name = "Schedule config";
         f.add("default_duration_s", le16(b, 12)).add("mist_run_s", le16(b, 14)).add("mist_interval_s", le16(b, 16)).add("sensor_number", b[18])
-            .add("stop_moisture", b[19]).add("unknown", hexNumber(b[22], 2)).add("flow_rate", (int)(int8_t)b[24]);
+            .add("stop_moisture", b[19]).add("unknown", b[22]).add("flow_rate", (int)(int8_t)b[24]);
     } else if (type == 0x20 && (len == 2 || len == 3)) {
         name = "Config change";
         f.add("config_counter", b[11]).addIf(len == 3 && b[12] == 4, "rf_channel", b[13]);
@@ -183,7 +184,7 @@ int garden(BitRows& rows, const RecordSink& sink) {
     } else if (type == 0xa1) {
         const bool run = len >= 13 && b[13] == 0x9f && b[18] == 0x81 && b[21] == 0xad;
         name = run ? "Run response" : "Beacon";
-        if (run) f.add("trigger", hexNumber(b[12], 2)).add("water_usage_l", le16(b, 14) / 10.0).add("remaining_s", le16(b, 19)).add("duration_s", le16(b, 22));
+        if (run) f.add("trigger", b[12]).add("water_usage_l", le16(b, 14) / 10.0).add("remaining_s", le16(b, 19)).add("duration_s", le16(b, 22));
         ack = msg = true;
     } else if (type == 0x82 && len >= 2) {
         name = "Status response";
@@ -196,16 +197,18 @@ int garden(BitRows& rows, const RecordSink& sink) {
     } else if (type == 0x02 || type == 0x05 || type == 0x06 || type == 0x08) {
         name = type == 0x02 ? "Status report" : type == 0x05 ? "Config request" : type == 0x06 ? "Schedule request" : "Moisture request";
         if (type == 0x02 && len >= 15 && b[20] == 0x81 && b[23] == 0xad)
-            f.add("trigger", hexNumber(b[14], 2)).add("water_usage_l", le16(b, 16) / 10.0).add("remaining_s", le16(b, 21)).add("duration_s", le16(b, 24));
+            f.add("trigger", b[14]).add("water_usage_l", le16(b, 16) / 10.0).add("remaining_s", le16(b, 21)).add("duration_s", le16(b, 24));
         length = msg = true;
     } else {
         ack = length = msg = true;
     }
 
     Record r = rec(model);
-    r.add("msg_name", name).add("id", source).add(station ? "station_id" : "target_id", target).add("msg_counter", b[8]).add("msg_type", hexNumber(type, 2));
+    r.add("msg_name", name).add("id", source);
+    for (const Field& x : h.fields) r.add(x.key, x.value);
+    r.add(station ? "station_id" : "target_id", target).add("msg_counter", b[8]).addIf(ack, "acknowledgement", type >> 7).add("msg_type", type);
     for (const Field& x : f.fields) r.add(x.key, x.value);
-    r.addIf(ack, "acknowledgement", type >> 7).addIf(length, "msg_length", hexNumber(len, 2)).addIf(msg, "msg", payload).add("mic", "CRC");
+    r.addIf(length, "msg_length", len).addIf(msg, "msg", payload).add("mic", "CRC");
     return one(sink, r);
 }
 
@@ -217,7 +220,7 @@ int leakage(BitRows& rows, const RecordSink& sink) {
     const int channel = b[6] & 7, alarm = b[7] >> 7;
     if (hi(b[6]) != 5 || !channel || alarm == ((b[7] >> 6) & 1)) return kRejectContent;
     Record r = rec("Bresser-Leakage");
-    r.add("id", hexText(&b[2], 4)).add("channel", channel).add("battery_ok", b[7] & 0x30 ? 1 : 0).add("alarm", alarm).addIf(!(b[6] & 8), "startup", 1);
+    r.add("id", (int)((uint32_t)b[2] << 24 | (uint32_t)(b[3] << 16 | b[4] << 8 | b[5]))).add("channel", channel).add("battery_ok", b[7] & 0x30 ? 1 : 0).add("alarm", alarm).addIf(!(b[6] & 8), "startup", 1);
     return one(sink, r);
 }
 
@@ -230,9 +233,9 @@ int lightning(BitRows& rows, const RecordSink& sink) {
     for (uint8_t& v : b) v ^= 0xaa;
     if (((b[0] << 8 | b[1]) ^ lfsrDigest16(&b[2], 8, 0x8810, 0xabf9)) != 0x899e) return kRejectIntegrity;
     Record r = rec("Bresser-Lightning");
-    r.add("id", hexNumber(b[2] << 8 | b[3], 8)).addIf(startup, "startup", 1).add("battery_ok", low ? 0 : 1).add("storm_dist_km", b[7])
-        .add("strike_count", hi(b[4]) * 100 + lo(b[4]) * 10 + hi(b[5])).add("unknown1", hexNumber(lo(b[5]) << 8 | b[6], 3))
-        .add("unknown2", hexNumber(b[8] << 8 | b[9], 4)).add("mic", "CRC");
+    r.add("id", b[2] << 8 | b[3]).addIf(startup, "startup", 1).add("battery_ok", low ? 0 : 1).add("storm_dist_km", b[7])
+        .add("strike_count", hi(b[4]) * 100 + lo(b[4]) * 10 + hi(b[5])).add("unknown1", lo(b[5]) << 8 | b[6])
+        .add("unknown2", b[8] << 8 | b[9]).add("mic", "CRC");
     return one(sink, r);
 }
 

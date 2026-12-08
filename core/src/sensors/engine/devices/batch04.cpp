@@ -22,6 +22,7 @@ int hi(uint8_t b) { return b >> 4; }
 int lo(uint8_t b) { return b & 15; }
 int bcd(uint8_t b) { return hi(b) * 10 + lo(b); }
 int be16(const Bytes& b, unsigned i) { return b[i] << 8 | b[i + 1]; }
+int be24(const Bytes& b, unsigned i) { return b[i] << 16 | be16(b, i + 1); }
 
 Record rec(const char* model) {
     Record r;
@@ -49,7 +50,7 @@ void ws80Head(Record& r, const Bytes& b, bool cap) {
     const int mv = b[6] * 20;
     int level = mv < 1400 ? 0 : (mv - 1400) / 16;
     if (cap && level > 100) level = 100;
-    r.add("id", hexText(&b[1], 3)).add("battery_ok", level / 100.0).add("battery_mV", mv);
+    r.add("id", be24(b, 1)).add("battery_ok", level / 100.0).add("battery_mV", mv);
 }
 void ws80Weather(Record& r, const Bytes& b, bool pressure) {
     const int temp = (b[7] & 3) << 8 | b[8];
@@ -60,7 +61,7 @@ void ws80Weather(Record& r, const Bytes& b, bool pressure) {
     r.addIf(temp != 0x3ff, "temperature_C", (temp - 400) / 10.0).addIf(b[9] != 0xff, "humidity", b[9]);
     if (pressure) r.addIf(be16(b, 14) != 0x3fff, "pressure_hPa", (double)be16(b, 14));
     r.addIf(dir != 0x1ff, "wind_dir_deg", dir).addIf(avg != 0x1ff, "wind_avg_m_s", avg / 10.0).addIf(gust != 0x1ff, "wind_max_m_s", gust / 10.0)
-        .addIf(b[13] != 0xff, "uvi", b[13] / 10.0).addIf(light != 0xffff, "light_lux", light * 10.0).add("flags", hexText(&b[7], 1));
+        .addIf(b[13] != 0xff, "uvi", b[13] / 10.0).addIf(light != 0xffff, "light_lux", light * 10.0).add("flags", b[7]);
 }
 
 int ws80(BitRows& rows, const RecordSink& sink) {
@@ -100,9 +101,9 @@ int ws85(BitRows& rows, const RecordSink& sink) {
     const int dir = ((b[5] >> 5) & 1) << 8 | b[8];
     const int gust = ((b[5] >> 6) & 1) << 8 | b[9];
     Record r = rec("Fineoffset-WS85");
-    r.add("id", hexText(&b[1], 3)).add("battery_ok", mv > 2400 ? 1 : 0).add("battery_pct", pct).add("battery_mV", mv)
+    r.add("id", be24(b, 1)).add("battery_ok", mv > 2400 ? 1 : 0).add("battery_pct", pct).add("battery_mV", mv)
         .addIf(dir != 0x1ff, "wind_dir_deg", dir).addIf(avg != 0x1ff, "wind_avg_m_s", avg / 10.0).addIf(gust != 0x1ff, "wind_max_m_s", gust / 10.0)
-        .add("flags", hexText(&b[5], 1)).add("rain_mm", be16(b, 15) / 10.0).add("rain_start", (b[12] >> 4) & 1).add("supercap_V", (b[17] & 0x3f) / 10.0)
+        .add("flags", b[5]).add("rain_mm", be16(b, 15) / 10.0).add("rain_start", (b[12] >> 4) & 1).add("supercap_V", (b[17] & 0x3f) / 10.0)
         .add("firmware", b[25]).add("data", hexText(&b[13], 2) + "---" + hexText(&b[18], 7) + "---" + hexText(&b[28], 1)).add("mic", "CRC");
     return one(sink, r);
 }
@@ -171,13 +172,11 @@ int wh31Message(const Bytes& b, const RecordSink& sink) {
         return one(sink, r);
     }
     if (b[0] == 0x40) {
-        char id[8];
-        snprintf(id, sizeof id, "%05x", (b[1] & 15) << 16 | be16(b, 2));
         const int v = b[4] & 0x1f;
         int level = v <= 9 ? 0 : 100 * (v - 9) / 6;
         if (level > 100) level = 100;
         Record r = rec("EcoWitt-WH40");
-        r.add("id", std::string(id)).addIf(v != 0, "battery_V", v / 10.0).addIf(v != 0, "battery_ok", level / 100.0).add("rain_mm", be16(b, 5) * 0.1)
+        r.add("id", (b[1] & 15) << 16 | be16(b, 2)).addIf(v != 0, "battery_V", v / 10.0).addIf(v != 0, "battery_ok", level / 100.0).add("rain_mm", be16(b, 5) * 0.1)
             .add("data", hexText(&b[9], 5)).add("mic", "CRC");
         return one(sink, r);
     }
@@ -193,8 +192,8 @@ int wh31Message(const Bytes& b, const RecordSink& sink) {
     const int dir = ((b[7] >> 5) & 1) << 8 | b[11];
     const int gust = ((b[7] >> 6) & 1) << 8 | b[12];
     Record r = rec("EcoWitt-WS68");
-    r.add("id", be16(b, 2)).add("battery_raw", b[6]).add("battery_ok", b[6] > 0x20 ? 1 : 0).add("light_lux", be16(b, 4) * 10.0)
-        .add("wind_avg_m_s", avg / 10.0).add("wind_max_m_s", gust / 10.0).add("uvi", b[13] / 10).add("wind_dir_deg", dir)
+    r.add("id", be16(b, 2)).add("battery_raw", b[6]).add("battery_ok", b[6] > 0x20 ? 1 : 0).add("light_lux", be16(b, 4) * 10)
+        .add("wind_avg_m_s", avg / 10.0).add("wind_max_m_s", gust / 10.0).add("uvi", (double)(b[13] / 10)).add("wind_dir_deg", dir)
         .add("data", hexText(&b[16], 2).substr(0, 3)).add("mic", "CRC");
     return one(sink, r);
 }
@@ -291,7 +290,7 @@ int bresser6in1(BitRows& rows, const RecordSink& sink) {
     const bool soil = type == 4 && tempOk && code >= 1 && code <= 16;
     static const int moisture[16] = {0, 7, 13, 20, 27, 33, 40, 47, 53, 60, 67, 73, 80, 87, 93, 99};
     Record r = rec("Bresser-6in1");
-    r.add("id", hexText(&b[2], 4)).add("channel", b[6] & 7).addIf(!rainFrame, "battery_ok", (b[13] >> 1) & 1).addIf(tempOk, "temperature_C", t)
+    r.add("id", (int)((uint32_t)be16(b, 2) << 16 | (uint32_t)be16(b, 4))).add("channel", b[6] & 7).addIf(!rainFrame, "battery_ok", (b[13] >> 1) & 1).addIf(tempOk, "temperature_C", t)
         .addIf(tempOk && !soil, "humidity", code).add("sensor_type", type);
     if (soil) r.add("moisture", moisture[code - 1]);
     if (windOk) {
