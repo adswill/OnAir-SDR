@@ -2810,3 +2810,7 @@ Cause: four mode table rows had no subtitle, and 5.1's tr(nullptr) returned null
 - SSDV: OnAir's own packet check, Reed-Solomon, picture decoder and encoder, with test vectors; third_party/ssdv removed, credits updated.
 - DAB: new FIG decoder; credits updated.
 - Sensors: new sub-GHz decoding engine (core/src/sensors/engine). third_party/rtl_433 is still in the build, so its credit stays.
+
+## 2026-12-08: integ-52 merges (satdata, dvbsx, timing)
+
+Merged own52-satdata, own52-dvbsx and own52-timing; credits reworded for the parts now written from the specifications. Not merged: own52-uat (onair-server link error, packet_fec.cpp still needs init_rs_char/decode_rs_char), own52-dev01 (sensors_dev01 and sensors_dev01_compare fail), so own52-dev09 and own52-dev11 wait too. own52-dvbsip is not in integ-52.

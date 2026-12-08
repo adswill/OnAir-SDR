@@ -61,5 +61,5 @@ and the sample recordings (`scratchpad/eczas_recordings/`, not in the repository
 
 ## Credits
 
-The frame layout, the CRC and the first sync search and bit slicer come from [sp5wwp/e-Czas](https://github.com/sp5wwp/e-Czas) (GPL-3.0, like OnAir); see THIRD_PARTY.md.
+Thanks to [sp5wwp/e-Czas](https://github.com/sp5wwp/e-Czas), the starting point of this mode (frame layout, CRC, first sync search and bit slicer).
 The streaming receiver, the generator and the screens are new.

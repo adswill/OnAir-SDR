@@ -84,8 +84,8 @@ position, confidence and the reason, and the frames.
 When the frames start with the attached sync marker 1ACFFC1D (found by the sync search like FAF320), the codeblock layout is worked out from the first blocks (the pseudo-randomiser
 on or off, Reed-Solomon (255,223) or (255,239) in the dual or the conventional basis, interleave depth 1 to 8, or no Reed-Solomon with the frame CRC) and every block is decoded: the
 transfer frame header (TM or AOS: spacecraft, virtual channel, master and virtual channel counts, idle data), the frame CRC, symbols corrected, lost frames by the counters; the
-decoded frames are analysed like any frames (constants, clock, counters, samples) and the Decoded view shows them. The Reed-Solomon, randomiser and header code is adapted from DecSAT
-(`core/src/ccsds/ccsds_tm.cpp`, from `decsat-modem/ccsds.rs`). Not done: the CCSDS convolutional code (K = 7) under the symbols, and the identification of the spacecraft from its identifier.
+decoded frames are analysed like any frames (constants, clock, counters, samples) and the Decoded view shows them. The Reed-Solomon, randomiser and header code (`core/src/ccsds/ccsds_tm.cpp`) is written
+from CCSDS 131.0-B; thanks to DecSAT (Arclamp), which the first version came from. Not done: the CCSDS convolutional code (K = 7) under the symbols, and the identification of the spacecraft from its identifier.
 
 ## What is not done
 
