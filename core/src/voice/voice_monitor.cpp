@@ -376,6 +376,13 @@ void Monitor::housekeepLocked(double t) {
 
 void Monitor::housekeep() { std::lock_guard<std::mutex> lk(mu_); housekeepLocked(now()); }
 
+bool Monitor::allows(const CallInfo& c) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (c.encrypted || mute_.match(c) || (set_.allowOnly && !allow_.match(c))) return false;
+    if (!hold_.empty() && !hold_.matchTarget(c)) return false;
+    return !(set_.squelchPct > 0 && c.errorRate >= 0 && c.errorRate * 100.f > set_.squelchPct);
+}
+
 Verdict Monitor::offer(const CallInfo& c0) {
     CallInfo c = c0;   // callsigns come padded with spaces (D-STAR, Yaesu)
     c.srcText = trim(c.srcText); c.dstText = trim(c.dstText); c.alias = trim(c.alias);

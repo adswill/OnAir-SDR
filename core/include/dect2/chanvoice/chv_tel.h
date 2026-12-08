@@ -28,6 +28,22 @@ struct ChvCarrierTel {
 };
 
 // One row of the channel list: a channel of the plan, or a carrier outside the plan (key >= the plan size)
+// DMR heard on an amateur FM channel (Service::Ham), read from the DMR receiver that runs beside the FM one
+struct ChvDmrSlot {
+    bool heard = false;               // a voice call was seen
+    bool active = false;              // and is still going
+    bool encrypted = false;           // its voice is not decoded
+    int slot = 0;                     // 1 or 2; 0: could not be told
+    int kind = 0;                     // as DmrCall::kind: 0 group, 1 private, 2 all call
+    uint32_t src = 0, dst = 0;        // radio ID and talkgroup (or called radio); 0 not known
+};
+struct ChvDmr {
+    bool heard = false;               // DMR bursts have decoded on this channel
+    bool now = false;                 // and are decoding now
+    int cc = -1;                      // colour code
+    ChvDmrSlot slot[2];               // time slot 1 and 2
+};
+
 struct ChvChannelRow {
     int key = -1;                     // index in chv::channels(service, region); a larger number: a carrier off the plan
     int number = 0;
@@ -50,6 +66,7 @@ struct ChvChannelRow {
     double lastHeardAgoSec = -1;      // -1 never
     int64_t lastHeardWall = 0;
     double peakDb = -200;
+    ChvDmr dmr;                       // amateur FM service only
 };
 
 struct ChvCall {
@@ -64,6 +81,7 @@ struct ChvCall {
     int demod = 0;
     chv::SubTone tone;
     std::string file;                 // the recording ("" when none)
+    std::string dmr;                  // DMR transmission: talkgroup and source per slot
 };
 
 struct ChvMdcEvent {
@@ -118,6 +136,7 @@ struct ChvTelemetry {
     uint64_t blocksOk = 0, blocksBad = 0;
     double timeSec = 0, inputRate = 0, centerHz = 0;
     int service = 0;                  // chv::Service
+    bool dmrCodec = false;            // amateur FM service, DMR heard: the AMBE+2 codec is installed
     int region = 0;
     bool spanCovers = false;          // the capture is wider than one channel
     int carriers = 0;
