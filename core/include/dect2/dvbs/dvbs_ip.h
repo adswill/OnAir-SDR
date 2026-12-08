@@ -1,12 +1,9 @@
-// IP over DVB-S/S2: GSE (ETSI TS 102 606-1) de-encapsulation and reassembly, IP packet validation, fragment reassembly, flow statistics and PCAP export.
-//
-// Adapted from DecSAT by Arclamp (CasualArclamp), https://github.com/CasualArclamp/DecSAT, licence GPL-3.0-or-later: the crates decsat-gse (decode.rs, auto.rs,
-// encap.rs) and decsat-ip (packet.rs, frag.rs, stats.rs, pcap.rs), written in Rust and rewritten here in C++ for the receiver's architecture. The original
-// files begin "made by CasualArclamp"; their notes on what was seen on real links (the GSE variants, vendor CRCs, ciphertext) are kept where they apply.
-// DecSAT in turn credits dontlookup's parsers (MIT) for the two GSE variants. See THIRD_PARTY.md.
-//
-// Nothing encrypted is decoded: payloads are only counted; a flow whose UDP checksums fail while its headers are good, and non-IP PDUs that read as random bytes,
-// are marked as encrypted. The statistics keep addresses, ports, protocols and counts, never payload.
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// IP carried by DVB: GSE (ETSI TS 102 606-1) in baseband frames, MPE (ETSI EN 301 192) and ULE (RFC 4326) in the transport stream,
+// then IPv4/IPv6 headers, fragment reassembly, flow counts, multicast media (RFC 2974, RFC 8866, RFC 3550) and capture files.
+// Scrambled or encrypted content is never decoded, only counted.
 #pragma once
 #include <array>
 #include <cstdint>
@@ -14,268 +11,207 @@
 #include <deque>
 #include <functional>
 #include <map>
-#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace dect2 {
 namespace dvbsip {
 
-// ---------------------------------------------------------------- IP packets
+using Bytes = std::vector<uint8_t>;
+using Address = std::array<uint8_t, 16>;   // an IPv4 address fills the first four bytes
 
+// ---- checksums
+uint32_t crc32Msb(const uint8_t* p, size_t n, uint32_t seed);   // x^32 + 04C11DB7, most significant bit first, no output inversion
+inline uint32_t crc32Mpeg2(const uint8_t* p, size_t n) { return crc32Msb(p, n, 0xFFFFFFFFu); }
+uint16_t inetChecksum(const uint8_t* p, size_t n);              // RFC 1071
+
+// ---- IP
 constexpr uint8_t kProtoIcmp = 1, kProtoTcp = 6, kProtoUdp = 17, kProtoIcmpV6 = 58;
 
 struct IpInfo {
-    bool v6 = false;
-    std::array<uint8_t, 16> src{}, dst{};   // IPv4 in the first four bytes
-    uint8_t protocol = 0;
-    size_t len = 0;                         // the whole packet, from its header
-    bool hasPorts = false;
+    bool v6 = false, hasPorts = false;
+    uint8_t protocol = 0;                 // for IPv6, the one after the hop-by-hop, routing and destination headers
     uint16_t sport = 0, dport = 0;
+    size_t len = 0;                       // packet length as its header states it
+    Address src{}, dst{};
 };
 
-uint16_t inetChecksum(const uint8_t* p, size_t n);                  // RFC 1071: 0 over a header that carries a correct one
-bool parseIp(const uint8_t* data, size_t n, IpInfo& out);           // strict: version, lengths and (IPv4) the header checksum must agree
-// RFC 768 check of an IPv4 UDP datagram: 1 holds, 0 fails, -1 when there is none to check (no checksum sent, a fragment, odd lengths, not UDP over IPv4)
+// True when a packet starts at data: version and lengths consistent, IPv4 header checksum correct. Bytes beyond info.len are ignored.
+bool parseIp(const uint8_t* data, size_t n, IpInfo& info);
+// UDP over IPv4: 1 the checksum holds, 0 it does not, -1 nothing to check
 int udpChecksumOk(const uint8_t* ip, const IpInfo& info);
-// every IPv4 packet that validates at some byte offset: the fallback when the encapsulation is unknown. (offset, info)
+// IPv4 packets found at any byte offset, as (offset, header); they do not overlap
 std::vector<std::pair<size_t, IpInfo>> blindIpv4Search(const uint8_t* data, size_t n);
-std::string addrString(const std::array<uint8_t, 16>& a, bool v6);
-const char* protocolName(uint8_t p);
-std::vector<uint8_t> buildUdpV4(const uint8_t src[4], const uint8_t dst[4], uint16_t sport, uint16_t dport, const std::vector<uint8_t>& payload, bool withUdpChecksum = false);
-std::vector<std::vector<uint8_t>> fragmentIpv4(const std::vector<uint8_t>& d, size_t mtu);
+std::string addrString(const Address& a, bool v6);
+const char* protocolName(uint8_t protocol);                     // "other" when unnamed
+Bytes buildUdpV4(const uint8_t src[4], const uint8_t dst[4], uint16_t sport, uint16_t dport, const Bytes& payload, bool withUdpChecksum = false);
+std::vector<Bytes> fragmentIpv4(const Bytes& datagram, size_t mtu);
 
-uint32_t crc32Msb(const uint8_t* p, size_t n, uint32_t init);       // polynomial 04C11DB7, MSB first, no final XOR
-inline uint32_t crc32Mpeg2(const uint8_t* p, size_t n) { return crc32Msb(p, n, 0xFFFFFFFFu); }
-
-// IPv4 fragments back to whole datagrams (any order, bounded memory)
+// Puts IPv4 fragments back together (RFC 791, any order). Memory is bounded.
 class Reassembler {
 public:
-    // fills `out` with the packet to use (the same bytes, or a reassembled datagram) and returns true; false while a datagram is incomplete
-    bool push(const uint8_t* ip, const IpInfo& info, std::vector<uint8_t>& out);
+    // true: out holds a whole packet (the one given, or the datagram this fragment completed)
+    bool push(const uint8_t* ip, const IpInfo& info, Bytes& out);
     uint64_t fragments = 0, reassembled = 0, dropped = 0;
 private:
-    struct Pending {
-        uint32_t src, dst; uint8_t proto; uint16_t id;
-        std::vector<uint8_t> header;
-        std::vector<std::pair<size_t, std::vector<uint8_t>>> pieces;
-        long end = -1;
-        uint64_t touched = 0;
-    };
-    bool complete(Pending& p, std::vector<uint8_t>& payload);
-    std::vector<Pending> pending_;
-    uint64_t packets_ = 0;
+    struct Datagram { Bytes key, head, body; std::vector<bool> have; size_t length = 0; };
+    std::deque<Datagram> open_;
 };
 
-// ---------------------------------------------------------------- GSE
+// ---- GSE
+enum class LengthMode { Standard, HeaderIncluded };   // GSE_Length counts what follows the two header bytes, or (non-standard) those bytes too
+enum class FragMode { Plain, Split };                 // fragment id of 8 bits, or (non-standard) 6 bits of id above a 2-bit running count
 
-enum class LengthMode { Standard, HeaderIncluded };   // what GSE_LENGTH counts: the bytes after the 2-byte header (the standard), or the header too
-enum class FragMode { Plain, Split };                  // the fragment id: one 8-bit id (the standard), or a 6-bit id and a 2-bit counter
 struct Variant {
     LengthMode length = LengthMode::Standard;
     FragMode frag = FragMode::Plain;
     const char* label() const;
-    size_t gseLength(size_t bodyLen) const { return length == LengthMode::Standard ? bodyLen : bodyLen + 2; }
-    bool operator==(const Variant& o) const { return length == o.length && frag == o.frag; }
 };
-extern const Variant kVariants[4];                    // the standard first
+extern const Variant kVariants[4];                    // [0] is the standard
 
 struct Label {
-    int type = 2;                                      // 0: six bytes, 1: three bytes, 2: none (broadcast)
+    int type = 2;                                     // label type field: 0 six bytes, 1 three bytes, 2 none
     std::array<uint8_t, 6> b{};
-    size_t size() const { return type == 0 ? 6 : (type == 1 ? 3 : 0); }
-    bool operator<(const Label& o) const { return type != o.type ? type < o.type : b < o.b; }
-    bool operator==(const Label& o) const { return type == o.type && b == o.b; }
-    std::string text() const;                          // "00:01:02:03:04:05", "01:02:03" or "broadcast"
+    size_t size() const { return type == 0 ? 6u : type == 1 ? 3u : 0u; }
+    std::string text() const;
+    bool operator<(const Label& o) const { return std::make_pair(type, b) < std::make_pair(o.type, o.b); }
 };
 
 struct Pdu {
-    uint16_t protocol = 0;                             // an EtherType: 0x0800 IPv4, 0x86DD IPv6, 0x0001 bridged Ethernet, ...
+    uint16_t protocol = 0;
     Label label;
-    std::vector<uint8_t> data;
-    uint32_t fragments = 1;
-    int crcOk = -1;                                    // fragmented PDUs: 1 the CRC-32 matched, 0 not, -1 none
+    Bytes data;
+    int crcOk = -1;                                   // 1 a reassembled PDU whose CRC-32 matched; -1 not checked
 };
 
 struct GseStats {
-    uint64_t packets = 0, whole = 0, start = 0, middle = 0, end = 0, padding = 0;
-    uint64_t errors = 0;                               // packets that do not fit their data field
-    uint64_t reassembled = 0, orphans = 0, collisions = 0, crcOk = 0, crcBad = 0;
-    uint64_t vouched = 0;                              // passed on the strength of the frames' own CRC (see GseDecoder::dataField)
+    uint64_t packets = 0, errors = 0, reassembled = 0, orphans = 0, collisions = 0, crcOk = 0, crcBad = 0;
 };
 
-// One GSE decoder for one variant: BBFRAME data fields in, reassembled PDUs out. A data field the caller has checked by other means (a vendor's CRC over the
-// whole BBFRAME) is "verified": a PDU reassembled only from verified fields, its split counters running on, is passed on even when its own total length and
-// CRC-32 follow a rule of the vendor's that this decoder does not know.
+// Reads the GSE packets of one data field after another under one variant.
 class GseDecoder {
 public:
     explicit GseDecoder(Variant v = Variant()) : variant(v) {}
-    void dataField(const uint8_t* field, size_t n, bool verified, std::vector<Pdu>& out);
+    // trusted: the whole field passed a check outside GSE. A PDU built only from trusted fields, with an unbroken running count
+    // (Split), is delivered even if its total length or CRC-32 disagrees.
+    void dataField(const uint8_t* field, size_t n, bool trusted, std::vector<Pdu>& out);
     Variant variant;
     GseStats stats;
 private:
-    struct Partial {
-        size_t totalLength = 0;
-        uint16_t protocol = 0;
-        Label label;
-        std::vector<uint8_t> data, crcInput;
-        uint32_t fragments = 1;
-        bool verified = false;
-        uint8_t counter = 0;
-        void follow(uint8_t id, bool v, bool split) { const uint8_t c = id & 3; const bool next = !split || c == ((counter + 1) & 3); verified = verified && v && next; counter = c; }
-    };
-    bool whole(const uint8_t* b, size_t n, int lt, Label& last, std::vector<Pdu>& out);
-    bool start(const uint8_t* b, size_t n, int lt, Label& last);
-    bool middle(const uint8_t* b, size_t n);
-    bool end(const uint8_t* b, size_t n, std::vector<Pdu>& out);
-    uint8_t fragKey(uint8_t b) const { return variant.frag == FragMode::Plain ? b : (uint8_t)(b >> 2); }
-    std::map<uint8_t, Partial> partial_;
-    bool verified_ = false;
+    struct Joining { Pdu pdu; Bytes covered; size_t headerLen = 0; unsigned count = 0; bool trusted = false; };
+    void packet(unsigned head, const uint8_t* body, size_t n, bool trusted, Label& previous, std::vector<Pdu>& out);
+    std::map<unsigned, Joining> joining_;
 };
 
-// GSE to IP with the variant chosen by the data: every variant decodes every data field, each is scored by the valid IP packets it yields, and the packets of
-// the best one are passed on. When no variant has produced IP for a while, a blind IPv4 search takes over.
-struct IpPacket { std::vector<uint8_t> data; IpInfo info; };
+struct IpPacket { Bytes data; IpInfo info; };
 struct LabelStats {
     uint64_t pdus = 0, bytes = 0, ip = 0;
-    std::map<int, uint64_t> modcods;                   // PDU bytes by the MODCOD of the frame each PDU completed in
-    std::vector<std::array<uint8_t, 16>> addrs;        // destinations of its IP packets, the first few
+    std::map<int, uint64_t> modcods;                  // bytes per value given to setModcod
+    std::vector<Address> addrs;                       // a few destination addresses, with their family in addrV6
     std::vector<bool> addrV6;
 };
 struct VariantReport { Variant variant; GseStats stats; uint64_t ipPackets = 0; };
 
+// GSE to IP when the variant is not known: all four read every field and the one that yields IP is used. If none does for a
+// long run of fields, the fields are searched for bare IPv4 packets.
 class GseIp {
 public:
     GseIp();
-    // a BBFRAME as its BBHEADER and data field: a vendor CRC at the end of the field is checked and taken off
+    // BBHEADER (10 bytes) and data field. A field ending in a CRC-32 over all before it (zero seed; not in the standard) is trusted.
     void bbframe(const uint8_t* bb, size_t n, std::vector<IpPacket>& out);
-    void dataField(const uint8_t* field, size_t n, std::vector<IpPacket>& out) { field_(field, n, false, out); }
-    void setModcod(int m) { modcod_ = m; }
-    int chosen() const;                                // index into kVariants, -1 before any IP has been seen
-    int forced = -1;                                   // use this variant whatever the scores
-    // 0 none yet, 1 GSE, 2 blind search
-    int source() const { return chosen() >= 0 ? 1 : (blindPackets_ > 0 ? 2 : 0); }
+    void dataField(const uint8_t* field, size_t n, std::vector<IpPacket>& out) { read(field, n, false, out); }
+    void setModcod(int modcod) { modcod_ = modcod; }
+    int chosen() const;                               // index into kVariants, -1 while no IP has come out of GSE
+    int source() const { return chosen() >= 0 ? 1 : blind_ ? 2 : 0; }   // 0 nothing, 1 GSE, 2 search
     std::vector<VariantReport> reports() const;
-    uint64_t blindPackets() const { return blindPackets_; }
     uint64_t trailers() const { return trailers_; }
-    const std::map<uint16_t, uint64_t>& otherProtocols() const { return otherProtocols_; }
-    // bits per byte of the non-IP PDUs once enough were seen (negative before)
-    double otherEntropy() const;
-    bool otherEncrypted() const { const double h = otherEntropy(); return h > 7.95; }
+    const std::map<uint16_t, uint64_t>& otherProtocols() const { return others_; }   // PDUs without IP, by protocol type
+    double otherEntropy() const;                      // bits per byte of those PDUs, -1 until there are enough
+    bool otherEncrypted() const { return otherEntropy() > 7.95; }
     const std::map<Label, LabelStats>& labels() const { return labels_; }
-    void keepOthers(bool on) { keepOthers_ = on; if (!on) others_.clear(); }
-    std::vector<Pdu> takeOthers() { std::vector<Pdu> o; o.swap(others_); return o; }
     static bool frameTrailer(const uint8_t* bb, size_t n);
-    static bool ipOf(const Pdu& p, const uint8_t*& ip, IpInfo& info);   // the IP packet a PDU carries (also inside bridged Ethernet)
+    // the IP packet in a PDU, directly or inside a bridged Ethernet frame
+    static bool ipOf(const Pdu& p, const uint8_t*& ip, IpInfo& info);
 private:
-    void field_(const uint8_t* field, size_t n, bool verified, std::vector<IpPacket>& out);
-    int bestFit() const;
-    void countLabel(const Pdu& p);
-    void other(const Pdu& p);
-    std::vector<GseDecoder> dec_;
-    std::vector<std::vector<Pdu>> pdus_;
-    std::vector<double> scores_;
-    std::vector<uint64_t> ipCounts_;
-    uint64_t fields_ = 0, fieldsSinceIp_ = 0, blindPackets_ = 0, trailers_ = 0;
-    std::map<uint16_t, uint64_t> otherProtocols_;
-    uint64_t otherBytes_[256] = {};
+    struct Reader { GseDecoder decoder; long score = 0; uint64_t ip = 0; std::vector<Pdu> pdus; };
+    void read(const uint8_t* field, size_t n, bool trusted, std::vector<IpPacket>& out);
+    size_t preferred() const;
+    std::vector<Reader> readers_;
+    std::map<uint16_t, uint64_t> others_;
+    std::array<uint64_t, 256> histogram_{};
     std::map<Label, LabelStats> labels_;
+    uint64_t trailers_ = 0, blind_ = 0, fieldsWithoutIp_ = 0;
     int modcod_ = 0;
-    bool keepOthers_ = false;
-    std::vector<Pdu> others_;
 };
 
-// a GSE encapsulator for test signals: PDUs in, data fields of a given length out
+// Makes data fields from PDUs, for test signals
 class GseEncapsulator {
 public:
     explicit GseEncapsulator(Variant v = Variant()) : variant(v) {}
-    void push(uint16_t protocol, const Label& label, std::vector<uint8_t> pdu) { queue_.push_back({protocol, label, std::move(pdu), 0, false, 0, 0, 0}); }
+    void push(uint16_t protocol, const Label& label, Bytes pdu);
     size_t queued() const { return queue_.size(); }
-    std::vector<uint8_t> fill(size_t len);             // zero padded to len
-    std::vector<uint8_t> packets(size_t len);
+    Bytes packets(size_t room);                       // whole GSE packets, at most room bytes
+    Bytes fill(size_t len);                           // the same, zero padded to len
     Variant variant;
 private:
-    struct Pending { uint16_t protocol; Label label; std::vector<uint8_t> pdu; size_t sent; bool frag; uint8_t id, counter; uint32_t crc; };
-    std::vector<uint8_t> header(bool s, bool e, int lt, size_t bodyLen) const;
-    uint8_t fragByte(uint8_t id, uint8_t counter) const { return variant.frag == FragMode::Plain ? id : (uint8_t)((id << 2) | (counter & 3)); }
-    size_t maxBody() const { return variant.length == LengthMode::Standard ? 4095 : 4093; }
-    std::deque<Pending> queue_;
-    uint8_t nextId_ = 0;
+    struct Item { Label label; Bytes covered; size_t pduAt, sent; unsigned id, count; bool started; };
+    std::deque<Item> queue_;
+    unsigned nextId_ = 0;
 };
 
-
-
-// GSE in high-efficiency mode (EN 302 307-2 clause 5.1.7): GSE packets sliced across BBFRAMEs, SYNCD pointing at the first packet that starts in the data field.
-// The deframer joins the slices and hands whole GSE packets (as a byte string, ready for GseDecoder / GseIp::dataField) on.
+// GSE in high efficiency mode: packets run across baseband frames and SYNCD (in bits, FFFF for none) marks the first start.
 struct HemStats { uint64_t fields = 0, packets = 0, joined = 0, resyncs = 0, unsynced = 0, mismatches = 0; };
 class HemDeframer {
 public:
-    void discontinuity() { partial_.clear(); synced_ = false; }
-    void dataField(const uint8_t* field, size_t n, uint16_t syncdBits, std::vector<uint8_t>& out);
+    void dataField(const uint8_t* field, size_t n, uint16_t syncdBits, Bytes& out);   // appends whole GSE packets to out
     HemStats stats;
 private:
-    void resyncAt(long start, size_t& p);
-    std::vector<uint8_t> partial_;
+    Bytes held_;
     bool synced_ = false;
 };
 
-// ---------------------------------------------------------------- IP in the transport stream: MPE and ULE
-
-// PSI/private sections back together from TS payloads, per PID
-class SectionAssembler {
-public:
-    void feed(uint16_t pid, bool pusi, const uint8_t* payload, size_t n, std::vector<std::vector<uint8_t>>& out);
-private:
-    std::map<uint16_t, std::vector<uint8_t>> partial_;
-};
-
+// ---- MPE and ULE
 struct MpeStats { std::map<uint16_t, uint64_t> pids; uint64_t datagrams = 0, badSections = 0, skipped = 0; };
 
-// Multiprotocol Encapsulation (EN 301 192): sections with table_id 0x3E, found on any PID that carries one (a PES start rules a PID out), the datagram of each
-// (also behind LLC/SNAP) to `out`. Sections whose payload is scrambled are skipped, never decoded.
+// datagram_section (table_id 3E) on whichever PIDs have them
 class MpeExtractor {
 public:
-    void packet(const uint8_t* p188, std::vector<std::vector<uint8_t>>& out);
+    void packet(const uint8_t* ts188, std::vector<Bytes>& datagrams);
     MpeStats stats;
 private:
-    void section(uint16_t pid, const std::vector<uint8_t>& s, std::vector<std::vector<uint8_t>>& out);
-    SectionAssembler sections_;
-    std::map<uint16_t, bool> notMpe_;
+    struct Pid { Bytes buf; int cc = -1; bool synced = false, pes = false; };
+    void drain(uint16_t pid, Pid& s, std::vector<Bytes>& out);
+    std::map<uint16_t, Pid> pids_;
 };
 
 struct UleStats { std::map<uint16_t, uint64_t> pids; uint64_t sndus = 0, badCrc = 0, other = 0, ipDatagrams = 0; };
 
-// Unidirectional Lightweight Encapsulation (RFC 4326, RFC 5163): SNDUs in the payload of TS packets (payload unit pointer), CRC-32 checked. A PID is taken up after
-// three SNDUs with a good CRC that carry IP (or a bridged Ethernet frame holding IP); extension headers that are mandatory are skipped over, never interpreted.
+// A PID is accepted at its third SNDU with a good CRC and IP inside.
 class UleExtractor {
 public:
-    void packet(const uint8_t* p188, std::vector<std::vector<uint8_t>>& out);
+    void packet(const uint8_t* ts188, std::vector<Bytes>& datagrams);
     UleStats stats;
 private:
-    struct Pid { std::vector<uint8_t> buf; bool synced = false; int good = 0; bool accepted = false; int miss = 0; uint8_t cc = 255; bool blocked = false; int tries = 0; };
-    void parse(uint16_t pid, Pid& st, bool pusi, const uint8_t* payload, size_t n, std::vector<std::vector<uint8_t>>& out);
+    struct Pid { Bytes buf; int cc = -1, good = 0; bool synced = false, pes = false; };
+    void drain(uint16_t pid, Pid& s, std::vector<Bytes>& out);
     std::map<uint16_t, Pid> pids_;
 };
 
-std::vector<uint8_t> buildMpeSection(const uint8_t mac[6], const std::vector<uint8_t>& datagram);
-std::vector<std::vector<uint8_t>> packetizeSection(uint16_t pid, uint8_t& cc, const std::vector<uint8_t>& section);   // 188-byte TS packets
-std::vector<uint8_t> buildUleSndu(uint16_t type, const std::vector<uint8_t>& pdu, const uint8_t* npa6 = nullptr);   // npa6 null: D = 1, no destination address
-std::vector<std::vector<uint8_t>> packetizeUle(uint16_t pid, uint8_t& cc, const std::vector<std::vector<uint8_t>>& sndus);   // SNDUs packed back to back, the payload pointer at the first start
+Bytes buildMpeSection(const uint8_t mac[6], const Bytes& datagram);
+std::vector<Bytes> packetizeSection(uint16_t pid, uint8_t& cc, const Bytes& section);
+Bytes buildUleSndu(uint16_t type, const Bytes& pdu, const uint8_t* npa6 = nullptr);
+std::vector<Bytes> packetizeUle(uint16_t pid, uint8_t& cc, const std::vector<Bytes>& sndus);
 
-
-// ---------------------------------------------------------------- multicast media: SAP/SDP announcements, RTP streams, MPEG-TS in UDP
-
-struct SdpMedia { std::string type, proto; int port = 0; std::vector<int> payloadTypes; std::map<int, std::string> rtpmap; std::string address, control; };
-struct SdpSession { std::string name, info, origin, address; std::vector<SdpMedia> media; uint64_t seen = 0; std::string source; };
+// ---- multicast media
+struct SdpMedia { std::string type, proto, address, control; int port = 0; std::vector<int> payloadTypes; std::map<int, std::string> rtpmap; };
+struct SdpSession { std::string name, info, origin, address, source; std::vector<SdpMedia> media; uint64_t seen = 0; };
 bool parseSdp(const std::string& text, SdpSession& out);
-const char* rtpPayloadName(int pt);                   // static payload types: "PCMU", "MPA", "MP2T" ...
+const char* rtpPayloadName(int type);                 // static types of RFC 3551, "" otherwise
 
 struct MediaFlow {
-    std::string dst, src;
-    int port = 0;
-    std::string kind;            // "RTP", "MPEG-TS", "RTP MPEG-TS", "SAP"
-    int payloadType = -1;
-    std::string codec;           // from the payload type or the SDP rtpmap
+    std::string dst, src, kind, codec;                // kind: "RTP", "MPEG-TS", "RTP MPEG-TS", "SAP"
+    int port = 0, payloadType = -1;
     uint32_t ssrc = 0;
     uint64_t packets = 0, bytes = 0, lost = 0;
     double kbps = 0;
@@ -283,39 +219,39 @@ struct MediaFlow {
 
 class IpMedia {
 public:
-    // one UDP datagram (payload only); returns true when it is an MPEG-TS flow and fills tsOffset (0 or 12 plus extensions): the transport packets start there
+    // one UDP payload; true when it holds transport stream packets, which then start at tsOffset
     bool udp(const IpInfo& info, const uint8_t* payload, size_t n, double now, size_t& tsOffset);
     std::vector<MediaFlow> flows() const;
     std::vector<SdpSession> sessions() const;
     void clear() { *this = IpMedia(); }
 private:
-    struct F { MediaFlow f; uint16_t lastSeq = 0; bool haveSeq = false; int goodSeq = 0; double t0 = 0, tLast = 0; uint64_t bytesWin = 0; double winT = 0; };
-    std::map<std::string, F> flows_;
-    std::map<std::string, SdpSession> sdp_;
+    struct Track { MediaFlow flow; double first = 0, last = 0; int nextSeq = -1, inOrder = 0; };
+    std::map<std::string, Track> tracks_;
+    std::map<std::string, SdpSession> announced_;
 };
 
-// ---------------------------------------------------------------- statistics and export
-
+// ---- counts and capture
 struct FlowKey {
     bool v6 = false;
-    std::array<uint8_t, 16> src{}, dst{};
     uint8_t protocol = 0;
     uint16_t sport = 0, dport = 0;
+    Address src{}, dst{};
     bool operator<(const FlowKey& o) const;
 };
 struct Flow {
     FlowKey key;
     uint64_t packets = 0, bytes = 0, udpChecked = 0, udpBad = 0;
-    bool encrypted() const { return udpChecked >= 8 && (double)udpBad >= 0.95 * (double)udpChecked; }   // headers good but the UDP checksum fails: changed in transit
+    // good IP headers around UDP checksums that nearly all fail: the payload was changed on the way, taken to be encryption
+    bool encrypted() const { return udpChecked >= 8 && udpBad * 20 >= udpChecked * 19; }
 };
 
 class IpStats {
 public:
-    void add(const IpInfo& p, int udpOk);              // udpOk: udpChecksumOk()
+    void add(const IpInfo& p, int udpOk);             // udpOk as udpChecksumOk returns it
     uint64_t packets = 0, bytes = 0, ipv4 = 0, ipv6 = 0;
-    std::map<uint8_t, uint64_t> protocols;             // by IP protocol number
-    std::map<uint16_t, uint64_t> udpPorts, tcpPorts;   // by destination port: packets
-    std::vector<Flow> topFlows(size_t n) const;        // by bytes
+    std::map<uint8_t, uint64_t> protocols;
+    std::map<uint16_t, uint64_t> udpPorts, tcpPorts;  // packets by destination port
+    std::vector<Flow> topFlows(size_t n) const;       // most bytes first
     size_t flowCount() const { return flows_.size(); }
     size_t encryptedFlows() const;
     void clear() { *this = IpStats(); }
@@ -323,25 +259,28 @@ private:
     std::map<FlowKey, Flow> flows_;
 };
 
-// libpcap file, link type RAW (101): IPv4 and IPv6 packets as they are
+// pcap capture file with link type 101 (raw IP)
 class PcapWriter {
 public:
+    PcapWriter() = default;
+    PcapWriter(const PcapWriter&) = delete;
+    PcapWriter& operator=(const PcapWriter&) = delete;
     ~PcapWriter() { close(); }
-    bool open(const std::string& path);
+    bool open(const std::string& file);
     void close();
-    bool isOpen() const { return f_ != nullptr; }
+    bool isOpen() const { return out_ != nullptr; }
     void write(double unixSeconds, const uint8_t* p, size_t n);
     uint64_t packets = 0, bytes = 0;
     std::string path;
 private:
-    FILE* f_ = nullptr;
+    FILE* out_ = nullptr;
 };
 
-// the whole path for one source of IP packets: reassembly, statistics, the PCAP file
+// Where the packets of every encapsulation end up: reassembly, counts, capture
 class IpSink {
 public:
-    void push(const uint8_t* ip, size_t n, double now);   // an IP packet found by GSE, MPE or ULE
-    std::function<void(const IpInfo&, const uint8_t* ip, const uint8_t* payload, size_t n, double now)> onUdp;   // every whole UDP datagram, for the media analysis
+    void push(const uint8_t* ip, size_t n, double now);
+    std::function<void(const IpInfo&, const uint8_t* ip, const uint8_t* payload, size_t n, double now)> onUdp;
     IpStats stats;
     Reassembler frag;
     PcapWriter pcap;
