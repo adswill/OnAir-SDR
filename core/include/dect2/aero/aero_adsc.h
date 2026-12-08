@@ -42,7 +42,7 @@ struct AeroAdscMessage {
     bool complete = false;           // every group was read to the end of the binary part
     std::string groundAddr, airReg;  // airReg without the leading dots
     std::vector<int> tags;           // groups in the order sent
-    // basic report, or an event report with the same layout (tags 7, 9, 10, 18, 19, 20)
+    // basic report, or an emergency or event report with the same layout (tags 7, 9, 10, 18, 19, 20); 9 wins over the others
     bool hasPos = false;
     int posTag = 0;
     double lat = 0, lon = 0, timeSec = 0;   // timeSec: seconds past the hour
@@ -64,7 +64,7 @@ struct AeroAdscMessage {
     bool hasMeteo = false;           // tag 16
     double windKt = 0, windDeg = 0, tempC = 0;
     bool windValid = false;
-    int reason = -1;                 // DIS reason code
+    int reason = -1;                 // DIS reason code (high four bits of the octet): 0 none given, 1 congestion, 2 not available, 8 normal
     std::vector<AeroAdscRequest> requests;              // uplink: the contracts asked for or cancelled
     std::vector<int> acks;                              // downlink: contract numbers acknowledged
     std::vector<std::pair<int, int>> nacks;             // downlink: contract number, reason code

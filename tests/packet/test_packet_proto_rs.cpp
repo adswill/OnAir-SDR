@@ -200,5 +200,6 @@ int main() {
     // re-recorded 2026-10-22: a message number now ends at '}' (the APRS 1.1 reply-ack form "{MM}AA"); every other result is unchanged (was 0x4d96e4dafc8fa36d)
     // re-recorded 2026-11-10: APRS position comments read PHG and RNG into text and apply the DAO extra precision to the position (was 0xbc227c25c7e45e24)
     // re-recorded 2026-11-30 (4.9): APRS telemetry is named and scaled per station, Mic-E status, weather luminosity, snow and raw rain are read (was 0xf181fa0713f6106f)
-    return golden::check("packet_proto_rs", dig, 0x5d93d2b668979414ull, !it);
+    // re-recorded 2026-12-08: Mic-E messages Emergency (bits 000) and Custom-0 to Custom-6 now have a status (was 0x5d93d2b668979414)
+    return golden::check("packet_proto_rs", dig, 0x6246b5d0dfce66b4ull, !it);
 }
