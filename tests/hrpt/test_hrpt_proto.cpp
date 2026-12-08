@@ -8,6 +8,7 @@
 #include "dect2/meteor/meteor_proto.h"
 #include <cstdio>
 #include <random>
+#include <vector>
 using namespace dect2;
 #include "../common/test_util.h"
 
@@ -76,6 +77,37 @@ int main() {
         }
         const uint64_t mask = (1ull << 52) - 1;
         CHECK(((mine ^ meteor::encodedAsm()) & mask) == 0, "encoded sync word differs: %016llx vs %016llx", (unsigned long long)mine, (unsigned long long)meteor::encodedAsm());
+    }
+    // --- rate 3/4 as MetOp sends it: C1 C2 of the first of three bits, C2 of the second, C1 of the third, G2 not inverted
+    {
+        std::mt19937 rng(11);
+        hrpt::Puncture34 p;
+        hrpt::CcsdsEncoder plain;
+        hrpt::Depuncture34 d;
+        hrpt::Viterbi v;
+        std::vector<uint8_t> sent;
+        int bad = 0, code = 0;
+        const int N = 6000;
+        for (int i = 0; i < N; i++) {
+            const int bit = (int)(rng() & 1);
+            sent.push_back((uint8_t)bit);
+            uint8_t a, b, o[2];
+            plain.push(bit, a, b);
+            b ^= 1;                                  // the unpunctured downlinks invert G2, this one does not
+            const int n = p.push(bit, o);
+            code += n;
+            if (i % 3 == 0) bad += n != 2 || o[0] != a || o[1] != b;
+            else bad += n != 1 || o[0] != (i % 3 == 1 ? b : a);
+            for (int k = 0; k < n; k++) {
+                int x, y;
+                if (d.push(o[k] ? 64 : -64, x, y)) v.push(x, y);
+            }
+        }
+        v.flush();
+        int errors = 0;
+        for (size_t i = 0; i < v.out().size() && i + 100 < sent.size(); i++) errors += v.out()[i] != sent[i];
+        CHECK(bad == 0 && code == N / 3 * 4, "puncturing: %d wrong, %d code bits for %d", bad, code, N);
+        CHECK(v.out().size() + 100 >= (size_t)N && errors == 0, "depunctured decode: %zu bits, %d errors", v.out().size(), errors);
     }
     // --- CADU sync word and CCSDS randomiser start (131.0-B: 1ACFFC1D; sequence FF 48 0E C0 9A 0D 70 BC)
     {

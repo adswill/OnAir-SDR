@@ -4,7 +4,7 @@
 // HRPT / AHRPT receiver: the high-resolution weather satellite downlinks near 1.7 GHz. A dish is needed (1 m or more, or a good grid) with
 // an LNA at the feed, and a fast radio: 4 Msps at the least, 6 - 10 Msps better (HackRF, Airspy, SDRplay, Pluto; not an RTL-SDR).
 //
-// MetOp AHRPT (MetOp-B and -C, 1701.3 MHz): QPSK at 2.33 Msym/s, CCSDS K = 7 r = 1/2 code, CADUs with Reed-Solomon (255,223) x4; the
+// MetOp AHRPT (MetOp-B and -C, 1701.3 MHz): QPSK at 2.33 Msym/s, CCSDS K = 7 code punctured to 3/4, CADUs with Reed-Solomon (255,223) x4; the
 // AVHRR/3 lines (APID 103 / 104) make the picture. FY-3 AHRPT (about 2.8 Msym/s): the same chain, frames and virtual channels counted
 // only (its instrument packets are not decoded). NOAA HRPT (BPSK, Manchester, 665.4 kbit/s on 1698 / 1702.5 / 1707 MHz): NOAA-15, 18
 // and 19 are retired (2025), so this path is only for archived recordings; low priority in the automatic search.

@@ -67,7 +67,7 @@ struct Link { const char* name; Res (*run)(double, double, uint32_t); double lo,
 int main() {
     // floor: good frames at the point `at`; without the retries of satweak_fec.h it gives fewer (docs/SAT-WEAK-5.2-FEC.md)
     const Link links[] = {
-        {"metop", metop, 0.5, 3.0, 2.0, 1.5, 1},
+        {"metop", metop, 2.5, 6.0, 2.0, 4.5, 1},
         {"goes", goesHrit, -3.5, -1.0, 8.0, -2.25, 1},
         {"meteor", meteorLrpt, 0.5, 3.0, 20.0, 1.75, 1},
     };

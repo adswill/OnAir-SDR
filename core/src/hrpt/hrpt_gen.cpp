@@ -45,6 +45,9 @@ struct HrptGenerator::Impl {
     int line = 0, seq = 0;
     std::deque<uint8_t> bits;        // channel bits (QPSK: two a symbol; BPSK: one a chip)
     hrpt::CcsdsEncoder enc;
+    hrpt::Puncture34 punct;          // MetOp
+    uint8_t group[4] = {};           // its code bits, four to two symbols
+    int ngroup = 0;
     std::vector<float> I, Q;
     int64_t symN = 0, outN = 0;
     std::vector<float> tab;
@@ -103,8 +106,19 @@ struct HrptGenerator::Impl {
             uint8_t cadu[meteor::kCaduBytes];
             meteor::encodeCadu(v, cadu);
             for (int i = 0; i < meteor::kCaduBytes * 8; i++) {
+                const int bit = cadu[i >> 3] >> (7 - (i & 7)) & 1;
+                if (c.variant == 1) {
+                    uint8_t o[2];
+                    const int n = punct.push(bit, o);
+                    for (int k = 0; k < n; k++) group[ngroup++] = o[k];
+                    if (ngroup == 4) {   // the second symbol of the two goes out with its rails swapped
+                        bits.push_back(group[0]); bits.push_back(group[1]); bits.push_back(group[3]); bits.push_back(group[2]);
+                        ngroup = 0;
+                    }
+                    continue;
+                }
                 uint8_t a, b;
-                enc.push(cadu[i >> 3] >> (7 - (i & 7)) & 1, a, b);
+                enc.push(bit, a, b);
                 bits.push_back(a); bits.push_back(b);
             }
             return;
