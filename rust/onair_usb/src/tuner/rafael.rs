@@ -94,7 +94,9 @@ pub fn filter_for(width: u32) -> (u8, u8, u32) {
 /// Output divider M for a local oscillator, so that the VCO runs between 1.77 and 3.54 GHz.
 fn vco_multiplier(lo: u64) -> Option<u64> {
     let khz = (lo + 500) / 1000;
-    [2u64, 4, 8, 16, 32, 64].into_iter().find(|m| (1_770_000..3_540_000).contains(&(khz * m)))
+    let in_range = [2u64, 4, 8, 16, 32, 64].into_iter().find(|m| (1_770_000..3_540_000).contains(&(khz * m)));
+    // the bottom of the tuning range (24 MHz plus the IF) falls just under the VCO range: run it low and let the lock bit judge
+    in_range.or_else(|| (khz * 64 < 1_770_000).then_some(64))
 }
 
 pub struct Rafael {
