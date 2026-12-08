@@ -13,7 +13,7 @@ namespace dvbs {
 namespace {
 const cf32 kDiagonal(0.70710678f, 0.70710678f);
 constexpr uint32_t kM = (1u << 20) - 1;
-constexpr int kSearchFft = 4096, kFineFft = 2048, kDiffLen = kSosfLen - 1;
+constexpr int kSearchFft = 1024, kFineFft = 2048, kDiffLen = kSosfLen - 1;
 constexpr int kSearchStep = kSearchFft - kDiffLen + 1;
 constexpr int kPilotFields = 16;                                                       // fields examined to tell whether SF-pilots are on
 constexpr int kReadLen = kSfPilotAfter + (kPilotFields - 1) * kSfPilotPeriod + kSfPilotLen;
@@ -144,24 +144,34 @@ void SfStripper::reset() {
 void SfStripper::release(uint64_t upto, std::vector<cf32>& out) {
     if (upto <= base_) return;
     const size_t n = std::min<size_t>((size_t)(upto - base_), buf_.size());
-    out.insert(out.end(), buf_.begin(), buf_.begin() + (std::ptrdiff_t)n);
+    const cf32 turn = std::polar(1.0f, (float)corr_);
+    if (corr_ == 0) out.insert(out.end(), buf_.begin(), buf_.begin() + (std::ptrdiff_t)n);
+    else for (size_t k = 0; k < n; k++) out.push_back(buf_[k] * turn);
     buf_.erase(buf_.begin(), buf_.begin() + (std::ptrdiff_t)n);
     base_ += n;
 }
 
-// releases up to limit, without the symbols that belong to the super-frame itself
+// releases up to limit, without the symbols that belong to the super-frame itself. The carrier is not recovered yet at this point, so what follows a removed symbol
+// is turned back by one symbol's worth of the carrier offset (the sum is in corr_): the receiver sees no phase step where symbols were taken out
 bool SfStripper::releaseLocked(uint64_t limit, std::vector<cf32>& out) {
     limit = std::min<uint64_t>(limit, base_ + buf_.size());
     if (limit <= base_) return false;
     if (!view_.carriesPlframes()) { release(limit, out); return true; }
-    for (uint64_t n = base_; n < limit; n++)
-        if (n < start_ || sfPart((size_t)(n - start_), view_.pilots) == SfPart::Payload) out.push_back(at(n));
+    cf32 turn = std::polar(1.0f, (float)corr_);
+    for (uint64_t n = base_; n < limit; n++) {
+        if (n < start_ || sfPart((size_t)(n - start_), view_.pilots) == SfPart::Payload) {
+            out.push_back(corr_ == 0 ? at(n) : at(n) * turn);
+        } else {
+            corr_ = std::remainder(corr_ - w_, 6.283185307179586);
+            turn = std::polar(1.0f, (float)corr_);
+        }
+    }
     buf_.erase(buf_.begin(), buf_.begin() + (std::ptrdiff_t)(limit - base_));
     base_ = limit;
     return true;
 }
 
-// coherent correlation with the SOSF at p, the best over all carrier offsets (left in w_, radians per symbol)
+// coherent correlation with the SOSF at p, the best over all carrier offsets
 float SfStripper::sosfMatch(uint64_t p) const {
     Fft fine(kFineFft);
     std::vector<cf32> z(kFineFft, cf32(0, 0));
@@ -226,13 +236,13 @@ bool SfStripper::nextSuperframe(uint64_t due, uint64_t& at_) {
         const float m = sosfMatch(p);
         if (m > best) { best = m; at_ = p; }
     }
-    corr_ = best;
+    view_.sosfMatch = best;
     return best > 0.35f;
 }
 
-// looks for a SOSF at the positions from scan_ whose header can be read; true when one was found and read
+// looks for a SOSF from scan_ on; true when one was found and its header read
 bool SfStripper::search() {
-    while (heldFrom(scan_) >= (size_t)(kReadLen + kSearchStep)) {
+    while (heldFrom(scan_) > (size_t)kSearchFft) {
         work_.resize(kSearchFft);
         float mag[kSearchFft - 1];
         for (int k = 0; k < kSearchFft; k++) work_[(size_t)k] = at(scan_ + (uint64_t)k + 1) * std::conj(at(scan_ + (uint64_t)k));
@@ -247,8 +257,9 @@ bool SfStripper::search() {
                 const uint64_t p = scan_ + (uint64_t)i;
                 const float m = sosfMatch(p);
                 if (m > 0.4f) {
+                    // the header is read once enough of the super-frame is here; until then everything from p on is held
+                    if (heldFrom(p) < (size_t)kReadLen) { scan_ = p; return false; }
                     view_.sosfMatch = m;
-                    corr_ = m;
                     readSuperframe(p);
                     return true;
                 }
@@ -294,7 +305,6 @@ void SfStripper::push(const cf32* in, size_t n, std::vector<cf32>& out) {
         if (nextSuperframe(due, next)) {
             releaseLocked(next, out);
             if (next != due) view_.slips++;
-            view_.sosfMatch = (float)corr_;
             readSuperframe(next);
             misses_ = 0;
         } else if (++misses_ < 3) {
