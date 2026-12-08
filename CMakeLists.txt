@@ -467,17 +467,13 @@ target_sources(dect2core PRIVATE core/src/mobitex/mobitex_fec.cpp core/src/mobit
 if(NOT MSVC)
   set_source_files_properties(${DECT2_KAALVOICE_SRC} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
-target_sources(dect2core PRIVATE
-  third_party/uat_fec/fec.c third_party/uat_fec/decode_rs_char.c third_party/uat_fec/init_rs_char.c
-  core/src/uat/uat_fec_bridge.c core/src/uat/uat_decode.c)
-target_include_directories(dect2core PRIVATE third_party/uat_fec)
+target_sources(dect2core PRIVATE core/src/uat/uat_decode.c)
 # Tools > Digital video generator (docs in videogen.h): encoder settings and estimate, overlay (stb_truetype from Dear ImGui), engine
 target_sources(dect2core PRIVATE core/src/tv/media_probe.cpp core/src/tv/videogen_params.cpp core/src/tv/videogen_overlay.cpp core/src/tv/videogen.cpp core/src/tv/videogen_hub.cpp core/src/tv/videogen_rtmp.cpp core/src/tv/ts_remux.cpp
                                  core/src/tv/dvb_modes.cpp core/src/tv/ts_udp_in.cpp)   # live UDP transport-stream input of the transmitters (ts_udp_in.h); its tab "Digital Television Mode Selector" (dvb_modes.h)
 set_source_files_properties(core/src/tv/videogen_overlay.cpp PROPERTIES INCLUDE_DIRECTORIES "${ONAIR_ROOT}/third_party/imgui")
 set_source_files_properties(core/src/ham/ham_sstv_editor.cpp PROPERTIES INCLUDE_DIRECTORIES "${ONAIR_ROOT}/third_party/imgui")
-set_source_files_properties(third_party/uat_fec/fec.c third_party/uat_fec/decode_rs_char.c third_party/uat_fec/init_rs_char.c
-  core/src/uat/uat_fec_bridge.c core/src/uat/uat_decode.c PROPERTIES LANGUAGE C)
+set_source_files_properties(core/src/uat/uat_decode.c PROPERTIES LANGUAGE C)
 file(GLOB DECT2_ATSC3_SYNTH_SRC CONFIGURE_DEPENDS core/src/atsc3/atsc3_synth*.cpp)
 target_sources(dect2core PRIVATE ${DECT2_ATSC3_SYNTH_SRC})
 target_include_directories(dect2core PUBLIC core/include)
