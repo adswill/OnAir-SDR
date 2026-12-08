@@ -178,6 +178,7 @@ Several branches picked numbers on their own; the later ones were moved (integ-3
 | LR-FHSS | 903 | 905 | 904 | 903 | feat48-lrfhss | 4.8; LoRa uplink with hopping (EU868 DR8-DR11, US915 DR5/DR6), LoRaWAN headers only; simulated signals only |
 | TBS Crossfire | 906 | 908 | 907 | 906 | feat48-crossfire | 4.8; identification only (150 Hz FSK hop pattern, band, rate, channels), the radio protocol is not public; runs the RC link receiver with only the Crossfire identifier on; simulated signals only |
 | MUSE | 908 | 910 | 909 | 908 | feat48-muse | 4.8; Japanese Hi-Vision analogue HDTV (1125 lines, 16:9, FM), picture only, no sound; simulated signals only |
+| GOES SD | 913 | 915 | 914 | 913 | feat52-satweak | 5.2; GOES imager sensor data of EWS-G2 on 1676 MHz (BPSK 2.621 Msym/s), an sd3 profile; simulated signals only |
 | Plugins | 999 | 1001 | - | - | | |
 | Mode Builder | 19999 | - | - | - | mode-builder-030 | |
 | custom modes (Mode Builder) | 20000+ | family + 2 | - | - | mode-builder-030 | kCustomFamilyBase, saved by number in modes/registered.txt |

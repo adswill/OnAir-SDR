@@ -1,4 +1,4 @@
-// Screens of the SatDump tier 3 links (families 290 - 299 and 510, one receiver class): the satellite table, the picture (GRB and GVAR), the frame log, and the receiver state.
+// Screens of the SatDump tier 3 links (families 290 - 299, 510 and 913, one receiver class): the satellite table, the picture (GRB, GVAR and sensor data), the frame log, and the receiver state.
 // docs/SATDUMP-TIER3-3.8.md.
 #include "ui/kit/mode_panel.h"
 #include "app.h"
@@ -164,7 +164,7 @@ void tab(App& a) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Tracks the next pass of these satellites, starts the receiver by itself at the rise, follows the Doppler and stops at the set."));
         flowNext(8 * gUi);
     }
-    const bool pictures = P == kSd3Grb || P == kSd3Gvar;
+    const bool pictures = P == kSd3Grb || P == kSd3Gvar || P == kSd3GoesSd;
     if (pictures) {
         if (on) update(P, t);
         const WxImage* im = on ? activeImage(t, s.imageSel) : nullptr;
@@ -178,7 +178,7 @@ void tab(App& a) {
             }
             flowNext(8 * gUi);
         }
-        if (P == kSd3Gvar && on && t.image && t.image2) {
+        if ((P == kSd3Gvar || P == kSd3GoesSd) && on && t.image && t.image2) {
             ImGui::SetNextItemWidth(std::min(150 * gUi, ImGui::GetContentRegionAvail().x));
             const char* names[2] = {t.image->name.c_str(), t.image2->name.c_str()};
             if (ImGui::Combo("##sd3im", &s.imageSel, names, 2)) s.drawn.clear();
@@ -218,7 +218,8 @@ void tab(App& a) {
     if (!on) {
         ImGui::TextDisabled("%s", P == kSd3Grb ? tr("GOES-R GRB on 1686.6 MHz: DVB-S2, 8.67 Msym/s. Needs a dish at L-band, an LNA and 12 Msps or more.")
                                  : P == kSd3Uhrit ? tr("GK-2A UHRIT at 8070 MHz: DVB-S2, 15.6 Msym/s. Needs an X-band dish with a down-converter and about 28 Msps or more; recordings work.")
-                                 : P == kSd3Gvar ? tr("GOES GVAR on 1685.7 MHz: BPSK 2.11 Msym/s. The GOES-N satellites have been retired, so this mode opens recordings.")
+                                 : P == kSd3Gvar ? tr("GOES GVAR on 1685.7 MHz: BPSK 2.11 Msym/s. EWS-G2, the former GOES-15 over the Indian Ocean, still sends it. Needs a dish, an LNA and 6 Msps.")
+                                 : P == kSd3GoesSd ? tr("GOES imager sensor data on 1676 MHz: BPSK 2.621 Msym/s, from EWS-G2 (the former GOES-15). Needs a dish, an LNA and 6 Msps. Tested on simulated signals only.")
                                  : P >= kSd3Geoscan ? tr("A 70 cm Yagi or a good vertical is enough during a pass; pick the satellite, then start the receiver. Doppler is handled by the demodulator.")
                                  : tr("Pick the satellite. Needs a dish that follows it at S-band or L-band, except the geostationary links."));
         ImGui::PopTextWrapPos();
@@ -310,4 +311,4 @@ template<int P> constexpr ModeUi makeUi() {
 } // namespace
 
 extern const ModeUi kSd3Ui[kSd3NumProfiles];
-const ModeUi kSd3Ui[kSd3NumProfiles] = {makeUi<0>(), makeUi<1>(), makeUi<2>(), makeUi<3>(), makeUi<4>(), makeUi<5>(), makeUi<6>(), makeUi<7>(), makeUi<8>(), makeUi<9>(), makeUi<10>()};
+const ModeUi kSd3Ui[kSd3NumProfiles] = {makeUi<0>(), makeUi<1>(), makeUi<2>(), makeUi<3>(), makeUi<4>(), makeUi<5>(), makeUi<6>(), makeUi<7>(), makeUi<8>(), makeUi<9>(), makeUi<10>(), makeUi<11>()};

@@ -97,19 +97,28 @@ void SoftSync::scan(const SoftStream& s, std::vector<Hit>& out) {
 }
 
 // ---------------------------------------------------------------- the pixels
-void fillRow(SoftRow& r, const float* sym, size_t nsym, const uint8_t* mask, size_t first, size_t stride, int width, int bits, float scale, bool invertValue) {
+void initRow(SoftRow& r, int width, int bits) {
     r.bits = bits;
     r.width = width;
     r.h.assign((size_t)width * (size_t)(bits + 1), 0.f);
     r.flip.assign((size_t)width, 0);
+}
+
+void setPixel(SoftRow& r, int x, const float* sym, const uint8_t* mask, float scale, bool invertValue) {
+    const int bits = r.bits;
+    float* h = &r.h[(size_t)x * (size_t)(bits + 1)];
+    for (int k = 0; k <= bits; k++) h[k] = std::max(-24.f, std::min(24.f, sym[k - 1] * scale));
+    unsigned f = 0;
+    for (int i = 0; i < bits; i++) f = f << 1 | (unsigned)(mask[i] & 1);
+    r.flip[(size_t)x] = (uint8_t)(invertValue ? f ^ ((1u << bits) - 1) : f);
+}
+
+void fillRow(SoftRow& r, const float* sym, size_t nsym, const uint8_t* mask, size_t first, size_t stride, int width, int bits, float scale, bool invertValue) {
+    initRow(r, width, bits);
     for (int x = 0; x < width; x++) {
         const size_t p = first + (size_t)x * stride;
         if (p + (size_t)bits > nsym) break;
-        float* h = &r.h[(size_t)x * (size_t)(bits + 1)];
-        for (int k = 0; k <= bits; k++) h[k] = std::max(-24.f, std::min(24.f, sym[(ptrdiff_t)p + k - 1] * scale));
-        unsigned f = 0;
-        for (int i = 0; i < bits; i++) f = f << 1 | (unsigned)(mask[p + (size_t)i] & 1);
-        r.flip[(size_t)x] = (uint8_t)(invertValue ? f ^ ((1u << bits) - 1) : f);
+        setPixel(r, x, sym + p, mask + p, scale, invertValue);
     }
 }
 

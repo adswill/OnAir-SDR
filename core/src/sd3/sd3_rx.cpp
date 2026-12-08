@@ -1,6 +1,7 @@
 // See sd3_rx.h. Link parameters from SatDump (GPL-3.0, Copyright Aang23 and contributors); code written for OnAir.
 #include "dect2/common/incognito.h"
 #include "dect2/sd3/sd3_rx.h"
+#include "dect2/sd3/sd3_goessd.h"
 #include "dect2/sd3/sd3_proto.h"
 #include "sd3_demod.h"
 #include "dect2/dvbs/dvbs_rx.h"
@@ -235,6 +236,9 @@ struct Sd3Receiver::Impl {
     satweak::SoftPlane gIr[4], gVis;
     satweak::Reducer gIrRed[4], gVisRed;
     std::vector<uint8_t> gMask;                       // per bit of a block: the scrambler, and the code's inversion (NRZ-S)
+    bool sensor = false;                              // GOES sensor data (sd3_goessd.h)
+    GoesSdDecoder sdDec;
+    uint64_t sdScans = 0;
     double lastGood = 0, lastAcq = 0, tStart = 0, statStart = 0;
     int64_t nIn = 0, nextPub = 0;
     float levelAcc = 0;
@@ -253,6 +257,7 @@ struct Sd3Receiver::Impl {
     void initImages() {
         im[0].reset(); im[1].reset();
         if (P == kSd3Gvar) { im[0] = mk(kGvarIrWidth, 1, "Imager visible (reduced)"); im[1] = mk(kGvarIrWidth / 2, 4, "Imager infrared"); }
+        if (P == kSd3GoesSd) { im[0] = mk(kSdIrWidth, 1, "Imager visible (reduced)"); im[1] = mk(kSdIrWidth / 2, 4, "Imager infrared"); }
         grbImg.clear(); grbName.clear(); grbTouched.clear();
         tel.lines = 0;
     }
@@ -285,6 +290,13 @@ struct Sd3Receiver::Impl {
         defUse = -1;
         if (mdl) for (auto& d : def) d.configure(0x0BEBCC80u, 32, 464 * 8, 3, 9);
         if (gvar) { def[0].configure(kGvarSync, 64, kGvarBytes * 8, 6, 14, false); gvarSoftSetup(); }
+        sensor = P == kSd3GoesSd;
+        if (sensor) {
+            sdDec.reset();
+            sdDec.onLine = [this](int ch, int row, const uint8_t* px) { if (ch == 0) setLineChan(0, row, 0, px); else setLineChan(1, row, ch - 1, px); };
+            sdDec.onNewImage = [this]() { initImages(); };
+            sdDec.onScan = [this](const uint8_t* f, int n) { logFrame(f, (size_t)n, true); };
+        }
         if (geoscan) def[0].configure(0x930B51DEu, 32, (kGeoscanData + 4) * 8, 4, 8, true);
         burstLink = geoscan || P == kSd3Erminaz;
         if (burstLink) { burst.onFrame = frameCb; burst.configure(link.sync, link.frameBits, 4); }
@@ -560,6 +572,7 @@ struct Sd3Receiver::Impl {
         const int mod = link.mod;
         if (spino) { spinoDef[0].push(si > 0); spinoDef[1].push(si <= 0); return; }
         if (gvar) { gSoft.push(I); int b = si > 0; const int d = (b ^ nrzPrev) ^ 1; nrzPrev = b; def[0].push(d); return; }
+        if (sensor) { sdDec.push(I); return; }
         if (burstLink) { burst.push(si > 0); return; }
         if (mdl || simpleQpsk) { qpskSimple(si > 0, sq > 0); return; }
         if (link.conv) { convSym(si, sq); return; }
@@ -681,6 +694,10 @@ struct Sd3Receiver::Impl {
         if (s2) { if (dvb) dvb->feed(x, n); }
         else dem.feed(x, n, [this](float I, float Q) { handleSym(I, Q); });
         if (gvar) gvarProcess();
+        if (sensor) {
+            tel.blocksOk = sdDec.frames();
+            if (sdDec.locked()) markGood();
+        }
         nIn += (int64_t)n;
         for (size_t i = 0; i < n; i += std::max<size_t>(1, n / 64)) levelAcc += x[i].real() * x[i].real() + x[i].imag() * x[i].imag(), levelN++;
     }
@@ -774,7 +791,7 @@ void Sd3Receiver::feed(const cf32* x, size_t n) {
         I.tel.asmHits = 0; I.tel.blocksOk = I.tel.blocksBad = 0; I.tel.packets = 0; I.tel.files = 0; I.tel.rsCorrected = 0;
         I.tel.frames.clear();
     }
-    if (I.clearReq.exchange(false)) { I.initImages(); if (I.gvar) I.gvarSoftPlanesReset(); }
+    if (I.clearReq.exchange(false)) { I.initImages(); if (I.gvar) I.gvarSoftPlanesReset(); if (I.sensor) I.sdDec.resetPicture(); }
     I.process(x, n);
     I.publish(false);
 }
@@ -808,7 +825,7 @@ ModeTuning sd3Tuning(int p) {
     t.sampleRate = i.sampleRate; t.basebandHz = 0;
     t.bandwidthMhz = (l.sym / 1e6) * 1.5 + 0.02;
     t.minSampleRate = i.minRate;
-    t.tuneOffsetHz = (p >= kSd3Geoscan) ? 50000 : 0;
+    t.tuneOffsetHz = (p >= kSd3Geoscan && p <= kSd3Erminaz) ? 50000 : 0;
     t.carrierAtCentre = l.mod == kSd3Pm;
     return t;
 }

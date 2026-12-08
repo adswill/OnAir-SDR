@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Pictures from the downlinks with no error correction (FY-2 S-VISSR, GOES GVAR) at weak signals: how many scan lines arrive and
+// Pictures from the downlinks with no error correction (FY-2 S-VISSR, GOES GVAR, GOES sensor data) at weak signals: how many scan lines arrive and
 // how close they are to what was sent, through a receiver with a tuning error, drift, phase noise and a clock error.
-// ONAIR_SATWEAK_BENCH=1 prints the whole table (every Es/N0 and condition) and checks nothing.
+// ONAIR_SATWEAK_BENCH=1 prints the whole table (every Es/N0 and condition, and the receiver's share of real time) and checks nothing.
 #include "satweak_scene.h"
 #include "dect2/fygeo/fygeo_gen.h"
 #include "dect2/fygeo/fygeo_proto.h"
 #include "dect2/fygeo/fygeo_rx.h"
 #include "dect2/fygeo/fygeo_tel.h"
 #include "dect2/sd3/sd3_gen.h"
+#include "dect2/sd3/sd3_goessd.h"
 #include "dect2/sd3/sd3_proto.h"
 #include "dect2/sd3/sd3_rx.h"
 #include "dect2/wxsat/wxsat_tel.h"
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -26,6 +28,11 @@ static const Cond kRough{"rough (11 kHz, 30 Hz/s, 20 Hz PN, 25 ppm)", 11000, 30,
 static const Cond kOff{"off-centre (+170 kHz, -15 Hz/s, -25 ppm)", 170000, -15, 10, -25};
 
 static int fails = 0;
+static double rxBusy = 0, rxSignal = 0;   // seconds spent in the receiver, and seconds of signal it was given
+struct Busy {
+    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+    ~Busy() { rxBusy += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); }
+};
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
 
 // ---------------------------------------------------------------- FY-2 S-VISSR
@@ -64,9 +71,10 @@ static FyResult runFy(double esn0, const Cond& c, int lines) {
         const size_t n = std::min(buf.size(), total - at);
         gen.generate(buf.data(), n);
         imp.apply(buf.data(), n);
-        rx.feed(buf.data(), n);
+        { Busy b; rx.feed(buf.data(), n); }
         at += n;
     }
+    rxSignal += (double)total / rate;
     FygeoTelemetry t;
     rx.telemetry(t, ~0ull);
     FyResult r;
@@ -127,9 +135,10 @@ static GvarResult runGvar(double esn0, const Cond& c, int scans) {
         const size_t n = std::min(buf.size(), total - at);
         gen.generate(buf.data(), n);
         imp.apply(buf.data(), n);
-        rx.feed(buf.data(), n);
+        { Busy b; rx.feed(buf.data(), n); }
         at += n;
     }
+    rxSignal += (double)total / rate;
     rx.flush();
     Sd3Telemetry t;
     rx.telemetry(t, ~0ull);
@@ -168,6 +177,83 @@ static GvarResult runGvar(double esn0, const Cond& c, int scans) {
     return r;
 }
 
+// ---------------------------------------------------------------- GOES sensor data
+static uint16_t sdPicture(int ch, int y, int x) {
+    if (ch == 4) return (uint16_t)std::lround(scene(x * 0.25f, kGvarRow0 + y * 0.25f, kGvarIrWidth, 0) * 1023);
+    return (uint16_t)std::lround(scene((float)x, kGvarRow0 + y * 0.5f, kGvarIrWidth, ch) * 1023);
+}
+
+// The receiver joins during the first scan, which it leaves out: `scans` whole scans follow, going west and east by turns.
+static GvarResult runSd(double esn0, const Cond& c, int scans) {
+    const double rate = 6e6;
+    Sd3GenConfig g;
+    g.profile = kSd3GoesSd; g.rate = rate; g.snrDb = esn0; g.cfoHz = c.cfoHz; g.driftHzPerS = c.driftHzPerS; g.clockPpm = c.clockPpm;
+    g.gvarPicture = sdPicture;
+    Sd3Generator gen(g);
+    Sd3Receiver rx(kSd3GoesSd);
+    rx.setBlocking(true);
+    rx.configure(rate);
+    Impair imp;
+    imp.rate = rate; imp.linewidthHz = c.linewidthHz;
+    const double scanSec = (sd3::kSdLastIr + 1 + 41) * (double)sd3::kSdFrameBits / 2.621e6;
+    const size_t total = (size_t)(rate * (scanSec * (scans + 1) + 0.1));
+    std::vector<cf32> buf(65536);
+    for (size_t at = 0; at < total;) {
+        const size_t n = std::min(buf.size(), total - at);
+        gen.generate(buf.data(), n);
+        imp.apply(buf.data(), n);
+        { Busy b; rx.feed(buf.data(), n); }
+        at += n;
+    }
+    rxSignal += (double)total / rate;
+    rx.flush();
+    Sd3Telemetry t;
+    rx.telemetry(t, ~0ull);
+    GvarResult r;
+    r.blocksOk = t.blocksOk;
+    r.ir.wanted = scans;
+    r.vis.wanted = 2 * scans;
+    const int ir = (sd3::kSdLastIr + 1) / 2;
+    if (t.image2)
+        for (int s = 0; s < scans && s < (int)t.image2->line.size(); s++) {
+            const auto& ln = t.image2->line[(size_t)s];
+            if (!ln) continue;
+            std::vector<uint8_t> truth((size_t)ir);
+            for (int i = 0; i < ir; i++) {
+                int sum = 0;
+                for (int dy = 0; dy < 2; dy++)
+                    for (int dx = 0; dx < 2; dx++) sum += sdPicture(0, (s + 1) * 2 + dy, i * 2 + dx);
+                truth[(size_t)i] = (uint8_t)std::min(255, (sum + 8) / 16);
+            }
+            r.ir.add(ln->px.data(), truth);
+        }
+    if (t.image)
+        for (int y = 0; y < 2 * scans && y < (int)t.image->line.size(); y++) {
+            const auto& ln = t.image->line[(size_t)y];
+            if (!ln) continue;
+            std::vector<uint8_t> truth((size_t)sd3::kSdLastIr + 1);
+            const int scan = y / 2 + 1, l0 = 4 * (y % 2);
+            for (int i = 0; i <= sd3::kSdLastIr; i++) {
+                double s = 0;
+                for (int dy = 0; dy < 4; dy++)
+                    for (int dx = 0; dx < 4; dx++) s += sdPicture(4, scan * 8 + l0 + dy, i * 4 + dx);
+                truth[(size_t)i] = (uint8_t)std::min(255.0, s / 16 / 4);
+            }
+            r.vis.add(ln->px.data(), truth);
+        }
+    return r;
+}
+
+static void busyRow(const char* name) {
+    printf("%s: the receiver used %.0f %% of one core at real time\n", name, rxSignal > 0 ? 100 * rxBusy / rxSignal : 0.0);
+    rxBusy = rxSignal = 0;
+}
+static void sdRow(double esn0, const Cond& c, const GvarResult& r) {
+    printf("SD       Es/N0 %5.1f dB  %-44s IR rows %3d/%-3d PSNR %5.1f dB   VIS rows %3d PSNR %5.1f dB  (frames %llu)\n", esn0, c.name, r.ir.rows, r.ir.wanted, r.ir.psnr(),
+           r.vis.rows, r.vis.psnr(), (unsigned long long)r.blocksOk);
+    fflush(stdout);
+}
+
 static void fyRow(double esn0, const Cond& c, const FyResult& r) {
     printf("S-VISSR  Es/N0 %5.1f dB  %-44s IR rows %3d/%-3d PSNR %5.1f dB   VIS rows %3d PSNR %5.1f dB\n", esn0, c.name, r.ir.rows, r.ir.wanted, r.ir.psnr(), r.vis.rows, r.vis.psnr());
     fflush(stdout);
@@ -183,8 +269,13 @@ int main() {
     if (bench) {
         for (const Cond& c : {kClean, kRough, kOff})
             for (double e : {-6.0, -4.0, -2.0, 0.0, 2.0, 3.0, 5.0, 8.0, 12.0}) fyRow(e, c, runFy(e, c, 14));
+        busyRow("S-VISSR");
         for (const Cond& c : {kClean, kRough, kOff})
             for (double e : {-4.0, -2.0, 0.0, 2.0, 3.0, 5.0, 8.0, 12.0}) gvarRow(e, c, runGvar(e, c, 5));
+        busyRow("GVAR");
+        for (const Cond& c : {kClean, kRough, kOff})
+            for (double e : {-4.0, -2.0, 0.0, 2.0, 3.0, 5.0, 8.0}) sdRow(e, c, runSd(e, c, 2));
+        busyRow("SD");
         return 0;
     }
     return fails ? 1 : 0;

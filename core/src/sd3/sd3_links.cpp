@@ -16,6 +16,7 @@ static const Sd3ProfileInfo kProfiles[kSd3NumProfiles] = {
     {"lucky7", "Lucky-7", 298, 250000, 96000},
     {"spino", "Spino", 299, 250000, 48000},
     {"erminaz", "Erminaz", 510, 250000, 96000},
+    {"goessd", "GOES SD", 913, 6e6, 4.5e6},
 };
 const Sd3ProfileInfo& sd3Profile(int p) { return kProfiles[p < 0 || p >= kSd3NumProfiles ? 0 : p]; }
 
@@ -26,6 +27,7 @@ static constexpr uint32_t A = 0x1ACFFC1Du;
 // id, name, MHz, symbol rate, roll-off, modulation, convolutional, frame bits, NRZ-M, randomised, randomiser after RS, dual basis, interleave, RS, fill, sync, I/Q swap
 static const Sd3Link kGrb[] = {{"grb", "GOES-R GRB", 1686.6, 8665938, 0.25, 0, false, 2048 * 8, false, false, false, true, 0, 0, 0, A, false}};
 static const Sd3Link kGvar[] = {{"gvar", "GOES GVAR", 1685.7, 2.11e6, 0.5, kSd3Bpsk, false, 32786 * 8, false, false, false, true, 0, 0, 0, A, false}};
+static const Sd3Link kGoesSd[] = {{"sd", "GOES-N imager sensor data", 1676.0, 2.621e6, 0.6, kSd3Bpsk, false, 480, true, false, false, true, 0, 0, 0, 0, false}};
 static const Sd3Link kCda[] = {
     {"cda40", "GOES-R CDA 40 kbit/s", 1693, 40000, 0.5, kSd3Bpsk, false, 2048, true, true, false, true, 1, 223, 0, A, false},
     {"cda4", "GOES-R CDA 4 kbit/s", 1693, 4000, 0.5, kSd3Bpsk, false, 2048, true, true, false, true, 1, 223, 0, A, false},
@@ -52,7 +54,7 @@ static const Sd3Link kErminaz[] = {{"erminaz", "ERMINAZ UHF", 435.775, 9600, 0.5
 
 #define TAB(X) {X, (int)(sizeof(X) / sizeof(X[0]))}
 static const struct { const Sd3Link* t; int n; } kTabs[kSd3NumProfiles] = {
-    TAB(kGrb), TAB(kGvar), TAB(kCda), TAB(kMdl), TAB(kUhrit), TAB(kCdas), TAB(kSband), TAB(kGeoscan), TAB(kLucky7), TAB(kSpino), TAB(kErminaz)};
+    TAB(kGrb), TAB(kGvar), TAB(kCda), TAB(kMdl), TAB(kUhrit), TAB(kCdas), TAB(kSband), TAB(kGeoscan), TAB(kLucky7), TAB(kSpino), TAB(kErminaz), TAB(kGoesSd)};
 #undef TAB
 
 int sd3LinkCount(int p) { return kTabs[p < 0 || p >= kSd3NumProfiles ? 0 : p].n; }

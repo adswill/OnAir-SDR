@@ -535,6 +535,7 @@
         <item>DARC</item>
         <item>Thuraya</item>
         <item>Motorola DTR (900 MHz FHSS)</item>
+        <item>GOES SD</item>
     </string-array>
     <string-array name="mode_blurbs">
         <item>DVB-T2 / DVB-T, detected automatically</item>
@@ -764,7 +765,7 @@
         <item>Pulse radar detection (S or X band with a suitable receiver): rotation rate, pulse repetition frequency, pulse width and beamwidth from the beam passing. A bearing needs direction finding with two coherent channels. FMCW radars are not seen.</item>
         <item>Weather radar detection (C or S band): rotation, single or dual pulse repetition frequency, pulse width and the elevation sweeps of the scan pattern.</item>
         <item>GOES-R series GRB on 1686.6 MHz: DVB-S2, 8.67 Msym/s, CADUs with ABI pictures (JPEG 2000), SUVI, GLM and metadata. Needs an L-band dish and 12 Msps or more</item>
-        <item>GOES GVAR, the 2.11 Msym/s BPSK imager broadcast of the GOES-13 to 15 generation on 1685.7 MHz: the imager visible and infrared lines. GOES-N is retired, so this mode opens recordings</item>
+        <item>GOES GVAR, the 2.11 Msym/s BPSK imager broadcast of the GOES-13 to 15 generation on 1685.7 MHz: the imager visible and infrared lines, still sent by EWS-G2 (the former GOES-15, over the Indian Ocean). Needs a dish, an LNA and 6 Msps</item>
         <item>GOES CDA telemetry downlink on 1693 / 1694 MHz: GOES-R (40 or 4 kbit/s, BPSK with CCSDS frames) or GOES-N (PM, 4 kbit/s): frame log and virtual channels</item>
         <item>GOES-N MDL (multi-use data link) on 1681.5 MHz: QPSK 200 ksym/s, 464-byte frames in a frame log</item>
         <item>GK-2A UHRIT on 8070 MHz: DVB-S2, 15.6 Msym/s, CADUs with xRIT files. Needs an X-band dish, a down-converter and about 28 Msps or more; recordings work</item>
@@ -1032,6 +1033,7 @@
         <item>DARC (Data Radio Channel), the data subcarrier some FM broadcasters carry at 76 kHz: 16 kbit/s MSK in the FM multiplex, in blocks of 288 bits each with a 14-bit CRC and error correction of one or two bits. Finds the block start by itself, in either polarity, and shows the service blocks (header, continuity, type and number), the short, long and block message channels with their raw bytes, and counts of good, corrected and bad blocks. Receive only. Simulated signals only</item>
         <item>Thuraya (GMR-1) satellite phone downlink, 1525 - 1559 MHz: every 31.25 kHz carrier of the capture at once. A spot beam\'s broadcast carrier gives the network, the satellite and beam positions, the neighbour beams, carrier lists and timers; paging (counts only), channel assignments, rejects and cell broadcast texts are decoded; traffic carriers show calls and data per timeslot, and call setup that was sent in the clear. Receive only: never voice, short messages or identities; ciphered blocks are counted, not decoded.</item>
         <item>Motorola DTR / CLR license-free business radios, 902 - 928 MHz frequency hopping (500 channels in 10 hopsets of 50). A wide capture is cut into the 50 kHz grid channels; the screen shows which of the 10 hopsets are active, their dwell and hop rate, the channels seen, the order they were heard in and a hop map of time against channel, and tells simultaneous radios apart. Receive only: nothing is decoded and voice is never decoded. Only the channel grid is public, so everything else is measured, and it is tested on simulated signals only: please send an IQ recording.</item>
+        <item>GOES imager sensor data on 1676 MHz, the raw instrument stream of the GOES-13 to 15 generation that EWS-G2 (the former GOES-15, over the Indian Ocean) sends: BPSK 2.621 Msym/s, the visible and the four infrared channels scan by scan. Needs a dish, an LNA and 6 Msps. Tested on simulated signals only: please send an IQ recording</item>
     </string-array>
     <string-array name="mode_subs">
         <item>T2 and T, automatic</item>
@@ -1261,7 +1263,7 @@
         <item>Radar pulses</item>
         <item>Weather radar</item>
         <item>GOES GRB pictures, 1.7 GHz</item>
-        <item>GOES GVAR (recordings)</item>
+        <item>GOES GVAR pictures, 1.7 GHz</item>
         <item>GOES CDA telemetry</item>
         <item>GOES MDL frames</item>
         <item>GK-2A UHRIT, X-band</item>
@@ -1529,6 +1531,7 @@
         <item>FM data</item>
         <item>Satellite phone, 1.5 GHz</item>
         <item>Frequency hopper, 902 - 928 MHz</item>
+        <item>GOES sensor data, 1.7 GHz</item>
     </string-array>
     <string-array name="mode_keys">
         <item></item>
@@ -1758,7 +1761,7 @@
         <item>marine radar ship rotation rpm pulse s band x band 3 ghz 9 ghz</item>
         <item>weather radar nexrad wsr-88d c band s band scan pattern volume prf</item>
         <item>goes r grb 1686.6 dvb-s2 abi suvi glm rebroadcast</item>
-        <item>goes gvar 1685.7 bpsk imager goes-n retired</item>
+        <item>goes gvar 1685.7 bpsk imager goes-n goes-15 ews-g ewsg</item>
         <item>goes cda telemetry 1693 1694 goes-n goes-r</item>
         <item>goes mdl multi use data link 1681.5 qpsk</item>
         <item>gk-2a gk2a uhrit 8070 dvb-s2 xrit kma</item>
@@ -2026,5 +2029,6 @@
         <item>darc data radio channel fm 76 khz subcarrier msk 16 kbit/s multiplex japan broadcast vics traffic</item>
         <item>thuraya gmr-1 gmr1 satellite phone satphone l-band 1525 1559 1.5 ghz spot beam bcch fcch paging cell broadcast immediate assignment</item>
         <item>motorola dtr clr 900 mhz 902 928 fhss frequency hopping hopset business radio license free ism spread spectrum hop map</item>
+        <item>goes sd sensor data imager raw 1676 ews-g ewsg goes-15 goes-n indian ocean</item>
     </string-array>
 </resources>
