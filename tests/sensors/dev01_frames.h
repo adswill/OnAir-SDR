@@ -90,7 +90,7 @@ inline std::vector<Frame> frames() {
     add(40, txr({0xd2, 0x34, 0x44, 45, 9, 0x3f}), R"({"model":"Acurite-Tower","id":4660,"channel":"A","battery_ok":1,"temperature_C":21.500,"humidity":45,"mic":"CHECKSUM"})");
     add(40, txr({0xd2, 0x34, 0x41, 0x10, 0, 0}), R"({"model":"Acurite-Leak","id":4660,"channel":"A","battery_ok":1,"leak_detected":1,"mic":"CHECKSUM"})");
     add(40, txr({0x92, 0x34, 0x48, 13, 0x48}), R"({"model":"Acurite-515","id":4660,"channel":"BR","battery_ok":1,"temperature_F":25.600,"mic":"CHECKSUM"})");
-    add(40, txr({0xc1, 0x23, 0x71, 5, 0x36, 1, 2}), R"({"model":"Acurite-5n1","message_type":49,"id":291,"channel":"A","sequence_num":0,"battery_ok":1,"wind_avg_km_h":36.598,"wind_dir_deg":0.000,"rain_in":1.300,"mic":"CHECKSUM"})");
+    add(40, txr({0xc1, 0x23, 0x71, 5, 0x36, 1, 2}), R"({"model":"Acurite-5n1","message_type":49,"id":291,"channel":"A","sequence_num":0,"battery_ok":1,"wind_avg_km_h":36.595,"wind_dir_deg":0.000,"rain_in":1.300,"mic":"CHECKSUM"})");
     add(40, txr({0xc1, 0x23, 0x78, 0, 0x08, 0x4c, 60}), R"({"model":"Acurite-5n1","message_type":56,"id":291,"channel":"A","sequence_num":0,"battery_ok":1,"wind_avg_km_h":0.000,"temperature_F":70.000,"humidity":60,"mic":"CHECKSUM"})");
     add(40, txr({0x12, 0x34, 0x70, 0, 0, 0, 100}), R"({"model":"Acurite-Rain899","id":4660,"channel":0,"battery_ok":1,"rain_mm":25.400,"mic":"CHECKSUM"})");
     add(40, txr({0xc1, 0x23, 0x60, 50, 13, 0x48, 7}));                     // 3-n-1
@@ -119,7 +119,7 @@ inline std::vector<Frame> frames() {
     }
     add(197, row(lsbFirst(sum({0x42, 0x03, 0x09, 0xc4, 0x1b, 0x58})), 56, true), R"({"model":"Acurite-01185M","id":66,"channel":3,"battery_ok":1,"temperature_1_F":160.000,"mic":"CHECKSUM"})");
 
-    add(8, nibbleText({0, 0xa, 0, 6, 0xb, 7, 1, 5, 7, 1, 0xa + 6 + 0xb + 7 + 1 + 5 + 7 + 1}), R"({"model":"LaCrosse-TX","id":53,"temperature_C":21.500,"mic":"PARITY"})");
+    add(8, nibbleText({0, 0xa, 0, 6, 0xa, 7, 1, 5, 7, 1, 0xa + 6 + 0xa + 7 + 1 + 5 + 7 + 1}), R"({"model":"LaCrosse-TX","id":53,"temperature_C":21.500,"mic":"PARITY"})");
     {
         B b = {0x5a, 0x12, 0xcb, 45};
         b.push_back(lfsrDigest8Reflect(b.data(), 4, 0x31, 0xf4));

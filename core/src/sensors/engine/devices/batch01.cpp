@@ -193,7 +193,7 @@ int txrMessage(const Bytes& b, const RecordSink& sink) {
     } else {
         const int light = v7(b[5]) << 7 | v7(b[6]);
         if (light > 12000) return kRejectContent;
-        r.add("uvi", b[4] & 15).add("lux", light * 10);
+        r.add("uvi", (double)(b[4] & 15)).add("lux", light * 10);
     }
     if (type >= 0x25) r.add("strike_count", v7(b[7]) << 2 | ((b[8] >> 5) & 3)).add("strike_distance", b[8] & 0x1f);
     r.add("exception", exception).add("raw_msg", hexText(b));
