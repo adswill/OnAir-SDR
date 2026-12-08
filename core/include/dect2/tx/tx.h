@@ -158,6 +158,7 @@ struct TxRequest {
     double repeatPauseSec = 0;     // txModeRepeats() modes with loop on: silence (no carrier) between two messages
     int repeatCount = 0;           // and how many times the message goes out; 0 = until stopped
     double onceSeconds = 10;
+    bool slotAlign = true;         // FT8 family: start where the clock is in the slot; off when the signal is not going out now (an IQ file)
     std::string callsign;          // FT8, APRS, D-STAR, M17, …
     std::string grid;              // Maidenhead (FT8 / WSPR)
     std::string text;              // RTTY / CW / PSK / pager / APRS comment / free-text

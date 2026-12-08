@@ -50,6 +50,7 @@ TxRequest requestFor(const TxModeSpec& m, const std::map<std::string, double>& s
     r.modeId = m.id;
     r.audioSrc = 2;
     r.loop = true;
+    r.slotAlign = false;   // a recording: FT8 starts at a slot, not where the clock is
     txParamsApplyNumbers(rows, num, r);
     // the payload a user would type (fields the mode has no row for are cleared by the sanitizer)
     r.callsign = "N0ABC"; r.grid = "KO24"; r.text = "HELLO 123"; r.name = "ONAIR"; r.dest = ""; r.path = "";

@@ -1434,6 +1434,7 @@ bool TxSession::start(std::unique_ptr<TxSink> sink, const TxRequest& r, const Tx
         }
     }
     try {
+        if (sink_->name() == "IQ file") req_.slotAlign = false;   // a recording starts at a slot, whenever it is made
         gen_ = makeTxGenerator(*mode, req_, rate_, err);
     } catch (const std::exception& e) {
         gen_.reset();

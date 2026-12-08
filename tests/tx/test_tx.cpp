@@ -545,7 +545,7 @@ static void payloadRoundTrips() {
         if (std::string(id) == "ft8") rx.ftx().waitIdle();
         check(rx);
     };
-    if (want("ft8")) feed("ft8", []{ TxRequest r; r.callsign = "K1ABC"; r.grid = "FN42"; r.kind = 0; r.toneHz = 1500; return r; }(), 16, [&](HfdigReceiver& rx) {
+    if (want("ft8")) feed("ft8", []{ TxRequest r; r.callsign = "K1ABC"; r.grid = "FN42"; r.kind = 0; r.toneHz = 1500; r.slotAlign = false; return r; }(), 16, [&](HfdigReceiver& rx) {
         HfdigFtxTelemetry ft;
         rx.ftx().telemetry(ft);
         bool found = false;

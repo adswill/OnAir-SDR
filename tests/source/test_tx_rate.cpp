@@ -146,6 +146,7 @@ static std::unique_ptr<TxGenerator> narrowGen(const char* id, TxRequest r, std::
     const TxModeSpec* m = txModeById(id);
     if (!m) { err = "no such mode"; return nullptr; }
     r.modeId = id; r.loop = false; r.basebandSink = true;
+    r.slotAlign = false;   // decoded offline: FT8 starts at a slot, not where the clock is
     return makeTxGenerator(*m, r, kAudioRate, err);
 }
 template <class Rx> static void feedSeconds(TxGenerator& g, Rx& rx, double secs) {
