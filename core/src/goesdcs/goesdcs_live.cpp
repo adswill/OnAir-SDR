@@ -96,6 +96,8 @@ struct GoesDcsReceiver::Impl {
     std::function<void(const std::string&)> log;
     double rateSet = 0, fw = 0;
     std::atomic<double> centreReq{0}, thrReq{11};
+    double pilotErrHz = 0, pilotLast = 0;      // relay downlinks: the radio's tuning error, from the pilot
+    int pilotSeen = 0;
     std::atomic<int> planReq{-1};   // -1 Auto (from the centre), else dcs::Plan
     std::atomic<bool> resetReq{false}, clearReq{false}, logReq{false};
     std::atomic<int64_t> startReq{0};
@@ -141,6 +143,7 @@ struct GoesDcsReceiver::Impl {
     void resetState() {
         fw = 0;
         slots.clear(); cands.clear(); black.clear();
+        pilotErrHz = pilotLast = 0; pilotSeen = 0;
         const double r = rateSet > 0 ? rateSet : 1e6;
         D = std::max(1, (int)std::floor(r / kFrontRate));
         front.configure(D);
@@ -165,6 +168,37 @@ struct GoesDcsReceiver::Impl {
     }
 
     // ----- scanner -----
+    // On a relay downlink at 1.7 GHz one part per million is more than a channel. The satellite's pilot tone says how far off the
+    // radio is: a steady line near where it should be.
+    void findPilot(const std::vector<double>& p, const std::vector<double>& floorv) {
+        const double cen = centreReq.load(), want = dcs::relayPilotHz(cen);
+        if (want <= 0) { pilotErrHz = 0; pilotSeen = 0; return; }
+        const double rel = want - cen, reach = 12e3;
+        const int lo = std::max(1, (int)std::floor((rel - reach) / binHz) + N / 2), hi = std::min(N - 2, (int)std::ceil((rel + reach) / binHz) + N / 2);
+        int best = -1;
+        double bv = 30.0;                              // 15 dB over the floor
+        for (int i = lo; i <= hi; i++) {
+            if (std::abs(i - N / 2) <= 1) continue;    // the radio's own DC spike
+            const double v = p[(size_t)i] / floorv[(size_t)i];
+            if (v > bv) { bv = v; best = i; }
+        }
+        if (best < 0) { if (pilotSeen > 0) pilotSeen--; return; }
+        const double a = std::log(p[(size_t)best - 1] + 1e-30), b = std::log(p[(size_t)best] + 1e-30), c = std::log(p[(size_t)best + 1] + 1e-30);
+        const double den = a - 2 * b + c, d = std::fabs(den) > 1e-9 ? std::max(-0.5, std::min(0.5, 0.5 * (a - c) / den)) : 0.0;
+        const double err = ((double)(best - N / 2) + d) * binHz - rel;
+        if (pilotSeen == 0 || std::fabs(err - pilotLast) > 3 * binHz) pilotSeen = 1;
+        else if (pilotSeen < 8) pilotSeen++;
+        pilotLast = err;
+        if (pilotSeen >= 5) {
+            if (std::fabs(pilotErrHz - err) > 500) {
+                char s[120];
+                snprintf(s, sizeof s, "GOES DCS: relay pilot found, the radio reads %+.1f kHz", err / 1000);
+                if (log) log(s);
+            }
+            pilotErrHz = err;
+        }
+    }
+
     void spectrumDone() {
         std::vector<double> p((size_t)N);   // shifted: index i is (i - N/2) * binHz
         for (int k = 0; k < N; k++) p[(size_t)((k + N / 2) % N)] = acc[(size_t)k] / (double)M;
@@ -201,6 +235,7 @@ struct GoesDcsReceiver::Impl {
             spec[(size_t)c] = std::max(0.f, db);
             wf[(size_t)(kDcsWfRows - 1) * kDcsWfCols + (size_t)c] = (uint8_t)std::max(0.f, std::min(255.f, db / 40.f * 255.f));
         }
+        findPilot(p, floorv);
         // carrier lines
         const double thr = std::pow(10.0, thrReq.load() / 10.0);
         std::vector<Cand> found;
@@ -283,7 +318,7 @@ struct GoesDcsReceiver::Impl {
         const double cen = centreReq.load();
         m.freqAbsolute = cen > 0;
         m.freqHz = cen > 0 ? cen + rel : rel;
-        m.channel = cen > 0 ? dcs::channelOf(cen + rel, plan()) : 0;
+        m.channel = cen > 0 ? dcs::channelOf(cen + rel - pilotErrHz, plan()) : 0;
         m.plan = (int)plan();
         m.snrDb = s.snr;
         std::vector<uint8_t> rest(s.bits.begin() + std::min<size_t>(31, s.bits.size()), s.bits.end());
@@ -561,7 +596,7 @@ struct GoesDcsReceiver::Impl {
             DcsCarrier c;
             c.offsetHz = s.freq + s.integ * s.rs / (2 * math::kPi);
             const double cen = centreReq.load();
-            c.channel = cen > 0 ? dcs::channelOf(cen + c.offsetHz, plan()) : 0;
+            c.channel = cen > 0 ? dcs::channelOf(cen + c.offsetHz - pilotErrHz, plan()) : 0;
             c.snrDb = s.snr;
             c.state = s.state == 2 ? 2 : (s.ns > 0.5 * s.rs ? 1 : 0);
             c.bps = s.state == 2 ? s.bps : 0;
