@@ -135,7 +135,7 @@ static void testConstellation() {
         {k64Qam, 0, 0b000001, 7, 5},   {k64Qam, 0, 0b101101, -1, 3},  {k64Qam, 0, 0b110000, -7, -7},  {k64Qam, 1, 0b011100, 1, -1},
         {k64Qam, 2, 0b100000, -8, 8},  {k64Qam, 2, 0b111100, -2, -2}, {k64Qam, 3, 0b000000, 10, 10},  {k64Qam, 3, 0b110010, -8, -10}};
     const double factor[3][4] = {{2, 2, 2, 2}, {10, 10, 20, 52}, {42, 42, 60, 108}};   // [mod][hier]
-    std::vector<dect2::cf32> c;
+    std::vector<cf32> c;
     for (const Pt& p : pts) {
         constellation(p.mod, p.hier, c);
         const double k = std::sqrt(factor[p.mod][p.hier]);
