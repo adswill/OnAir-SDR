@@ -10,7 +10,7 @@
 #include "prefs_text.h"
 #include "datadir_ptr.h"
 #include "cjk_order.h"
-#include "dect2/common/png.h"
+#include "dect2/hdr/hdr_maps.h"
 #include "../web/store_web.h"
 #if defined(__EMSCRIPTEN__)
 #include "../../core/src/engine/http_web.h"
@@ -419,13 +419,13 @@ HttpResult httpCall(const std::string& method, const std::string& url, const std
 bool postJson(const std::string& url, const std::string& json, const std::string& userAgent) { return postImpl(url, json, userAgent, nullptr); }
 bool postJsonReply(const std::string& url, const std::string& json, const std::string& userAgent, std::string& reply) { return postImpl(url, json, userAgent, &reply); }
 
-// the map tiles are PNG: OnAir's own decoder (these systems have none it could call without an extra library)
+// PNG (map tiles) and the JPEG / GIF pictures received over the air: the core's decoders (these systems have none to call without an extra library)
 bool decodeImage(const std::string& path, int& w, int& h, std::vector<uint32_t>& rgba) {
     std::ifstream f(std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), std::ios::binary);
     if (!f) { DIAG_DEBUG(173178, "The picture file %s could not be opened, so it was not decoded.", path.c_str()); return false; }
     const std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     std::vector<uint8_t> px;
-    if (!dect2::decodePng(data.data(), data.size(), w, h, px) || w > 4096 || h > 4096) { DIAG_DEBUG(704587, "The picture file %s is not a PNG OnAir SDR can decode or is larger than 4096 pixels, so it was not shown.", path.c_str()); return false; }
+    if (!dect2::hdr::decodePicture(data.data(), data.size(), w, h, px) || w > 4096 || h > 4096) { DIAG_DEBUG(704587, "The picture file %s is not a PNG, JPEG or GIF OnAir SDR can decode or is larger than 4096 pixels, so it was not shown.", path.c_str()); return false; }
     rgba.resize((size_t)w * h);
     memcpy(rgba.data(), px.data(), px.size());   // bytes R, G, B, A in memory, as on macOS
     return true;
