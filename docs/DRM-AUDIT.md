@@ -141,12 +141,17 @@ half scale has 0.029 between samples). A 5 s outage: 0.22 s concealed, 4.58 s fa
 `drm_smooth` (labelled slow, the full CI) runs 24 cases of the survey and checks, per case, the time to the first audio (under 6.5 s), the
 made-up and dropout seconds per minute, no device underrun, no lost lock, the re-synchronisation after the 40 ms loss, and the clock offset
 reported on channels 5 and 6 (0 ppm) and with -150 ppm sent (within 10 ppm). Limits (made up,
-dropout s/min): AWGN 64-QAM 18 dB 0.1 / 0.05, 16 dB 0.5 / 0.3; 16-QAM 10 dB 0.3 / 0.2, 9 dB 2.0 / 1.0; C and D 0.1 / 0.05; channels 3, 4,
-5 (26 dB), 6 and D on 6: 0.3 / 0.2; channel 5 20 dB 2.0 / 1.0; Rayleigh 0.2 Hz 0.3 / 0.2, 2 Hz 1.0 / 0.5; holes 0.3 s 0.5 / 0.3, 2 s
+dropout s/min): AWGN 64-QAM 18 dB 0.1 / 0.05, 16 dB 0.8 / 0.3; 16-QAM 10 dB 0.3 / 0.2, 9 dB 2.0 / 1.0; C and D 0.1 / 0.05; channels 3, 4,
+5 (26 dB), 6 and D on 6: 0.3 / 0.2; channel 5 20 dB 2.0 / 1.0; Rayleigh 0.2 Hz 0.3 / 0.2, 2 Hz 1.0 / 0.5; holes 0.3 s 1.2 / 0.7, 2 s
 14 / 10, 5 s 26 / 24; 2 s zeros 4 / 3; 40 ms lost 4.5 / 4; reconfiguration 4.5 / 4; -150 ppm 0.1 / 0.05; impulse noise 0.3 / 0.2; DRM+ AWGN
-0.1 / 0.05, DRM+ holes 4.5 / 2. The 64-QAM 16 dB and 0.3 s hole cases are measured over 300 s of signal: near the edge a few bad frames
-decide the figure. `drm_playout` (quick) checks the playout alone. The other DRM tests (rx, impair, modee, chain, known, data,
+0.1 / 0.05, DRM+ holes 4.5 / 2. `drm_playout` (quick) checks the playout alone. The other DRM tests (rx, impair, modee, chain, known, data,
 mot, realworld, xhe_lib, proto_rs) pass unchanged.
+
+Two limits were set again on 2026-12-08 (64-QAM 16 dB made up 0.5 to 0.8; 0.3 s holes 0.5 / 0.3 to 1.2 / 0.7). The AAC section coding fix
+changed the stream the generator sends, and the test's fixed noise seed went from 3 to 12 and from 3 to 32 bad audio frames. Over 200 noise
+seeds the receiver is no worse: 1.66 bad frames a run against 1.51 before the fix at 16 dB (difference 0.15, standard error 0.18), 7.24
+against 7.29 with the holes (-0.05, 0.24). The new limits are about 1.5 times the fixed seed's values (0.52; 0.81 / 0.44). The count varies a lot
+between seeds (5 of 200 seeds were over the old limit at 16 dB and 26 of 200 with the holes; 2 and 25 before the fix).
 
 ## Known limits
 
