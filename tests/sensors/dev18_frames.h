@@ -74,20 +74,20 @@ inline std::string funkbus() {
 inline std::vector<Frame> frames() {
     std::vector<Frame> f;
     f.push_back({58, "{33}ce8e2a6c8", R"({"model":"Blyss-DC5ukwh","id":"ce8e2a6c"})"});
-    f.push_back({61, lightwave({1, 2, 3, 1, 0xa, 0xb, 0xc, 0xd, 0xe, 0xf}), R"({"model":"Lightwave-RF","id":"abcdef","subunit":3,"command":1,"parameter":18})"});
+    f.push_back({61, lightwave({1, 2, 3, 1, 0xa, 0xb, 0xc, 0xd, 0xe, 0xf}), R"({"model":"Lightwave-RF","id":11259375,"subunit":3,"command":1,"parameter":18})"});
     f.push_back({122, fs20({0x12, 0x34, 0x56, 0x11, 0x12 + 0x34 + 0x56 + 0x11 + 6}),
                  R"j({"model":"FS20","housecode":"12131421","address":"2223","command":"on, last value","flags":"(none)","ext":"0","mic":"PARITY"})j"});
     f.push_back({159, insteon({0x43, 0x3f, 0x6b, 0x22, 0x11, 0x78, 0x2b, 0x13, 0x01, 0x35}),
-                 R"({"model":"Insteon","from_id":"2B7811","to_id":"226B3F","msg_type":2,"msg_str":"Group Cleanup Direct Message","extended":0,"hopsmax":3,"hopsleft":0,"formatted":"43 : 226B3F : 2B7811 : 13 01  35","payload":"433F6B2211782B130135","cmd_dat":[19,1],"mic":"CRC"})"});
+                 R"({"model":"Insteon","from_id":"2B7811","to_id":"226B3F","msg_type":2,"msg_str":"Group Cleanup Direct Message","extended":0,"hopsmax":3,"hopsleft":0,"formatted":"43 : 226B3F : 2B7811 : 13 01  35","mic":"CRC","payload":"433F6B2211782B130135","cmd_dat":[19,1]})"});
     f.push_back({202, funkbus(), R"({"model":"Funkbus-Remote","id":74565,"battery_ok":1,"command":5,"group":1,"action":2,"repeat":1,"longpress":0,"mic":"CHECKSUM"})"});
     // id 0x1237, whose two low bits belong to the four ones that end the code
     f.push_back({49, times(bits(flip(num(0x1237, 16) + "11")), 5), R"({"model":"Quhwa-Doorbell","id":4663})"});
     f.push_back({62, times("{33}37f62a6c8", 5), R"({"model":"Elro-DB286A","id":"37f62a6c"})"});
-    const std::string bell = R"({"model":"Honeywell-ActivLink","subtype":"Doorbell","id":"12345","battery_ok":1,"alert":"Normal","secret_knock":1,"open":-1,"tampered":0,"relay":0,"mic":"PARITY"})";
+    const std::string bell = R"({"model":"Honeywell-ActivLink","subtype":"Doorbell","id":74565,"battery_ok":1,"alert":"Normal","secret_knock":1,"open":-1,"tampered":0,"relay":0,"mic":"PARITY"})";
     f.push_back({115, times("{48}edcbafdfffee", 4), bell});
     f.push_back({116, times("{48}edcbafdfffee", 4), bell});
     f.push_back({46, bits("10101" + num(0x12a34, 20) + "10" "11" "00" "10" "00" "11" "1010"),
-                 R"({"model":"HT680-Remote","id":"0x012A34","button1":"PRESSED","button2":"","button3":"","button4":"PRESSED","tristate":"0X0ZZZ01X0Z10Z01ZZ"})"});
+                 R"({"model":"HT680-Remote","id":76340,"button1":"PRESSED","button2":"","button3":"","button4":"PRESSED","tristate":"0X0ZZZ01X0Z10Z01ZZ"})"});
     f.push_back({332, bits("1" + num(1234, 12) + "100" "1" "0" "0" "1" "1"), R"({"model":"TR-502MSV","id":1234,"socket_id":"2","command":"ON","mic":"CHECKSUM"})"});
     return f;
 }
