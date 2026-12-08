@@ -4,6 +4,7 @@
 // BGAN forward-bearer user data (bgan_data.h). The PDU layout is the one bgan_sig.cpp reads (ETSI TS 102 744-3-1), the IPv4 header is RFC 791.
 #include "dect2/bgan/bgan_data.h"
 #include "dect2/bgan/bgan_sig.h"
+#include "dect2/common/incognito.h"
 #include <algorithm>
 #include <cstdio>
 
@@ -190,7 +191,7 @@ std::string DataSink::pcapBytes(double t0) const {
 
 int DataSink::savePcap(const std::string& path, double t0) const {
     const std::string s = pcapBytes(t0);
-    FILE* f = std::fopen(path.c_str(), "wb");
+    FILE* f = dect2::saveFopen(path.c_str(), "wb");
     if (!f) return -1;
     const bool ok = std::fwrite(s.data(), 1, s.size(), f) == s.size();
     if (std::fclose(f) != 0 || !ok) return -1;
