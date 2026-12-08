@@ -4,6 +4,7 @@
 // DVB-T: Reed-Solomon, TPS, Viterbi and the whole coding chain (TS -> cells -> noise -> TS) for several modes.
 #include "dect2/dvbt/dvbt_fec.h"
 #include "dect2/common/stable_random.h"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -123,8 +124,41 @@ static bool chain(const Params& p, double esn0Db, int symbols, double* decodeSec
     return good == tot && tot > packets / 2;
 }
 
+// EN 300 744 figures 9a to 9c: points read off the diagrams (as n + jm), the factors of table 6, and the Gray property
+static void testConstellation() {
+    struct Pt { int mod, hier, word, n, m; };
+    const Pt pts[] = {
+        {kQpsk, 0, 0b00, 1, 1},        {kQpsk, 0, 0b10, -1, 1},       {kQpsk, 0, 0b01, 1, -1},        {kQpsk, 0, 0b11, -1, -1},
+        {k16Qam, 0, 0b0000, 3, 3},     {k16Qam, 0, 0b1000, -3, 3},    {k16Qam, 0, 0b0010, 1, 3},      {k16Qam, 0, 0b0001, 3, 1},
+        {k16Qam, 0, 0b1111, -1, -1},   {k16Qam, 0, 0b0110, 1, -3},    {k16Qam, 2, 0b1000, -4, 4},     {k16Qam, 3, 0b0111, 4, -4},
+        {k64Qam, 0, 0b000000, 7, 7},   {k64Qam, 0, 0b000010, 5, 7},   {k64Qam, 0, 0b001010, 3, 7},    {k64Qam, 0, 0b001000, 1, 7},
+        {k64Qam, 0, 0b000001, 7, 5},   {k64Qam, 0, 0b101101, -1, 3},  {k64Qam, 0, 0b110000, -7, -7},  {k64Qam, 1, 0b011100, 1, -1},
+        {k64Qam, 2, 0b100000, -8, 8},  {k64Qam, 2, 0b111100, -2, -2}, {k64Qam, 3, 0b000000, 10, 10},  {k64Qam, 3, 0b110010, -8, -10}};
+    const double factor[3][4] = {{2, 2, 2, 2}, {10, 10, 20, 52}, {42, 42, 60, 108}};   // [mod][hier]
+    std::vector<cf32> c;
+    for (const Pt& p : pts) {
+        constellation(p.mod, p.hier, c);
+        const double k = std::sqrt(factor[p.mod][p.hier]);
+        CHECK(std::abs(c[(size_t)p.word].real() * k - p.n) < 1e-4 && std::abs(c[(size_t)p.word].imag() * k - p.m) < 1e-4, "constellation mod %d hier %d word %d", p.mod, p.hier, p.word);
+    }
+    for (int mod = 0; mod < 3; mod++)
+        for (int hier = 0; hier < 4; hier++) {
+            constellation(mod, hier, c);
+            CHECK(c.size() == (size_t)1 << bitsPerCell(mod), "constellation size %zu", c.size());
+            double power = 0, dmin = 1e9;
+            for (const auto& a : c) power += std::norm(a);
+            CHECK(std::abs(power / (double)c.size() - 1) < 1e-4, "constellation mod %d hier %d: mean power %f", mod, hier, power / (double)c.size());
+            for (size_t i = 0; i < c.size(); i++)
+                for (size_t j = i + 1; j < c.size(); j++) dmin = std::min(dmin, (double)std::abs(c[i] - c[j]));
+            for (size_t i = 0; i < c.size(); i++)
+                for (size_t j = i + 1; j < c.size(); j++)
+                    if (std::abs(c[i] - c[j]) < dmin * 1.001) CHECK(__builtin_popcount((unsigned)(i ^ j)) == 1, "mod %d hier %d: neighbours %zu and %zu differ in several bits", mod, hier, i, j);
+        }
+}
+
 int main() {
     testRs();
+    testConstellation();
     testTps();
     struct C { int mode, mod, cr; double snr; const char* name; } cases[] = {
         {k2K, kQpsk, kR12, 6.0, "2K QPSK 1/2"},   {k2K, kQpsk, kR56, 12.0, "2K QPSK 5/6"},  {k2K, k16Qam, kR23, 16.0, "2K 16-QAM 2/3"},

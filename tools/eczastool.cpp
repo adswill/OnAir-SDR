@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // e-Czas tool: decode a recording, or write the test signal.
-//   eczastool rx <file.wav> [--tone Hz] [--offline]   mono or stereo 16-bit WAV of the radio's audio (BFO recording, carrier at --tone, default 1000 Hz;
+//   eczastool rx <file.wav> [--tone Hz]               mono or stereo 16-bit WAV of the radio's audio (BFO recording, carrier at --tone, default 1000 Hz;
 //                                                      the first channel is used), or a stereo IQ WAV / .cf32 with --iq --rate Hz --offset Hz
 //   eczastool gen <out.cf32> [--rate Hz] [--secs s] [--snr dB] [--cfo Hz]
-// rx runs the streaming receiver the app uses; --offline runs the whole-file chain of the first version (Hilbert transform, band-pass) for comparison.
+// rx runs the streaming receiver the app uses; with --offline (audio only) the whole recording is decoded in one pass.
 #include "dect2/eczas/eczas_gen.h"
 #include "dect2/eczas/eczas_live.h"
 #include "dect2/eczas/eczas_rx.h"
@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
     if (argc < 3) { fprintf(stderr, "usage: eczastool rx <file.wav> [--tone Hz] [--offline]\n       eczastool gen <out.cf32> [--rate Hz] [--secs s] [--snr dB] [--cfo Hz]\n"); return 2; }
     const std::string cmd = argv[1], path = argv[2];
     double tone = 1000, rate = 256000, secs = 180, snr = 30, cfo = 0;
-    bool offline = false, iq = false;
+    bool iq = false, offline = false;
     double offsetHz = 0;
     for (int i = 3; i < argc; i++) {
         const std::string a = argv[i];
@@ -60,8 +60,8 @@ int main(int argc, char** argv) {
         else if (a == "--snr" && i + 1 < argc) snr = atof(argv[++i]);
         else if (a == "--cfo" && i + 1 < argc) cfo = atof(argv[++i]);
         else if (a == "--offset" && i + 1 < argc) offsetHz = atof(argv[++i]);
-        else if (a == "--offline") offline = true;
         else if (a == "--iq") iq = true;
+        else if (a == "--offline") offline = true;
     }
     if (cmd == "gen") {
         EczasGenConfig c;
@@ -79,11 +79,23 @@ int main(int argc, char** argv) {
     printf("%s: %.0f Hz, %d channel(s), %.1f s\n", path.c_str(), wr, ch, pcm.size() / (double)ch / wr);
     std::vector<int16_t> mono(pcm.size() / (size_t)ch);
     for (size_t i = 0; i < mono.size(); i++) mono[i] = pcm[i * (size_t)ch];
-    auto utc = [](int64_t s) { int y, mo, d, h, mi, ss; eczas::civilFromUnix(s, y, mo, d, h, mi, ss); char b[48]; snprintf(b, sizeof b, "%04d-%02d-%02d %02d:%02d:%02d", y, mo, d, h, mi, ss); return std::string(b); };
     if (offline) {
-        const auto pk = eczas::eczasDecodeRecording(mono.data(), mono.size(), wr);
-        for (const auto& p : pk) printf("offline: %s UTC +%d h\n", utc(p.time.utcSec).c_str(), p.time.tzHours);
-        printf("offline: %zu time packet(s)\n", pk.size());
+        if (iq) { fprintf(stderr, "--offline reads receiver audio, not IQ\n"); return 2; }
+        std::vector<float> audio(mono.size());
+        for (size_t i = 0; i < mono.size(); i++) audio[i] = mono[i] / 32768.f;
+        size_t ok = 0;
+        const auto packets = eczas::decodeRecording(audio.data(), audio.size(), wr, tone);
+        for (const auto& p : packets) {
+            printf("%8.2f s  ", p.bit0Sample / eczas::kSymbolRateHz);
+            for (uint8_t b : p.frame) printf("%02X", b);
+            if (p.time.status == eczas::DecodeStatus::CrcOk) {
+                int y, mo, d, h, mi, s;
+                eczas::civilFromUnix(p.time.utcSec, y, mo, d, h, mi, s);
+                printf("  %04d-%02d-%02d %02d:%02d:%02d UTC, local +%d h\n", y, mo, d, h, mi, s, p.time.tzHours);
+                ok++;
+            } else printf("  %s\n", p.time.status == eczas::DecodeStatus::BadCrc ? "bad CRC" : "other packet");
+        }
+        printf("frames %zu, time packets %zu\n", packets.size(), ok);
         return 0;
     }
     EczasLiveReceiver rx;

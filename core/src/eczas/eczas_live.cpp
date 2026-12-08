@@ -3,7 +3,6 @@
 #include "dect2/eczas/eczas_rx.h"
 #include "dect2/eczas/eczas_tel.h"
 #include "dect2/common/mathconst.h"
-#include "eczas_taps.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -27,15 +26,15 @@ constexpr double kLpHz = 45;                   // channel filter, each side of t
                                                // compared over a whole bit, and 45 Hz gives the most packets on the test signal and on real recordings
 constexpr double kWideHz = 200;                // the wide filter of the coarse frequency search: a carrier up to about +-180 Hz off is found
 constexpr double kBandwidthRef = 100;          // the SNR is carrier power over noise in 100 Hz
-constexpr double kSymbolScale = 16384.0;       // the bit slicer expects +-16384 for a full phase step
+constexpr double kTraceScale = 16384.0;        // the plotted trace: +-16384 for a full phase step
 constexpr double kPathC = 299792.458 * 0.9997; // km/s, a ground wave is a little slower than light in vacuum
 constexpr double kTxLat = 52.9167, kTxLon = 18.2167;   // the transmitter: Solec Kujawski (RCN Solec Kujawski, 225 kHz)
 // Where the received time stamp T belongs: the start of the frame (its first sync bit). The GUM description (v1.0) says the receiver enters the time 0.5 s
 // after the start of the frame without saying which instant the number itself stands for, so this is an assumption; no real signal with a known clock yet.
 constexpr double kStampAfterFrameStartSec = 0.0;
-// The streaming front end's own delay between a phase step on air and the symbol peak it makes at the bit slicer; measured with the test signal
-// (tests/eczas/test_eczas_live.cpp) and checked against the sample timing of the generator.
-constexpr double kFrontEndDelaySec = 0.0094;
+// The front end's delay from the end of a bit on air to the instant the frame reader samples it: the group delay of the channel filter
+// (tests/eczas/test_eczas_live.cpp measures the frame timing that is left against the sample timing of the generator).
+constexpr double kFrontEndDelaySec = 0.0092;
 
 double wallNow() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
@@ -96,12 +95,12 @@ struct EczasLiveReceiver::Impl {
     int64_t k500 = 0;
     double snrDb = -50, levelDb = -200, noiseDens = 0;
     bool carrier = false;
-    eczas::EczasReceiver slicer;
+    eczas::EczasFrameReader slicer{eczas::Detector::Step};
     // 4.1 (docs/SENSITIVITY-GAPS.md): a coherent detector beside the phase-step one. The filtered carrier against a reference that follows the
     // midpoint of the two keying phases (decision-directed, about 0.25 s, after the frequency loop's residual is turned out) gives the keying state
     // itself, so a bit is decided from one phase estimate instead of the difference of two: about 3 dB less noise. Its own slicer; a time packet
     // both find counts once. DECT2_ECZAS_NOCOH=1: off (as 4.0)
-    eczas::EczasReceiver cohSlicer;
+    eczas::EczasFrameReader cohSlicer{eczas::Detector::State};
     bool cohOn = true;
     double refRe = 0, refIm = 0, resPh = 0;
     int64_t recentUtc[4] = {};
@@ -146,10 +145,9 @@ struct EczasLiveReceiver::Impl {
         dphi.assign(kBitSamples, 0.0); dpPos = 0; dpSum = 0;
         pAll = pNar = 0; meanRe = 1; meanIm = 0; k500 = 0;
         snrDb = -50; levelDb = -200; carrier = false;
-        slicer.configure(500.0, 0);
+        slicer.reset();
         { const char* e = getenv("DECT2_ECZAS_NOCOH"); cohOn = !(e && *e && *e != '0'); }
-        cohSlicer.configure(500.0, 0);
-        cohSlicer.setCoherent(true);
+        cohSlicer.reset();
         refRe = refIm = resPh = 0;
         for (auto& u : recentUtc) u = 0;
         recentPos = 0;
@@ -221,11 +219,10 @@ struct EczasLiveReceiver::Impl {
         (void)mag2;
         if ((k8 % kDecim) == 0) {
             // the phase change over the last bit period in units of a full +-36 degree step
-            double s = dpSum / kRampRad * kSymbolScale;
-            if (!carrier) s = 0;
-            const int16_t v = (int16_t)std::lround(std::max(-32768.0, std::min(32767.0, s)));
+            const double s = carrier ? dpSum / kRampRad : 0.0;
+            const int16_t v = (int16_t)std::lround(std::max(-32768.0, std::min(32767.0, s * kTraceScale)));
             traceQ[tracePos] = v; tracePos = (tracePos + 1) % kEczasTrace; if (traceCount < kEczasTrace) traceCount++;
-            slicer.feed(&v, 1);
+            slicer.feed((float)s);
             if (cohOn) {
                 // the carrier turned back by the residual the frequency loop has measured but not yet put into the mixer
                 const double c = std::cos(resPh), sn = std::sin(resPh);
@@ -238,8 +235,7 @@ struct EczasLiveReceiver::Impl {
                 const double h = q >= 0 ? -kRampRad / 2 : kRampRad / 2, hc = std::cos(h), hs = std::sin(h);
                 refRe += ((yr * hc - yi * hs) - refRe) * (1.0 / 125);
                 refIm += ((yr * hs + yi * hc) - refIm) * (1.0 / 125);
-                const int16_t cv = (int16_t)std::lround(std::max(-32768.0, std::min(32767.0, q * kSymbolScale)));
-                cohSlicer.feed(&cv, 1);
+                cohSlicer.feed((float)q);
             }
             k500++;
             drainSlicer();
@@ -285,9 +281,8 @@ struct EczasLiveReceiver::Impl {
     }
     void takePacket(const eczas::EczasRxPacket& p) {
         {
-            // stream time of the first bit of the frame: the symbol of bit 0 is 964 samples (500 Hz) before the newest one the slicer had, and a symbol is
-            // the phase change over the bit that ends there
-            const double bit0End = ((double)p.endIdx - 963.0) / 500.0;
+            // stream time at which bit 0 was sampled: value i of the reader's 500 Hz stream is made at (i + 1) / 500 s, at the end of the bit
+            const double bit0End = (p.bit0Sample + 1.0) / eczas::kSymbolRateHz;
             if (p.time.status == eczas::DecodeStatus::CrcOk) {
                 okN++;
                 recentUtc[recentPos] = p.time.utcSec; recentPos = (recentPos + 1) % 4;

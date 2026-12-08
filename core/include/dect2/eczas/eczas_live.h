@@ -2,12 +2,12 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // e-Czas (Poland's national time service, 225 kHz long wave) receiver for the engine: IQ in, time packets out.
-// Spec: GUM "e-CzasPL" frame description v1.0; the bit slicer and frame layout are in eczas_rx.h / eczas_proto.h (after sp5wwp/e-Czas, GPL-3.0).
+// Spec: GUM "e-CzasPL" frame description v1.0; the frame reader and frame layout are in eczas_rx.h / eczas_proto.h.
 //
 // Signal path (all in the engine's analysis thread, nothing heavy in the interface): the samples are mixed so the carrier sits at 0 Hz and averaged
-// down to 8 kHz; a narrow low-pass keeps +-150 Hz; the carrier phase is differentiated (the 50 bit/s phase keying is +-36 degrees ramps of 19 ms), the
-// local mean of 100 ms is taken off the signal delayed by 50 ms (the same edge detector as the offline chain eczasAudioToDisc), low-passed and cut to
-// 500 Hz for the sync search and bit slicer. A slow frequency loop keeps the carrier centred (sample clock and radio errors of tens of Hz).
+// down to 8 kHz; a narrow low-pass keeps +-45 Hz. Two detectors feed a frame reader each at 500 Hz: the phase change over the last bit (the 50 bit/s
+// keying is +-36 degrees ramps of 19 ms), and a coherent one against a reference midway between the two keying phases. Frequency loops keep the
+// carrier centred (sample clock and radio errors of tens of Hz).
 //
 // Input is IQ at any rate of 16 kHz and up, or (setAudioInput) a real BFO recording of the station: 8 kHz, 48 kHz ... with the carrier at toneHz
 // (1 kHz when the radio's BFO was 224 kHz).
