@@ -2807,5 +2807,5 @@ Cause: four mode table rows had no subtitle, and 5.1's tr(nullptr) returned null
 - FY-2 S-VISSR and GOES GVAR: long-code frame search and soft pixel estimates; GOES sensor data (1676 MHz) and an EWS-G2 DCS preset added.
 - MetOp and FY-3 AHRPT were decoded at rate 1/2; both are rate 3/4. Test signals had the same fault. Unconfirmed on a real pass.
 - Elektro-L GGAK demodulator did not match the modulation; replaced. Frame format not worked out.
-- Not done: Elektro-L DCP, FY-2 LRIT and raw data, S-band. Figures: docs/SAT-WEAK-5.2.md. Wants recordings.
+- Not done: Elektro-L DCP, FY-2 LRIT and raw data. S-band unchanged: the modes already cover what a beginners' guide lists. Figures: docs/SAT-WEAK-5.2.md. Wants recordings.
 

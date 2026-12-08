@@ -18,7 +18,11 @@ picture in which clouds and coasts are plain, 30 dB is lightly grained, 40 dB an
 | FengYun-2H | | LRIT 1690.5 MHz, 150 kbit/s | **not in OnAir** (not checked on the air) |
 | FengYun-2H | | raw data 1681.6 MHz, 14 Mbit/s | **not in OnAir** |
 
-S-band: no downlink was added and the S-band modes are unchanged. Which S-band satellites OnAir lacks has not been surveyed.
+S-band: nothing was added and the S-band modes are unchanged. Checked against one [beginners' guide to the
+band](https://www.a-centauri.com/articoli/the-definitive-s-band-satellite-guide): OnAir's S-band modes (S-band CCSDS with its satellite table, Proba,
+DMSP RTD) already cover every satellite it lists (Proba, Jason-3, Hinode, DMSP, UVSQSat-NG). Only Proba-V CC's 2221 MHz has no preset; tune it by
+hand. The guide gives Jason-3 and Hinode as receivable worldwide and Proba and UVSQSat-NG in Europe; DMSP is unencrypted only over North America and
+the poles. This is not a complete survey of the band.
 
 ## Picture links with no error correction
 
