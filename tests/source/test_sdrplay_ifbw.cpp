@@ -17,12 +17,15 @@ int main() {
     CHECK(ifBandwidth(150e3, 1.75e6, 2e6, 200e3) == BW_1_536); // an explicit filter request is kept
     {   // low-IF plans: the API centres the stream itself, so the plan holds the ADC rate, decimation and filter class
         const LowIfPlan a = lowIfPlan(450, 2e6, BW_0_200);
-        CHECK(a.ifType == IF_0_450 && a.fsHz == 2e6 && a.decimation == 1 && a.bw == BW_0_200 && a.outRate == 2e6);
-        CHECK(lowIfPlan(450, 2e6, BW_5_000).bw == BW_0_600);
+        CHECK(a.ifType == IF_0_450 && a.fsHz == 2e6 && a.decimation == 1 && a.bw == BW_0_200 && a.outRate == 0.5e6);   // base rates: issue #860
+        const LowIfPlan w = lowIfPlan(450, 2e6, BW_5_000);
+        CHECK(w.bw == BW_0_600 && w.decimation == 1 && w.outRate == 1e6);
+        CHECK(lowIfPlan(450, 250e3, BW_0_600).decimation == 4 && lowIfPlan(450, 250e3, BW_0_300).outRate == 250e3);
         const LowIfPlan b = lowIfPlan(1620, 6e6, BW_0_200);
-        CHECK(b.ifType == IF_1_620 && b.fsHz == 6e6 && b.bw == BW_1_536 && b.decimation == 1);
+        CHECK(b.ifType == IF_1_620 && b.fsHz == 6e6 && b.bw == BW_1_536 && b.decimation == 1 && b.outRate == 2e6);
+        CHECK(lowIfPlan(1620, 1e6, BW_0_200).outRate == 1e6);
         const LowIfPlan c = lowIfPlan(2048, 1e6, BW_0_200);
-        CHECK(c.ifType == IF_2_048 && c.fsHz == 8e6 && c.decimation == 8 && c.outRate == 1e6 && c.bw == BW_5_000);
+        CHECK(c.ifType == IF_2_048 && c.fsHz == 8e6 && c.decimation == 2 && c.outRate == 1e6 && c.bw == BW_5_000);
         CHECK(lowIfPlan(2048, 10e3, BW_0_200).decimation == 32);       // never more than 32
         CHECK(lowIfPlan(0, 2e6, BW_0_200).ifType == IF_Zero);           // zero IF: not planned here
     }
