@@ -81,6 +81,7 @@ struct ChvCall {
     int demod = 0;
     chv::SubTone tone;
     std::string file;                 // the recording ("" when none)
+    std::string dmr;                  // DMR transmission: talkgroup and source per slot
 };
 
 struct ChvMdcEvent {

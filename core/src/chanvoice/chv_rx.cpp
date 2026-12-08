@@ -13,6 +13,7 @@
 #include "dect2/dmr/dmr_ambe.h"
 #include "dect2/dmr/dmr_rx.h"
 #include "dect2/dsp/carrierfind.h"
+#include "dect2/voice/voice_monitor.h"
 #include "dect2/marinevhf/marinevhf_scan.h"
 #include "dect2/tones/tones_proto.h"
 #include "dect2/wb/wb_export.h"
@@ -79,7 +80,7 @@ struct Act {
     std::atomic<int> dcs{-1};        // code * 2 + inverted
 };
 
-struct CallRec { int key; std::string label; double mhz; int64_t wall; double startSec, durSec, peakDb, meanDb; int demod; chv::SubTone tone; std::string file; };
+struct CallRec { int key; std::string label; double mhz; int64_t wall; double startSec, durSec, peakDb, meanDb; int demod; chv::SubTone tone; std::string file, dmr; };
 struct MdcRec { int key; std::string label; double mhz; chv::MdcPacket p; };
 struct FsyncRec { int key; std::string label; double mhz; chv::FsyncMessage m; };
 
@@ -133,7 +134,8 @@ public:
             dmr_ = std::make_unique<DmrReceiver>();
             dmr_->setSilent(true);   // no device of its own: its sound comes through the tap and plays as this channel
             dmr_->configureChannel(kRate);
-            dmr_->setAudioTap([this](const float* l, const float*, size_t n) { if (ctx_ && ctx_->audio && key_ >= 0 && ctx_->playKey.load(std::memory_order_relaxed) == key_) ctx_->audio(key_, l, n); });
+            dmr_->setVoiceFilter([](const voice::CallInfo& c) { return voice::monitor("dmr").allows(c); });   // the user's DMR lists
+            dmr_->setAudioTap([this](const float* l, const float*, size_t n) { voice_.insert(voice_.end(), l, l + n); });   // played and recorded by emit()
         }
         wr_ = 0;
         for (int i = 0; i < kBlock; i++) rot_[(size_t)i] = 0;
@@ -176,6 +178,10 @@ private:
             if (c.kind > 2) continue;
             ChvDmrSlot& s = dmrInfo_.slot[c.slot == 2 ? 1 : 0];
             s.heard = true; s.active = c.active; s.encrypted = c.privacy; s.slot = c.slot; s.kind = c.kind; s.src = c.src; s.dst = c.dst;
+            if (c.active) {   // for the call log
+                std::string& w = callDmr_[c.slot == 2 ? 1 : 0];
+                w = std::string(c.kind == 0 ? "TG " : "") + std::to_string(c.dst) + " from " + std::to_string(c.src) + (c.privacy ? " (encrypted)" : "");
+            }
         }
     }
 
@@ -328,20 +334,31 @@ private:
     void emit(const Blk& b) {
         static const std::array<float, kBlock> zeros{};
         const bool digital = dmrInfo_.now;   // 4FSK through the FM discriminator is only noise
-        const float* p = b.gate && !digital ? b.a.data() : zeros.data();
+        // DMR: the decoded voice takes the place of the discriminator audio (encrypted and filtered calls give none)
+        std::array<float, kBlock> v{};
+        const bool spoken = !voice_.empty();
+        if (spoken) {
+            const size_t m = std::min<size_t>(kBlock, voice_.size());
+            std::copy(voice_.begin(), voice_.begin() + m, v.begin());
+            voice_.erase(voice_.begin(), voice_.begin() + m);
+        }
+        if ((digital || spoken) && !recDmr_ && callActive_) { rec_.clear(); recGateEnd_ = 0; recStarted_ = false; recDmr_ = true; }   // drop the noise from before the lock
+        const bool dm = digital || spoken || recDmr_;
+        const float* p = dm ? v.data() : b.gate ? b.a.data() : zeros.data();
         if (ctx_) {
             if (ctx_->tap) ctx_->tap(key_, b.demod, p, kBlock);
-            if (key_ >= 0 && ctx_->audio && ctx_->playKey.load(std::memory_order_relaxed) == key_ && !digital) ctx_->audio(key_, p, kBlock);
+            if (key_ >= 0 && ctx_->audio && ctx_->playKey.load(std::memory_order_relaxed) == key_) ctx_->audio(key_, p, kBlock);
         }
         if (mdc_ && b.gate) {   // the flat audio: MDC data is not pre-emphasised
             mdc_->feed(b.raw.data(), kBlock);
         }
         if (fsync_ && b.gate) fsync_->feed(b.raw.data(), kBlock);   // FleetSync is flat audio as well
         if (callActive_) {
-            if (b.gate && !digital && !recStarted_) recStarted_ = true;
-            if (!digital && recStarted_ && rec_.size() < (size_t)(kMaxRecSec * kRate)) {
+            const bool sound = dm ? spoken : b.gate;
+            if (sound) recStarted_ = true;
+            if (recStarted_ && rec_.size() < (size_t)(kMaxRecSec * kRate)) {
                 rec_.insert(rec_.end(), p, p + kBlock);
-                if (b.gate) recGateEnd_ = rec_.size();
+                if (sound) recGateEnd_ = rec_.size();
             }
         }
     }
@@ -351,6 +368,10 @@ private:
         c.key = key_; c.label = label_; c.mhz = mhz_; c.wall = e.wallTime; c.startSec = callSpan_; c.durSec = e.durationSec();
         c.peakDb = e.peakDb; c.meanDb = e.meanDb; c.demod = (int)cur_; c.tone = callTone_;
         while (!q_.empty()) { emit(q_.front()); q_.pop_front(); }
+        while (!voice_.empty()) { Blk tail{}; emit(tail); }
+        c.dmr = callDmr_[0];
+        if (!callDmr_[1].empty()) c.dmr += (c.dmr.empty() ? "" : "; ") + callDmr_[1];
+        callDmr_[0].clear(); callDmr_[1].clear();
         if (ctx_ && ctx_->recOn.load() && recGateEnd_ > 0 && (double)recGateEnd_ / kRate >= ctx_->recMinSec.load()) {
             const std::string dir = ctx_->dir();
             if (!dir.empty()) {
@@ -366,7 +387,7 @@ private:
                 if (wb::writeWavMono16(path, rec_, (int)kRate, err)) c.file = path;
             }
         }
-        rec_.clear(); recGateEnd_ = 0; recStarted_ = false; callActive_ = false;
+        rec_.clear(); recGateEnd_ = 0; recStarted_ = false; callActive_ = false; recDmr_ = false;
         if (ctx_ && ctx_->callSink) ctx_->callSink(c);
     }
 
@@ -405,6 +426,9 @@ private:
     std::unique_ptr<chv::FsyncDecoder> fsync_;
     std::unique_ptr<DmrReceiver> dmr_;   // Service::Ham
     ChvDmr dmrInfo_;
+    std::vector<float> voice_;           // decoded DMR voice not yet emitted
+    std::string callDmr_[2];             // who talked in this transmission, per slot
+    bool recDmr_ = false;                // this transmission is DMR: only decoded voice is recorded
     uint64_t dmrSeq_ = 0;
 };
 
@@ -664,7 +688,7 @@ struct ChanVoiceReceiver::Impl {
         {
             std::lock_guard<std::mutex> lk(callMu);
             c.serial = ++callSerial; c.key = c0.key; c.label = c0.label; c.mhz = c0.mhz; c.wallTime = c0.wall; c.startSec = c0.startSec; c.durationSec = c0.durSec;
-            c.peakDb = c0.peakDb; c.meanDb = c0.meanDb; c.demod = c0.demod; c.tone = c0.tone; c.file = c0.file;
+            c.peakDb = c0.peakDb; c.meanDb = c0.meanDb; c.demod = c0.demod; c.tone = c0.tone; c.file = c0.file; c.dmr = c0.dmr;
             calls.push_front(c);
             if (calls.size() > kChvCallMax) calls.pop_back();
             Stat& s = stats[c.key];

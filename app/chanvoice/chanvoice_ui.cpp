@@ -415,7 +415,7 @@ void callLog(App& a, chv::Service sv) {
         ImGui::PopID();
         ImGui::TableNextColumn(); ImGui::Text("%.4f", c.mhz);
         ImGui::TableNextColumn(); ImGui::TextUnformatted(chv::demodName((chv::Demod)c.demod));
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(toneText(c.tone).c_str());
+        ImGui::TableNextColumn(); ImGui::TextUnformatted(c.dmr.empty() ? toneText(c.tone).c_str() : c.dmr.c_str());
         ImGui::TableNextColumn(); ImGui::Text("%.1f s", c.durationSec);
         ImGui::TableNextColumn(); ImGui::Text("%.0f dB", c.peakDb);
         ImGui::TableNextColumn();
