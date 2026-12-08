@@ -31,7 +31,7 @@ use crate::longpath::{
 use crate::noise::Environment;
 use crate::propagation::fspl_db;
 use crate::real::doppler::{profile_for, PathFacts};
-use crate::real::multihop::{best_mode, candidates, mode_spread_db, Mode, ModeResult};
+use crate::real::multihop::{candidates, mode_spread_db, Mode};
 use crate::real::site::Site;
 use crate::real::{dlayer, geomag, groundtype, lightning, polar, reliability, site};
 use crate::solar::{cos_zenith, SimTime};
@@ -176,19 +176,20 @@ fn ground_wave(tx: &Endpoint, rx: &Endpoint, f_mhz: f64, d: f64, env: &Env) -> P
     }
 }
 
-/// Fraction above the MUF over which a path fades out.
+/// Fraction above the MUF at which the extra loss reaches `ABOVE_MUF_SPAN_DB`.
 const ABOVE_MUF_SPAN: f64 = 0.15;
-/// Extra loss at the end of that span.
-const ABOVE_MUF_MAX_DB: f64 = 30.0;
+/// Extra loss at that point.
+const ABOVE_MUF_SPAN_DB: f64 = 30.0;
 
-/// Extra loss of a mode used above its MUF: 0 dB at the MUF, rising smoothly to
-/// `ABOVE_MUF_MAX_DB` at `ABOVE_MUF_SPAN` above it.
+/// Extra loss of a mode used above its MUF: 0 dB at the MUF, `ABOVE_MUF_SPAN_DB`
+/// at `ABOVE_MUF_SPAN` above it, and still rising beyond. It has no cut-off, so a
+/// fading mode hands over to whatever is next best without a step.
 pub fn above_muf_loss_db(f_mhz: f64, muf_mhz: f64) -> f64 {
     if muf_mhz <= 0.0 || f_mhz <= muf_mhz {
         return 0.0;
     }
-    let x = ((f_mhz / muf_mhz - 1.0) / ABOVE_MUF_SPAN).clamp(0.0, 1.0);
-    ABOVE_MUF_MAX_DB * x * x
+    let x = (f_mhz / muf_mhz - 1.0) / ABOVE_MUF_SPAN;
+    ABOVE_MUF_SPAN_DB * x * x
 }
 
 /// Evaluate one path at one frequency.
@@ -269,34 +270,35 @@ fn compute_sky(tx: &Endpoint, rx: &Endpoint, f_mhz: f64, env: &Env, d: f64) -> P
         }
     }
 
-    // Above the MUF a path does not shut like a door: signals fade out over the next ~15 %
-    // (the MUF is a median, and scatter carries some energy past it).
-    let best: Option<ModeResult> = best_mode(&cands, f_mhz).copied().or_else(|| {
-        cands
-            .iter()
-            .filter(|c| c.muf_mhz > 0.0 && f_mhz <= c.muf_mhz * (1.0 + ABOVE_MUF_SPAN))
-            .map(|c| {
-                let mut c = *c;
-                c.loss_db += above_muf_loss_db(f_mhz, c.muf_mhz);
-                c
-            })
-            .min_by(|a, b| a.loss_db.total_cmp(&b.loss_db))
-    });
-    // (mode, hops, muf, loss, layer height)
-    let from_f = best.map(|b| (b.mode, b.hops, b.muf_mhz, b.loss_db, mode_height_km(b.mode, layer.hmf2)));
-    let from_es = es.map(|(m, n, l)| (Mode::Es(n), n, m, l, crate::sporadic_e::ES_HEIGHT_KM));
-    let pick = match (from_f, from_es) {
-        (Some(a), Some(b)) => Some(if b.3 < a.3 { b } else { a }),
-        (a, b) => a.or(b),
-    };
-
     let best_muf_hint = cands
         .iter()
         .map(|c| c.muf_mhz)
         .fold(es.map(|e| e.0).unwrap_or(0.0), f64::max);
     let spread = mode_spread_db(&cands, f_mhz);
 
-    let (mode, hops, muf, mut loss, h_layer) = match pick {
+    // Every mode competes with what it really delivers: path loss, the fade above its
+    // MUF (a path does not shut like a door), and the antennas and horizon at its own
+    // take-off angle. Choosing on all of it keeps the level continuous when the winner
+    // changes. Entries are (mode, hops, muf, loss before gains, layer height).
+    let from_layers = cands.iter().filter(|c| c.muf_mhz > 0.0).map(|c| {
+        let loss = c.loss_db + above_muf_loss_db(f_mhz, c.muf_mhz);
+        (c.mode, c.hops, c.muf_mhz, loss, mode_height_km(c.mode, layer.hmf2))
+    });
+    let from_es = es.map(|(m, n, l)| (Mode::Es(n), n, m, l, crate::sporadic_e::ES_HEIGHT_KM));
+    let pick = from_layers
+        .chain(from_es)
+        .map(|(mode, hops, muf, loss, h_layer)| {
+            let elev = takeoff_elevation_deg(path_km / hops.max(1) as f64, h_layer);
+            let gains = end_gain_db(&tx.antenna, bear_tx, elev)
+                + end_gain_db(&rx.antenna, bear_rx, elev)
+                + efficiency_db(tx.antenna.kind, f_mhz)
+                + efficiency_db(rx.antenna.kind, f_mhz);
+            let blockage = site_loss_db(tx, bear_tx, elev) + site_loss_db(rx, bear_rx, elev);
+            (mode, hops, muf, loss + blockage - gains, elev)
+        })
+        .min_by(|a, b| a.3.total_cmp(&b.3));
+
+    let (mode, hops, muf, mut loss, elev) = match pick {
         Some(p) => p,
         None => {
             let facts = PathFacts {
@@ -312,7 +314,6 @@ fn compute_sky(tx: &Endpoint, rx: &Endpoint, f_mhz: f64, env: &Env, d: f64) -> P
             return unusable(best_muf_hint, p_open, profile_for(&facts));
         }
     };
-    let elev = takeoff_elevation_deg(path_km / hops.max(1) as f64, h_layer);
 
     // Polar penalty over tx, midpoint, rx.
     let lats = [
@@ -323,14 +324,9 @@ fn compute_sky(tx: &Endpoint, rx: &Endpoint, f_mhz: f64, env: &Env, d: f64) -> P
     let polar_db = finite_or(polar::polar_path_penalty_db(&lats, f_mhz, env.k_index, 0.0), 0.0).max(0.0);
 
     let grey = finite_or(greyline_bonus_db(cz_tx, cz_rx, f_mhz, cz_mid), 0.0).max(0.0);
-    let gains = end_gain_db(&tx.antenna, bear_tx, elev)
-        + end_gain_db(&rx.antenna, bear_rx, elev)
-        + efficiency_db(tx.antenna.kind, f_mhz)
-        + efficiency_db(rx.antenna.kind, f_mhz);
-    let blockage = site_loss_db(tx, bear_tx, elev) + site_loss_db(rx, bear_rx, elev);
     let extra_long = if long { long_path_loss_extra_db(path_km) } else { 0.0 };
 
-    loss += polar_db + extra_long + blockage - grey - gains;
+    loss += polar_db + extra_long - grey;
     let absorption = per_hop * hops as f64 + polar_db;
 
     let facts = PathFacts {
@@ -388,7 +384,8 @@ mod tests {
         let a = above_muf_loss_db(7.35, 7.0);
         let b = above_muf_loss_db(7.7, 7.0);
         assert!(a > 0.0 && a < b, "{a} {b}");
-        assert!((above_muf_loss_db(8.05, 7.0) - ABOVE_MUF_MAX_DB).abs() < 1e-9);
+        assert!((above_muf_loss_db(8.05, 7.0) - ABOVE_MUF_SPAN_DB).abs() < 1e-9);
+        assert!(above_muf_loss_db(8.4, 7.0) > ABOVE_MUF_SPAN_DB);
     }
 
     #[test]
@@ -417,6 +414,47 @@ mod tests {
     }
     use crate::antenna::AntennaKind;
     use crate::rng::Rng;
+
+    #[test]
+    fn no_path_steps_between_neighbouring_minutes() {
+        // Short and long paths, low to high bands, four seasons, two solar levels, a
+        // day plus the midnight rollover. Above the ceiling nothing can be heard, so
+        // the step into the "unusable" figure does not count. Sporadic-E clouds are
+        // born and die as discrete events, so minutes carried by one are left out.
+        const CEILING_DB: f64 = 170.0;
+        let paths = [
+            ((52.52, 13.40), (51.34, 12.37)),  // Berlin - Leipzig
+            ((50.0, 8.0), (52.2, 8.0)),        // 245 km
+            ((51.5, -0.12), (40.4, -3.7)),     // London - Madrid
+            ((52.52, 13.40), (55.75, 37.62)),  // Berlin - Moscow
+            ((51.5, -0.12), (40.7, -74.0)),    // London - New York
+            ((51.5, -0.12), (35.7, 139.7)),    // London - Tokyo
+        ];
+        for (a, b) in paths {
+            let (tx, rx) = (ep(a.0, a.1), ep(b.0, b.1));
+            for f in [1.85, 3.7, 7.1, 14.1, 21.2] {
+                for doy in [15, 80, 172, 327] {
+                    for sfi in [93.0, 170.0] {
+                        let mut last: Option<f64> = None;
+                        for m in 0..1500 {
+                            let mut e = env(doy, 0.0, sfi);
+                            e.time = e.time.advanced(m as f64 * 60.0);
+                            e.seed = crate::band::IONOSPHERE_SEED;
+                            let r = compute(&tx, &rx, f, &e);
+                            let l = (r.mode != "Es").then(|| r.loss_db.min(CEILING_DB));
+                            if let (Some(p), Some(l)) = (last, l) {
+                                assert!(
+                                    (l - p).abs() < 10.0,
+                                    "{a:?}-{b:?} {f} MHz day {doy} sfi {sfi} minute {m}: {p:.1} -> {l:.1} dB"
+                                );
+                            }
+                            last = l;
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     fn ep(lat: f64, lon: f64) -> Endpoint {
         Endpoint { pos: LatLon::new(lat, lon), power_w: 100.0, antenna: Antenna::default(), site: None }
