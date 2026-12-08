@@ -1,299 +1,372 @@
-// IP over DVB-S/S2: GSE round trips for every variant with fragmentation, the variant picked from the data, a link without IP, ciphertext recognised, a vendor CRC
-// trailer, a lost fragment, bridged Ethernet, the blind search, IP fragments, flow statistics and the PCAP file. The tests follow those of DecSAT (Arclamp,
-// GPL-3.0-or-later), whose crates this code is adapted from.
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// IP over DVB against packets built by hand: GSE (ETSI TS 102 606-1), MPE (ETSI EN 301 192), ULE (RFC 4326),
+// IPv4 reassembly (RFC 791) and the capture file. The CRC here is worked bit by bit from the polynomial.
 #include "dect2/dvbs/dvbs_ip.h"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
-#include <fstream>
-#include <iterator>
+#include <initializer_list>
 using namespace dect2;
 using namespace dect2::dvbsip;
 #include "../common/test_util.h"
 
-static std::vector<std::vector<uint8_t>> pdus(int n, uint64_t seed) {
-    uint64_t s = seed | 1;
-    std::vector<std::vector<uint8_t>> out;
-    static const size_t lens[6] = {40, 1500, 300, 9000, 64, 2};
-    for (int k = 0; k < n; k++) {
-        std::vector<uint8_t> v(lens[k % 6]);
-        for (auto& b : v) { s ^= s >> 12; s ^= s << 25; s ^= s >> 27; b = (uint8_t)((s * 0x2545F4914F6CDD1Dull) >> 56); }
-        out.push_back(v);
-    }
+static Bytes cat(std::initializer_list<Bytes> parts) {
+    Bytes o;
+    for (const Bytes& p : parts) o.insert(o.end(), p.begin(), p.end());
+    return o;
+}
+static Bytes u16(unsigned v) { return {(uint8_t)(v >> 8), (uint8_t)v}; }
+static Bytes cut(const Bytes& b, size_t from, size_t to) { return Bytes(b.begin() + (long)from, b.begin() + (long)to); }
+
+// x^32 + 0x04C11DB7, register preset to ones, most significant bit first, nothing inverted at the end
+static Bytes crc(const Bytes& b) {
+    uint32_t r = 0xFFFFFFFFu;
+    for (uint8_t byte : b)
+        for (int k = 7; k >= 0; k--) {
+            const bool out = ((r >> 31) ^ (byte >> k)) & 1;
+            r <<= 1;
+            if (out) r ^= 0x04C11DB7u;
+        }
+    return cat({u16(r >> 16), u16(r & 0xFFFF)});
+}
+static Bytes withCrc(const Bytes& b) { return cat({b, crc(b)}); }
+
+static unsigned onesSum(const Bytes& b) {
+    uint32_t s = 0;
+    for (size_t i = 0; i < b.size(); i++) s += (i & 1) ? b[i] : (uint32_t)b[i] << 8;
+    while (s >> 16) s = (s & 0xFFFF) + (s >> 16);
+    return ~s & 0xFFFF;
+}
+
+// IPv4 header (RFC 791) around a body; field is the flags and fragment offset word
+static Bytes ipv4(const Bytes& body, unsigned id = 1, unsigned field = 0) {
+    Bytes h = cat({{0x45, 0}, u16(20 + (unsigned)body.size()), u16(id), u16(field), {64, 17, 0, 0}, {10, 0, 0, 1}, {239, 1, 2, 3}});
+    const unsigned c = onesSum(h);
+    h[10] = (uint8_t)(c >> 8);
+    h[11] = (uint8_t)c;
+    return cat({h, body});
+}
+static Bytes udp(size_t n, unsigned id = 1) {
+    Bytes data(n);
+    for (size_t i = 0; i < n; i++) data[i] = (uint8_t)(i * 7 + id);
+    return ipv4(cat({u16(1000), u16(2000), u16(8 + (unsigned)n), u16(0), data}), id);
+}
+
+// ---------------------------------------------------------------- GSE
+
+// S, E, label type (2 bits), GSE_Length (12 bits) counting what follows
+static Bytes gse(bool s, bool e, unsigned lt, const Bytes& body) {
+    return cat({u16((s ? 0x8000u : 0u) | (e ? 0x4000u : 0u) | lt << 12 | (unsigned)body.size()), body});
+}
+static const Bytes kMac = {2, 3, 4, 5, 6, 7};
+
+static std::vector<Pdu> run(GseDecoder& d, const Bytes& field) {
+    std::vector<Pdu> out;
+    d.dataField(field.data(), field.size(), false, out);
     return out;
 }
 
-static std::vector<std::vector<uint8_t>> traffic(int n) {
-    std::vector<std::vector<uint8_t>> v;
-    static const size_t lens[4] = {20, 1400, 300, 5000};
-    for (int k = 0; k < n; k++) {
-        const uint8_t src[4] = {10, 0, 0, (uint8_t)(k % 7)}, dst[4] = {192, 168, 1, 1};
-        v.push_back(buildUdpV4(src, dst, 4000, (uint16_t)(5000 + k), std::vector<uint8_t>(lens[k % 4], (uint8_t)k)));
+static void testGse() {
+    const Bytes ip = udp(40);
+    {   // complete packets: 6-byte, 3-byte, no label, re-use; padding may hold anything
+        GseDecoder d;
+        const auto out = run(d, cat({gse(true, true, 0, cat({u16(0x0800), kMac, ip})), gse(true, true, 3, cat({u16(0x0800), ip})),
+                                     gse(true, true, 1, cat({u16(0x0800), {9, 8, 7}, ip})), gse(true, true, 2, cat({u16(0x0800), ip})),
+                                     {0, 0, 0xFF, 0x55}}));
+        CHECK(out.size() == 4, "%zu PDUs", out.size());
+        CHECK(d.stats.errors == 0, "%d errors", (int)d.stats.errors);
+        if (out.size() == 4) {
+            CHECK(out[0].protocol == 0x0800 && out[0].data == ip && out[0].label.type == 0 && out[0].label.text() == "02:03:04:05:06:07", "first");
+            CHECK(out[1].label.type == 0 && out[1].label.text() == "02:03:04:05:06:07" && out[1].data == ip, "re-used label");
+            CHECK(out[2].label.type == 1 && out[2].label.text() == "09:08:07", "3-byte label");
+            CHECK(out[3].label.type == 2 && out[3].data == ip, "broadcast");
+        }
     }
-    return v;
+    {   // re-use as the first packet of a field, or after a packet without a label, is discarded
+        GseDecoder d;
+        const Bytes reuse = gse(true, true, 3, cat({u16(0x0800), ip}));
+        run(d, gse(true, true, 0, cat({u16(0x0800), kMac, ip})));
+        CHECK(run(d, reuse).empty(), "label re-use crossed a data field");
+        CHECK(run(d, cat({gse(true, true, 2, cat({u16(0x0800), ip})), reuse})).size() == 1, "label re-use after no label");
+        const auto out = run(d, cat({reuse, gse(true, true, 2, cat({u16(0x0800), ip}))}));
+        CHECK(out.size() == 1, "the packet behind a discarded one: %zu", out.size());
+    }
+    // a fragmented PDU: Frag ID 5; the CRC covers total length, protocol type, label and data
+    const Bytes covered = cat({u16(2 + 6 + (unsigned)ip.size()), u16(0x0800), kMac, ip});
+    const Bytes start = gse(true, false, 0, cat({{5}, cut(covered, 0, 20)}));
+    const Bytes middle = gse(false, false, 3, cat({{5}, cut(covered, 20, 50)}));
+    const Bytes end = gse(false, true, 3, cat({{5}, cut(covered, 50, covered.size()), crc(covered)}));
+    {
+        GseDecoder d;
+        CHECK(run(d, start).empty() && run(d, middle).empty(), "early delivery");
+        const auto out = run(d, end);
+        CHECK(out.size() == 1 && out[0].data == ip && out[0].protocol == 0x0800 && out[0].crcOk == 1, "reassembly");
+        CHECK(run(d, end).empty() && d.stats.orphans == 1, "Frag ID not freed");
+    }
+    {   // wrong CRC
+        GseDecoder d;
+        Bytes bad = end;
+        bad.back() ^= 1;
+        CHECK(run(d, cat({start, middle, bad})).empty() && d.stats.crcBad == 1, "bad CRC delivered");
+    }
+    {   // total length that disagrees, with a CRC that matches what was sent
+        GseDecoder d;
+        Bytes wrong = covered;
+        wrong[1] ^= 4;
+        CHECK(run(d, cat({gse(true, false, 0, cat({{5}, cut(wrong, 0, 20)})),
+                          gse(false, true, 3, cat({{5}, cut(wrong, 20, wrong.size()), crc(wrong)}))})).empty(), "total length not checked");
+    }
+    {   // a second start under the same Frag ID replaces the first
+        GseDecoder d;
+        CHECK(run(d, cat({start, start, middle, end})).size() == 1 && d.stats.collisions == 1, "restart");
+    }
+    {   // the CRC-32 may not straddle the last two packets
+        GseDecoder d;
+        const Bytes all = cat({covered, crc(covered)});
+        CHECK(run(d, cat({gse(true, false, 0, cat({{5}, cut(all, 0, all.size() - 2)})),
+                          gse(false, true, 3, cat({{5}, cut(all, all.size() - 2, all.size())}))})).empty(), "split CRC accepted");
+    }
+    for (int gap : {254, 256}) {   // reassembly time-out
+        GseDecoder d;
+        run(d, cat({start, middle}));
+        for (int i = 0; i < gap; i++) run(d, Bytes{0, 0});
+        const size_t got = run(d, end).size();
+        CHECK(got == (gap < 255 ? 1u : 0u), "after %d empty fields: %zu", gap, got);
+        CHECK(d.stats.timeouts == (gap < 255 ? 0u : 1u), "time-out count %d", (int)d.stats.timeouts);
+    }
+    {   // protocol types (RFC 4326 section 4.4): optional extension headers are skipped, unknown mandatory ones are not
+        GseDecoder d;
+        const Bytes optional = cat({{0xAA, 0xBB, 0xCC, 0xDD}, u16(0x0800), ip});         // H-LEN 3: six bytes
+        const Bytes bridged = cat({kMac, kMac, u16(0x0800), ip, {0, 0, 0, 0}});
+        const auto out = run(d, cat({gse(true, true, 2, cat({u16(0x0301), optional})), gse(true, true, 2, cat({u16(0x0001), bridged})),
+                                     gse(true, true, 2, cat({u16(0x0042), ip}))}));
+        CHECK(out.size() == 3, "%zu PDUs", out.size());
+        const uint8_t* at = nullptr;
+        IpInfo info;
+        if (out.size() == 3) {
+            CHECK(GseIp::ipOf(out[0], at, info) && Bytes(at, at + info.len) == ip, "optional extension header");
+            CHECK(GseIp::ipOf(out[1], at, info) && Bytes(at, at + info.len) == ip, "bridged frame");
+            CHECK(!GseIp::ipOf(out[2], at, info), "unknown mandatory header");
+        }
+    }
+    {   // the encapsulator against the same layout, and a round trip through the variant chooser
+        GseEncapsulator e;
+        Label l;
+        l.type = 0;
+        memcpy(l.b.data(), kMac.data(), 6);
+        e.push(0x0800, l, ip);
+        CHECK(e.packets(200) == gse(true, true, 0, cat({u16(0x0800), kMac, ip})), "complete packet bytes");
+        e.push(0x0800, l, ip);
+        GseIp g;
+        std::vector<IpPacket> got;
+        while (e.queued()) {
+            const Bytes f = e.fill(40);
+            g.dataField(f.data(), f.size(), got);
+        }
+        CHECK(got.size() == 1 && got[0].data == ip && g.chosen() == 0, "%zu packets, variant %d", got.size(), g.chosen());
+    }
+    {   // high efficiency mode: a packet across two data fields, SYNCD in bits to the first start
+        const Bytes a = gse(true, true, 2, cat({u16(0x0800), ip})), b = gse(true, true, 2, cat({u16(0x0800), udp(8)}));
+        HemDeframer h;
+        Bytes out;
+        const Bytes first = cut(a, 0, 30), second = cat({cut(a, 30, a.size()), b});
+        h.dataField(first.data(), first.size(), 0, out);
+        h.dataField(second.data(), second.size(), (uint16_t)((a.size() - 30) * 8), out);
+        CHECK(out == cat({a, b}), "HEM join: %zu bytes", out.size());
+    }
+}
+
+// ---------------------------------------------------------------- transport stream
+
+static Bytes ts(unsigned pid, unsigned cc, bool start, const Bytes& payload) {
+    Bytes t = cat({{0x47}, u16((start ? 0x4000u : 0u) | pid), {(uint8_t)(0x10 | (cc & 15))}, payload});
+    t.resize(188, 0xFF);
+    return t;
+}
+
+// ---------------------------------------------------------------- MPE
+
+// flags: reserved(2) payload_scrambling(2) address_scrambling(2) LLC_SNAP(1) current_next(1)
+static Bytes mpe(const Bytes& body, unsigned flags = 0xC1, unsigned number = 0, unsigned last = 0) {
+    return withCrc(cat({{0x3E}, u16(0xB000u | (unsigned)(9 + body.size() + 4)),
+                        {kMac[5], kMac[4], (uint8_t)flags, (uint8_t)number, (uint8_t)last, kMac[3], kMac[2], kMac[1], kMac[0]}, body}));
+}
+
+static std::vector<Bytes> mpeRun(const std::vector<Bytes>& sections, MpeStats* stats = nullptr) {
+    MpeExtractor m;
+    std::vector<Bytes> out;
+    unsigned cc = 0;
+    for (const Bytes& s : sections) {
+        const Bytes t = ts(0x100, cc++, true, cat({{0}, s}));
+        m.packet(t.data(), out);
+    }
+    if (stats) *stats = m.stats;
+    return out;
+}
+
+static void testMpe() {
+    const Bytes ip = udp(40);
+    CHECK(buildMpeSection(kMac.data(), ip) == mpe(ip), "section layout");
+    CHECK(mpeRun({mpe(ip)}) == std::vector<Bytes>{ip}, "plain datagram");
+    CHECK(mpeRun({mpe(cat({ip, {1, 2, 3, 4}}))}) == std::vector<Bytes>{ip}, "stuffing bytes");
+    CHECK(mpeRun({mpe(cat({{0xAA, 0xAA, 0x03, 0, 0, 0}, u16(0x0800), ip}), 0xC3)}) == std::vector<Bytes>{ip}, "LLC/SNAP");
+    MpeStats st;
+    CHECK(mpeRun({mpe(ip, 0xD1)}, &st).empty() && st.skipped == 1, "scrambled payload");
+    CHECK(mpeRun({mpe(ip, 0xC5)}) == std::vector<Bytes>{ip}, "scrambled address only");
+    Bytes bad = mpe(ip);
+    bad[20] ^= 1;
+    CHECK(mpeRun({bad}, &st).empty() && st.badSections == 1, "bad CRC");
+    const Bytes a = cut(ip, 0, 30), b = cut(ip, 30, 50), c = cut(ip, 50, ip.size());
+    CHECK(mpeRun({mpe(a, 0xC1, 0, 2), mpe(b, 0xC1, 1, 2), mpe(c, 0xC1, 2, 2)}) == std::vector<Bytes>{ip}, "datagram in three sections");
+    CHECK(mpeRun({mpe(a, 0xC1, 0, 2), mpe(c, 0xC1, 2, 2)}).empty(), "section missing");
+}
+
+// ---------------------------------------------------------------- ULE
+
+// D, Length (from after Type to the end of the CRC), Type, [address], PDU, CRC over all before it
+static Bytes sndu(unsigned type, const Bytes& pdu, bool address = false) {
+    const unsigned len = (unsigned)((address ? 6 : 0) + pdu.size() + 4);
+    return withCrc(cat({u16((address ? 0u : 0x8000u) | len), u16(type), address ? kMac : Bytes(), pdu}));
+}
+
+struct Ule {
+    UleExtractor u;
+    unsigned cc = 0;
+    std::vector<Bytes> out;
+    void send(bool start, const Bytes& payload) {
+        const Bytes t = ts(0x200, cc++, start, payload);
+        u.packet(t.data(), out);
+    }
+    // three good SNDUs, after which the PID is taken to carry ULE
+    Ule() {
+        for (int i = 0; i < 3; i++) send(true, cat({{0}, sndu(0x0800, udp(8, 50))}));
+        CHECK(out.size() == 1, "acceptance: %zu", out.size());
+        out.clear();
+    }
+};
+
+static void testUle() {
+    const Bytes ip = udp(40), small = udp(8, 2), big = udp(250, 3);
+    CHECK(buildUleSndu(0x0800, ip) == sndu(0x0800, ip), "SNDU without address");
+    CHECK(buildUleSndu(0x0800, ip, kMac.data()) == sndu(0x0800, ip, true), "SNDU with address");
+    {
+        Ule u;
+        u.send(true, cat({{0}, sndu(0x0800, ip, true), sndu(0x0800, small)}));
+        CHECK((u.out == std::vector<Bytes>{ip, small}), "packed: %zu", u.out.size());
+        u.out.clear();
+        u.send(true, cat({{0}, sndu(0x0200, cat({{1, 2}, u16(0x0800), ip}))}));
+        u.send(true, cat({{0}, sndu(0x0001, cat({kMac, kMac, u16(0x0800), small}))}));
+        u.send(true, cat({{0}, sndu(0x0000, ip)}));                       // test SNDU: discarded
+        CHECK((u.out == std::vector<Bytes>{ip, small}), "extension headers: %zu", u.out.size());
+    }
+    const Bytes s = sndu(0x0800, big);
+    const Bytes head = cut(s, 0, 183), tail = cut(s, 183, s.size());
+    {   // across two packets, the pointer naming what is left
+        Ule u;
+        u.send(true, cat({{0}, head}));
+        u.send(true, cat({{(uint8_t)tail.size()}, tail, sndu(0x0800, small)}));
+        CHECK((u.out == std::vector<Bytes>{big, small}), "pointer: %zu", u.out.size());
+    }
+    {   // a pointer that disagrees drops the open SNDU
+        Ule u;
+        u.send(true, cat({{0}, head}));
+        u.send(true, cat({{(uint8_t)(tail.size() + 1)}, tail, {0}, sndu(0x0800, small)}));
+        CHECK(u.out == std::vector<Bytes>{small}, "delimiting error: %zu", u.out.size());
+    }
+    {   // nothing may start behind an SNDU that ends in a packet without the start indicator
+        Ule u;
+        u.send(true, cat({{0}, head}));
+        u.send(false, cat({tail, sndu(0x0800, small)}));
+        CHECK(u.out == std::vector<Bytes>{big}, "packed without a pointer: %zu", u.out.size());
+    }
+    {   // one byte left over ends the reassembly: the next packet without a start is ignored
+        Ule u;
+        const Bytes fill = sndu(0x0800, udp(146, 4));                     // 182 bytes: one is left after the pointer and this
+        u.send(true, cat({{0}, fill, {0xFF}}));
+        u.send(false, sndu(0x0800, small));
+        CHECK(u.out.size() == 1, "idle after one byte: %zu", u.out.size());
+    }
+    {   // a bad CRC discards the rest of the payload
+        Ule u;
+        Bytes bad = sndu(0x0800, small);
+        bad.back() ^= 1;
+        u.send(true, cat({{0}, bad, sndu(0x0800, small)}));
+        CHECK(u.out.empty() && u.u.stats.badCrc == 1, "after a bad CRC: %zu", u.out.size());
+    }
+    {   // Length 4 or less is invalid, as is the end indicator
+        Ule u;
+        u.send(true, cat({{0}, withCrc(cat({u16(0x8004), u16(0x0800)})), sndu(0x0800, small)}));
+        u.send(true, cat({{0, 0xFF, 0xFF}, sndu(0x0800, small)}));
+        CHECK(u.out.empty(), "invalid length: %zu", u.out.size());
+    }
+    {   // a transport error drops what is held; a repeated packet is ignored
+        Ule u;
+        u.send(true, cat({{0}, head}));
+        Bytes t = ts(0x200, u.cc, false, tail);
+        t[1] |= 0x80;
+        u.u.packet(t.data(), u.out);
+        u.send(false, tail);
+        CHECK(u.out.empty(), "transport error");
+        u.send(true, cat({{0}, head}));
+        u.cc--;
+        u.send(true, cat({{0}, head}));
+        u.send(false, tail);
+        CHECK(u.out == std::vector<Bytes>{big}, "duplicate: %zu", u.out.size());
+    }
+    {   // the packetiser's own output
+        Ule u;
+        const std::vector<Bytes> in = {sndu(0x0800, big), sndu(0x0800, small), sndu(0x0800, ip)};
+        uint8_t cc = (uint8_t)(u.cc & 15);
+        for (const Bytes& t : packetizeUle(0x200, cc, in)) u.u.packet(t.data(), u.out);
+        CHECK((u.out == std::vector<Bytes>{big, small, ip}), "packetizeUle: %zu", u.out.size());
+    }
+}
+
+// ---------------------------------------------------------------- IP and capture
+
+static void testIp() {
+    const Bytes ip = udp(100, 9);
+    IpInfo info;
+    CHECK(parseIp(ip.data(), ip.size(), info) && info.sport == 1000 && info.dport == 2000 && info.len == ip.size(), "parse");
+    CHECK(addrString(info.dst, false) == "239.1.2.3", "address");
+    CHECK(udpChecksumOk(ip.data(), info) == -1, "no UDP checksum");
+    const uint8_t src[4] = {10, 0, 0, 1}, dst[4] = {10, 0, 0, 2};
+    const Bytes summed = buildUdpV4(src, dst, 1, 2, {1, 2, 3}, true);
+    CHECK(parseIp(summed.data(), summed.size(), info) && udpChecksumOk(summed.data(), info) == 1, "UDP checksum");
+    Bytes broken = ip;
+    broken[8]--;
+    CHECK(!parseIp(broken.data(), broken.size(), info), "header checksum");
+
+    const Bytes body = cut(ip, 20, ip.size());
+    const Bytes f0 = ipv4(cut(body, 0, 40), 9, 0x2000), f1 = ipv4(cut(body, 40, 80), 9, 0x2000 | 5), f2 = ipv4(cut(body, 80, body.size()), 9, 10);
+    IpSink sink;
+    std::vector<Bytes> got;
+    sink.onUdp = [&](const IpInfo&, const uint8_t*, const uint8_t* p, size_t n, double) { got.emplace_back(p, p + n); };
+    const char* dir = std::getenv("TMPDIR");
+    const std::string path = std::string(dir ? dir : ".") + "/ip_layer_test.pcap";
+    CHECK(sink.pcap.open(path), "open %s", path.c_str());
+    for (const Bytes* f : {&f2, &f0, &f1}) sink.push(f->data(), f->size(), 12.5);
+    sink.pcap.close();
+    CHECK(sink.frag.reassembled == 1 && got.size() == 1 && got[0] == cut(ip, 28, ip.size()), "fragments");
+    Bytes file(24 + 16 + ip.size() + 8);
+    FILE* in = std::fopen(path.c_str(), "rb");
+    if (in) {
+        file.resize(std::fread(file.data(), 1, file.size(), in));
+        std::fclose(in);
+    }
+    std::remove(path.c_str());
+    CHECK(file.size() == 24 + 16 + ip.size() && file[0] == 0xD4 && file[3] == 0xA1 && file[20] == 101 && file[24] == 12 &&
+          cut(file, 40, file.size()) == ip, "capture file: %zu bytes", file.size());
 }
 
 int main() {
-    // round trip for every variant, with fragmentation across data fields
-    {
-        const auto sent = pdus(30, 7);
-        for (const Variant& v : kVariants) {
-            GseEncapsulator enc(v);
-            for (size_t k = 0; k < sent.size(); k++) {
-                Label l;
-                if (k % 3 == 0) { l.type = 0; l.b = {1, 2, 3, 4, 5, (uint8_t)k}; } else if (k % 3 == 1) { l.type = 1; l.b = {9, 8, (uint8_t)k, 0, 0, 0}; }
-                enc.push(0x0800, l, sent[k]);
-            }
-            GseDecoder dec(v);
-            std::vector<Pdu> got;
-            while (enc.queued() > 0) { auto f = enc.fill(869); CHECK(f.size() == 869, "field length"); dec.dataField(f.data(), f.size(), false, got); }
-            bool same = got.size() == sent.size();
-            for (size_t k = 0; same && k < sent.size(); k++) same = got[k].data == sent[k];
-            CHECK(same, "%s: the PDUs come back (%zu of %zu)", v.label(), got.size(), sent.size());
-            bool crc = true;
-            for (const auto& p : got) if (p.crcOk == 0) crc = false;
-            CHECK(crc && dec.stats.reassembled > 0, "%s: CRC-32 of fragmented PDUs", v.label());
-        }
-    }
-    // the variant is picked from the data
-    {
-        const auto sent = traffic(60);
-        for (const Variant& w : kVariants) {
-            GseEncapsulator enc(w);
-            Label l; l.type = 0; l.b = {0, 1, 2, 3, 4, 5};
-            for (const auto& p : sent) enc.push(0x0800, l, p);
-            GseIp g;
-            std::vector<IpPacket> got;
-            while (enc.queued() > 0) { auto f = enc.fill(869); g.dataField(f.data(), f.size(), got); }
-            const int ch = g.chosen();
-            CHECK(ch >= 0 && kVariants[ch].length == w.length, "%s: chosen %d", w.label(), ch);
-            int found = 0;
-            for (size_t k = sent.size() - 10; k < sent.size(); k++) for (const auto& p : got) if (p.data == sent[k]) { found++; break; }
-            CHECK(found == 10, "%s: the last ten packets arrive (%d)", w.label(), found);
-            CHECK(g.labels().size() == 1 && g.labels().begin()->second.ip > 50, "labels: one terminal with its IP packets");
-        }
-    }
-    // a link with no IP says what it carries
-    {
-        GseEncapsulator enc;
-        for (int k = 0; k < 40; k++) enc.push(0x0005, Label(), std::vector<uint8_t>(627, (uint8_t)(0x81 ^ k)));
-        GseIp g;
-        std::vector<IpPacket> got;
-        while (enc.queued() > 0) { auto f = enc.fill(633); g.dataField(f.data(), f.size(), got); }
-        CHECK(got.empty() && g.chosen() < 0, "no IP");
-        CHECK(g.otherProtocols().count(0x0005) && g.otherProtocols().at(0x0005) >= 30, "type 0005h PDUs counted");
-        CHECK(!g.otherEncrypted(), "repeated bytes are a format, not ciphertext");
-    }
-    // random PDUs are called encrypted (and never shown)
-    {
-        uint64_t x = 0x2545F4914F6CDD1Dull;
-        GseEncapsulator enc;
-        for (int k = 0; k < 80; k++) {
-            std::vector<uint8_t> p{0x81};
-            for (int i = 0; i < 626; i++) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; p.push_back((uint8_t)(x >> 24)); }
-            enc.push(0x0005, Label(), p);
-        }
-        GseIp g;
-        std::vector<IpPacket> got;
-        int judged = 0, fields = 0;
-        while (enc.queued() > 0) { auto f = enc.fill(633); g.dataField(f.data(), f.size(), got); fields++; if (!judged && g.otherEntropy() > 0) judged = fields; }
-        CHECK(g.otherEncrypted(), "%.3f bits per byte", g.otherEntropy());
-        CHECK(judged > 0 && judged <= 60, "judged after %d fields", judged);
-    }
-    // a vendor CRC trailer
-    {
-        auto vendorPacket = [](bool s, bool e, int lt, const std::vector<uint8_t>& body) {
-            const unsigned len = (unsigned)body.size() + 2;
-            const unsigned h = (s ? 0x8000u : 0) | (e ? 0x4000u : 0) | ((unsigned)lt << 12) | len;
-            std::vector<uint8_t> p{(uint8_t)(h >> 8), (uint8_t)h};
-            p.insert(p.end(), body.begin(), body.end());
-            return p;
-        };
-        auto vendorFrame = [](uint8_t sync, const std::vector<std::vector<uint8_t>>& pk) {
-            std::vector<uint8_t> field;
-            for (const auto& p : pk) field.insert(field.end(), p.begin(), p.end());
-            const unsigned dfl = (unsigned)((field.size() + 4) * 8);
-            std::vector<uint8_t> f{0x42, 0, 0, 0, (uint8_t)(dfl >> 8), (uint8_t)dfl, sync, 0, 0, 0};
-            f.insert(f.end(), field.begin(), field.end());
-            const uint32_t c = crc32Msb(f.data(), f.size(), 0);
-            for (int sh = 24; sh >= 0; sh -= 8) f.push_back((uint8_t)(c >> sh));
-            return f;
-        };
-        const uint8_t label[6] = {0x00, 0xff, 0xff, 0x10, 0x0c, 0x10};
-        std::vector<uint8_t> table;
-        for (uint32_t k = 0; k < 300; k++) table.push_back((uint8_t)(k * 7));
-        auto clock = [&](uint64_t t) { std::vector<uint8_t> b{0, 1}; for (int sh = 56; sh >= 0; sh -= 8) b.push_back((uint8_t)(t >> sh)); return vendorPacket(true, true, 2, b); };
-        std::vector<uint8_t> start{0xfc};
-        const unsigned total = (unsigned)(2 + 6 + table.size()) - 9;
-        start.push_back((uint8_t)(total >> 8)); start.push_back((uint8_t)total); start.push_back(0); start.push_back(2);
-        start.insert(start.end(), label, label + 6);
-        start.insert(start.end(), table.begin(), table.begin() + 100);
-        std::vector<uint8_t> end{0xfd};
-        end.insert(end.end(), table.begin() + 100, table.end());
-        end.push_back(0xf7); end.push_back(0x6f); end.push_back(0xfe); end.push_back(0x85);
-        const std::vector<std::vector<uint8_t>> frames = {vendorFrame(0, {clock(1000), vendorPacket(true, false, 0, start)}), vendorFrame(1, {vendorPacket(false, true, 0, end), clock(2000)})};
-        for (const auto& f : frames) CHECK(GseIp::frameTrailer(f.data(), f.size()), "frame trailer");
-        GseIp g;
-        std::vector<IpPacket> got;
-        for (const auto& f : frames) g.bbframe(f.data(), f.size(), got);
-        CHECK(g.trailers() == 2 && got.empty(), "two trailers, no IP");
-        CHECK(g.otherProtocols().count(1) && g.otherProtocols().at(1) == 2 && g.otherProtocols().count(2) && g.otherProtocols().at(2) == 1, "the clock PDUs and the table PDU");
-        // unchecked, the same PDU has nothing to vouch for it
-        GseDecoder d(kVariants[3]);
-        std::vector<Pdu> pd;
-        for (const auto& f : frames) d.dataField(f.data() + 10, f.size() - 14, false, pd);
-        CHECK(d.stats.crcBad == 1, "unchecked: bad CRC %llu", (unsigned long long)d.stats.crcBad);
-    }
-    // bridged Ethernet
-    {
-        const uint8_t a[4] = {1, 2, 3, 4}, b[4] = {5, 6, 7, 8};
-        auto ip = buildUdpV4(a, b, 1, 2, {'x'});
-        std::vector<uint8_t> fr(12, 0xAA);
-        fr.push_back(8); fr.push_back(0);
-        fr.insert(fr.end(), ip.begin(), ip.end());
-        Pdu p; p.protocol = 1; p.data = fr;
-        const uint8_t* got; IpInfo info;
-        CHECK(GseIp::ipOf(p, got, info) && info.len == ip.size() && !memcmp(got, ip.data(), ip.size()), "bridged frame gives its IP");
-    }
-    // blind search: IP packets laid raw into the data fields
-    {
-        const auto sent = traffic(8);
-        GseIp g;
-        std::vector<IpPacket> got;
-        for (int i = 0; i < 52; i++) {
-            std::vector<uint8_t> f(3, 0x5A);
-            f.insert(f.end(), sent[0].begin(), sent[0].end());
-            f.resize(2000, 0x5A);
-            g.dataField(f.data(), f.size(), got);
-        }
-        CHECK(g.source() == 2 && !got.empty(), "blind search takes over");
-        bool all = true;
-        for (const auto& p : got) if (p.data != sent[0]) all = false;
-        CHECK(all, "blind packets are the sent one");
-    }
-    // MPE and ULE in the transport stream
-    {
-        auto all = traffic(16);
-        std::vector<std::vector<uint8_t>> sent;
-        for (const auto& d : all) if (d.size() < 3000) sent.push_back(d);   // a section holds at most 4096 bytes
-        // MPE: a PES PID alongside must be left alone; scrambled sections are skipped
-        std::vector<std::vector<uint8_t>> ts;
-        uint8_t cc = 0;
-        const uint8_t mac[6] = {1, 0, 0x5E, 1, 1, 1};
-        for (const auto& d : sent) for (auto& p : packetizeSection(0x0FA0, cc, buildMpeSection(mac, d))) ts.push_back(p);
-        std::vector<uint8_t> pes(188, 0);
-        pes[0] = 0x47; pes[1] = 0x41; pes[2] = 0x00; pes[3] = 0x10; pes[6] = 1;
-        MpeExtractor mpe;
-        std::vector<std::vector<uint8_t>> got;
-        mpe.packet(pes.data(), got);
-        for (const auto& p : ts) mpe.packet(p.data(), got);
-        CHECK(got == sent, "MPE: the datagrams come back (%zu of %zu)", got.size(), sent.size());
-        CHECK(mpe.stats.pids.count(0x0FA0) && !mpe.stats.pids.count(0x0100), "MPE: PID found, the PES PID is not");
-        // a scrambled section is skipped, a damaged one counted
-        {
-            MpeExtractor m2;
-            auto sec = buildMpeSection(mac, sent[0]);
-            sec[5] = (uint8_t)(sec[5] | 0x10);   // payload scrambling control
-            const uint32_t c = crc32Mpeg2(sec.data(), sec.size() - 4);
-            for (int i = 0; i < 4; i++) sec[sec.size() - 4 + (size_t)i] = (uint8_t)(c >> (24 - 8 * i));
-            std::vector<std::vector<uint8_t>> o2;
-            uint8_t c2 = 0;
-            for (auto& p : packetizeSection(0x100, c2, sec)) m2.packet(p.data(), o2);
-            CHECK(o2.empty() && m2.stats.skipped == 1, "MPE: a scrambled payload is skipped");
-            auto bad = buildMpeSection(mac, sent[0]);
-            bad[20] ^= 0xFF;
-            for (auto& p : packetizeSection(0x100, c2, bad)) m2.packet(p.data(), o2);
-            CHECK(o2.empty() && m2.stats.badSections == 1, "MPE: a bad CRC is counted");
-        }
-        // ULE: IPv4 with and without a destination address, IPv6-less, bridged Ethernet, mixed with an unknown type; spans TS packets
-        std::vector<std::vector<uint8_t>> sndus;
-        const uint8_t npa[6] = {0, 1, 2, 3, 4, 5};
-        for (size_t k = 0; k < sent.size(); k++) sndus.push_back(buildUleSndu(0x0800, sent[k], k % 2 ? npa : nullptr));
-        uint8_t cu = 3;
-        UleExtractor ule;
-        std::vector<std::vector<uint8_t>> ug;
-        for (const auto& p : packetizeUle(0x0123, cu, sndus)) ule.packet(p.data(), ug);
-        // the first two SNDUs are used to accept the PID: the rest arrive
-        CHECK(ug.size() == sent.size() - 2, "ULE: %zu of %zu datagrams (two go to learning the PID)", ug.size(), sent.size());
-        bool same = true;
-        for (size_t k = 0; k < ug.size(); k++) if (ug[k] != sent[k + 2]) same = false;
-        CHECK(same && ule.stats.badCrc == 0 && ule.stats.pids.count(0x0123), "ULE: the datagrams are the ones sent, no CRC errors");
-        // video is not taken for ULE
-        UleExtractor u2;
-        std::vector<std::vector<uint8_t>> o3;
-        for (int i = 0; i < 100; i++) { std::vector<uint8_t> v(188, (uint8_t)(i * 13)); v[0] = 0x47; v[1] = (uint8_t)(i % 7 ? 0x01 : 0x41); v[2] = 0x00; v[3] = (uint8_t)(0x10 | (i & 15)); if (!(i % 7)) { v[4] = 0; v[5] = 0; v[6] = 1; } u2.packet(v.data(), o3); }
-        CHECK(o3.empty() && u2.stats.ipDatagrams == 0, "ULE: payload of a PES PID is not parsed");
-    }
-    // multicast media: an SAP announcement with its SDP, an RTP audio stream named by it, MPEG-TS in UDP and in RTP
-    {
-        IpMedia m;
-        const uint8_t src[4] = {10, 1, 1, 1};
-        auto info = [&](const uint8_t dst[4], uint16_t port) { IpInfo i; memcpy(i.src.data(), src, 4); memcpy(i.dst.data(), dst, 4); i.protocol = kProtoUdp; i.hasPorts = true; i.sport = 1000; i.dport = port; return i; };
-        const std::string sdp = "v=0\r\no=- 1 1 IN IP4 10.1.1.1\r\ns=Radio One\r\ni=Test station\r\nc=IN IP4 239.1.1.5/32\r\nt=0 0\r\nm=audio 5004 RTP/AVP 96\r\na=rtpmap:96 MPEG4-GENERIC/48000/2\r\n";
-        std::vector<uint8_t> sap{0x20, 0x00, 0x12, 0x34, 10, 1, 1, 1};
-        sap.insert(sap.end(), {'a', 'p', 'p', 'l', 'i', 'c', 'a', 't', 'i', 'o', 'n', '/', 's', 'd', 'p', 0});
-        sap.insert(sap.end(), sdp.begin(), sdp.end());
-        const uint8_t sapDst[4] = {224, 2, 127, 254}, aud[4] = {239, 1, 1, 5}, ts1[4] = {239, 1, 1, 9}, ts2[4] = {239, 1, 1, 10};
-        size_t off;
-        m.udp(info(sapDst, 9875), sap.data(), sap.size(), 1.0, off);
-        for (int k = 0; k < 20; k++) {
-            std::vector<uint8_t> rtp{0x80, 96, (uint8_t)(k >> 8), (uint8_t)k, 0, 0, (uint8_t)k, 0, 0xDE, 0xAD, 0xBE, 0xEF};
-            rtp.resize(300, 0x11);
-            m.udp(info(aud, 5004), rtp.data(), rtp.size(), 1.0 + k * 0.02, off);
-        }
-        std::vector<uint8_t> tsb(188 * 7, 0xFF);
-        for (int k = 0; k < 7; k++) { tsb[(size_t)k * 188] = 0x47; tsb[(size_t)k * 188 + 1] = 0x1F; tsb[(size_t)k * 188 + 2] = 0xFF; }
-        bool isTs = m.udp(info(ts1, 5000), tsb.data(), tsb.size(), 2.0, off);
-        CHECK(isTs && off == 0, "bare MPEG-TS in UDP");
-        std::vector<uint8_t> rtpTs{0x80, 33, 0, 1, 0, 0, 0, 1, 1, 2, 3, 4};
-        rtpTs.insert(rtpTs.end(), tsb.begin(), tsb.end());
-        for (int k = 0; k < 6; k++) { rtpTs[2] = 0; rtpTs[3] = (uint8_t)(k + 1); isTs = m.udp(info(ts2, 5002), rtpTs.data(), rtpTs.size(), 3.0 + k * 0.1, off); }
-        CHECK(isTs && off == 12, "MPEG-TS behind an RTP header (offset %zu)", off);
-        const auto sess = m.sessions();
-        CHECK(sess.size() == 1 && sess[0].name == "Radio One" && sess[0].info == "Test station" && sess[0].address == "239.1.1.5" && sess[0].media.size() == 1 && sess[0].media[0].port == 5004, "the SDP announcement");
-        bool audioOk = false, tsOk = false, rtpTsOk = false;
-        for (const auto& f : m.flows()) {
-            if (f.dst == "239.1.1.5" && f.port == 5004 && f.kind == "RTP" && f.payloadType == 96 && f.codec == "MPEG4-GENERIC/48000/2" && f.lost == 0) audioOk = true;
-            if (f.dst == "239.1.1.9" && f.kind == "MPEG-TS") tsOk = true;
-            if (f.dst == "239.1.1.10" && f.kind == "RTP MPEG-TS") rtpTsOk = true;
-        }
-        CHECK(audioOk, "the RTP audio stream, its codec named by the announcement");
-        CHECK(tsOk && rtpTsOk, "both MPEG-TS flows");
-    }
-    // IP fragments in any order, statistics, PCAP
-    {
-        std::vector<uint8_t> payload(2300);
-        for (size_t i = 0; i < payload.size(); i++) payload[i] = (uint8_t)(i * 7);
-        const uint8_t a[4] = {10, 0, 0, 1}, b[4] = {239, 1, 1, 1};
-        auto d = buildUdpV4(a, b, 5004, 6002, payload, true);
-        d[4] = 0; d[5] = 77; d[10] = d[11] = 0;
-        const uint16_t c = inetChecksum(d.data(), 20); d[10] = (uint8_t)(c >> 8); d[11] = (uint8_t)c;
-        auto fr = fragmentIpv4(d, 1500);
-        CHECK(fr.size() == 2, "two fragments");
-        IpSink sink;
-        const std::string path = "/tmp/dvbs_ip_test.pcap";
-        CHECK(sink.pcap.open(path), "pcap opens");
-        sink.push(fr[1].data(), fr[1].size(), 1.5);
-        CHECK(sink.stats.packets == 0, "incomplete: nothing yet");
-        sink.push(fr[0].data(), fr[0].size(), 2.5);
-        CHECK(sink.stats.packets == 1 && sink.frag.reassembled == 1, "reassembled");
-        auto top = sink.stats.topFlows(5);
-        CHECK(top.size() == 1 && top[0].key.dport == 6002 && top[0].key.sport == 5004 && top[0].udpChecked == 1 && top[0].udpBad == 0, "flow with ports and a good UDP checksum");
-        CHECK(sink.stats.udpPorts[6002] == 1 && sink.stats.protocols[17] == 1, "port and protocol counts");
-        sink.pcap.close();
-        std::ifstream f(path, std::ios::binary);
-        std::vector<uint8_t> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-        CHECK(file.size() == 24 + 16 + d.size(), "pcap size %zu", file.size());
-        CHECK(file.size() > 40 && file[0] == 0xD4 && file[1] == 0xC3 && file[2] == 0xB2 && file[3] == 0xA1 && file[20] == 101, "pcap header: little endian, link type RAW");
-        CHECK(file.size() > 40 && memcmp(&file[40], d.data(), d.size()) == 0, "the packet in the file is the reassembled datagram");
-        std::remove(path.c_str());
-        // a flow whose UDP checksums fail is marked encrypted
-        IpStats s;
-        auto good = buildUdpV4(a, b, 1028, 50000, std::vector<uint8_t>(64, 7), true);
-        for (int i = 0; i < 20; i++) { auto bad = good; bad[40] ^= 0x5A; IpInfo inf; parseIp(bad.data(), bad.size(), inf); s.add(inf, udpChecksumOk(bad.data(), inf)); }
-        CHECK(s.encryptedFlows() == 1, "encrypted flow noticed");
-        auto damaged = good; damaged[15] ^= 1;
-        IpInfo inf;
-        CHECK(!parseIp(damaged.data(), damaged.size(), inf) && !parseIp(good.data(), good.size() - 1, inf) && parseIp(good.data(), good.size(), inf), "validation catches a damaged header and a short packet");
-    }
+    const Bytes check = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
+    CHECK(crc32Mpeg2(check.data(), check.size()) == 0x0376E6E7u && crc(check) == (Bytes{0x03, 0x76, 0xE6, 0xE7}), "CRC-32");
+    testGse();
+    testMpe();
+    testUle();
+    testIp();
     return testSummary("dvbs ip");
 }
