@@ -13,18 +13,22 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use onair_skywave::ai::world::PlayerContact;
 use onair_skywave::antenna::{Antenna, AntennaKind};
 use onair_skywave::cplx::C;
 use onair_skywave::geo::LatLon;
 use onair_skywave::live::{LiveWeather, Source};
 use onair_skywave::noise::Environment;
+use onair_skywave::path_model::Endpoint;
 use onair_skywave::sky_state::{self, SkyState};
 use serde_json::{json, Value};
 
 use crate::air::{Meta, SharedAir, OWN_ID};
 use crate::chan::{limits, Source as TxSource};
 use crate::engine::iq::TICK;
+use crate::engine::world::mode_name;
 use crate::engine::world_thread::{unix_now, WorldCmd};
+use onair_skywave::protocol::ClientMsg;
 use crate::frame::{iq_payload, read_frame, tx_iq_from_payload, write_frame, KIND_IQ, KIND_JSON, KIND_TX_IQ};
 use crate::key::Keyer;
 use crate::lists;
@@ -244,6 +248,42 @@ pub fn tx_meta(m: &Value, from: &str, station: &Station) -> Result<Meta, &'stati
     Ok(Meta { from: from.chars().take(16).collect(), mode_id, params, bandwidth_hz: bandwidth, sample_rate: rate, wide, source })
 }
 
+/// The code the computer-run stations know a mode by. `psk` is OnAir's name for PSK31.
+fn mode_code(mode_id: &str) -> Option<u8> {
+    Some(match mode_id {
+        "cw" => 0,
+        "am" => 1,
+        "usb" => 2,
+        "lsb" => 3,
+        "ft8" => 6,
+        "wspr" => 7,
+        "rtty" => 8,
+        "psk" | "psk31" => 9,
+        _ => return None,
+    })
+}
+
+/// What the computer-run stations hear of a `txStart`: the typed text, if any, from the
+/// user's own place and antenna. Stays in this process.
+fn own_tx(m: &Value, meta: &Meta) -> Option<WorldCmd> {
+    let mut text = m["text"].as_str().unwrap_or("");
+    let mut end = text.len().min(255);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text = &text[..end];
+    let s = &meta.source;
+    let start = ClientMsg::TransmitStart { mode: mode_code(&meta.mode_id)?, freq_hz: s.freq_hz, power_w: s.power_w as f32, text: text.into() };
+    let from = Endpoint { pos: s.pos, power_w: s.power_w, antenna: s.antenna, site: None };
+    Some(WorldCmd::OwnTx { msgs: vec![start], call: meta.from.clone(), from })
+}
+
+/// `log`: a contact a computer-run station made with the user.
+fn log_message(c: &PlayerContact) -> Value {
+    json!({"type": "log", "call": c.bot_call, "mode": mode_name(c.mode).to_ascii_lowercase(), "freqHz": c.freq_hz,
+        "rstSent": c.rst_sent, "rstRcvd": c.rst_rcvd, "grid": c.bot_grid.clone().unwrap_or_default(), "timeMs": (c.utc * 1000.0).round() as i64})
+}
+
 /// `txBegin` for the relay.
 fn tx_begin(m: &Meta, st: &Station, sample_rate: f64) -> Value {
     json!({
@@ -309,6 +349,36 @@ struct Control {
 }
 
 impl Control {
+    fn new(out: SyncSender<(u8, Vec<u8>)>, inbox: Sender<Input>, air: SharedAir, server: Option<String>) -> Control {
+        let station = Station::default();
+        Control {
+            out,
+            inbox,
+            rx: Rx::new(sites::find(station.site), station.noise, 7.1e6, DEFAULT_RATE_HZ, air.clone()),
+            air,
+            centre_hz: 7.1e6,
+            rate_hz: DEFAULT_RATE_HZ,
+            server,
+            relay: None,
+            joined: false,
+            lost: false,
+            sky: None,
+            sky_fetched: None,
+            listening: Value::Null,
+            station,
+            call: String::new(),
+            token: None,
+            signing_in: false,
+            wanted_connect: false,
+            humans: 0,
+            tx: None,
+            wide: HashSet::new(),
+            weather: None,
+            kinds: lists::world_kinds(),
+            sky_at: None,
+        }
+    }
+
     fn say(&self, v: Value) {
         let _ = self.out.send((KIND_JSON, v.to_string().into_bytes()));
     }
@@ -428,6 +498,9 @@ impl Control {
         // The own signal reaches the receive site like anybody else's, unless switched off.
         if m["monitor"].as_bool().unwrap_or(true) {
             self.air.lock().unwrap().begin(OWN_ID, meta.clone());
+        }
+        if let Some(cmd) = own_tx(m, &meta) {
+            self.rx.world(cmd);
         }
         let keyer = (meta.mode_id == "cw" && !meta.wide).then(|| Keyer::new(meta.sample_rate));
         self.tx = Some(OwnTx { meta, up, started: Instant::now(), keyer });
@@ -584,9 +657,16 @@ impl Control {
         say.into_iter().for_each(|v| self.say(v));
     }
 
+    fn logs(&mut self) {
+        for contact in std::mem::take(&mut self.rx.contacts) {
+            self.say(log_message(&contact));
+        }
+    }
+
     /// Move network events into the receiver and to OnAir.
     fn pump(&mut self) {
         self.relay_events();
+        self.logs();
         if self.tx.as_ref().is_some_and(|t| t.started.elapsed() > MAX_TX_TIME) {
             self.tx_stop();
             self.error("A transmission can last 10 minutes at most.");
@@ -760,33 +840,7 @@ pub fn run(stream: TcpStream, ipc_token: &str) -> Result<(), &'static str> {
 
     let air = SharedAir::default();
     crate::rtl::serve_all(&air);
-    let station = Station::default();
-    let mut c = Control {
-        out,
-        inbox,
-        rx: Rx::new(sites::find(station.site), station.noise, 7.1e6, DEFAULT_RATE_HZ, air.clone()),
-        air,
-        centre_hz: 7.1e6,
-        rate_hz: DEFAULT_RATE_HZ,
-        server: server_url(),
-        relay: None,
-        joined: false,
-        lost: false,
-        sky: None,
-        sky_fetched: None,
-        listening: Value::Null,
-        station,
-        call: String::new(),
-        token: None,
-        signing_in: false,
-        wanted_connect: false,
-        humans: 0,
-        tx: None,
-        wide: HashSet::new(),
-        weather: None,
-        kinds: lists::world_kinds(),
-        sky_at: None,
-    };
+    let mut c = Control::new(out, inbox, air, server_url());
     events(&mut c, &inbox_rx);
     // End a running transmission and leave the server before going.
     c.disconnect();
@@ -913,5 +967,40 @@ mod tests {
         assert!(tx_meta(&json!({"freqHz": 433e6, "sampleRate": 2e6, "bandwidthHz": 1.5e6, "wide": true}), "A", &st).is_ok());
         assert!(tx_meta(&json!({"freqHz": 7.1e6, "params": {"a": "x".repeat(5000)}}), "A", &st).is_err());
         assert!(tx_meta(&json!({}), "A", &st).is_err());
+    }
+
+    /// A signed-in, joined engine with no server behind it.
+    fn joined() -> (Control, Receiver<(u8, Vec<u8>)>) {
+        let (out, out_rx) = mpsc::sync_channel(256);
+        let mut c = Control::new(out, mpsc::channel().0, SharedAir::default(), None);
+        (c.joined, c.token, c.call) = (true, Some("t".into()), "N0ME".into());
+        (c, out_rx)
+    }
+
+    fn said(rx: &Receiver<(u8, Vec<u8>)>, kind: &str) -> Vec<Value> {
+        rx.try_iter().filter_map(|(_, b)| serde_json::from_slice::<Value>(&b).ok()).filter(|v| v["type"] == kind).collect()
+    }
+
+    #[test]
+    fn typed_text_reaches_the_computer_run_stations() {
+        let (mut c, _out) = joined();
+        c.station.pos = LatLon::new(54.7, 25.3);
+        c.message(&json!({"type": "txStart", "freqHz": 14.03e6, "modeId": "cw", "powerW": 50, "text": "é".repeat(200)}));
+        let sent = c.rx.own_tx.borrow();
+        let (msgs, call, from) = &sent[0];
+        assert!(matches!(&msgs[0], ClientMsg::TransmitStart { mode: 0, text, .. } if text.len() == 254));
+        assert_eq!((call.as_str(), from.pos.lat_deg, from.power_w), ("N0ME", 54.7, 50.0));
+    }
+
+    #[test]
+    fn a_contact_is_logged_once() {
+        let (mut c, out) = joined();
+        c.rx.contacts.push(PlayerContact { bot_call: "DL1AAA".into(), bot_name: None, bot_grid: Some("JO62".into()),
+            mode: onair_skywave::ai::hearing::Mode::Cw, freq_hz: 14.03e6, rst_sent: "579".into(), rst_rcvd: "599".into(), utc: 1.8e9 });
+        c.pump();
+        c.pump();
+        let log = said(&out, "log");
+        assert_eq!(log, [json!({"type": "log", "call": "DL1AAA", "mode": "cw", "freqHz": 14.03e6, "rstSent": "579",
+            "rstRcvd": "599", "grid": "JO62", "timeMs": 1_800_000_000_000i64})]);
     }
 }

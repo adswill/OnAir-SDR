@@ -24,7 +24,7 @@ The server address is the engine's business: the environment variable `SKYWAVE_S
 - `{"type":"configure","callsign","grid","lat","lon","rxSite","antenna","antennaHeightM","antennaAzimuthDeg","noise","powerW"}`
   lat/lon/antenna describe the user's own station (transmit). Reception is always at the preset site `rxSite`.
 - `{"type":"tune","centerHz","rateHz"}` default rate 768000
-- `{"type":"txStart","freqHz","bandwidthHz","sampleRate","powerW","modeId","wide","params":{}}`, `{"type":"txKey","down"}`, `{"type":"txStop"}`
+- `{"type":"txStart","freqHz","bandwidthHz","sampleRate","powerW","modeId","wide","params":{},"text"}`, `{"type":"txKey","down"}`, `{"type":"txStop"}`
 - `{"type":"chat","room","text"}`
 - `{"type":"quit"}`
 
@@ -41,6 +41,14 @@ The server address is the engine's business: the environment variable `SKYWAVE_S
 - `{"type":"chat","room","from","text","timeMs"}`
 - `{"type":"wideBegin","id","from","modeId","params":{},"freqHz","bandwidthHz","signalDbm"}`, `{"type":"wideEnd","id"}`
 - `{"type":"error","text"}`
+
+## Computer-run stations
+
+`txStart` may carry `text` (at most 255 bytes): what is being typed or keyed. The engine gives it to its computer-run stations only;
+it is not sent to the server. Modes they follow: cw, am, usb, lsb, ft8, wspr, rtty, psk (or psk31). A station within 8 kHz answers
+after 2 to 20 s. When a contact is complete the engine sends
+`{"type":"log","call","mode","freqHz","rstSent","rstRcvd","grid","timeMs"}` once (`timeMs`: UTC, Unix milliseconds).
+An app that does not know `log` ignores it.
 
 ## Preset receive sites (ids)
 `namerica`, `samerica`, `europe`, `africa`, `mideast`, `asia`, `seasia`, `australia`, `russia`. The engine serves each as rtl_tcp on

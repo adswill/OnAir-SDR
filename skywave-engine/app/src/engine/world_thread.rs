@@ -37,7 +37,7 @@ pub enum WorldCmd {
     Weather(LiveWeather),
     Humans(usize),
     /// The player's own transmit messages (start and text only).
-    OwnTx { msgs: Vec<ClientMsg>, call: String },
+    OwnTx { msgs: Vec<ClientMsg>, call: String, from: Endpoint },
     /// Other players on the air, by transmitter id.
     Remote(Vec<(u32, Station)>),
     Quit,
@@ -154,10 +154,10 @@ impl State {
                 self.band.set_space_weather(self.space);
             }
             WorldCmd::Humans(n) => self.host.set_humans(n),
-            WorldCmd::OwnTx { msgs, call } => {
+            WorldCmd::OwnTx { msgs, call, from } => {
                 let unix = unix_now();
                 let env = WorldHost::env(&self.band, &self.space, unix);
-                self.host.on_tx(&msgs, &call, &self.settings, unix, &env);
+                self.host.on_tx(&msgs, &call, &from, unix, &env);
             }
             WorldCmd::Remote(v) => self.remote = v,
             WorldCmd::Quit => {}

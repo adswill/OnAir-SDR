@@ -7,7 +7,12 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use onair_skywave::ai::world::PlayerContact;
 use onair_skywave::link::{Link, LinkEx};
+#[cfg(test)]
+use onair_skywave::path_model::Endpoint;
+#[cfg(test)]
+use onair_skywave::protocol::ClientMsg;
 use onair_skywave::noise::Environment;
 use onair_skywave::synth::{Synth, SynthConfig};
 
@@ -103,6 +108,11 @@ pub struct Rx {
     pub rows: Arc<Vec<StationRow>>,
     pacer: Pacer,
     bytes: Vec<u8>,
+    /// Contacts the computer-run stations made with the user, not yet told to OnAir.
+    pub contacts: Vec<PlayerContact>,
+    /// The user's transmissions handed to the world.
+    #[cfg(test)]
+    pub own_tx: std::cell::RefCell<Vec<(Vec<ClientMsg>, String, Endpoint)>>,
 }
 
 impl Rx {
@@ -118,6 +128,9 @@ impl Rx {
             rows: Arc::default(),
             pacer: Pacer::default(),
             bytes: Vec::new(),
+            contacts: Vec::new(),
+            #[cfg(test)]
+            own_tx: Default::default(),
             settings,
             site,
             air,
@@ -125,6 +138,10 @@ impl Rx {
     }
 
     pub fn world(&self, cmd: WorldCmd) {
+        #[cfg(test)]
+        if let WorldCmd::OwnTx { msgs, call, from } = &cmd {
+            self.own_tx.borrow_mut().push((msgs.clone(), call.clone(), from.clone()));
+        }
         self.world.send(cmd);
     }
 
@@ -171,6 +188,7 @@ impl Rx {
             self.links = u.links;
             self.all_links = u.all_links;
             self.rows = Arc::new(u.every_row);
+            self.contacts.extend(u.contacts);
         }
         let n = self.pacer.next(self.settings.rate_hz);
         self.bytes.resize(n * 2, 0);

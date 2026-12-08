@@ -35,7 +35,6 @@ use onair_skywave::stations::{Modulation, Station};
 use onair_skywave::txpipe::{mode_from_code, TxMode};
 use onair_skywave::worldstations;
 
-use crate::data::settings::Settings;
 
 /// Listener noise power in 2500 Hz used for the downlink budget, dBW.
 const RX_NOISE_DBW: f64 = -150.0;
@@ -82,7 +81,7 @@ pub fn hearing_mode(m: TxMode) -> Option<HMode> {
     })
 }
 
-fn mode_name(m: HMode) -> &'static str {
+pub fn mode_name(m: HMode) -> &'static str {
     match m {
         HMode::Cw => "CW",
         HMode::Ft8 => "FT8",
@@ -196,7 +195,7 @@ impl WorldHost {
     }
 
     /// The player's transmit messages: the bots near the frequency hear typed text.
-    pub fn on_tx(&mut self, msgs: &[ClientMsg], call: &str, s: &Settings, unix: f64, env: &Env) {
+    pub fn on_tx(&mut self, msgs: &[ClientMsg], call: &str, from: &Endpoint, unix: f64, env: &Env) {
         if self.player_call != call {
             self.player_call = call.to_string();
         }
@@ -205,7 +204,7 @@ impl WorldHost {
                 ClientMsg::TransmitStart { mode, freq_hz, power_w, text } => {
                     self.pending = Pending { mode: mode_from_code(*mode), freq_hz: *freq_hz, power_w: f64::from(*power_w) };
                     if !text.is_empty() {
-                        self.hear(text, call, s, unix, env);
+                        self.hear(text, call, from, unix, env);
                     }
                 }
                 _ => {}
@@ -213,9 +212,9 @@ impl WorldHost {
         }
     }
 
-    fn hear(&mut self, text: &str, call: &str, s: &Settings, unix: f64, env: &Env) {
+    fn hear(&mut self, text: &str, call: &str, from: &Endpoint, unix: f64, env: &Env) {
         let Some(hm) = self.pending.mode.and_then(hearing_mode) else { return };
-        let ep = Endpoint { pos: LatLon::new(s.lat_deg, s.lon_deg), power_w: self.pending.power_w, antenna: s.rx_antenna, site: None };
+        let ep = Endpoint { pos: from.pos, power_w: self.pending.power_w, antenna: from.antenna, site: None };
         let tx = PlayerTx { call: call.to_string(), freq_hz: self.pending.freq_hz, mode: hm, text: text.to_string(), ep };
         self.answer.hear_player_tx(&tx, env, unix);
     }
