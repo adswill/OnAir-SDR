@@ -3,6 +3,9 @@
 
 #include "skywave_internal.h"
 #include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <random>
 #include "../general/general_panels.h"
 #include "../ui/view_switch.h"
 #include "../platform/platform.h"
@@ -22,7 +25,8 @@ void load() {
     if (s.loaded) return;
     s.loaded = true;
     auto& p = plat::prefs();
-    s.setup.callsign = p.getS("sky.callsign", p.getS("ham.call", ""));
+    s.setup.callsign = p.getS("sky.callsign", "");
+    s.generated = p.getI("sky.generated", 0) != 0;
     s.setup.grid = p.getS("sky.grid", p.getS("ham.grid", ""));
     s.setup.antenna = p.getS("sky.antenna", "dipole");
     s.setup.noise = p.getS("sky.noise", "residential");
@@ -31,8 +35,6 @@ void load() {
     s.setup.antennaAzimuthDeg = p.getD("sky.azimuth", 0);
     s.setup.powerW = p.getD("sky.power", 100);
     s.wpm = (int)p.getI("sky.wpm", 18);
-    snprintf(s.call, sizeof s.call, "%s", s.setup.callsign.c_str());
-    snprintf(s.grid, sizeof s.grid, "%s", s.setup.grid.c_str());
     dect2::fromMaidenhead(s.setup.grid, s.setup.lat, s.setup.lon);
     const char* e = getenv("DECT2_SKYVIEW");
     s.demo = e && std::string(e) == "demo";
@@ -49,6 +51,7 @@ void save() {
     p.setS("sky.site", s.setup.rxSite);
     p.setD("sky.height", s.setup.antennaHeightM); p.setD("sky.azimuth", s.setup.antennaAzimuthDeg);
     p.setD("sky.power", s.setup.powerW); p.setI("sky.wpm", s.wpm);
+    p.setI("sky.generated", s.generated ? 1 : 0);
 }
 
 bool engineHere() { return st().demo || !sw::Client::enginePath().empty(); }
@@ -78,27 +81,134 @@ void openInRx(App& a) {
     setView(View::Rx);
 }
 
+bool validCall(const std::string& c) {
+    if (c.size() < 3 || c.size() > 10) return false;
+    bool letter = false;
+    for (char x : c) {
+        if (x >= 'A' && x <= 'Z') letter = true;
+        else if (x < '0' || x > '9') return false;
+    }
+    return letter;
+}
+
+static std::string madeCall() {
+    static std::mt19937 rng{std::random_device{}()};
+    const char* set = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    std::string c = "SW";
+    for (int i = 0; i < 5; i++) c += set[rng() % 36];
+    return c;
+}
+
+static bool onSkyRadio(const App& a) {
+    return a.family == 55 && a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[a.devIdx].board == "skywave";
+}
+
+// the receiver on the Skywave radio, on the remembered dial and demodulator
+static bool startRadio(App& a) {
+    refreshDevices(a);
+    const int dev = skywaveDevice(a);
+    if (dev < 0) return false;
+    auto& p = plat::prefs();
+    const double hz = p.getD("sky.dial", 14.2e6);
+    const int demod = (int)p.getI("sky.demod", dect2::GenUsb);
+    if (a.engine.running()) a.engine.stop();
+    const bool sky = skyViewFlag();
+    skyViewFlag() = false;   // selectMode acts on the receiver, not on this view
+    selectMode(a, 55, nullptr);
+    skyViewFlag() = sky;
+    a.devIdx = dev;
+    a.freqMhz = hz / 1e6;
+    generalRecallHz(a, hz);
+    generalApiSetDemod(demod);
+    generalApiSquelch(false, true, -60);
+    startReceiver(a);
+    return true;
+}
+
 bool goOnAir(App& a) {
     State& s = st();
     s.error.clear();
     save();
     if (!sw::Client::instance().start(s.setup, s.error)) return false;
-    refreshDevices(a);
-    const int dev = skywaveDevice(a);
-    if (dev < 0) { sw::Client::instance().stop(); s.error = N_("The Skywave radio is not available."); return false; }
-    if (a.engine.running()) a.engine.stop();
-    skyViewFlag() = false;   // selectMode acts on the receiver, not on this view
-    selectMode(a, 55, nullptr);
-    skyViewFlag() = true;
-    a.devIdx = dev;
-    a.freqMhz = 14.2;
-    generalRecallHz(a, 14.2e6);
-    generalApiSetDemod(dect2::GenUsb);
-    generalApiSquelch(false, true, -60);
-    startReceiver(a);
+    if (!startRadio(a)) { sw::Client::instance().stop(); s.error = N_("The Skywave radio is not available."); return false; }
+    s.pickStation = plat::prefs().getD("sky.dial", 0) <= 0;
     s.online = true;
     addLog("On air as " + s.setup.callsign);
     return true;
+}
+
+void connectSky(App& a) {
+    State& s = st();
+    auto& p = plat::prefs();
+    if (s.setup.callsign.empty()) {
+        std::string ham = p.getS("ham.call", "");
+        for (char& c : ham) c = (char)std::toupper((unsigned char)c);
+        s.generated = !validCall(ham);
+        s.setup.callsign = s.generated ? madeCall() : ham;
+    }
+    if (!dect2::fromMaidenhead(s.setup.grid, s.setup.lat, s.setup.lon)) {
+        s.setup.grid = p.getS("ham.grid", "");
+        if (!dect2::fromMaidenhead(s.setup.grid, s.setup.lat, s.setup.lon)) {
+            s.setup.grid = dect2::toMaidenhead(52.22, 6.89, 6);   // the default receive site, "europe"
+            dect2::fromMaidenhead(s.setup.grid, s.setup.lat, s.setup.lon);
+        }
+    }
+    s.callTries = 0;
+    s.retried = false;
+    goOnAir(a);
+}
+
+void reconnect(App& a) {
+    if (a.engine.running()) a.engine.stop();
+    sw::Client::instance().stop();
+    st().deadSince = 0;
+    goOnAir(a);
+}
+
+void restoreRadio(App& a) {
+    if (st().demo || (onSkyRadio(a) && a.engine.running())) return;
+    startRadio(a);
+}
+
+void follow(App& a) {
+    State& s = st();
+    if (s.demo) return;
+    const double now = ImGui::GetTime();
+    if (s.snap.noticeSeq != s.noticeSeq) {
+        s.noticeSeq = s.snap.noticeSeq;
+        s.notice = s.snap.notice;
+        s.noticeUntil = now + 10;
+        if (!s.notice.empty()) addLog(s.notice);
+    }
+    if (s.generated && s.snap.reasonCode == "callsign-taken" && s.snap.callsign == s.setup.callsign && s.callTries < 3 && now - s.callTriedAt > 2) {
+        s.callTries++;
+        s.callTriedAt = now;
+        s.setup.callsign = madeCall();
+        save();
+        sw::Client::instance().configure(s.setup);
+    }
+    const bool dead = s.snap.link == sw::LinkState::Failed || s.snap.link == sw::LinkState::Off;
+    if (s.snap.link == sw::LinkState::Online) s.retried = false;
+    if (!dead) s.deadSince = 0;
+    else if (s.deadSince == 0) s.deadSince = now;
+    else if (!s.retried && now - s.deadSince > 3) { s.retried = true; reconnect(a); return; }
+    if (!onSkyRadio(a)) return;
+    auto& p = plat::prefs();
+    if (s.pickStation) {
+        if (std::fabs(dialHz(a) - 14.2e6) > 1) s.pickStation = false;   // the user tuned first
+        else {
+            const sw::Station* best = nullptr;
+            for (const auto& x : s.snap.stations)
+                if (x.kind == "broadcast" && x.onAir && (!best || x.signalDbm > best->signalDbm)) best = &x;
+            if (!best) return;
+            s.pickStation = false;
+            s.selected = best->id;
+            tune(a, best->freqHz, best->mode);
+            addLog("Tuned " + best->name);
+        }
+    }
+    if (std::fabs(p.getD("sky.dial", 0) - dialHz(a)) > 1) p.setD("sky.dial", dialHz(a));
+    if ((int)p.getI("sky.demod", -1) != generalApiDemod()) p.setI("sky.demod", generalApiDemod());
 }
 
 const sw::Site* site() {

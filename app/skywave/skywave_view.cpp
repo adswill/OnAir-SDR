@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The view itself: the station set-up, then one screen with the frequency, bands, stations, spectrum, map and transmit.
+// The view itself: the connect question, the station form, and one screen with the frequency, bands, stations, spectrum, map and transmit.
 #include "dect2/net/netgate.h"
 #include "skywave_internal.h"
 #include "../adsb/adsb_map.h"
@@ -23,17 +23,26 @@ bool& skyViewFlag() {
 namespace skyui {
 namespace {
 
-void setupScreen(App& a) {
+void openStation() {
+    State& s = st();
+    s.edit = s.setup;
+    snprintf(s.call, sizeof s.call, "%s", s.edit.callsign.c_str());
+    snprintf(s.grid, sizeof s.grid, "%s", s.edit.grid.c_str());
+    s.editStation = true;
+}
+
+// the station form: a copy, applied by Save
+void setupScreen() {
     State& s = st();
     const float formW = std::min(320 * gUi, ImGui::GetContentRegionAvail().x * 0.42f);
     ImGui::BeginChild("##skyform", ImVec2(formW, 0));
     ImGui::SeparatorText(tr("Your station"));
     auto label = [](const char* t) { ImGui::TextDisabled("%s", t); ImGui::SetNextItemWidth(-1); };
     label(tr("Callsign"));
-    if (ImGui::InputText("##call", s.call, sizeof s.call, ImGuiInputTextFlags_CharsUppercase)) s.setup.callsign = s.call;
+    if (ImGui::InputText("##call", s.call, sizeof s.call, ImGuiInputTextFlags_CharsUppercase)) s.edit.callsign = s.call;
     label(tr("Grid square (or click the map)"));
-    if (ImGui::InputText("##grid", s.grid, sizeof s.grid)) s.setup.grid = s.grid;
-    const bool placed = dect2::fromMaidenhead(s.setup.grid, s.setup.lat, s.setup.lon);
+    if (ImGui::InputText("##grid", s.grid, sizeof s.grid)) s.edit.grid = s.grid;
+    const bool placed = dect2::fromMaidenhead(s.edit.grid, s.edit.lat, s.edit.lon);
     const char* antIds[] = {"dipole", "vertical", "yagi3", "longwire"};
     const char* ants[] = {tr("Half-wave dipole"), tr("Vertical"), tr("3-element Yagi"), tr("Long wire")};
     const char* noiseIds[] = {"city", "residential", "rural", "quiet"};
@@ -43,47 +52,53 @@ void setupScreen(App& a) {
         for (int k = 0; k < 4; k++) if (value == ids[k]) i = k;
         if (ImGui::Combo(id, &i, names, 4)) value = ids[i];
     };
-    label(tr("Antenna")); pick("##ant", s.setup.antenna, antIds, ants);
-    label(tr("Local noise")); pick("##noise", s.setup.noise, noiseIds, noises);
+    label(tr("Antenna")); pick("##ant", s.edit.antenna, antIds, ants);
+    label(tr("Local noise")); pick("##noise", s.edit.noise, noiseIds, noises);
     if (ImGui::TreeNode(trw("Advanced"))) {
-        float h = (float)s.setup.antennaHeightM, az = (float)s.setup.antennaAzimuthDeg;
-        label(tr("Antenna height")); if (ImGui::SliderFloat("##h", &h, 2, 40, "%.0f m")) s.setup.antennaHeightM = h;
-        label(tr("Antenna direction")); if (ImGui::SliderFloat("##az", &az, 0, 359, "%.0f deg")) s.setup.antennaAzimuthDeg = az;
+        float h = (float)s.edit.antennaHeightM, az = (float)s.edit.antennaAzimuthDeg;
+        label(tr("Antenna height")); if (ImGui::SliderFloat("##h", &h, 2, 40, "%.0f m")) s.edit.antennaHeightM = h;
+        label(tr("Antenna direction")); if (ImGui::SliderFloat("##az", &az, 0, 359, "%.0f deg")) s.edit.antennaAzimuthDeg = az;
         ImGui::TreePop();
     }
     ImGui::Spacing();
-    const bool engine = engineHere();
-    const bool hidden = dect2::netgate::active();
-    const bool ready = engine && !hidden && placed && !s.setup.callsign.empty();
-    ImGui::BeginDisabled(!ready);
+    const char* wrong = nullptr;
+    if (s.edit.callsign.size() < 3 || s.edit.callsign.size() > 10 || !validCall(s.edit.callsign))
+        wrong = tr("Callsign: 3 to 10 letters and digits, at least one letter");
+    else if (!placed) wrong = tr("Grid square not recognised");
+    const ImVec2 half((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2, ImGui::GetFrameHeight() * 1.8f);
+    ImGui::BeginDisabled(wrong != nullptr);
     ImGui::PushStyleColor(ImGuiCol_Button, kit::tokens().accent);
     ImGui::PushStyleColor(ImGuiCol_Text, kit::tokens().bg0);
-    const char* go = s.online ? tr("Save") : tr("Go on air");
-    if (ImGui::Button(go, ImVec2(-1, ImGui::GetFrameHeight() * 1.8f))) {
-        if (s.online) { save(); if (!s.demo) sw::Client::instance().configure(s.setup); s.editStation = false; }
-        else goOnAir(a);
+    if (ImGui::Button(tr("Save"), half)) {
+        if (s.edit.callsign != s.setup.callsign) s.generated = false;
+        s.edit.powerW = s.setup.powerW;
+        s.edit.rxSite = s.setup.rxSite;
+        s.setup = s.edit;
+        save();
+        if (!s.demo) sw::Client::instance().configure(s.setup);
+        s.editStation = false;
     }
     ImGui::PopStyleColor(2);
     ImGui::EndDisabled();
-    if (hidden) ImGui::TextDisabled("%s", tr("Skywave is off in incognito."));
-    else if (!engine) ImGui::TextDisabled("%s", tr("This installation has no Skywave engine."));
-    else if (!s.error.empty()) ImGui::TextColored(kit::tokens().error, "%s", tr(s.error.c_str()));
+    ImGui::SameLine();
+    if (ImGui::Button(tr("Cancel"), half)) s.editStation = false;
+    if (wrong) { ImGui::PushStyleColor(ImGuiCol_Text, kit::tokens().error); ImGui::TextWrapped("%s", wrong); ImGui::PopStyleColor(); }
     ImGui::EndChild();
     ImGui::SameLine(0, 12 * gUi);
     static adsbmap::View view;
     static bool framed = false;
-    if (!framed) { view.zoom = 2; view.lat = placed ? s.setup.lat : 30; view.lon = placed ? s.setup.lon : 15; framed = true; }
+    if (!framed) { view.zoom = 2; view.lat = placed ? s.edit.lat : 30; view.lon = placed ? s.edit.lon : 15; framed = true; }
     const ImVec2 size = ImGui::GetContentRegionAvail(), p0 = ImGui::GetCursorScreenPos();
     adsbmap::draw(view, size);
     if (ImVec2 c; adsbmap::clickedAt(c)) {
-        adsbmap::unproject(c, s.setup.lat, s.setup.lon);
-        s.setup.grid = dect2::toMaidenhead(s.setup.lat, s.setup.lon, 6);
-        snprintf(s.grid, sizeof s.grid, "%s", s.setup.grid.c_str());
+        adsbmap::unproject(c, s.edit.lat, s.edit.lon);
+        s.edit.grid = dect2::toMaidenhead(s.edit.lat, s.edit.lon, 6);
+        snprintf(s.grid, sizeof s.grid, "%s", s.edit.grid.c_str());
     }
     if (placed) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->PushClipRect(p0, ImVec2(p0.x + size.x, p0.y + size.y), true);
-        dl->AddCircleFilled(adsbmap::project(s.setup.lat, s.setup.lon), 6 * gUi, kit::u32(kit::tokens().warn));
+        dl->AddCircleFilled(adsbmap::project(s.edit.lat, s.edit.lon), 6 * gUi, kit::u32(kit::tokens().warn));
         dl->PopClipRect();
     }
 }
@@ -137,11 +152,41 @@ void header(App& a) {
     if (x > ImGui::GetCursorPosX()) ImGui::SetCursorPosX(x); else ImGui::NewLine();
     ImGui::SetCursorPosY(rowY);
     ImGui::TextColored(up ? t.ok : t.warn, "%s", b);
-    if (!up && !s.snap.reason.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", s.snap.reason.c_str());
     ImGui::SameLine(); ImGui::SetCursorPosY(rowY);
-    if (ImGui::Button(tr("Station"))) s.editStation = true;
+    if (ImGui::Button(tr("Station"))) openStation();
     ImGui::SetCursorPosY(y + line * 2.2f);
     ImGui::Dummy(ImVec2(0, 0));
+}
+
+// the made-up callsign, why the link or transmit is not all right, and the last refusal
+void messageRows(App& a) {
+    State& s = st();
+    const kit::Tokens& t = kit::tokens();
+    if (s.generated) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("%s %s", tr("Callsign"), s.setup.callsign.c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton(tr("Change"))) openStation();
+    }
+    const sw::LinkState link = s.snap.link;
+    const bool up = link == sw::LinkState::Online, dead = link == sw::LinkState::Failed || link == sw::LinkState::Off;
+    std::string why;
+    if (dead && !s.error.empty()) why = tr(s.error.c_str());
+    else if ((!up || !s.snap.canTransmit) && !s.snap.reason.empty()) why = tr(s.snap.reason.c_str());
+    else if (dead) why = tr("Skywave stopped.");
+    if (up && !why.empty()) why = std::string(tr("Listen only")) + ": " + why;
+    if (!why.empty()) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(t.warn, "%s", why.c_str());
+        if (dead) { ImGui::SameLine(); if (ImGui::SmallButton(tr("Reconnect"))) reconnect(a); }
+        else if (s.snap.reasonCode == "callsign-taken" || s.snap.reasonCode == "callsign-invalid") {
+            ImGui::SameLine();
+            ImGui::PushID("fix");
+            if (ImGui::SmallButton(tr("Change"))) openStation();
+            ImGui::PopID();
+        }
+    }
+    if (ImGui::GetTime() < s.noticeUntil && !s.notice.empty() && s.notice != s.snap.reason) ImGui::TextColored(t.warn, "%s", tr(s.notice.c_str()));
 }
 
 // both frequencies while split is on
@@ -207,6 +252,7 @@ void receiverRow(App& a) {
 
 void mainScreen(App& a) {
     header(a);
+    messageRows(a);
     splitRow(a);
     receiverRow(a);
     bandRow(a);
@@ -251,29 +297,37 @@ void skyPanel(App& a) {
     using namespace skyui;
     load();
     State& s = st();
+    static int lastFrame = -2;
+    const bool entered = ImGui::GetFrameCount() > lastFrame + 1;
+    lastFrame = ImGui::GetFrameCount();
     if (s.demo) fillDemo(a);
-    else if (s.online) s.snap = sw::Client::instance().snapshot();
+    else if (dect2::netgate::active()) { ImGui::TextDisabled("%s", tr("Skywave is off in incognito.")); return; }
+    else if (!engineHere()) { ImGui::TextDisabled("%s", tr("This installation has no Skywave engine.")); return; }
+    else if (s.online) {
+        if (entered) restoreRadio(a);
+        s.snap = sw::Client::instance().snapshot();
+        follow(a);
+    }
     if (!s.asked) {   // once per launch, when the tab is first opened
         ImGui::OpenPopup("##skyask");
         if (ImGui::BeginPopupModal("##skyask", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted(tr("Connect to Skywave?"));
+            ImGui::TextDisabled("%s", tr("Radio with other people over a simulated sky."));
             ImGui::Spacing();
             const ImVec2 sz(120 * gUi, 0);
-            if (ImGui::Button(tr("Connect"), sz)) { s.asked = true; ImGui::CloseCurrentPopup(); }
+            if (ImGui::Button(tr("Connect"), sz)) { s.asked = true; ImGui::CloseCurrentPopup(); connectSky(a); }
             ImGui::SameLine();
-            if (ImGui::Button(tr("Not now"), sz)) { s.asked = s.declined = true; ImGui::CloseCurrentPopup(); }
+            if (ImGui::Button(tr("Not now"), sz)) { s.asked = true; ImGui::CloseCurrentPopup(); }
             ImGui::EndPopup();
         }
         return;
     }
-    if (s.declined) {
-        ImGui::TextDisabled("%s", tr("You need to connect to use Skywave."));
-        ImGui::PushID("again");
-        if (ImGui::Button(tr("Connect"))) s.declined = false;
-        ImGui::PopID();
+    if (!s.online) {
+        if (!s.error.empty()) ImGui::TextColored(kit::tokens().error, "%s", tr(s.error.c_str()));
+        if (ImGui::Button(tr("Connect"))) connectSky(a);
         return;
     }
-    if (!s.online || s.editStation) { setupScreen(a); return; }
+    if (s.editStation) { setupScreen(); return; }
     generalTick(a);   // the receiver follows the demodulator and filter chosen here
     mainScreen(a);
 }
