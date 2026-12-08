@@ -2809,3 +2809,9 @@ HF bands stay buttons, the rest are under More; one "Use other programs" button 
 ## 2026-12-08: Skywave small windows (sky52-small)
 
 At 1000x650: one line per station name, all satellite segments named, taller spectrum and waterfall, no coordinates under the map credit, chat stays on screen under CW; no channel sharing in the spectrum menu. Checked by GitHub screenshots at 1000x650 and 1440x900 (run 48000753550); no local build.
+
+## 2026-12-08 Skywave: satellite TV receive, muting, transmit meters
+
+- Choosing satellite TV puts the receiver on DVB-S2 with the uplink's symbol rate (held only while the Skywave radio is used); sending is the "Send TV" button.
+- A player can be muted from the station list (right-click): the helper leaves their signals out (`mute` message), the app hides their chat. Kept for the session; "Muted: n" unmutes.
+- One line of simulated power / reflected / SWR while transmitting (HF antennas count as cut for 20 m).

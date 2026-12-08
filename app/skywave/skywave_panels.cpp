@@ -5,6 +5,7 @@
 #include "../adsb/adsb_map.h"
 #include "../panels/tx_api.h"
 #include "../ui/view_switch.h"
+#include "../ui/ui_common.h"
 #include <array>
 #include "../ui/kit/theme_tokens.h"
 #include "dect2/geo/maidenhead.h"
@@ -355,6 +356,16 @@ static void heardAt(bool tight) {
     ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", line.c_str()); ImGui::PopTextWrapPos();
 }
 
+// one line while on the air
+static void txMetersLine(App& a) {
+    const double hz = txHz(a);
+    const sw::TxMeters m = sw::txMeters(st().setup.antenna, hz, std::min(st().setup.powerW, sw::limitsFor(hz).maxPowerW));
+    const kit::Tokens& t = kit::tokens();
+    ImGui::TextColored(m.swr > 3 ? t.error : m.swr > 2 ? t.warn : t.text, tr("%.0f W, %.0f W back, SWR %.1f"), m.forwardW, m.reflectedW, m.swr);
+    ImGui::SameLine(0, 4 * gUi);
+    helpHint("", tr("Simulated. The dipole, vertical and Yagi are cut for 20 m. It changes nothing that is sent."));
+}
+
 void txPanelBox(App& a, bool tight) {
     State& s = st();
     const kit::Tokens& t = kit::tokens();
@@ -389,6 +400,7 @@ void txPanelBox(App& a, bool tight) {
     const bool held = can && (ImGui::IsItemActive() || space);
     ImGui::EndDisabled();
     if (on) ImGui::PopStyleColor(3);
+    if (on) txMetersLine(a);
     if (s.txTab == 0) {
         keyHold(a, false); pttHold(a, held);
         if (talking() || sendingFile()) ImGui::ProgressBar(std::sqrt(txLevel()), ImVec2(-1, 5 * gUi), "");

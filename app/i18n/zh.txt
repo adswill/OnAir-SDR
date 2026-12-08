@@ -12862,3 +12862,5 @@ Wide signal from %s on %.3f MHz: tune there to receive it	来自 %s 的宽带信
 Send TV	发送电视
 Muted: %d	已静音：%d
 Unmute %s	取消静音 %s
+%.0f W, %.0f W back, SWR %.1f	%.0f W，反射 %.0f W，驻波比 %.1f
+Simulated. The dipole, vertical and Yagi are cut for 20 m. It changes nothing that is sent.	模拟值。偶极、垂直和八木天线按 20 米波段设计。不影响发送内容。

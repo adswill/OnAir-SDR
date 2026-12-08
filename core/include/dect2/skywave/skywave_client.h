@@ -76,6 +76,16 @@ inline Limits limitsFor(double freqHz) {
     if (freqHz < 3e9) return {10e6, 500};
     return {10e6, 50};
 }
+// The transmit meters, invented for show: they change nothing that is sent. The HF antennas are cut for 20 m (14.15 MHz), a long wire is
+// as good or bad everywhere, and above 30 MHz the station has the right antenna.
+struct TxMeters { double forwardW, reflectedW, swr; };
+inline TxMeters txMeters(const std::string& antenna, double freqHz, double powerW) {
+    const double off = freqHz > 14.15e6 ? freqHz / 14.15e6 - 1 : 1 - freqHz / 14.15e6;
+    double swr = freqHz >= 30e6 ? 1.3 : antenna == "longwire" ? 2.2 : 1.2 + off * (antenna == "yagi3" ? 45 : antenna == "vertical" ? 20 : 25);
+    if (swr > 10) swr = 10;
+    const double g = (swr - 1) / (swr + 1);
+    return {powerW, powerW * g * g, swr};
+}
 constexpr double kMaxIqRate = 625000;   // above this a transmission is "wide"
 enum class LinkState { Off, Starting, Connecting, Online, Offline, Failed };
 struct Snapshot {
