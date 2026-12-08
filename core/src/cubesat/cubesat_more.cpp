@@ -3,6 +3,7 @@
 
 // See cubesat_more.h.
 #include "dect2/cubesat/cubesat_more.h"
+#include <cstdio>
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -608,6 +609,7 @@ namespace {
 enum class Kind { U482c, Ngham, Usp, Mobitex };
 constexpr size_t kRing = 8192;                      // longer than the longest frame (Mobitex, 7768 bits)
 constexpr size_t kMaxCandidates = 64;
+constexpr size_t kMaxBlocks = 8;                    // concatenated blocks open at once on one path
 
 } // namespace
 
@@ -620,15 +622,19 @@ struct MoreHunter::Impl {
         size_t head;                                // bits needed to know the length
         size_t need = 0;                            // bits of the whole frame, 0 while unknown
     };
+    // a block of the concatenated code being collected behind an attached sync marker
+    struct Block {
+        uint64_t syncBit;
+        bool inverted;
+        std::vector<uint8_t> bits;
+    };
     // the concatenated code, once for each way of pairing the channel symbols
     struct Path {
         ConvStream conv;
         uint64_t decoded = 0;                       // bits taken out of conv so far
         uint32_t reg = 0;
         uint8_t last = 0;
-        bool collecting = false, inverted = false;
-        uint64_t syncBit = 0;
-        std::vector<uint8_t> bits;
+        std::vector<Block> blocks;                  // oldest first
         float held = 0.f;
         bool haveHeld = false;
     };
@@ -651,8 +657,7 @@ struct MoreHunter::Impl {
             p.decoded = 0;
             p.reg = 0;
             p.last = 0;
-            p.collecting = false;
-            p.bits.clear();
+            p.blocks.clear();
             p.haveHeld = false;
         }
     }
@@ -809,18 +814,29 @@ struct MoreHunter::Impl {
 
     // ---- the concatenated code
 
-    void finishConcat(int offset) {
-        Path& p = path[offset];
-        p.collecting = false;
+    // The marker is searched for all the time, also behind an earlier one: a chance match in noise or idle must not hide the
+    // marker of a frame that follows within one block. Reed-Solomon tells which start was real.
+    void finishConcat(int offset, const Block& b) {
         MoreFrame m;
-        const std::vector<uint8_t> block = packBits(p.bits.data(), p.bits.size());
-        if (!ccsdsConcatDecode(block.data(), cfg.concatParams, m.data, m.rsErrors)) { self.failed++; return; }
+        const std::vector<uint8_t> block = packBits(b.bits.data(), b.bits.size());
+        const bool ok = ccsdsConcatDecode(block.data(), cfg.concatParams, m.data, m.rsErrors);
+        std::fprintf(stderr, "concat: path %d sync at %llu inverted %d: %s\n", offset, (unsigned long long)b.syncBit, (int)b.inverted, ok ? "ok" : "failed");
+        if (!ok) { self.failed++; return; }
         m.framing = CcsdsConcat;
         m.name = "CCSDS concatenated";
         m.how = "Viterbi + Reed-Solomon";
-        m.inverted = p.inverted;
-        m.bitPos = p.syncBit * 2 + 1 + (uint64_t)offset;
+        m.inverted = b.inverted;
+        m.bitPos = b.syncBit * 2 + 1 + (uint64_t)offset;
+        path[offset].blocks.clear();                // whatever else started was inside this frame
         deliver(m);
+    }
+
+    // finishes the oldest block (its own copy: finishConcat changes the list)
+    void finishOldest(int offset) {
+        Path& p = path[offset];
+        const Block b = std::move(p.blocks.front());
+        p.blocks.erase(p.blocks.begin());
+        finishConcat(offset, b);
     }
 
     void decodedBit(int offset, uint8_t raw) {
@@ -828,11 +844,9 @@ struct MoreHunter::Impl {
         const uint8_t bit = cfg.concatParams.differential ? (uint8_t)(raw ^ p.last) : raw;
         p.last = raw;
         const uint64_t index = p.decoded++;
-        if (p.collecting) {
-            p.bits.push_back((uint8_t)(bit ^ (p.inverted ? 1 : 0)));
-            if (p.bits.size() == (size_t)cfg.concatParams.blockBytes() * 8) finishConcat(offset);
-            return;
-        }
+        const size_t size = (size_t)cfg.concatParams.blockBytes() * 8;
+        for (Block& b : p.blocks) b.bits.push_back((uint8_t)(bit ^ (b.inverted ? 1 : 0)));
+        if (!p.blocks.empty() && p.blocks.front().bits.size() == size) finishOldest(offset);
         p.reg = (p.reg << 1) | bit;
         if (index < 31) return;
         int errs = ones(p.reg ^ kAsmCcsds);
@@ -840,10 +854,9 @@ struct MoreHunter::Impl {
         if (inverted) errs = 32 - errs;
         if (errs > cfg.syncErrConcat) return;
         self.syncs++;
-        p.collecting = true;
-        p.inverted = inverted;
-        p.syncBit = index;
-        p.bits.clear();
+        std::fprintf(stderr, "concat: path %d marker at %llu, %d errors, %zu open\n", offset, (unsigned long long)index, errs, p.blocks.size());
+        if (p.blocks.size() >= kMaxBlocks) p.blocks.erase(p.blocks.begin());
+        p.blocks.push_back({index, inverted, {}});
     }
 
     void concat(float soft) {
@@ -856,19 +869,21 @@ struct MoreHunter::Impl {
             std::vector<uint8_t>& out = p.conv.out();
             for (uint8_t b : out) decodedBit(offset, b);
             out.clear();
-            // do not wait for the whole traceback once the block has 32 bits behind it: the stream may stop there
-            if (!p.collecting) continue;
-            const size_t left = (size_t)cfg.concatParams.blockBytes() * 8 - p.bits.size();
-            if (p.conv.pending() < left + 32) continue;
-            std::vector<uint8_t> tail;
-            p.conv.peek(tail);
-            uint8_t last = p.last;
-            for (size_t i = 0; i < left; i++) {
-                const uint8_t bit = cfg.concatParams.differential ? (uint8_t)(tail[i] ^ last) : tail[i];
-                last = tail[i];
-                p.bits.push_back((uint8_t)(bit ^ (p.inverted ? 1 : 0)));
+            // do not wait for the whole traceback once a block has 32 bits behind it: the stream may stop there
+            while (!p.blocks.empty()) {
+                const size_t left = (size_t)cfg.concatParams.blockBytes() * 8 - p.blocks.front().bits.size();
+                if (p.conv.pending() < left + 32) break;
+                std::vector<uint8_t> tail;
+                p.conv.peek(tail);
+                uint8_t last = p.last;
+                Block& f = p.blocks.front();
+                for (size_t i = 0; i < left; i++) {
+                    const uint8_t bit = cfg.concatParams.differential ? (uint8_t)(tail[i] ^ last) : tail[i];
+                    last = tail[i];
+                    f.bits.push_back((uint8_t)(bit ^ (f.inverted ? 1 : 0)));
+                }
+                finishOldest(offset);
             }
-            finishConcat(offset);
         }
     }
 
@@ -891,7 +906,7 @@ void MoreHunter::push(float soft) { p_->push(soft); }
 bool MoreHunter::busy() const {
     for (const auto& c : p_->cand)
         if (c.need) return true;
-    return p_->path[0].collecting || p_->path[1].collecting;
+    return !p_->path[0].blocks.empty() || !p_->path[1].blocks.empty();
 }
 
 } // namespace cubesat
