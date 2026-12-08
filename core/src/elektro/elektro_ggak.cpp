@@ -478,27 +478,20 @@ bool GgakReceiver::loadResults(const std::string& blob) {
 }
 
 struct GgakGenerator::Impl {
-    // Pulse shaping: each symbol is a root-raised-cosine pulse centred on its own time (sample units); a sample is the sum of the pulses of
-    // the symbols within +-6 symbols of it. (The earlier version ran sample-spaced taps over a symbol-spaced history, which smeared the
-    // symbols into a narrow, mostly silent signal that the receiver never locked to.)
+    // PCM/PM: the bits are split-phase (Manchester) coded, one cycle of a 5 kHz square wave each, and shift the phase of a carrier by
+    // +-modIndex. What is left of the carrier is cos(modIndex) of the signal.
     GgakGenConfig c;
-    double sps = 0, spsEff = 0, half = 0, t = 0, nextT = 0, peak = 1;
-    std::deque<std::pair<double, float>> syms;   // (time in samples, +-amplitude)
+    double spsEff = 0, t = 0, phase = 0;
+    int64_t symNow = -1;
+    float level = 1;
     int bitI = 0, copy = 0, marker = 0;
     uint8_t frame[kGgakFrameBytes]{};
-    std::complex<double> nco{1, 0}, rot{1, 0};
     genutil::NoiseSource noise;
-    uint64_t ts = 1;
-    int16_t bx = 12000, by = -3400, bz = 41000;
+    uint64_t ts = 1, n = 0;
+    int16_t bx = 12000, by = -3400, bz = 4100;
 
     explicit Impl(const GgakGenConfig& cfg) : c(cfg), noise(cfg.seed) {
-        sps = c.rate / c.symbolRate;
-        spsEff = sps / (1.0 + c.sroPpm * 1e-6);
-        half = 6 * sps;
-        peak = rrc(0, c.rolloff);
-        if (std::fabs(peak) < 1e-9) peak = 1;
-        const double w = 2 * kPi * c.cfoHz / c.rate;
-        rot = std::complex<double>(std::cos(w), std::sin(w));
+        spsEff = c.rate / c.symbolRate / (1.0 + c.sroPpm * 1e-6);
         nextFrame();
     }
     void nextFrame() {
@@ -518,22 +511,22 @@ struct GgakGenerator::Impl {
         }
         return b;
     }
-    void generate(cf32* out, size_t n) {
+    void generate(cf32* out, size_t count) {
         const float amp = (float)c.amplitude;
         const double nVar = c.snrDb >= 99 ? 0 : amp * amp * std::pow(10.0, -c.snrDb / 10.0);
-        for (size_t i = 0; i < n; i++) {
-            while (nextT <= t + half) { syms.emplace_back(nextT, nextBit() ? -amp : amp); nextT += spsEff; }
-            while (!syms.empty() && syms.front().first < t - half) syms.pop_front();
-            double acc = 0;
-            for (const auto& sy : syms) acc += sy.second * rrc((t - sy.first) / sps, c.rolloff);
-            cf32 v((float)(acc / peak), 0.f);
-            nco *= rot;
-            if ((i & 1023) == 0) nco /= std::abs(nco);
-            v *= cf32((float)nco.real(), (float)nco.imag());
+        for (size_t i = 0; i < count; i++, n++) {
+            const double u = t / spsEff;
+            const int64_t k = (int64_t)u;
+            if (k != symNow) { symNow = k; level = nextBit() ? -1.f : 1.f; }
+            const float chip = u - (double)k < 0.5 ? level : -level;
+            const double f = c.cfoHz + c.driftHzPerS * (double)n / c.rate;
+            phase += 2 * kPi * f / c.rate;
+            if (phase > 2 * kPi) phase -= 2 * kPi; else if (phase < -2 * kPi) phase += 2 * kPi;
+            const double ph = phase + c.modIndex * chip;
+            cf32 v(amp * (float)std::cos(ph), amp * (float)std::sin(ph));
             if (nVar > 0) v += noise.next((float)std::sqrt(nVar));
             out[i] = v;
             t += 1;
-            if (t > 1e9) { for (auto& sy : syms) sy.first -= 1e9; nextT -= 1e9; t -= 1e9; }
         }
     }
 };

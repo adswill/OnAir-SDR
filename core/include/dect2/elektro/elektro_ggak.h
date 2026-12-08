@@ -85,7 +85,8 @@ struct GgakGenConfig {
     double snrDb = 20;
     double cfoHz = 0;
     double sroPpm = 0;
-    double rolloff = 0.5;
+    double modIndex = 1.1;           // peak phase deviation in radians: what is left of the carrier is its cosine
+    double driftHzPerS = 0;
     double amplitude = 0.2;
     uint32_t seed = 1;
 };
