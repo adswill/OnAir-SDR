@@ -402,6 +402,7 @@ struct Watcher::Impl {
     std::shared_ptr<const std::vector<List>> lists = std::make_shared<std::vector<List>>();
     Settings set;
     Sink* sink = nullptr;
+    std::function<void(const Hit&)> onHit;
     std::function<double()> clock = [] { return au::wallNow(); };
     std::deque<Hit> history;
     std::map<std::string, double> lastAlert;
@@ -450,6 +451,7 @@ std::vector<List> Watcher::lists() const { std::lock_guard<std::mutex> lk(p_->mu
 void Watcher::setSettings(const Settings& s) { std::lock_guard<std::mutex> lk(p_->mu); p_->set = s; p_->refreshActive(); }
 Settings Watcher::settings() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->set; }
 void Watcher::setSink(Sink* s) { std::lock_guard<std::mutex> lk(p_->mu); p_->sink = s; }
+void Watcher::setOnHit(std::function<void(const Hit&)> f) { std::lock_guard<std::mutex> lk(p_->mu); p_->onHit = std::move(f); }
 void Watcher::setClock(std::function<double()> now) { std::lock_guard<std::mutex> lk(p_->mu); p_->clock = now ? now : [] { return au::wallNow(); }; }
 
 int Watcher::process(const au::Event& ev) {
@@ -497,6 +499,9 @@ int Watcher::process(const au::Event& ev) {
             h.delivered = true;
             h.result = p_->deliver(sk, s, h, ev, "Watchlist: " + h.list, h.summary, true);
             delivered++;
+            std::function<void(const Hit&)> told;
+            { std::lock_guard<std::mutex> lk(p_->mu); told = p_->onHit; }
+            if (told) told(h);
         }
         std::lock_guard<std::mutex> lk(p_->mu);
         p_->history.push_back(h);

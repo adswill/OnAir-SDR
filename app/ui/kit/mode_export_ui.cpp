@@ -7,6 +7,7 @@
 #include "../../state/results_export.h"
 #include "dect2/common/u8file.h"
 #include <fstream>
+#include "../../ext/extension.h"
 
 namespace kit {
 
@@ -19,6 +20,7 @@ int exportSave(const char* base, const char* ext, const std::string& text, std::
     o.flush();
     if (!o) { note = std::string(tr("could not write")) + " " + path; return -1; }
     note = std::string(tr("saved")) + " " + path;
+    ext::exportWritten(path, base);
     return 1;
 }
 

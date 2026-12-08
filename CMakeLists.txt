@@ -369,6 +369,7 @@ list(APPEND DECT2_MODES pactor)   # PACTOR-I monitor (family 203): core/src/pact
   list(APPEND DECT2_MODES smart5)   # 3.9 smart features for broadcast, TV, satellites, GNSS and science (docs/SMART5-*-3.9.md): core/src/smart5, tests/smart5
 target_sources(dect2core PRIVATE core/src/tv/mheg_render.cpp core/src/tv/ts_proto_rs.cpp core/src/common/text_charset_rs.cpp core/src/tv/dvb_text.cpp core/src/tv/dvb_text_rs.cpp core/src/tv/teletext_rs.cpp core/src/tv/dvbsub_rs.cpp core/src/tv/epg.cpp core/src/tv/subtitle_export.cpp core/src/tv/recorder.cpp core/src/tv/timeshift.cpp core/src/tv/playback.cpp core/src/tv/dsmcc.cpp core/src/tv/mheg.cpp core/src/tv/mheg_engine.cpp core/src/tv/rcs.cpp core/src/tv/si_tables.cpp core/src/tv/ts_data.cpp core/src/tv/hd_pair.cpp) # MPEG-TS parsing layer (C++ or the Rust crate onair_ts) and the TV recorder (guide, schedule, timeshift, playback) (C++ or the Rust crate onair_ts)
 target_sources(dect2core PRIVATE core/src/tv/iptv_parse.cpp core/src/tv/iptv_http.cpp core/src/tv/iptv_stream.cpp core/src/tv/iptv_mode.cpp)   # Internet TV (IPTV): playlists, guide, HTTP(S)/HLS/UDP reader (docs/IPTV.md)
+target_sources(dect2core PRIVATE core/src/net/https_once.cpp)   # one https request: no redirects, nothing on disk or on a command line
 target_sources(dect2core PRIVATE core/src/fec/fec_proto.cpp core/src/fec/fec_proto_rs.cpp)   # Reed-Solomon (DVB-T, ATSC, DAB), DVB-T2 BCH and the LDPC tables (the Rust crate onair_fec), the K = 7 Viterbi decoder (C++)
 target_sources(dect2core PRIVATE core/src/tv/ttx_font.cpp)   # the teletext dot-matrix font: a character cell as rectangles
 target_sources(dect2core PRIVATE core/src/files/files_proto_rs.cpp)   # CSV, SigMF, WAV, TLE, SQLite pages, results container (the Rust crate onair_files)
@@ -4679,4 +4680,35 @@ if(ONAIR_DEBUG_SYMBOLS)
     DEPENDS ${_sym_targets}
     COMMENT "Debug symbols: symbols_v${ONAIR_VERSION}.zip"
     VERBATIM)
+endif()
+
+# ---- an optional extension module kept outside this repository (docs/EXTENSIONS.md). Off by default: nothing is added then.
+set(ONAIR_EXT_DIR "" CACHE PATH "Folder with the CMakeLists.txt of an extension module to compile into the app and onair-server")
+if(ONAIR_EXT_DIR)
+  get_filename_component(_onair_ext "${ONAIR_EXT_DIR}" ABSOLUTE BASE_DIR "${ONAIR_ROOT}")
+  if(NOT EXISTS "${_onair_ext}/CMakeLists.txt")
+    message(FATAL_ERROR "ONAIR_EXT_DIR: no CMakeLists.txt in ${_onair_ext}")
+  endif()
+  if(TARGET dect2)
+    target_sources(dect2 PRIVATE ${ONAIR_ROOT}/app/ext/extension.cpp)
+    target_compile_definitions(dect2 PRIVATE ONAIR_HAS_EXT)
+  endif()
+  if(TARGET onair-server)
+    target_sources(onair-server PRIVATE ${ONAIR_ROOT}/server/ext/ext_server.cpp)
+    target_compile_definitions(onair-server PRIVATE ONAIR_HAS_EXT)
+  endif()
+  # the module adds its own sources and libraries: target_sources(dect2 ...), target_link_libraries(onair-server PRIVATE ...)
+  add_subdirectory("${_onair_ext}" "${CMAKE_BINARY_DIR}/onair_ext")
+endif()
+
+if(DECT2_BUILD_TESTS)
+  # the extension interface with the test module compiled in, and the hooks without any module
+  add_executable(test_ext tests/ext/test_ext.cpp tests/ext/module/module.cpp server/ext/ext_server.cpp)
+  target_compile_definitions(test_ext PRIVATE ONAIR_HAS_EXT)
+  target_include_directories(test_ext PRIVATE ${ONAIR_ROOT})
+  target_link_libraries(test_ext PRIVATE dect2core)
+  add_test(NAME ext COMMAND test_ext)
+  add_executable(test_ext_none tests/ext/test_ext_none.cpp)
+  target_include_directories(test_ext_none PRIVATE ${ONAIR_ROOT})
+  add_test(NAME ext_none COMMAND test_ext_none)
 endif()

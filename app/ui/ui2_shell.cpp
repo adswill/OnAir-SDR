@@ -44,6 +44,7 @@
 #include "../badges/badges_ui.h"
 #include "../gfx/render_caps.h"
 #include "ui_drive.h"
+#include "../ext/extension.h"
 
 // the byte length of the UTF-8 character that starts with `lead` (1 for ASCII and for a stray byte)
 static size_t utf8Len(char lead) { const unsigned char c = (unsigned char)lead; return c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1; }
@@ -901,6 +902,7 @@ static void menuBarRight(App& a) {
     ImGui::PopStyleColor();
     const float x0 = ImGui::GetItemRectMin().x;
     next();
+    if (ext::hasTopBar()) { ext::topBar(); next(); }
     ImGui::PushStyleColor(ImGuiCol_Text, dimText);
     supportButton();
     ImGui::PopStyleColor();

@@ -4,6 +4,7 @@
 // onair-server: OnAir without a window. The radio is attached to this computer (a Raspberry Pi, a Linux box, a Windows PC with no screen); it is
 // controlled from a web browser (the page this program serves) or by any program that speaks the remote-control API (docs/headless-server.md).
 // No cloud and no relay: the browser connects straight to this program. Access from other computers needs a token; TLS is optional.
+#include "ext/ext_server.h"
 #include "dect2/codec/codec_registry.h"
 #include "dect2/codec/speech_codec.h"
 #include "dect2/common/platform.h"
@@ -160,6 +161,10 @@ int main(int argc, char** argv) {
     dect2::crash::install("crash-server");
     if (!dect2::cpuSupportsBuild()) { fprintf(stderr, "this build needs a processor with AVX2 and FMA\n"); return 1; }
     std::string path = defaultConfigPath();
+    {   // an extension module's own subcommands
+        const int rc = serverext::command(argc, argv, std::filesystem::path(path).parent_path().string(), ONAIR_SERVER_VERSION);
+        if (rc >= 0) return rc;
+    }
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--help" || a == "-h") { usage(); return 0; }
@@ -488,6 +493,7 @@ int main(int argc, char** argv) {
     signal(SIGPIPE, SIG_IGN);
 #endif
     dect2::crash::startupDone();
+    serverext::start(std::filesystem::path(path).parent_path().string(), ONAIR_SERVER_VERSION);
     while (!gQuit) {
         host.supervise(path);
         if (hub) hub->tick();   // OnAir Web: time limits, idle listeners, CPU and bandwidth budgets
@@ -501,6 +507,7 @@ int main(int argc, char** argv) {
     if (web) web->stop();
     host.setWebHub(nullptr);
     if (hub) hub->stop();
+    serverext::stop();
     if (integrationsOn) { dect2::automation::global().setPublisher(nullptr, 0); dect2::integrations::global().stop(); }
     host.supervise(path);
     host.shutdown();   // the receiver stops; the saved "autostart" keeps what the user last chose, so a restart brings it back

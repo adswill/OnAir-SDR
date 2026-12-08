@@ -11,6 +11,7 @@
 #include <ctime>
 #include <fstream>
 #include "dect2/common/u8file.h"
+#include "../ext/extension.h"
 
 namespace resexp {
 
@@ -52,6 +53,7 @@ bool saveButton(const Table& t, const char* kind, std::string& note, const char*
     dect2::SaveStream o(dect2::u8file(path), std::ios::binary);
     o << render(w, typed ? pf : f);
     o.flush();
+    if (o) ext::exportWritten(path, kind);
     note = o ? std::string(localize ? tr("saved ") : "saved ") + path : std::string(localize ? tr("could not write ") : "could not write ") + path;
     return true;
 }
