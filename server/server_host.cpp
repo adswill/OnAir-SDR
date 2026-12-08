@@ -922,7 +922,10 @@ bool ServerHost::recordStart(const std::string& kind, std::string& err) {
     if (kind != "iq") { err = "the server records IQ only (kind iq); audio is recorded by the browser"; return false; }
     std::lock_guard<std::mutex> lk(mu_);
     if (!e_.running()) { err = "the receiver is not running"; return false; }
-    if (!recPath_.empty()) { err = "a recording is running: " + std::filesystem::path(recPath_).filename().string(); return false; }
+    if (!recPath_.empty()) {
+        if (recEndReason().empty()) { err = "a recording is running: " + std::filesystem::path(recPath_).filename().string(); return false; }
+        recFinish();   // it stopped by itself (size cap, disk error): close it and start the new one
+    }
     const std::string dir = cfg_.get("rec_dir", defaultRecDir());
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
@@ -934,23 +937,50 @@ bool ServerHost::recordStart(const std::string& kind, std::string& err) {
     const std::string path = (std::filesystem::path(dir) / name).string();
     if (!e_.startRecording(path, FileFormat::CF32, err)) return false;
     recPath_ = path;
-    recStart_ = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    recLast_.clear();
     return true;
 }
 
 bool ServerHost::recordStop(std::string& err) {
     std::lock_guard<std::mutex> lk(mu_);
     if (recPath_.empty()) { err = "no recording is running"; return false; }
-    e_.stopRecording();
-    recPath_.clear();
+    recFinish();
     return true;
+}
+
+// Why the recorder ended the recording on its own, "" while it still runs. It stops by itself at its size cap
+// (IqRecorder::kMaxBytes, 4 GiB: about 3 minutes of cf32 at 3 Msps) or when writing fails. Under mu_.
+std::string ServerHost::recEndReason() const {
+    const dect2::RecordingStats st = e_.recordingStats();
+    if (st.active) return "";
+    if (e_.recordingCapReached()) return "the size cap was reached (" + jsonNum((double)st.bytes / (1 << 20)) + " MiB)";
+    if (!st.error.empty()) return st.error;
+    return "the recorder stopped";
+}
+
+// The recording as JSON from the recorder's own counts: seconds of signal in the file (not time since start), bytes,
+// samples left out, and stopped_by_itself when it ended on its own. Under mu_.
+std::string ServerHost::recObject(const std::string& reason) const {
+    const dect2::RecordingStats st = e_.recordingStats();
+    std::string j = "{\"recording\":" + std::string(reason.empty() && st.active ? "true" : "false") + ",\"path\":\"" + jsonEscape(recPath_) +
+                    "\",\"seconds\":" + jsonNum(std::round(st.seconds * 10) / 10) + ",\"bytes\":" + std::to_string(st.bytes);
+    if (st.droppedSamples) j += ",\"dropped_samples\":" + std::to_string(st.droppedSamples);
+    if (!reason.empty()) j += ",\"stopped_by_itself\":\"" + jsonEscape(reason) + "\"";
+    return j + "}";
+}
+
+// Closes the recording (the file and its SigMF metadata) and keeps its summary for recordingJson(). Under mu_.
+void ServerHost::recFinish() {
+    const std::string reason = recEndReason();
+    e_.stopRecording();
+    recLast_ = recObject(reason);
+    recPath_.clear();
 }
 
 std::string ServerHost::recordingJson() {
     std::lock_guard<std::mutex> lk(mu_);
-    if (recPath_.empty()) return "{\"recording\":false}";
-    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - recStart_;
-    return "{\"recording\":true,\"path\":\"" + jsonEscape(recPath_) + "\",\"seconds\":" + jsonNum(secs) + "}";
+    if (!recPath_.empty()) return recObject(recEndReason());
+    return recLast_.empty() ? "{\"recording\":false}" : "{\"recording\":false,\"last\":" + recLast_ + "}";
 }
 
 } // namespace onair_server
