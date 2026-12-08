@@ -62,7 +62,7 @@ std::string hundredths(double deg, int degWidth) {
 }
 
 std::string loginLine(const std::string& call, const std::string& pass) {
-    return "user " + upperStr(call) + " pass " + (pass.empty() ? std::string("-1") : pass) + " vers OnAir SDR " ONAIR_VERSION "\r\n";
+    return "user " + upperStr(call) + " pass " + (pass.empty() ? std::string("-1") : pass) + " vers OnAir-SDR " ONAIR_VERSION "\r\n";
 }
 std::string latText(double lat) { return hundredths(lat, 2) + (lat < 0 ? "S" : "N"); }
 std::string lonText(double lon) { return hundredths(lon, 3) + (lon < 0 ? "W" : "E"); }
