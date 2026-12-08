@@ -11,16 +11,18 @@ using namespace dect2::subghz;
 int main() {
     dect2::SensorsReceiver rx;
     for (const dev20::Frame& f : dev20::frames()) {
-        BitRows rows;
-        BitRows::parse(f.code, rows);
         DeviceSet set;
         set.select({f.num});
-        std::string now, before;
-        set.decodeRows(rows, [&](const Record& r) { now += r.json() + "\n"; });
         rx.setProtocolsOnly({f.num});
-        std::vector<std::string> lines;
-        rx.decodeCode(f.code, &lines);
-        for (const auto& l : lines) before += l + "\n";
+        std::string now, before;
+        for (const std::string& code : dev20::packets(f)) {
+            BitRows rows;
+            BitRows::parse(code, rows);
+            set.decodeRows(rows, [&](const Record& r) { now += r.json() + "\n"; });
+            std::vector<std::string> lines;
+            rx.decodeCode(code, &lines);
+            for (const auto& l : lines) before += l + "\n";
+        }
         CHECK(now == before, "protocol %u %s\n new: %s old: %s", f.num, f.code.c_str(), now.c_str(), before.c_str());
     }
     return testSummary("sensors_dev20_compare");

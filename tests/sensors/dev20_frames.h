@@ -10,6 +10,13 @@ namespace dev20 {
 
 struct Frame { unsigned num; std::string code; std::vector<std::string> want; };
 
+// the code texts to decode one after the other: protocol 178 sends its two halves as two packets
+inline std::vector<std::string> packets(const Frame& f) {
+    if (f.num != 178) return {f.code};
+    const size_t cut = f.code.find('{', 1);
+    return {f.code.substr(0, cut), f.code.substr(cut)};
+}
+
 inline std::vector<Frame> frames() {
     return {
         {199, "{144}904100824020820824020820904100900900",
