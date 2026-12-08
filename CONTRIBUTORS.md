@@ -4,7 +4,7 @@ OnAir exists because of the people below: they sent fixes, reported bugs, shared
 
 In the program: Help, Credits, tab Contributors. To add someone, edit `tools/contributors.tsv` and run `python3 tools/gen_credits.py`.
 
-## People (90)
+## People (113)
 
 | Who | What | Kind | Where | Reference |
 |---|---|---|---|---|
@@ -22,12 +22,17 @@ In the program: Help, Credits, tab Contributors. To add someone, edit `tools/con
 | [Arclamp (CasualArclamp)](https://github.com/CasualArclamp) | DecSAT's GSE and IP crates and its MPE extractor (GSE variants and their automatic choice, vendor CRC trailer, IP validation, fragments, flow statistics, PCAP, MPE) ported to C++ as the first version of IP data over DVB-S/S2, allowed by the author; since written anew from the specifications | pull request | DVB-S/S2 | [a38b6ecd](https://github.com/adswill/OnAir-SDR/commit/a38b6ecd) |
 | [Axpelle](https://github.com/Axpelle) | NAVTEX, airband range and weak WEFAX reports | bug report | NAVTEX; Airband; Weather fax | [#25](https://github.com/adswill/OnAir-SDR/issues/25), [#42](https://github.com/adswill/OnAir-SDR/issues/42), [#52](https://github.com/adswill/OnAir-SDR/issues/52), [#103](https://github.com/adswill/OnAir-SDR/issues/103) |
 | [bellx2](https://github.com/bellx2) | RTL-SDR on macOS: reading and converting on separate threads | pull request | Radios | [#447](https://github.com/adswill/OnAir-SDR/issues/447) |
+| [BG2GGF](https://github.com/BG2GGF) | Simplified Chinese localisation of the interface and its upkeep | translation | Languages | [#558](https://github.com/adswill/OnAir-SDR/issues/558), [#731](https://github.com/adswill/OnAir-SDR/issues/731), [#752](https://github.com/adswill/OnAir-SDR/issues/752), [#849](https://github.com/adswill/OnAir-SDR/issues/849), [#852](https://github.com/adswill/OnAir-SDR/issues/852) |
 | [BI8SYN](https://github.com/BI8SYN) | Chinese UI fonts cut to a small size and made consistent on all desktop platforms | pull request | Languages | [#437](https://github.com/adswill/OnAir-SDR/issues/437) |
 | [bithunter-99](https://github.com/bithunter-99) | DECT receiver | idea | DECT cordless phones | [#94](https://github.com/adswill/OnAir-SDR/issues/94) |
+| [BrunoKlu](https://github.com/BrunoKlu) | Inmarsat: satellite naming, receivers on the shared thread pool, carrier width | pull request | Inmarsat-C; Inmarsat Aero | [#413](https://github.com/adswill/OnAir-SDR/issues/413), [#415](https://github.com/adswill/OnAir-SDR/issues/415), [#416](https://github.com/adswill/OnAir-SDR/issues/416) |
+| [BrunoKlu](https://github.com/BrunoKlu) | HydraSDR RFOne native driver | pull request | Radios | [#417](https://github.com/adswill/OnAir-SDR/issues/417) |
 | [BSDnux](https://github.com/BSDnux) | List of analogue and MAC TV systems | idea | MAC; Analog TV | [#15](https://github.com/adswill/OnAir-SDR/issues/15), [#73](https://github.com/adswill/OnAir-SDR/issues/73) |
 | [carlosjs](https://github.com/carlosjs) | Basic LoRa decoder; Sigfox | idea | LoRa (raw) | [#20](https://github.com/adswill/OnAir-SDR/issues/20), [#170](https://github.com/adswill/OnAir-SDR/issues/170) |
 | [catheno](https://github.com/catheno) | Airband channel not saved | bug report | Airband | [#148](https://github.com/adswill/OnAir-SDR/issues/148) |
 | Chercheur | SoapyRemote on Windows | bug report | Network radios | Discord |
+| [Curium-3391](https://github.com/Curium-3391) | Stable layout of the FM live status readout | fix | FM | [#366](https://github.com/adswill/OnAir-SDR/issues/366) |
+| [datosg](https://github.com/datosg) | Tektronix RSA306, Signal Hound and IQ stream receivers; Spectran V6 ECO fixes | pull request | Radios | [#538](https://github.com/adswill/OnAir-SDR/issues/538), [#557](https://github.com/adswill/OnAir-SDR/issues/557), [#728](https://github.com/adswill/OnAir-SDR/issues/728), [#766](https://github.com/adswill/OnAir-SDR/issues/766) |
 | [Debegege](https://github.com/Debegege) | DVB-T with a Pluto on Windows 11, 0.2.3 crash, spectrum height question | bug report | DVB | [#18](https://github.com/adswill/OnAir-SDR/issues/18), [#59](https://github.com/adswill/OnAir-SDR/issues/59), [#91](https://github.com/adswill/OnAir-SDR/issues/91) |
 | [DG9BFC](https://github.com/DG9BFC) | Pop-out player and DVB-S range requests | idea | DVB-S/S2 | [#20](https://github.com/adswill/OnAir-SDR/issues/20), [#30](https://github.com/adswill/OnAir-SDR/issues/30), [#93](https://github.com/adswill/OnAir-SDR/issues/93) |
 | [DG9BFC](https://github.com/DG9BFC) | Pluto over network and USB tests, network radio and buffer requests | testing | Network radios | [#18](https://github.com/adswill/OnAir-SDR/issues/18), [#28](https://github.com/adswill/OnAir-SDR/issues/28), [#96](https://github.com/adswill/OnAir-SDR/issues/96), [#97](https://github.com/adswill/OnAir-SDR/issues/97) |
@@ -51,6 +56,7 @@ In the program: Help, Credits, tab Contributors. To add someone, edit `tools/con
 | [drelectro](https://github.com/drelectro) | ANZ 915 MeshCore Mid band plan | pull request | MeshCore | [#124](https://github.com/adswill/OnAir-SDR/issues/124) |
 | [drelectro](https://github.com/drelectro) | P25 follower keeps decoding the control channel in follow-only mode; first call heard | pull request | P25 | [#347](https://github.com/adswill/OnAir-SDR/issues/347) |
 | [drfruct](https://github.com/drfruct) | DMR Whole span: the sound goes to a voice call, not to a carrier only locked | pull request | DMR | [#352](https://github.com/adswill/OnAir-SDR/issues/352) |
+| [drmpeg](https://github.com/drmpeg) | No lost samples on USRP B2xx radios | fix | Radios | [#208](https://github.com/adswill/OnAir-SDR/issues/208) |
 | [ea4gja](https://github.com/ea4gja) | Amateur television and PAL-FM requests | idea | Analog TV | [#13](https://github.com/adswill/OnAir-SDR/issues/13), [#15](https://github.com/adswill/OnAir-SDR/issues/15) |
 | [ea4hwg](https://github.com/ea4hwg) | SDRplay RSPduo tuner 2 API error | bug report | Radios | [#31](https://github.com/adswill/OnAir-SDR/issues/31) |
 | [f0cyf](https://github.com/f0cyf) | HFDL, Orbcomm, VDL4 and AIS reports | bug report | HFDL; Orbcomm; VDL4; AIS | [#66](https://github.com/adswill/OnAir-SDR/issues/66), [#181](https://github.com/adswill/OnAir-SDR/issues/181), [#182](https://github.com/adswill/OnAir-SDR/issues/182), [#87](https://github.com/adswill/OnAir-SDR/issues/87) |
@@ -66,6 +72,8 @@ In the program: Help, Credits, tab Contributors. To add someone, edit `tools/con
 | [F5OEO](https://github.com/F5OEO) | GSM-R broadcast information | pull request | GSM-R | [#41](https://github.com/adswill/OnAir-SDR/issues/41) |
 | [F5OEO](https://github.com/F5OEO) | Pluto: the native driver scans the network and asks boards for their firmware | pull request | Network radios | [#345](https://github.com/adswill/OnAir-SDR/issues/345) |
 | [fe8769a](https://github.com/fe8769a) | Build crash on DragonOS | bug report | Build | [#43](https://github.com/adswill/OnAir-SDR/issues/43) |
+| [Felbs](https://github.com/Felbs) | ATSC 3.0 reception: channel estimate, LDPC, service handling, MMTP, captions and programme guide | pull request | ATSC 3.0 | [#556](https://github.com/adswill/OnAir-SDR/issues/556), [#573](https://github.com/adswill/OnAir-SDR/issues/573), [#690](https://github.com/adswill/OnAir-SDR/issues/690), [#695](https://github.com/adswill/OnAir-SDR/issues/695), [#698](https://github.com/adswill/OnAir-SDR/issues/698) |
+| [Felbs](https://github.com/Felbs) | GNSS carrier smoothing; hardware video decoding on Linux | pull request | GNSS; ATSC 3.0 | [#552](https://github.com/adswill/OnAir-SDR/issues/552) |
 | [ffishman](https://github.com/ffishman) | Larger sample buffers for network Plutos; rtl_tcp greeting wait; headless --net-radio | fix | Network radios | [#119](https://github.com/adswill/OnAir-SDR/issues/119), [#186](https://github.com/adswill/OnAir-SDR/issues/186), [#187](https://github.com/adswill/OnAir-SDR/issues/187) |
 | [ffishman](https://github.com/ffishman) | Windows: files in folders with accents | fix | Windows | [#168](https://github.com/adswill/OnAir-SDR/issues/168) |
 | [ffishman](https://github.com/ffishman) | Linux: bundled codec2 no longer crashes beside the system one | fix | FreeDV | [#174](https://github.com/adswill/OnAir-SDR/issues/174) |
@@ -75,23 +83,29 @@ In the program: Help, Credits, tab Contributors. To add someone, edit `tools/con
 | [ffishman](https://github.com/ffishman) | Brazilian Portuguese review and restore | translation | Languages | [#141](https://github.com/adswill/OnAir-SDR/issues/141), [#144](https://github.com/adswill/OnAir-SDR/issues/144) |
 | [FleXoft](https://github.com/FleXoft) | macOS Sequoia run problem | bug report | macOS | [#3](https://github.com/adswill/OnAir-SDR/issues/3) |
 | [frank-1225](https://github.com/frank-1225) | HFDL: ICAO octet bit order matches dumphfdl | pull request | HFDL | [#327](https://github.com/adswill/OnAir-SDR/issues/327) |
+| [gfdfdxc](https://github.com/gfdfdxc) | DTMB counter overflow and carrier mode; broadcast text encodings | fix | DTMB | [#509](https://github.com/adswill/OnAir-SDR/issues/509), [#510](https://github.com/adswill/OnAir-SDR/issues/510), [#511](https://github.com/adswill/OnAir-SDR/issues/511) |
+| [Giorgiofox](https://github.com/Giorgiofox) | TETRA carriers and slots decoded on the shared thread pool | optimisation | TETRA | [#680](https://github.com/adswill/OnAir-SDR/issues/680) |
 | [gmg2719](https://github.com/gmg2719) | 5G NR and LTE band scan requests; LimeSDR and UHD requests | idea | 5G NR cells; Cell towers | [#64](https://github.com/adswill/OnAir-SDR/issues/64), [#65](https://github.com/adswill/OnAir-SDR/issues/65), [#89](https://github.com/adswill/OnAir-SDR/issues/89) |
 | [gmg2719](https://github.com/gmg2719) | Four DTMB IQ recordings and many decode reports | samples | DTMB | [#38](https://github.com/adswill/OnAir-SDR/issues/38), [#61](https://github.com/adswill/OnAir-SDR/issues/61), [#62](https://github.com/adswill/OnAir-SDR/issues/62), [#63](https://github.com/adswill/OnAir-SDR/issues/63), [#88](https://github.com/adswill/OnAir-SDR/issues/88), [#184](https://github.com/adswill/OnAir-SDR/issues/184) |
 | [grahampaull](https://github.com/grahampaull) | Lost spectrum display | bug report | Interface | [#142](https://github.com/adswill/OnAir-SDR/issues/142) |
 | [grue74](https://github.com/grue74) | DVB-C subtitles, teletext scaling and guide issues | bug report | DVB-C | [#112](https://github.com/adswill/OnAir-SDR/issues/112), [#125](https://github.com/adswill/OnAir-SDR/issues/125), [#126](https://github.com/adswill/OnAir-SDR/issues/126) |
 | [gvanem](https://github.com/gvanem) | Windows crash findings and clang-cl notes (strftime) | fix | Windows | [#74](https://github.com/adswill/OnAir-SDR/issues/74), [#104](https://github.com/adswill/OnAir-SDR/issues/104), [#157](https://github.com/adswill/OnAir-SDR/issues/157) |
+| [HamRVO](https://github.com/HamRVO) | Voice monitor translated into Chinese | translation | Languages | [#724](https://github.com/adswill/OnAir-SDR/issues/724) |
 | [hgxqk](https://github.com/hgxqk) | CDR IQ recordings and DRA+ proposals | samples | CDR | [#121](https://github.com/adswill/OnAir-SDR/issues/121), [#138](https://github.com/adswill/OnAir-SDR/issues/138) |
 | [hgxqk](https://github.com/hgxqk) | Android SDR notes | testing | Android | [#122](https://github.com/adswill/OnAir-SDR/issues/122) |
 | [ic706mk2](https://github.com/ic706mk2) | Hermes Lite and QO-100 testing with a Pluto | testing | QO-100 | [#59](https://github.com/adswill/OnAir-SDR/issues/59), [#72](https://github.com/adswill/OnAir-SDR/issues/72) |
 | [iu0azb](https://github.com/iu0azb) | IC-R8600 support | idea | Radios | [#136](https://github.com/adswill/OnAir-SDR/issues/136) |
 | [iu1mrd](https://github.com/iu1mrd) | Airspy HF+ crash | bug report | Radios | [#160](https://github.com/adswill/OnAir-SDR/issues/160) |
 | [IZ5RZR](https://github.com/IZ5RZR) | VDL2 and ACARS on a map | idea | VDL2; ACARS | [#99](https://github.com/adswill/OnAir-SDR/issues/99) |
+| [jackdondy](https://github.com/jackdondy) | AVS+ decoder contexts reused only for matching formats | fix | DTMB | [#855](https://github.com/adswill/OnAir-SDR/issues/855) |
 | Jamiar | Squelch recording bug, with a test clip | bug report | Interface | Discord |
 | Ken W4KRR | Memory panel | idea | Memory | Discord |
 | [kevgfire](https://github.com/kevgfire) | UK band plan and USB/LSB requests | idea | General receiver | [#159](https://github.com/adswill/OnAir-SDR/issues/159), [#161](https://github.com/adswill/OnAir-SDR/issues/161) |
 | [KvaKKK](https://github.com/KvaKKK) | Meshcore and Meshtastic preset editing | bug report | MeshCore; Meshtastic | [#60](https://github.com/adswill/OnAir-SDR/issues/60) |
 | [lakisfm1](https://github.com/lakisfm1) | DAB station logo and FM scanning reports | bug report | DAB / DAB+; FM | [#45](https://github.com/adswill/OnAir-SDR/issues/45), [#46](https://github.com/adswill/OnAir-SDR/issues/46) |
+| [m6c7l](https://github.com/m6c7l) | Transcripts and Moonshine backend, mouse wheel actions, map grid, footer layout | pull request | Interface | [#502](https://github.com/adswill/OnAir-SDR/issues/502), [#535](https://github.com/adswill/OnAir-SDR/issues/535), [#563](https://github.com/adswill/OnAir-SDR/issues/563), [#580](https://github.com/adswill/OnAir-SDR/issues/580), [#588](https://github.com/adswill/OnAir-SDR/issues/588) |
 | [Maciej Malinowski (webglobepl)](https://github.com/webglobepl) | Separate frequency step arrows from digit editing | pull request | Interface | [#706](https://github.com/adswill/OnAir-SDR/issues/706) |
+| [maedula](https://github.com/maedula) | SoapySDR: driver settings, text settings, CF32 samples, gain start | pull request | Radios | [#686](https://github.com/adswill/OnAir-SDR/issues/686), [#687](https://github.com/adswill/OnAir-SDR/issues/687), [#688](https://github.com/adswill/OnAir-SDR/issues/688), [#689](https://github.com/adswill/OnAir-SDR/issues/689) |
 | [mechanicalpotato](https://github.com/mechanicalpotato) | RTL-SDR V4 HF tuning | bug report | Radios | [#133](https://github.com/adswill/OnAir-SDR/issues/133) |
 | [michaelgeorge001](https://github.com/michaelgeorge001) | Audio output for all modes; CHU time signal removal | idea | Time signals | [#140](https://github.com/adswill/OnAir-SDR/issues/140), [#150](https://github.com/adswill/OnAir-SDR/issues/150) |
 | Mikki / YRPÄ | LTE band 31 | bug report | Cell towers | Discord |
@@ -112,20 +126,27 @@ In the program: Help, Credits, tab Contributors. To add someone, edit `tools/con
 | [peterdewitte](https://github.com/peterdewitte) | Video generator: hardware encoders that are listed also start | pull request | Tools | [#446](https://github.com/adswill/OnAir-SDR/issues/446) |
 | [peterdewitte](https://github.com/peterdewitte) | Windows camera input kept in the release build, microphone remembered by name | pull request | Video input | [#445](https://github.com/adswill/OnAir-SDR/issues/445) |
 | [peterdewitte](https://github.com/peterdewitte) | LoRa APRS transmit with its own packet and LoRa settings | pull request | LoRa APRS | [#467](https://github.com/adswill/OnAir-SDR/issues/467) |
+| [ptmy53](https://github.com/ptmy53) | Turkish interface translation | translation | Languages | [#428](https://github.com/adswill/OnAir-SDR/issues/428) |
 | [PU2SWX](https://github.com/PU2SWX) | Portuguese (Brazil) interface translation | translation | Languages | [#117](https://github.com/adswill/OnAir-SDR/issues/117), [#141](https://github.com/adswill/OnAir-SDR/issues/141) |
 | [py2gn](https://github.com/py2gn) | Crash on CPUs without AVX | bug report | Windows | [#74](https://github.com/adswill/OnAir-SDR/issues/74) |
 | [PY2PLL](https://github.com/PY2PLL) | AirSpy Discovery stop and Meteor M2-3 LRPT reports | bug report | Meteor-M LRPT | [#78](https://github.com/adswill/OnAir-SDR/issues/78), [#79](https://github.com/adswill/OnAir-SDR/issues/79) |
+| [quantum-x](https://github.com/quantum-x) | SDRplay RSPduo input handling and stream start | fix | Radios | [#193](https://github.com/adswill/OnAir-SDR/issues/193) |
+| [R0Y00](https://github.com/R0Y00) | PlutoSDR native full duplex | pull request | Radios | [#197](https://github.com/adswill/OnAir-SDR/issues/197) |
 | [ranaud80](https://github.com/ranaud80) | Diagnosis of DAB+ confusion between multiplexes | testing | DAB / DAB+ | [#179](https://github.com/adswill/OnAir-SDR/issues/179) |
 | [RedmiNote5User](https://github.com/RedmiNote5User) | FM scanner coverage and CDR playback reports | bug report | FM; CDR | [#135](https://github.com/adswill/OnAir-SDR/issues/135), [#138](https://github.com/adswill/OnAir-SDR/issues/138) |
 | [richt314](https://github.com/richt314) | Touch-friendly interface | idea | Interface | [#139](https://github.com/adswill/OnAir-SDR/issues/139) |
 | [rlabs-oss](https://github.com/rlabs-oss) | libiio IP support | idea | Network radios | [#19](https://github.com/adswill/OnAir-SDR/issues/19) |
+| [rrayn](https://github.com/rrayn) | Web app sound and waterfall; speech codec plug-ins in onair-server | pull request | Web | [#653](https://github.com/adswill/OnAir-SDR/issues/653), [#654](https://github.com/adswill/OnAir-SDR/issues/654), [#655](https://github.com/adswill/OnAir-SDR/issues/655) |
+| [ruslanjan](https://github.com/ruslanjan) | Auto gain, Auto setup, Hunt, signal identification, TETRA error rate, Windows build and packaging | pull request | TETRA; DMR | [#814](https://github.com/adswill/OnAir-SDR/issues/814), [#815](https://github.com/adswill/OnAir-SDR/issues/815), [#818](https://github.com/adswill/OnAir-SDR/issues/818), [#820](https://github.com/adswill/OnAir-SDR/issues/820), [#825](https://github.com/adswill/OnAir-SDR/issues/825) |
 | [ryanginn](https://github.com/ryanginn) | DAB+ IQ file decoding | bug report | DAB / DAB+ | [#44](https://github.com/adswill/OnAir-SDR/issues/44) |
 | [sbuchweitz](https://github.com/sbuchweitz) | Docker image showing the GUI in a browser | pull request | Docker | [#146](https://github.com/adswill/OnAir-SDR/issues/146) |
 | Shadowman | Found the squawk JSON bug | bug report | ADS-B | Discord |
 | [stdevPavelmc](https://github.com/stdevPavelmc) | DTMB 6 MHz request; SDRplay detection on Linux | idea | DTMB | [#16](https://github.com/adswill/OnAir-SDR/issues/16), [#17](https://github.com/adswill/OnAir-SDR/issues/17) |
+| [Streetblock](https://github.com/Streetblock) | The last LoRa block is decoded at the end of a file | fix | LoRa (raw) | [#483](https://github.com/adswill/OnAir-SDR/issues/483) |
 | sugusllly | Ham It Down converter support | idea | Radios | Discord |
 | [Sunnnset5](https://github.com/Sunnnset5) | Audio source and UDP export; services crash | idea | Interface | [#102](https://github.com/adswill/OnAir-SDR/issues/102), [#166](https://github.com/adswill/OnAir-SDR/issues/166) |
 | [Tech500](https://github.com/Tech500) | Runtime assert error | bug report | Interface | [#53](https://github.com/adswill/OnAir-SDR/issues/53) |
+| [thalorex](https://github.com/thalorex) | Simplified Chinese catalogue completed and reviewed | translation | Languages | [#515](https://github.com/adswill/OnAir-SDR/issues/515), [#531](https://github.com/adswill/OnAir-SDR/issues/531), [#532](https://github.com/adswill/OnAir-SDR/issues/532) |
 | Topol (Pawel Topolski), in collaboration with AI | Icom IC-R8600 I/Q: a working macOS SoapySDR module and FX2 loader (MIT), the base of the native OnAir driver | pull request | Radios | Discord |
 | [tortyl](https://github.com/tortyl) | E-czas radio time protocol request | idea | Time signals | [#155](https://github.com/adswill/OnAir-SDR/issues/155) |
 | [tortyl](https://github.com/tortyl) | SoapySDR over LAN probe output and testing | testing | Network radios | [#84](https://github.com/adswill/OnAir-SDR/issues/84) |
@@ -133,10 +154,14 @@ In the program: Help, Credits, tab Contributors. To add someone, edit `tools/con
 | [tsalisbury0](https://github.com/tsalisbury0) | HD Radio, LTE and NR scanning, HaLow requests | idea | HD Radio; Wi-Fi HaLow (802.11ah) | [#143](https://github.com/adswill/OnAir-SDR/issues/143), [#164](https://github.com/adswill/OnAir-SDR/issues/164), [#165](https://github.com/adswill/OnAir-SDR/issues/165), [#167](https://github.com/adswill/OnAir-SDR/issues/167) |
 | [Ugo300](https://github.com/Ugo300) | Graves view | idea | Interface | [#92](https://github.com/adswill/OnAir-SDR/issues/92) |
 | [unilabs-exp](https://github.com/unilabs-exp) | CSV export resolution and metric units | idea | Interface | [#85](https://github.com/adswill/OnAir-SDR/issues/85) |
+| [vaizki](https://github.com/vaizki) | Bandwidth on frequency labels; labels no longer hidden wrongly | pull request | Interface | [#380](https://github.com/adswill/OnAir-SDR/issues/380), [#388](https://github.com/adswill/OnAir-SDR/issues/388) |
+| [venglin](https://github.com/venglin) | MCP server and onair-server answers; HackRF sample rates | fix | MCP server | [#846](https://github.com/adswill/OnAir-SDR/issues/846), [#847](https://github.com/adswill/OnAir-SDR/issues/847), [#857](https://github.com/adswill/OnAir-SDR/issues/857), [#858](https://github.com/adswill/OnAir-SDR/issues/858), [#862](https://github.com/adswill/OnAir-SDR/issues/862) |
+| [vlig-alt](https://github.com/vlig-alt) | DMR position decoding (LRRP, NMEA) and the radio map | pull request | DMR | [#290](https://github.com/adswill/OnAir-SDR/issues/290), [#305](https://github.com/adswill/OnAir-SDR/issues/305), [#306](https://github.com/adswill/OnAir-SDR/issues/306), [#307](https://github.com/adswill/OnAir-SDR/issues/307) |
 | [Voyager-III](https://github.com/Voyager-III) | Fullscreen option | idea | Interface | [#118](https://github.com/adswill/OnAir-SDR/issues/118) |
 | [WasyaTheWolf](https://github.com/WasyaTheWolf) | Globalstar labels, GNSS sync drops, Iridium features | bug report | Globalstar; GNSS; Iridium | [#189](https://github.com/adswill/OnAir-SDR/issues/189) |
 | [WispAyr](https://github.com/WispAyr) | LoRa sync symbols as signed 7-bit values | fix | Meshtastic; MeshCore | [#24](https://github.com/adswill/OnAir-SDR/issues/24) |
 | [WolfgangSchreiner](https://github.com/WolfgangSchreiner) | QO-100 and IP radios | idea | QO-100 | [#97](https://github.com/adswill/OnAir-SDR/issues/97) |
+| [xeonliu](https://github.com/xeonliu) | DTMB GBK service names | fix | DTMB | [#276](https://github.com/adswill/OnAir-SDR/issues/276) |
 | [xpwina](https://github.com/xpwina) | DTMB decode report | bug report | DTMB | [#58](https://github.com/adswill/OnAir-SDR/issues/58) |
 | [xxj737](https://github.com/xxj737) | MHEG-5 for DTMB, update mirror, Android build | idea | DTMB | [#176](https://github.com/adswill/OnAir-SDR/issues/176), [#183](https://github.com/adswill/OnAir-SDR/issues/183), [#122](https://github.com/adswill/OnAir-SDR/issues/122) |
 | [xxj737](https://github.com/xxj737) | Tested AVS+ and DRA decoding, CDR tuning with Airspy HF+, DTMB labels | testing | DTMB; CDR | [#55](https://github.com/adswill/OnAir-SDR/issues/55), [#120](https://github.com/adswill/OnAir-SDR/issues/120), [#178](https://github.com/adswill/OnAir-SDR/issues/178) |
@@ -152,32 +177,34 @@ In the program: Help, Credits, tab Contributors. To add someone, edit `tools/con
 - **ADS-B**: A2ureIm4la, DL9DAK, Shadowman
 - **AIS**: f0cyf, zanco48
 - **ATSC**: 0xVANISHED
-- **ATSC 3.0**: F5OEO
+- **ATSC 3.0**: F5OEO, Felbs
 - **Airband**: Axpelle, catheno
 - **Analog TV**: BSDnux, ea4gja, F5OEO
 - **CDR**: hgxqk, RedmiNote5User, xxj737, YZYMC
 - **Cell towers**: gmg2719, Mikki / YRPÄ
 - **DAB / DAB+**: dj1fti, F5OEO, lakisfm1, Pacjunk, pbranly, ranaud80, ryanginn
 - **DECT cordless phones**: bithunter-99
-- **DMR**: drfruct
-- **DTMB**: gmg2719, stdevPavelmc, xpwina, xxj737, YZYMC
+- **DMR**: drfruct, ruslanjan, vlig-alt
+- **DTMB**: gfdfdxc, gmg2719, jackdondy, stdevPavelmc, xeonliu, xpwina, xxj737, YZYMC
 - **DVB**: A2ureIm4la, ar8001, Debegege, dhihacker, drelectro, F5OEO, zanco48
 - **DVB-C**: F5OEO, grue74
 - **DVB-S/S2**: Arclamp (CasualArclamp), DG9BFC, DL5BCA, dominik0815, F5OEO
-- **FM**: A2ureIm4la, ffishman, lakisfm1, RedmiNote5User
+- **FM**: A2ureIm4la, Curium-3391, ffishman, lakisfm1, RedmiNote5User
 - **FT8**: drelectro
 - **FreeDV**: ffishman
-- **GNSS**: WasyaTheWolf
+- **GNSS**: Felbs, WasyaTheWolf
 - **GSM-R**: F5OEO
 - **General receiver**: kevgfire
 - **Globalstar**: WasyaTheWolf
 - **HD Radio**: tsalisbury0
 - **HFDL**: drelectro, f0cyf, ffishman, frank-1225
 - **ISDB-T**: dhihacker, F5OEO
+- **Inmarsat Aero**: BrunoKlu
+- **Inmarsat-C**: BrunoKlu
 - **Ionospheric sounders**: niuniu1138
 - **Iridium**: WasyaTheWolf
 - **LBJ**: YZYMC
-- **LoRa (raw)**: carlosjs
+- **LoRa (raw)**: carlosjs, Streetblock
 - **LoRa APRS**: peterdewitte
 - **MAC**: BSDnux
 - **MeshCore**: drelectro, ffishman, KvaKKK, WispAyr
@@ -188,6 +215,7 @@ In the program: Help, Credits, tab Contributors. To add someone, edit `tools/con
 - **Orbcomm**: f0cyf
 - **P25**: drelectro
 - **QO-100**: ic706mk2, WolfgangSchreiner
+- **TETRA**: Giorgiofox, ruslanjan
 - **TETRAPOL**: f5gkw
 - **TV sat beacon decoder**: Arclamp (CasualArclamp)
 - **Time signals**: michaelgeorge001, tortyl
@@ -203,13 +231,15 @@ In the program: Help, Credits, tab Contributors. To add someone, edit `tools/con
 - **Build**: drelectro, fe8769a, YZYMC
 - **Credits**: DickvanNoort
 - **Docker**: sbuchweitz
-- **Interface**: A2ureIm4la, andriux26, drelectro, grahampaull, Jamiar, Maciej Malinowski (webglobepl), nature.van, peterdewitte, richt314, Sunnnset5, Tech500, Ugo300, unilabs-exp, Voyager-III
-- **Languages**: andriux26, BI8SYN, ffishman, PU2SWX
+- **Interface**: A2ureIm4la, andriux26, drelectro, grahampaull, Jamiar, m6c7l, Maciej Malinowski (webglobepl), nature.van, peterdewitte, richt314, Sunnnset5, Tech500, Ugo300, unilabs-exp, vaizki, Voyager-III
+- **Languages**: andriux26, BG2GGF, BI8SYN, ffishman, HamRVO, ptmy53, PU2SWX, thalorex
+- **MCP server**: venglin
 - **Memory**: Ken W4KRR
 - **Network radios**: andriux26, Chercheur, DG9BFC, drelectro, F5OEO, ffishman, MUSTARDTIGERFPV, nmaster2042, rlabs-oss, tortyl
-- **Radios**: bellx2, drelectro, ea4hwg, iu0azb, iu1mrd, mechanicalpotato, mrwish7, OM5NA, OnesAndZer0s, sugusllly, Topol (Pawel Topolski), in collaboration with AI, trebor-56
+- **Radios**: bellx2, BrunoKlu, datosg, drelectro, drmpeg, ea4hwg, iu0azb, iu1mrd, maedula, mechanicalpotato, mrwish7, OM5NA, OnesAndZer0s, quantum-x, R0Y00, sugusllly, Topol (Pawel Topolski), in collaboration with AI, trebor-56
 - **Satellite passes**: andriux26
 - **Tools**: peterdewitte
 - **Video input**: peterdewitte
+- **Web**: rrayn
 - **Windows**: ffishman, gvanem, py2gn
 - **macOS**: FleXoft, modemuser
