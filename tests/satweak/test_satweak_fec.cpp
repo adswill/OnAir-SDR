@@ -3,6 +3,9 @@
 
 // Error-corrected satellite links at weak signals: good frames against Es/N0 with tuning offset, Doppler drift and symbol clock error
 // (docs/SAT-WEAK-5.2-FEC.md). Default: one point a link with a floor on the good frames. ONAIR_SATWEAK_BENCH=1: the sweep.
+#include "dect2/fy3/fy3_gen.h"
+#include "dect2/fy3/fy3_rx.h"
+#include "dect2/fy3/fy3_tel.h"
 #include "dect2/goes/goes_gen.h"
 #include "dect2/goes/goes_rx.h"
 #include "dect2/goes/goes_tel.h"
@@ -45,6 +48,14 @@ static Res metop(double snr, double secs, uint32_t seed) {
     rx.configure(g.rate); rx.setVariant(1);
     return play<HrptTelemetry>(gen, rx, g.rate, secs);
 }
+static Res fy3Ahrpt(double snr, double secs, uint32_t seed) {
+    Fy3GenConfig g;
+    g.rate = 6e6; g.product = 0; g.symbolRate = 2.6e6; g.snrDb = snr; g.cfoHz = 25e3; g.clockPpm = 30; g.driftHzPerS = -400; g.phaseDeg = 70; g.seed = seed;
+    Fy3Generator gen(g);
+    Fy3Receiver rx(0);
+    rx.configure(g.rate);
+    return play<Fy3Telemetry>(gen, rx, g.rate, secs);
+}
 static Res goesHrit(double snr, double secs, uint32_t seed) {
     GoesGenConfig g;
     g.rate = 2.4e6; g.snrDb = snr; g.cfoHz = 12e3; g.sroPpm = 30; g.nrzm = true; g.seed = seed;
@@ -68,6 +79,7 @@ int main() {
     // floor: good frames at the point `at`; without the retries of satweak_fec.h it gives fewer (docs/SAT-WEAK-5.2-FEC.md)
     const Link links[] = {
         {"metop", metop, 2.5, 6.0, 2.0, 4.5, 1},
+        {"fy3", fy3Ahrpt, 2.5, 6.0, 2.0, 5.5, 1},
         {"goes", goesHrit, -3.5, -1.0, 8.0, -2.25, 1},
         {"meteor", meteorLrpt, 0.5, 3.0, 20.0, 1.75, 1},
     };
