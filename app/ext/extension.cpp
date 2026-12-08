@@ -6,17 +6,30 @@
 #include "../app.h"
 #include "../platform/keychain.h"
 #include "../platform/platform.h"
+#include "dect2/audio/audio_rec.h"
 #include "dect2/automation/engine.h"
+#include "dect2/common/file_done.h"
 #include "dect2/common/incognito.h"
 #include "dect2/engine/updater.h"
 #include "dect2/ext/extension.h"
+#include "dect2/source/iq_record.h"
+#include <atomic>
+#include <mutex>
 
 namespace ext {
 
 namespace {
 std::string gMode;
-int gFamily = -1;
+std::mutex gModeLock;                  // gMode is read by recorder threads
+std::atomic<bool> gOtherAudio{true};   // the audio being recorded may not be broadcast radio
+int gStd = -1;
 onair_ext::Extension& E() { return onair_ext::extension(); }
+void fileDone(const std::string& path, const char* kind) {
+    if (std::string(kind) == "audio" && gOtherAudio) return;
+    std::string mode;
+    { std::lock_guard<std::mutex> lk(gModeLock); mode = gMode; }
+    E().fileCompleted({path, mode, kind});
+}
 }
 
 void start(App& a) {
@@ -34,20 +47,27 @@ void start(App& a) {
         au::global().setListener([](const au::Event& ev) { onair_ext::EventNote n; if (onair_ext::noteOfEvent(ev, n)) E().event(n); },
                                  au::familyBit(au::FSignal) | au::familyBit(au::FDsc) | au::familyBit(au::FImage));
     }
+    if (E().fileCompleted) dect2::filedone::listener = fileDone;
     if (E().start) E().start(h);
     tick(a);
 }
 
 void tick(App& a) {
-    if (a.family != gFamily) {
-        gFamily = a.family;
-        gMode.clear();
-        for (const ModeDef& m : allModes()) if (m.family == a.family) { gMode = m.name; break; }
+    if (const int std_ = a.engine.standardMode(); std_ != gStd) {   // FileInfo::mode is the mode id, not the shown name
+        gStd = std_;
+        std::lock_guard<std::mutex> lk(gModeLock);
+        gMode = dect2::recordingModeId(std_);
+    }
+    if (E().fileCompleted) {
+        // once another mode has been on during a recording, that recording stays held back
+        if (!onair_ext::broadcastMode(dect2::recordingModeId(a.engine.standardMode()))) gOtherAudio = true;
+        else if (!dect2::AudioRecorder::instance().active()) gOtherAudio = false;
     }
     if (E().tick) E().tick();
 }
 
 void shutdown() {
+    dect2::filedone::listener = nullptr;
     dect2::automation::global().setListener({}, 0);
     dect2::watchlist::global().setOnHit({});
     if (E().shutdown) E().shutdown();

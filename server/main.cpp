@@ -395,7 +395,12 @@ int main(int argc, char** argv) {
     }
     // OnAir Web 3.9: the whole receiver in a browser at /app (app=0 turns it off). It lives on the web server, so app on means web on.
     std::unique_ptr<onair_app::WebApp> app;
-    if (cfg.flag("app", true)) {
+    const bool limitedByModule = serverext::limitedWanted(std::filesystem::path(path).parent_path().string(), ONAIR_SERVER_VERSION);
+    if (limitedByModule) {
+        if (webCfg.server.limitedPort < 0) webCfg.server.limitedPort = 0;   // any free port
+        webCfg.server.limitedPass = onair_web::newToken(32);               // memory only: never saved, never printed
+    }
+    if (cfg.flag("app", true) || limitedByModule) {
         webCfg.on = true;
         onair_app::AppOptions ao;
         ao.root = cfg.get("app_root");
@@ -454,6 +459,7 @@ int main(int argc, char** argv) {
             hub->stop();
             hub.reset();
         } else {
+            if (limitedByModule) serverext::limitedReady(web->status().limitedPort, webCfg.server.limitedPass);
             const auto st = web->status();
             printf("onair-server: OnAir Web on %s://%s:%d/ (%s access, at most %d listeners)\n", st.tls ? "https" : "http", webCfg.server.bind.c_str(), st.port,
                    onair_web::authModeName(webCfg.server.auth.mode), webCfg.limits.maxUsers);

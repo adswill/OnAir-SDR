@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/audio/clip_min.h"
+#include "dect2/common/file_done.h"
 #include "dect2/common/incognito.h"
 #include "dect2/fastscan/record.h"
 #include "dect2/common/threadpool.h"
@@ -281,6 +282,7 @@ void RecorderBank::finish(Rec& r) {
         i.dataFile = r.path.substr(sl == std::string::npos ? 0 : sl + 1);
         i.datetimeUtc = sigmfUtcNow();
         if (FILE* m = u8fopen(r.path + ".sigmf-meta", "wb")) { const std::string j = sigmfMetaJson(i); fwrite(j.data(), 1, j.size(), m); fclose(m); }
+        dect2::filedone::done(r.path, "iq");
     }
 }
 

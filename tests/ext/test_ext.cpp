@@ -3,8 +3,12 @@
 
 // The extension interface with the test module compiled in: every hook reaches it, and private things do not.
 #include "module/seen.h"
+#include "dect2/adsb/adsb_manoeuvre.h"
 #include "dect2/automation/engine.h"
+#include "dect2/common/file_done.h"
 #include "dect2/ext/extension.h"
+#include "dect2/ham/ham_log.h"
+#include "dect2/source/iq_record.h"
 #include "server/ext/ext_server.h"
 #include "core/src/net/netcompat.h"
 #include <atomic>
@@ -146,6 +150,20 @@ int main() {
     CHECK(extSeen()["event"] == 2);
     au::global().setListener({}, 0);
 
+    // an aircraft emergency keeps its squawk, taken from the text the detector really writes
+    for (int squawk : {7500, 7600, 7700, 0}) {
+        dect2::AdsbManoeuvreWatch watch;
+        dect2::AdsbManState st;
+        st.hex = "4CA123"; st.t = 1; st.squawk = squawk; st.emergency = squawk ? 0 : 2;
+        std::vector<dect2::AdsbManAlert> alerts;
+        watch.add(st, alerts);
+        CHECK(alerts.size() == 1);
+        au::Event em("insight.adsb_emergency");
+        em.str("key", st.hex).str("text", alerts.empty() ? std::string() : alerts[0].text);
+        onair_ext::EventNote x;
+        CHECK(onair_ext::noteOfEvent(em, x) && x.label == "aircraft 4CA123" && x.code == (squawk ? std::to_string(squawk) : std::string()));
+    }
+
     // onair-server: the subcommand hand-off, start (with secret storage) and stop
     const std::string dir = (std::filesystem::temp_directory_path() / "onair-test-ext").string();
     std::filesystem::create_directories(dir);
@@ -154,8 +172,21 @@ int main() {
     char* other[] = {a0, a2};
     CHECK(serverext::command(2, own, dir, "test") == 0);
     CHECK(serverext::command(2, other, dir, "test") == -1);
+    CHECK(serverext::limitedWanted(dir, "test"));
+    serverext::limitedReady(5, "p");
+    CHECK(extSeen()["limitedWanted"] == 1 && extSeen()["limitedReady"] == 1 && extLast() == "5 p");
     serverext::start(dir, "test");
+    // finished files: a real writer reports its file; audio is kept back by the server
+    std::string err;
+    const std::string adi = dir + "/log.adi";
+    CHECK(dect2::ham::Logbook().save(adi, err));
+    CHECK(extSeen()["fileCompleted"] == 1 && extLast() == "logbook " + adi);
+    dect2::filedone::done("a.wav", "audio");
+    CHECK(extSeen()["fileCompleted"] == 1);
+    CHECK(onair_ext::broadcastMode(dect2::recordingModeId(23)) && onair_ext::broadcastMode("fm") && !onair_ext::broadcastMode("p25") && !onair_ext::broadcastMode("dvb"));
     serverext::stop();
+    dect2::filedone::done("b.sigmf-data", "iq");
+    CHECK(extSeen()["fileCompleted"] == 1);
     for (const char* k : {"command", "serverStart", "host", "serverStop"}) CHECK(extSeen()[k] == 1);
     std::filesystem::remove_all(dir);
 

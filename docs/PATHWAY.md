@@ -2822,3 +2822,6 @@ Merged own52-atscmmt, own52-railway and feat52-squelch: new ATSC 3.0 MMTP and se
 ## 2026-12-08: web server limited port
 
 New opt-in `web_limited_port` (127.0.0.1 only) with the `remote` role: login needed; watch, listen, tune, mode, listening settings; all else refused. Other listeners keep their abilities, relay and proxy logins included. Branch feat52-remote; checked by CI only.
+
+## 2026-12-09 optional module hooks for the limited local port
+Branch feat52-ext4: optional callbacks and a control frame in the relay client; a per-run secret header on the limited port (never more than the limited role, which may now start and stop reception); Extension::limitedWanted / limitedReady. Checked by CI only.

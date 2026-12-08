@@ -4,6 +4,7 @@
 #include "web_server.h"
 #include "../../core/src/net/netcompat.h"
 #include "../../core/src/net/tls_conn.h"
+#include "dect2/net/api_policy.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -190,6 +191,7 @@ struct WebServer::Impl {
         std::string peer;   // the listener's address (X-Forwarded-For when trusted)
         bool loopbackPeer = false;
         bool limited = false;    // came in on the limited listener (decided by the socket it was accepted on, never by a header)
+        bool passOk = false;     // the limited listener's secret header was right
         bool viaProxy = false;   // the connection came from a reverse proxy on this computer that web_trust_proxy believes (also when it sent X-Forwarded-For)
     };
 
@@ -413,7 +415,7 @@ struct WebServer::Impl {
     static AppRequest appRequest(const Req& r, bool tls) {
         AppRequest a;
         a.method = r.method; a.path = r.path; a.query = r.query; a.body = r.body; a.peer = r.peer;
-        a.loopback = r.loopbackPeer; a.tls = tls; a.viaProxy = r.viaProxy; a.limited = r.limited; a.headers = r.h;
+        a.loopback = r.loopbackPeer; a.tls = tls; a.viaProxy = r.viaProxy; a.limited = r.limited; a.passOk = r.passOk; a.headers = r.h;
         return a;
     }
     void appHttp(const Io& io, const Req& r) {
@@ -682,6 +684,11 @@ struct WebServer::Impl {
             // on the limited listener the header only names the visitor for the limits; the role comes from the listener
             const ProxyView pv = proxyView(cfg.trustProxy || limited, peer, xf == r.h.end() ? nullptr : &xf->second);
             r.peer = pv.peer; r.loopbackPeer = pv.loopback && !limited; r.viaProxy = pv.viaProxy || limited; r.limited = limited;
+            {
+                const auto xp = r.h.find("x-onair-pass");
+                r.passOk = limited && !cfg.limitedPass.empty() && xp != r.h.end() && dect2::apipol::tokenEqual(xp->second, cfg.limitedPass);
+                if (xp != r.h.end()) r.h.erase(xp);   // nothing past this point needs the secret
+            }
             if (pv.viaProxy && !(limited && pv.loopback)) {
                 const std::string key = limited ? "limited " + r.peer : r.peer;
                 // behind the trusted proxy every listener arrives from loopback, so the per-address cap counts the forwarded address

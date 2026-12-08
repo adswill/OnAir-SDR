@@ -44,6 +44,7 @@
     $("recCard").hidden = !S.perms.owner;
     const ro = !S.perms.control;
     for (const id of ["modebtn", "startbtn", "gain", "autogain", "demod", "rate", "bw", "dev", "autostart"]) $(id).disabled = ro;
+    for (const id of ["dev", "autostart"]) $(id).disabled = !S.perms.owner;   // the radio and its autostart are the owner's
     if (s.role === "none") showLogin(s.needs);
     else if (s.role === "owner" && !S.info.hasPassword && s.implicit && !sessionStorage.getItem("onair.setupLater")) showSetup();
     return s;
@@ -318,7 +319,7 @@
   $("startbtn").onclick = async () => {
     try {
       if (S.status && (S.status.running || S.status.wanted)) await api("stop", {});
-      else await api("start", { device: $("dev").value === "" ? -1 : Number($("dev").value) });
+      else await api("start", { device: !S.perms.owner || $("dev").value === "" ? -1 : Number($("dev").value) });
     } catch (e) { toast(e.message, true); }
   };
   $("gain").onchange = () => api("gain", { db: Number($("gain").value) }).catch(e => toast(e.message, true));

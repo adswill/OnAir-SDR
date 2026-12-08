@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/file_done.h"
 #include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/diag.h"
@@ -205,12 +206,14 @@ void IqRecorder::linkSigmfData() {
 
 bool IqRecorder::closeSegment(std::string& err) {
     bool ok = true;
+    const bool had = file_ || blue_;
     if (file_) {
         if (fclose((FILE*)file_) != 0) { err = std::string("closing the file failed: ") + strerror(errno); ok = false; }
         file_ = nullptr;
         writeSigmf(true);
     }
     if (blue_) { auto* w = static_cast<blue::Writer*>(blue_); std::string e; if (!w->close(e)) { err = e; ok = false; } delete w; blue_ = nullptr; }
+    if (had && ok) filedone::done(curPath_, "iq");
     return ok;
 }
 

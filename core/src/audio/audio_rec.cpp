@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/audio/clip_min.h"
+#include "dect2/common/file_done.h"
 #include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/audio/audio_rec.h"
@@ -130,6 +131,11 @@ struct AudioRecorder::Impl {
         fflush(f);
         sinceSync = 0;
     }
+    void noteDone() {
+        std::string p;
+        { std::lock_guard<std::mutex> lk(statMu); p = path; }
+        dect2::filedone::done(p, "audio");
+    }
     void closeFile() {
         if (!f && !pend.empty() && !failed.load()) openFile();
         if (!f) { pend.clear(); inClip = false; return; }
@@ -146,7 +152,7 @@ struct AudioRecorder::Impl {
         inClip = false;
         std::string p;
         { std::lock_guard<std::mutex> lk(statMu); p = path; }
-        if (!drop) { closedBytes.fetch_add(size); lastKept = p; return; }
+        if (!drop) { closedBytes.fetch_add(size); lastKept = p; noteDone(); return; }
         std::error_code ec;
         dect2::saveRemove(dect2::u8file(p), ec);
         files.fetch_sub(1); frames.fetch_sub(std::min<uint64_t>(frames.load(), fileFrames));
@@ -176,6 +182,7 @@ struct AudioRecorder::Impl {
         fflush(f); fseek(f, 0, SEEK_SET); wavHeader(); fseek(f, 0, SEEK_END); fflush(f);
         closedBytes.fetch_add(fileSize()); liveBytes = 0;
         fclose(f); f = nullptr;
+        noteDone();
     }
     void emit(const std::vector<float>& blk) {
         if (failed.load()) return;

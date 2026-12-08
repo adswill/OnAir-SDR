@@ -4,6 +4,7 @@
 // General receiver (see general_rx.h): one channel of the band mixed down, filtered, demodulated (NFM, WFM, AM, USB, LSB, CW),
 // squelched and played; optionally recorded to WAV, one file per transmission.
 #include "dect2/audio/clip_min.h"
+#include "dect2/common/file_done.h"
 #include "dect2/common/incognito.h"
 #include "dect2/general/general_rx.h"
 #include "dect2/dmr/dmr_ambe.h"
@@ -1049,7 +1050,7 @@ struct GeneralReceiver::Impl {
             fclose(wav);
             wav = nullptr;
         }
-        if (iqFile) { fclose(iqFile); iqFile = nullptr; }
+        if (iqFile) { fclose(iqFile); iqFile = nullptr; dect2::filedone::done(iqPath, "iq"); }
     }
 };
 

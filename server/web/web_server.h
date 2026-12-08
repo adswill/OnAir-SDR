@@ -27,6 +27,7 @@ struct AppRequest {
     std::string method, path, query, body, peer;
     bool loopback = false, tls = false, viaProxy = false;   // viaProxy: the relay or a reverse proxy (peer is what it reported; never a LAN peer)
     bool limited = false;                                   // arrived on the limited listener (WebServerConfig::limitedPort)
+    bool passOk = false;                                    // ... and carried WebServerConfig::limitedPass
     std::map<std::string, std::string> headers;             // lower-case names
     std::string header(const std::string& k) const { auto it = headers.find(k); return it == headers.end() ? std::string() : it->second; }
 };
@@ -58,6 +59,8 @@ struct WebServerConfig {
     std::string bind = "127.0.0.1";   // "0.0.0.0": every interface
     int limitedPort = -1;             // web_limited_port: a second, plain HTTP listener with the limited role, for a trusted relay client. Always
                                       // on 127.0.0.1 (there is no bind setting). -1: off; 0: any free port (tests)
+    std::string limitedPass;          // set by the program, never from the settings file: a random secret for this run (memory only, 256 characters at
+                                      // most). On the limited listener a request with "X-OnAir-Pass: <it>" has the limited role without a login
     std::string tlsCert, tlsKey;      // PEM files (a build with OpenSSL); both or neither
     bool plainInternet = false;       // allow plain HTTP from non-private addresses (not recommended)
     bool trustProxy = false;          // a reverse proxy on this computer: the listener's address comes from X-Forwarded-For (loopback peers only)

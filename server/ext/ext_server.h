@@ -11,10 +11,14 @@ namespace serverext {
 int command(int argc, char** argv, const std::string& configDir, const std::string& version);   // -1: not the module's command
 void start(const std::string& configDir, const std::string& version);
 void stop();
+bool limitedWanted(const std::string& configDir, const std::string& version);
+void limitedReady(int port, const std::string& pass);
 #else
 inline int command(int, char**, const std::string&, const std::string&) { return -1; }
 inline void start(const std::string&, const std::string&) {}
 inline void stop() {}
+inline bool limitedWanted(const std::string&, const std::string&) { return false; }
+inline void limitedReady(int, const std::string&) {}
 #endif
 
 }  // namespace serverext

@@ -37,7 +37,7 @@ struct Host {
 };
 
 struct FileInfo { std::string path, mode, kind; };                  // kind: "picture", or the name of the export ("adsb", "sonde" ...)
-struct EventNote { std::string kind; double time = 0; std::string label; };   // kind: "watchlist", "emergency" or "satellite_picture"
+struct EventNote { std::string kind; double time = 0; std::string label; std::string code = {}; };   // kind: "watchlist", "emergency" or "satellite_picture"; code: an aircraft's emergency squawk
 struct UpdateNotice { std::string text, url; };                     // shown in the Updates popup, url behind a button when not empty
 
 struct Extension {
@@ -51,12 +51,20 @@ struct Extension {
     std::function<void()> settingsPanel;              // ... with this panel
     std::function<void(const FileInfo&)> pictureSaved;
     std::function<void(const FileInfo&)> exportWritten;
+    // any thread, must not block; also in onair-server (without audio). kind: "audio" (broadcast radio only), "iq", "log" or "logbook".
+    // A log or logbook is reported again each time it is rewritten.
+    std::function<void(const FileInfo&)> fileCompleted;
     std::function<void(const EventNote&)> event;      // any thread; must not block
     std::function<bool(UpdateNotice&)> updateNotice;
     // onair-server
     std::function<int(int argc, char** argv, const Host&)> command;   // its own subcommands: the exit code, or -1 when it is not one
     std::function<void(const Host&)> serverStart;
     std::function<void()> serverStop;
+    // The limited local port (docs/WEB-3.9.md). limitedWanted is asked once before the web server starts; true turns the web server and the
+    // browser app on, with the limited port on 127.0.0.1 (a free one unless web_limited_port names it) and a new secret for this run. limitedReady,
+    // before serverStart, gives both: requests to that port with "X-OnAir-Pass: <pass>" get the limited role. Keep the secret in memory only.
+    std::function<bool(const Host&)> limitedWanted;
+    std::function<void(int port, const std::string& pass)> limitedReady;
 };
 
 inline bool topBarShown(const Extension& e) { return e.topBar && (!e.topBarShown || e.topBarShown()); }
@@ -79,6 +87,9 @@ inline bool exportShareable(const std::string& kind) {
     return false;
 }
 
+// Audio is handed over only when it was recorded in a broadcast radio mode (ids of dect2::recordingModeId).
+inline bool broadcastMode(const std::string& id) { return id == "fm" || id == "dab" || id == "drm" || id == "hdr"; }
+
 inline bool privateType(const std::string& type) {
     for (const char* p : {"msg.", "pager.", "voice.", "session."}) if (type.compare(0, std::strlen(p), p) == 0) return true;
     return false;
@@ -93,7 +104,14 @@ inline bool noteOfHit(const dect2::watchlist::Hit& h, EventNote& out) {
 
 inline bool noteOfEvent(const dect2::automation::Event& e, EventNote& out) {
     auto field = [&](const char* k) { auto it = e.f.find(k); return it == e.f.end() ? std::string() : it->second.text(); };
-    if (e.type == "insight.adsb_emergency") out = {"emergency", e.time, "aircraft " + field("key")};
+    if (e.type == "insight.adsb_emergency") {
+        // the finding's text names the squawk ("... squawks 7600 (radio failure)"); an emergency state alone has none
+        const std::string text = field("text");
+        const size_t at = text.find(" squawks ");
+        std::string code = at == std::string::npos ? std::string() : text.substr(at + 9, 4);
+        if (code != "7500" && code != "7600" && code != "7700") code.clear();
+        out = {"emergency", e.time, "aircraft " + field("key"), code};
+    }
     else if (e.type == "dsc.incident") out = {"emergency", e.time, "marine distress"};
     else if (e.type == "image.done" && !field("satellite").empty()) out = {"satellite_picture", e.time, field("satellite")};
     else return false;

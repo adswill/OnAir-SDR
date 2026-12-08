@@ -23,7 +23,7 @@ std::string cookieValue(const std::string& h, const std::string& name) {
     return std::string();
 }
 
-Sessions::Sessions(AccessConfig c) : cfg_(std::move(c)) {}
+Sessions::Sessions(AccessConfig c) : cfg_(std::move(c)), passCsrf_(onair_web::newToken(16)) {}
 void Sessions::setConfig(const AccessConfig& c) { std::lock_guard<std::mutex> g(mu_); cfg_ = c; }
 AccessConfig Sessions::config() const { std::lock_guard<std::mutex> g(mu_); return cfg_; }
 size_t Sessions::count() const { std::lock_guard<std::mutex> g(mu_); return s_.size(); }
@@ -34,7 +34,7 @@ static bool validToken(const std::string& t) {
     return true;
 }
 
-Who Sessions::identify(const std::string& cookieHeader, const std::string& peer, bool loopback, bool viaProxy, double now, bool limited) {
+Who Sessions::identify(const std::string& cookieHeader, const std::string& peer, bool loopback, bool viaProxy, double now, bool limited, bool passOk) {
     std::lock_guard<std::mutex> g(mu_);
     Who w;
     const std::string tok = cookieValue(cookieHeader, "onair_session");
@@ -49,7 +49,8 @@ Who Sessions::identify(const std::string& cookieHeader, const std::string& peer,
             }
         }
     }
-    if (limited) { w.why = "login"; return w; }   // the limited listener: a login or nothing
+    if (limited && passOk) { w.role = Role::Remote; w.csrf = passCsrf_; return w; }   // never the owner
+    if (limited) { w.why = "login"; return w; }   // the limited listener: a login, the secret or nothing
     // viaProxy: the relay (or a trusted reverse proxy) put the visitor's address into peer and cleared loopback. A connection that is still
     // from 127.0.0.1 was not rewritten (the relay always rewrites), so it is a program on this computer: the owner. A forwarded private
     // address is never trusted as the LAN.

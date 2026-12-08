@@ -18,6 +18,7 @@ void onairExtensionRegister(onair_ext::Extension& e) {
     e.settingsPanel = [] { extSeen()["settingsPanel"]++; };
     e.pictureSaved = [](const onair_ext::FileInfo& f) { extSeen()["pictureSaved"]++; extLast() = f.kind; };
     e.exportWritten = [](const onair_ext::FileInfo& f) { extSeen()["exportWritten"]++; extLast() = f.kind; };
+    e.fileCompleted = [](const onair_ext::FileInfo& f) { extSeen()["fileCompleted"]++; extLast() = f.kind + " " + f.path; };
     e.event = [](const onair_ext::EventNote& n) { extSeen()["event"]++; extLast() = n.label; };
     e.updateNotice = [](onair_ext::UpdateNotice& n) { extSeen()["updateNotice"]++; n.text = "test notice"; return true; };
     e.command = [](int argc, char** argv, const onair_ext::Host&) {
@@ -31,4 +32,6 @@ void onairExtensionRegister(onair_ext::Extension& e) {
         if (h.https && h.secretSet && h.secretSet("probe", "value") && h.secretGet("probe", v) && v == "value" && h.secretDel("probe") && !h.secretGet("probe", v)) extSeen()["host"]++;
     };
     e.serverStop = [] { extSeen()["serverStop"]++; };
+    e.limitedWanted = [](const onair_ext::Host& h) { extSeen()["limitedWanted"]++; return !h.dataDir.empty(); };
+    e.limitedReady = [](int port, const std::string& pass) { extSeen()["limitedReady"]++; extLast() = std::to_string(port) + " " + pass; };
 }
