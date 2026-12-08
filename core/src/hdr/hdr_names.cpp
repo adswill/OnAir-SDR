@@ -64,9 +64,11 @@ const char* hdrDataTypeName(int type) {
     }
 }
 
-// SY_IDD_1020s does not list the alert categories; only these two codes are confirmed
 const char* hdrAlertCategoryName(int category) {
-    return category == 3 ? "Weather" : category == 30 ? "Test" : "";
+    static const char* const names[12] = {"Non-specific", "Geophysical", "Weather", "Safety", "Security", "Rescue",
+                                          "Fire", "Health", "Environmental", "Transportation", "Utilities", "Hazmat"};
+    if (category >= 1 && category <= 12) return names[category - 1];
+    return category == 30 ? "Test" : "";
 }
 
 }

@@ -39,10 +39,10 @@ struct SisConfig {
     std::vector<Dsd> data;
     std::vector<std::pair<int, int>> params;    // SIS parameter messages: index, 16-bit value
     std::string alert;                // emergency alert text
-    // Alert categories and areas. They belong to the alert's control data, whose layout 1020s does not give:
-    // the encoder does not send them and the decoder does not report them.
-    int alertCategory1 = 0, alertCategory2 = 0, alertFormat = 0;
-    std::vector<int> alertLocations;
+    // the alert's control data: categories (0: none) and the areas it is for
+    int alertCategory1 = 0, alertCategory2 = 0;
+    int alertFormat = 0;              // 0 SAME, 1 FIPS, 2 ZIP code
+    std::vector<int> alertLocations;  // codes as numbers; those that do not fit are not sent
 };
 
 class SisEncoder {
@@ -76,6 +76,7 @@ private:
     void nameOrSlogan(const uint8_t* p);
     void longNameFrame(const uint8_t* p);
     void alertFrame(const uint8_t* p);
+    void dropAlert();
 
     HdrTelemetry st_;                 // holds the decoded station fields
     std::map<int, SisConfig::Asd> audio_;
@@ -85,7 +86,7 @@ private:
     int unameFrames_ = 0, unameEnc_ = 0; bool unameFm_ = false;
     int sloganLen_ = 0, sloganEnc_ = 0;
     int longLast_ = -1;
-    int alertLen_ = 0, alertEnc_ = 0, alertCnt_ = 0, sinceAlert_ = 0;
+    int alertLen_ = 0, alertEnc_ = 0, alertCrc_ = 0, alertCnt_ = 0, sinceAlert_ = 0;
     bool haveLat_ = false, haveLon_ = false;
     int altHi_ = 0, altLo_ = 0;
 };

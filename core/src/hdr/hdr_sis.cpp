@@ -91,6 +91,100 @@ int messageSum(const std::vector<uint8_t>& b) {
     return (int)((((s >> 8) & 0x7F) + (s & 0xFF)) & 0x7F);
 }
 
+// ---- emergency alert: a message of control data followed by the text
+
+constexpr size_t kAlertMaxBytes = 3 + 63 * 6;   // what the 6-bit fragment number can carry
+constexpr int kAlertQuiet = 16;                 // PDUs without a fragment that end an alert
+constexpr int kAlertSpacing = 12;               // the encoder repeats the alert at least this often
+constexpr int kControlMin = 7, kControlMax = 63, kLocationsAt = 56, kMaxLocations = 31;
+constexpr int kFullBits[3] = {20, 17, 17}, kShortBits[3] = {14, 10, 10};   // SAME, FIPS, ZIP
+
+// CRC-7, x^7 + x^3 + 1, preset 0x42. The bytes go in from last to first, 7 bits each; bit 7 of a byte is added to bit 0
+// of the byte after it, so bit 7 of the last byte is not covered.
+int crc7(const std::vector<uint8_t>& m) {
+    unsigned r = 0x42;
+    auto step = [&r](unsigned bit) {
+        r = r << 1 | bit;
+        if (r & 0x80) r ^= 0x89;
+    };
+    for (size_t i = m.size(); i-- > 0;) {
+        for (int b = 6; b > 0; b--) step((m[i] >> b) & 1u);
+        step((m[i] & 1u) ^ (i ? m[i - 1] >> 7 : 0u));
+    }
+    for (int i = 0; i < 7; i++) step(0);
+    return (int)r;
+}
+
+// control data fields: bit k is bit k % 8 of byte k / 8, least significant first
+uint32_t lsbGet(const std::vector<uint8_t>& b, int at, int n) {
+    uint32_t v = 0;
+    for (int i = 0; i < n; i++) v |= (uint32_t)((b[(size_t)((at + i) / 8)] >> ((at + i) % 8)) & 1) << i;
+    return v;
+}
+void lsbPut(std::vector<uint8_t>& b, int& at, uint32_t v, int n) {
+    for (int i = 0; i < n; i++, at++) {
+        if ((size_t)(at / 8) >= b.size()) b.resize((size_t)(at / 8) + 1, 0);
+        b[(size_t)(at / 8)] |= (uint8_t)(((v >> i) & 1) << (at % 8));
+    }
+}
+
+std::vector<uint8_t> alertControl(const SisConfig& c) {
+    std::vector<uint8_t> b(kControlMin, 0);
+    int at = 28;
+    lsbPut(b, at, (uint32_t)c.alertCategory1, 5);
+    lsbPut(b, at, (uint32_t)c.alertCategory2, 5);
+    int count = 0;
+    if (c.alertFormat >= 0 && c.alertFormat < 3) {
+        const int width = kFullBits[c.alertFormat];
+        at = kLocationsAt;
+        for (int v : c.alertLocations) {
+            if (v < 0 || v >= 1 << width) continue;
+            if (count == kMaxLocations || at + width + 1 > 8 * kControlMax) break;
+            if (count++) lsbPut(b, at, 1, 1);   // a full-width value follows
+            lsbPut(b, at, (uint32_t)v, width);
+        }
+        at = 47;
+        lsbPut(b, at, count ? (uint32_t)c.alertFormat : 0u, 3);
+        lsbPut(b, at, (uint32_t)count, 5);
+    }
+    if (b.size() % 2 == 0) b.push_back(0);
+    return b;
+}
+
+// false when the format is undefined or the list runs past the control data
+bool alertAreas(const std::vector<uint8_t>& control, int format, int count, std::vector<int>& out) {
+    if (format > 2) return false;
+    const int end = 8 * (int)control.size();
+    int at = kLocationsAt, previous = 0;
+    for (int i = 0; i < count; i++) {
+        bool full = true;
+        if (i) {
+            if (at >= end) return false;
+            full = lsbGet(control, at++, 1) != 0;
+        }
+        const int width = full ? kFullBits[format] : kShortBits[format];
+        if (at + width > end) return false;
+        int v = (int)lsbGet(control, at, width);
+        at += width;
+        // a short value gives the last three digits and those above the fifth; the two between stay
+        if (!full) v = previous % 100000 / 1000 * 1000 + v % 1000 + v / 1000 * 100000;
+        out.push_back(previous = v);
+    }
+    return true;
+}
+
+// text coding 0: ISO 8859-1; 1 (or 4, as the other SIS texts number it): UCS-2, little endian unless a byte order mark says otherwise
+std::string alertText(std::vector<uint8_t> b, int coding) {
+    if (coding == 0) return decodeText(b, 0);
+    if (coding != 1 && coding != 4) return {};
+    if (b.size() >= 2 && ((b[0] == 0xFF && b[1] == 0xFE) || (b[0] == 0xFE && b[1] == 0xFF))) {
+        const bool big = b[0] == 0xFE;
+        b.erase(b.begin(), b.begin() + 2);
+        if (big) for (size_t i = 0; i + 1 < b.size(); i += 2) std::swap(b[i], b[i + 1]);
+    }
+    return decodeText(b, 4);
+}
+
 std::vector<uint8_t> readBytes(const uint8_t* p, int at, int n) {
     std::vector<uint8_t> v((size_t)n);
     for (int i = 0; i < n; i++) v[(size_t)i] = (uint8_t)get(p, at + 8 * i, 8);
@@ -205,19 +299,28 @@ SisEncoder::SisEncoder(const SisConfig& c) {
         }
     }
     if (!c.alert.empty()) {
-        // the smallest control data field (3 byte pairs), left zero, then the text
-        std::vector<uint8_t> t(6, 0);
-        const std::vector<uint8_t> text = encodeText(c.alert, 375, enc);
+        std::vector<uint8_t> t = alertControl(c);
+        const int pairs = (int)t.size() / 2;   // control data is 2 * pairs + 1 bytes
+        const std::vector<uint8_t> text = encodeText(c.alert, std::min<size_t>(400, kAlertMaxBytes - t.size()), enc);
         t.insert(t.end(), text.begin(), text.end());
         const int frames = frameCount(t.size(), 3, 6);
+        std::vector<Msg> alert;
         size_t at = 0;
         for (int f = 0; f < frames; f++) {
-            auto& b = add(kAlert);
-            put(b, (uint32_t)f, 6); put(b, 0, 2); put(b, 0, 2);
-            // the CRC-7 field stays zero: 1020s does not give its polynomial
-            if (f == 0) { put(b, (uint32_t)enc, 3); put(b, (uint32_t)t.size(), 9); put(b, 0, 7); put(b, 3, 5); }
+            Msg m{kAlert, {}};
+            auto& b = m.bits;
+            put(b, (uint32_t)f, 6); put(b, 1, 2); put(b, 0, 2);   // fragment, sequence number, unused
+            if (f == 0) { put(b, enc ? 1 : 0, 3); put(b, (uint32_t)t.size(), 9); put(b, (uint32_t)crc7(t), 7); put(b, (uint32_t)pairs, 5); }
             putBytes(b, t, at, f == 0 ? 3 : 6);
+            alert.push_back(std::move(m));
         }
+        // receivers drop an alert that pauses, so a long cycle carries it more than once
+        std::vector<Msg> cycle = alert;
+        for (size_t i = 0; i < msgs_.size(); i++) {
+            if (i && i % kAlertSpacing == 0) cycle.insert(cycle.end(), alert.begin(), alert.end());
+            cycle.push_back(std::move(msgs_[i]));
+        }
+        msgs_ = std::move(cycle);
     }
 }
 
@@ -267,8 +370,7 @@ bool SisDecoder::Parts::join(size_t length, std::vector<uint8_t>& out) const {
 bool SisDecoder::push(const uint8_t* bits) {
     if (get(bits, kCrcAt, 12) != crc12(bits)) return false;
     if (bits[0]) return true;                       // type 1 is reserved
-    // an alert that is no longer repeated is over
-    if (++sinceAlert_ > 256) { st_.alert.clear(); alert_.frames.clear(); alertLen_ = 0; }
+    ++sinceAlert_;   // an alert fragment in this PDU sets it back to 0
     const int count = bits[1] ? 2 : 1;
     int at = 2;
     for (int i = 0; i < count && at + 4 <= 64; i++) {
@@ -279,6 +381,8 @@ bool SisDecoder::push(const uint8_t* bits) {
         if (i == 0 || id != kStationId || get(bits, at, 32)) message(id, bits + at);
         at += n;
     }
+    // an alert that is no longer repeated is over
+    if (sinceAlert_ >= kAlertQuiet && !st_.alert.empty()) dropAlert();
     return true;
 }
 
@@ -399,18 +503,41 @@ void SisDecoder::alertFrame(const uint8_t* p) {
     if (frame == 0) {
         alertEnc_ = (int)get(p, 10, 3);
         alertLen_ = (int)get(p, 13, 9);
+        alertCrc_ = (int)get(p, 22, 7);
         alertCnt_ = (int)get(p, 29, 5);
         alert_.put(0, seq, readBytes(p, 34, 3));
     } else alert_.put(frame, seq, readBytes(p, 10, 6));
     std::vector<uint8_t> t;
-    const size_t control = (size_t)alertCnt_ * 2;
-    if (alert_.join((size_t)alertLen_, t) && control <= t.size())
-        st_.alert = decodeText(std::vector<uint8_t>(t.begin() + (std::ptrdiff_t)control, t.end()), alertEnc_);
+    const size_t control = (size_t)alertCnt_ * 2 + 1;
+    // without fragment 0 of this sequence number the length and CRC held are not this message's
+    if (!alert_.frames.count(0) || !alert_.join((size_t)alertLen_, t)) return;
+    if (control < kControlMin || control > t.size() || crc7(t) != alertCrc_) return;
+    const std::string text = alertText(std::vector<uint8_t>(t.begin() + (std::ptrdiff_t)control, t.end()), alertEnc_);
+    if (text.empty()) return;
+    t.resize(control);
+    const int category1 = (int)lsbGet(t, 28, 5), category2 = (int)lsbGet(t, 33, 5);
+    const int format = (int)lsbGet(t, 47, 3), count = (int)lsbGet(t, 50, 5);
+    st_.alert = text;
+    st_.alertCategory1 = category1 ? category1 : -1;
+    st_.alertCategory2 = category2 ? category2 : -1;
+    std::vector<int> areas;
+    const bool listed = count && alertAreas(t, format, count, areas);
+    st_.alertLocationFormat = listed ? format : -1;
+    st_.alertLocations = listed ? areas : std::vector<int>();
+}
+
+void SisDecoder::dropAlert() {
+    st_.alert.clear();
+    st_.alertCategory1 = st_.alertCategory2 = st_.alertLocationFormat = -1;
+    st_.alertLocations.clear();
+    alert_.frames.clear();
 }
 
 void SisDecoder::fill(HdrTelemetry& t) const {
     t.callSign = st_.callSign; t.stationName = st_.stationName; t.longName = st_.longName;
     t.slogan = st_.slogan; t.message = st_.message; t.alert = st_.alert;
+    t.alertCategory1 = st_.alertCategory1; t.alertCategory2 = st_.alertCategory2;
+    t.alertLocationFormat = st_.alertLocationFormat; t.alertLocations = st_.alertLocations;
     t.countryCode = st_.countryCode; t.facilityId = st_.facilityId;
     t.haveLocation = st_.haveLocation; t.latitude = st_.latitude; t.longitude = st_.longitude; t.altitudeM = st_.altitudeM;
     t.haveLocalTime = st_.haveLocalTime; t.tzOffsetMin = st_.tzOffsetMin; t.dstSchedule = st_.dstSchedule;
