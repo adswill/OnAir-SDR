@@ -331,7 +331,7 @@ struct AmRx::Impl {
         }
     }
 
-    // soft value of the reference subcarriers, positive for a 1. A conjugated input gives the opposite sign and so never syncs.
+    // soft value of the reference subcarriers, positive for a 1. A conjugated input gives the opposite sign and does not hold sync.
     static float refSoft(const cf32* Y) { return Y[kCarMax + 1].imag() + Y[kCarMax - 1].imag(); }
 
     bool findBlocks() {
