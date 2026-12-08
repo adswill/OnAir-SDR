@@ -1155,7 +1155,7 @@ std::vector<Tool> makeTools() {
         Tool t;
         t.name = "start_recording"; t.title = "Start recording";
         t.description = "Start recording the raw IQ samples or the demodulated audio. The file is kept by the program (you get its name, not a path). "
-                        "It stops by itself after max_seconds (default 60) or at the IQ recorder's 4 GiB size cap, whichever comes first: IQ at a few Msps is tens of MB a second. "
+                        "It stops by itself after max_seconds (default 60) (IQ over 4 GiB continues in numbered files): IQ at a few Msps is tens of MB a second. "
                         "stop_recording ends it earlier; get_recording_status says when it stopped by itself and why.";
         t.schema = Schema()
                        .add("kind", enumProp("What to record.", {"iq", "audio"}), true)
@@ -1195,7 +1195,7 @@ std::vector<Tool> makeTools() {
     {
         Tool t;
         t.name = "get_recording_status"; t.title = "Recording status";
-        t.description = "Is a recording running, which file, how many seconds of signal and bytes are in it. recording false with stopped_by_itself: it ended on its own (size cap, disk error) and the file holds only what is reported; 'last' describes the previous recording.";
+        t.description = "Is a recording running, which file, how many seconds of signal and bytes are in it. recording false with stopped_by_itself: it ended on its own (disk error) and the file holds only what is reported; 'last' describes the previous recording.";
         t.schema = Schema().done();
         t.readOnly = true; t.idempotent = true;
         t.fn = [](ToolCtx& c, const Json&) {

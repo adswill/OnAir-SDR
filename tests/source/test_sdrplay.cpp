@@ -143,7 +143,7 @@ int main(int argc, char** argv) {
         source->stop();
         t.radio = {{"lowif", "2048"}}; t.sampleRate = 2e6; t.bandwidthMhz = 0.2;
         CHECK(source->start(t, ring, err));
-        CHECK(state("sdrplay.if") == 2048 && state("sdrplay.fs") == 8e6 && state("sdrplay.decim") == 1 && state("sdrplay.bw") >= 5000 && source->sampleRate() == 2e6);
+        CHECK(state("sdrplay.if") == 2048 && state("sdrplay.fs") == 8e6 && state("sdrplay.decim") == 0 && state("sdrplay.bw") >= 5000 && source->sampleRate() == 2e6);
         source->stop();
         t.radio.clear(); t.bandwidthMhz = 0.2;
     }

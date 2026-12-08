@@ -935,7 +935,7 @@ bool ServerHost::recordStart(const std::string& kind, std::string& err) {
     if (!e_.running()) { err = "the receiver is not running"; return false; }
     if (!recPath_.empty()) {
         if (recEndReason().empty()) { err = "a recording is running: " + std::filesystem::path(recPath_).filename().string(); return false; }
-        recFinish();   // it stopped by itself (size cap, disk error): close it and start the new one
+        recFinish();   // it stopped by itself (disk error): close it and start the new one
     }
     const std::string dir = cfg_.get("rec_dir", defaultRecDir());
     std::error_code ec;
@@ -959,12 +959,11 @@ bool ServerHost::recordStop(std::string& err) {
     return true;
 }
 
-// Why the recorder ended the recording on its own, "" while it still runs. It stops by itself at its size cap
-// (IqRecorder::kMaxBytes, 4 GiB: about 3 minutes of cf32 at 3 Msps) or when writing fails. Under mu_.
+// Why the recorder ended the recording on its own, "" while it still runs. It stops by itself only when writing fails (at the size cap of one
+// file it carries on in the next numbered one). Under mu_.
 std::string ServerHost::recEndReason() const {
     const dect2::RecordingStats st = e_.recordingStats();
     if (st.active) return "";
-    if (e_.recordingCapReached()) return "the size cap was reached (" + jsonNum((double)st.bytes / (1 << 20)) + " MiB)";
     if (!st.error.empty()) return st.error;
     return "the recorder stopped";
 }

@@ -2799,3 +2799,4 @@ Cause: four mode table rows had no subtitle, and 5.1's tr(nullptr) returned null
 - Merged #857, #858, #859, #861, #862; cherry-picked the signed-off commit of #855.
 - AVS+: decoder contexts are capped at 8 per library; unknown profiles must appear twice.
 - #860: low-IF output rates are 1 / 0.5 MS/s (450 kHz, by filter) and 2 MS/s (1620, 2048 kHz).
+- #857 adapted: the 5.2 recorder splits into numbered files at the size cap instead of stopping, so the server no longer reports a cap stop.

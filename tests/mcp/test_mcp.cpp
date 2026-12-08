@@ -429,7 +429,7 @@ static void testRecordingLimit(ServerHost& host, Server& s, const std::string& r
     std::filesystem::remove_all(recDir, ec);
 }
 
-// The IQ recorder stops by itself at its size cap; the server must say so instead of reporting a recording that no longer grows
+// At the size cap of one file the IQ recorder carries on in the next numbered one: the status keeps saying it records and counts all the files
 static void testRecordingCap(ServerHost& host, Server& s, const std::string& recDir) {
     Client c{s};
     bool err = false;
@@ -442,21 +442,23 @@ static void testRecordingCap(ServerHost& host, Server& s, const std::string& rec
     std::this_thread::sleep_for(std::chrono::milliseconds(1500));
     Json r = c.call("get_recording_status", obj(), &err, &txt);
     const Json* rec = r.get("recording");
-    CHECK(!err && rec && !rec->boolOr("recording", true) && rec->strOr("stopped_by_itself").find("size cap") != std::string::npos,
-          "the status says the recording stopped at the size cap: %s", txt.c_str());
-    CHECK(rec && rec->numOr("bytes", 0) >= (1u << 20) && rec->numOr("bytes", 0) < (8u << 20), "the status gives the file size: %s", txt.c_str());
+    CHECK(!err && rec && rec->boolOr("recording", false) && !rec->has("stopped_by_itself"), "the recording carries on past the size cap: %s", txt.c_str());
+    CHECK(rec && rec->numOr("bytes", 0) > (1u << 20), "the status counts past one file: %s", txt.c_str());
     const std::string file = rec ? rec->strOr("file") : std::string();
-    r = c.call("stop_recording", obj(), &err, &txt);
+    c.call("stop_recording", obj(), &err, &txt);
+    r = c.call("get_recording_status", obj(), &err, &txt);
     const Json* last = r.get("recording") ? r.get("recording")->get("last") : nullptr;
     std::error_code ec;
-    const auto onDisk = std::filesystem::file_size(std::filesystem::path(recDir) / file, ec);   // after the stop: the file is closed
-    CHECK(!err && last && last->strOr("stopped_by_itself").find("size cap") != std::string::npos, "stop_recording reports the earlier stop: %s", txt.c_str());
-    CHECK(!ec && last && (double)onDisk == last->numOr("bytes", -1), "the reported size is the file's (%llu bytes): %s", (unsigned long long)onDisk, txt.c_str());
+    const std::string stem = std::filesystem::path(file).stem().string(), ext = std::filesystem::path(file).extension().string();
+    uint64_t onDisk = 0;   // after the stop: the files are closed
+    for (const auto& e : std::filesystem::directory_iterator(recDir, ec))
+        if (e.path().filename().string().rfind(stem, 0) == 0 && e.path().extension().string() == ext) onDisk += e.file_size(ec);
+    CHECK(last && !last->has("stopped_by_itself") && (double)onDisk == last->numOr("bytes", -1), "the reported size is that of all the files (%llu bytes): %s", (unsigned long long)onDisk, txt.c_str());
     host.engine().setRecordMaxBytes(0);
     c.call("start_recording", obj().setStr("kind", "iq").setNum("max_seconds", 60), &err, &txt);
     r = c.call("get_recording_status", obj(), &err, &txt);
     CHECK(!err && r.get("recording") && r.get("recording")->boolOr("recording", false) && !r.get("recording")->has("stopped_by_itself"),
-          "a new recording runs normally after a capped one: %s", txt.c_str());
+          "a new recording runs normally after a split one: %s", txt.c_str());
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     c.call("stop_recording", obj(), &err, &txt);
     r = c.call("get_recording_status", obj(), &err, &txt);
