@@ -30,7 +30,11 @@ The server address is the engine's business: the environment variable `SKYWAVE_S
 
 ## Engine to OnAir
 - `{"type":"hello","token","version":1}`
-- `{"type":"status","link":"connecting"|"online"|"offline","reason","callsign","signedIn","canTransmit","onAir","playersOnline","smeterDbm","rxSite"}` about 4 times a second
+- `{"type":"status","link":"connecting"|"online"|"offline","reason","reasonCode","callsign","signedIn","canTransmit","onAir","playersOnline","smeterDbm","rxSite"}` about 4 times a second
+  While a try to connect has failed, `link` is "offline", `reason` says why in English and `reasonCode` is
+  "too-many-connections" (HTTP 429), "banned" (403), "full" (503: room full, budget used or switched off) or
+  "server-unreachable" (anything else); otherwise `reasonCode` is "". The engine keeps trying, at most 30 s apart.
+  A link that has been silent for 65 s (a ping goes every 20 s), or a computer that slept, counts as lost.
 - `{"type":"sites","list":[{"id","name","lat","lon","rtlPort"}]}` after hello
 - `{"type":"stations","list":[{"id","name","kind","mode","freqHz","lat","lon","powerW","signalDbm","snrDb","distanceKm","bearingDeg","onAir"}]}` once a second, strongest first, as heard at the receive site; kind includes "satellite"
   Other players on the air are entries here with kind "player", id `player:<n>` and also `grid`; `onAir` false means nothing of

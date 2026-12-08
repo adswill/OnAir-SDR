@@ -5,7 +5,7 @@
 //! Binary chunk: `u32 seq | f32 scale | int8 I,Q`, little endian; a sample is `int8 * scale`
 //! with full scale 1.0. From the server it is preceded by `u32 id`.
 
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
@@ -14,13 +14,60 @@ use std::time::{Duration, Instant, SystemTime};
 
 use onair_skywave::cplx::C;
 use serde_json::{json, Value};
+use tungstenite::client::IntoClientRequest;
 use tungstenite::stream::MaybeTlsStream;
-use tungstenite::{Message, WebSocket};
+use tungstenite::{HandshakeError, Message, WebSocket};
 
 /// A link that lasted this long starts the retry backoff afresh.
 const STABLE: Duration = Duration::from_secs(60);
 /// A step of the wall clock this large between two turns of the loop: the computer slept.
 const JUMP: Duration = Duration::from_secs(30);
+
+/// For the TCP connect, and for each read and write of the upgrade.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Why there is no link: a code for programs and a sentence for people.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Refusal {
+    pub code: &'static str,
+    pub reason: &'static str,
+}
+
+const UNREACHABLE: Refusal = Refusal { code: "server-unreachable", reason: "The server cannot be reached; trying again." };
+
+/// What the server's answer to a refused upgrade means.
+fn refusal(status: u16, body: &str) -> Refusal {
+    let (code, reason) = match status {
+        429 => ("too-many-connections", "Too many connections from your network; close another copy. Trying again."),
+        403 => ("banned", "The server has banned this address for a while; trying again later."),
+        503 if body.contains("budget") => ("full", "The server has used up this month's budget; it is back next month."),
+        503 if body.contains("Room full") => ("full", "The server is full; trying again."),
+        503 => ("full", "The server is full or switched off; trying again."),
+        _ => return UNREACHABLE,
+    };
+    Refusal { code, reason }
+}
+
+/// The upgraded socket, or why there is none.
+fn open(url: &str) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, Refusal> {
+    let request = url.into_client_request().map_err(|_| UNREACHABLE)?;
+    let uri = request.uri();
+    let host = uri.host().ok_or(UNREACHABLE)?.trim_matches(['[', ']']);
+    let port = uri.port_u16().unwrap_or(if uri.scheme_str() == Some("wss") { 443 } else { 80 });
+    let addresses = (host, port).to_socket_addrs().map_err(|_| UNREACHABLE)?;
+    let stream = addresses.into_iter().find_map(|a| TcpStream::connect_timeout(&a, CONNECT_TIMEOUT).ok()).ok_or(UNREACHABLE)?;
+    let _ = stream.set_nodelay(true);
+    let _ = stream.set_read_timeout(Some(CONNECT_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(CONNECT_TIMEOUT));
+    match tungstenite::client_tls(request, stream) {
+        Ok((ws, _)) => Ok(ws),
+        Err(HandshakeError::Failure(tungstenite::Error::Http(answer))) => {
+            let body = answer.body().as_deref().map(String::from_utf8_lossy).unwrap_or_default();
+            Err(refusal(answer.status().as_u16(), &body))
+        }
+        Err(_) => Err(UNREACHABLE),
+    }
+}
 
 /// How a silently dead link is noticed.
 #[derive(Clone, Copy)]
@@ -68,6 +115,8 @@ pub enum Event {
     /// Joined: send `listen` and any running transmission again.
     Up,
     Down,
+    /// A try to connect failed; the next one follows.
+    Refused(Refusal),
     Json(Value),
     Samples(u32, u32, Vec<C>),
 }
@@ -98,12 +147,17 @@ impl Relay {
         thread::spawn(move || {
             let mut wait = 1;
             while !flag.load(Ordering::Relaxed) {
-                if let Ok((ws, _)) = tungstenite::connect(url.as_str()) {
-                    let up = Instant::now();
-                    session(ws, &token, &out_rx, &ev_tx, &flag, timing);
-                    let _ = ev_tx.send(Event::Down);
-                    if up.elapsed() >= STABLE {
-                        wait = 1;
+                match open(&url) {
+                    Ok(ws) => {
+                        let up = Instant::now();
+                        session(ws, &token, &out_rx, &ev_tx, &flag, timing);
+                        let _ = ev_tx.send(Event::Down);
+                        if up.elapsed() >= STABLE {
+                            wait = 1;
+                        }
+                    }
+                    Err(why) => {
+                        let _ = ev_tx.send(Event::Refused(why));
                     }
                 }
                 for _ in 0..wait * 10 {
@@ -254,6 +308,14 @@ mod tests {
     fn pongs_keep_a_quiet_link_up() {
         let r = Relay::start_with(fake(false), String::new(), FAST);
         assert_eq!(ups_and_downs(&r, Duration::from_millis(1500)), (1, 0));
+    }
+
+    #[test]
+    fn a_refused_upgrade_has_a_reason() {
+        for (status, code) in [(429, "too-many-connections"), (403, "banned"), (503, "full"), (500, "server-unreachable")] {
+            assert_eq!(refusal(status, "").code, code);
+        }
+        assert!(refusal(503, "This month's budget is used up.").reason.contains("budget"));
     }
 
     #[test]

@@ -33,7 +33,7 @@ use crate::frame::{iq_payload, read_frame, tx_iq_from_payload, write_frame, KIND
 use crate::key::Keyer;
 use crate::lists;
 use crate::net::state::{control_url_for, http_base, normalize_server_url};
-use crate::relay::{Event, Out, Relay};
+use crate::relay::{Event, Out, Refusal, Relay};
 use crate::rx::{noise_dbm, settings_for, Rx, DEFAULT_RATE_HZ};
 use crate::sites::{self, Site, SITES};
 use crate::tx::Upload;
@@ -329,6 +329,8 @@ struct Control {
     joined: bool,
     /// A link was up and is gone.
     lost: bool,
+    /// Why the last try to connect failed.
+    refused: Option<Refusal>,
     sky: Option<SkyState>,
     sky_fetched: Option<Instant>,
     /// The last `listen` sent on this link.
@@ -364,6 +366,7 @@ impl Control {
             relay: None,
             joined: false,
             lost: false,
+            refused: None,
             sky: None,
             sky_fetched: None,
             listening: Value::Null,
@@ -412,6 +415,7 @@ impl Control {
     fn disconnect(&mut self) {
         self.tx_stop();
         self.relay = None;
+        self.refused = None;
         self.air.lock().unwrap().clear_others();
         (self.joined, self.lost, self.sky_fetched, self.listening) = (false, false, None, Value::Null);
     }
@@ -589,7 +593,9 @@ impl Control {
         let events: Vec<Event> = r.poll().collect();
         for e in events {
             match e {
+                Event::Refused(why) => self.refused = Some(why),
                 Event::Up => {
+                    self.refused = None;
                     self.listening = Value::Null;
                     if let (Some(r), Some(t)) = (&self.relay, &mut self.tx) {
                         // The new link has not counted the listeners yet.
@@ -716,6 +722,8 @@ impl Control {
     fn status(&self) {
         let (link, reason) = if self.joined {
             ("online", "")
+        } else if let Some(why) = &self.refused {
+            ("offline", why.reason)
         } else if self.lost {
             ("offline", "The link was lost; trying again.")
         } else if self.server.is_none() {
@@ -726,7 +734,8 @@ impl Control {
             ("offline", "")
         };
         let smeter = f64::from(self.rx.smeter_dbm());
-        self.say(json!({"type": "status", "link": link, "reason": reason, "callsign": self.call,
+        let code = self.refused.as_ref().filter(|_| !self.joined).map_or("", |r| r.code);
+        self.say(json!({"type": "status", "link": link, "reason": reason, "reasonCode": code, "callsign": self.call,
             "signedIn": self.token.is_some(), "canTransmit": self.can_transmit(), "onAir": self.tx.is_some(),
             "playersOnline": self.humans, "smeterDbm": (smeter * 10.0).round() / 10.0, "rxSite": self.station.site}));
     }
@@ -1007,6 +1016,34 @@ mod tests {
 
     fn said(rx: &Receiver<(u8, Vec<u8>)>, kind: &str) -> Vec<Value> {
         rx.try_iter().filter_map(|(_, b)| serde_json::from_slice::<Value>(&b).ok()).filter(|v| v["type"] == kind).collect()
+    }
+
+    #[test]
+    fn a_refused_connection_shows_why_in_status() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}", l.local_addr().unwrap());
+        thread::spawn(move || {
+            for mut s in l.incoming().flatten() {
+                let _ = s.read(&mut [0u8; 2048]);
+                let _ = write!(s, "HTTP/1.1 429 No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        });
+        let (out, out_rx) = mpsc::sync_channel(256);
+        let mut c = Control::new(out, mpsc::channel().0, SharedAir::default(), Some(url));
+        c.connect();
+        let end = Instant::now() + Duration::from_secs(5);
+        let status = loop {
+            c.relay_events();
+            c.status();
+            let s = said(&out_rx, "status").remove(0);
+            if s["link"] != "connecting" || Instant::now() > end {
+                break s;
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!((status["link"].as_str(), status["reasonCode"].as_str()), (Some("offline"), Some("too-many-connections")));
+        assert!(status["reason"].as_str().unwrap().contains("Too many"));
     }
 
     #[test]
