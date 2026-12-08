@@ -5,7 +5,8 @@
 // same code it is checked by).
 //
 // Channel coding, as the FY-3 downlinks have it and as the open decoders (SatDump's fengyun3 plug-in, GPL-3) apply it: the two QPSK rails
-// each carry their own CCSDS convolutional code (K = 7, r = 1/2, G1 = 171, G2 = 133 octal); the decoded rail bits (x, y) go through a
+// each carry their own CCSDS convolutional code (K = 7, G1 = 171, G2 = 133 octal; AHRPT punctured to rate 3/4 with G2 not inverted, see
+// hrpt::Puncture34; MPT rate 1/2); the decoded rail bits (x, y) go through a
 // differential decoder that makes the whole chain immune to the QPSK phase ambiguity (see DiffDecoder); the bits that come out are
 // CADUs of 1024 bytes (sync word 0x1ACFFC1D, CCSDS randomiser, Reed-Solomon (255,223) interleave 4): meteor_proto.h's layers.
 //

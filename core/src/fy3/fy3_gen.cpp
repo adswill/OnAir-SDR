@@ -35,6 +35,7 @@ struct Fy3Generator::Impl {
     std::deque<float> symI, symQ;
     fy3::DiffEncoder denc;
     hrpt::CcsdsEncoder enc[2];
+    hrpt::Puncture34 punct[2];       // AHRPT
     float I[64], Q[64];
     int64_t symN = 0, outN = 0;
     std::vector<float> tab;
@@ -125,6 +126,13 @@ struct Fy3Generator::Impl {
             int x, y;
             denc.push(hi, lo, x, y);
             if (c.swapIq) std::swap(x, y);
+            if (c.product == 0) {    // AHRPT: each rail's code punctured to 3/4
+                uint8_t o0[2], o1[2];
+                const int n = punct[0].push(x, o0);
+                punct[1].push(y, o1);
+                for (int k = 0; k < n; k++) { symI.push_back(o0[k] ? 1.f : -1.f); symQ.push_back(o1[k] ? 1.f : -1.f); }
+                continue;
+            }
             uint8_t a0, b0, a1, b1;
             enc[0].push(x, a0, b0);
             enc[1].push(y, a1, b1);

@@ -10,7 +10,7 @@
 //
 // Chain: DC block, blind IQ correction, mixed to 0 Hz, decimated, symbol rate measured when it is not set (the line at the symbol rate in the spectrum of
 // the signal's power), carrier found from the spectrum, root raised cosine, Gardner timing, a Costas loop with narrowing bandwidth, soft symbols scaled
-// by a slow level estimate (so a fade lowers the confidence); two independent K = 7 Viterbi decoders, the pair alignment and polarity found from the
+// by a slow level estimate (so a fade lowers the confidence); two independent K = 7 Viterbi decoders, the puncturing phase or pair alignment and polarity found from the
 // path metrics; the differential decoder; sync word; Reed-Solomon; virtual channels, instruments, pictures. Written to the engine's contract:
 // configure() once the sample rate is known, feed() from the analysis thread (never blocks), telemetry() and the setters from the interface thread.
 #pragma once

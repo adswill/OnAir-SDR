@@ -233,6 +233,8 @@ struct Fy3Receiver::Impl {
     int phaseAbs = 0;
     int8_t firstI = 0, firstQ = 0;
     bool haveFirst = false;
+    hrpt::Depuncture34 dep[2];           // AHRPT: each rail punctured to 3/4
+    bool depStarted = false;
     fy3::RailViterbi vit[2];
     uint32_t sr = 0;
     bool inFrame = false, inv = false, frameLock = false;
@@ -391,7 +393,7 @@ struct Fy3Receiver::Impl {
 
     void resetChain() {
         sbI.clear(); sbQ.clear(); sbI.reserve(kSearchSyms); sbQ.reserve(kSearchSyms);
-        holdSyms = 0; railLocked = false; haveFirst = false;
+        holdSyms = 0; railLocked = false; haveFirst = false; depStarted = false;
         vit[0].reset(); vit[1].reset();
         sr = 0; inFrame = false; frameLock = false; frameBits = 0; misses = 0; sinceFrame = 0;
         railQ[0] = railQ[1] = 0;
@@ -693,6 +695,7 @@ struct Fy3Receiver::Impl {
 
     // The pairing and polarity of each rail's code symbols from the path metrics, then the I / Q arrangement from the sync word in the decoded bits.
     void railSearch() {
+        if (prod == 0) { railSearchPunctured(); return; }
         const int N = (int)sbI.size();
         // Pairings that differ by a half turn (both symbols negated) decode the same code with the data complemented: the differential decoder takes
         // that out, so of the 8 symmetries only 4 are different, and with the 2 alignments the search has 8 hypotheses a rail.
@@ -752,6 +755,61 @@ struct Fy3Receiver::Impl {
             v.flush();
             bitsR[r] = v.out();
         }
+        const int bestH = findArrangement(bitsR);
+        if (bestH < 0) return;
+        char b[200];
+        snprintf(b, sizeof b, "code found (rails %d/%d, alignment %d, arrangement %d, metrics %.2f / %.2f)", bt[0], bt[1], ba, bestH, q[0], q[1]);
+        goLive(ba, bt[0], bt[1], bestH, (int)((bufStartAbs + ba) & 1));
+        say(b);
+    }
+
+    // AHRPT: each rail is the code punctured to 3/4. The code is the same upside down and the differential decoder takes care of how the
+    // rails lie, so all there is to find is which of four symbols a group of the puncturing starts on.
+    void decodeRail(const std::vector<int8_t>& rail, int p, fy3::RailViterbi& v, double& weight) const {
+        hrpt::Depuncture34 d;
+        weight = 0;
+        for (size_t k = (size_t)p; k < rail.size(); k++) {
+            int x, y;
+            weight += std::abs((int)rail[k]);
+            if (d.push(rail[k], x, y)) v.push(x, y);
+        }
+    }
+    void railSearchPunctured() {
+        const std::vector<int8_t>* rail[2] = {&sbI, &sbQ};
+        double sc[2][4];
+        for (int r = 0; r < 2; r++)
+            for (int p = 0; p < 4; p++) {
+                fy3::RailViterbi v;
+                double weight;
+                decodeRail(*rail[r], p, v, weight);
+                sc[r][p] = v.score() / std::max(1.0, weight);
+            }
+        int best = 0;
+        for (int p = 1; p < 4; p++) if (sc[0][p] + sc[1][p] > sc[0][best] + sc[1][best]) best = p;
+        double others = 0;
+        for (int p = 0; p < 4; p++) if (p != best) others += (sc[0][p] + sc[1][p]) / 3;
+        const double lead = (sc[0][best] + sc[1][best] - others) / 2;
+        railQ[0] = railQ[1] = (float)std::clamp(lead / 0.1, 0.0, 1.0);
+        if (getenv("FY3_DEBUG")) fprintf(stderr, "punctured rails: phase %d leads by %.4f\n", best, lead);
+        if (lead < 0.012) return;     // noise; the sync word below is the proof
+        std::vector<uint8_t> bitsR[2];
+        for (int r = 0; r < 2; r++) {
+            fy3::RailViterbi v;
+            double weight;
+            decodeRail(*rail[r], best, v, weight);
+            v.flush();
+            bitsR[r] = v.out();
+        }
+        const int h = findArrangement(bitsR);
+        if (h < 0) return;
+        char b[160];
+        snprintf(b, sizeof b, "code found (rate 3/4, puncturing phase %d, arrangement %d, lead %.3f)", best, h, lead);
+        goLive(best, 0, 0, h, (int)((bufStartAbs + best) & 3));
+        say(b);
+    }
+
+    // the sync word, twice a frame apart, in what the differential decoder makes of the two rails under each of its eight arrangements
+    static int findArrangement(const std::vector<uint8_t> (&bitsR)[2]) {
         const size_t M = std::min(bitsR[0].size(), bitsR[1].size());
         int bestH = -1, bestPairs = 0;
         for (int h = 0; h < 8; h++) {
@@ -779,31 +837,44 @@ struct Fy3Receiver::Impl {
                 for (size_t y = x + 1; y < hits.size(); y++) if (hits[y] - hits[x] == 8192) pairs++;
             if (pairs > bestPairs) { bestPairs = pairs; bestH = h; }
         }
-        if (bestH < 0) return;
-        // locked: the live chain from here on
-        railLocked = true; rail_a = ba; rail_t[0] = bt[0]; rail_t[1] = bt[1]; hyp = bestH;
-        phaseAbs = (int)((bufStartAbs + ba) & 1);
-        haveFirst = false;
+        return bestH;
+    }
+
+    // locked: the live chain from here on
+    void goLive(int ba, int t0, int t1, int bestH, int phase) {
+        railLocked = true; rail_a = ba; rail_t[0] = t0; rail_t[1] = t1; hyp = bestH;
+        phaseAbs = phase;
+        haveFirst = false; depStarted = false;
         vit[0].reset(); vit[1].reset();
         for (int h = 0; h < 8; h++) { dd[h].reset(); srW[h] = 0; confirm[h] = 0; lastHit[h] = 0; }
         bitCnt = 0;
         sr = 0; inFrame = false; frameLock = false; frameBits = 0; misses = 0; sinceFrame = 0;
         railSec = nowSec(); lastAsmSec = railSec;
-        tel.railLock = true; tel.railPhase[0] = bt[0] + 8 * ba; tel.railPhase[1] = bt[1] + 8 * ba; tel.diffMode = bestH;
-        char b[200];
-        snprintf(b, sizeof b, "code found (rails %d/%d, alignment %d, arrangement %d, metrics %.2f / %.2f)", bt[0], bt[1], ba, bestH, q[0], q[1]);
-        say(b);
+        tel.railLock = true; tel.railPhase[0] = t0 + 8 * ba; tel.railPhase[1] = t1 + 8 * ba; tel.diffMode = bestH;
     }
 
 
     void liveSymbol(int8_t i, int8_t q) {
         const int64_t k = symAbs - 1;
-        if ((int)(k & 1) == phaseAbs) { firstI = i; firstQ = q; haveFirst = true; return; }
-        if (!haveFirst) return;
-        haveFirst = false;
-        int oa, ob;
-        fy3::pairXform(rail_t[0], firstI, i, oa, ob); vit[0].push(oa, ob);
-        fy3::pairXform(rail_t[1], firstQ, q, oa, ob); vit[1].push(oa, ob);
+        if (prod == 0) {
+            if (!depStarted) {
+                if ((int)(k & 3) != phaseAbs) return;
+                depStarted = true;
+                dep[0].reset(); dep[1].reset();
+            }
+            int x0, y0, x1, y1;
+            const bool step = dep[0].push(i, x0, y0);
+            dep[1].push(q, x1, y1);
+            if (!step) return;
+            vit[0].push(x0, y0); vit[1].push(x1, y1);
+        } else {
+            if ((int)(k & 1) == phaseAbs) { firstI = i; firstQ = q; haveFirst = true; return; }
+            if (!haveFirst) return;
+            haveFirst = false;
+            int oa, ob;
+            fy3::pairXform(rail_t[0], firstI, i, oa, ob); vit[0].push(oa, ob);
+            fy3::pairXform(rail_t[1], firstQ, q, oa, ob); vit[1].push(oa, ob);
+        }
         auto& o0 = vit[0].out();
         auto& o1 = vit[1].out();
         const size_t n = std::min(o0.size(), o1.size());
@@ -1021,7 +1092,7 @@ struct Fy3Receiver::Impl {
     void supervise() {
         const double now = nowSec();
         if (railLocked && now - std::max(lastGoodSec, railSec) > 0.6) {
-            railLocked = false; frameLock = false; inFrame = false; haveFirst = false;
+            railLocked = false; frameLock = false; inFrame = false; haveFirst = false; depStarted = false;
             sbI.clear(); sbQ.clear(); holdSyms = 0;
             tel.railLock = false; tel.diffMode = -1;
             say("no frames: searching the code again");
