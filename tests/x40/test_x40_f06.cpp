@@ -72,9 +72,9 @@ int main() {
         const double low = c.centre - 500, high = c.centre + 500;
         auto t = x40gen::run(x40::F06, tones(keyed(bits, c.reversed ? high : low, c.reversed ? low : high), 200, c.l), c.l.fs, c.l.offset);
         const int got = found(allText(t, "Block"), want), heads = x40gen::countKind(t, "Header");
-        check(got >= (int)want.size() - 2, "F06", "blocks", got);
+        check(got >= (int)want.size() - 1, "F06", "blocks", got);
         check(heads == 2, "F06", "header rows", heads);
-        if (got < (int)want.size() - 2 || heads != 2) printf("case %d\n", (int)i);
+        if (got < (int)want.size() - 1 || heads != 2) printf("case %d\n", (int)i);
         if (i == 0) {
             const std::string all = allText(t, "Block");
             check(all.find("one bit corrected") != std::string::npos, "F06", "repair", 0);
