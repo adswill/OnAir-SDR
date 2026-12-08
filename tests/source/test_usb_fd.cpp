@@ -149,7 +149,15 @@ int main() {
         dev = nullptr;
         const int r = rtlfd::open(&dev, 0);   // the fake answers every control read with zeros: whatever comes of it, no crash
         printf("open on a silent fake: %d\n", r);
-        if (r == 0 && dev) rtlfd::close(dev);
+        CHECK(r == 0 && dev);                 // no tuner answers: the dongle opens for direct sampling
+        if (r == 0 && dev) {
+            // the model check is a comparison: non-zero only for the dongle's own two strings
+            char maker[256], other[] = "Blog V3", own[] = "Blog V4";
+            snprintf(maker, sizeof maker, "%s", v[0] ? v : "Blog V4");
+            CHECK(rtlfd::checkModel(dev, maker, own) != 0);
+            CHECK(rtlfd::checkModel(dev, maker, other) == 0);
+            rtlfd::close(dev);
+        }
         CHECK(rtlfd::open(&dev, 5) < 0);
 
         // the sample stream: transfers kept in flight, blocks of at least 64 KiB handed to the callback, the loop ending on cancel / unplug

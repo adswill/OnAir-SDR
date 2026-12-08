@@ -101,7 +101,7 @@ inline int setDirect(void* p, int m) { return D(p)->rtl->setDirectSampling(m); }
 inline int setBias(void* p, int on) { return D(p)->rtl->setBiasTee(on != 0); }
 inline int setPpm(void* p, int ppm) { return D(p)->rtl->setFreqCorrection(ppm); }
 inline int setOffset(void* p, int on) { return D(p)->rtl->setOffsetTuning(on != 0); }
-inline int checkModel(void* p, char* manufact, char* product) { return D(p)->rtl->checkDongleModel(manufact, product) == 1 ? 0 : -1; }   // librtlsdr's convention: 0 = the strings match
+inline int checkModel(void* p, char* manufact, char* product) { return D(p)->rtl->checkDongleModel(manufact, product); }   // non-zero (1) = both strings match
 // Samples are read on the bulk endpoint straight through the descriptor, not through the protocol object, so a retune on another thread
 // (control transfers through that object) does not race with the read.
 inline int readSync(void* p, void* buf, int len, int* got) {
