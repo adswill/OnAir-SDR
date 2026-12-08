@@ -140,8 +140,8 @@ bool aeroParseAdscGroups(const uint8_t* p, size_t n, AeroAdscMessage& out) {
         case 3: out.acks.push_back(p[i]); break;
         case 4: out.nacks.push_back({p[i], len >= 2 ? p[i + 1] : -1}); break;
         case 7: case 9: case 10: case 18: case 19: case 20:
-            // a later report in the same message wins only over an event report; the basic report is the one to show
-            if (!out.hasPos || out.posTag != 7) {
+            // one position is shown: an emergency report over any other, then the basic report, then the last event
+            if (!out.hasPos || tag == 9 || (out.posTag != 7 && out.posTag != 9)) {
                 out.hasPos = true;
                 out.posTag = tag;
                 out.lat = angle(b.get(21), 21, 90);
@@ -243,7 +243,7 @@ bool aeroDecodeAdsc(const std::string& text, bool uplink, AeroAdscMessage& out) 
     const uint8_t* bin = buf.data() + head;
     const size_t n = buf.size() - head - 2;
     if (out.disconnect) {
-        if (n >= 1) out.reason = bin[0];
+        if (n >= 1) out.reason = bin[0] >> 4;           // the high four bits; the low four are not part of the code
         out.complete = n >= 1;
         return true;
     }
@@ -259,7 +259,12 @@ std::string aeroDescribeAdsc(const AeroAdscMessage& m) {
     std::snprintf(b, sizeof b, "ADS-C %s from %s, ground %s, CRC %s%s\n", m.disconnect ? "disconnect" : m.uplink ? "uplink" : "report",
                   m.airReg.c_str(), m.groundAddr.c_str(), m.crcOk ? "good" : "FAILED", m.complete || m.uplink ? "" : ", groups cut short or unknown");
     s += b;
-    if (m.disconnect && m.reason >= 0) { std::snprintf(b, sizeof b, "  reason code %d\n", m.reason); s += b; }
+    if (m.disconnect && m.reason >= 0) {
+        const char* why = m.reason == 0 ? "no reason given" : m.reason == 1 ? "congestion" : m.reason == 2 ? "application not available" : m.reason == 8 ? "normal disconnect" : nullptr;
+        if (why) std::snprintf(b, sizeof b, "  reason: %s\n", why);
+        else std::snprintf(b, sizeof b, "  reason code %d\n", m.reason);
+        s += b;
+    }
     if (m.hasPos) {
         const char* acc[8] = {"navigation lost", "< 30 nm", "< 15 nm", "< 8 nm", "< 4 nm", "< 1 nm", "< 0.25 nm", "< 0.05 nm"};
         const int mm = int(m.timeSec) / 60;
@@ -295,7 +300,7 @@ std::string aeroDescribeAdsc(const AeroAdscMessage& m) {
     for (const auto& n : m.nacks) { std::snprintf(b, sizeof b, "  contract %d refused: %s\n", n.first, aeroAdscNackReason(n.second).c_str()); s += b; }
     std::string other;
     for (int t : m.tags)
-        if (t != 3 && t != 4 && !m.uplink && t != 7 && t != 9 && t != 10 && t != 12 && t != 13 && t != 14 && t != 15 && t != 16 && t != 17 && t != 18 && t != 19 && t != 20) {
+        if (t != 3 && t != 4 && !m.uplink && t != m.posTag && t != 12 && t != 13 && t != 14 && t != 15 && t != 16 && t != 17) {
             other += other.empty() ? "" : ", ";
             other += aeroAdscTagName(t);
         }
