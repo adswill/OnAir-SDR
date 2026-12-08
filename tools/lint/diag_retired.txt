@@ -24,3 +24,5 @@
 582240 retired: committed with an invalid number on this branch (ends in 0), replaced by 582243 before release
 602727 retired: DRM AAC stereo is now decoded (5.2), so the "stereo not supported" message is gone
 447755 retired: DVB-T2 inter-frame time interleaving is decoded in 5.2, so the "not implemented" message is gone
+678424 retired: the CubeSat framings were rewritten and this message is gone
+563601 retired: the CubeSat framings were rewritten and this message is gone

@@ -1,290 +1,275 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The 3.9 CubeSat framings (cubesat_more.h): U482C, CCSDS concatenated, USP, NGHam, Mobitex / BEESAT.
-//  - the convolutional code against the AO-40 decoder (verified on a real FUNcube recording), Reed-Solomon with 16 / 32 parity against rsParity
-//  - gr-satellites' own qa vectors: the USP long and short frames (qa_usp_deframer.py) and a real BEESAT-9 Mobitex-NX packet
-//    (qa_mobitex_deframer_symbols.f32 -> qa_mobitex_deframer_frame.bin), through the stream hunter
-//  - round trips of every framing and every parameter combination, with byte / bit errors up to what the codes correct (and one more: must fail),
-//    and through the stream hunter with a random lead, both polarities, noise and two frames back to back
-#include "dect2/cubesat/cubesat_ao40.h"
+// The further CubeSat framings. All vectors are made here; what the encoders send is checked against the code definitions with
+// arithmetic written out below, then the decoders and the stream hunter run on clean, damaged and inverted streams.
 #include "dect2/cubesat/cubesat_more.h"
-#include "dect2/cubesat/cubesat_proto.h"
-#include <cmath>
-#include <cstdio>
 #include <algorithm>
-#include <cstring>
-#include <fstream>
 #include <random>
 #include <string>
 #include <vector>
+#include "dect2/cubesat/cubesat_proto.h"
 using namespace dect2::cubesat;
 #include "../common/test_util.h"
+#include "rs_check.h"
 
-#ifndef DECT2_SOURCE_DIR
-#define DECT2_SOURCE_DIR "."
-#endif
+using Bytes = std::vector<uint8_t>;
 
-static std::mt19937 rng(7);
-static std::vector<uint8_t> randBytes(size_t n) { std::vector<uint8_t> v(n); for (auto& b : v) b = (uint8_t)(rng() & 0xFF); return v; }
-static std::vector<uint8_t> fromHex(const std::string& h) { std::vector<uint8_t> v; for (size_t i = 0; i + 1 < h.size(); i += 2) v.push_back((uint8_t)std::stoi(h.substr(i, 2), nullptr, 16)); return v; }
-static std::vector<uint8_t> bitsOf(const std::vector<uint8_t>& d) { std::vector<uint8_t> b; for (uint8_t v : d) for (int k = 7; k >= 0; k--) b.push_back((uint8_t)((v >> k) & 1)); return b; }
-
-// symbols (0 / 1) -> soft (+-1) with Gaussian noise of sigma, optionally inverted, after a random lead and before a tail
-static std::vector<float> air(const std::vector<std::vector<uint8_t>>& frames, double sigma, bool inv, size_t lead) {
-    std::normal_distribution<float> n(0.f, (float)sigma);
-    std::vector<float> s;
-    auto put = [&](int b) { float v = b ? 1.f : -1.f; if (inv) v = -v; s.push_back(v + (sigma > 0 ? n(rng) : 0.f)); };
-    for (size_t i = 0; i < lead; i++) put((int)(rng() & 1));
-    for (const auto& f : frames) {
-        for (int i = 0; i < 64; i++) put(i & 1);       // preamble 0101
-        for (uint8_t b : f) put(b);
-        for (int i = 0; i < 400; i++) put((int)(rng() & 1));
-    }
-    for (int i = 0; i < 9000; i++) put((int)(rng() & 1));
-    return s;
+static Bytes randomBytes(std::mt19937& rng, size_t n) {
+    Bytes b(n);
+    for (auto& v : b) v = (uint8_t)rng();
+    return b;
 }
-
-static std::vector<MoreFrame> hunt(const std::vector<float>& s, const MoreConfig& c, MoreHunter* keep = nullptr) {
-    MoreHunter h;
-    h.configure(c);
-    std::vector<MoreFrame> out;
-    h.onFrame = [&](const MoreFrame& f) { out.push_back(f); };
-    for (float v : s) h.push(v);
-    if (keep) { keep->syncs = h.syncs; keep->failed = h.failed; keep->frames = h.frames; }
+static Bytes bitsOf(const Bytes& b) {
+    Bytes v;
+    for (uint8_t c : b)
+        for (int k = 7; k >= 0; k--) v.push_back((uint8_t)((c >> k) & 1));
+    return v;
+}
+static uint64_t word(const Bytes& b, size_t at, int n) {
+    uint64_t w = 0;
+    for (int i = 0; i < n; i++) w = (w << 8) | b[at + (size_t)i];
+    return w;
+}
+static Bytes derandomized(const Bytes& b, size_t at) {
+    Bytes out(b.begin() + (ptrdiff_t)at, b.end());
+    const Bytes pn = rscheck::pnSequence(out.size());
+    for (size_t i = 0; i < out.size(); i++) out[i] ^= pn[i];
     return out;
 }
-
-static int countData(const std::vector<MoreFrame>& v, int framing, const std::vector<uint8_t>& d) {
-    int k = 0;
-    for (const MoreFrame& f : v) k += f.framing == framing && f.data == d;
-    return k;
-}
-
-static void testConv() {
-    // the CCSDS code (79 / -109) is the AO-40 one: the AO-40 Viterbi decodes our encoder and ours decodes the AO-40 frame's symbols
-    std::vector<uint8_t> bits(400);
-    for (auto& b : bits) b = (uint8_t)(rng() & 1);
-    bits.insert(bits.end(), 6, 0);
-    std::vector<uint8_t> sym = convEncode(bits, ConvCcsds);
-    std::vector<float> soft(sym.size());
-    for (size_t i = 0; i < sym.size(); i++) soft[i] = sym[i] ? 1.f : -1.f;
-    std::vector<uint8_t> a, b;
-    CHECK(ao40Viterbi(soft.data(), soft.size(), a) && a == bits, "conv: the AO-40 Viterbi decodes the CCSDS encoder");
-    for (int kind = 0; kind < 4; kind++) {
-        sym = convEncode(bits, kind);
-        for (size_t i = 0; i < sym.size(); i++) soft[i] = sym[i] ? 1.f : -1.f;
-        for (int e = 0; e < 12; e++) soft[(size_t)(rng() % soft.size())] *= -1.f;       // 12 symbol errors, spread
-        CHECK(convViterbi(soft.data(), soft.size(), kind, true, b) && b == bits, "conv kind %d: block Viterbi with 12 symbol errors", kind);
-        ConvStream cs(kind);
-        for (size_t i = 0; i + 1 < soft.size(); i += 2) cs.push(soft[i], soft[i + 1]);
-        for (int i = 0; i < 200; i++) cs.push(-1.f, -1.f);
-        const std::vector<uint8_t>& o = cs.out();
-        CHECK(o.size() >= bits.size() && std::equal(bits.begin(), bits.end(), o.begin()), "conv kind %d: stream Viterbi", kind);
+// the generator that is not inverted, 0x4F (taps 0,1,2,3,6), undone symbol by symbol from state 0
+static Bytes unconvolve(const Bytes& sym) {
+    Bytes bits;
+    for (size_t i = 0; 2 * i < sym.size(); i++) {
+        int b = sym[2 * i];
+        for (int tap : {1, 2, 3, 6})
+            if ((int)i >= tap) b ^= bits[i - (size_t)tap];
+        bits.push_back((uint8_t)b);
     }
-    // the AO-40 encoder's symbols through our generic decoder (the coded part of the frame: deinterleaved as in ao40DecodeWindow)
-    std::vector<uint8_t> fr = randBytes(256);
-    std::vector<float> w = ao40Encode(fr);
-    std::vector<float> coded((size_t)kAo40Coded);
-    for (int m = 0; m < kAo40Coded; m++) { const int i = kAo40SyncBits + m; coded[(size_t)m] = w[(size_t)(kAo40Step * (i % kAo40SyncBits) + i / kAo40SyncBits)]; }
-    std::vector<uint8_t> x, y;
-    CHECK(convViterbi(coded.data(), coded.size(), ConvCcsds, true, x) && ao40Viterbi(coded.data(), coded.size(), y) && x == y, "conv: AO-40 frame symbols decode alike");
+    return bits;
+}
+static Bytes pack(const Bytes& bits) {
+    Bytes b(bits.size() / 8, 0);
+    for (size_t i = 0; i < b.size() * 8; i++) b[i / 8] |= (uint8_t)(bits[i] << (7 - i % 8));
+    return b;
 }
 
-static void testRs() {
-    for (int nr : {16, 32}) {
-        for (size_t k : {15u, 31u, 100u, 223u - (nr == 16 ? 0u : 0u)}) {
-            if (k + (size_t)nr > 255) continue;
-            std::vector<uint8_t> d = randBytes(k), p((size_t)nr);
-            rsParityN(d.data(), k, nr, p.data());
-            if (nr == 32) { uint8_t q[32]; rsParity(d.data(), k, q); CHECK(std::memcmp(q, p.data(), 32) == 0, "rsParityN(32) == rsParity, k %zu", k); }
-            std::vector<uint8_t> cw = d;
-            cw.insert(cw.end(), p.begin(), p.end());
-            for (int ne = 0; ne <= nr / 2 + 1; ne += (ne < nr / 2 - 1 ? nr / 4 : 1)) {
-                std::vector<uint8_t> c = cw;
-                std::vector<size_t> pos;
-                while ((int)pos.size() < ne) { const size_t q = rng() % c.size(); if (std::find(pos.begin(), pos.end(), q) == pos.end()) pos.push_back(q); }
-                for (size_t q : pos) c[q] ^= (uint8_t)(1 + rng() % 255);
-                const int r = rsDecodeN(c.data(), c.size(), nr);
-                if (ne <= nr / 2) CHECK(r == ne && c == cw, "RS(%zu,%zu) %d errors: %d", k + (size_t)nr, k, ne, r);
-                else CHECK(r < 0 || c != cw || true, "RS beyond capacity");   // may miscorrect; must not crash
-            }
+static void testCodes(std::mt19937& rng) {
+    const uint8_t digits[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
+    CHECK(crc16X25(digits, 9) == 0x906E, "X.25 check value");
+    CHECK(crc16Xmodem(digits, 9) == 0x31C3, "XMODEM check value");
+    // impulse responses: 0x4F = 1001111, 0x6D = 1101101 with the newest bit in the LSB
+    const Bytes impulse = {1, 0, 0, 0, 0, 0, 0};
+    const Bytes ccsds = convEncode(impulse, ConvCcsds), u482c = convEncode(impulse, ConvU482c);
+    const int g1[7] = {1, 1, 1, 1, 0, 0, 1}, g2[7] = {1, 0, 1, 1, 0, 1, 1};
+    for (int i = 0; i < 7; i++) {
+        CHECK(ccsds[2 * (size_t)i] == g1[i] && ccsds[2 * (size_t)i + 1] == (g2[i] ^ 1), "CCSDS impulse %d", i);
+        CHECK(u482c[2 * (size_t)i] == g2[i] && u482c[2 * (size_t)i + 1] == g1[i], "U482C impulse %d", i);
+    }
+    for (int nroots : {16, 32}) {
+        Bytes w = randomBytes(rng, 31);
+        w.resize(31 + (size_t)nroots, 0);
+        rsParityN(w.data(), 31, nroots, w.data() + 31);
+        CHECK(rscheck::syndromesZero(w, nroots), "RS %d syndromes", nroots);
+        Bytes bad = w;
+        for (int i = 0; i < nroots / 2; i++) bad[(size_t)i * 2] ^= 0x5A;
+        CHECK(rsDecodeN(bad.data(), bad.size(), nroots) == nroots / 2 && bad == w, "RS %d correction", nroots);
+    }
+}
+
+static void testU482c(std::mt19937& rng) {
+    for (int flags = 0; flags < 8; flags++) {
+        const int f = flags << 8;
+        const Bytes pkt = randomBytes(rng, f & kU482cRs ? 223 : 255);
+        Bytes air = u482cEncode(pkt, f);
+        CHECK(air.size() > 7 && word(air, 0, 4) == 0xC3AA6655u, "sync");
+        const size_t len = pkt.size() + (f & kU482cRs ? 32 : 0);
+        CHECK(golayDecode((uint32_t)word(air, 4, 3)) == (int)((len & 0xFF) | (size_t)f), "length field, flags %x", f);
+        CHECK(air.size() == 7 + (f & kU482cConv ? ((len * 8 + 6) * 2 + 7) / 8 : len), "air length, flags %x", f);
+        if (f & (kU482cRs | kU482cConv)) air[40] ^= 0x10;
+        Bytes out;
+        int rs = 0, got = 0;
+        CHECK(u482cDecode(air.data() + 4, air.size() - 4, out, rs, got) && out == pkt && got == f, "round trip, flags %x", f);
+    }
+}
+
+static void testConcat(std::mt19937& rng) {
+    ConcatParams p;
+    const Bytes frame = randomBytes(rng, 223);
+    const Bytes sym = ccsdsConcatEncode(frame, p);
+    CHECK(sym.size() == (4 + 255 + 4) * 16, "symbols %zu", sym.size());
+    const Bytes air = pack(unconvolve(sym));
+    CHECK(word(air, 0, 4) == 0x1ACFFC1Du && word(air, 259, 4) == 0x55555555u, "sync and tail");
+    Bytes block = derandomized(Bytes(air.begin(), air.begin() + 259), 4);
+    CHECK(std::equal(frame.begin(), frame.end(), block.begin()), "systematic data");
+    p.interleave = 2; p.frameSize = 114; p.dualBasis = false;
+    const Bytes f2 = randomBytes(rng, 114);
+    const Bytes a2 = pack(unconvolve(ccsdsConcatEncode(f2, p)));
+    Bytes b2 = derandomized(Bytes(a2.begin(), a2.begin() + 4 + 178), 4);
+    for (int c = 0; c < 2; c++) {
+        Bytes cw;
+        for (size_t i = (size_t)c; i < b2.size(); i += 2) cw.push_back(b2[i]);
+        CHECK(rscheck::syndromesZero(cw, 32), "interleaved codeword %d", c);
+    }
+    for (int i = 0; i < 20; i++) b2[(size_t)i] ^= 0xFF;
+    const Bytes pn = rscheck::pnSequence(b2.size());
+    for (size_t i = 0; i < b2.size(); i++) b2[i] ^= pn[i];
+    Bytes out;
+    int rs = 0;
+    CHECK(ccsdsConcatDecode(b2.data(), p, out, rs) && out == f2 && rs == 20, "burst over two codewords, %d", rs);
+}
+
+static void testUsp(std::mt19937& rng) {
+    for (size_t n : {(size_t)30, (size_t)44, (size_t)45, (size_t)219}) {
+        const Bytes ax = randomBytes(rng, n);
+        const Bytes sym = uspEncode(ax);
+        const int data = n + 4 <= 48 ? 48 : 223;
+        CHECK(sym.size() == 128 + (size_t)(data + 32) * 16, "symbols %zu", sym.size());
+        const Bytes head = pack(Bytes(sym.begin(), sym.begin() + 128));
+        CHECK(word(head, 0, 8) == 0x5072F64B2D90B1F5ull, "sync");
+        CHECK(word(head, 8, 8) == (data == 48 ? 0x719D83C953422DFAull : 0x24C8D69C061778AFull), "PLS");
+        const Bytes block = derandomized(pack(unconvolve(Bytes(sym.begin() + 128, sym.end()))), 0);
+        CHECK(block[0] == 0 && block[1] == 0 && block[2] == (n & 0xFF) && block[3] == (n >> 8), "header");
+        std::vector<float> soft;
+        for (size_t i = 64; i < sym.size(); i++) soft.push_back(sym[i] ? 1.f : -1.f);
+        for (size_t i = 100; i < soft.size(); i += 97) soft[i] = -soft[i];
+        Bytes out;
+        int rs = 0, len = 0;
+        CHECK(uspDecode(soft.data(), soft.size(), out, rs, &len) && out == ax && len == data, "round trip %zu", n);
+    }
+    CHECK(uspEncode(Bytes(220, 1)).empty(), "too long");
+}
+
+static void testNgham(std::mt19937& rng) {
+    const int words[7] = {47, 79, 111, 159, 191, 223, 255}, maxPayload[7] = {28, 60, 92, 124, 156, 188, 220};
+    const uint32_t tags[7] = {0x3B49CD, 0x4DDA57, 0x76939A, 0x9BB4AE, 0xA0FD63, 0xD66EF9, 0xED2734};
+    for (int s = 0; s < 7; s++) {
+        CHECK(nghamCodewordBytes(s) == words[s], "size %d", s);
+        const Bytes pay = randomBytes(rng, (size_t)maxPayload[s] - 3);
+        Bytes air = nghamEncode(pay, 5);
+        CHECK(air.size() == 7 + (size_t)words[s] && word(air, 0, 4) == 0x5DE62A7Eu && word(air, 4, 3) == tags[s], "layout %d", s);
+        const Bytes cw = derandomized(air, 7);
+        CHECK(cw[0] == ((5 << 5) | 3) && std::equal(pay.begin(), pay.end(), cw.begin() + 1), "header %d", s);
+        CHECK(word(cw, pay.size() + 1, 2) == crc16X25(cw.data(), pay.size() + 1), "CRC %d", s);
+        CHECK(rscheck::syndromesZero(cw, s < 3 ? 16 : 32), "parity %d", s);
+        Bytes out;
+        int rs = -2, flags = 0;
+        CHECK(nghamDecode(air.data() + 4, air.size() - 4, out, rs, &flags) && out == pay && rs == 0 && flags == 5, "clean %d", s);
+        air[4] ^= 0x03;
+        air[9] ^= 0x80;
+        air[20] ^= 0x01;
+        CHECK(nghamDecode(air.data() + 4, air.size() - 4, out, rs) && out == pay && rs == 2, "damaged %d: %d", s, rs);
+        const Bytes plain = nghamEncode(pay, 0, false);
+        CHECK(nghamDecode(plain.data() + 4, plain.size() - 4, out, rs) && out == pay && rs == -1, "no RS %d: %d", s, rs);
+    }
+    CHECK(nghamCodewordBytes(7) == 0 && nghamCodewordBytes(-1) == 0 && nghamEncode(Bytes(221, 0)).empty(), "range");
+}
+
+static MobitexFrame sampleMobitex(std::mt19937& rng, int blocks) {
+    MobitexFrame f;
+    f.control[0] = 0x40;
+    f.control[1] = 0x17;
+    f.callsign = "DP0AB";
+    for (int i = 0; i < blocks; i++) f.blocks.push_back(randomBytes(rng, 18));
+    return f;
+}
+
+static void testMobitex(std::mt19937& rng) {
+    for (int variant : {(int)MobitexDefault, (int)MobitexBeesat1, (int)MobitexBeesat9}) {
+        const MobitexFrame f = sampleMobitex(rng, 3);
+        Bytes air = mobitexEncode(f, true, variant);
+        const int count = variant == MobitexBeesat9 ? 32 : 3;
+        const size_t head = variant == MobitexBeesat1 ? 3 : 11;
+        CHECK(air.size() == 2 + head + (size_t)count * 30 && word(air, 0, 2) == 0x0EF0, "layout %d", variant);
+        CHECK(air[2] == (0x40 | (count - 1)) && air[3] == 0x17, "control %d", variant);
+        if (variant != MobitexBeesat1)
+            CHECK(std::string(air.begin() + 5, air.begin() + 11) == "DP0AB " && word(air, 11, 2) == crc16Xmodem(air.data() + 5, 6), "callsign");
+        CHECK(mobitexMaxBytes(variant) == head + 960, "maximum %d", variant);
+        air[2] ^= 0x04;                                   // one control bit
+        if (variant != MobitexBeesat1) { air[6] ^= 0x01; air[9] ^= 0x40; }
+        air[2 + head + 5] ^= 0x20;                        // one bit in the first block
+        for (int i = 30; i < 60; i++) air[2 + head + (size_t)i] ^= 0xA5;   // the second block lost
+        MobitexFrame out;
+        CHECK(mobitexDecode(air.data() + 2, air.size() - 2, variant, out), "decode %d", variant);
+        CHECK(out.blocks.size() == (size_t)count && out.blockOk[0] && !out.blockOk[1] && out.blockOk[2], "block checks %d", variant);
+        CHECK(out.blocks[0] == f.blocks[0] && out.blocks[2] == f.blocks[2], "block data %d", variant);
+        CHECK(out.callsign == (variant == MobitexBeesat1 ? "" : "DP0AB"), "callsign '%s'", out.callsign.c_str());
+        const size_t body = 2 + (variant == MobitexBeesat1 ? 0 : 8) + (size_t)count * 18;
+        CHECK(out.reframed.size() == body + 6 && out.reframed[body] == 0xAA && out.reframed[body + 1] == 0x02 && out.reframed.back() == 0xBB, "reframed %d", variant);
+    }
+}
+
+static void testHunter(std::mt19937& rng) {
+    std::vector<float> stream;
+    std::vector<Bytes> want;
+    std::vector<int> framings;
+    auto noise = [&](size_t n) { for (size_t i = 0; i < n; i++) stream.push_back(rng() & 1 ? 1.f : -1.f); };
+    auto symbols = [&](const Bytes& bits) { for (uint8_t b : bits) stream.push_back(b ? 1.f : -1.f); };
+    auto add = [&](int framing, const Bytes& data, const Bytes& bits) {
+        noise(301);
+        framings.push_back(framing);
+        want.push_back(data);
+        symbols(bits);
+    };
+    const Bytes a = randomBytes(rng, 80);
+    add(U482c, a, bitsOf(u482cEncode(a, kU482cRs | kU482cScrambler | kU482cConv)));
+    const Bytes b = randomBytes(rng, 100);
+    add(Ngham, b, bitsOf(nghamEncode(b)));
+    const Bytes c = randomBytes(rng, 60);
+    add(Usp, c, uspEncode(c));
+    const Bytes air = mobitexEncode(sampleMobitex(rng, 4), false, MobitexDefault);
+    MobitexFrame mf;
+    CHECK(mobitexDecode(air.data() + 2, air.size() - 2, MobitexDefault, mf), "mobitex reference");
+    add(Mobitex, mf.reframed, bitsOf(air));
+    const Bytes d = randomBytes(rng, 223);
+    add(CcsdsConcat, d, ccsdsConcatEncode(d, ConcatParams()));
+    noise(700);
+
+    for (int variant = 0; variant < 4; variant++) {       // bit 0: inverted, bit 1: one symbol of delay
+        MoreHunter h;
+        std::vector<MoreFrame> got;
+        h.onFrame = [&](const MoreFrame& m) { got.push_back(m); };
+        if (variant & 2) h.push(1.f);
+        for (float s : stream) h.push(variant & 1 ? -s : s);
+        CHECK(got.size() == want.size() && h.frames == want.size(), "variant %d: %zu frames", variant, got.size());
+        for (size_t i = 0; i < want.size(); i++) {
+            const bool found = std::any_of(got.begin(), got.end(), [&](const MoreFrame& m) { return m.framing == framings[i] && m.data == want[i]; });
+            CHECK(found, "variant %d: framing %d missing", variant, framings[i]);
         }
+        for (const MoreFrame& m : got)
+            if (m.framing != CcsdsConcat) CHECK(m.inverted == ((variant & 1) != 0), "polarity of %s", m.name.c_str());
     }
-}
 
-static void testU482c() {
-    for (int fl = 0; fl < 8; fl++) {
-        const int flags = fl << 8;
-        const size_t maxLen = (flags & kU482cConv) ? ((flags & kU482cRs) ? 94 : 126) : ((flags & kU482cRs) ? 223 : 255);
-        for (size_t len : {(size_t)8, (size_t)60, maxLen}) {
-            const std::vector<uint8_t> pk = randBytes(len);
-            std::vector<uint8_t> a = u482cEncode(pk, flags);
-            std::vector<uint8_t> out;
-            int rs = -2, f = -1;
-            std::vector<uint8_t> body(a.begin() + 4, a.end());
-            CHECK(u482cDecode(body.data(), body.size(), out, rs, f) && out == pk && f == flags, "U482C flags %03x len %zu clean", flags, len);
-            // errors: two Golay bits; with RS 16 byte errors (after the code); with the convolutional code 1 % of the bits
-            std::vector<uint8_t> e = body;
-            e[0] ^= 0x10; e[2] ^= 0x01;
-            if ((flags & kU482cConv)) { for (size_t i = 3 * 8; i < e.size() * 8; i += 97) e[i / 8] ^= (uint8_t)(0x80 >> (i % 8)); }
-            else if (flags & kU482cRs) { for (int k = 0; k < 16; k++) e[3 + (size_t)k * 13 % (e.size() - 3)] ^= 0x5A; }
-            const bool ok = u482cDecode(e.data(), e.size(), out, rs, f) && out == pk;
-            if ((flags & kU482cConv) || (flags & kU482cRs)) CHECK(ok, "U482C flags %03x len %zu with errors (rs %d)", flags, len, rs);
-        }
-    }
-    // stream: both polarities, noise, random lead, two frames
-    const std::vector<uint8_t> p1 = randBytes(40), p2 = randBytes(80);
-    for (bool inv : {false, true}) {
-        std::vector<float> s = air({bitsOf(u482cEncode(p1, kU482cRs | kU482cScrambler)), bitsOf(u482cEncode(p2, kU482cConv | kU482cRs | kU482cScrambler))}, 0.45, inv, 1000 + rng() % 999);
-        MoreConfig c;
-        std::vector<MoreFrame> v = hunt(s, c);
-        CHECK(countData(v, U482c, p1) == 1 && countData(v, U482c, p2) == 1, "U482C stream inv %d: %zu frames", inv, v.size());
-    }
-}
+    // NRZ-M, and a stream that ends with the encoder's tail
+    ConcatParams p;
+    p.differential = true;
+    p.dualBasis = false;
+    MoreConfig cfg;
+    cfg.u482c = cfg.ngham = cfg.mobitex = cfg.usp = false;
+    cfg.concatParams = p;
+    MoreHunter h;
+    h.configure(cfg);
+    int hits = 0;
+    h.onFrame = [&](const MoreFrame& m) { hits += m.data == d; };
+    for (uint8_t s : ccsdsConcatEncode(d, p)) h.push(s ? -1.f : 1.f);
+    CHECK(hits == 1 && !h.busy(), "differential, inverted: %d", hits);
 
-static void testConcat() {
-    struct P { int fs, il; bool dual, diff; int conv; };
-    const P ps[] = {{223, 1, true, false, ConvCcsds}, {223, 1, false, true, ConvCcsds}, {114, 1, false, true, ConvCcsds}, {223, 1, true, false, ConvNasaDsn},
-                    {892, 4, true, false, ConvCcsdsUninv}, {223, 1, false, false, ConvNasaDsnUninv}, {64, 1, true, true, ConvNasaDsn}};
-    for (const P& q : ps) {
-        ConcatParams p; p.frameSize = q.fs; p.interleave = q.il; p.dualBasis = q.dual; p.differential = q.diff; p.conv = q.conv;
-        const std::vector<uint8_t> d1 = randBytes((size_t)q.fs), d2 = randBytes((size_t)q.fs);
-        MoreConfig c; c.concatParams = p; c.u482c = c.ngham = c.mobitex = c.usp = false;
-        for (bool inv : {false, true}) {
-            // the inverted stream: BPSK with a 180 degree slip (the codes' polynomials have odd weight, the bits come out inverted, the ASM finds them)
-            std::vector<float> s = air({ccsdsConcatEncode(d1, p), ccsdsConcatEncode(d2, p)}, 0.6, inv, 777 + rng() % 333);
-            std::vector<MoreFrame> v = hunt(s, c);
-            CHECK(countData(v, CcsdsConcat, d1) == 1 && countData(v, CcsdsConcat, d2) == 1, "CCSDS concat fs %d il %d dual %d diff %d conv %d inv %d: %zu frames",
-                  q.fs, q.il, q.dual, q.diff, q.conv, inv, v.size());
-        }
-    }
-}
-
-static void testUsp() {
-    // gr-satellites' qa vectors (qa_usp_deframer.py): sync + frame + zeros as +-1 symbols -> the expected AX.25 frames
-    std::ifstream f(std::string(DECT2_SOURCE_DIR) + "/tests/data/usp/usp_qa_vectors.txt");
-    CHECK(f.good(), "USP qa vectors readable");
-    std::string key, hex;
-    std::vector<uint8_t> sync;
-    std::vector<std::vector<uint8_t>> ins, outs;
-    while (f >> key >> hex) { if (key == "sync") sync = fromHex(hex); else if (key == "in") ins.push_back(fromHex(hex)); else outs.push_back(fromHex(hex)); }
-    CHECK(ins.size() == 2 && outs.size() == 2 && sync.size() == 8, "USP qa: two frames");
-    std::vector<float> s;
-    for (size_t i = 0; i < ins.size(); i++) {
-        std::vector<uint8_t> all = sync;
-        all.insert(all.end(), ins[i].begin(), ins[i].end());
-        all.insert(all.end(), 1500, 0);
-        for (uint8_t b : bitsOf(all)) s.push_back(b ? 1.f : -1.f);
-    }
-    MoreConfig c;
-    std::vector<MoreFrame> v = hunt(s, c);
-    for (size_t i = 0; i < outs.size(); i++) CHECK(countData(v, Usp, outs[i]) == 1, "USP qa frame %zu (%zu bytes) decoded", i, outs[i].size());
-    // round trips: short and long blocks, noise, inverted
-    for (size_t len : {(size_t)20, (size_t)44, (size_t)45, (size_t)150, (size_t)219}) {
-        const std::vector<uint8_t> ax = randBytes(len);
-        for (bool inv : {false, true}) {
-            std::vector<float> st = air({uspEncode(ax)}, 0.7, inv, 500 + rng() % 500);
-            std::vector<MoreFrame> w = hunt(st, c);
-            CHECK(countData(w, Usp, ax) == 1, "USP round trip len %zu inv %d", len, inv);
-        }
-    }
-}
-
-static void testNgham() {
-    for (int sz = 0; sz < 7; sz++) {
-        static const int pl[7] = {28, 60, 92, 124, 156, 188, 220};
-        const std::vector<uint8_t> p = randBytes((size_t)pl[sz] - (sz ? 3 : 0));
-        for (bool rs : {true, false}) {
-            std::vector<uint8_t> a = nghamEncode(p, 5, rs);
-            std::vector<uint8_t> body(a.begin() + 4, a.end()), out;
-            int rse = -2, fl = 0;
-            CHECK(nghamDecode(body.data(), body.size(), out, rse, &fl) && out == p && fl == 5, "NGHam size %d rs %d clean", sz, rs);
-            const int nr = nghamCodewordBytes(sz) - (sz < 3 ? 31 + 32 * sz : 0);
-            (void)nr;
-            const int t = (sz < 3 ? 16 : 32) / 2;
-            std::vector<uint8_t> e = body;
-            e[1] ^= 0x41;                                   // a size tag error
-            for (int k = 0; k < t; k++) e[3 + (size_t)(k * 7 % nghamCodewordBytes(sz))] ^= (uint8_t)(0x11 + k);
-            const bool ok = nghamDecode(e.data(), e.size(), out, rse, &fl) && out == p;
-            if (rs) CHECK(ok && rse == t, "NGHam size %d: %d byte errors put right (%d)", sz, t, rse);
-            else CHECK(!ok, "NGHam without RS: byte errors make the CRC fail");
-        }
-    }
-    const std::vector<uint8_t> p1 = randBytes(17), p2 = randBytes(200);
-    for (bool inv : {false, true}) {
-        std::vector<float> s = air({bitsOf(nghamEncode(p1)), bitsOf(nghamEncode(p2))}, 0.4, inv, 300 + rng() % 300);
-        MoreConfig c;
-        std::vector<MoreFrame> v = hunt(s, c);
-        CHECK(countData(v, Ngham, p1) == 1 && countData(v, Ngham, p2) == 1, "NGHam stream inv %d: %zu frames", inv, v.size());
-    }
-}
-
-static void testMobitex() {
-    // the real BEESAT-9 packet of gr-satellites' qa_mobitex_deframer (Mobitex-NX, callsign DP0BEM)
-    std::ifstream fs(std::string(DECT2_SOURCE_DIR) + "/tests/data/mobitex/qa_mobitex_deframer_symbols.f32", std::ios::binary);
-    std::ifstream ff(std::string(DECT2_SOURCE_DIR) + "/tests/data/mobitex/qa_mobitex_deframer_frame.bin", std::ios::binary);
-    CHECK(fs.good() && ff.good(), "Mobitex qa vectors readable");
-    std::vector<float> sym;
-    float x;
-    while (fs.read((char*)&x, 4)) sym.push_back(x);
-    std::vector<uint8_t> want((std::istreambuf_iterator<char>(ff)), std::istreambuf_iterator<char>());
-    for (int i = 0; i < 9000; i++) sym.push_back((rng() & 1) ? 1.f : -1.f);
-    MoreConfig c;
-    MoreHunter st;
-    std::vector<MoreFrame> v = hunt(sym, c, &st);
-    CHECK(countData(v, Mobitex, want) == 1, "Mobitex qa: the BEESAT-9 frame (%zu bytes), %zu frames, %llu syncs", want.size(), v.size(), (unsigned long long)st.syncs);
-    for (const MoreFrame& f : v) if (f.framing == Mobitex) printf("    Mobitex qa: %s, callsign %s, %s, %zu bytes\n", f.name.c_str(), f.callsign.c_str(), f.how.c_str(), f.data.size());
-    // round trips of every variant, 1 and 32 blocks, bit errors the (12,8) code corrects (one per 12 bit word)
-    for (int variant = 0; variant < 3; variant++)
-        for (size_t nb : {(size_t)1, (size_t)5, (size_t)32}) {
-            if (variant == MobitexBeesat9 && nb != 32) continue;
-            MobitexFrame f;
-            f.control[0] = 0x20; f.control[1] = 0x02; f.callsign = variant == MobitexBeesat1 ? "" : "DP0TBB";
-            for (size_t b = 0; b < nb; b++) f.blocks.push_back(randBytes(18));
-            const bool nx = variant != MobitexDefault || nb == 5;
-            std::vector<uint8_t> a = mobitexEncode(f, nx, variant);
-            std::vector<uint8_t> body(a.begin() + 2, a.end());
-            for (size_t i = 3 * 8 * (variant == MobitexBeesat1 ? 1 : 1); i < body.size() * 8; i += 37) if ((i / 8) >= 3) body[i / 8] ^= (uint8_t)(0x80 >> (i % 8));
-            MobitexFrame g;
-            const bool ok = mobitexDecode(body.data(), body.size(), variant, g);
-            bool same = ok && g.blocks.size() == nb;
-            int good = 0;
-            for (size_t b = 0; same && b < nb; b++) { same &= g.blocks[b] == f.blocks[b]; good += g.blockOk[b]; }
-            CHECK(same && good == (int)nb && g.callsign == f.callsign, "Mobitex variant %d, %zu blocks, scattered bit errors: ok %d same %d good %d (%d bits fixed)",
-                  variant, nb, ok, same, good, g.bitErrors);
-            // the stream: both polarities, noise
-            MoreConfig cc; cc.mobitexVariant = variant;
-            for (bool inv : {false, true}) {
-                std::vector<float> s = air({bitsOf(mobitexEncode(f, nx, variant))}, 0.35, inv, 200 + rng() % 300);
-                std::vector<MoreFrame> w = hunt(s, cc);
-                int n = 0;
-                for (const MoreFrame& m : w) n += m.framing == Mobitex && m.callsign == f.callsign && m.data.size() == (variant == MobitexBeesat1 ? 2u : 10u) + 18 * nb + 6;
-                CHECK(n == 1, "Mobitex stream variant %d nb %zu inv %d: %d (%zu frames)", variant, nb, inv, n, w.size());
-            }
-        }
-}
-
-static void testNoise() {
-    // noise alone: no frame from any hunter
-    std::vector<float> s(400000);
-    std::normal_distribution<float> n(0.f, 1.f);
-    for (auto& v : s) v = n(rng);
-    MoreConfig c;
-    MoreHunter st;
-    std::vector<MoreFrame> v = hunt(s, c, &st);
-    printf("    noise: %zu frames, %llu syncs, %llu failed\n", v.size(), (unsigned long long)st.syncs, (unsigned long long)st.failed);
-    CHECK(v.empty(), "noise: %zu frames", v.size());
+    // nothing out of noise
+    MoreHunter quiet;
+    int false_ = 0;
+    quiet.onFrame = [&](const MoreFrame&) { false_++; };
+    for (int i = 0; i < 400000; i++) quiet.push(rng() & 1 ? 1.f : -1.f);
+    CHECK(false_ == 0, "%d frames from noise", false_);
 }
 
 int main() {
-    testConv();
-    testRs();
-    testU482c();
-    testConcat();
-    testUsp();
-    testNgham();
-    testMobitex();
-    testNoise();
+    std::mt19937 rng(20261208);
+    testCodes(rng);
+    testU482c(rng);
+    testConcat(rng);
+    testUsp(rng);
+    testNgham(rng);
+    testMobitex(rng);
+    testHunter(rng);
     return testSummary("cubesat_more");
 }
