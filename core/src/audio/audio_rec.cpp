@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/audio/clip_min.h"
 #include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/audio/audio_rec.h"
@@ -54,6 +55,16 @@ struct AudioRecorder::Impl {
     std::vector<int16_t> pcm;
     std::deque<std::vector<float>> pre;
     bool gateOpen = false; double closedFor = 0;
+    // the transmission in the current clip, for the short-clip rule (frames from the first sound to the last, so no pre-roll or hang)
+    bool inClip = false, existed = false;
+    uint64_t clipPos = 0, soundEnd = 0;
+    std::string lastKept;
+    bool isClip() const { return (o.gated && o.split) || o.autoClip; }
+    void count(size_t n, bool sound) {
+        if (sound && !inClip) { inClip = true; clipPos = 0; soundEnd = 0; }
+        clipPos += n;
+        if (sound) soundEnd = clipPos;
+    }
     // stats (any thread)
     std::atomic<uint64_t> frames{0}, closedBytes{0}, liveBytes{0};
     std::atomic<int> files{0}, statRate{0}, statCh{0};
@@ -84,7 +95,11 @@ struct AudioRecorder::Impl {
         bool st = stereoLatched;
         if (!st) for (size_t i = 0; i + 1 < pend.size(); i += 2) if (std::fabs(pend[i] - pend[i + 1]) > 1e-3f) { st = true; break; }
         ch = st ? 2 : 1;
-        const std::string p = nthPath(++fileN);
+        std::string p = nthPath(++fileN);
+        std::error_code xe;
+        if (dect2::clipmin::seconds() > 0 && o.gated && o.split)   // a clip that may be dropped never takes the name of a file already there
+            while (fileN < 100000 && std::filesystem::exists(dect2::u8file(p), xe)) p = nthPath(++fileN);
+        existed = std::filesystem::exists(dect2::u8file(p), xe);
         f = dect2::u8fopen(p, "wb");   // p is UTF-8: the same helper as the IQ recorder
         if (!f) { DIAG(861412, "The audio recording file %s could not be created, so the recording stops.", p.c_str()); fail("cannot write " + p); return; }
         std::vector<std::string> tags;
@@ -117,15 +132,25 @@ struct AudioRecorder::Impl {
     }
     void closeFile() {
         if (!f && !pend.empty() && !failed.load()) openFile();
-        if (!f) { pend.clear(); return; }
+        if (!f) { pend.clear(); inClip = false; return; }
         flushPend();
         if (!f) return;
         if (o.format == AudioRecFormat::Flac) flac.finish();
         else if (o.format == AudioRecFormat::Mp3) mp3.finish();
         else { fflush(f); fseek(f, 0, SEEK_SET); wavHeader(); fseek(f, 0, SEEK_END); }
         fflush(f);
-        closedBytes.fetch_add(fileSize()); liveBytes = 0;
+        const uint64_t size = fileSize();
+        liveBytes = 0;
         fclose(f); f = nullptr;
+        const bool drop = isClip() && !existed && !failed.load() && rate > 0 && dect2::clipmin::tooShort((double)soundEnd / rate);
+        inClip = false;
+        std::string p;
+        { std::lock_guard<std::mutex> lk(statMu); p = path; }
+        if (!drop) { closedBytes.fetch_add(size); lastKept = p; return; }
+        std::error_code ec;
+        dect2::saveRemove(dect2::u8file(p), ec);
+        files.fetch_sub(1); frames.fetch_sub(std::min<uint64_t>(frames.load(), fileFrames));
+        std::lock_guard<std::mutex> lk(statMu); path = lastKept;
     }
     void flushPend() {
         if (!f || pend.empty()) return;
@@ -161,18 +186,20 @@ struct AudioRecorder::Impl {
     void block(const std::vector<float>& blk) {
         const size_t n = blk.size() / 2;
         const double dur = (double)n / rate;
-        if (!o.gated) { gateOpen = true; statGate = true; emit(blk); return; }
+        if (!o.gated) { gateOpen = true; statGate = true; count(n, true); emit(blk); return; }
         double s = 0;
         for (float x : blk) s += (double)x * x;
         const double db = 10 * std::log10(s / (double)blk.size() + 1e-12);
         if (db >= o.gateDb) {
             if (!gateOpen) { gateOpen = true; statGate = true; for (auto& b : pre) emit(b); pre.clear(); }
             closedFor = 0;
+            count(n, true);
             emit(blk);
             return;
         }
         if (gateOpen) {
             closedFor += dur;
+            count(n, false);
             emit(blk);   // the hang
             if (closedFor > o.hangSec) { gateOpen = false; statGate = false; }
             return;
@@ -253,6 +280,7 @@ bool AudioRecorder::start(const std::string& path, const AudioRecOptions& o, std
     if (s.ring.empty()) s.ring.assign(kRingFrames * 2, 0.f);
     s.w = 0; s.r = 0; s.owner = nullptr; s.lastMs = 0; s.ringRate = 0; s.wantRate = 0; s.dropped = 0;
     s.f = nullptr; s.rate = 0; s.ch = 1; s.fileN = 0; s.stereoLatched = false; s.pend.clear(); s.pre.clear(); s.gateOpen = false; s.closedFor = 0;
+    s.inClip = false; s.existed = false; s.clipPos = 0; s.soundEnd = 0; s.lastKept.clear();
     s.failed = false; s.frames = 0; s.closedBytes = 0; s.liveBytes = 0; s.files = 0; s.statRate = 0; s.statCh = 0; s.statGate = !o.gated;
     { std::lock_guard<std::mutex> lk(s.statMu); s.path = path; s.error.clear(); }
     s.stopReq = false;

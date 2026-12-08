@@ -948,6 +948,7 @@ void Engine::autoSelect(const RxTelemetry& t, bool tLocked) {
                 placeReceiverAsPrimary(activeStd_.load());
             }
             resetReceiver(activeStd_.load());
+            if (lastDev_.kind != DeviceInfo::File) placeReceiverAsPrimary(activeStd_.load(), false);   // it may have missed retunes while idle
             for (auto& q : modeSeq_) q = 0;   // the fresh receiver numbers its reports from 0 again
         }
         autoMark_ = lastLockSec_ = now;

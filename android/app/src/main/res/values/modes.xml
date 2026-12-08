@@ -1743,7 +1743,7 @@
         <item>mdc1200 mdc 1200 motorola unit id ptt id selcall signalling radio id</item>
         <item>wireless microphone mic radio mic sennheiser shure in ear monitor iem pmse uhf 470 694 823 863 902 theatre stage tv band finder vhf 173.8 175.0 174 216 169 171</item>
         <item>fleetsync kenwood fleet sync ani unit id selcall signalling radio id ffsk</item>
-        <item>ham amateur repeater fm 2m 70cm 144 145 146 147 430 433 438 440 442 offset shift tone ctcss pl dcs calling 145.500 146.520 simplex</item>
+        <item>ham amateur repeater fm 2m 70cm 144 145 146 147 430 433 438 440 442 offset shift tone ctcss pl dcs calling 145.500 146.520 simplex dmr digital voice</item>
         <item>hfgcs hf global communications system skyking eam emergency action message volmet shannon gander new york raf military one aviation weather hf usb 4724 8992 11175 15016 mars</item>
         <item>fanet skytraxx paraglider hang glider lora sf7 868 flarm ogn</item>
         <item>ogn open glider network ogntp tracker flarm glider ldpc 868</item>

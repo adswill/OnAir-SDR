@@ -66,6 +66,17 @@ TuneSettings Engine::hwTune(const TuneSettings& t) const {
     return r;
 }
 
+// The one place a running receiver learns a new frequency: it goes through placeReceiver(), as start() and a second mode do. A receiver
+// that names or picks channels by frequency needs its setter there (tests/engine/check_retune_placement.py fails otherwise).
+void Engine::followRetune(const TuneSettings& tune, bool moved) {
+    if (lastDev_.kind == DeviceInfo::File) { rxWs_.setDialHz(tune.centerHz); rxZw_.setDialHz(tune.centerHz); return; }   // a recording's centre does not move
+    const int m = stdMode_.load();
+    const int a = m == 0 ? activeStd_.load() : activeStdFor(m);
+    // a retune that does not move (the gain, the AGC) leaves the receiver alone, unless the mode changed since it was last placed
+    if (!moved && (a == placedAct_.load() || a == secAct_.load())) return;
+    placeReceiverAsPrimary(a, false);
+}
+
 bool Engine::retune(const TuneSettings& tune) {
     std::lock_guard<std::recursive_mutex> ctl(engineControlMutex());   // the tuning thread and the UI's start / stop take turns
     if (!src_) { DIAG_DEBUG(913103, "A retune was requested while no radio is open, so it is ignored."); return false; }
@@ -84,34 +95,8 @@ bool Engine::retune(const TuneSettings& tune) {
     // a retune that does not move (the gain, the AGC) leaves a second mode's receiver alone: placing it again would restart it
     const bool moved = std::fabs(oldCentre - tune.centerHz) > 0.5;
     { const double wc_ = lastDev_.kind != DeviceInfo::File ? wideSpanCentreHz(radioTune(tune).centerHz, offHz_.load()) : fileCentreHz_.load();   /* offset tuning: the samples are mixed back to the channel centre */ wide_.setCenterHz(wc_); wideAllCentre_.store(wc_); }
-    if (lastDev_.isRadio()) rxAis_.setCenterHz(radioTune(tune).centerHz);   // AIS: the four channels are placed by their own frequencies
-    if (moved || secAct_.load() < 0) {
-        if (lastDev_.kind != DeviceInfo::File) { rxIono_.setCenterHz(radioTune(tune).centerHz); rxAcars_.setCenterHz(radioTune(tune).centerHz); rxAirband_.setCenterHz(radioTune(tune).centerHz); rxVdl2_.setCenterHz(radioTune(tune).centerHz); rxIsm_.setCenterHz(radioTune(tune).centerHz); rxVor_.setCenterHz(radioTune(tune).centerHz); rxCell_.setCenterHz(radioTune(tune).centerHz); rxHfdl_.setCenterHz(radioTune(tune).centerHz); rxGsmr_.setCenterHz(radioTune(tune).centerHz); rxTetra_.setCenterHz(radioTune(tune).centerHz); rxOrb_.setCenterHz(radioTune(tune).centerHz); rxAle_.setDialHz(tune.centerHz); rxBle_.setCenterHz(radioTune(tune).centerHz); }
-        if (lastDev_.kind != DeviceInfo::File) { rxHfdig_.setDialHz(tune.centerHz); rxSw_.setDialHz(tune.centerHz); rxCube_.setDialHz(tune.centerHz); rxGs_.setDialHz(tune.centerHz); rxVdes_.setDialHz(tune.centerHz); rxTime_.setDialHz(tune.centerHz); rxWifi_.setCenterHz(radioTune(tune).centerHz); rxAcars_.setCenterHz(radioTune(tune).centerHz); rxAirband_.setCenterHz(radioTune(tune).centerHz); rxVdl2_.setCenterHz(radioTune(tune).centerHz); rxIsm_.setCenterHz(radioTune(tune).centerHz); rxVor_.setCenterHz(radioTune(tune).centerHz); rxCell_.setCenterHz(radioTune(tune).centerHz); rxHfdl_.setCenterHz(radioTune(tune).centerHz); rxGsmr_.setCenterHz(radioTune(tune).centerHz); rxTetra_.setCenterHz(radioTune(tune).centerHz); rxOrb_.setCenterHz(radioTune(tune).centerHz); rxAle_.setDialHz(tune.centerHz); rxBle_.setCenterHz(radioTune(tune).centerHz); rxQo100_.setCenterHz(radioTune(tune).centerHz); }
-        if (lastDev_.kind != DeviceInfo::File) { rxRid_.setCenterHz(radioTune(tune).centerHz); rxWifi_.setCenterHz(radioTune(tune).centerHz); rxAcars_.setCenterHz(radioTune(tune).centerHz); rxAirband_.setCenterHz(radioTune(tune).centerHz); rxVdl2_.setCenterHz(radioTune(tune).centerHz); rxIsm_.setCenterHz(radioTune(tune).centerHz); rxVor_.setCenterHz(radioTune(tune).centerHz); rxCell_.setCenterHz(radioTune(tune).centerHz); rxHfdl_.setCenterHz(radioTune(tune).centerHz); rxGsmr_.setCenterHz(radioTune(tune).centerHz); rxTetra_.setCenterHz(radioTune(tune).centerHz); rxOrb_.setCenterHz(radioTune(tune).centerHz); rxAle_.setDialHz(tune.centerHz); rxBle_.setCenterHz(radioTune(tune).centerHz); rxQo100_.setCenterHz(radioTune(tune).centerHz); }
-        if (lastDev_.kind != DeviceInfo::File) { rxWifi_.setCenterHz(radioTune(tune).centerHz); rxNr_.setCenterHz(radioTune(tune).centerHz); rxAcars_.setCenterHz(radioTune(tune).centerHz); rxAirband_.setCenterHz(radioTune(tune).centerHz); rxVdl2_.setCenterHz(radioTune(tune).centerHz); rxIsm_.setCenterHz(radioTune(tune).centerHz); rxVor_.setCenterHz(radioTune(tune).centerHz); rxCell_.setCenterHz(radioTune(tune).centerHz); rxHfdl_.setCenterHz(radioTune(tune).centerHz); rxGsmr_.setCenterHz(radioTune(tune).centerHz); rxTetra_.setCenterHz(radioTune(tune).centerHz); rxOrb_.setCenterHz(radioTune(tune).centerHz); rxAle_.setDialHz(tune.centerHz); rxBle_.setCenterHz(radioTune(tune).centerHz); rxQo100_.setCenterHz(radioTune(tune).centerHz); }
-        if (lastDev_.kind != DeviceInfo::File) { rxZb_.setCenterHz(radioTune(tune).centerHz); rxTh_.setCenterHz(radioTune(tune).centerHz); }
-        if (lastDev_.kind != DeviceInfo::File) rxNb_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxHl_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxEspnow_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxWs_.setCenterHz(radioTune(tune).centerHz);
-        rxWs_.setDialHz(tune.centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxFpv_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxZw_.setCenterHz(radioTune(tune).centerHz);
-        rxZw_.setDialHz(tune.centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxThuraya_.setDialFreqHz(tune.centerHz);   // Thuraya: carrier numbers
-        if (lastDev_.kind != DeviceInfo::File) rxDtr_.setDialFreqHz(tune.centerHz);   // DTR: which grid channels are in view
-        if (lastDev_.kind != DeviceInfo::File) rxCd_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxWmb_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxDw_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxMs_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxGd_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxBt_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxSb_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxSatd_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxIsdbs_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxC2_.setCenterHz(radioTune(tune).centerHz);
-    }
+    if (lastDev_.isRadio()) rxAis_.setCenterHz(radioTune(tune).centerHz);   // AIS runs beside other modes: it follows in all of them
+    followRetune(tune, moved);
     refreshSecondary(moved);
     return true;
 }
@@ -159,34 +144,8 @@ bool Engine::retuneReset(const TuneSettings& tune) {
     // a retune that does not move (the gain, the AGC) leaves a second mode's receiver alone: placing it again would restart it
     const bool moved = std::fabs(oldCentre - tune.centerHz) > 0.5;
     { const double wc_ = lastDev_.kind != DeviceInfo::File ? wideSpanCentreHz(radioTune(tune).centerHz, offHz_.load()) : fileCentreHz_.load();   /* offset tuning: the samples are mixed back to the channel centre */ wide_.setCenterHz(wc_); wideAllCentre_.store(wc_); }
-    if (lastDev_.isRadio()) rxAis_.setCenterHz(radioTune(tune).centerHz);   // AIS: the four channels are placed by their own frequencies
-    if (moved || secAct_.load() < 0) {
-        if (lastDev_.kind != DeviceInfo::File) { rxIono_.setCenterHz(radioTune(tune).centerHz); rxAcars_.setCenterHz(radioTune(tune).centerHz); rxAirband_.setCenterHz(radioTune(tune).centerHz); rxVdl2_.setCenterHz(radioTune(tune).centerHz); rxIsm_.setCenterHz(radioTune(tune).centerHz); rxVor_.setCenterHz(radioTune(tune).centerHz); rxCell_.setCenterHz(radioTune(tune).centerHz); rxHfdl_.setCenterHz(radioTune(tune).centerHz); rxGsmr_.setCenterHz(radioTune(tune).centerHz); rxTetra_.setCenterHz(radioTune(tune).centerHz); rxOrb_.setCenterHz(radioTune(tune).centerHz); rxAle_.setDialHz(tune.centerHz); rxBle_.setCenterHz(radioTune(tune).centerHz); }
-        if (lastDev_.kind != DeviceInfo::File) { rxHfdig_.setDialHz(tune.centerHz); rxSw_.setDialHz(tune.centerHz); rxCube_.setDialHz(tune.centerHz); rxGs_.setDialHz(tune.centerHz); rxVdes_.setDialHz(tune.centerHz); rxTime_.setDialHz(tune.centerHz); rxWifi_.setCenterHz(radioTune(tune).centerHz); rxAcars_.setCenterHz(radioTune(tune).centerHz); rxAirband_.setCenterHz(radioTune(tune).centerHz); rxVdl2_.setCenterHz(radioTune(tune).centerHz); rxIsm_.setCenterHz(radioTune(tune).centerHz); rxVor_.setCenterHz(radioTune(tune).centerHz); rxCell_.setCenterHz(radioTune(tune).centerHz); rxHfdl_.setCenterHz(radioTune(tune).centerHz); rxGsmr_.setCenterHz(radioTune(tune).centerHz); rxTetra_.setCenterHz(radioTune(tune).centerHz); rxOrb_.setCenterHz(radioTune(tune).centerHz); rxAle_.setDialHz(tune.centerHz); rxBle_.setCenterHz(radioTune(tune).centerHz); rxQo100_.setCenterHz(radioTune(tune).centerHz); }
-        if (lastDev_.kind != DeviceInfo::File) { rxRid_.setCenterHz(radioTune(tune).centerHz); rxWifi_.setCenterHz(radioTune(tune).centerHz); rxAcars_.setCenterHz(radioTune(tune).centerHz); rxAirband_.setCenterHz(radioTune(tune).centerHz); rxVdl2_.setCenterHz(radioTune(tune).centerHz); rxIsm_.setCenterHz(radioTune(tune).centerHz); rxVor_.setCenterHz(radioTune(tune).centerHz); rxCell_.setCenterHz(radioTune(tune).centerHz); rxHfdl_.setCenterHz(radioTune(tune).centerHz); rxGsmr_.setCenterHz(radioTune(tune).centerHz); rxTetra_.setCenterHz(radioTune(tune).centerHz); rxOrb_.setCenterHz(radioTune(tune).centerHz); rxAle_.setDialHz(tune.centerHz); rxBle_.setCenterHz(radioTune(tune).centerHz); rxQo100_.setCenterHz(radioTune(tune).centerHz); }
-        if (lastDev_.kind != DeviceInfo::File) { rxWifi_.setCenterHz(radioTune(tune).centerHz); rxNr_.setCenterHz(radioTune(tune).centerHz); rxAcars_.setCenterHz(radioTune(tune).centerHz); rxAirband_.setCenterHz(radioTune(tune).centerHz); rxVdl2_.setCenterHz(radioTune(tune).centerHz); rxIsm_.setCenterHz(radioTune(tune).centerHz); rxVor_.setCenterHz(radioTune(tune).centerHz); rxCell_.setCenterHz(radioTune(tune).centerHz); rxHfdl_.setCenterHz(radioTune(tune).centerHz); rxGsmr_.setCenterHz(radioTune(tune).centerHz); rxTetra_.setCenterHz(radioTune(tune).centerHz); rxOrb_.setCenterHz(radioTune(tune).centerHz); rxAle_.setDialHz(tune.centerHz); rxBle_.setCenterHz(radioTune(tune).centerHz); rxQo100_.setCenterHz(radioTune(tune).centerHz); }
-        if (lastDev_.kind != DeviceInfo::File) { rxZb_.setCenterHz(radioTune(tune).centerHz); rxTh_.setCenterHz(radioTune(tune).centerHz); }
-        if (lastDev_.kind != DeviceInfo::File) rxNb_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxHl_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxEspnow_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxWs_.setCenterHz(radioTune(tune).centerHz);
-        rxWs_.setDialHz(tune.centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxFpv_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxZw_.setCenterHz(radioTune(tune).centerHz);
-        rxZw_.setDialHz(tune.centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxThuraya_.setDialFreqHz(tune.centerHz);   // Thuraya: carrier numbers
-        if (lastDev_.kind != DeviceInfo::File) rxDtr_.setDialFreqHz(tune.centerHz);   // DTR: which grid channels are in view
-        if (lastDev_.kind != DeviceInfo::File) rxCd_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxWmb_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxDw_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxMs_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxGd_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxBt_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxSb_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxSatd_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxIsdbs_.setCenterHz(radioTune(tune).centerHz);
-        if (lastDev_.kind != DeviceInfo::File) rxC2_.setCenterHz(radioTune(tune).centerHz);
-    }
+    if (lastDev_.isRadio()) rxAis_.setCenterHz(radioTune(tune).centerHz);   // AIS runs beside other modes: it follows in all of them
+    followRetune(tune, moved);
     refreshSecondary(moved);
     resetReq_ = true;
     return true;

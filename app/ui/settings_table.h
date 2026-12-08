@@ -173,6 +173,7 @@ inline const std::vector<Info>& table() {
         {"audioRecFmt", kFiles, N_("Audio recording format"), N_("WAV, FLAC or MP3 (MP3 needs the LAME library)."), "audio record wav flac mp3", K::Choice, 0, 0, 0, "WAV|FLAC|MP3"},
         {"audioRecGate", kFiles, N_("Record audio only while there is sound"), N_("Leaves the silence out."), "gate vox silence", K::Bool, 0},
         {"audioRecSplit", kFiles, N_("One audio file per transmission"), N_("A new file each time the sound starts again."), "split vox", K::Bool, 0},
+        {"clipMinSec", kFiles, N_("Delete clips shorter than (s)"), N_("Audio clips OnAir SDR makes by itself, one per transmission, are deleted when the transmission was shorter than this. A recording you start and stop yourself as one file is kept. 0: keep everything."), "delete short clips tiny files squelch transmission recording minimum", K::Float, 0, 0, 600, nullptr, nullptr, "", false, false, "%.1f"},
         {"audioRecKeep", kFiles, N_("Keep recording audio across retunes"), N_("Off: a retune ends the file."), "retune", K::Bool, 0, 0, 0, nullptr, nullptr, "", true},
         // ---- Decoding
         {"fmMono", kDecoding, N_("FM: force mono"), N_("A weak station is quieter in mono."), "stereo", K::Bool, 0},

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Marine VHF receiver (see marinevhf_rx.h): the carriers of the span, one narrow-FM channel receiver each.
+#include "dect2/audio/clip_min.h"
 #include "dect2/marinevhf/marinevhf_rx.h"
 #include "dect2/marinevhf/marinevhf_tel.h"
 #include "dect2/audio/audioout.h"
@@ -207,7 +208,7 @@ private:
         c.peakDb = e.peakDb; c.meanDb = e.meanDb;
         // the delayed blocks still in the queue belong to this call
         while (!q_.empty()) { emit(q_.front()); q_.pop_front(); }
-        if (ctx_ && ctx_->recOn.load() && recGateEnd_ > 0 && (double)recGateEnd_ / kRate >= ctx_->recMinSec.load()) {
+        if (ctx_ && ctx_->recOn.load() && recGateEnd_ > 0 && (double)recGateEnd_ / kRate >= ctx_->recMinSec.load() && !dect2::clipmin::tooShort((double)recGateEnd_ / kRate)) {
             const std::string dir = ctx_->dir();
             if (!dir.empty()) {
                 std::error_code ec;

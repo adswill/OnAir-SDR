@@ -1,5 +1,6 @@
 // Iridium voice calls (iridium_voice.h). Clean-room: only the frame layout the public iridium-toolkit descriptions give; the vocoder is the
 // user's plug-in (id "iridium", codec_registry.h).
+#include "dect2/audio/clip_min.h"
 #include "dect2/common/incognito.h"
 #include "dect2/iridium/iridium_voice.h"
 #include "dect2/audio/audioout.h"
@@ -87,6 +88,7 @@ struct IridiumVoice::Impl {
         k.saved = true;
         if (recDir.empty() || k.pcm.empty()) return;
         if (k.peak < kMinPeak) { k.c.warning = "The codec plug-in returned only silence for this call (wrong plug-in, or the voice frames are not in the layout it expects). No WAV was written."; return; }
+        if (k.rate > 0 && dect2::clipmin::tooShort((double)k.pcm.size() / k.rate)) return;
         char name[160];
         snprintf(name, sizeof name, "/iridium-call-%03d-%.3fMHz-%s.wav", k.c.id, k.c.freqHz / 1e6, k.c.downlink ? "down" : "up");
         const std::string path = recDir + name;

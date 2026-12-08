@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Voice mixer and call recorder of the Inmarsat all-carriers mode (inmsat_voice.h).
+#include "dect2/audio/clip_min.h"
 #include "dect2/common/incognito.h"
 #include "dect2/inmsat/inmsat_voice.h"
 #include "dect2/codec/codec_registry.h"
@@ -61,6 +62,9 @@ struct VoiceMixer::Impl {
         std::deque<int16_t> fifo;
         Wav wav;
         std::FILE* raw = nullptr;
+        uint64_t wavSamples = 0;
+        int wavRate = 0;
+        bool existed = false;   // the names were taken before this call: never dropped
         double berSum = 0;
         uint64_t berN = 0;
     };
@@ -71,6 +75,14 @@ struct VoiceMixer::Impl {
     DecoderFactory fac() const { return factory ? factory : DecoderFactory([] { return codec::pluginVocoder("aeroambe"); }); }
 
     void closeCall(Ch& c) {
+        if (!c.info.recording.empty() && !c.existed && c.wavRate > 0 && dect2::clipmin::tooShort((double)c.wavSamples / c.wavRate)) {
+            c.wav.close();
+            if (c.raw) { std::fclose(c.raw); c.raw = nullptr; }
+            std::error_code ec;
+            dect2::saveRemove(c.info.recording, ec);
+            if (!c.info.rawFile.empty()) dect2::saveRemove(c.info.rawFile, ec);
+            c.info.recording.clear(); c.info.rawFile.clear();
+        }
         if (c.info.active && c.info.frames > 0) {
             CallRecord r;
             r.id = c.info.id; r.freqHz = c.info.freqHz; r.startWall = c.info.callWall;
@@ -98,19 +110,22 @@ struct VoiceMixer::Impl {
         codecReady = true;
         if (c.fifo.size() + pcm.size() <= kFifoMax) c.fifo.insert(c.fifo.end(), pcm.begin(), pcm.end());
         c.wav.write(pcm.data(), pcm.size());
+        if (!c.info.recording.empty()) c.wavSamples += pcm.size();
     }
     void openCall(Ch& c, double timeSec) {
         c.info.active = true;
         c.info.callStart = timeSec;
         c.info.frames = 0; c.info.decoded = 0; c.info.cFrames = 0; c.info.aesId = 0; c.info.gesId = 0;
         c.berSum = 0; c.berN = 0;
+        c.wavSamples = 0; c.wavRate = 0; c.existed = false;
         if (recDir.empty()) return;
         char nm[96];
         std::snprintf(nm, sizeof nm, "inmarsat_%ld_%d", (long)std::lround(c.info.freqHz / 1000), ++callCounter);
         const std::string base = recDir + "/" + nm;
+        { std::error_code xe; c.existed = std::filesystem::exists(base + ".wav", xe) || std::filesystem::exists(base + ".bits", xe); }
         c.raw = dect2::saveFopen((base + ".bits").c_str(), "wb");
         if (c.raw) c.info.rawFile = base + ".bits";
-        if (c.dec && c.wav.open(base + ".wav", c.dec->sampleRate())) c.info.recording = base + ".wav";
+        if (c.dec && c.wav.open(base + ".wav", c.dec->sampleRate())) { c.info.recording = base + ".wav"; c.wavRate = c.dec->sampleRate(); }
     }
 };
 
@@ -148,7 +163,7 @@ void VoiceMixer::pushCFrame(const CFrameInfo& f, const uint8_t* voice300) {
         c.dec = p_->fac()();
         if (c.dec && c.info.active && !p_->recDir.empty() && c.info.recording.empty() && c.info.rawFile.size() > 5) {   // a call that began without the codec: start its WAV now
             const std::string base = c.info.rawFile.substr(0, c.info.rawFile.size() - 5);
-            if (c.wav.open(base + ".wav", c.dec->sampleRate())) c.info.recording = base + ".wav";
+            if (c.wav.open(base + ".wav", c.dec->sampleRate())) { c.info.recording = base + ".wav"; c.wavRate = c.dec->sampleRate(); }
         }
     }
     if (!c.info.active) p_->openCall(c, f.timeSec);

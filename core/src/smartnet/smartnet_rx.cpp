@@ -398,7 +398,7 @@ void SmartnetReceiver::configure(double inputRateHz) {
     p_->clearState();
 }
 void SmartnetReceiver::setSignalOffset(double hz) { std::lock_guard<std::mutex> lk(p_->mu); p_->offHz = hz; p_->fm.setOffset(hz); p_->chooseStartBand(); }
-void SmartnetReceiver::setCenterHz(double hz) { std::lock_guard<std::mutex> lk(p_->mu); p_->centreHz = hz; p_->tel.centerHz = hz; p_->voice.setCentreHz(hz); p_->chooseStartBand(); }
+void SmartnetReceiver::setCenterHz(double hz) { std::lock_guard<std::mutex> lk(p_->mu); p_->centreHz = hz; p_->tel.centerHz = hz; p_->voice.setCentreHz(hz); p_->chooseStartBand(); p_->tel.seq++; }   // reported at once, not with the next samples
 bool SmartnetReceiver::ready() const { return p_->rateSet; }
 void SmartnetReceiver::reset() { std::lock_guard<std::mutex> lk(p_->mu); p_->clearState(); }
 void SmartnetReceiver::clearMessages() {
