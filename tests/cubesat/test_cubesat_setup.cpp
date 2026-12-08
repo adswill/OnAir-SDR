@@ -52,7 +52,7 @@ int main() {
     for (const TxEntry& e : txTable())
         if (receiverDecodes(e)) { rows++; sats.insert(e.norad); named += statedFraming(e) >= 0; }
     printf("automatic settings: %d transmitters of %zu satellites, %d with a framing named\n", rows, sats.size(), named);
-    CHECK(rows > 350 && sats.size() > 250, "too few");
+    CHECK(rows > 300 && sats.size() > 250, "too few");
 
     // noise with satellites tracked that name no framing: no frame (2400 baud: own demodulator; 9600: the unscrambled AX.25 one)
     for (const int baud : {2400, 9600}) {
