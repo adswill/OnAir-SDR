@@ -29,8 +29,8 @@ inline std::string times(const std::string& s, int n) {
 inline B cat(B a, const B& b) { a.insert(a.end(), b.begin(), b.end()); return a; }
 
 inline std::string esperanzaRows() {
-    std::string o = "{0}0/{0}0";
-    for (int i = 2; i < 14; i++) o += i & 1 ? "/{4}0" : "/" + row({0x00, 0x53, 0xe5, 0x69, 0x02, 0x00}, 42);
+    std::string o = "{0}0{0}0";
+    for (int i = 2; i < 14; i++) o += i & 1 ? "{4}0" : row({0x00, 0x53, 0xe5, 0x69, 0x02, 0x00}, 42);
     return o;
 }
 // second Manchester layer: 1 -> 01, 0 -> 10, after the 12 preamble bits
