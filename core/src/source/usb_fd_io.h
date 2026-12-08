@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Transfers on a usbfs descriptor (Linux, Android): control and bulk requests through ioctl, mapped to libusb's error codes. The system calls are
-// behind UsbFdSys so the chunking and error mapping can be tested with a fake. Used by the RTL-SDR driver on Android (rtl_fd_shim.cpp).
+// Transfers of one USB radio, mapped to libusb's error codes. The system calls are behind UsbFdSys: usbfs ioctls on a descriptor (Android,
+// usb_fd_io.cpp), libusb elsewhere (usb_bus.cpp), a fake in the tests. Used by the RTL-SDR driver (rtl_fd_shim.h).
 #pragma once
 #include <cerrno>
 #include <cstdint>
@@ -53,6 +53,9 @@ struct UsbFdSys {
     virtual int streamRead(void*, uint8_t**, int*, uint32_t) { return -ENOSYS; }
     virtual int streamRecycle(void*, uint8_t*) { return -ENOSYS; }
     virtual void streamStop(void*) {}
+    // The largest single bulk request, and the queue for a stream (`blockBytes`: the block the caller asked for, 0 = any)
+    virtual int maxBulk() const { return 16384; }
+    virtual void streamShape(uint32_t blockBytes, int& count, int& bytes) const { (void)blockBytes; count = 64; bytes = 16384; }
 };
 UsbFdSys& usbFdLinuxSys();   // ioctl on usbfs (usb_fd_io.cpp, Linux and Android only)
 
@@ -84,7 +87,8 @@ public:
     int bulkRead(uint8_t ep, uint8_t* d, int len, uint32_t ms) {
         int got = 0;
         while (got < len) {
-            const int want = len - got < kBulkChunk ? len - got : kBulkChunk;
+            const int most = sys_.maxBulk();
+            const int want = len - got < most ? len - got : most;
             const int r = sys_.bulk(fd_, (uint8_t)(ep | 0x80), d + got, want, ms);
             if (r < 0) return got > 0 ? got : usbErrnoToLibusb(-r);
             got += r;

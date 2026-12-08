@@ -21,7 +21,7 @@ direct sampling I/Q incl. the automatic switch below 24 MHz, offset tuning), I2C
 `set_bias_tee[_gpio]`, `set_xtal_freq`, `reset_buffer`, `read_sync`, `read/write_eeprom`, getters, `get_tuner_gains`. 0 or a count on success, a negative libusb style code on failure. Enumeration, claiming and the transfer queue stay in the platform layer.
 
 C ABI: `src/ffi.rs`, header `core/include/dect2/rs/usb.h`, C++ wrapper `core/include/dect2/rs/usb_rtl.hpp`. No allocation: the caller provides
-`onair_usb_rtl_size()` bytes. Build switch **`DECT2_RUST_USB`, default OFF**: the desktop C++ driver stays the default until a real device test is possible.
+`onair_usb_rtl_size()` bytes. It is the RTL-SDR driver of every build: over libusb (`core/src/source/usb_bus.cpp`) on desktops and in the browser, over usbfs on Android.
 
 ## Tests
 
@@ -67,4 +67,4 @@ extern "C" JNIEXPORT jlong JNICALL Java_..._nativeOpen(JNIEnv*, jobject, jint fd
 Option B: libusb with `libusb_wrap_sys_device(ctx, fd, &handle)` (libusb >= 1.0.23, `LIBUSB_OPTION_NO_DEVICE_DISCOVERY`) and the three transfer functions forwarding to
 `libusb_control_transfer` / `libusb_bulk_transfer` (what a desktop build does with `libusb_open`). Build the Rust library for the NDK target
 (`cargo build --release -p onair --features bare --target aarch64-linux-android`, linker = NDK clang) and link `libonair_rs.a` into the JNI library with
-`-DDECT2_RUST_USB` for the header. Use `read_sync` on a worker thread with blocks of 16 KiB multiples; call `reset_buffer` first; stop the thread before `close`.
+the header `dect2/rs/usb_rtl.hpp`. Use `read_sync` on a worker thread with blocks of 16 KiB multiples; call `reset_buffer` first; stop the thread before `close`.

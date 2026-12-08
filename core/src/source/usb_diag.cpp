@@ -188,6 +188,21 @@ std::vector<std::string> signalHoundApiHints() {
             "and with Signal Hound's SDK, from signalhound.com. Install Spike, or set ONAIR_SIGNALHOUND_DIR to the folder that holds the library, then restart OnAir SDR"};
 }
 
+std::vector<std::string> uhdLibraryHints() {
+    if (native::uhdLibraryLoaded()) return {};
+    bool present = false;
+    for (const auto& r : kRadios) if (r.pid && std::string(r.radio) == "USRP B2xx") present = present || usbDevicePresent(r.vid, r.pid);
+    if (!present) return {};
+#if defined(_WIN32)
+    const char* how = "install UHD with the Windows installer from files.ettus.com";
+#elif defined(__APPLE__)
+    const char* how = "install it with: brew install uhd";
+#else
+    const char* how = "install it (sudo apt install uhd-host, or your distribution's package)";
+#endif
+    return {std::string("A USRP is plugged in but the UHD library is not installed (OnAir SDR does not include it): ") + how + ", run uhd_images_downloader once, then restart OnAir SDR"};
+}
+
 std::vector<std::string> limeLibraryHints() {
     // the Mini (FTDI FT601, 0403:601f) is on the bus but the radio list has no LimeSDR: LimeSuite is missing, or it lists nothing
     if (!usbDevicePresent(0x0403, 0x601f)) return {};

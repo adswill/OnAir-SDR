@@ -14,7 +14,7 @@ if(NOT EXISTS "${ONAIR_SRC}/CMakeLists.txt" OR NOT EXISTS "${ONAIR_SRC}/core/inc
 endif()
 
 # USB radios (android/docs/USB.md). The radios come from the app as descriptors (UsbManager), never from a bus scan:
-#  - RTL-SDR: the Rust driver over usbfs (DECT2_RUST_USB), always built.
+#  - RTL-SDR: the Rust driver over usbfs , always built.
 #  - HackRF: OnAir's own driver on libusb. LIBUSB_SRC = a libusb 1.0.24+ source tree (git checkout of github.com/libusb/libusb, e.g. tag
 #    v1.0.27): built here as libusb1.0.so with its Android config; without it the libusb stand-ins of src/stubs_ext.c are linked and a
 #    HackRF says so when opened.
@@ -30,7 +30,6 @@ set(DECT2_BUILD_APP OFF CACHE BOOL "" FORCE)
 set(DECT2_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(DECT2_WITH_SOAPY OFF CACHE BOOL "" FORCE)
 set(DECT2_HAVE_HAMLIB OFF CACHE BOOL "" FORCE)
-set(DECT2_RUST_USB "ON" CACHE STRING "" FORCE)   # the RTL-SDR on a descriptor (rtl_fd_shim.h)
 
 set(_have_libusb OFF)
 if(LIBUSB_SRC)

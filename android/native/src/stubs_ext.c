@@ -146,6 +146,7 @@ KEEP long libusb_get_device_descriptor(void) { return -1; }
 KEEP long libusb_get_device_list(void) { return -1; }
 KEEP long libusb_get_device_speed(void) { return -1; }
 KEEP long libusb_get_string_descriptor_ascii(void) { return -1; }
+KEEP long libusb_reset_device(void) { return -1; }
 KEEP long libusb_handle_events_timeout_completed(void) { return -1; }
 KEEP long libusb_init(void) { return -1; }
 KEEP long libusb_interrupt_event_handler(void) { return -1; }

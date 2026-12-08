@@ -71,7 +71,7 @@ The frame, packet and file-format layers listed below are written in Rust (the w
 | FEC (`onair_fec`) | `fec/fec_proto.h`, `fec_proto_rs.cpp` | the K = 7 Viterbi decoder (`fec_proto.cpp`): the C++ NEON / SSE2 / AVX2 one is the faster one |
 | Files, network (`onair_files`, `onair_net`) | `files/files_proto.h`, `net/net_proto.h`, `*_rs.cpp` | file access, sockets, threads, state |
 
-Two implementations stay on purpose, both opt-in with the C++ one as the default: the ring buffer (`-DDECT2_RUST_RING=ON`, `common/ring.h` keeps both) and the Android USB drivers (`-DDECT2_RUST_USB=ON`), plus the Rust NEON Viterbi kernel (`-DDECT2_RUST_VITERBI=ON`, about 4% slower than the C++ one). Each Rust-backed layer has a golden-vector test, `tests/<mode>/test_<mode>_proto_rs.cpp` (a digest of a seeded run, recorded from the C++ it replaced, helper `tests/common/golden.h`), and a seeded mutation run `fuzz_<mode>_proto` for the sanitizer builds.
+Two implementations stay on purpose, both opt-in with the C++ one as the default: the ring buffer (`-DDECT2_RUST_RING=ON`, `common/ring.h` keeps both), plus the Rust NEON Viterbi kernel (`-DDECT2_RUST_VITERBI=ON`, about 4% slower than the C++ one). Each Rust-backed layer has a golden-vector test, `tests/<mode>/test_<mode>_proto_rs.cpp` (a digest of a seeded run, recorded from the C++ it replaced, helper `tests/common/golden.h`), and a seeded mutation run `fuzz_<mode>_proto` for the sanitizer builds.
 
 ## The app
 

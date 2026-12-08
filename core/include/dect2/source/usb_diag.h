@@ -32,5 +32,7 @@ std::vector<std::string> rsaApiHints();
 std::vector<std::string> signalHoundApiHints();
 // A LimeSDR Mini is plugged in but LimeSuite is missing or lists no radio: the one hint, or none (any OS)
 std::vector<std::string> limeLibraryHints();
+// A USB USRP is plugged in and UHD is not installed
+std::vector<std::string> uhdLibraryHints();
 
 } // namespace dect2

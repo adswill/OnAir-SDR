@@ -665,6 +665,8 @@ private:
 };
 std::unique_ptr<TxSink> makeUsrpTx(const DeviceInfo& d) { return std::make_unique<UsrpTx>(d.nativeArgs); }
 
+bool uhdLibraryLoaded() { return uhd().ok; }
+
 void listUsrp(std::vector<DeviceInfo>& out) {
     if (!uhd().ok) return;
     UhdApi::strvec_t* v = nullptr;

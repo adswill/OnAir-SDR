@@ -2,13 +2,11 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // USB radios handed over as descriptors (core/include/dect2/source/usb_fd.h, core/src/source/usb_fd_io.h): the registry, the transfers on a FAKE usbfs
-// (chunking of bulk reads, errno -> libusb codes, string descriptors) and, when the Rust USB layer is built, the RTL-SDR driver's table filled from
+// (chunking of bulk reads, errno -> libusb codes, string descriptors) and the RTL-SDR driver's table filled from
 // the registry. No radio is involved: whether a real dongle answers through a real Android descriptor is not tested here.
 #include "../../core/src/source/usb_fd_io.h"
 #include "dect2/source/usb_fd.h"
-#ifdef DECT2_RUST_USB
 #include "../../core/src/source/rtl_fd_shim.h"
-#endif
 #include <cstdio>
 #include <vector>
 
@@ -134,7 +132,6 @@ int main() {
         CHECK(d.claimInterface(0) == kUsbBusy);
     }
 
-#ifdef DECT2_RUST_USB
     // the driver's table: enumeration from the registry, and a clean failure when the dongle does not speak the RTL2832U protocol
     {
         using namespace dect2::native;
@@ -203,7 +200,6 @@ int main() {
             sys.stallUntil = 0;
         }
     }
-#endif
     printf(failures ? "usb_fd: %d FAILED\n" : "usb_fd: ok\n", failures);
     return failures ? 1 : 0;
 }

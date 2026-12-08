@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // C ABI of the Rust crate rust/onair_usb (USB SDR drivers). Written by hand; the Rust test rust/onair/tests/headers.rs checks it against ffi.rs.
-// Only meaningful when DECT2_RUST_USB is defined (see rust/README.md). Default OFF: the desktop C++ driver (dlopen of librtlsdr) stays the default.
+// The RTL-SDR driver of every build (core/src/source/rtl_fd_shim.h puts it behind the radio layer).
 //
 // The RTL-SDR protocol layer (RTL2832U registers, R820T / R820T2 / R828D and E4000 tuners) as pure logic over a table of transfer callbacks, so the same
 // code runs over libusb on a desktop and over an Android UsbDeviceConnection (file descriptor or JNI callbacks). Function names, arguments and return

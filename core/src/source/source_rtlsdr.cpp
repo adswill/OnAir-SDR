@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Native driver for the RTL-SDR: the radio's own library is loaded at run time when it is installed. See native_common.h.
+// Native driver for the RTL-SDR: OnAir's own protocol layer (rtl_fd_shim.h, rust/onair_usb) behind a table of entry points. A librtlsdr the
+// user installed can fill the same table instead (ONAIR_RTLSDR=system). See native_common.h.
 #include "native_common.h"
 #include "dect2/source/atten_map.h"
 #include "dect2/common/diag.h"
@@ -44,21 +45,18 @@ struct RtlApi {
     int (DECT2_CALL* set_offset_tuning)(rtlsdr_dev_t*, int) = nullptr;    // optional
     int (DECT2_CALL* check_dongle_model)(rtlsdr_dev_t*, char*, char*) = nullptr;   // RTL-SDR Blog library only
     bool blogLib = false;
+    bool builtin = false;   // the table holds OnAir's own driver
     bool ok = false;
     DynLib lib;
-#ifdef DECT2_RUST_USB
-    // Android: the radios come from the app as opened USB descriptors (usb_fd.h), driven by the Rust protocol layer; no librtlsdr, no libusb.
-    // (A desktop build with DECT2_RUST_USB uses it when the app registered descriptors, which is also how the tests reach it.)
-    static bool useUsbFd() {
-#ifdef __ANDROID__
-        return true;
-#else
-        return !usbFdList("rtlsdr").empty();
-#endif
+    // OnAir's own driver unless the user asked for the installed library: ONAIR_RTLSDR=system (the Fitipower FC0012 and FCI FC2580 tuners,
+    // which OnAir's driver does not run), or DECT2_NATIVE_LIBDIR (the tests' fake libraries).
+    static bool wantSystemLibrary() {
+        if (getenv("DECT2_NATIVE_LIBDIR")) return true;
+        const char* e = getenv("ONAIR_RTLSDR");
+        return e && std::string(e) == "system";
     }
-    void fillFromUsbFd() {
+    void fillBuiltin() {
         using namespace rtlfd;
-        typedef rtlsdr_dev_t* D_;
         get_device_count = [] () -> uint32_t { return getDeviceCount(); };
         get_device_name = [] (uint32_t i) -> const char* { return getDeviceName(i); };
         get_device_usb_strings = [] (uint32_t i, char* a, char* b, char* c) -> int { return getUsbStrings(i, a, b, c); };
@@ -70,6 +68,7 @@ struct RtlApi {
         set_tuner_gain_mode = [] (rtlsdr_dev_t* d, int m) -> int { return setGainMode(d, m); };
         get_tuner_gains = [] (rtlsdr_dev_t* d, int* g) -> int { return getGains(d, g); };
         set_tuner_gain = [] (rtlsdr_dev_t* d, int g) -> int { return setGain(d, g); };
+        set_tuner_if_gain = [] (rtlsdr_dev_t* d, int st, int g) -> int { return setIfGain(d, st, g); };
         set_agc_mode = [] (rtlsdr_dev_t* d, int on) -> int { return setAgc(d, on); };
         reset_buffer = [] (rtlsdr_dev_t* d) -> int { return resetBuffer(d); };
         read_async = [] (rtlsdr_dev_t* d, cb_t cb, void* ctx, uint32_t n, uint32_t len) -> int { return readAsync(d, cb, ctx, n, len); };
@@ -82,16 +81,24 @@ struct RtlApi {
         set_offset_tuning = [] (rtlsdr_dev_t* d, int on) -> int { return setOffset(d, on); };
         check_dongle_model = [] (rtlsdr_dev_t* d, char* m, char* p) -> int { return checkModel(d, m, p); };
         blogLib = true;   // the protocol layer follows the RTL-SDR Blog fork (V3 / V4 handling)
+        builtin = true;
         ok = true;
-        lib.path = "usb descriptor";
-        (void)sizeof(D_);
+        lib.path = "built-in driver";
     }
-#endif
     RtlApi() {
-#ifdef DECT2_RUST_USB
-        if (useUsbFd()) { fillFromUsbFd(); return; }
+#ifdef __ANDROID__
+        fillBuiltin();
+#else
+        if (!usbFdList("rtlsdr").empty()) { fillBuiltin(); return; }   // radios handed over as descriptors
+        if (nativeDisabled()) return;
+        if (wantSystemLibrary()) { loadLibrary(); return; }
+#ifndef DECT2_IOS
+        fillBuiltin();
 #endif
-        if (nativeDisabled() || !lib.open(libNames("rtlsdr", {".0", ".2"}, {"rtlsdr.dll", "librtlsdr.dll"}))) return;
+#endif
+    }
+    void loadLibrary() {
+        if (!lib.open(libNames("rtlsdr", {".0", ".2"}, {"rtlsdr.dll", "librtlsdr.dll"}))) return;
         ok = lib.get(get_device_count, "rtlsdr_get_device_count") && lib.get(get_device_name, "rtlsdr_get_device_name") &&
              lib.get(get_device_usb_strings, "rtlsdr_get_device_usb_strings") && lib.get(open, "rtlsdr_open") && lib.get(close, "rtlsdr_close") &&
              lib.get(set_center_freq, "rtlsdr_set_center_freq") && lib.get(set_sample_rate, "rtlsdr_set_sample_rate") &&
@@ -223,8 +230,8 @@ std::vector<RadioSetting> rtlSettings(int tuner, RtlModel m) {
     // #663 / #337: the V4 / V4L upconverter is switched by the Blog library from the frequency (below 28.8 MHz); a dongle whose USB strings do not say
     // "Blog V4" / "Blog V4L" is a generic one to OnAir and would get the Q-branch direct sampling, which a V4 does not have. This tells it.
     if (m == kGeneric)
-        v.push_back(boolSetting("v4", "Treat as RTL-SDR Blog V4 / V4L", "For a V4 or V4 Lite that shows up under another name: HF (below 24 MHz) goes through the Blog library's built-in upconverter, no direct sampling, "
-                                "tuning from 0.5 MHz. Needs the RTL-SDR Blog librtlsdr (bundled). Takes effect on the next start."));
+        v.push_back(boolSetting("v4", "Treat as RTL-SDR Blog V4 / V4L", "For a V4 or V4 Lite that shows up under another name: HF (below 24 MHz) goes through the dongle's upconverter, no direct sampling, "
+                                "tuning from 0.5 MHz. Takes effect on the next start."));
     if (m != kBlogV4 && m != kBlogV3)
         v.push_back(boolSetting("dxp", "Treat as DXpatrol SDR", "For a DXpatrol that shows up under a generic name: use its HF input (direct sampling, Q branch) below 28 MHz and the 100 kHz lower limit.\n(Tick it on the radio list entry of the DXpatrol; takes effect on the next start.)", m == kDxPatrol));
     return v;
@@ -279,6 +286,10 @@ protected:
             // librtlsdr hands back libusb's error code; a missing driver or permission does not pass by trying again
             DIAG_ERROR(766086, "Opening the RTL-SDR at USB index %u failed with library code %d, so the radio stays closed.", (unsigned)index, r);
             err = "RTL-SDR: cannot open the radio: " + usbErrorText(r);
+            if (r == -95 && rtl().builtin) {
+                err = "RTL-SDR: OnAir SDR's driver does not run this dongle's tuner (Fitipower FC0012 or FCI FC2580). Install librtlsdr and start OnAir SDR with the environment variable ONAIR_RTLSDR=system";
+                openFailure_ = OpenFailure::Final;
+            }
             if (r == -3 || r == -12 || (kOnWindows && usbDriverMissing(r))) openFailure_ = OpenFailure::Final;
             return false;
         }
@@ -287,8 +298,8 @@ protected:
         if (model_ == kGeneric && radioFlag(s, "dxp")) model_ = kDxPatrol;   // the user said so
         if (model_ == kGeneric && radioFlag(s, "v4")) model_ = kBlogV4;      // #663 / #337: a V4 / V4L under another name (clone, rebranded, USB strings rewritten): HF through the library's upconverter
         v4_ = model_ == kBlogV4;
-        fprintf(stderr, "RTL-SDR: %s librtlsdr, model %s, tuner %d, Blog HF upconverter in driver: %s\n",
-                rtl().lib.path.c_str(), v4_ ? "V4" : model_ == kBlogV3 ? "V3" : model_ == kDxPatrol ? "DXpatrol" : "generic", tuner_,
+        fprintf(stderr, "RTL-SDR: %s%s, model %s, tuner %d, Blog HF upconverter in driver: %s\n",
+                rtl().lib.path.c_str(), rtl().builtin ? "" : " librtlsdr", v4_ ? "V4" : model_ == kBlogV3 ? "V3" : model_ == kDxPatrol ? "DXpatrol" : "generic", tuner_,
                 rtl().blogLib ? "yes" : "no");
         fflush(stderr);
         tunerRange(tuner_, model_, lo_, hi_);
@@ -352,7 +363,7 @@ protected:
             else ds = canDirect && f < dsBelow ? 2 : 0;
         }
         if (v4_ && !rtl().blogLib && f < kDirectBelowHz)
-            addNote(err, "this dongle is an RTL-SDR Blog V4: HF needs librtlsdr from rtl-sdr-blog (the stock osmocom library does not switch the upconverter). Install the Blog driver or use an OnAir SDR build that bundles it");
+            addNote(err, "this dongle is an RTL-SDR Blog V4: HF needs librtlsdr from rtl-sdr-blog (the stock osmocom library does not switch the upconverter). Install the Blog driver, or remove ONAIR_RTLSDR=system to use OnAir SDR's own driver");
         // nothing here refuses a frequency: the driver is asked as is. Outside what the dongle is specified for it gets a note.
         const bool r82 = tuner_ == kR820T || tuner_ == kR828D;
         const double specLo = ds ? dsLo : v4_ ? lo_ : r82 ? ((model_ == kBlogV3 || model_ == kDxPatrol) && canDirect && mode != "off" ? dsLo : kDirectBelowHz) : lo_;
@@ -443,7 +454,8 @@ protected:
         // demodulator back) walks into the freed one and crashes (issue #14, a Mac with an RTL-SDR crashing on Stop; the cancel there
         // completes later than on Linux or Windows). The radio streams without pause once reset_buffer() is done, so each read returns
         // within the 100 ms of samples it asks for, and stop() waits for at most that.
-        if (rtl().read_sync) {
+        // (OnAir's own driver keeps a queue of transfers and cancels it cleanly: it does not need this)
+        if (rtl().read_sync && !rtl().builtin) {
             readSyncLoop();
             return;
         }

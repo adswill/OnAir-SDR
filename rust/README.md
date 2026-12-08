@@ -30,7 +30,6 @@ cross build on macOS); Linux and macOS runners have cargo.
 Opt-in switches (default OFF, the C++ implementation is the one in use unless you turn them on):
 
 * `-DDECT2_RUST_RING=ON`: the Rust lock-free `IqRing` instead of the C++ ring (`core/include/dect2/common/ring.h` keeps both; `tests/common/test_ring_rs.cpp` compares them).
-* `-DDECT2_RUST_USB=ON`: the Rust Android USB drivers instead of the desktop librtlsdr driver (needs a real device test first).
 * `-DDECT2_RUST_VITERBI=ON`: the Rust NEON Viterbi kernel on aarch64; it measures about 4% slower than the C++ NEON one, so the C++ `viterbiRange` in `core/src/fec/fec_proto.cpp`
   stays the implementation of that one function (`tests/fec/test_fec_proto_rs.cpp` cross-checks the two on aarch64).
 
@@ -81,7 +80,7 @@ Then update the status table below and run `tools/rust_check.sh`.
 | engine | `onair_engine` | always | `rs/engine.h` | ring buffer, threading core | not started |
 | fec | `onair_fec` | always | `rs/fec.h` | Reed-Solomon (DVB-T 204/188, ATSC 207/187, DAB 120/110), DVB-T2 BCH (t = 1..12), K = 7 Viterbi (NEON kernel, opt-in `DECT2_RUST_VITERBI`: 4% slower than the C++), LDPC parity-check table builder | done (LDPC decoders, SSE2/AVX2/NEON C++ Viterbi default, other modes' small Viterbi/RS copies in C++) |
 | ring | `onair_ring` | opt-in `DECT2_RUST_RING` | `rs/ring.h` | lock-free SPSC sample ring (`IqRing`) behind `common/ring.h`; the generic mutex queues / pool stay in C++ | done, opt-in (see crate README) |
-| usb | `onair_usb` | opt-in `DECT2_RUST_USB` | `rs/usb.h` | RTL-SDR protocol layer over a transfer trait (RTL2832U, R820T/R820T2/R828D, E4000), differential-tested against librtlsdr; Airspy / HackRF to follow | RTL-SDR done, untested on hardware |
+| usb | `onair_usb` | always | `rs/usb.h` | RTL-SDR protocol layer over a transfer trait (RTL2832U, R820T/R820T2/R828D, E4000), Airspy / HackRF to follow | RTL-SDR done, untested on hardware |
 
 ## Where the converted code lives now
 
@@ -90,7 +89,7 @@ ACARS: `acars_proto_rs.cpp`; SAME: `same_proto_rs.cpp`; pager: `pager_proto_rs.c
 P25: `p25_proto_rs.cpp`; D-STAR: `dstar_proto_rs.cpp`; TETRA: `tetra_pdu_rs.cpp`; UAT: `uat_decode_rs.cpp` (the display functions of dump978's `uat_decode.c` stay C); Wi-SUN: `wisun_proto_rs.cpp`;
 VDL2: `vdl2_proto_rs.cpp`; HFDL: `hfdl_proto_rs.cpp`; mesh: `mesh_proto_rs.cpp`, `mesh_proto_lora_rs.cpp`, `mesh_pb_rs.cpp`; MPEG-TS: `ts_proto_rs.cpp`; DVB service information: `text_charset_rs.cpp`, `dvb_text_rs.cpp`,
 `teletext_rs.cpp`, `dvbsub_rs.cpp`; DAB: `dab_proto_rs.cpp`; DRM: `drm_proto_rs.cpp`; FEC: `fec_proto_rs.cpp`; files: `files_proto_rs.cpp`; network: `net_proto_rs.cpp`). The `<file>.cpp` next to it, where
-there still is one, holds only what stays C++ (below). Still two implementations, on purpose: the ring buffer (`-DDECT2_RUST_RING`), the Android USB drivers (`-DDECT2_RUST_USB`) and the K = 7 Viterbi
+there still is one, holds only what stays C++ (below). Still two implementations, on purpose: the ring buffer (`-DDECT2_RUST_RING`) and the K = 7 Viterbi
 kernel (`-DDECT2_RUST_VITERBI`), all opt-in with the C++ one the default.
 
 What deliberately stays C++ in the three first converted protocol modules: ADS-B `getBits` / `setBits` / `toHex` (helpers without a length, called in loops by the

@@ -6,7 +6,7 @@
 // The descriptor stays owned by the app (UsbDeviceConnection); detach before closing it.
 //
 // How each driver opens a registered radio (android/docs/USB.md):
-//  - RTL-SDR: the Rust protocol layer over usbfs ioctls (rtl_fd_shim.h, DECT2_RUST_USB), no libusb.
+//  - RTL-SDR: the Rust protocol layer over usbfs ioctls (rtl_fd_shim.h), no libusb.
 //  - HackRF:  OnAir's own driver (hackrf_usb.cpp) on libusb built with LIBUSB_OPTION_NO_DEVICE_DISCOVERY, the descriptor wrapped with
 //             libusb_wrap_sys_device (usbFdOpen below).
 //  - Airspy R2 / Mini, HF+: libairspy / libairspyhf when the app ships them, through their airspy_open_fd / airspyhf_open_fd.

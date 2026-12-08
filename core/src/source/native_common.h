@@ -659,6 +659,7 @@ void listLime(std::vector<DeviceInfo>& out);
 void listPluto(std::vector<DeviceInfo>& out);
 void listUsrp(std::vector<DeviceInfo>& out);
 void listSdrplay(std::vector<DeviceInfo>& out);
+bool uhdLibraryLoaded();   // UHD is not shipped with OnAir: installed or not
 bool limeLibraryState(std::string* path, int* radios);   // LimeSuite: loaded or not; the radios its last scan found (-1 = not scanned)
 std::string sdrplayApiProblem(bool radioOnBus);   // one-line reason a plugged-in RSP is not listed, "" if none
 bool sdrplayApiInstalled();   // the SDRplay API library (sdrplay_api.dll / libsdrplay_api) was found

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // C++ wrapper of the Rust RTL-SDR protocol layer (rs/usb.h), for a platform layer that owns the USB access (libusb on a desktop, a file descriptor of an
-// Android UsbDeviceConnection through JNI). Only meaningful when DECT2_RUST_USB is defined. Header only.
+// Android UsbDeviceConnection through JNI). Header only.
 //
 //   struct MyUsb : dect2::rs::RtlTransport { ... controlIn / controlOut / bulkRead over your USB handle ... };
 //   MyUsb usb;  int err = 0;
@@ -10,7 +10,6 @@
 //   rtl->setSampleRate(2048000); rtl->setCenterFreq(100000000); rtl->setTunerGainMode(1); rtl->setTunerGain(300);
 //   rtl->resetBuffer(); while (run) { int n = rtl->readSync(buf, sizeof buf); ... }
 #pragma once
-#ifdef DECT2_RUST_USB
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -73,6 +72,7 @@ public:
     int tunerGains(int32_t* out, size_t n) { return onair_usb_rtl_get_tuner_gains(h_, out, n); }
     int setTunerGainMode(int manual) { return onair_usb_rtl_set_tuner_gain_mode(h_, manual); }
     int setTunerGain(int tenthsDb) { return onair_usb_rtl_set_tuner_gain(h_, tenthsDb); }
+    int setTunerIfGain(int stage, int tenthsDb) { return onair_usb_rtl_set_tuner_if_gain(h_, stage, tenthsDb); }
     int setTunerBandwidth(uint32_t hz) { return onair_usb_rtl_set_tuner_bandwidth(h_, hz); }
     int setAgcMode(bool on) { return onair_usb_rtl_set_agc_mode(h_, on); }
     int setDirectSampling(int mode) { return onair_usb_rtl_set_direct_sampling(h_, mode); }
@@ -92,4 +92,3 @@ private:
 
 } // namespace rs
 } // namespace dect2
-#endif // DECT2_RUST_USB

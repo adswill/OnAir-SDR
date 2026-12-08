@@ -8,7 +8,7 @@
 // CMakeLists.txt): a name that is one of these libraries opens its module from the codecs folder (libfaad.wasm, libfdk-aac.wasm ...),
 // and each function asked for is a stand-in with the same signature that runs the call on the module's thread, copying the buffers
 // between OnAir's memory and the module's. A pointer the library returns (a handle) is its address in the module's memory: OnAir only
-// passes it back. librtlsdr is linked in instead: its functions are answered directly. Every other dlopen goes to the C library as
+// passes it back. The Airspy libraries are linked in instead: their functions are answered directly. Every other dlopen goes to the C library as
 // before (it finds nothing in the browser).
 #ifdef __EMSCRIPTEN__
 
@@ -446,13 +446,13 @@ void* standIn(Kind k, const char* name) {
 // The radio libraries linked into the page (app/web/native_libs_web.cpp): their dlopen answers with a handle per library, their dlsym
 // with the function itself
 extern "C" void* onair_native_web_symbol(const char* lib, const char* name) __attribute__((weak));
-static const char* const kNative[] = {"airspyhf", "airspy", "rtlsdr"};   // (airspyhf before airspy: the longer name first)
-static int gNativeHandle[3];
+static const char* const kNative[] = {"airspyhf", "airspy"};   // (airspyhf before airspy: the longer name first)
+static int gNativeHandle[2];
 static int nativeOf(const char* path) {
     if (!path || !onair_native_web_symbol) return -1;
     std::string b = lower(std::filesystem::path(path).filename().string());
     if (b.rfind("lib", 0) == 0) b = b.substr(3);
-    for (int i = 0; i < 3; i++) if (b.rfind(kNative[i], 0) == 0) return i;
+    for (int i = 0; i < 2; i++) if (b.rfind(kNative[i], 0) == 0) return i;
     return -1;
 }
 
@@ -464,13 +464,13 @@ extern "C" void* __wrap_dlopen(const char* path, int flags) {
 }
 
 extern "C" void* __wrap_dlsym(void* h, const char* name) {
-    for (int i = 0; i < 3; i++) if (h == &gNativeHandle[i]) return onair_native_web_symbol(kNative[i], name);
+    for (int i = 0; i < 2; i++) if (h == &gNativeHandle[i]) return onair_native_web_symbol(kNative[i], name);
     for (int k = 0; k < kKinds; k++) if (h == &gSlot[k]) return standIn((Kind)k, name);
     return __real_dlsym(h, name);
 }
 
 extern "C" int __wrap_dlclose(void* h) {
-    for (int i = 0; i < 3; i++) if (h == &gNativeHandle[i]) return 0;
+    for (int i = 0; i < 2; i++) if (h == &gNativeHandle[i]) return 0;
     for (int k = 0; k < kKinds; k++) if (h == &gSlot[k]) return 0;   // the module stays loaded (decoders may still hold its functions)
     return __real_dlclose(h);
 }
