@@ -169,7 +169,7 @@ inline std::vector<Frame> frames() {
     route[43] = 0x0a;
     const B mesh = join(join(head, route), {0x88, 0x02, 0x00, 0x80, 0x03, 0x00});
     add(383, spring(withCrc32(mesh), 0x5a),
-        {"\"dst_id\":\"0001020304050607\"", "\"seed\":\"5a\"", "\"link\":\"data\"", "\"seq_num\":5", "hop<=16 cost=100/7", "D6/0:ok"});
+        {"\"dst_id\":\"0001020304050607\"", "\"seed\":90", "\"link\":\"data\"", "\"seq_num\":5", "hop<=16 cost=100/7", "D6/0 :ok"});
     // IPv6 with UDP to port 648
     B ip = {0x06, 0, 0, 0, 0x60, 0, 0, 0, 0x00, 0x0e, 17, 64};
     for (int i = 0; i < 32; i++) ip.push_back((uint8_t)i);

@@ -81,21 +81,21 @@ inline std::vector<Frame> frames() {
     add(188, marlec(sun), {"\"boost_time\":30", "\"heating\":-1000", "\"import_val\":12345", "\"saved_today\":1234"});
     add(188, marlec({1, 2, 3, 4, 5}), {"\"raw\":\"0102030405\""});
 
-    add(320, "{80}aaaaaad39178554c3358", {"\"id\":\"0x78554C33\"", "\"valid_motus\":1"});
+    add(320, "{80}aaaaaad39178554c3358", {"\"id\":2018855987", "\"valid_motus\":1"});
 
     // 12.60 V, last start 11.00 V, -5 C
     add(285, bm5({0x12, 0x34, 0x56, 0xc8, 0xa0, 0x0b, 0xc0, 0x4e, 0x00, 0x45}),
         {"\"health_pct\":100", "\"charge_pct\":80", "\"temperature_C\":-5.000", "\"battery_V\":12.600", "\"starting_V\":11.040"});
 
-    add(235, code(bits({0x55, 0x55, 0x58}) + mc(bits({0x55, 0x58, 0xbd, 0x01, 0x56, 0x42, 0x04, 0x97}))), {"\"id\":\"5558bd01\"", "\"depth_cm\":4"});
+    add(235, code(bits({0x55, 0x55, 0x58}) + mc(bits({0x55, 0x58, 0xbd, 0x01, 0x56, 0x42, 0x04, 0x97}))), {"\"id\":1431878913", "\"depth_cm\":4"});
 
     const std::string std1 = code("01010101010111" + mc(bits({0xa1, 0xb2, 0x88, 0x40})) + "00");
-    for (const unsigned num : {81u, 83u}) add(num, std1, {"\"id\":\"a1b2\"", "\"flags\":\"80\"", "\"alarm\":1", "\"depth_cm\":64"});
+    for (const unsigned num : {81u, 83u}) add(num, std1, {"\"id\":41394", "\"flags\":128", "\"alarm\":1", "\"depth_cm\":64"});
 
-    add(43, sonic(crc31({0x00, 0x12, 0x34, 0x56, 0x80, 0x69, 0x2c})), {"\"id\":\"123456\"", "\"maybetemp\":26", "\"depth_cm\":300"});
+    add(43, sonic(crc31({0x00, 0x12, 0x34, 0x56, 0x80, 0x69, 0x2c})), {"\"id\":1193046", "\"maybetemp\":26", "\"depth_cm\":300"});
 
     add(234, code(bits({0xaa, 0xaa, 0xaa, 0x2d, 0xd4, 0x0e, 0x04, 0x01, 0x00, 0x25, 0x9e, 0x80, 0x4f, 0xaa, 0x60, 0x28, 0x01, 0x05, 0x03, 0x00, 0x25, 0x3d, 0x00})),
-        {"\"version\":\"1.5.3.0\"", "\"depth_cm\":40", "\"status\":\"80\""});
+        {"\"version\":\"1.5.3.0\"", "\"depth_cm\":40", "\"status\":128"});
     add(234, code(bits({0xaa, 0xaa, 0xaa, 0x2d, 0xd4, 0x0e, 0x04, 0x01, 0x53, 0xb5, 0xcb, 0x90, 0x63, 0x89, 0x80, 0x67, 0x01, 0x07, 0x03, 0x00, 0x3b, 0x30, 0x80})),
         {"\"version\":\"1.7.3.0\"", "\"depth_cm\":103"});
 
