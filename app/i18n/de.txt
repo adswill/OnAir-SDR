@@ -8557,3 +8557,5 @@ Open Settings	Einstellungen öffnen
 Bigger / smaller text	Größerer / kleinerer Text
 Next window	Nächstes Fenster
 Accessibility	Barrierefreiheit
+DMR voice needs the AMBE+2 codec that you install (docs/CODECS.md).	DMR-Sprache benötigt den AMBE+2-Codec, den Sie selbst installieren (docs/CODECS.md).
+encrypted (silent)	verschlüsselt (stumm)
