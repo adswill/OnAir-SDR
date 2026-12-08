@@ -179,7 +179,7 @@ void arm(const fs::path& txt, const fs::path& dmp) {
 #else
 
 char gReport[1024];
-char gDump[1024];   // <dir>/<name>.dmp: the stacks of all threads (debug_dump.h), Linux x86-64
+char gDump[1024];
 char gAlt[65536];   // a stack of its own, so a stack overflow can still be reported
 
 #ifdef DECT2_HAVE_BACKTRACE
@@ -211,11 +211,12 @@ void onSignal(int sig, siginfo_t* si, void* uctx) {
     }
     (void)!write(STDERR_FILENO, buf, o.n);   // and in the log, which on these systems is standard error
     backtrace_symbols_fd(frames, n, STDERR_FILENO);
-    if (gDump[0] && dump::supported()) {   // then the stacks of all threads, for a debugger with the symbols of this build
+    if (gDump[0] && dump::supported()) {   // after the text report, which must not depend on this
         const int dfd = open(gDump, O_WRONLY | O_CREAT | O_TRUNC, 0600);
         if (dfd >= 0) {
-            dump::writeFromSignal(dfd, sig, si, uctx);
+            const bool ok = dump::writeFromSignal(dfd, sig, si, uctx);
             close(dfd);
+            if (!ok) unlink(gDump);
         }
     }
     raise(sig);   // the handler was reset when it started (SA_RESETHAND): this ends the process the usual way
@@ -225,9 +226,7 @@ void onSignal(int sig, siginfo_t* si, void* uctx) {
 void arm(const fs::path& txt, const fs::path& dmp) {
     const std::string s = fromPath(txt);
     snprintf(gReport, sizeof gReport, "%s", s.c_str());
-    const std::string d = fromPath(dmp);
-    snprintf(gDump, sizeof gDump, "%s", d.c_str());
-    dump::prepare();
+    snprintf(gDump, sizeof gDump, "%s", fromPath(dmp).c_str());
 #ifdef DECT2_HAVE_BACKTRACE
     void* warm[2];
     backtrace(warm, 2);   // the first call loads code: do it now, not inside the handler
@@ -258,8 +257,6 @@ std::string logDir() {
 #ifdef __APPLE__
     return home + "/Library/Logs/OnAir";
 #else
-    const char* x = getenv("XDG_CONFIG_HOME");   // where the settings are (a test or screenshot run with its own folder writes its log there)
-    if (x && x[0] == '/') return std::string(x) + "/onair";
     return home + "/.config/onair";
 #endif
 #endif
@@ -275,6 +272,8 @@ void install(const char* name, const char* dir) {
     gReportTxt = fromPath(txt);
     gPrevCrashed = false;
     gPrevReport.clear();
+    gPrevDump.clear();
+    dump::prepare();
     // a report newer than the last start means that run ended in a crash
     if (fs::exists(txt, ec)) {
         std::error_code e1, e2;
@@ -282,7 +281,15 @@ void install(const char* name, const char* dir) {
         const auto st = fs::last_write_time(stamp, e2);
         // >=: a crash right after the start can get the same file time as the start mark (the clock of some file systems, the Docker
         // volumes of the Linux CI among them, is coarser than that)
-        if (!e1 && (e2 || ct >= st)) { gPrevCrashed = true; gPrevReport = fromPath(txt); }
+        if (!e1 && (e2 || ct >= st)) {
+            gPrevCrashed = true;
+            gPrevReport = fromPath(txt);
+            const fs::path dmp = toPath(d) / (base + ".dmp");
+            std::error_code e3;
+            const auto dt = fs::last_write_time(dmp, e3);
+            // an older dump belongs to an earlier crash
+            if (!e3 && ct - dt <= std::chrono::seconds(60)) gPrevDump = fromPath(dmp);
+        }
     }
     {   // starts that never reached startupDone(): a crash, a hang or a kill while starting leaves the mark, with the count of such starts
         const fs::path boot = toPath(d) / (base + ".booting");
@@ -309,14 +316,6 @@ void install(const char* name, const char* dir) {
         const auto st = fs::last_write_time(stamp, e2);
         if (!e1 && !e2 && st <= ct) fs::last_write_time(stamp, ct + std::chrono::milliseconds(1), e2);
     }
-    gPrevDump.clear();
-    if (gPrevCrashed) {   // the dump of that crash: only when it is from the same crash as the report (not an older one)
-        const fs::path dmp = toPath(d) / (base + ".dmp");
-        std::error_code e1, e2;
-        const auto dt = fs::last_write_time(dmp, e1);
-        const auto ct = fs::last_write_time(txt, e2);
-        if (!e1 && !e2 && dt + std::chrono::seconds(60) >= ct) gPrevDump = fromPath(dmp);
-    }
     arm(txt, toPath(d) / (base + ".dmp"));
 }
 
@@ -325,9 +324,9 @@ bool lastRunCrashed(std::string& reportPath) {
     return gPrevCrashed;
 }
 
-int failedStarts() { return gFailedStarts; }
-
 std::string lastCrashDump() { return gPrevDump; }
+
+int failedStarts() { return gFailedStarts; }
 
 std::string lastReportHead() {
     if (gReportTxt.empty()) return {};
@@ -353,8 +352,27 @@ void rotateLog(const std::string& dir) {
 }
 
 #ifdef _WIN32
-namespace { bool gLogStarted = false; }
+namespace {
+bool gLogRedirected = false;
+}
+#endif
 
+void appendLog(const std::string& text) {
+#ifdef _WIN32
+    if (gLogRedirected) {   // standard error is that file: a second writer would be overwritten
+        std::fputs(text.c_str(), stderr);
+        std::fflush(stderr);
+        return;
+    }
+#endif
+    const std::string d = logDir();
+    std::error_code ec;
+    fs::create_directories(toPath(d), ec);
+    dect2::SaveStream f(toPath(d) / "onair.log", std::ios::app);
+    if (f) f << text;
+}
+
+#ifdef _WIN32
 void startLog() {
     if (!_wgetenv(L"APPDATA")) return;
     const std::string d = logDir();
@@ -363,33 +381,14 @@ void startLog() {
     rotateLog(d);
     FILE* unused = _wfreopen((toPath(d) / "onair.log").c_str(), L"w", stderr);
     (void)unused;
-    gLogStarted = true;
-}
-
-void appendLog(const std::string& text) {
-    if (!gLogStarted || text.empty()) return;
-    fwrite(text.data(), 1, text.size(), stderr);
-    fflush(stderr);
+    gLogRedirected = true;
 }
 #else
-namespace { int gLogFd = -1; }
-
 void startLog() {
-    if (gLogFd >= 0) return;
     const std::string d = logDir();
     std::error_code ec;
     fs::create_directories(toPath(d), ec);
     rotateLog(d);
-    gLogFd = open((toPath(d) / "onair.log").c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0644);
-}
-
-void appendLog(const std::string& text) {
-    size_t done = 0;
-    while (gLogFd >= 0 && done < text.size()) {
-        const ssize_t r = write(gLogFd, text.data() + done, text.size() - done);
-        if (r <= 0) break;
-        done += (size_t)r;
-    }
 }
 #endif
 
