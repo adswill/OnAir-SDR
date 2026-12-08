@@ -76,7 +76,7 @@ inline std::vector<Frame> frames() {
     f.push_back({58, "{33}ce8e2a6c8", R"({"model":"Blyss-DC5ukwh","id":"ce8e2a6c"})"});
     f.push_back({61, lightwave({1, 2, 3, 1, 0xa, 0xb, 0xc, 0xd, 0xe, 0xf}), R"({"model":"Lightwave-RF","id":11259375,"subunit":3,"command":1,"parameter":18})"});
     f.push_back({122, fs20({0x12, 0x34, 0x56, 0x11, 0x12 + 0x34 + 0x56 + 0x11 + 6}),
-                 R"j({"model":"FS20","housecode":"12131421","address":"2223","command":"on, last value","flags":"(none)","ext":"0","mic":"PARITY"})j"});
+                 R"j({"model":"FS20","housecode":303240225,"address":8739,"command":"on, last value","flags":"(none)","ext":0,"mic":"PARITY"})j"});
     f.push_back({159, insteon({0x43, 0x3f, 0x6b, 0x22, 0x11, 0x78, 0x2b, 0x13, 0x01, 0x35}),
                  R"({"model":"Insteon","from_id":"2B7811","to_id":"226B3F","msg_type":2,"msg_str":"Group Cleanup Direct Message","extended":0,"hopsmax":3,"hopsleft":0,"formatted":"43 : 226B3F : 2B7811 : 13 01  35","mic":"CRC","payload":"433F6B2211782B130135","cmd_dat":[19,1]})"});
     f.push_back({202, funkbus(), R"({"model":"Funkbus-Remote","id":74565,"battery_ok":1,"command":5,"group":1,"action":2,"repeat":1,"longpress":0,"mic":"CHECKSUM"})"});

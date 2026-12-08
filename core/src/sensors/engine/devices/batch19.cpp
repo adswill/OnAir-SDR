@@ -274,7 +274,7 @@ int niceFlorS(BitRows& rows, const RecordSink& sink) {
     }
     const unsigned serial = (unsigned)q[5] << 24 | q[4] << 16 | q[3] << 8 | q[2];
     Record r = rec("Nice-FlorS");
-    r.add("button", s[0]).add("serial", fmt("%07x", serial)).add("code", fmt("%04x", q[1] << 8 | q[0])).add("count", s[1] ^ s[0] ^ 15);
+    r.add("button", s[0]).add("serial", serial).add("code", q[1] << 8 | q[0]).add("count", s[1] ^ s[0] ^ 15);
     return one(sink, r);
 }
 

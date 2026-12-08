@@ -85,9 +85,10 @@ int lightwaveRf(BitRows& rows, const RecordSink& sink) {
     return one(sink, r);
 }
 
-std::string base4(unsigned v, int digits) {
-    std::string s;
-    while (digits--) s += (char)('1' + ((v >> (2 * digits)) & 3));
+// one nibble per base-4 digit, holding digit + 1
+unsigned base4(unsigned v, int digits) {
+    unsigned s = 0;
+    while (digits--) s = s << 4 | (1 + ((v >> (2 * digits)) & 3));
     return s;
 }
 
@@ -137,7 +138,7 @@ int fs20(BitRows& rows, const RecordSink& sink) {
         Record r = rec(isFs20 ? "FS20" : "FHT");
         r.add("housecode", base4(house, 8)).add("address", base4(address, 4))
             .add("command", isFs20 ? fsCommands[command & 0x1f] : fhtCommands[command & 0x0f])
-            .add("flags", isFs20 ? fsFlags[command >> 5] : fhtFlags[command >> 5]).add("ext", format("%x", ext)).add("mic", "PARITY");
+            .add("flags", isFs20 ? fsFlags[command >> 5] : fhtFlags[command >> 5]).add("ext", ext).add("mic", "PARITY");
         return one(sink, r);
     }
     return kRejectNotMine;

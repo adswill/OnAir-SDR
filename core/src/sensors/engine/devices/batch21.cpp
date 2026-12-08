@@ -137,10 +137,10 @@ int proflame(BitRows& rows, const RecordSink& sink) {
         if (!ok) { why = kRejectContent; continue; }
         const unsigned c1 = d[3], c2 = d[4];
         Record r = rec("Proflame2-Remote");
-        r.add("id", fmt("%06x", (unsigned)d[0] << 16 | d[1] << 8 | d[2])).add("cmd1", fmt("%02x", c1)).add("cmd2", fmt("%02x", c2))
-            .add("err1", fmt("%02x", d[5])).add("err2", fmt("%02x", d[6])).add("pilot", c1 >> 7).add("light", (c1 >> 4) & 7)
+        r.add("id", (unsigned)d[0] << 16 | d[1] << 8 | d[2]).add("cmd1", c1).add("cmd2", c2)
+            .add("err1", d[5]).add("err2", d[6]).add("pilot", c1 >> 7).add("light", (c1 >> 4) & 7)
             .add("thermostat", (c1 >> 1) & 1).add("power", c1 & 1).add("front", c2 >> 7).add("fan", (c2 >> 4) & 7)
-            .add("aux", (c2 >> 3) & 1).add("flame", c2 & 7).add("mic", "PARITY");
+            .add("aux", (c2 >> 3) & 1).add("flame", c2 & 7).add("mic", "CHECKSUM");
         return one(sink, r);
     }
     return why;
@@ -158,8 +158,8 @@ int srSmith(BitRows& rows, const RecordSink& sink) {
     const char* name = button == 0x0d ? "On/Off Channel 1" : button == 0x1f ? "On/Off Channel 2" : button == 0x07 ? "Color Sync"
                        : button == 0x0b ? "ON/OFF Control - M" : "Unknown";
     Record r = rec("SRSmith-SRS2CTX");
-    r.add("mic", "CRC").add("id", reverse8((uint8_t)~b[5])).add("button_press", fmt("%02x", button)).add("button_press_name", name)
-        .add("unknown", fmt("%08x", (unsigned)b[1] << 24 | b[2] << 16 | b[3] << 8 | b[4]));
+    r.add("id", reverse8((uint8_t)~b[5])).add("button_press", button).add("button_press_name", name)
+        .add("unknown", (unsigned)b[1] << 24 | b[2] << 16 | b[3] << 8 | b[4]).add("mic", "CRC");
     return one(sink, r);
 }
 
@@ -186,7 +186,7 @@ int colorEffects(BitRows& rows, const RecordSink& sink) {
         const unsigned id = value >> 9, command = (value >> 1) & 0xff;
         const std::string text = command == 0x5a ? "change" : command == 0xaa ? "on" : command == 0x55 ? "off" : fmt("0x%x", command);
         Record r = rec("GE-ColorEffects");
-        r.add("id", fmt("0x%x", id)).add("command", text);
+        r.add("id", id).add("command", text);
         n += one(sink, r);
         at = pos;
     }
@@ -204,7 +204,7 @@ int olympia(BitRows& rows, const RecordSink& sink) {
     if ((sumBytes(b.data(), 5) & 0xff) != b[5]) return kRejectIntegrity;
     const unsigned cls = (b[4] >> 4) & 7, type = (b[4] >> 1) & 7, state = b[4] & 1;
     Record r = rec("Olympia-9571");
-    const std::string id = fmt("%06x", (unsigned)b[0] << 16 | b[1] << 8 | b[2]);
+    const unsigned id = (unsigned)b[0] << 16 | b[1] << 8 | b[2];
     if (cls == 0 && (type == 4 || type == 7)) {
         r.add("subtype", type == 4 ? "Contact" : "PIR-Motion").add("id", id)
             .add("state", type == 4 ? (state ? "open" : "closed") : (state ? "motion" : "idle"));

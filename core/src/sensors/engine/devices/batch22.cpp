@@ -59,7 +59,7 @@ int honeywell(BitRows& rows, const RecordSink& sink) {
         if (!id && !crc) { why = kRejectContent; continue; }
         const unsigned e = b[3];
         Record r = rec("Honeywell-Security");
-        r.add("id", fmt("%05x", id)).add("channel", channel).add("event", fmt("%02x", e)).add("state", e & 0x80 ? "open" : "closed")
+        r.add("id", id).add("channel", channel).add("event", e).add("state", e & 0x80 ? "open" : "closed")
             .add("contact_open", (e >> 7) & 1).add("reed_open", (e >> 5) & 1).add("alarm", (e >> 4) & 1).add("tamper", (e >> 6) & 1)
             .add("battery_ok", e & 0x08 ? 0 : 1).add("heartbeat", (e >> 2) & 1).add("mic", "CRC");
         return one(sink, r);
@@ -155,7 +155,7 @@ int kerui(BitRows& rows, const RecordSink& sink) {
         default: return kRejectContent;
     }
     Record r = rec("Kerui-Security");
-    r.add("id", fmt("0x%x", id)).add("cmd", fmt("0x%x", cmd)).add(extra, value).add("state", state);
+    r.add("id", id).add("cmd", cmd).add(extra, value).add("state", state);
     return one(sink, r);
 }
 
@@ -212,9 +212,9 @@ int simplisafeGen3(BitRows& rows, const RecordSink& sink) {
     std::string encr;
     for (unsigned k = 13; k <= len; k++) encr += fmt("%02x", b[k]);
     Record r = rec("SimpliSafe-Gen3");
-    r.add("id", fmt("%08x", (unsigned)b[2] << 24 | b[3] << 16 | b[4] << 8 | b[5])).add("msg_type", fmt("%02x", b[1]))
-        .add("ctr", fmt("%06x", (unsigned)b[8] << 16 | b[7] << 8 | b[6]))
-        .add("cmac", fmt("%08x", (unsigned)b[9] << 24 | b[10] << 16 | b[11] << 8 | b[12])).add("encr", encr).add("mic", "CRC");
+    r.add("id", (unsigned)b[2] << 24 | b[3] << 16 | b[4] << 8 | b[5]).add("msg_type", b[1])
+        .add("ctr", (unsigned)b[8] << 16 | b[7] << 8 | b[6])
+        .add("cmac", (unsigned)b[9] << 24 | b[10] << 16 | b[11] << 8 | b[12]).add("encr", encr).add("mic", "CRC");
     return one(sink, r);
 }
 
@@ -236,7 +236,7 @@ int x10Security(BitRows& rows, const RecordSink& sink) {
     Record r = rec("X10-Security");
     r.add("id", fmt("%04x", (unsigned)b[0] << 8 | b[4])).add("code", fmt("%02x", code)).add("event", name)
         .addIf(door && !(code & 0x04), "delay", 1).addIf(code & 0x01, "battery_ok", 0)
-        .addIf((door || motion) && (code & 0x40), "tamper", 1).add("mic", "CHECKSUM");
+        .addIf((door || motion) && (code & 0x40), "tamper", 1).add("mic", "CRC");
     return one(sink, r);
 }
 
@@ -254,8 +254,8 @@ int yaleHsa(BitRows& rows, const RecordSink& sink) {
         }
         if (ok && !(sumBytes(d, 6) & 0xff)) {
             Record r = rec("Yale-HSA");
-            r.add("id", fmt("%04x", (unsigned)d[0] << 8 | d[1])).add("stype", fmt("%02x", d[2])).add("state", fmt("%02x", d[3]))
-                .add("event", fmt("%02x", d[4])).add("mic", "CHECKSUM");
+            r.add("id", (unsigned)d[0] << 8 | d[1]).add("stype", d[2]).add("state", d[3])
+                .add("event", d[4]).add("mic", "CHECKSUM");
             return one(sink, r);
         }
         if (ok) why = kRejectIntegrity;

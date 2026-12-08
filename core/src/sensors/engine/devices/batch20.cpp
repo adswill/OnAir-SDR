@@ -102,13 +102,15 @@ template <class Half> struct Pairing {
 struct SecOne { uint8_t digit[20]; };
 
 bool secOneHalf(const Row& row, unsigned at, int& which, SecOne& out) {
+    // a digit is a run of one to three ones; zeros lost in front of the first run do not matter
     int d[21];
+    unsigned pos = at;
     for (unsigned i = 0; i < 21; i++) {
-        const unsigned v = row.byteAt(at + 4 * i) >> 4;
-        if (v == 1) d[i] = 0;
-        else if (v == 3) d[i] = 1;
-        else if (v == 7) d[i] = 2;
-        else return false;
+        while (pos < row.size() && !row.bit(pos)) pos++;
+        int run = 0;
+        for (; pos < row.size() && row.bit(pos); pos++) run++;
+        if (run < 1 || run > 3) return false;
+        d[i] = run - 1;
     }
     if (d[0] == 1) return false;
     which = d[0] / 2;
@@ -155,21 +157,18 @@ int secplusOne(BitRows& rows, const RecordSink& sink) {
     int n = 0, why = kRejectLength;
     for (unsigned k = 0; k < rows.size(); k++) {
         if (rows[k].size() < 84 || rows[k].size() > 130) continue;
-        // give a first symbol back the zeros it lost in front of the first pulse
-        Row row;
-        if (rows[k].bit(0) && rows[k].bit(1) && rows[k].bit(2)) row.pushBits(0, 1);
-        else if (rows[k].bit(0) && !rows[k].bit(1)) row.pushBits(0, 3);
-        for (unsigned i = 0; i < rows[k].size(); i++) row.push(rows[k].bit(i));
+        const Row& row = rows[k];
 
         static const uint8_t lowStart = 0x02, highStart = 0x07;
         unsigned from = 0;
         while (from + 84 <= row.size()) {
             const unsigned lead = row.byteAt(0) >> 4;
+            const bool atStart = lead == 1 || lead == 7 || (lead >> 1) == 7 || (lead >> 2) == 2;
             unsigned at = 0;
-            if (from || (lead != 1 && lead != 7)) {
+            if (from || !atStart) {
                 const unsigned a = row.find(&lowStart, 8, from), b = row.find(&highStart, 8, from);
                 const unsigned atA = a < row.size() ? a + 3 : row.size();
-                const unsigned atB = b < row.size() ? b + 4 : row.size();
+                const unsigned atB = b < row.size() ? b + 3 : row.size();
                 at = atA < atB ? atA : atB;
             }
             if (at + 84 > row.size()) break;
