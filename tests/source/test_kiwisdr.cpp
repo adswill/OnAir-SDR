@@ -59,6 +59,7 @@ struct Fake {
     std::thread th;
     std::vector<std::thread> conns;   // one thread per connection: the stream and the waterfall of a client are open together
     std::atomic<bool> run{true};
+    std::atomic<int> sndGen{0};   // the newest sound connection: only it takes the fault flags above
     std::atomic<int> dropNow{0}, timeLimit{0}, junk{0}, gap{0}, hugeFrame{0}, connections{0}, resetSeq{0}, slowFrame{0};
     std::atomic<int> noIq{0};   // 1: MSG lines instead of IQ frames, 2: mono audio frames instead of IQ (the connection stays open: a stall)
     std::mutex mu;
@@ -138,7 +139,11 @@ struct Fake {
         double wfCfHz = 0;
         if (!wf) { std::lock_guard<std::mutex> lk(mu); streaming = false; gotMod = gotAgc = false; }
         int tick = 0;
+        const int gen = wf ? 0 : ++sndGen;
         while (run) {
+            // A newer sound connection ends this one. A reset socket gives an error for good on Windows (Linux gives end of stream next), so the
+            // loop of a dropped connection went on there and took a flag meant for the live one (the time limit was never sent).
+            if (!wf && gen != sndGen) return;
             if (dropNow.exchange(0)) return;
             if (timeLimit.exchange(0)) { wsSend(c, 2, msgFrame("inactivity_timeout=1")); std::this_thread::sleep_for(std::chrono::milliseconds(50)); return; }
             if (hugeFrame.exchange(0)) wsSend(c, 2, std::string((4u << 20) + 4096, 'x'));   // past the 4 MiB message limit (real MSG config is 25-40 KiB)
