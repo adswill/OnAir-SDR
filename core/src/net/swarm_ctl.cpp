@@ -572,7 +572,7 @@ bool SwarmCtlServer::start(int port, bool allowLoopback, std::string& err) {
     setsockopt(d.ls, SOL_SOCKET, SO_REUSEADDR, (const char*)&one, sizeof one);
     sockaddr_in a{};
     a.sin_family = AF_INET; a.sin_port = htons((uint16_t)port); a.sin_addr.s_addr = htonl(INADDR_ANY);
-    if (bind(d.ls, (sockaddr*)&a, sizeof a) != 0 || listen(d.ls, 8) != 0) { err = "cannot listen on port " + std::to_string(port); sockClose(d.ls); d.ls = kBadSock; return false; }
+    if (dect2::netgate::bind(d.ls, (sockaddr*)&a, sizeof a) != 0 || listen(d.ls, 8) != 0) { err = "cannot listen on port " + std::to_string(port); sockClose(d.ls); d.ls = kBadSock; return false; }
     socklen_t sl = sizeof a;
     getsockname(d.ls, (sockaddr*)&a, &sl);
     d.allowLoop = allowLoopback;

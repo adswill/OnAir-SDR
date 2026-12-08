@@ -3,6 +3,7 @@
 
 // Keyboard and mouse (Settings > Keyboard and mouse, and View > Controls): every action's keys, the mouse buttons and the wheel of the
 // spectrum and waterfall, rebindable, with conflict warnings, search, import and export. The tables and rules are in input_map.h.
+#include "dect2/common/incognito.h"
 #include "input_map.h"
 #include "../app.h"
 #include "../i18n/i18n.h"
@@ -144,7 +145,7 @@ std::string tip(const char* translated, Action a) { return tipWithKeys(translate
 std::string exportPath() { return plat::dataDir() + "/onair-keys.txt"; }
 
 bool exportTo(const std::string& path, std::string& msg) {
-    std::ofstream f(dect2::u8file(path));
+    dect2::SaveStream f(dect2::u8file(path));
     f << exportText(settings());
     msg = f ? std::string(tr("Exported to ")) + path : std::string(tr("Could not write ")) + path;
     return (bool)f;

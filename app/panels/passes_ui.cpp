@@ -7,6 +7,7 @@
 // satellites' orbits, footprints and day and night; the next pass with a countdown, its sky plot and Doppler; a timeline; and one click to track and record a pass:
 // the planner (geo/pass_sched.h) settles conflicts by priority and the runner (geo/sat_plan.h) tunes, sets the mode, follows the Doppler shift, records and restores
 // the receiver. TLEs: the built-in CubeSat snapshot, then Celestrak / Keplerpass downloads (newest epoch wins), pasted ones on top.
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "../app.h"
 #include "../ui/ui_common.h"
@@ -368,7 +369,7 @@ void loadCustomSources() {
 void saveCustomSources() {
     std::error_code ec;
     fs::create_directories(fsPath(tleDir()), ec);
-    std::ofstream out(fsPath(tleDir() + "/custom_sources.txt"), std::ios::trunc);
+    dect2::SaveStream out(fsPath(tleDir() + "/custom_sources.txt"), std::ios::trunc);
     for (const auto& item : S.customSources) out << item.first << '\t' << item.second << '\n';
 }
 
@@ -448,9 +449,9 @@ void startDownload(bool keplerpass = false, std::string customFile = {}, std::st
             const std::string path = dir + "/" + filename, part = path + ".part";
             if (plat::fetchUrl(url, part, "OnAir/" ONAIR_VERSION " (passes)")) {
                 const size_t got = dect2::parseTleText(readText(part)).size();
-                if (got > 0) { fs::rename(fsPath(part), fsPath(path), ec); if (!ec) { ok++; n += (int)got; } }
+                if (got > 0) { dect2::saveRename(fsPath(part), fsPath(path), ec); if (!ec) { ok++; n += (int)got; } }
             }
-            fs::remove(fsPath(part), ec);
+            dect2::saveRemove(fsPath(part), ec);
         }
         std::string m = !ok ? (custom ? "Custom TLE download failed (network or invalid TLE)" : keplerpass ? "Keplerpass download failed (check network or TLE format)" : std::string(tr("the download failed (no network, or Celestrak refused)")))
                             : std::string(custom ? "Custom source: downloaded " : keplerpass ? "Keplerpass: downloaded " : (std::string(tr("downloaded")) + " ")) + std::to_string(n) + " TLEs";
@@ -803,7 +804,7 @@ void noteResults(std::vector<dect2::PassResult>& done) {
         char ts[32]; std::strftime(ts, sizeof ts, "%Y-%m-%d %H:%M", std::localtime(&tt));
         snprintf(b, sizeof b, "%s\t%s\t%s\t%.3f\t%.0f\t%s\t%s", ts, r.job.name.c_str(), r.job.mode.c_str(), r.job.hz / 1e6, r.job.pass.maxElDeg, outcomeText(r.outcome), r.iqPath.c_str());
         S.history.push_back(b);
-        std::ofstream f(fsPath(plat::dataDir() + "/passes_history.tsv"), std::ios::app);
+        dect2::SaveStream f(fsPath(plat::dataDir() + "/passes_history.tsv"), std::ios::app);
         f << b << "\n";
         S.planDirty = true;
     }
@@ -972,7 +973,7 @@ void tleSection(App& a) {
             ImGui::SameLine();
             if (ImGui::SmallButton(tr("Delete"))) {
                 std::error_code ec;
-                fs::remove(fsPath(tleDir() + "/" + item.first), ec);
+                dect2::saveRemove(fsPath(tleDir() + "/" + item.first), ec);
                 S.customSources.erase(S.customSources.begin() + (std::ptrdiff_t)i);
                 saveCustomSources();
                 loadTles();
@@ -1012,7 +1013,7 @@ void tleSection(App& a) {
                 std::error_code ec;
                 fs::create_directories(fsPath(tleDir()), ec);
                 std::string old = readText(tleDir() + "/" + kPasted);
-                std::ofstream f(fsPath(tleDir() + "/" + kPasted), std::ios::binary);
+                dect2::SaveStream f(fsPath(tleDir() + "/" + kPasted), std::ios::binary);
                 f << old << (old.empty() || old.back() == '\n' ? "" : "\n") << txt << "\n";
                 f.close();
                 S.msg = std::string(tr("pasted TLEs added:")) + " " + std::to_string(v.size());
@@ -1021,7 +1022,7 @@ void tleSection(App& a) {
             }
         }
         ImGui::SameLine();
-        if (ImGui::Button(tr("Forget pasted TLEs"))) { std::error_code ec; fs::remove(fsPath(tleDir() + "/" + kPasted), ec); loadTles(); S.msg = "pasted TLEs removed"; }
+        if (ImGui::Button(tr("Forget pasted TLEs"))) { std::error_code ec; dect2::saveRemove(fsPath(tleDir() + "/" + kPasted), ec); loadTles(); S.msg = "pasted TLEs removed"; }
     }
     if (ImGui::TreeNode(trw("Amateur satellites"))) {
         int del = -1;
@@ -1141,7 +1142,7 @@ void dopplerSection(App& a) {
         std::error_code ec;
         fs::create_directories(fsPath(tleDir()), ec);
         std::string old = readText(tleDir() + "/" + kDerived);
-        std::ofstream f(fsPath(tleDir() + "/" + kDerived), std::ios::binary);
+        dect2::SaveStream f(fsPath(tleDir() + "/" + kDerived), std::ios::binary);
         f << old << dect2::derivedTleText(D.fit, D.nominalHz);
         { char mb[600]; snprintf(mb, sizeof mb, tr("saved in %s"), (tleDir() + "/" + kDerived).c_str()); D.msg = mb; }
     }

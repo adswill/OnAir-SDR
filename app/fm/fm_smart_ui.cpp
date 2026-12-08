@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // FM: the census of the whole capture, following the station to its alternative frequencies, and the DX log. docs/SMART-fmam-3.7.md
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "../ui/typography.h"
 #include "dect2/fm/fm_af.h"
@@ -30,7 +31,7 @@ void dxLoad() {
     std::ifstream f(dxPath());
     if (f) { std::stringstream b; b << f.rdbuf(); gDx.load(b.str()); }
 }
-void dxSave() { std::ofstream f(dxPath()); if (f) f << gDx.serialize(); }
+void dxSave() { dect2::SaveStream f(dxPath()); if (f) f << gDx.serialize(); }
 bool levelOf(App& a, double mhz, float& db) {
     if (a.spec.dbfs.empty()) return false;
     const double fs = a.engine.sampleRate(), off = mhz * 1e6 - a.engine.captureCentreHz();
@@ -170,7 +171,7 @@ void fmCensusPanel(App& a) {
                 char t[32]; std::time_t tt = (std::time_t)it->at; std::strftime(t, sizeof t, "%H:%M", std::localtime(&tt));
                 ImGui::Text("%s  %.1f MHz  %04X  %s  %s%s", t, it->mhz, it->pi, it->ps.c_str(), (it->certain ? it->country : it->likely).c_str(), it->certain ? "" : "?");
             }
-            if (ImGui::SmallButton(tr("Save DX log (CSV)"))) { std::ofstream f(plat::dataDir() + "/fm_dx_log.csv"); if (f) { f << gDx.toCsv(); a.engine.log("FM DX log written to " + plat::dataDir() + "/fm_dx_log.csv"); } }
+            if (ImGui::SmallButton(tr("Save DX log (CSV)"))) { dect2::SaveStream f(plat::dataDir() + "/fm_dx_log.csv"); if (f) { f << gDx.toCsv(); a.engine.log("FM DX log written to " + plat::dataDir() + "/fm_dx_log.csv"); } }
         }
     }
 }

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Per-mode window layout files. See layout.h.
+#include "dect2/common/incognito.h"
 #include "layout.h"
 #include "../app.h"
 #include "../platform/platform.h"
@@ -38,7 +39,7 @@ void layoutSaveNow() {
 
 void layoutReset() {
     std::error_code ec;
-    std::filesystem::remove_all(dirPath(), ec);
+    dect2::saveRemoveAll(dirPath(), ec);
     ImGui::ClearIniSettings();
     ImGui::GetIO().IniFilename = nullptr;
     gCur.clear();   // the next frame starts an empty file for the current mode

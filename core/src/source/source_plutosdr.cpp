@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Native driver for the PlutoSDR: the radio's own library is loaded at run time when it is installed. See native_common.h.
+#include "dect2/net/netgate.h"
 #include "dect2/tx/tx_control.h"
 #include "dect2/common/diag.h"
 #include "dect2/engine/rate_choice.h"
@@ -249,12 +250,12 @@ std::shared_ptr<PlutoRadio> openPluto(std::string& uri, const std::string& seria
     if (auto active = gPlutoRadios[key].lock()) return active;
     auto r = std::make_shared<PlutoRadio>();
     errno = 0;
-    r->ctx = iio().create_context_from_uri(uri.c_str());
+    r->ctx = (dect2::netgate::uriAllowed(uri) ? iio().create_context_from_uri(uri.c_str()) : nullptr);
     if (!r->ctx && uri.rfind("usb:", 0) == 0 && !serial.empty()) {
         const std::string now = usbUriOf(serial);
         if (!now.empty() && now != uri) {
             uri = now; errno = 0;
-            r->ctx = iio().create_context_from_uri(uri.c_str());
+            r->ctx = (dect2::netgate::uriAllowed(uri) ? iio().create_context_from_uri(uri.c_str()) : nullptr);
         }
     }
     if (!r->ctx) return {};
@@ -850,7 +851,7 @@ DeviceInfo plutoEntry(const std::string& uri, const std::string& desc, bool prob
     }
     // a board on the network the user added can be asked which firmware it runs without taking anything from a receiver (a USB one is learnt when opened)
     if (plutoProbeAllowed(uri, userAdded) && !known && iio().context_get_attr_value && !iio().v1) {
-        if (IioApi::iio_context* c = iio().create_context_from_uri(uri.c_str())) {
+        if (IioApi::iio_context* c = (dect2::netgate::uriAllowed(uri) ? iio().create_context_from_uri(uri.c_str()) : nullptr)) {
             tez = isTezukaFw(iio().context_get_attr_value(c, "fw_version"));
             iio().context_destroy(c);
             std::lock_guard<std::mutex> lk(gRangeMu);
@@ -959,7 +960,7 @@ public:
     bool open(const std::string& uri, double freqHz, double rateHz, double gainDb, std::string& err) {
         if (iio().v1) { err = IioApi::kV1Msg; return false; }
         if (!iio().ok) { err = kNoIioMsg; return false; }
-        ctx_ = iio().create_context_from_uri(uri.c_str());
+        ctx_ = (dect2::netgate::uriAllowed(uri) ? iio().create_context_from_uri(uri.c_str()) : nullptr);
         if (!ctx_) { err = "PlutoSDR: cannot connect (" + uri + ")"; return false; }
         iio().context_set_timeout(ctx_, 3000);
         phy_ = iio().context_find_device(ctx_, "ad9361-phy");

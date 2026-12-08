@@ -6,6 +6,7 @@
 // entered by hand: OnAir never looks gateways up on the internet. The Winlink password stays in memory for this run only.
 // The frames go out as one-shot bursts of the "winlinkpkt" / "winlinkardop" transmit modes and come back through the receivers'
 // frame taps; the receiver is paused while its radio transmits (half duplex), as on the MeshCore screen.
+#include "dect2/common/incognito.h"
 #include "station/station_loc.h"
 #include "winlink_ui.h"
 #include "app.h"
@@ -393,7 +394,7 @@ void mailList(Folder f) {
             const std::string p = plat::dataDir() + "/winlink/files/" + nm;
             std::error_code ec;
             std::filesystem::create_directories(plat::dataDir() + "/winlink/files", ec);
-            std::ofstream o(p, std::ios::binary);
+            dect2::SaveStream o(p, std::ios::binary);
             o.write((const char*)fl.data.data(), (std::streamsize)fl.data.size());
             addLog(o ? "saved " + p : "could not save " + p);
         }

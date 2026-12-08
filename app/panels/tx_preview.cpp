@@ -29,6 +29,7 @@ std::string keyOf(const TxRequest& r, double rate) {
     snprintf(b, sizeof b, "|%d %d %d %d %d %d %d %d %u %.1f %.4f %.4f %d %.0f %.0f %d %d %d %d %d %d %d", r.kind, r.baudIdx, r.shiftIdx, r.variant, r.wpm, r.dbm, r.function, r.serviceId, r.address, r.toneHz, r.lat, r.lon, (int)r.reverse,
              r.deviationHz, r.preemphUs, r.rdsPi, r.slot, r.colorCode, r.talkgroup, (int)r.analogVoice, r.audioSrc, r.videoSrc);
     k += b;
+    k += r.anyRate ? " any" : r.basebandSink ? " bb" : "";
     for (const auto& kv : r.opt) { snprintf(b, sizeof b, " %s=%.4f", kv.first.c_str(), kv.second); k += b; }
     for (int v : r.synth.modeOpt) k += " " + std::to_string(v);
     for (double v : r.synth.modeVal) k += " " + std::to_string(v);
@@ -76,7 +77,7 @@ const PreviewData& previewFor(TxUi& s, const TxModeSpec& mode, const DeviceInfo*
         return live;
     }
     TxRequest r = makeReq(s, mode, false);
-    const double rate = txRequestRate(mode, r, radio ? TxRateLimits{radio->txMinRateHz, radio->txMaxRateHz} : TxRateLimits{});
+    const double rate = txRequestRate(mode, r, radio && s.destKind == 0 ? TxRateLimits{radio->txMinRateHz, radio->txMaxRateHz} : TxRateLimits{});   // a radio's limits are for a radio
     const std::string key = keyOf(r, rate);
     const double now = ImGui::GetTime();
     if (key != gWantKey) { gWantKey = key; gWantSince = now; }

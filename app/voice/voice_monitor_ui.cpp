@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The voice monitor on screen (voice_monitor_ui.h).
+#include "dect2/common/incognito.h"
 #include "voice_monitor_ui.h"
 #include "voice_clips_ui.h"
 #include "../app.h"
@@ -146,8 +147,8 @@ void save() {
     std::error_code ec;
     fs::create_directories(fs::path(plat::dataDir()), ec);
     const std::string p = settingsPath(), tmp = p + ".tmp";
-    { std::ofstream f(tmp, std::ios::binary | std::ios::trunc); f << vm::saveAllSettings(); }
-    fs::rename(tmp, p, ec);
+    { dect2::SaveStream f(tmp, std::ios::binary | std::ios::trunc); f << vm::saveAllSettings(); }
+    dect2::saveRename(tmp, p, ec);
 }
 
 void open(const char* mode) { if (mode) S.mode = mode; S.open = true; }
@@ -483,7 +484,7 @@ std::map<std::string, ConvUi> gConv;
 bool writeText(const std::string& path, const std::string& text) {
     std::error_code ec;
     fs::create_directories(fs::path(path).parent_path(), ec);
-    std::ofstream o(path, std::ios::binary);
+    dect2::SaveStream o(path, std::ios::binary);
     if (!o) return false;
     o << text;
     return (bool)o;

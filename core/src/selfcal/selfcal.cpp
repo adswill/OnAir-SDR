@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Receiver frequency self-calibration (selfcal.h, docs/self-calibration.md).
+#include "dect2/common/incognito.h"
 #include "dect2/selfcal/selfcal.h"
 #include <algorithm>
 #include <cmath>
@@ -304,7 +305,7 @@ std::string Store::toText() const {
 }
 
 bool Store::save(const std::string& path) const {
-    std::ofstream f(path, std::ios::trunc);
+    dect2::SaveStream f(path, std::ios::trunc);
     if (!f) return false;
     f << toText();
     return (bool)f;

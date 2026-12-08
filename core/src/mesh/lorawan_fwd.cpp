@@ -66,7 +66,7 @@ struct SemtechForwarder::Impl {
     std::mt19937 rng{std::random_device{}()};
     std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
     void close() { if (s != kBadSock) sockClose(s); s = kBadSock; }
-    void send(const std::vector<uint8_t>& b) { if (s != kBadSock) sendto(s, (const char*)b.data(), (int)b.size(), 0, (const sockaddr*)&to, sizeof to); }
+    void send(const std::vector<uint8_t>& b) { if (s != kBadSock) dect2::netgate::sendTo(s, b.data(), b.size(), 0, (const sockaddr*)&to, sizeof to); }
     void readAcks() {
         if (s == kBadSock) return;
         char b[1024];
@@ -94,7 +94,7 @@ bool SemtechForwarder::configure(const std::string& host, int port, const std::s
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_DGRAM;
     addrinfo* res = nullptr;
-    if (port <= 0 || port > 65535 || getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) {
+    if (port <= 0 || port > 65535 || dect2::netgate::resolve(host.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) {
         if (res) freeaddrinfo(res);
         err = p_->st.error = "cannot find " + host; return false;
     }

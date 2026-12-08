@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // KAWS physical layer wrapper. See kaws_phy.h.
+#include "dect2/common/incognito.h"
 #include "dect2/kaws/kaws_phy.h"
 #include "dect2/rs/kaws.h"
 #include <algorithm>
@@ -87,7 +88,7 @@ static void le32(FILE* f, uint32_t v) { for (int i = 0; i < 4; i++) fputc((int)(
 static void le16(FILE* f, uint32_t v) { for (int i = 0; i < 2; i++) fputc((int)((v >> (8 * i)) & 255), f); }
 
 bool writeWav(const std::string& path, const std::vector<float>& audio, int rate) {
-    FILE* f = fopen(path.c_str(), "wb");   // Flawfinder: ignore
+    FILE* f = dect2::saveFopen(path.c_str(), "wb");   // Flawfinder: ignore
     if (!f) return false;
     uint32_t bytes = (uint32_t)audio.size() * 2;
     fwrite("RIFF", 1, 4, f); le32(f, 36 + bytes); fwrite("WAVEfmt ", 1, 8, f);

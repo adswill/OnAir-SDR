@@ -5,6 +5,7 @@
 // with every frame, the prediction refreshed live (about once a second for the selected sonde, with its ensemble), the terrain tiles and
 // the wind forecast. Nothing goes on the network unless "Download terrain and wind forecasts" is on and Offline mode is off; terrain
 // tiles already on disk (the propagation tool's folder) are used either way.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "../adsb/adsb_map.h"
 #include "dect2/prop/prop_terrain.h"
@@ -104,7 +105,7 @@ void wantTerrain(double lat, double lon) {
                 if (fs::exists(P(plain), ec)) f = plain;
                 else if (net) {
                     { std::lock_guard<std::mutex> l(c.mu); c.msg = "downloading terrain " + name + "..."; }
-                    if (!plat::fetchUrl(dect2::prop::demTileUrl(t.first, t.second), f, "OnAir")) { fs::remove(P(f), ec); continue; }
+                    if (!plat::fetchUrl(dect2::prop::demTileUrl(t.first, t.second), f, "OnAir")) { dect2::saveRemove(P(f), ec); continue; }
                     dl++;
                 } else continue;
             }

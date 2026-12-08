@@ -4,6 +4,7 @@
 // HF digital, the HamDRM view of the main tab (called by hfdig_ui.cpp): the file being received with its name, callsign and a progress bar
 // of the segments (and the ones still missing), the last finished picture (scaled to fit), the finished files as a list to click, Save, and
 // "Save every picture" (the files as sent, in <data folder>/hamdrm/, named by the time and the sender's file name).
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "panels/gallery.h"
 #include "gfx/gfx.h"
@@ -56,7 +57,7 @@ std::string safeName(const HamdrmFile& f) {
 }
 
 bool writeFile(const std::string& path, const std::vector<uint8_t>& d) {
-    std::ofstream o(std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), std::ios::binary);
+    dect2::SaveStream o(std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), std::ios::binary);
     if (!o) return false;
     o.write((const char*)d.data(), (std::streamsize)d.size());
     return (bool)o;

@@ -274,7 +274,7 @@ int main() {
     r = lan.req("GET", "/app");
     CHECK(r.status == 302, "/app redirects to /app/");
     r = lan.req("GET", "/app/");
-    CHECK(r.status == 200 && has(r.body, "<title>OnAir</title>") && has(r.head, "Content-Security-Policy: default-src 'self'") && has(r.head, "X-Frame-Options: DENY"), "the page with a strict CSP: %d", r.status);
+    CHECK(r.status == 200 && has(r.body, "<title>OnAir SDR</title>") && has(r.head, "Content-Security-Policy: default-src 'self'") && has(r.head, "X-Frame-Options: DENY"), "the page with a strict CSP: %d", r.status);
     r = lan.req("GET", "/app/lib.js");
     CHECK(r.status == 200 && has(r.head, "javascript") && has(r.body, "OnAirLib"), "static files");
     r = lan.req("GET", "/app/../server.conf");

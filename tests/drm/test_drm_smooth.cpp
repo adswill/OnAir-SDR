@@ -136,10 +136,11 @@ int main() {
     // The regression thresholds: made-up sound (concealed or muted) and dropouts (silence or underrun) in seconds per minute, locks lost. Set at
     // about 1.5 times what the receiver measured when they were written (docs/DRM-AUDIT.md has both, and the numbers before the audit).
     // sro: the clock offset the receiver must report within 10 ppm (in fading channels the delay wanders; that must not read as a clock offset)
+    // 64-QAM 16 dB and the 0.3 s hole were set again after the AAC section coding fix changed the generated stream (docs/DRM-AUDIT.md).
     struct Reg { const char* name; double maxConceal, maxDropout; int maxLost = 0; int minResync = 0; double sro = 1e9; };
     const Reg regs[] = {
         {"B 64-QAM AWGN 18 dB", 0.1, 0.05},
-        {"B 64-QAM AWGN 16 dB", 0.5, 0.3},
+        {"B 64-QAM AWGN 16 dB", 0.8, 0.3},
         {"B 16-QAM AWGN 10 dB", 0.3, 0.2},
         {"B 16-QAM AWGN 9 dB", 2.0, 1.0},
         {"C 16-QAM AWGN 14 dB", 0.1, 0.05},
@@ -152,7 +153,7 @@ int main() {
         {"D 16-QAM channel 6 20 dB", 0.3, 0.2},
         {"B 16-QAM Rayleigh 0.20 Hz 22 dB", 0.3, 0.2},
         {"B 16-QAM Rayleigh 2.00 Hz 22 dB", 1.0, 0.5},
-        {"B 16-QAM hole 0.3 s / 15 s", 0.5, 0.3},
+        {"B 16-QAM hole 0.3 s / 15 s", 1.2, 0.7},
         {"B 16-QAM hole 2.0 s / 15 s", 14.0, 10.0},
         {"B 16-QAM hole 5.0 s / 15 s", 26.0, 24.0},
         {"B 16-QAM 2 s zeros at 20 s", 4.0, 3.0},

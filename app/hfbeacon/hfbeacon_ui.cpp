@@ -6,6 +6,7 @@
 // summary (10 / 12 / 15 / 17 / 20 m and the others: the beacons of the band heard now and the farthest); a great-circle map from the receiver to
 // every beacon heard, coloured by SNR; the 24 hour history of the selected beacon; and the settings (the list file, frequency error, clock
 // offset, stepping through bands when the capture is narrower than the list). Clicking a row tunes and listens (Listen).
+#include "dect2/common/incognito.h"
 #include "dect2/common/timecompat.h"
 #include "app.h"
 #include "dect2/common/diag.h"
@@ -70,7 +71,7 @@ std::string readFile(const std::string& p) {
     return ss.str();
 }
 bool writeFile(const std::string& p, const std::string& s) {
-    std::ofstream f(p, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(p, std::ios::binary | std::ios::trunc);
     f << s;
     return (bool)f;
 }

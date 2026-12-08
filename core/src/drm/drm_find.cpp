@@ -63,7 +63,9 @@ double drmReferenceFromBlock(double lo, double hi) {
     const double w = hi - lo;
     if (w < 7000) return lo - 100;            // carriers start 2 steps above the reference: the edge is just above it
     if (w < 14000) return 0.5 * (lo + hi);
-    if (w < 40000) return lo + 4400;
+    // 18 and 20 kHz: from the block's centre, which stays put when a strong station's measured edges spread outwards (the lower edge alone
+    // put a 907 kHz station on 906). The centre is 4.3 to 4.5 kHz above the reference for 18 kHz and 4.7 to 5.1 kHz for 20 kHz (modes A to D).
+    if (w < 40000) return 0.5 * (lo + hi) - (w > 18500 ? 4900 : 4400);
     return 0.5 * (lo + hi);                   // mode E: centred
 }
 

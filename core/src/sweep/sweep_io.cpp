@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/sweep/sweep.h"
 #include "dect2/common/timecompat.h"
 #include <algorithm>
@@ -26,7 +27,7 @@ int64_t daysFromCivil(int y, unsigned m, unsigned d) {   // Howard Hinnant's alg
 }
 
 bool writeCsv(const std::string& path, const std::vector<Sweep>& sweeps, std::string& err) {
-    FILE* f = fopen(path.c_str(), "wb");
+    FILE* f = dect2::saveFopen(path.c_str(), "wb");
     if (!f) { err = "cannot write " + path; return false; }
     for (const auto& s : sweeps) {
         struct tm g;
@@ -108,7 +109,7 @@ bool readCsv(const std::string& path, std::vector<Sweep>& out, std::string& err)
 }
 
 bool writeSignalsCsv(const std::string& path, const std::vector<SignalRecord>& r, std::string& err) {
-    FILE* f = fopen(path.c_str(), "wb");
+    FILE* f = dect2::saveFopen(path.c_str(), "wb");
     if (!f) { err = "cannot write " + path; return false; }
     fprintf(f, "freq_hz,bandwidth_hz,peak_dbfs,snr_db,max_snr_db,first_seen_unix,last_seen_unix,count\n");
     for (const auto& x : r) fprintf(f, "%.0f,%.0f,%.2f,%.2f,%.2f,%.0f,%.0f,%d\n", x.freqHz, x.bwHz, x.peakDb, x.snrDb, x.maxSnrDb, x.firstSeen, x.lastSeen, x.count);

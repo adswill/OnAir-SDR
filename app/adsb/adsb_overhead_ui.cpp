@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // ADS-B overhead log (planefence): the Overhead view, the "now overhead" line, the day's CSV in the data folder. Core: dect2/adsb/adsb_overhead.h.
+#include "dect2/common/incognito.h"
 #include "adsb_internal.h"
 #include "dect2/adsb/adsb_overhead.h"
 #include "i18n/i18n.h"
@@ -54,7 +55,7 @@ void save(const std::vector<dect2::AdsbOverheadPass>& ended) {
         const bool fresh = !fs::exists(fp, ec);
         std::string csv = dect2::adsbOverheadCsv({p});
         if (!fresh) csv = csv.substr(csv.find('\n') + 1);   // no second header
-        std::ofstream o(fp, std::ios::binary | std::ios::app);
+        dect2::SaveStream o(fp, std::ios::binary | std::ios::app);
         o << csv;
     }
 }
@@ -108,7 +109,7 @@ void overheadView(App& a) {
     for (const auto& p : O.log.done()) if (dect2::adsbOverheadDay(p.closestUtc, tzOff()) == today) rows.push_back(p);
     if (ImGui::Button(tr("Save CSV...##adsboh"))) {
         const std::string p = saveFileDialog(("overhead-" + today + ".csv").c_str());
-        if (!p.empty()) { std::ofstream o(fs::path(reinterpret_cast<const char8_t*>(p.c_str())), std::ios::binary); o << dect2::adsbOverheadCsv(rows); O.note = o ? tr("saved") : tr("could not write the file"); }
+        if (!p.empty()) { dect2::SaveStream o(fs::path(reinterpret_cast<const char8_t*>(p.c_str())), std::ios::binary); o << dect2::adsbOverheadCsv(rows); O.note = o ? tr("saved") : tr("could not write the file"); }
     }
     ImGui::SameLine();
     ImGui::TextDisabled(tr("%zu today; every day is kept in %s"), rows.size(), (plat::dataDir() + "/adsb-overhead").c_str());

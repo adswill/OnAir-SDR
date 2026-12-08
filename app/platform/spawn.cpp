@@ -3,6 +3,7 @@
 
 // Starting programs and desktop notifications, for the Automations. No shell is used anywhere: a value from a decoded message can be any text,
 // so every argument is passed to the program as one argument.
+#include "dect2/net/netgate.h"
 #include "dect2/common/thread_name.h"
 #include "platform.h"
 #include <cstdio>
@@ -74,6 +75,7 @@ std::wstring quoteArg(const std::wstring& a) {
 }  // namespace
 
 bool spawnProgram(const std::string& program, const std::vector<std::string>& args, std::string& err) {
+    if (!dect2::netgate::programAllowed()) { err = dect2::netgate::kNoProgram; return false; }
     std::wstring cmd = quoteArg(wide(program));
     for (const std::string& a : args) cmd += L" " + quoteArg(wide(a));
     STARTUPINFOW si{};
@@ -86,6 +88,7 @@ bool spawnProgram(const std::string& program, const std::vector<std::string>& ar
 }
 
 long spawnChild(const std::string& program, const std::vector<std::string>& args, const std::string& logFile, std::string& err) {
+    if (!dect2::netgate::programAllowed()) { err = dect2::netgate::kNoProgram; return 0; }
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
     HANDLE log = CreateFileW(wide(logFile).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (log == INVALID_HANDLE_VALUE) { DIAG(314863, "The log file %s for a helper program could not be created, so the helper is not started.", logFile.c_str()); err = "cannot write " + logFile; return 0; }
@@ -133,6 +136,7 @@ std::string childName(long pid) {
 }
 
 bool notify(const std::string& title, const std::string& body) {
+    if (dect2::netgate::active()) return false;   // incognito: the system keeps a notification history
     SetEnvironmentVariableW(L"ONAIR_NOTE_T", wide(oneLine(title, 120)).c_str());
     SetEnvironmentVariableW(L"ONAIR_NOTE_B", wide(oneLine(body, 240)).c_str());
     const char* script =
@@ -156,6 +160,7 @@ std::string childName(long) { return {}; }
 bool notify(const std::string&, const std::string&) { return false; }
 #else
 bool spawnProgram(const std::string& program, const std::vector<std::string>& args, std::string& err) {
+    if (!dect2::netgate::programAllowed()) { err = dect2::netgate::kNoProgram; return false; }
     std::vector<char*> argv;
     argv.push_back(const_cast<char*>(program.c_str()));
     for (const std::string& a : args) argv.push_back(const_cast<char*>(a.c_str()));
@@ -168,6 +173,7 @@ bool spawnProgram(const std::string& program, const std::vector<std::string>& ar
 }
 
 long spawnChild(const std::string& program, const std::vector<std::string>& args, const std::string& logFile, std::string& err) {
+    if (!dect2::netgate::programAllowed()) { err = dect2::netgate::kNoProgram; return 0; }
     std::vector<char*> argv;
     argv.push_back(const_cast<char*>(program.c_str()));
     for (const std::string& a : args) argv.push_back(const_cast<char*>(a.c_str()));
@@ -200,6 +206,7 @@ std::string childName(long pid) {
 }
 
 bool notify(const std::string& title, const std::string& body) {
+    if (dect2::netgate::active()) return false;   // incognito: the system keeps a notification history
     std::string err;
 #ifdef __APPLE__
     auto q = [](const std::string& s) {   // inside an AppleScript string

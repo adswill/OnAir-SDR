@@ -295,6 +295,8 @@ struct SampleLoss {
     OverflowCause cpuCause = OverflowCause::None;
 };
 
+class DrmFinder;
+
 class Engine {
     int receiverId_ = 1;
 public:
@@ -528,6 +530,9 @@ public:
     double fileCentreHz() const { return fileCentreHz_.load(); }
     void setFileCentreHz(double hz);   // the File info dialog: the centre the header lacked (the VFO keeps its offset)
     void setFileVfoHz(double hz);      // the VFO (dial) frequency: the shift follows, nothing else is touched (no hold, no reset of the radio)
+    // A DRM recording whose station is not at the centre: while the VFO is still on the centre, the whole recording is searched and the VFO goes to
+    // the station found. True once, with the new VFO frequency, so that the app can move its frequency box.
+    bool takeAutoVfo(double& hz) { const double v = autoVfoHz_.exchange(0); if (v <= 0) return false; hz = v; return true; }
     // "Ignore DC spike": a notch at the capture's centre in front of the receiver (the spectrum still shows the spike)
     void setDcNotch(bool on) { dcNotch_ = on; }
     bool dcNotch() const { return dcNotch_.load(); }
@@ -935,6 +940,10 @@ private:
     NotchBank notches_;
     double spurRate_ = 0;
     void fileFollowVfo(const TuneSettings& t);
+    std::atomic<bool> drmSearch_{false};          // armed by start() for a recording opened on its own centre
+    std::shared_ptr<DrmFinder> drmSearchFind_;   // the ingest thread's, made on first use
+    std::atomic<double> autoVfoHz_{0};
+    void drmSearchFile(const cf32* x, size_t n);
     OffsetMixer decodeMix_;
     // with offset tuning the radio runs faster than the mode needs; right after the shift the samples go back to the mode's own rate, so the
     // receivers, the spectrum and the waterfall see exactly what they see without the offset (only the radio's USB stream is larger)

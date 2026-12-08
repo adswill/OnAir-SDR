@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // the Scan tab and the Outputs tab (network tuner, files, UDP)
+#include "dect2/net/netgate.h"
 #include "../app.h"
 #include "../state/results_export.h"
 #include <random>
@@ -330,7 +331,7 @@ void outputsTab(App& a) {
         { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("Open the playlist in VLC or any IPTV app; /guide.xml has the programme guide. Plex and Jellyfin: add an HDHomeRun at that address."); ImGui::PopTextWrapPos(); }
         { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("Without a key, anyone on your network can watch while \"share on the network\" is on."); ImGui::PopTextWrapPos(); }
     }
-    if (airplay::available()) {
+    if (airplay::available() && !dect2::netgate::active()) {   // incognito: no casting (castPanel says so)
         ImGui::Spacing();
         { ImGui::PushTextWrapPos(0); ImGui::TextColored(pal::heading(), "Cast to a TV (AirPlay)"); ImGui::PopTextWrapPos(); }
         const int sid = a.engine.player().selected();

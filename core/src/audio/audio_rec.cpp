@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/audio/audio_rec.h"
 #include "dect2/common/u8file.h"
@@ -240,6 +241,7 @@ std::string AudioRecorder::fileName(const std::string& modeId, double freqHz, Au
 }
 
 bool AudioRecorder::start(const std::string& path, const AudioRecOptions& o, std::string& err) {
+    if (!dect2::incognito::maySave()) { err = dect2::incognito::kNoSave; return false; }
     stop();   // joins a recording that ended by itself
     Impl& s = *p_;
     if (o.format == AudioRecFormat::Mp3 && !Mp3Enc::available()) { DIAG(238129, "MP3 recording was requested but the LAME library is not installed, so the recording did not start."); err = "MP3 needs the LAME library (libmp3lame), which is not installed"; return false; }

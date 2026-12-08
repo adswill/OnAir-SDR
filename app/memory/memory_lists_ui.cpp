@@ -4,6 +4,7 @@
 // Sharing and organising memories: the import preview (formats other programs use, duplicates, merge rule), "Export as...", the "My lists" manager
 // (enable / order / rename lists, add a built-in list of common services) and the quick-tune bar of starred memories. The models are in core
 // (dect2/channels/memory_formats.h); memory_ui.cpp draws the panel these pieces sit in.
+#include "dect2/common/incognito.h"
 #include "memory_ui.h"
 #include "../ui/ui_common.h"
 #include "dect2/channels/memory_formats.h"
@@ -50,7 +51,7 @@ std::string slurp(const std::string& p, bool& ok) {
     return ss.str();
 }
 bool spit(const std::string& p, const std::string& t) {
-    std::ofstream f(dect2::u8file(p), std::ios::binary);
+    dect2::SaveStream f(dect2::u8file(p), std::ios::binary);
     f << t;
     f.flush();
     return (bool)f;

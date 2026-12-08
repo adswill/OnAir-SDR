@@ -5,6 +5,7 @@
 // sent), cached on disk for a day, with filters (alive, band, mode, name), a Tune button per row that sets the radio to the downlink (and starts the
 // OnAir mode that fits the SatNOGS mode, where there is one) and, when the pass planner has TLEs for the satellite, its next pass for the
 // receiver's position.
+#include "dect2/common/incognito.h"
 #include "../app.h"
 #include "dect2/common/diag.h"
 #include "../ui/typography.h"
@@ -99,14 +100,14 @@ void startDownload() {
             const int nt = dect2::parseSatnogsTransmitters(readAll(d + "/transmitters.part"), names, tx);
             if (ns == 0 || nt == 0) { DIAG(601452, "The SatNOGS answer held %d satellites and %d transmitters, so it was not used and the old lists stay.", ns, nt); msg = "the answer was not a SatNOGS list"; }
             else {
-                fs::rename(fsPath(d + "/satellites.part"), fsPath(d + "/satellites.json"), ec);
-                fs::rename(fsPath(d + "/transmitters.part"), fsPath(d + "/transmitters.json"), ec);
+                dect2::saveRename(fsPath(d + "/satellites.part"), fsPath(d + "/satellites.json"), ec);
+                dect2::saveRename(fsPath(d + "/transmitters.part"), fsPath(d + "/transmitters.json"), ec);
                 ok = !ec;
                 msg = ok ? std::to_string(nt) + " transmitters" : "could not save the lists";
             }
         }
-        fs::remove(fsPath(d + "/satellites.part"), ec);
-        fs::remove(fsPath(d + "/transmitters.part"), ec);
+        dect2::saveRemove(fsPath(d + "/satellites.part"), ec);
+        dect2::saveRemove(fsPath(d + "/transmitters.part"), ec);
         { std::lock_guard<std::mutex> lk(gMu); gMsg = msg; }
         gDlOk = ok;
         gDl = 2;

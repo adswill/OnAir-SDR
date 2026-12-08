@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "voice_clips_ui.h"
 #include "../app.h"
 #include "../platform/platform.h"
@@ -176,7 +177,7 @@ void panel(App& a, const char* mode, const char* id, const std::string& folder, 
             if (ImGui::SmallButton(tr("Save as..."))) {
                 const std::string name = fs::path(c.path).filename().string();
                 const std::string to = plat::saveFileDialog(name.c_str());
-                if (!to.empty()) { std::error_code ec; fs::copy_file(c.path, to, fs::copy_options::overwrite_existing, ec); S.note = ec ? std::string(tr("Could not save: ")) + ec.message() : ""; }
+                if (!to.empty()) { std::error_code ec; dect2::saveCopyFile(c.path, to, fs::copy_options::overwrite_existing, ec); S.note = ec ? std::string(tr("Could not save: ")) + ec.message() : ""; }
             }
             ImGui::SameLine();
             if (ImGui::SmallButton(tr("Show"))) dect2::openUrl(fs::path(c.path).parent_path().string());

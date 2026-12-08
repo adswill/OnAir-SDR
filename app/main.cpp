@@ -17,6 +17,7 @@
 #include "transcribe/transcribe_app.h"
 #include "state/tune_worker.h"
 #include "ui/touch.h"
+#include "ui/incognito_ui.h"
 #include "dect2/source/iq_file.h"
 #include "panels/gallery.h"
 #include "panels/debug_report.h"
@@ -233,6 +234,7 @@ static void devAutomation(App& app, DevOpts& o) {
         }
     }
     if (o.fileVfoMhz > 0 && fileVfoActive(app) && glfwGetTime() > 2.0) { fileSetVfo(app, o.fileVfoMhz); o.fileVfoMhz = 0; }
+    if (double hz = 0; app.engine.takeAutoVfo(hz)) { app.freqMhz = hz / 1e6; app.tune.centerHz = hz; app.peak.clear(); }   // the receiver found its station in a recording
     if (o.fmScanAuto && app.fmMode && app.engine.running() && glfwGetTime() > 3.0) {
         o.fmScanAuto = false;
         app.fmScan.running = true; app.fmScan.phase = 0; app.fmScan.idx = -1; app.fmScan.t0 = 0; app.fmScan.results.clear(); app.fmScan.cand.clear(); app.fmScan.savedFreq = app.freqMhz;
@@ -410,6 +412,7 @@ static void frame(void* p) {
         popOutFrame(app);
         ownWindowFrame(app);   // the Memory window on another screen: its own context, switched in and out
         keepWindowsReachable();
+        incognitoBadge();
         ImGui::Render();
         a11y::treeFrame(window);   // #667: the screen reader tree of this frame (ui/a11y_tree.h)
         uidrive::frameEnd(app, window);
@@ -435,6 +438,7 @@ static void frame(void* p) {
 }
 
 static int appMain(int argc, char** argv) {
+    incognitoArgs(argc, argv);   // before anything starts: nothing may reach the network first
 #ifndef __EMSCRIPTEN__
     dect2::crash::install();   // first: a crash from here on leaves a report
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/tv/playback.h"
 #include "dect2/tv/ts_record.h"
@@ -78,7 +79,7 @@ void TsFileSource::close() {
     std::lock_guard<std::mutex> lk(mu_);
     if (f_) { fclose(f_); f_ = nullptr; }
     n_ = 0; tl_.clear();
-    if (!inner_.empty()) { std::error_code ec; std::filesystem::remove(u8file(inner_), ec); inner_.clear(); }
+    if (!inner_.empty()) { std::error_code ec; dect2::saveRemove(u8file(inner_), ec); inner_.clear(); }
     path_.clear(); t2miPid_ = t2miPlp_ = -1; plps_.clear();
 }
 
@@ -127,11 +128,11 @@ bool TsFileSource::buildInner(int plp) {
     size_t got;
     while ((got = fread(buf.data(), 188, 4096, in)) > 0) for (size_t i = 0; i < got; i++) ing.feed(&buf[i * 188]);
     fclose(in);
-    if (werr || idx == 0 || fflush(out) != 0) { DIAG_ERROR(316224, "Extracting T2-MI PLP %d failed (%s), so the PLP is not played.", plp, werr ? "writing the temporary file failed" : idx == 0 ? "the PLP has no packets" : "the temporary file could not be flushed"); fclose(out); std::filesystem::remove(u8file(outPath), ec); return false; }
+    if (werr || idx == 0 || fflush(out) != 0) { DIAG_ERROR(316224, "Extracting T2-MI PLP %d failed (%s), so the PLP is not played.", plp, werr ? "writing the temporary file failed" : idx == 0 ? "the PLP has no packets" : "the temporary file could not be flushed"); fclose(out); dect2::saveRemove(u8file(outPath), ec); return false; }
     fseek(out, 0, SEEK_SET);
     std::lock_guard<std::mutex> lk(mu_);
     if (f_) fclose(f_);
-    if (!inner_.empty()) std::filesystem::remove(u8file(inner_), ec);
+    if (!inner_.empty()) dect2::saveRemove(u8file(inner_), ec);
     f_ = out; n_ = idx; tl_ = std::move(tl); inner_ = outPath; t2miPlp_ = plp; plps_ = ing.plps();
     return true;
 }

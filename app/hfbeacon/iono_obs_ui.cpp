@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // "My ionosphere": see iono_obs_ui.h. The maths is in core/src/iono/iono_obs.cpp (unit tested); this file keeps the local log and draws it.
+#include "dect2/common/incognito.h"
 #include "dect2/common/timecompat.h"
 #include "iono_obs_ui.h"
 #include "dect2/geo/maidenhead.h"
@@ -193,7 +194,7 @@ void view(App& a) {
     ImGui::SameLine();
     if (ImGui::SmallButton(tr("Export CSV"))) {
         const std::string p = plat::dataDir() + "/ionosphere-observations.csv";
-        std::ofstream f(p, std::ios::binary | std::ios::trunc);
+        dect2::SaveStream f(p, std::ios::binary | std::ios::trunc);
         f << io::exportCsv(G.obs);
         G.note = f ? "saved " + p : "could not write " + p;
     }

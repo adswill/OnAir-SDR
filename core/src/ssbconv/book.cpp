@@ -3,6 +3,7 @@
 
 // Conversations: the state machine that turns detections into conversations (overs, speakers, nets, ended / active), the list with filters and sorting,
 // the export, the timeline, the band labels, the auto-listen choice, the sweep plan for narrow radios and the audio clip files. See ssbconv.h.
+#include "dect2/common/incognito.h"
 #include "dect2/ssbconv/ssbconv.h"
 #include <algorithm>
 #include <cctype>
@@ -529,6 +530,7 @@ void wavHeader(FILE* f, uint32_t samples, uint32_t rate) {
 std::string ClipRecorder::pathFor(uint32_t id) const { auto it = clips_.find(id); return it == clips_.end() ? std::string() : it->second.path; }
 
 void ClipRecorder::append(const Conversation& c, const float* pcm, size_t n, double rateHz, double now) {
+    if (!dect2::incognito::maySave()) return;
     if (n == 0) return;
     auto it = clips_.find(c.id);
     if (it == clips_.end()) {
@@ -538,7 +540,7 @@ void ClipRecorder::append(const Conversation& c, const float* pcm, size_t n, dou
         char nm[160];
         snprintf(nm, sizeof nm, "ssb_%u_%.0fkHz_%s.wav", c.id, c.dialHz / 1e3, ts.c_str());
         cl.path = dir_ + "/" + nm;
-        FILE* f = fopen(cl.path.c_str(), "wb");
+        FILE* f = dect2::saveFopen(cl.path.c_str(), "wb");
         if (!f) return;
         unsigned char z[44] = {0};
         fwrite(z, 1, 44, f);
@@ -566,7 +568,7 @@ std::string ClipRecorder::finish(const Conversation& c, double now) {
     wavHeader(f, (uint32_t)cl.samples, (uint32_t)std::lround(cl.rate));
     fclose(f);
     std::string meta = cl.path.substr(0, cl.path.size() - 4) + ".json";
-    if (FILE* m = fopen(meta.c_str(), "wb")) {
+    if (FILE* m = dect2::saveFopen(meta.c_str(), "wb")) {
         char b[512];
         snprintf(b, sizeof b, "{\"source\":\"OnAir\",\"id\":%u,\"freq_hz\":%.0f,\"sideband\":\"%s\",\"band\":\"%s\",\"service\":\"%s\",\"start\":\"%s\",\"end\":\"%s\",\"seconds\":%.1f,\"overs\":%d,\"speakers\":%d,\"kind\":\"%s\",\"snr_db\":%.1f,\"audio_rate\":%.0f,\"clues\":[",
                  c.id, c.dialHz, sideName(c.side), jesc(c.band).c_str(), jesc(c.service).c_str(), ConversationBook::fmtTime(cl.t0).c_str(), ConversationBook::fmtTime(now).c_str(),

@@ -45,11 +45,11 @@ public:
         hints.ai_family = AF_INET;
         hints.ai_socktype = SOCK_STREAM;
         addrinfo* res = nullptr;
-        if (getaddrinfo(h.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) { DIAG_ERROR(426765, "The mount host %s could not be resolved, so no connection is made.", host.c_str()); err = "unknown host " + host; return false; }
+        if (dect2::netgate::resolve(h.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) { DIAG_ERROR(426765, "The mount host %s could not be resolved, so no connection is made.", host.c_str()); err = "unknown host " + host; return false; }
         sock_t s = socket(AF_INET, SOCK_STREAM, 0);
         if (s == kBadSock) { DIAG_ERROR(630902, "No socket could be opened for the mount connection, so no connection is made."); freeaddrinfo(res); err = "cannot open a socket"; return false; }
         setBlocking(s, false);
-        int rc = ::connect(s, res->ai_addr, (int)res->ai_addrlen);
+        int rc = dect2::netgate::connect(s, res->ai_addr, (int)res->ai_addrlen);
         freeaddrinfo(res);
         bool ok = rc == 0;
         if (!ok) {   // in progress: wait for writable, then check the socket error

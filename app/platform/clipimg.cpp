@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Clipboard pictures on Windows (CF_DIB) and Linux (wl-paste / wl-copy or xclip, run as programs). Browser and Android: none.
+#include "dect2/common/incognito.h"
 #include "clipimg.h"
 
 #if defined(_WIN32)
@@ -158,7 +159,7 @@ bool setClipboardPicture(int, int, const std::vector<uint8_t>&, const std::vecto
     const std::string cmd = (wayland() ? std::string("wl-copy --type image/png < ") + path
                                        : std::string("xclip -selection clipboard -t image/png -i < ") + path) + " >/dev/null 2>&1";
     const bool ok = wrote && std::system(cmd.c_str()) == 0;
-    unlink(path);   // the tool has read it by the time it returns
+    dect2::saveRemoveC(path);   // the tool has read it by the time it returns
     return ok;
 }
 

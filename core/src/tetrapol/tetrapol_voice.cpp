@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // TETRAPOL voice gate, plug-in frame and per-call WAV (tetrapol_voice.h).
+#include "dect2/common/incognito.h"
 #include "dect2/tetrapol/tetrapol_voice.h"
 #include <cstring>
 
@@ -85,8 +86,9 @@ static void wavHeader(uint8_t h[44], int rate, uint64_t samples) {
 }
 
 bool WavWriter::open(const std::string& path, int rate) {
+    if (!dect2::incognito::maySave()) return false;
     close();
-    f_ = std::fopen(path.c_str(), "wb");
+    f_ = dect2::saveFopen(path.c_str(), "wb");
     if (!f_) return false;
     path_ = path;
     rate_ = rate;

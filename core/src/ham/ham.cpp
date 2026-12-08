@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/ham/ham.h"
 #include "dect2/ham/ham_safety.h"
 #include <algorithm>
@@ -148,7 +149,7 @@ bool hamTxAllowed(const HamTxCheck& c, std::string& why) {
 }
 
 // ---- ADIF ----
-std::string adifHeader() { return "OnAir SDR ADIF export\n<ADIF_VER:5>3.1.4 <PROGRAMID:5>OnAir SDR <EOH>\n"; }
+std::string adifHeader() { return "OnAir SDR ADIF export\n<ADIF_VER:5>3.1.4 <PROGRAMID:9>OnAir SDR <EOH>\n"; }
 std::string adifRecord(const QsoRecord& q) {
     std::string o, d1, t1, d2, t2;
     dateTime(q.startUtc, d1, t1);
@@ -176,7 +177,7 @@ bool adifAppend(const std::string& path, const QsoRecord& q, std::string& err) {
     err.clear();
     bool isNew = false;
     { std::ifstream t(path, std::ios::binary); isNew = !t.good() || t.peek() == std::ifstream::traits_type::eof(); }
-    std::ofstream o(path, std::ios::binary | std::ios::app);
+    dect2::SaveStream o(path, std::ios::binary | std::ios::app);
     if (!o) { err = "cannot write " + path; return false; }
     if (isNew) o << adifHeader();
     o << adifRecord(q);

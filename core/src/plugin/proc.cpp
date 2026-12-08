@@ -5,6 +5,7 @@
 // reads results back. Messages are [u32 length][u8 type][body] (results.h, Wire). The helper acknowledges every call; a call that is not acknowledged
 // within the watchdog limit gets the helper killed (SIGKILL), and a crash of the plugin only ends the helper. Nothing but plain data crosses the pipe.
 #include "dect2/common/thread_name.h"
+#include "dect2/net/netgate.h"
 #include "loader.h"
 #include <algorithm>
 #include <chrono>
@@ -237,6 +238,7 @@ public:
 } // namespace
 
 std::unique_ptr<Runner> startProcess(const StartOptions& o, std::string& err) {
+    if (!dect2::netgate::programAllowed()) { err = dect2::netgate::kNoProgram; return nullptr; }
 #if defined(__EMSCRIPTEN__)
     (void)o; err = "plug-in helper processes are not available in the browser yet"; return nullptr;
 #endif

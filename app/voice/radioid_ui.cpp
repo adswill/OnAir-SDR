@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "voice/radioid_ui.h"
 #include "app.h"
 #include "dect2/common/thread_name.h"
@@ -57,9 +58,9 @@ void startDownload(RadioIdKind k) {
         if (!ok) msg = "the download did not work (offline, or the site is busy): download the file yourself (docs/RADIOID.md) and use Import";
         else {
             ok = install(k, tmp, msg);
-            if (ok) { fs::rename(fs::u8path(tmp), fs::u8path(savedPath(k)), ec); if (ec) { msg += " (could not keep a copy for the next start)"; } }
+            if (ok) { dect2::saveRename(fs::u8path(tmp), fs::u8path(savedPath(k)), ec); if (ec) { msg += " (could not keep a copy for the next start)"; } }
         }
-        fs::remove(fs::u8path(tmp), ec);
+        dect2::saveRemove(fs::u8path(tmp), ec);
         { std::lock_guard<std::mutex> lk(s.mu); s.msg = msg; if (ok) s.info = msg; }
         s.job = ok ? 2 : 3;
     });
@@ -112,7 +113,7 @@ void section(RadioIdKind k) {
                 if (install(k, p, msg)) {
                     std::error_code ec;
                     fs::create_directories(fs::u8path(dirPath()), ec);
-                    fs::copy_file(fs::u8path(p), fs::u8path(savedPath(k)), fs::copy_options::overwrite_existing, ec);
+                    dect2::saveCopyFile(fs::u8path(p), fs::u8path(savedPath(k)), fs::copy_options::overwrite_existing, ec);
                     s.info = msg;
                 }
                 std::lock_guard<std::mutex> lk(s.mu); s.msg = msg;
@@ -123,7 +124,7 @@ void section(RadioIdKind k) {
         ImGui::BeginDisabled(n == 0);
         if (ImGui::Button(tr("Unload##rid"))) {
             dect2::radioIdInstall(k, nullptr);
-            std::error_code ec; fs::remove(fs::u8path(savedPath(k)), ec);
+            std::error_code ec; dect2::saveRemove(fs::u8path(savedPath(k)), ec);
             s.info.clear();
         }
         ImGui::EndDisabled();

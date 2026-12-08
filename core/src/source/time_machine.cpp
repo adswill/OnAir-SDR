@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/diag.h"
 #include "dect2/source/time_machine.h"
@@ -152,7 +153,7 @@ void TimeMachine::saveLoop(std::shared_ptr<Ring> r, std::string path, uint64_t s
     const std::string when = sigmfUtcNow();
     FILE* f = nullptr;
     std::string err;
-    try { f = fopen(dect2::u8file(path).string().c_str(), "wb"); } catch (...) {}
+    try { f = dect2::saveFopen(dect2::u8file(path).string().c_str(), "wb"); } catch (...) {}
     if (!f) err = "cannot create " + path;
     uint64_t pos = startPos, written = 0, missing = 0;
     std::vector<int8_t> blk;
@@ -188,7 +189,7 @@ void TimeMachine::saveLoop(std::shared_ptr<Ring> r, std::string path, uint64_t s
     if (r->cancel.load() && err.empty()) err = "cancelled";
     if (f) { if (fclose(f) != 0 && err.empty()) err = "cannot write " + path; }
     if (err.empty() && !written) err = "no samples were saved";
-    if (!err.empty() && f) { std::error_code ec; std::filesystem::remove(dect2::u8file(path), ec); }
+    if (!err.empty() && f) { std::error_code ec; dect2::saveRemove(dect2::u8file(path), ec); }
     if (err.empty() && sigmf) {
         try {
             const std::filesystem::path p = dect2::u8file(path);
@@ -199,11 +200,11 @@ void TimeMachine::saveLoop(std::shared_ptr<Ring> r, std::string path, uint64_t s
             i.dataFile = path.substr(s == std::string::npos ? 0 : s + 1);
             i.sampleCount = written;
             i.description = "OnAir SDR time machine: the samples around a trigger";
-            FILE* m = fopen(dect2::u8file(b.string() + ".sigmf-meta").string().c_str(), "wb");
+            FILE* m = dect2::saveFopen(dect2::u8file(b.string() + ".sigmf-meta").string().c_str(), "wb");
             if (m) { const std::string j = sigmfMetaJson(i); fwrite(j.data(), 1, j.size(), m); fclose(m); }
             std::error_code ec;
-            std::filesystem::remove(b.string() + ".sigmf-data", ec);
-            std::filesystem::create_hard_link(p, b.string() + ".sigmf-data", ec);
+            dect2::saveRemove(b.string() + ".sigmf-data", ec);
+            dect2::saveHardLink(p, b.string() + ".sigmf-data", ec);
         } catch (...) {}
     }
     {

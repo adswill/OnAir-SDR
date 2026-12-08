@@ -3,6 +3,7 @@
 
 // Mesh (LoRa) screens: the node table, telemetry table, packet log and the APRS station table.
 // Split from mesh_ui.cpp; the shared state is declared in mesh_internal.h.
+#include "dect2/common/incognito.h"
 #include "dect2/common/time_source.h"
 #include "dect2/common/time_fmt.h"
 #include "mesh_internal.h"
@@ -73,7 +74,7 @@ void nodeTable(const App& a, bool compact) {
             ImGui::SetClipboardText(rep.c_str());
             const std::string path = saveFileDialog(("mesh-report-" + resexp::stamp() + ".txt").c_str());
             if (!path.empty()) {
-                std::ofstream f(dect2::u8file(path), std::ios::binary);
+                dect2::SaveStream f(dect2::u8file(path), std::ios::binary);
                 f << rep;
                 note = f ? "report saved to " + path + " and copied" : "could not write " + path;
             } else note = "report copied to the clipboard";

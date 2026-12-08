@@ -1,3 +1,4 @@
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/msgdb/msgdb.h"
 #include <sqlite3.h>
@@ -372,7 +373,7 @@ bool Db::open(const std::string& path, std::string* err) {
     close();
     std::lock_guard<std::mutex> lk(p_->mu);
     sqlite3* db = nullptr;
-    int rc = sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr);
+    int rc = sqlite3_open_v2(dect2::incognito::sqlitePath(path).c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr);
     if (rc != SQLITE_OK) {
         if (err) *err = db ? sqlite3_errmsg(db) : "out of memory";
         if (db) sqlite3_close(db);
@@ -552,7 +553,7 @@ std::string Db::exportAs(const Filter& f, const std::string& format) const {
         o += rows.empty() ? "]\n" : "\n]\n";
     } else if (fmt == "adif") {
         auto tag = [&](const char* n, const std::string& v) { if (!v.empty()) o += "<" + std::string(n) + ":" + std::to_string(v.size()) + ">" + v + " "; };
-        o = "OnAir SDR message database export\n<ADIF_VER:5>3.1.4 <PROGRAMID:5>OnAir SDR <EOH>\n";
+        o = "OnAir SDR message database export\n<ADIF_VER:5>3.1.4 <PROGRAMID:9>OnAir SDR <EOH>\n";
         for (const Record& r : rows) {
             if (r.type.rfind("aprs", 0) != 0 || !looksLikeCall(r.ident)) continue;   // amateur call signs only: APRS stations
             time_t s = (time_t)std::floor(r.time);

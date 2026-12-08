@@ -266,6 +266,7 @@ public:
     virtual bool fullDuplex() const { return false; }
     virtual std::string name() const { return "radio"; }
     virtual bool basebandOnly() const { return false; }   // true: a sound card, an IQ file or the network takes the signal as made, so the mode needs only its own bandwidth as a sample rate, not a radio's minimum
+    virtual bool anyRate() const { return false; }   // true: the other end runs at whatever rate its user set (SimTX), so no mode minimum applies: below its working rate the signal is made there and resampled down
     virtual bool takesIq() const { return true; }   // false: the samples are not what goes out (a Hamlib rig is keyed, its audio comes from elsewhere), so the mode's tuning offset must not move its frequency
 };
 // The transmit path of a radio, nullptr when it has none (DeviceInfo::canTransmit false) or the build lacks it

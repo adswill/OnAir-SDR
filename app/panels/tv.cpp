@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // the TV side: player, service list, programme guide, teletext
+#include "dect2/common/incognito.h"
 #include "../app.h"
 #include "../transcribe/transcribe_app.h"
 #include "dect2/audio/ac4_dec.h"
@@ -55,14 +56,14 @@ const LogoTex* tvLogo(const std::string& service) {
 void tvLogoSet(const std::string& service, const std::string& src) {
     std::error_code ec;
     std::filesystem::create_directories(dect2::u8file(plat::dataDir() + "/tv-logos"), ec);
-    std::filesystem::copy_file(dect2::u8file(src), dect2::u8file(tvLogoPath(service)), std::filesystem::copy_options::overwrite_existing, ec);
+    dect2::saveCopyFile(dect2::u8file(src), dect2::u8file(tvLogoPath(service)), std::filesystem::copy_options::overwrite_existing, ec);
     auto it = gTvLogos.find(service);
     if (it != gTvLogos.end()) { delete it->second.img; gTvLogos.erase(it); }
 }
 
 void tvLogoClear(const std::string& service) {
     std::error_code ec;
-    std::filesystem::remove(dect2::u8file(tvLogoPath(service)), ec);
+    dect2::saveRemove(dect2::u8file(tvLogoPath(service)), ec);
     auto it = gTvLogos.find(service);
     if (it != gTvLogos.end()) { delete it->second.img; gTvLogos.erase(it); }
 }

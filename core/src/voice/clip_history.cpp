@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/voice/clip_history.h"
 #include <algorithm>
 #include <cstdio>
@@ -156,7 +157,7 @@ bool ClipHistory::remove(const std::string& path, bool deleteFile, bool force) {
     for (size_t i = 0; i < clips_.size(); i++) {
         if (clips_[i].path != path) continue;
         if (clips_[i].pinned && !force) return false;
-        if (deleteFile) { std::error_code ec; fs::remove(path, ec); }
+        if (deleteFile) { std::error_code ec; dect2::saveRemove(path, ec); }
         clips_.erase(clips_.begin() + long(i));
         pins_.erase(path);
         removed_.insert(path);

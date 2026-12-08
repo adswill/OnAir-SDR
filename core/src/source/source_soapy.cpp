@@ -3,6 +3,7 @@
 
 // Generic radios through SoapySDR: Airspy, SDRplay, RTL-SDR, PlutoSDR, LimeSDR, BladeRF, USRP, ... (whatever drivers are installed).
 // The HackRF keeps its own native source (source.cpp); a "hackrf" Soapy entry is hidden so a radio is listed once.
+#include "dect2/net/netgate.h"
 #include "dect2/tx/tx_control.h"
 #include "dect2/common/diag.h"
 #include "dect2/common/thread_name.h"
@@ -338,6 +339,7 @@ std::string deviceArgs(const std::string& a) { const size_t p = a.rfind(kAntenna
 // Device::make on a network radio (SoapyRemote) can block for good (no server, no route, a local driver service that is not running): the open
 // runs on a helper thread and is given up after 20 s, so Start never hangs the app. A late result is unmade by the helper itself.
 SoapySDR::Device* makeDevice(const std::string& args, std::string& err) {
+    if (!dect2::netgate::argsAllowed(args)) { err = "incognito: only radios on this computer or the local network"; return nullptr; }
     struct Box { std::mutex m; std::condition_variable cv; bool done = false, abandoned = false; SoapySDR::Device* dev = nullptr; std::string what; };
     auto box = std::make_shared<Box>();
     std::thread([box, args] {

@@ -5,6 +5,7 @@
 // rate, LNB / converter offset, named point and range bookmarks, help), a band-plan strip, a big spectrum over a waterfall that answer the mouse (crosshair, markers, centre,
 // zoom, pan, region), the region's measurements (with a hand-over to DVB-S/S2), and a sweep across a range that stitches a panorama
 // with its own waterfall and a table of the signals found. No decoder.
+#include "dect2/common/incognito.h"
 #include <fstream>
 #include "../ui/typography.h"
 #include "app.h"
@@ -810,7 +811,7 @@ void list(App& a) {
     if (ImGui::SmallButton("Export")) {
         const std::string path = plat::saveFileDialog("bookmarks.csv");
         if (!path.empty()) {
-            std::ofstream o(dect2::u8file(path));
+            dect2::SaveStream o(dect2::u8file(path));
             o << "name,frequency_hz,frequency_hi_hz,colour\n";
             for (auto& m : S.marks) {
                 std::string n = m.name; for (char& ch : n) if (ch == ',' || ch == '\n' || ch == '\r') ch = ' ';

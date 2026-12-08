@@ -95,7 +95,7 @@ struct FeedTargets::Impl {
             if (t < l.retryAt) return;
             addrinfo hints{}; hints.ai_family = AF_INET; hints.ai_socktype = SOCK_DGRAM;
             addrinfo* res = nullptr;
-            if (getaddrinfo(tg.host.c_str(), std::to_string(tg.port).c_str(), &hints, &res) != 0 || !res) {
+            if (dect2::netgate::resolve(tg.host.c_str(), std::to_string(tg.port).c_str(), &hints, &res) != 0 || !res) {
                 s.lastError = "cannot find the address " + tg.host; s.state = "waiting to retry";
                 l.retryAt = t + l.wait; l.wait = std::min(60.0, l.wait * 2);
                 if (res) freeaddrinfo(res);

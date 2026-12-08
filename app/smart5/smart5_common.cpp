@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Shared helpers of the round-5 smart cards (app/smart5/smart5_ui.h; docs/SMART5-UI-3.9.md).
+#include "dect2/common/incognito.h"
 #include "smart5_ui.h"
 #include "../ui/typography.h"
 #include "dect2/insight/live.h"
@@ -80,7 +81,7 @@ std::string readData(const char* file) {
 }
 
 void writeData(const char* file, const std::string& text) {
-    std::ofstream f(plat::dataDir() + "/" + file, std::ios::trunc);
+    dect2::SaveStream f(plat::dataDir() + "/" + file, std::ios::trunc);
     if (f) f << text;
 }
 

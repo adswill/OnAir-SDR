@@ -1,4 +1,5 @@
 // Satellite beacon receiver for the engine (see satbeacon_live.h).
+#include "dect2/common/incognito.h"
 #include "dect2/satbeacon/satbeacon_live.h"
 #include "dect2/satbeacon/satbeacon_dsp.h"
 #include "dect2/satbeacon/satbeacon_tel.h"
@@ -39,7 +40,7 @@ struct SatbeaconLiveReceiver::Impl {
     }
 
     void writeLog() {
-        FILE* f = fopen(logPath.c_str(), "ab");
+        FILE* f = dect2::saveFopen(logPath.c_str(), "ab");
         if (!f) return;
         fseek(f, 0, SEEK_END);
         if (ftell(f) == 0) fputs("kind,time_s,freq_hz,level_dbfs,cn0_dbhz,drift_hz_per_min,baud,frame_bits,errors,bytes_hex\n", f);

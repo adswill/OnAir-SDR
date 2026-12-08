@@ -4,6 +4,7 @@
 // ATIS screens (the Automatic Transmitter Identification System of the European inland waterways, not AIS): the messages heard (ten digit
 // identity, country, the call sign it spells, the ship name from your own table), the stations (one row per identity), and a converter between
 // call signs and ATIS numbers. The voice of the channel plays as narrow FM (Listen); the ATIS comes right after the voice.
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "i18n/i18n.h"
 #include "dect2/atis/atis_proto.h"
@@ -61,7 +62,7 @@ void saveNames() {
     if (!dect2::marine::ShipDb::global().takeDirty()) return;
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::u8path(plat::dataDir()), ec);
-    std::ofstream out(std::filesystem::u8path(plat::dataDir() + "/ship_names.tsv"), std::ios::binary);
+    dect2::SaveStream out(std::filesystem::u8path(plat::dataDir() + "/ship_names.tsv"), std::ios::binary);
     out << dect2::marine::ShipDb::global().exportTsv();
 }
 

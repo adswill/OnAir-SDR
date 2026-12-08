@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Map badges, app side: see badges_client.h and docs/MAP-BADGES-4.0.md.
+#include "dect2/common/incognito.h"
 #include "dect2/badges/badges_client.h"
 #include "dect2/automation/json_mini.h"
 #include <algorithm>
@@ -106,7 +107,7 @@ void ToastQueue::save() const {
     if (file_.empty()) return;
     std::error_code ec;
     fs::create_directories(fs::path(file_).parent_path(), ec);
-    std::ofstream f(file_, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(file_, std::ios::binary | std::ios::trunc);
     for (const auto& k : shown_) f << k << '\n';
 }
 void ToastQueue::push(const std::vector<Award>& awards) {

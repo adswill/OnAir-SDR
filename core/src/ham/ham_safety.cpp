@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The safety layer of the ham transmitter: country band plans, duty-cycle limits, the TX audit log. See ham_safety.h.
+#include "dect2/common/incognito.h"
 #include "dect2/ham/ham_safety.h"
 #include "dect2/common/diag.h"
 #include "dect2/bandplan/bandplan.h"
@@ -125,7 +126,7 @@ void txAuditAdd(const TxAuditEntry& in) {
     gAudit.push_back(e);
     while (gAudit.size() > 1000) gAudit.pop_front();
     if (!gAuditFile.empty()) {
-        if (FILE* f = fopen(gAuditFile.c_str(), "ab")) {
+        if (FILE* f = dect2::saveFopen(gAuditFile.c_str(), "ab")) {
             const std::string line = txAuditLine(e) + "\n";
             fwrite(line.data(), 1, line.size(), f);
             fclose(f);
