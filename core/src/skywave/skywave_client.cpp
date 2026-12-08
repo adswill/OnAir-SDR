@@ -24,6 +24,7 @@ void Client::txStart(const TxStart&) {}
 void Client::txIq(const std::complex<float>*, size_t) {}
 void Client::txKey(bool) {}
 void Client::txStop() {}
+bool Client::txCut(std::string&) const { return false; }
 std::vector<WideSignal> Client::wideSignals() const { return {}; }
 void Client::sendChat(const std::string&, const std::string&) {}
 Snapshot Client::snapshot() const { return {}; }
@@ -73,6 +74,10 @@ constexpr uint32_t kMaxPayload = 1u << 20;
 constexpr int kJsonFrame = 0, kIqFrame = 1, kTxIqFrame = 3;
 constexpr size_t kMaxQueuedSamples = 768000;   // one second of IQ at the default rate; older samples are dropped
 constexpr size_t kMaxChat = 200;
+constexpr size_t kMaxContacts = 200;
+constexpr size_t kMaxReach = 64;
+constexpr size_t kMaxTxText = 255;
+constexpr int kTxStartMs = 2000;              // by then the engine reports a transmission it accepted
 constexpr size_t kMaxWide = 32;                // other people's wide transmissions at once
 constexpr int kHelloMs = 15000;
 constexpr int kSendMs = 1000;                  // a send that makes no progress this long means the engine hangs
@@ -176,10 +181,19 @@ bool sendAll(sock_t s, const void* d, size_t n) {
     return true;
 }
 
+// a field that may come as a text or as a number
+std::string textOf(const Json& j, const char* key) {
+    const Json* v = j.get(key);
+    return !v ? std::string() : v->isStr() ? v->str : v->dump();
+}
+int64_t timeOf(const Json& j) {
+    const double t = j.numOr("timeMs", 0);
+    return t >= 0 && t < 9e15 ? (int64_t)t : 0;
+}
+
 // a wide signal's id: the relay numbers them, so a number or a text
 std::string idOf(const Json& j) {
-    const Json* v = j.get("id");
-    return !v ? std::string() : v->isStr() ? v->str : v->dump();
+    return textOf(j, "id");
 }
 
 uint32_t le32(const unsigned char* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
@@ -206,6 +220,32 @@ struct Link {
     std::vector<WideSignal> wide;
     std::deque<Block> queue;
     size_t queued = 0;
+    // the transmission asked for (under mu)
+    bool txActive = false, txSeen = false, txWasCut = false;
+    std::string txError, txWhy;   // an error since txStart; why it was cut
+    Clock::time_point txAt;
+
+    void notify(const std::string& text) {
+        snap.notice = text;
+        snap.noticeSeq++;
+    }
+    void cut() {
+        txActive = false;
+        txWasCut = true;
+        txWhy = txError.empty() ? std::string("Skywave stopped the transmission.") : txError;
+        if (txError.empty()) notify(txWhy);
+        snap.onAir = false;
+    }
+    void freshSnapshot(uint64_t revision) {
+        const uint64_t seq = snap.noticeSeq;
+        snap = Snapshot{};
+        snap.noticeSeq = seq;
+        snap.revision = revision;
+        txActive = txWasCut = false;
+        queue.clear();
+        queued = 0;
+        wide.clear();
+    }
 
     ~Link() { stop(); }
 
@@ -213,6 +253,7 @@ struct Link {
         std::lock_guard<std::mutex> lk(mu);
         snap.link = st;
         snap.reason = reason;
+        snap.reasonCode.clear();
         snap.onAir = snap.onAir && st == LinkState::Online;
         snap.revision++;
     }
@@ -274,13 +315,8 @@ struct Link {
         token = hex;
         {
             std::lock_guard<std::mutex> l2(mu);
-            const uint64_t rev = snap.revision;
-            snap = Snapshot{};
-            snap.revision = rev;
+            freshSnapshot(snap.revision);
             setup = s;
-            queue.clear();
-            queued = 0;
-            wide.clear();
         }
         set(LinkState::Starting, "");
         if (!proc.spawn(path, "127.0.0.1:" + std::to_string(ntohs(a.sin_port)), token)) {
@@ -318,18 +354,17 @@ struct Link {
         finish();
         {
             std::lock_guard<std::mutex> l2(mu);
-            const uint64_t rev = snap.revision;
-            snap = Snapshot{};
-            snap.revision = rev + 1;
-            queue.clear();
-            queued = 0;
-            wide.clear();
+            freshSnapshot(snap.revision + 1);
         }
         cv.notify_all();
     }
 
     void fail(const char* why) {
-        { std::lock_guard<std::mutex> lk(mu); wide.clear(); }
+        {
+            std::lock_guard<std::mutex> lk(mu);
+            wide.clear();
+            if (txActive && !stopping) { txError = why; notify(why); cut(); }
+        }
         if (!stopping) set(LinkState::Failed, why);
         {
             std::lock_guard<std::mutex> lk(tx);
@@ -445,6 +480,7 @@ struct Link {
             else if (l == "offline") snap.link = LinkState::Offline;
             else if (l == "connecting") snap.link = LinkState::Connecting;
             snap.reason = j.strOr("reason");
+            snap.reasonCode = j.strOr("reasonCode");
             snap.callsign = j.strOr("callsign", snap.callsign);
             snap.signedIn = j.boolOr("signedIn", snap.signedIn);
             snap.canTransmit = j.boolOr("canTransmit", snap.canTransmit);
@@ -452,6 +488,11 @@ struct Link {
             snap.playersOnline = (int)std::clamp(j.numOr("playersOnline", snap.playersOnline), 0.0, 1e9);
             snap.smeterDbm = j.numOr("smeterDbm", snap.smeterDbm);
             snap.rxSite = j.strOr("rxSite", snap.rxSite);
+            if (txActive) {
+                // off the air after it was on, after an error, or because it never came on
+                if (snap.onAir) txSeen = true;
+                else if (txSeen || !txError.empty() || Clock::now() - txAt > std::chrono::milliseconds(kTxStartMs)) cut();
+            }
         } else if (type == "sites" && list && list->isArr()) {
             snap.sites.clear();
             for (const Json& o : list->arr)
@@ -478,6 +519,7 @@ struct Link {
                 s.onAir = o.boolOr("onAir", false);
                 s.uplinkHz = o.numOr("uplinkHz", 0); s.elevationDeg = o.numOr("elevationDeg", 0); s.upElevationDeg = o.numOr("upElevationDeg", 0);
                 s.passStartUnix = o.numOr("passStartUnix", 0); s.passEndUnix = o.numOr("passEndUnix", 0);
+                s.dopplerHz = o.numOr("dopplerHz", 0); s.maxElevationDeg = o.numOr("maxElevationDeg", 0); s.grid = o.strOr("grid");
                 snap.stations.push_back(std::move(s));
             }
         } else if (type == "players" && list && list->isArr()) {
@@ -497,11 +539,19 @@ struct Link {
                 for (const Json& o : bands->arr)
                     snap.sky.bands.push_back({o.strOr("name"), o.numOr("lowHz", 0), o.numOr("highHz", 0), (int)std::clamp(o.numOr("state", 0), 0.0, 2.0)});
         } else if (type == "chat") {
-            const double t = j.numOr("timeMs", 0);
-            snap.chat.push_back({j.strOr("room"), j.strOr("from"), j.strOr("text"), t >= 0 && t < 9e15 ? (int64_t)t : 0});
+            snap.chat.push_back({j.strOr("room"), j.strOr("from"), j.strOr("text"), timeOf(j)});
             if (snap.chat.size() > kMaxChat) snap.chat.erase(snap.chat.begin());
+        } else if (type == "log") {
+            snap.contacts.push_back({j.strOr("call"), j.strOr("mode"), textOf(j, "rstSent"), textOf(j, "rstRcvd"), j.strOr("grid"), j.numOr("freqHz", 0), timeOf(j)});
+            if (snap.contacts.size() > kMaxContacts) snap.contacts.erase(snap.contacts.begin());
+        } else if (type == "reach" && list && list->isArr()) {
+            snap.reach = Reach{j.numOr("hz", 0), {}};
+            for (const Json& o : list->arr)
+                if (snap.reach.list.size() < kMaxReach) snap.reach.list.push_back({o.strOr("site"), o.numOr("snrDb", -100)});
         } else if (type == "error") {
-            snap.reason = j.strOr("text");
+            const std::string text = j.strOr("text");
+            if (txActive) txError = text;
+            notify(text);
         } else return;
         snap.revision++;
     }
@@ -570,7 +620,20 @@ void Client::txStart(const TxStart& t) {
     Json j = Json::object();
     j.setStr("type", "txStart").setNum("freqHz", t.freqHz).setNum("bandwidthHz", t.bandwidthHz).setNum("sampleRate", t.sampleRate)
         .setNum("powerW", t.powerW).setStr("modeId", t.modeId).setBool("wide", t.wide).set("params", std::move(params));
-    link().sendJson(j);
+    if (!t.text.empty()) {
+        size_t n = std::min(t.text.size(), kMaxTxText);
+        while (n > 0 && n < t.text.size() && ((unsigned char)t.text[n] & 0xC0) == 0x80) n--;   // not inside a UTF-8 character
+        j.setStr("text", t.text.substr(0, n));
+    }
+    Link& l = link();
+    {
+        std::lock_guard<std::mutex> lk(l.mu);
+        l.txActive = true;
+        l.txSeen = l.txWasCut = false;
+        l.txError.clear();
+        l.txAt = Clock::now();
+    }
+    l.sendJson(j);
 }
 
 void Client::txIq(const std::complex<float>* samples, size_t n) {
@@ -605,7 +668,17 @@ void Client::txKey(bool down) {
 void Client::txStop() {
     Json j = Json::object();
     j.setStr("type", "txStop");
-    link().sendJson(j);
+    Link& l = link();
+    { std::lock_guard<std::mutex> lk(l.mu); l.txActive = false; }   // our own stop is not a cut
+    l.sendJson(j);
+}
+
+bool Client::txCut(std::string& why) const {
+    Link& l = link();
+    std::lock_guard<std::mutex> lk(l.mu);
+    if (!l.txWasCut) return false;
+    why = l.txWhy;
+    return true;
 }
 
 void Client::sendChat(const std::string& room, const std::string& text) {

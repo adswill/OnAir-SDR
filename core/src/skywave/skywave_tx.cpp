@@ -76,6 +76,7 @@ public:
         return true;
     }
     bool write(const cf32* x, size_t n, std::string& err) override {
+        if (Client::instance().txCut(err)) { open_ = false; return false; }
         if (!Client::instance().running()) { err = "Skywave stopped"; return false; }
         if (!wide_ && std::any_of(x, x + n, [](cf32 v) { return std::norm(v) > 1e-12f; })) quiet_ = 0;
         else quiet_ += n;
@@ -126,6 +127,8 @@ private:
         s.modeId = req_.modeId;
         s.wide = wide_;
         if (wide_) s.params = paramsJson(req_);
+        // the weak-signal modes send a message built from several fields, not the text field alone
+        s.text = req_.modeId == "ft8" || req_.modeId == "ft4" || req_.modeId == "wspr" ? txFtxMessage(req_) : req_.text;
         Client::instance().txStart(s);
         return true;
     }

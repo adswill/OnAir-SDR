@@ -16,6 +16,21 @@ struct Station {
     bool onAir = false;
     // satellites only; freqHz and uplinkHz are the lower edges of a linear transponder
     double uplinkHz = 0, elevationDeg = 0, upElevationDeg = 0, passStartUnix = 0, passEndUnix = 0;
+    double dopplerHz = 0, maxElevationDeg = 0;   // the low orbit
+    std::string grid;                            // players
+};
+struct Contact {   // a completed contact with a computer-run station, for the log
+    std::string call, mode, rstSent, rstRcvd, grid;
+    double freqHz = 0;
+    int64_t timeMs = 0;   // UTC, Unix milliseconds
+};
+struct SiteReach {
+    std::string site;       // a Site::id
+    double snrDb = -100;    // in 2.4 kHz; -100: no path
+};
+struct Reach {   // how well each receive site hears this station at hz
+    double hz = 0;
+    std::vector<SiteReach> list;
 };
 struct Player {
     std::string callsign, grid, mode;
@@ -45,6 +60,7 @@ struct TxStart {
     double freqHz = 0, bandwidthHz = 3000, sampleRate = 48000, powerW = 100;
     std::string modeId, params = "{}";   // params: JSON object with the mode's text settings
     bool wide = false;                   // too wide to send as samples: receivers regenerate it from modeId and params
+    std::string text;                    // what is typed or keyed, for the computer-run stations; cut to 255 bytes
 };
 struct WideSignal {   // somebody else's wide transmission, to be regenerated here
     std::string id, from, modeId, params;
@@ -61,7 +77,10 @@ constexpr double kMaxIqRate = 625000;   // above this a transmission is "wide"
 enum class LinkState { Off, Starting, Connecting, Online, Offline, Failed };
 struct Snapshot {
     LinkState link = LinkState::Off;
-    std::string reason;   // why Offline or Failed, plain words
+    std::string reason;       // why Offline or Failed, plain words; every status message replaces it
+    std::string reasonCode;   // the same for programs, from the status message
+    std::string notice;       // the last refusal or error; status messages leave it alone
+    uint64_t noticeSeq = 0;   // goes up with every notice, also when the text repeats; never goes back
     std::string callsign;
     bool signedIn = false, canTransmit = false, onAir = false;
     int playersOnline = 0;
@@ -72,6 +91,8 @@ struct Snapshot {
     std::vector<ChatLine> chat;   // newest last, at most 200
     std::vector<Site> sites;
     std::string rxSite;
+    std::vector<Contact> contacts;   // newest last, at most 200
+    Reach reach;
     uint64_t revision = 0;        // goes up when anything above changes
 };
 struct Setup {
@@ -103,6 +124,9 @@ public:
     void txIq(const std::complex<float>* samples, size_t n);
     void txKey(bool down);   // CW key, after txStart with modeId "cw"
     void txStop();
+    // True when the transmission started by the last txStart was refused or ended by the other side; why says it in plain words.
+    // Whoever shows ON AIR must stop then. Cleared by the next txStart.
+    bool txCut(std::string& why) const;
     std::vector<WideSignal> wideSignals() const;
 
     void sendChat(const std::string& room, const std::string& text);

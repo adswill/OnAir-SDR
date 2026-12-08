@@ -116,6 +116,22 @@ int fakeEngine(const char* addr) {
         } while (readFrame(s, kind, p));
         return 0;
     }
+    if (role == "cut") {   // a refusal, then the status messages that follow it; each txStart is cut in turn
+        json(s, "{\"type\":\"error\",\"text\":\"Chat needs a live connection.\"}");
+        json(s, "{\"type\":\"status\",\"link\":\"online\",\"reason\":\"\",\"reasonCode\":\"listenOnly\",\"canTransmit\":true}");
+        json(s, "{\"type\":\"log\",\"call\":\"B0T\",\"mode\":\"cw\",\"freqHz\":7030000,\"rstSent\":\"599\",\"rstRcvd\":579,\"grid\":\"KO24\",\"timeMs\":1700000000000}");
+        json(s, "{\"type\":\"reach\",\"hz\":7030000,\"list\":[{\"site\":\"europe\",\"snrDb\":12.5}]}");
+        json(s, "{\"type\":\"stations\",\"list\":[{\"id\":\"sat:leo\",\"dopplerHz\":-4200,\"maxElevationDeg\":61,\"grid\":\"JO01\"}]}");
+        int starts = 0;
+        while (readFrame(s, kind, p)) {
+            if (p.find("\"txStart\"") == std::string::npos) continue;
+            json(s, "{\"type\":\"status\",\"link\":\"online\",\"canTransmit\":true,\"onAir\":true}");
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            if (++starts == 1) json(s, "{\"type\":\"error\",\"text\":\"A transmission can last 10 minutes at most.\"}");
+            json(s, "{\"type\":\"status\",\"link\":\"online\",\"canTransmit\":true,\"onAir\":false}");
+        }
+        return 0;
+    }
     if (role == "tx") {   // reports each txStart as it came, and of each IQ frame the tone's turn per sample
         while (readFrame(s, kind, p)) {
             std::string seen;
@@ -225,6 +241,7 @@ int main(int argc, char** argv) {
         // a narrow mode: the generator puts the tone below the radio's centre, Skywave gets it centred on the dial
         TxRequest r;
         r.modeId = "cw";
+        r.text = "CQ DE N0CALL" + std::string(242, 'x') + "\xc3\xa9tail";   // the 255th byte falls inside a character
         const TxModeSpec* m = txModeById("cw");
         CHECK(m != nullptr);
         TxTune t;
@@ -237,6 +254,7 @@ int main(int argc, char** argv) {
         const std::string start = said("txStart");
         CHECK(start.find("\"freqHz\":7030000") != std::string::npos && start.find("\"sampleRate\":48000") != std::string::npos);
         CHECK(start.find("\"powerW\":1500") != std::string::npos && start.find("\"wide\":false") != std::string::npos);
+        CHECK(start.find("\"text\":\"CQ DE N0CALL" + std::string(242, 'x') + "\"") != std::string::npos);   // 254 bytes: the character does not fit
         std::vector<cf32> x(19200, cf32(0.f, 0.f));
         const size_t before = c.snapshot().chat.size();
         CHECK(sink->write(x.data(), x.size(), err));   // silence: nothing goes out
@@ -269,6 +287,41 @@ int main(int argc, char** argv) {
         CHECK(!sink->open(t, err) && err.find("wide") != std::string::npos);
         c.stop();
         CHECK(!skywave::makeSkywaveTxSink(r, 100)->open(t, err));
+    }
+    {   // refusals stay readable, and a cut transmission is reported to whoever is sending
+        setEnv("SKYWAVE_TEST_ROLE", "cut");
+        c.tune(7100000, 384000);
+        const uint64_t seq0 = c.snapshot().noticeSeq;
+        CHECK(c.start(setup, err));
+        CHECK(waitFor([&] { return !c.snapshot().stations.empty(); }));
+        Snapshot s = c.snapshot();
+        CHECK(s.notice == "Chat needs a live connection." && s.noticeSeq == seq0 + 1);   // a status message came after the error
+        CHECK(s.reason.empty() && s.reasonCode == "listenOnly");
+        CHECK(s.contacts.size() == 1 && s.contacts[0].call == "B0T" && s.contacts[0].rstSent == "599" && s.contacts[0].rstRcvd == "579" &&
+              s.contacts[0].grid == "KO24" && s.contacts[0].freqHz == 7030000 && s.contacts[0].timeMs == 1700000000000);
+        CHECK(s.reach.hz == 7030000 && s.reach.list.size() == 1 && s.reach.list[0].site == "europe" && s.reach.list[0].snrDb == 12.5);
+        CHECK(s.stations.size() == 1 && s.stations[0].dopplerHz == -4200 && s.stations[0].maxElevationDeg == 61 && s.stations[0].grid == "JO01");
+        TxRequest r;
+        r.modeId = "cw";
+        TxTune t;
+        t.centerHz = 7030000;
+        t.offsetHz = txModeTuneOffsetHz(*txModeById("cw"));
+        t.sampleRate = 48000;
+        std::vector<cf32> x(480, cf32(0.f, 0.f));
+        for (const char* why : {"A transmission can last 10 minutes at most.", "Skywave stopped the transmission."}) {
+            auto sink = skywave::makeSkywaveTxSink(r, 100);
+            err.clear();
+            CHECK(sink->open(t, err));
+            CHECK(waitFor([&] { return !sink->write(x.data(), x.size(), err); }));
+            CHECK(err == why && c.snapshot().notice == why && !c.snapshot().onAir);
+        }
+        CHECK(c.snapshot().noticeSeq == seq0 + 3);
+        TxStart again;
+        c.txStart(again);
+        c.txStop();
+        CHECK(!c.txCut(err));
+        c.stop();
+        CHECK(c.snapshot().notice.empty() && c.snapshot().noticeSeq == seq0 + 3);
     }
     for (const char* role : {"oversize", "exit"}) {
         setEnv("SKYWAVE_TEST_ROLE", role);

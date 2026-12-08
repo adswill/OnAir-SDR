@@ -38,13 +38,14 @@ std::complex<float> usb(float v) {
     return {gHist[32], q};
 }
 
-void begin(App& a, const char* mode) {
+void begin(App& a, const char* mode, const std::string& text = {}) {
     gFreq = txHz(a);
     gStart = ImGui::GetTime();
     sw::TxStart t;
     t.freqHz = gFreq; t.modeId = mode; t.sampleRate = 8000;
     t.bandwidthHz = std::string(mode) == "cw" ? 500 : std::string(mode) == "fm" ? 8000 : 3000;
     t.powerW = std::min(st().setup.powerW, sw::limitsFor(gFreq).maxPowerW);
+    t.text = text;
     if (!st().demo) sw::Client::instance().txStart(t);
 }
 void end() {
@@ -88,7 +89,7 @@ void keyHold(App& a, bool down) {
 void sendCw(App& a, const std::string& text) {
     if (gPtt || gKey || gSending || text.empty()) return;
     joinSender();
-    begin(a, "cw");
+    begin(a, "cw", text);
     gSending = true;
     const bool demo = st().demo;
     const int unitMs = 1200 / std::clamp(st().wpm, 5, 40);   // PARIS timing
