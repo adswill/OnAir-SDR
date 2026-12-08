@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir Skywave contributors
 
 //! What happens between a player's transmitter and a receive site: HF by the existing path
-//! model; above 30 MHz line of sight, sporadic E and tropospheric scatter; the two satellites.
+//! model; above 30 MHz line of sight, sporadic E and tropospheric scatter; the two satellites and the ground repeaters.
 
 use std::sync::OnceLock;
 
@@ -15,6 +15,7 @@ use onair_skywave::space::satellite::{doppler_hz, look_angles, path_loss_db, Orb
 use onair_skywave::spaceweather::SpaceWeather;
 use onair_skywave::sporadic_e::{best_es_path, clouds_for};
 
+use crate::repeaters::{self, Repeater};
 use crate::sites::{Site, RX_HEIGHT_M};
 
 pub const GEO_UP: (f64, f64) = (2_400.0e6, 2_400.5e6);
@@ -107,6 +108,11 @@ fn dbw(power_w: f64, loss_db: f64) -> f64 {
     (10.0 * power_w.max(1e-3).log10() - loss_db).max(-300.0)
 }
 
+/// Level of a repeater's output at a place in its range, dBW.
+pub fn repeater_dbw(r: &Repeater, pos: LatLon) -> f64 {
+    dbw(repeaters::POWER_W, path_loss_db(great_circle_km(r.pos(), pos).max(0.1), r.downlink_hz / 1e6))
+}
+
 /// The usable path from `src` to `site`, or `None` when nothing arrives.
 pub fn path(src: &Source, site: &Site, space: &SpaceWeather, unix: f64) -> Option<Path> {
     let rx_pos = LatLon::new(site.lat, site.lon);
@@ -139,6 +145,16 @@ pub fn path(src: &Source, site: &Site, space: &SpaceWeather, unix: f64) -> Optio
             rx_dbw: dbw(LEO.eirp_w, path_loss_db(down_km, LEO.downlink_mhz)),
             delay_s: (up_km + down_km) / C_KM_S,
             shift_hz: doppler_hz(&LEO, unix, site.lat, site.lon),
+            fading: None,
+        });
+    }
+    if let Some(r) = repeaters::find(src.freq_hz, src.pos, rx_pos) {
+        // FM repeater: its own power on the way out.
+        return Some(Path {
+            freq_hz: r.downlink_hz + (src.freq_hz - r.uplink_hz),
+            rx_dbw: repeater_dbw(r, rx_pos),
+            delay_s: (great_circle_km(src.pos, r.pos()) + great_circle_km(r.pos(), rx_pos)) / C_KM_S,
+            shift_hz: 0.0,
             fading: None,
         });
     }
