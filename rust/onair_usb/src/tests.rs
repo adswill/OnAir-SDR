@@ -519,3 +519,83 @@ fn seeded_fuzz_of_the_transfer_layer() {
     std::println!("fuzz checksum {total}");
     assert_eq!(fuzz::run(&[]), 0);
 }
+
+#[test]
+fn filter_coefficients_and_resampler() {
+    let b = crate::dongle::fir_bytes();
+    assert_eq!(&b[..8], &[0xca, 0xdc, 0xd7, 0xd8, 0xe0, 0xf2, 0x0e, 0x35]);
+    // 101 and 156 as two 12 bit values, and the last pair 404, 421
+    assert_eq!(&b[8..11], &[0x06, 0x50, 0x9c]);
+    assert_eq!(&b[17..], &[0x19, 0x41, 0xa5]);
+    assert_eq!(crate::dongle::resampler(28_800_000, 2_048_000), Some((0x0384_0000, 2_048_000)));
+    assert_eq!(crate::dongle::resampler(28_800_000, 300_001), None);
+    assert_eq!(crate::dongle::resampler(28_800_000, 3_200_001), None);
+}
+
+#[test]
+fn r82xx_filter_choice() {
+    use crate::tuner::rafael::filter_for;
+    assert_eq!(filter_for(8_000_000), (0x10, 0x0b, 4_570_000));
+    assert_eq!(filter_for(6_500_000), (0x10, 0x2a, 4_570_000));
+    assert_eq!(filter_for(2_560_000), (0x10, 0x6b, 3_570_000));
+    // 2.4 MHz: both high-pass steps, then the 1.7 MHz low-pass; IF = 3.03 MHz - 2.43 MHz / 2
+    assert_eq!(filter_for(2_400_000), (0x00, 0x8f, 1_815_000));
+    // 1 MHz: no step, the 1.2 MHz entry (index 4)
+    assert_eq!(filter_for(1_000_000), (0x00, 0xeb, 1_700_000));
+}
+
+#[test]
+fn demodulator_if_ppm_and_repeater() {
+    let mut d = RtlSdr::open(FakeRtl::new(FakeChip::R820T)).ok().unwrap();
+    // -(3.57 MHz * 2^22 / 28.8 MHz) = -519918 = 0x381112 in 22 bits
+    let f = d.transport();
+    assert_eq!([f.demod_reg(1, 0x19), f.demod_reg(1, 0x1a), f.demod_reg(1, 0x1b)], [0x38, 0x11, 0x12]);
+    assert_eq!(f.demod_reg(1, 0x15), 0x01);
+    assert_eq!(d.set_freq_correction(0), -2);
+    // -100 * 2^24 / 10^6 = -1677 = 0xf973
+    assert_eq!(d.set_freq_correction(100), 0);
+    assert_eq!((d.transport().demod_reg(1, 0x3f), d.transport().demod_reg(1, 0x3e)), (0x73, 0x39));
+    assert_eq!(d.set_center_freq(100_000_000), 0);
+    assert_eq!(d.transport().demod_reg(1, 0x01), 0x10, "repeater left open");
+}
+
+#[test]
+fn automatic_direct_sampling_around_24_mhz() {
+    let mut d = RtlSdr::open(FakeRtl::new(FakeChip::R820T)).ok().unwrap();
+    assert_eq!(d.set_center_freq(7_100_000), 0);
+    assert_eq!(d.get_direct_sampling(), 2);
+    assert_eq!(d.transport().demod_reg(0, 0x06), 0x90);
+    assert_eq!(d.set_center_freq(24_000_000), 0);
+    assert_eq!(d.get_direct_sampling(), 0);
+    assert_eq!(d.transport().demod_reg(0, 0x06), 0x80);
+}
+
+#[test]
+fn blog_v4_input_switching() {
+    let mut f = FakeRtl::new(FakeChip::R828D);
+    f.vendor = "RTLSDRBlog";
+    f.product = "Blog V4";
+    let mut d = RtlSdr::open(f).ok().unwrap();
+    for (freq, gpio5, cable, air_off, notch) in
+        [(7_000_000u32, 0u8, 0u8, 0x20u8, 0x08u8), (100_000_000, 0x20, 0x40, 0x20, 0), (433_000_000, 0x20, 0, 0, 0x08)]
+    {
+        assert_eq!(d.set_center_freq(freq), 0);
+        let f = d.transport();
+        assert_eq!(f.sys_reg(0x3001) & 0x20, gpio5, "{freq}");
+        assert_eq!(f.chip_reg(0x74, 0x05) & 0x60, cable | air_off, "{freq}");
+        assert_eq!(f.chip_reg(0x74, 0x17) & 0x08, notch, "{freq}");
+    }
+}
+
+#[test]
+fn e4000_tunes_and_splits_gain() {
+    let mut d = RtlSdr::open(FakeRtl::new(FakeChip::E4000)).ok().unwrap();
+    // 100 MHz: multiplier 32, divider byte 0x0d, Z = 111, X = 7281
+    assert_eq!(d.set_center_freq(100_000_000), 0);
+    let f = d.transport();
+    assert_eq!([0x0d, 0x09, 0x0a, 0x0b].map(|r| f.chip_reg(0xc8, r)), [0x0d, 111, 0x71, 0x1c]);
+    assert_eq!(d.set_tuner_gain(420), 0);
+    assert_eq!((d.transport().chip_reg(0xc8, 0x15) & 1, d.transport().chip_reg(0xc8, 0x14) & 0x0f), (1, 14));
+    assert_eq!(d.set_tuner_if_gain(2, 60), 0);
+    assert_ne!(d.set_tuner_if_gain(2, 50), 0);
+}
