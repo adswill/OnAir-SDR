@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 // Every station of the Skywave catalogue, made by the Skywave source's mixer: at its listed frequency, and read by OnAir's decoder.
 #include "dect2/engine/mode_tuning.h"
-#include "dect2/hfdig/hfdig_rtty.h"
+#include "dect2/hfdig/hfdig_tel.h"   // HfdigTelemetry, and the FT8 and RTTY decoders
 #include "dect2/hfdig/hfdig_rx.h"
 #include "dect2/mcp/mcp.h"
 #include "dect2/packet/packet_rx.h"
