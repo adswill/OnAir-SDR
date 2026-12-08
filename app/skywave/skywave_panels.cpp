@@ -43,6 +43,7 @@ const char* kindName(const std::string& k) {
 }
 std::string modeName(std::string m) {
     if (m == "linear") return "SSB";
+    if (m.starts_with("hfdl")) return "HFDL";
     for (char& c : m) c = (char)std::toupper((unsigned char)c);
     return m;
 }
@@ -73,7 +74,9 @@ void stationsPanel(App& a) {
     ImGui::TableSetupColumn(tr("Station"), ImGuiTableColumnFlags_WidthStretch);
     // the fixed columns fit their header (with the sort arrow) as well as their widest value
     const auto width = [](const char* head, const char* value) { return std::max(ImGui::CalcTextSize(head).x + ImGui::GetFontSize(), ImGui::CalcTextSize(value).x); };
-    ImGui::TableSetupColumn(tr("Mode"), ImGuiTableColumnFlags_WidthFixed, width(tr("Mode"), "RTTY"));
+    float modeW = width(tr("Mode"), "RTTY");
+    for (const Row& r : v) modeW = std::max(modeW, ImGui::CalcTextSize(modeName(r.mode).c_str()).x);
+    ImGui::TableSetupColumn(tr("Mode"), ImGuiTableColumnFlags_WidthFixed, modeW);
     ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed, width("MHz", "00000.000"));
     ImGui::TableSetupColumn(tr("Signal"), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending, width(tr("Signal"), "S9+30"));
     ImGui::TableHeadersRow();
