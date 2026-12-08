@@ -162,9 +162,29 @@ bool tpsDecode(const uint8_t bits[68], Params& p, int& frameIdx, bool& odd, int 
 }
 
 // ============================================================================ constellation (4.3.5)
-// Follows GNU Radio gr-dtv/lib/dvbt/dvbt_map_impl.cc (Copyright Free Software Foundation, Inc., GPL-3.0-or-later).
+// Figures 9a to 9c and table 6 of EN 300 744. The word of a cell is y0 .. y(v-1) with y0 the most significant bit; the even bits belong to the
+// real axis and the odd ones to the imaginary axis. The first bit of an axis is its sign (1: negative), the others are a Gray code of the
+// distance from the axis counted from the outside in. The hierarchical alpha moves every point alpha - 1 away from each axis.
 void constellation(int mod, int hier, std::vector<cf32>& pts) {
-    (void)mod; (void)hier; pts.clear();   // to be written from ETSI EN 300 744 clause 4.3.5
+    const int v = bitsPerCell(mod);
+    const int outer = (1 << (v / 2)) - 1;                    // largest uniform level: 1, 3 or 7
+    const int push = mod == kQpsk ? 0 : alphaOf(hier) - 1;   // QPSK has no hierarchy
+    auto level = [&](unsigned word, int axis) {
+        auto bit = [&](int u) { return (word >> (v - 1 - u)) & 1u; };
+        unsigned gray = 0;
+        for (int u = axis + 2; u < v; u += 2) gray = (gray << 1) | bit(u);
+        const int fromOutside = (int)(gray ^ (gray >> 1));    // Gray to binary, at most two bits here
+        const int magnitude = outer - 2 * fromOutside + push;
+        return (float)(bit(axis) ? -magnitude : magnitude);
+    };
+    pts.resize((size_t)1 << v);
+    float power = 0;
+    for (unsigned w = 0; w < pts.size(); w++) {
+        pts[w] = cf32(level(w, 0), level(w, 1));
+        power += std::norm(pts[w]);
+    }
+    const float scale = 1.f / std::sqrt(power / (float)pts.size());   // unit mean power (the factors of table 6)
+    for (cf32& p : pts) p *= scale;
 }
 
 // ============================================================================ transmit chain
