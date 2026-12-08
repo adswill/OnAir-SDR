@@ -5,6 +5,7 @@
 #include "dect2/uat/uat_gen.h"
 #include "dect2/uat/uat_rx.h"
 #include "dect2/dsp/gen_util.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -87,7 +88,10 @@ static std::vector<cf32> modulateCodeword(const uint8_t* codeword, int codewordB
 std::vector<cf32> uatBurst(const UatTx& tx, double rate) {
     const int cw = tx.uplink ? UAT_UPLINK_FRAME_BYTES : ((tx.frame[0] >> 3) == 0 ? UAT_SHORT_FRAME_BYTES : UAT_LONG_FRAME_BYTES);
     const float gain = (float)std::pow(10.0, tx.gainDb / 20.0) * 0.08f;
-    return modulateCodeword(tx.frame, cw, tx.uplink, rate, tx.cfoHz, gain);
+    // an uplink codeword is longer than the frame a UatTx holds: the rest is sent as zeros
+    std::vector<uint8_t> word((size_t)cw, 0);
+    std::copy_n(tx.frame, std::min((size_t)cw, sizeof tx.frame), word.begin());
+    return modulateCodeword(word.data(), cw, tx.uplink, rate, tx.cfoHz, gain);
 }
 
 std::vector<cf32> uatScene(double rate, double dur, const std::vector<UatTx>& txs, double snrDb, unsigned seed) {
