@@ -88,7 +88,7 @@ inline bool exportShareable(const std::string& kind) {
 }
 
 // Audio is handed over only when it was recorded in a broadcast radio mode (ids of dect2::recordingModeId).
-inline bool broadcastMode(const std::string& id) { return id == "fm" || id == "dab" || id == "drm" || id == "hdradio"; }
+inline bool broadcastMode(const std::string& id) { return id == "fm" || id == "dab" || id == "drm" || id == "hdr"; }
 
 inline bool privateType(const std::string& type) {
     for (const char* p : {"msg.", "pager.", "voice.", "session."}) if (type.compare(0, std::strlen(p), p) == 0) return true;

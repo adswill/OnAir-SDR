@@ -22,7 +22,7 @@ namespace {
 std::string gMode;
 std::mutex gModeLock;                  // gMode is read by recorder threads
 std::atomic<bool> gOtherAudio{true};   // the audio being recorded may not be broadcast radio
-int gFamily = -1;
+int gStd = -1;
 onair_ext::Extension& E() { return onair_ext::extension(); }
 void fileDone(const std::string& path, const char* kind) {
     if (std::string(kind) == "audio" && gOtherAudio) return;
@@ -53,11 +53,10 @@ void start(App& a) {
 }
 
 void tick(App& a) {
-    if (a.family != gFamily) {
-        gFamily = a.family;
+    if (const int std_ = a.engine.standardMode(); std_ != gStd) {   // FileInfo::mode is the mode id, not the shown name
+        gStd = std_;
         std::lock_guard<std::mutex> lk(gModeLock);
-        gMode.clear();
-        for (const ModeDef& m : allModes()) if (m.family == a.family) { gMode = m.name; break; }
+        gMode = dect2::recordingModeId(std_);
     }
     if (E().fileCompleted) {
         // once another mode has been on during a recording, that recording stays held back

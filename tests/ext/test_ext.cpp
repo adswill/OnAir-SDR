@@ -8,6 +8,7 @@
 #include "dect2/common/file_done.h"
 #include "dect2/ext/extension.h"
 #include "dect2/ham/ham_log.h"
+#include "dect2/source/iq_record.h"
 #include "server/ext/ext_server.h"
 #include "core/src/net/netcompat.h"
 #include <atomic>
@@ -182,7 +183,7 @@ int main() {
     CHECK(extSeen()["fileCompleted"] == 1 && extLast() == "logbook " + adi);
     dect2::filedone::done("a.wav", "audio");
     CHECK(extSeen()["fileCompleted"] == 1);
-    CHECK(onair_ext::broadcastMode("fm") && !onair_ext::broadcastMode("p25") && !onair_ext::broadcastMode("dvb"));
+    CHECK(onair_ext::broadcastMode(dect2::recordingModeId(23)) && onair_ext::broadcastMode("fm") && !onair_ext::broadcastMode("p25") && !onair_ext::broadcastMode("dvb"));
     serverext::stop();
     dect2::filedone::done("b.sigmf-data", "iq");
     CHECK(extSeen()["fileCompleted"] == 1);
