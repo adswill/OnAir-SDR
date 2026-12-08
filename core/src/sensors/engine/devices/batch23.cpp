@@ -170,7 +170,7 @@ int vivint(BitRows& rows, const RecordSink& sink) {
         if (seed >= 0) key = vivintKey((uint16_t)seed, counter);
     }
     Record r = rec("Vivint-Security");
-    r.add("id", name).add("counter", fmt("%04x", counter)).add("flags", fmt("%02x", b[3])).add("event_type", fmt("%02x", b[0]));
+    r.add("id", name).add("counter", counter).add("flags", b[3]).add("event_type", b[0]);
     if (key >= 0) {
         const unsigned s = b[3] ^ (unsigned)key;
         r.add("state", s & 0x80 ? "open" : "closed").add("contact_open", (s >> 7) & 1).add("tamper", (s >> 6) & 1)
@@ -308,7 +308,7 @@ int kidde(BitRows& rows, const RecordSink& sink) {
             const unsigned i = bitsAt(bits, p - 8, 8);
             if (bitsAt(bits, p + 8, 8) != (i ^ 0x80)) continue;
             Record r = rec("Kidde-Smoke");
-            r.add("id", fmt("%02x", reverse8((uint8_t)i)));
+            r.add("id", reverse8((uint8_t)i));
             return one(sink, r);
         }
         at = end > at ? end : at + 1;
@@ -366,13 +366,9 @@ int homelead(BitRows& rows, const RecordSink& sink) {
         const int temp = b[5] & 0x80 ? -(int)(b[5] & 0x7f) : (int)(b[5] & 0x7f);
         const unsigned battery = (b[6] >> 4) & 3, light = b[6] & 15;
         static const int lux[9] = {60, 200, 400, 600, 1000, 1500, 2800, 4500, 10000};
-        char t[16], m[16], l[16];
-        snprintf(t, sizeof t, "%d C", temp);
-        snprintf(m, sizeof m, "%d %%", b[4]);
-        snprintf(l, sizeof l, "%d lux", light < 9 ? lux[light] : -1);
         Record r = rec("Homelead-HG9901");
-        r.add("id", fmt("%04X", (unsigned)b[2] << 8 | b[3])).add("battery_ok", battery > 1 ? 1 : 0).add("battery_pct", 100 * battery / 3)
-            .add("temperature_C", t).add("moisture", m).add("light_lvl", light).add("light_lux", l).add("sequence", b[6] >> 6)
+        r.add("id", b[2] << 8 | b[3]).add("battery_ok", battery > 1 ? 1 : 0).add("battery_pct", 100 * battery / 3)
+            .add("temperature_C", (double)temp).add("moisture", b[4]).add("light_lvl", light).add("light_lux", light < 9 ? lux[light] : -1).add("sequence", b[6] >> 6)
             .add("mic", "CHECKSUM");
         return one(sink, r);
     }

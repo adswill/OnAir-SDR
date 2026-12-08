@@ -65,7 +65,7 @@ int celsia(BitRows& rows, const RecordSink& sink) {
     const Bytes b = bits.extract(0, 8 * n);
     if (crc8(b.data(), n, 0x31, 0xd7)) return kRejectIntegrity;
     Record r = rec("Celsia-CZC1");
-    r.add("id", fmt("%x", b[0] << 8 | b[1]));
+    r.add("id", b[0] << 8 | b[1]);
     if (type == 0xf0) r.add("heat", reverse8(b[3]));
     r.add("mic", "CRC");
     return one(sink, r);
@@ -126,7 +126,7 @@ int cotechRain(BitRows& rows, const RecordSink& sink) {
         if (msbFirst(row, 0, 12) != 0xab8) return kRejectNotMine;
         if (msbFirst(row, 24, 24)) return kRejectContent;
         Record r = rec("Cotech-367900");
-        r.add("id", fmt("%04x", msbFirst(row, 0, 16))).add("temperature_C", signExtend(msbFirst(row, 12, 12), 12) * 0.1)
+        r.add("id", msbFirst(row, 0, 16)).add("temperature_C", signExtend(msbFirst(row, 12, 12), 12) * 0.1)
             .add("rain_raw", msbFirst(row, 48, 12));
         return one(sink, r);
     }
@@ -213,14 +213,14 @@ int ecodhome(BitRows& rows, const RecordSink& sink) {
         if (b[9] != ((sumBytes(b.data(), 9) + 0x35) & 0xff) || b[10] != 0x55 || b[11]) return kRejectIntegrity;
     }
     Record r = rec(socket ? "EcoDHOME-SmartSocket" : "EcoDHOME-Transmitter");
-    r.add("id", fmt("%08x", id)).add("message_type", fmt("%04x", type));
+    r.add("id", (int32_t)id).add("message_type", type);
     if (socket) {
         const unsigned sub = (unsigned)(b[6] << 8 | b[7]);
-        r.add("message_subtype", fmt("%04x", sub)).addIf(sub == 0x414b, "power_W", (double)(b[9] << 8 | b[8]))
-            .add("raw", fmt("%06x", b[8] << 8 | b[9]));
+        r.add("message_subtype", sub).addIf(sub == 0x414b, "power_W", (double)(b[9] << 8 | b[8]))
+            .add("raw", b[8] << 8 | b[9]);
     } else {
         const unsigned power = (unsigned)(((b[7] - 0x33) & 0xff) << 8 | ((b[6] - 0x33) & 0xff));
-        r.addIf(type == 0x3eb3, "power_W", (double)power).add("raw", fmt("%06x", b[6] << 16 | b[7] << 8 | b[8]));
+        r.addIf(type == 0x3eb3, "power_W", (double)power).add("raw", b[6] << 16 | b[7] << 8 | b[8]);
     }
     r.add("mic", "CHECKSUM");
     return one(sink, r);

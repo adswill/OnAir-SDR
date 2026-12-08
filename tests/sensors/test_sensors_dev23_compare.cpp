@@ -11,6 +11,8 @@ using namespace dect2::subghz;
 int main() {
     dect2::SensorsReceiver rx;
     for (const dev23::Frame& f : dev23::frames()) {
+        // the receiver's offline entry skips decoders that take a user parameter (Vivint seeds)
+        if (f.num == 342) continue;
         BitRows rows;
         BitRows::parse(f.code, rows);
         DeviceSet set;

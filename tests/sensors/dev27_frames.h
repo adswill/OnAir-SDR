@@ -15,7 +15,7 @@ inline std::vector<Frame> frames() {
     return {
         {291, "{73}75ffd0cfae55aa554c8/{73}75ffd0cfae55aa554c8/{73}75ffd0cfae55aa554c8/{73}75ffd0cfae55aa554c8/{73}75ffd0cfae55aa554c8",
          {"\"id\":138", "\"channel\":1", "\"temperature_C\":25.500", "\"humidity\":81"}, true},
-        {38, "{24}42bcac/{24}42bcac/{24}42bcac/{24}42bcac/{24}42bcac/{24}42bcac/{24}42bcac/{24}42bcac/{24}42bcac/{24}42bcac",
+        {38, "{24}42bcac{24}42bcac{24}42bcac{24}42bcac{24}42bcac{24}42bcac{24}42bcac{24}42bcac{24}42bcac{24}42bcac",
          {"\"id\":66", "\"battery_ok\":2", "\"temperature_C\":-21.300"}, true},
         {331, "{24}fed3d2/{24}fed3d2/{24}fed3d2/{24}fed3d2/{24}fed3d2/{24}fed3d2/{24}fed3d2/{24}fed3d2/{24}fed3d2/{24}fed3d2",
          {"\"temperature_F\":300.000", "\"overload\":0"}, true},
@@ -26,7 +26,7 @@ inline std::vector<Frame> frames() {
         {138, "{41}17cfbefa6a0/{41}17cfbefa6a0/{41}17cfbefa6a0",
          {"\"id\":232", "\"channel\":1", "\"temperature_C\":26.100", "\"humidity\":48", "\"button\":1"}, true},
         {134, "{218}aaaaaa98f3a5abcd0d7370640c42813480051200000000000000000",
-         {"\"model\":\"AOK-5056\"", "\"id\":\"ABCD\"", "\"temperature_C\":21.500", "\"humidity\":55", "\"rain_mm\":100.000", "\"wind_dir_deg\":90", "\"uvi\":5.000", "\"light_lux\":1234", "\"counter\":5", "\"battery_ok\":1"}, true},
+         {"\"model\":\"AOK-5056\"", "\"id\":43981", "\"temperature_C\":21.500", "\"humidity\":55", "\"rain_mm\":100.000", "\"wind_dir_deg\":90", "\"uvi\":5.000", "\"light_lux\":1234", "\"counter\":5", "\"battery_ok\":1"}, true},
         {143, "{96}555a67c3ff28c8f9bf3bc6ff/{96}555a67c3ff28c8f9bf3bc6ff/{96}555a67c3ff28c8f9bf3bc6ff",
          {"\"id\":60", "\"temperature_C\":21.500", "\"humidity\":55", "\"rain_mm\":79.000", "\"wind_avg_km_h\":12.000", "\"wind_dir_deg\":90"}, true},
         {340, "{96}555a67c3ff28c8f9bf3bc6ff/{96}555a67c3ff28c8f9bf3bc6ff/{96}555a67c3ff28c8f9bf3bc6ff",

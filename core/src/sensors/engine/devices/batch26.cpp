@@ -43,7 +43,7 @@ int emaxFrame(const Bytes& p, const RecordSink& sink) {
     unsigned sum = sumBytes(p.data(), 31);
     if (kind && subtype == 3) sum -= 0x9a;
     if ((sum & 0xff) != p[31]) return kRejectIntegrity;
-    const std::string id = fmt("%03x", p[2] << 4 | p[3] >> 4);
+    const unsigned id = p[2] << 4 | p[3] >> 4;
     const unsigned channel = p[1] & 15;
     const int batteryOk = p[3] & 8 ? 0 : 1;
     const bool pairing = (p[3] & 4) != 0;
@@ -205,7 +205,7 @@ int florabest(BitRows& rows, const RecordSink& sink) {
     for (unsigned i = 0; i < 30; i++) x ^= (unsigned)row.bit(i);
     if (!x) return kRejectIntegrity;
     Record r = rec("Florabest-FBTH1");
-    r.add("id", fmt("%04x", msbFirst(row, 0, 16))).add("temperature_F", msbFirst(row, 16, 13) * 0.1 - 90).add("mic", "PARITY");
+    r.add("id", msbFirst(row, 0, 16)).add("temperature_F", msbFirst(row, 16, 13) * 0.1 - 90).add("mic", "PARITY");
     return one(sink, r);
 }
 
@@ -229,7 +229,7 @@ int gasmate(BitRows& rows, const RecordSink& sink) {
     if ((sumNibbles(b.data(), 4) & 15) != 0xc) return kRejectIntegrity;
     const int degrees = (b[0] & 3) * 100 + (b[1] >> 4) * 10 + (b[1] & 15);
     Record r = rec("Gasmate-BA1008");
-    r.add("temperature_C", b[0] & 4 ? -degrees : degrees).add("unknown_1", fmt("%03x", b[2] << 4 | b[3] >> 4)).add("mic", "CHECKSUM");
+    r.add("temperature_C", b[0] & 4 ? -degrees : degrees).add("unknown_1", b[2] << 4 | b[3] >> 4).add("mic", "CHECKSUM");
     return one(sink, r);
 }
 
