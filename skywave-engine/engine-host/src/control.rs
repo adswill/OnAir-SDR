@@ -196,6 +196,9 @@ pub fn tx_meta(m: &Value, from: &str, station: &Station) -> Result<Meta, &'stati
     if !(bandwidth > 0.0 && bandwidth <= max_bw) {
         return Err("This signal is wider than the limit for its frequency.");
     }
+    if let Some(why) = crate::chan::uplink_refusal(freq, bandwidth) {
+        return Err(why);
+    }
     let rate = m["sampleRate"].as_f64().unwrap_or(48_000.0);
     let wide = m["wide"].as_bool().unwrap_or(false);
     if !wide && !(rate >= 1000.0 && rate <= MAX_IQ_RATE) {
@@ -585,6 +588,10 @@ impl Control {
             Err(e) => return self.error(e),
         };
         self.tx_stop();
+        // A new own wide signal is announced afresh.
+        if self.wide.remove(&OWN_ID) {
+            self.say(json!({"type": "wideEnd", "id": OWN_ID.to_string()}));
+        }
         // A wide signal sends no samples, so its rate stays as it is.
         let up = Upload::new(meta.sample_rate, if meta.wide { meta.sample_rate } else { meta.bandwidth_hz });
         if let Some(r) = &self.relay {
@@ -756,7 +763,8 @@ impl Control {
         let mut now = HashSet::new();
         let mut say = Vec::new();
         for (id, m) in air.on_air() {
-            if !m.wide || *id == OWN_ID {
+            // The own one comes back only from the satellite.
+            if !m.wide || (*id == OWN_ID && !crate::chan::via_geo(m.source.freq_hz)) {
                 continue;
             }
             let Some(p) = crate::chan::path(&m.source, self.site(), &air.weather, unix_now()) else { continue };
@@ -1088,6 +1096,31 @@ mod tests {
         };
         assert_eq!((status["link"].as_str(), status["reasonCode"].as_str()), (Some("offline"), Some("too-many-connections")));
         assert!(status["reason"].as_str().unwrap().contains("Too many"));
+    }
+
+    #[test]
+    fn satellite_inputs_refuse_what_is_too_wide() {
+        let st = Station::default();
+        let try_bw = |hz: f64, bw: f64| tx_meta(&json!({"freqHz": hz, "bandwidthHz": bw, "sampleRate": 1e7, "wide": true}), "A", &st).map(|_| ());
+        assert!(try_bw(2_400.25e6, 600e3).unwrap_err().contains("500 kHz"));
+        assert!(try_bw(145.99e6, 30e3).unwrap_err().contains("25 kHz"));
+        assert!(try_bw(2_400.25e6, 500e3).is_ok() && try_bw(145.99e6, 25e3).is_ok() && try_bw(2_405e6, 8e6).is_ok());
+    }
+
+    #[test]
+    fn the_sender_receives_its_own_television_from_the_satellite() {
+        let (mut c, out) = joined();
+        c.message(&json!({"type": "configure", "lat": 52.0, "lon": 5.0, "rxSite": "europe", "callsign": "N0ME"}));
+        (c.joined, c.token) = (true, Some("t".into()));
+        let start = |hz: f64| json!({"type": "txStart", "freqHz": hz, "bandwidthHz": 2e6, "sampleRate": 4e6, "wide": true, "modeId": "dvbs2"});
+        c.message(&start(2_405.0e6));
+        c.wide_signals();
+        let begun = said(&out, "wideBegin");
+        assert_eq!((begun.len(), begun[0]["freqHz"].as_f64()), (1, Some(10_494.5e6)));
+        // On the ground the sender does not get itself back.
+        c.message(&start(433.0e6));
+        c.wide_signals();
+        assert!(said(&out, "wideBegin").is_empty());
     }
 
     #[test]

@@ -88,10 +88,13 @@ Below 30 MHz: 500 kHz, 1500 W. Below 300 MHz: 5 MHz, 1000 W. Below 3 GHz: 10 MHz
 A signal needing more than 625000 S/s is "wide": only its mode id and settings travel, and receiving OnAirs regenerate it.
 
 ## Satellites
-One geostationary relay at 25.9 deg E (uplink 2400.000-2400.500 MHz, heard on 10489.500-10490.000 MHz) and one low-orbit FM repeater
+One geostationary satellite at 25.9 deg E with a narrowband relay (uplink 2400.000-2400.500 MHz, heard on 10489.500-10490.000 MHz)
+and a wideband TV transponder (uplink 2401.500-2409.500 MHz, heard on 10491.000-10499.000 MHz), and one low-orbit FM repeater
 (uplink 145.990, downlink 437.800 MHz, only during passes). Either one relays only when the transmitting station and the receive site
 both have it above the horizon. The sender hears its own signal on the downlink.
-Their `stations` entries (ids `sat:geo`, `sat:leo`) also carry `uplinkHz` (lower edge), `elevationDeg` (from the receive site),
+A wide signal sent up to the geostationary satellite also comes back to its sender as `wideBegin` / `wideEnd` (not with
+`monitor` false). The narrowband uplink refuses more than 500 kHz, the low-orbit uplink (within 10 kHz of 145.990) more than 25 kHz.
+Their `stations` entries (ids `sat:geo`, `sat:geotv`, `sat:leo`) also carry `uplinkHz` (lower edge), `elevationDeg` (from the receive site),
 `upElevationDeg` (from the user's station) and, for the low orbit, `dopplerHz` (downlink shift at the receive site
 now), `maxElevationDeg` (highest in that pass, from the receive site) and `passStartUnix` / `passEndUnix`: the current or next pass both ends
 share. Without a pass within 48 hours those two and `maxElevationDeg` are absent.
