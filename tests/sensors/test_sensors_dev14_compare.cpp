@@ -17,6 +17,7 @@ int main() {
         set.select({f.num});
         std::string now, before;
         set.decodeRows(rows, [&](const Record& r) { now += r.json() + "\n"; });
+        if (f.num == 176) continue;   // the previous receiver never runs this protocol (it takes a parameter)
         rx.setProtocolsOnly({f.num});
         std::vector<std::string> lines;
         rx.decodeCode(f.code, &lines);
