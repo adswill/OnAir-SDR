@@ -7,7 +7,7 @@
 
 namespace onair_app {
 
-const char* roleName(Role r) { return r == Role::Owner ? "owner" : r == Role::Viewer ? "viewer" : "none"; }
+const char* roleName(Role r) { return r == Role::Owner ? "owner" : r == Role::Remote ? "remote" : r == Role::Viewer ? "viewer" : "none"; }
 
 std::string cookieValue(const std::string& h, const std::string& name) {
     size_t i = 0;
@@ -34,7 +34,7 @@ static bool validToken(const std::string& t) {
     return true;
 }
 
-Who Sessions::identify(const std::string& cookieHeader, const std::string& peer, bool loopback, bool viaProxy, double now) {
+Who Sessions::identify(const std::string& cookieHeader, const std::string& peer, bool loopback, bool viaProxy, double now, bool limited) {
     std::lock_guard<std::mutex> g(mu_);
     Who w;
     const std::string tok = cookieValue(cookieHeader, "onair_session");
@@ -44,11 +44,12 @@ Who Sessions::identify(const std::string& cookieHeader, const std::string& peer,
             if (now - it->second.created > cfg_.sessionHours * 3600) s_.erase(it);
             else {
                 it->second.last = now;
-                w.role = Role::Owner; w.loggedIn = true; w.csrf = it->second.csrf;
+                w.role = limited ? Role::Remote : Role::Owner; w.loggedIn = true; w.csrf = it->second.csrf;
                 return w;
             }
         }
     }
+    if (limited) { w.why = "login"; return w; }   // the limited listener: a login or nothing
     // viaProxy: the relay (or a trusted reverse proxy) put the visitor's address into peer and cleared loopback. A connection that is still
     // from 127.0.0.1 was not rewritten (the relay always rewrites), so it is a program on this computer: the owner. A forwarded private
     // address is never trusted as the LAN.
@@ -100,7 +101,7 @@ void Sessions::prune(double now) {
 }
 
 bool Sessions::mayControl(const Who& w) const {
-    if (w.role == Role::Owner) return true;
+    if (w.role == Role::Owner || w.role == Role::Remote) return true;
     if (w.role == Role::Viewer) { std::lock_guard<std::mutex> g(mu_); return cfg_.publicTune; }
     return false;
 }

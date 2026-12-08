@@ -77,7 +77,7 @@ WebApp::WebApp(onair_server::ServerHost& host, onair_server::ConfigFile& cfg, Ap
 
 void WebApp::err(AppReply& out, int status, const std::string& msg) { json(out, status, "{\"error\":" + jsonStr(msg) + "}"); }
 
-Who WebApp::who(const AppRequest& r) { return sessions_.identify(r.header("cookie"), r.peer, r.loopback, r.viaProxy, onair_web::wallSeconds()); }
+Who WebApp::who(const AppRequest& r) { return sessions_.identify(r.header("cookie"), r.peer, r.loopback, r.viaProxy, onair_web::wallSeconds(), r.limited); }
 
 void WebApp::tick(double now) { sessions_.prune(now); }
 
@@ -86,6 +86,18 @@ bool WebApp::viewerMayWatch(std::string& why) {
     const std::string id = host_.modeId();
     if (opt_.publicModeAllowed(id)) return true;
     why = "this mode is private on this server";
+    return false;
+}
+
+// Anything not named here is refused for Role::Remote, new endpoints included.
+bool WebApp::remoteMayGet(const std::string& p) {
+    static const char* const allowed[] = {"modes", "schema", "options", "devices", "status", "panel", "telemetry"};
+    for (const char* a : allowed) if (p == a) return true;
+    return false;
+}
+bool WebApp::remoteMayPost(const std::string& p) {
+    static const char* const allowed[] = {"mode", "frequency", "gain", "samplerate", "bandwidth", "demod"};
+    for (const char* a : allowed) if (p == a) return true;
     return false;
 }
 
@@ -283,8 +295,8 @@ bool WebApp::api(const AppRequest& r, AppReply& out) {
             err(out, 401, why);
             return true;
         }
-        w = sessions_.identify("onair_session=" + tok, r.peer, r.loopback, r.viaProxy, now);
-        json(out, 200, "{\"ok\":true,\"role\":\"owner\",\"csrf\":" + jsonStr(w.csrf) + "}");
+        w = sessions_.identify("onair_session=" + tok, r.peer, r.loopback, r.viaProxy, now, r.limited);
+        json(out, 200, "{\"ok\":true,\"role\":\"" + std::string(roleName(w.role)) + "\",\"csrf\":" + jsonStr(w.csrf) + "}");
         out.headers = Sessions::setCookie(tok, r.tls, sessions_.config().sessionHours);
         return true;
     }
@@ -301,6 +313,7 @@ bool WebApp::api(const AppRequest& r, AppReply& out) {
     }
     if (w.role == Role::None) { json(out, 401, "{\"error\":\"login\",\"needs\":" + jsonStr(w.why) + "}"); return true; }
     if (post && !sessions_.csrfOk(w, r.header("x-onair-csrf"))) { err(out, 403, "missing or wrong X-OnAir-CSRF header (GET /app/v1/session gives it)"); return true; }
+    if (w.role == Role::Remote && !(post ? remoteMayPost(p) : remoteMayGet(p))) { err(out, 403, "not available on this port"); return true; }
     // ---- a first password (an owner on this computer or the LAN), or a change
     if (p == "setup" && post) {
         if (w.role != Role::Owner || !w.implicit) { err(out, 403, "only an owner on this computer or the local network can set the first password"); return true; }
