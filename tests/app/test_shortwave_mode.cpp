@@ -35,7 +35,7 @@ int main() {
     CHECK(has(readFile("core/src/engine/engine_telemetry.cpp"), "case 213: return pollStd(rxSw_, 213, t, seqs[188]"), "telemetry case");
     const std::string eng = readFile("core/src/engine/engine.cpp");
     CHECK(has(eng, "a == 213) rxSw_.feed(x, n)") && has(eng, "case 213: rxSw_.reset();"), "engine feed and reset");
-    CHECK(has(readFile("core/src/engine/engine_place.cpp"), "case 213: rxSw_.configure(r);") && has(readFile("core/src/engine/engine_place.cpp"), "case 213: rxSw_.setSignalOffset(o);"), "engine place");
+    CHECK(has(readFile("core/src/engine/engine_place.cpp"), "case 213: rxSw_.configure(r);") && has(readFile("core/src/engine/engine_place.cpp"), "case 213: off(rxSw_);"), "engine place");
     const std::string modes = readFile("core/src/engine/modes.cpp");
     CHECK(has(modes, "shortwaveTuning()") && has(modes, "case 214: return makeShortwaveSynth") && has(modes, "case 213: return shortwaveSummary"), "modes.cpp wiring");
     CHECK(has(readFile("docs/MODE-NUMBERS.md"), "| Shortwave | 212 | 214 | 213 | 188 |"), "docs/MODE-NUMBERS.md row");
