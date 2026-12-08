@@ -58,6 +58,7 @@ int main() {
                 }
     }
     CHECK(byteInterleaverRows(Bandwidth::Mhz8, LdpcRate::ThreeQuarters, InterleaverMode::Three) == 432 && byteInterleaverRows(Bandwidth::Mhz2, LdpcRate::Half, InterleaverMode::One) == 36, "table 2");
+    CHECK(!interleaverModeAllowed(Bandwidth::Mhz8, Modulation::Qam16, InterleaverMode::One) && interleaverModeAllowed(Bandwidth::Mhz8, Modulation::Qpsk, InterleaverMode::One), "16QAM has no mode one at 8 MHz");
     // annex E, per slot
     CHECK(slotPayloadBits(Bandwidth::Mhz8, Modulation::Bpsk, LdpcRate::Half, RsCode::K176) == 50688, "annex E");
     CHECK(slotPayloadBits(Bandwidth::Mhz8, Modulation::Qam16, LdpcRate::ThreeQuarters, RsCode::K240) == 414720, "annex E");

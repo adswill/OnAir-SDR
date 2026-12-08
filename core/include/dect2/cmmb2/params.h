@@ -68,8 +68,9 @@ constexpr int byteInterleaverRows(Bandwidth b, LdpcRate r, InterleaverMode m) {
     return (b == Bandwidth::Mhz8 ? 72 : 36) * (r == LdpcRate::Half ? 2 : 3) / 2 * (1 << static_cast<int>(m));
 }
 // At 2 MHz the mode is fixed by the constellation: one for BPSK, two for QPSK, three for 16QAM (clause 5.1).
+// At 8 MHz 16QAM cannot use mode one: that block would fill half a slot, and a block fills whole slots.
 constexpr bool interleaverModeAllowed(Bandwidth b, Modulation m, InterleaverMode i) {
-    return b == Bandwidth::Mhz8 || static_cast<int>(i) == static_cast<int>(m);
+    return b == Bandwidth::Mhz2 ? static_cast<int>(i) == static_cast<int>(m) : !(m == Modulation::Qam16 && i == InterleaverMode::One);
 }
 constexpr int ldpcBlocksPerSlot(Bandwidth b, Modulation m) { return numerology(b).usedPerSlot * bitsPerSymbol(m) / kLdpcN; }
 // Whole slots that one byte interleaver block fills.
