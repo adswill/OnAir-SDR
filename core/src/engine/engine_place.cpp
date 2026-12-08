@@ -270,6 +270,7 @@ void Engine::configureReceiver(int a, double r) {
     case 299: rxSd3_[8].configure(r); break;
     case 300: rxSd3_[9].configure(r); break;
     case 511: rxSd3_[10].configure(r); break;
+    case 914: rxSd3_[11].configure(r); break;
     case 461: rxHs_[0].configure(r); break;
     case 462: rxHs_[1].configure(r); break;
     case 463: rxHs_[2].configure(r); break;
@@ -532,6 +533,7 @@ void Engine::placeReceiver(int a, double o, double centreHz, double dialHz, doub
     case 299: rxSd3_[8].setSignalOffset(o); break;
     case 300: rxSd3_[9].setSignalOffset(o); break;
     case 511: rxSd3_[10].setSignalOffset(o); break;
+    case 914: rxSd3_[11].setSignalOffset(o); break;
     case 461: rxHs_[0].setSignalOffset(o); rxHs_[0].setCenterHz(centreHz); break;
     case 462: rxHs_[1].setSignalOffset(o); rxHs_[1].setCenterHz(centreHz); break;
     case 463: rxHs_[2].setSignalOffset(o); rxHs_[2].setCenterHz(centreHz); break;

@@ -67,6 +67,11 @@ struct SoftRow {
     std::vector<uint8_t> flip;      // per pixel: the bits of the value that are sent inverted (scrambler, NRZ-S, inverted samples)
 };
 
+// An empty row (every pixel unknown), and one pixel of it: sym points at the symbol of the word's first bit (sym[-1] must exist) and
+// mask at that bit's inversion. fillRow() below does this for words at a fixed distance.
+void initRow(SoftRow& r, int width, int bits);
+void setPixel(SoftRow& r, int x, const float* sym, const uint8_t* mask, float scale, bool invertValue = false);
+
 // Fills a row from a block's soft symbols. sym[k] is the symbol of data bit k (sym[-1] must exist), nsym the number of usable data
 // bits, mask[k] 1 where bit k of the block is inverted on the way (scrambler or the code), scale as SoftSync::Hit::scale().
 // Pixel x starts at data bit first + x * stride and its top `bits` bits are used. Pixels beyond nsym are left as unknown.

@@ -30,6 +30,17 @@ bool addressDecode(uint32_t word31, uint32_t& corrected, int& nerr);   // up to 
 std::string addressHex(uint32_t word31);          // 8 hex digits as the operators write them: the 31 bits left-aligned in 32 (b1 first)
 
 int channelOf(double absHz);                      // nearest satellite channel, 0 outside 401.7 - 402.1 MHz
+
+// The satellite sends the platforms' uplinks down again at L band, shifted but not turned round. Two plans are on the air:
+// GOES-R series (pilot at 1679.85 MHz) and the older GOES-N series, still used by EWS-G2 (pilot about 1694.4474 MHz, 2.6 kHz
+// under its nominal place: NOAA, "GOES 13-14 frequency offset").
+constexpr double kRelayRShiftHz = 1278.0e6;       // GOES-R: downlink = uplink + this
+constexpr double kRelayNShiftHz = 1292.5974e6;    // GOES-N / EWS-G
+constexpr double kPilotUplinkHz = 401.85e6;
+// the uplink frequency of what is heard at absHz: relay downlinks are shifted back, anything else is itself
+double uplinkHz(double absHz);
+// where the pilot should be for a radio tuned to centreHz, 0 when that is not a relay downlink
+double relayPilotHz(double centreHz);
 double channelHz(int channel);
 
 // The channel plans of the operators that use this platform format (the CGMS international DCP standard):

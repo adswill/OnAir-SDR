@@ -1,5 +1,6 @@
 // See sd3_gen.h. Formats from SatDump (GPL-3.0, Copyright Aang23 and contributors); code written for OnAir.
 #include "dect2/sd3/sd3_gen.h"
+#include "dect2/sd3/sd3_goessd.h"
 #include "dect2/sd3/sd3_proto.h"
 #include "dect2/sd3/sd3_rx.h"
 #include "dect2/common/mathconst.h"
@@ -151,6 +152,34 @@ struct Sd3Generator::Impl {
         line = (line + 1) % 1300;
     }
 
+    // GOES sensor data: a scan of picture frames, a quiet stretch with the end-of-scan frame in it, then the next scan the other way
+    int sdAt = 0, sdScan = 0;
+    void nextGoesSd() {
+        constexpr int kRun = kSdLastIr + 1, kGap = 41, kEnd = 20;
+        auto pic = [this](int ch, int y, int x) -> uint16_t {
+            if (c.gvarPicture) return c.gvarPicture(ch, y, x);
+            return (uint16_t)((((x / (ch == 4 ? 80 : 20)) ^ (y / (ch == 4 ? 8 : 2))) * 7 + ch * 31) & 0x3FF);
+        };
+        const bool reverse = (sdScan & 1) != 0;
+        uint16_t w[kSdWords] = {};
+        const int j = sdAt, i = j - kSdLead;
+        const int type = j < kRun ? kSdImager : (j == kRun + kEnd ? kSdScanEnd : kSdIdle);
+        w[1] = (uint16_t)type;
+        if (type == kSdScanEnd && reverse) w[3] |= 1 << 6;
+        if (i >= 0 && i < kRun) {
+            const int x = reverse ? kSdLastIr - i : i;
+            for (int b = 0; b < 4; b++) {
+                const int px = x * 4 + (reverse ? 3 - b : b);
+                for (int line8 = 0; line8 < 8; line8++) w[b * 12 + 9 - line8] = (uint16_t)(pic(4, sdScan * 8 + line8, px) & 0x3FF);
+                for (int l2 = 0; l2 < 2; l2++) w[b * 12 + 11 - l2] = (uint16_t)(1023 - (pic(b, sdScan * 2 + l2, x) & 0x3FF));
+            }
+        }
+        std::vector<uint8_t> bits(kSdFrameBits);
+        sdFrameBits(w, bits.data());
+        sendBits(bits);
+        if (++sdAt >= kRun + kGap) { sdAt = 0; sdScan++; }
+    }
+
     void burstGap() {
         const int n = (int)std::lround(c.gapSec * rs);
         for (int i = 0; i < n; i++) pushSym(0, 0, 0);
@@ -267,6 +296,7 @@ struct Sd3Generator::Impl {
         case kSd3Grb: case kSd3Uhrit: s2Symbols(); break;
         case kSd3Gvar: nextGvar(); break;
         case kSd3Mdl: nextMdl(); break;
+        case kSd3GoesSd: nextGoesSd(); break;
         case kSd3Geoscan: case kSd3Lucky7: case kSd3Spino: case kSd3Erminaz: nextCubesat(); break;
         default: nextTableFrame(); break;
         }

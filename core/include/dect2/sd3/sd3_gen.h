@@ -20,7 +20,7 @@ struct Sd3GenConfig {
     double gapSec = 0.01;        // UHF cubesats: noise between the frames
     bool invert = false;         // Reverse the spectrum (Q negated)
     uint32_t seed = 1;
-    // GVAR: the picture (channel 0-3 infrared, 4 visible; scan line; pixel), 10 bit; empty: the built-in test pattern
+    // GVAR and GOES sensor data: the picture (channel 0-3 infrared, 4 visible; scan line; pixel), 10 bit; empty: the built-in test pattern
     std::function<uint16_t(int ch, int y, int x)> gvarPicture;
 };
 
