@@ -18,12 +18,29 @@ constexpr int kEdge = 546;            // outermost subcarrier
 constexpr int kSpacing = 19;          // reference subcarrier spacing: a reference and the 18 data subcarriers of a partition
 constexpr int kPartData = 18;
 constexpr int kMainParts = 10;        // primary main partitions per sideband
-constexpr int kMaxParts = kMainParts + 2;
+constexpr int kMaxParts = kMainParts + 4;
 
 int binOf(int k) { return k < 0 ? k + kFftFm : k; }
 
-// extended partitions per sideband in each primary service mode handled here
-int extendedParts(int psmi) { return psmi == 2 ? 1 : psmi == 3 || psmi == 11 ? 2 : 0; }
+// The defined mode a service mode indicator is received as: itself, or for a reserved one its backward compatible default (table 6-4)
+int compatibleMode(int psmi) {
+    static const uint8_t mode[64] = {
+        0, 1,  2, 3,  1, 5, 6, 5,   // 0 to 7
+        6, 1,  2, 11, 1, 5, 6, 5,   // 8 to 15
+        6, 1,  2, 3,  1, 5, 6, 5,   // 16 to 23
+        6, 1,  2, 11, 1, 5, 6, 5,   // 24 to 31
+        6, 1,  2, 3,  1, 5, 6, 5,   // 32 to 39
+        6, 1,  2, 11, 1, 5, 6, 5,   // 40 to 47
+        6, 1,  2, 3,  1, 5, 6, 5,   // 48 to 55
+        6, 1,  2, 11, 1, 5, 6, 5,   // 56 to 63
+    };
+    return psmi >= 0 && psmi < 64 ? mode[psmi] : 0;
+}
+// extended partitions per sideband that are read (those of MP5 and MP6 are not)
+int extendedParts(int psmi) {
+    const int m = compatibleMode(psmi);
+    return m == 2 ? 1 : m == 3 ? 2 : m == 11 ? 4 : 0;
+}
 
 // Subcarriers are counted from the outer edge inwards, the same way in both sidebands (side 0 = negative numbers, 1 = positive).
 // Reference d is at +-(546 - 19 d); partition p lies between references p and p + 1.
@@ -37,8 +54,11 @@ PartBits partBits(int side, int p, int ext) {
         const int matrixPart = side ? 2 * kMainParts - 1 - p : p;
         return {false, matrixPart * 2 * kPartData, 2 * kMainParts * 2 * kPartData};
     }
-    const int e = p - kMainParts;
-    const int matrixPart = side ? 2 * ext - 1 - e : e;
+    // a row of the extended bits is PX1 and then, in MP11, PX2 (table 12-6)
+    const int n = std::min(ext, 2);
+    int e = p - kMainParts, first = 0;
+    if (e >= 2) { e -= 2; first = 4; }
+    const int matrixPart = first + (side ? 2 * n - 1 - e : e);
     return {true, matrixPart * 2 * kPartData, 2 * ext * 2 * kPartData};
 }
 
@@ -163,9 +183,9 @@ struct FmRx::Impl {
     bool fresh = true;                         // the next block is the first after acquisition
     int badBlocks = 0;
     int bc = -1, bcOdd = 0, mode = -1, modeNext = -1;
-    std::vector<float> pm = std::vector<float>((size_t)kPmBlock), px, pxPair, p1 = std::vector<float>((size_t)16 * kPmBlock);
+    std::vector<float> pm = std::vector<float>((size_t)kPmBlock), px, pxPair[2], p1 = std::vector<float>((size_t)16 * kPmBlock);
     int p1Have = 0, pxHave = 0;
-    PxDeinterleaver deint;
+    PxDeinterleaver deint[2];             // PX1 (P3) and PX2 (P4)
     Viterbi vit;
 
     explicit Impl(L1Sink* s) : sink(s) {}
@@ -192,7 +212,7 @@ struct FmRx::Impl {
         bc = -1; bcOdd = 0; mode = -1; modeNext = -1;
         p1Have = 0;
         pxHave = 0;
-        deint.reset(0);
+        for (PxDeinterleaver& d : deint) d.reset(0);
     }
 
     int64_t end() const { return base + (int64_t)buf.size(); }
@@ -437,7 +457,10 @@ struct FmRx::Impl {
         fresh = false;
         bc = nowBc;
         bcOdd = odd;
-        if (nowMode != mode) { pxHave = 0; deint.reset(0); }
+        if (nowMode != mode) {
+            pxHave = 0;
+            for (PxDeinterleaver& d : deint) d.reset(0);
+        }
         mode = nowMode;
         if (modeOk) modeNext = rxMode;
         st.bc = bc;
@@ -552,21 +575,26 @@ struct FmRx::Impl {
             st.p1Frames++;
             if (sink && !sink->transfer(bits.data(), kP1LenFm, 0)) st.p1Bad++;
         }
-        // P3: a frame in every pair of blocks, through the long interleaver
+        // P3, and in MP11 also P4: a frame of each in every pair of blocks, through their long interleavers
         if (!ext) return;
         const int len = ext == 1 ? kP3LenMp2 : kP3LenMp3;
-        if (deint.frameLen() != len) { deint.reset(len); pxHave = 0; }
-        if (!(bc & 1)) {
-            pxPair = px;
-            pxHave = 1;
-        } else if (pxHave) {
-            pxHave = 0;
-            pxPair.insert(pxPair.end(), px.begin(), px.end());
+        const int matrices = ext > 2 ? 2 : 1;
+        const size_t row = px.size() / kBlk, part = row / (size_t)matrices;
+        const bool second = bc & 1;
+        if (second && !pxHave) return;
+        pxHave = !second;
+        for (int m = 0; m < matrices; m++) {
+            if (deint[m].frameLen() != len) deint[m].reset(len);
+            if (!second) pxPair[m].clear();
+            for (int n = 0; n < kBlk; n++) {
+                const auto from = px.begin() + (std::ptrdiff_t)((size_t)n * row + (size_t)m * part);
+                pxPair[m].insert(pxPair[m].end(), from, from + (std::ptrdiff_t)part);
+            }
             std::vector<float> soft;
-            if (!deint.push(pxPair.data(), soft)) return;
+            if (!second || !deint[m].push(pxPair[m].data(), soft)) continue;
             std::vector<uint8_t> bits = decode(soft, len);
             scramble(bits.data(), bits.size());
-            if (sink) sink->transfer(bits.data(), len, 1);
+            if (sink) sink->transfer(bits.data(), len, 1 + m);
         }
     }
 

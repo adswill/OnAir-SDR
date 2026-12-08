@@ -52,12 +52,13 @@ uint32_t parityOf(uint32_t v) {
     return p;
 }
 
-// the 32-bit system control word (11.2); bit 31 goes out in row 0. Power level, PIDS power and bandwidth flags are 0.
-uint32_t amControlWord(int bc, int smi) {
+// the 32-bit system control word (11.2); bit 31 goes out in row 0. Power level and PIDS power flags are 0.
+uint32_t amControlWord(int bc, int smi, bool reduced = false) {
     uint32_t w = (0x32u << 25) | (1u << 22) | (3u << 9);       // the sync bits
     const uint32_t count = (uint32_t)bc & 7u;
     w |= count << 12;
-    w |= parityOf(count) << 11;
+    w |= (reduced ? 1u : 0u) << 16;                          // reduced digital bandwidth indicator
+    w |= (parityOf(count) ^ (reduced ? 1u : 0u)) << 11;
     w |= ((uint32_t)smi & 31u) << 1;
     w |= parityOf((uint32_t)smi & 31u);
     return w;
@@ -78,11 +79,11 @@ cf32 amQpsk(int w) { return cf32(kAxis4[w & 1], kAxis4[(w >> 1) & 1]); }
 AmTx::AmTx() : X_((size_t)kFftAm * kUp), shape_(amPulse(kUp)), over_((size_t)(2 * kSpill) * kUp) {}
 
 void AmTx::block(const uint8_t* pl, const uint8_t* pu, const uint8_t* s, const uint8_t* t, const uint8_t* pids, int bc, const AmLevels& lv,
-                 std::vector<cf32>& out, bool ma3) {
+                 std::vector<cf32>& out, bool ma3, bool reduced) {
     const int n = kFftAm * kUp, period = kSymAm * kUp, reach = kReach * kUp;
     std::vector<cf32> y((size_t)(kBlk * period + 2 * kSpill * kUp), cf32(0, 0));
     std::copy(over_.begin(), over_.end(), y.begin());
-    const uint32_t word = amControlWord(bc, ma3 ? 2 : 1);
+    const uint32_t word = amControlWord(bc, ma3 ? 2 : 1, reduced);
     Fft fft(n);
     auto at = [&](int k) -> cf32& { return X_[(size_t)(k < 0 ? k + n : k)]; };
     for (int row = 0; row < kBlk; row++) {
@@ -117,6 +118,14 @@ void AmTx::block(const uint8_t* pl, const uint8_t* pu, const uint8_t* s, const u
         } else {
             at(-27) = mirrored(p0);
             at(27) = p1;
+        }
+        if (reduced) {
+            // no secondary and tertiary sidebands, and in MA1 no PIDS1 (6.3.2)
+            if (!ma3) {
+                for (int k = 2; k < 53; k++) at(k) = at(-k) = cf32(0, 0);
+            } else {
+                for (int k = 28; k < 28 + kAmCols; k++) at(k) = at(-k) = cf32(0, 0);
+            }
         }
         fft.inverse(X_.data());
         const int centre = (kSpill + kSymAm / 2 + row * kSymAm) * kUp;
@@ -198,6 +207,7 @@ std::vector<float> depuncture(const float* kept, int len, const uint8_t* pattern
 }
 
 struct AmRx::Impl {
+    bool reduced = false, reducedSeen = false;   // the reduced digital bandwidth indicator
     L1Sink* sink;
     L1Stats st;
     std::vector<float> shape = amPulse(1), taps = decimationFilter();
@@ -237,6 +247,7 @@ struct AmRx::Impl {
         st.state = 0;
         st.bc = -1;
         st.mode = -1;
+        reduced = reducedSeen = false;
         st.merLower = st.merUpper = 0;
         st.constel.clear();
         raw.clear();
@@ -391,6 +402,12 @@ struct AmRx::Impl {
         const bool modeOk = good && !parityOf(word & 0x1FFu) && (smi == 1 || smi == 2);
         const int nowMode = modeOk ? smi : mode;
         const bool ma3 = nowMode == 2;
+        // reduced digital bandwidth (11.2.5): taken when two blocks agree
+        if (bcOk) {
+            const bool flag = (word >> 16) & 1u;
+            if (flag == reducedSeen) reduced = flag;
+            reducedSeen = flag;
+        }
         if (nowMode != mode) { haveGain = false; blocksHave = 0; mainP1.clear(); mainP3.clear(); }
         mode = nowMode;
 
@@ -474,6 +491,9 @@ struct AmRx::Impl {
         }
         st.merLower = noise[PL] > 0 ? 10 * std::log10(sig[PL] / noise[PL] + 1e-9f) : 0.f;
         st.merUpper = noise[PU] > 0 ? 10 * std::log10(sig[PU] / noise[PU] + 1e-9f) : 0.f;
+        // MA1 in reduced bandwidth does not send PIDS1 (column 0): what is there is the analog audio, so it counts for nothing
+        if (reduced && !ma3)
+            for (int n = 0; n < kBlk; n++) std::fill_n(soft[PIDS].begin() + (std::ptrdiff_t)(n * 2) * 6, 6, 0.f);
 
         // block count runs on through a damaged word
         const int nowBc = bcOk ? (int)((word >> 12) & 7u) : bc < 0 ? -1 : (bc + 1) & 7;
@@ -580,7 +600,7 @@ struct AmRx::Impl {
                 mainP3.pop_front();
                 std::vector<uint8_t> bits = decode(kCodeE1, depuncture(g3.data(), kP3LenMa3, kPunctE1, 15), kP3LenMa3);
                 scramble(bits.data(), bits.size());
-                if (sink) sink->transfer(bits.data(), kP3LenMa3, 1);
+                if (sink && !reduced) sink->transfer(bits.data(), kP3LenMa3, 1);
             }
         } else {
             // MA1 sends P3 without delay
@@ -589,7 +609,7 @@ struct AmRx::Impl {
             for (int n = 0; n < 24000; n++) kept[(size_t)((n / 4) * 6 + kEuDelay[n % 4])] = get(S, M.eu[(size_t)n], 0);
             std::vector<uint8_t> bits = decode(kCodeE2, depuncture(kept.data(), kP3LenMa1, kPunctE2, 6), kP3LenMa1);
             scramble(bits.data(), bits.size());
-            if (sink) sink->transfer(bits.data(), kP3LenMa1, 1);
+            if (sink && !reduced) sink->transfer(bits.data(), kP3LenMa1, 1);
         }
     }
 

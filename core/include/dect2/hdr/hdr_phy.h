@@ -19,7 +19,7 @@ public:
     virtual ~L1Sink() = default;
     // one PIDS frame
     virtual void pids(const uint8_t* bits80) = 0;
-    // one transfer frame of a logical channel (0 = P1, 1 = P3); returns whether the layer above found it good
+    // one transfer frame of a logical channel (0 = P1, 1 = P3, 2 = P4); returns whether the layer above found it good
     virtual bool transfer(const uint8_t* bits, int lenBits, int channel) = 0;
     // block sync was found: what came before does not continue
     virtual void blockSync() = 0;
@@ -68,7 +68,8 @@ class FmTx {
 public:
     FmTx();
     // Appends one block of kBlk symbols. pm: kPmBlock bits (a row of 720 per symbol); px: the extended partitions, a row of 72 per
-    // symbol for psmi 2 and 144 for psmi 3, null for psmi 1; bc: block count 0..15. Each part of a data point is +-amp.
+    // symbol for psmi 2, 144 for psmi 3 and 288 for psmi 11 (PX1 then PX2), as for the mode a reserved
+    // psmi falls back to; null for psmi 1; bc: block count 0..15. Each part of a data point is +-amp.
     void block(const uint8_t* pm, const uint8_t* px, int bc, int psmi, float amp, std::vector<cf32>& out);
 private:
     std::vector<cf32> X_;
@@ -80,7 +81,7 @@ class AmTx {
 public:
     AmTx();
     void block(const uint8_t* pl, const uint8_t* pu, const uint8_t* s, const uint8_t* t, const uint8_t* pids, int bc, const AmLevels& lv, std::vector<cf32>& out,
-               bool ma3 = false);
+               bool ma3 = false, bool reduced = false);   // reduced: the reduced digital bandwidth configuration
 private:
     std::vector<cf32> X_;
     std::vector<float> shape_;
