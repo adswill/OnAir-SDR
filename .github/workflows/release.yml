@@ -373,6 +373,7 @@ jobs:
         run: FFMPEG_PREFIX="$HOME/ffmpeg" tools/package/make_dmg.sh "${{ needs.version.outputs.ver }}"
       - name: Debug symbols
         run: |
+          df -h /
           cmake --build build-release --target debug_symbols_zip
           mv "build-release/symbols_v${{ needs.version.outputs.ver }}.zip" "build-release/symbols_v${{ needs.version.outputs.ver }}_macos-${{ matrix.arch }}.zip"
       - uses: actions/upload-artifact@v7
