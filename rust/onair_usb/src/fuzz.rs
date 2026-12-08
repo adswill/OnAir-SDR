@@ -6,7 +6,7 @@
 //! seeded-mutation test; a libFuzzer / AFL harness can call it directly.
 
 use crate::fake::{FakeChip, FakeRtl};
-use crate::rtl::RtlSdr;
+use crate::dongle::RtlSdr;
 use crate::transfer::{UsbString, UsbTransfer};
 
 /// Answers every transfer from `data` bytes (cycling): the byte picks success / error / short / garbage and the content.

@@ -7,7 +7,7 @@
 //! The transport is a table of C callbacks ([`Ops`]). A null handle, a null buffer or a bad length gives -1 (or 0 for the getters).
 #![allow(clippy::missing_safety_doc)]
 
-use crate::rtl::RtlSdr;
+use crate::dongle::RtlSdr;
 use crate::transfer::{UsbString, UsbTransfer};
 use core::mem::{align_of, size_of};
 

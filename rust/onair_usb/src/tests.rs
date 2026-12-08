@@ -13,7 +13,7 @@ extern crate std;
 
 use crate::fake::{FakeChip, FakeRtl};
 use crate::fuzz;
-use crate::rtl::{RtlSdr, Tuner};
+use crate::dongle::{RtlSdr, Tuner};
 use crate::transfer::{UsbString, UsbTransfer};
 use std::fmt::Write as _;
 use std::string::{String, ToString};
@@ -337,7 +337,7 @@ fn tunes_r820t_pll_to_known_registers() {
     let f = d.transport();
     // register 0x14 = ni + (si << 6) with nint = vco / (2 * 28.8 MHz) = 57
     assert_eq!(f.chip_reg(0x34, 0x14), 11);
-    // the VCO current is set to the maximum (RTL-SDR Blog change)
+    // synthesiser current code 0x06, fractional part on
     assert_eq!(f.chip_reg(0x34, 0x12) & 0xf7, 0x06);
 }
 
@@ -408,7 +408,7 @@ fn fc0013_opens_and_tunes() {
 
 #[test]
 fn fc0013_pure_tables() {
-    use crate::fc0013::{divider, lna_code, vhf_track_bits};
+    use crate::tuner::fitipower::{divider, gain_code as lna_code, vhf_track_bits};
     assert_eq!(divider(36_000_000), (96, 0x82, 0x00));
     assert_eq!(divider(50_000_000), (64, 0x02, 0x02));
     assert_eq!(divider(100_000_000), (32, 0x82, 0x02));
