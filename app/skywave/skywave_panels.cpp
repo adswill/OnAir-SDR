@@ -56,6 +56,35 @@ std::string utc(int64_t ms, const char* fmt) {
     return b;
 }
 
+bool isMuted(const std::string& call) {
+    const auto m = sw::Client::instance().muted();
+    return std::find(m.begin(), m.end(), call) != m.end();
+}
+
+// right-click on a player's row
+void playerMenu(const std::string& call) {
+    if (!ImGui::BeginPopupContextItem("##player")) return;
+    const bool on = isMuted(call);
+    if (ImGui::MenuItem(on ? tr("Unmute") : tr("Mute"))) { sw::Client::instance().mute(call, !on); addLog((on ? "Unmuted " : "Muted ") + call); }
+    ImGui::EndPopup();
+}
+
+// shown only while somebody is muted, whether they are on the list or not
+void mutedList() {
+    const auto m = sw::Client::instance().muted();
+    if (m.empty()) return;
+    char head[32];
+    snprintf(head, sizeof head, tr("Muted: %d"), (int)m.size());
+    ImGui::SetNextItemWidth(-1);
+    if (!ImGui::BeginCombo("##skymuted", head)) return;
+    for (const auto& call : m) {
+        char b[48];
+        snprintf(b, sizeof b, tr("Unmute %s"), call.c_str());
+        if (ImGui::Selectable(b)) { sw::Client::instance().mute(call, false); addLog("Unmuted " + call); }
+    }
+    ImGui::EndCombo();
+}
+
 }  // namespace
 
 void stationsPanel(App& a) {
@@ -67,6 +96,7 @@ void stationsPanel(App& a) {
     const char* ids[] = {"", "broadcast", "time", "beacon", "utility", "bot", "player", "satellite", "repeater", "net"};
     ImGui::SetNextItemWidth(-1);
     ImGui::Combo("##skykind", &s.kind, kinds, 10, 10);
+    mutedList();
     std::vector<Row> v = rows();
     const std::string q = lower(s.filter);
     std::erase_if(v, [&](const Row& r) { return (s.kind && r.kind != ids[s.kind]) || (!q.empty() && lower(r.name).find(q) == std::string::npos); });
@@ -105,7 +135,10 @@ void stationsPanel(App& a) {
         const bool clicked = ImGui::Selectable("##row", s.selected == r.id, ImGuiSelectableFlags_SpanAllColumns, ImVec2(0, ImGui::GetTextLineHeight()));
         if (r.km > 0) ImGui::SetItemTooltip("%s\n%s, %s, %.0f km", label, kindName(r.kind), modeName(r.mode).c_str(), r.km);
         else ImGui::SetItemTooltip("%s\n%s, %s", label, kindName(r.kind), modeName(r.mode).c_str());
-        ImGui::GetWindowDrawList()->AddText(at, ImGui::GetColorU32(ImGuiCol_Text), ellipsize(label, nameW).c_str());
+        const bool muted = r.kind == "player" && isMuted(r.name);
+        if (r.kind == "player") playerMenu(r.name);
+        const std::string shownName = muted ? std::string(label) + " (" + tr("Muted") + ")" : std::string(label);
+        ImGui::GetWindowDrawList()->AddText(at, ImGui::GetColorU32(ImGuiCol_Text), ellipsize(shownName.c_str(), nameW).c_str());
         if (clicked) {
             s.selected = r.id;
             if (r.kind == "satellite" || r.kind == "repeater") {   // split: receive here, transmit on the input

@@ -136,6 +136,10 @@ public:
 
     void sendChat(const std::string& room, const std::string& text);
     Snapshot snapshot() const;
+
+    // Silence another player: no sound (the engine's part) and no chat in the snapshot. Kept for as long as the program runs.
+    void mute(const std::string& callsign, bool on);
+    std::vector<std::string> muted() const;   // sorted
 };
 
 }  // namespace dect2::skywave

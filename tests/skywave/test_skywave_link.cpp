@@ -91,6 +91,14 @@ int fakeEngine(const char* addr) {
         return 0;
     }
     if (role == "exit") return 0;
+    if (role == "mute") {   // the mutes come again after the start; both players chat, then an unmute arrives
+        if (!readFrame(s, kind, p) || p.find("\"mute\"") == std::string::npos || p.find("X1") == std::string::npos) return 6;
+        json(s, "{\"type\":\"chat\",\"from\":\"X1\",\"text\":\"one\"}");
+        json(s, "{\"type\":\"chat\",\"from\":\"Y1\",\"text\":\"two\"}");
+        while (readFrame(s, kind, p))
+            if (p.find("\"mute\"") != std::string::npos && p.find("false") != std::string::npos) json(s, "{\"type\":\"chat\",\"from\":\"Y1\",\"text\":\"unmuted\"}");
+        return 0;
+    }
     if (role == "wide" || role == "late") {   // a faint steady stream and somebody's DAB transmission 400 kHz above the dial
         json(s, "{\"type\":\"status\",\"link\":\"online\",\"smeterDbm\":-100}");
         const std::string begin = "{\"type\":\"wideBegin\",\"id\":1,\"from\":\"X1\",\"modeId\":\"dab\",\"params\":{},\"freqHz\":227400000,\"bandwidthHz\":1536000,\"signalDbm\":-60}";
@@ -292,6 +300,17 @@ int main(int argc, char** argv) {
     CHECK(!c.start(setup, err) && !err.empty());
 
     setEnv("ONAIR_SKYWAVE_ENGINE", argv[0]);
+    setEnv("SKYWAVE_TEST_ROLE", "mute");
+    c.mute("X1", true);
+    c.tune(7100000, 384000);
+    CHECK(c.start(setup, err));
+    CHECK(waitFor([&] { const auto chat = c.snapshot().chat; return !chat.empty() && chat.back().text == "two"; }));
+    CHECK(c.snapshot().chat.size() == 1 && c.muted() == std::vector<std::string>{"X1"});
+    c.mute("X1", false);
+    CHECK(waitFor([&] { const auto chat = c.snapshot().chat; return !chat.empty() && chat.back().text == "unmuted"; }));
+    CHECK(c.snapshot().chat.size() == 3 && c.muted().empty());
+    c.stop();
+
     for (const char* role : {"badtoken", "normal"}) {
         setEnv("SKYWAVE_TEST_ROLE", role);
         c.tune(7100000, 384000);

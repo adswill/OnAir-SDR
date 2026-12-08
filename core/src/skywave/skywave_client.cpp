@@ -28,6 +28,8 @@ bool Client::txCut(std::string&) const { return false; }
 std::vector<WideSignal> Client::wideSignals() const { return {}; }
 void Client::sendChat(const std::string&, const std::string&) {}
 Snapshot Client::snapshot() const { return {}; }
+void Client::mute(const std::string&, bool) {}
+std::vector<std::string> Client::muted() const { return {}; }
 }  // namespace dect2::skywave
 #else
 
@@ -48,6 +50,7 @@ Snapshot Client::snapshot() const { return {}; }
 #include <filesystem>
 #include <mutex>
 #include <random>
+#include <set>
 #include <thread>
 #ifdef _WIN32
 #include <windows.h>
@@ -218,6 +221,7 @@ struct Link {
     Setup setup;
     double tuneCentre = 0, tuneRate = 768000;
     std::vector<WideSignal> wide;
+    std::set<std::string> muted;   // callsigns; kept across restarts of the engine
     std::deque<Block> queue;
     size_t queued = 0;
     // the transmission asked for (under mu)
@@ -288,6 +292,17 @@ struct Link {
         Json j = Json::object();
         j.setStr("type", "tune").setNum("centerHz", c).setNum("rateHz", r);
         sendJson(j);
+    }
+
+    void sendMute(const std::string& call, bool on) {
+        Json j = Json::object();
+        j.setStr("type", "mute").setStr("callsign", call).setBool("muted", on);
+        sendJson(j);
+    }
+    void sendMuted() {
+        std::set<std::string> m;
+        { std::lock_guard<std::mutex> lk(mu); m = muted; }
+        for (const auto& c : m) sendMute(c, true);
     }
 
     bool start(const Setup& s, std::string& err) {
@@ -434,6 +449,7 @@ struct Link {
         set(LinkState::Connecting, "");
         sendConfigure();
         sendTune();
+        sendMuted();
         const sock_t s = sock;   // only this thread's owner closes it, after joining
         std::vector<unsigned char> p;
         for (;;) {
@@ -694,7 +710,25 @@ void Client::sendChat(const std::string& room, const std::string& text) {
 Snapshot Client::snapshot() const {
     Link& l = link();
     std::lock_guard<std::mutex> lk(l.mu);
-    return l.snap;
+    Snapshot s = l.snap;
+    std::erase_if(s.chat, [&](const auto& c) { return l.muted.count(c.from) > 0; });
+    return s;
+}
+
+void Client::mute(const std::string& callsign, bool on) {
+    Link& l = link();
+    {
+        std::lock_guard<std::mutex> lk(l.mu);
+        if (on) l.muted.insert(callsign); else l.muted.erase(callsign);
+        l.snap.revision++;
+    }
+    l.sendMute(callsign, on);
+}
+
+std::vector<std::string> Client::muted() const {
+    Link& l = link();
+    std::lock_guard<std::mutex> lk(l.mu);
+    return {l.muted.begin(), l.muted.end()};
 }
 
 }  // namespace dect2::skywave

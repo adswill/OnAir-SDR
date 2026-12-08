@@ -26,6 +26,8 @@ The server address is the engine's business: the environment variable `SKYWAVE_S
 - `{"type":"tune","centerHz","rateHz"}` default rate 768000
 - `{"type":"txStart","freqHz","bandwidthHz","sampleRate","powerW","modeId","wide","params":{},"text"}`, `{"type":"txKey","down"}`, `{"type":"txStop"}`
 - `{"type":"chat","room","text"}`
+- `{"type":"mute","callsign","muted"}` silence a player: their signals are left out of the received IQ and no `wideBegin` is sent for them
+  (chat is hidden by OnAir). Sent again after every start.
 - `{"type":"quit"}`
 
 ## Engine to OnAir

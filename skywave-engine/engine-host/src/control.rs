@@ -717,6 +717,15 @@ impl Control {
                     _ => self.error("Chat needs a live connection."),
                 }
             }
+            "mute" => {
+                let call: String = m["callsign"].as_str().unwrap_or("").chars().take(16).collect();
+                let muted = &mut self.air.lock().unwrap().muted;
+                if !m["muted"].as_bool().unwrap_or(false) {
+                    muted.remove(&call);
+                } else if !call.is_empty() && muted.len() < 1000 {
+                    muted.insert(call);
+                }
+            }
             "quit" => return false,
             _ => {}
         }
@@ -805,7 +814,7 @@ impl Control {
         let mut say = Vec::new();
         for (id, m) in air.on_air() {
             // The own one comes back only from the satellite.
-            if !m.wide || (*id == OWN_ID && !crate::chan::via_geo(m.source.freq_hz)) {
+            if !m.wide || air.silenced(*id, m) || (*id == OWN_ID && !crate::chan::via_geo(m.source.freq_hz)) {
                 continue;
             }
             let Some(p) = crate::chan::path(&m.source, self.site(), &air.weather, unix_now()) else { continue };
@@ -1167,6 +1176,23 @@ mod tests {
         c.message(&start(433.0e6));
         c.wide_signals();
         assert!(said(&out, "wideBegin").is_empty());
+    }
+
+    #[test]
+    fn a_muted_player_s_wide_signal_ends() {
+        let (mut c, out) = joined();
+        c.message(&json!({"type": "configure", "lat": 52.0, "lon": 5.0, "rxSite": "europe", "callsign": "N0ME"}));
+        let m = json!({"freqHz": 2_405.0e6, "bandwidthHz": 2e6, "sampleRate": 4e6, "wide": true, "modeId": "dvbs"});
+        let meta = tx_meta(&m, "A", &Station { pos: LatLon::new(52.0, 5.0), ..Station::default() }).unwrap();
+        c.air.lock().unwrap().begin(7, meta);
+        c.wide_signals();
+        assert_eq!(said(&out, "wideBegin").len(), 1);
+        c.message(&json!({"type": "mute", "callsign": "A", "muted": true}));
+        c.wide_signals();
+        assert_eq!(said(&out, "wideEnd").len(), 1);
+        c.message(&json!({"type": "mute", "callsign": "A", "muted": false}));
+        c.wide_signals();
+        assert_eq!(said(&out, "wideBegin").len(), 1);
     }
 
     #[test]

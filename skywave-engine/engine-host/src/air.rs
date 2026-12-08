@@ -4,7 +4,7 @@
 //! Every transmission on the air (the own one and the others from the relay), and how one
 //! receiver hears them. Each receiver keeps its own place in the shared sample logs.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -66,11 +66,18 @@ pub struct Air {
     pub weather: SpaceWeather,
     /// [centre, rate] of each connected rtl_tcp program, by port.
     pub rtl: HashMap<u16, (f64, f64)>,
+    /// Callsigns of the players the user has silenced.
+    pub muted: HashSet<String>,
 }
 
 pub type SharedAir = Arc<Mutex<Air>>;
 
 impl Air {
+    /// Whether a transmission is from a silenced player. The own one never is.
+    pub fn silenced(&self, id: u64, meta: &Meta) -> bool {
+        id != OWN_ID && self.muted.contains(&meta.from)
+    }
+
     pub fn begin(&mut self, id: u64, meta: Meta) {
         self.txs.insert(id, Tx { meta, log: VecDeque::new(), base: 0, ended: false, last: Instant::now(), starts: VecDeque::new(), origin: None });
     }
@@ -257,8 +264,8 @@ impl Mixer {
                 v.fader = p.fading.map(|f| Watterson::new(f, m.sample_rate, *id ^ 0x5157));
             }
             let offset = p.freq_hz + p.shift_hz - centre_hz;
-            // Outside the window it only keeps time.
-            let heard = offset.abs() < rate_hz / 2.0;
+            // Outside the window, or silenced, it only keeps time.
+            let heard = offset.abs() < rate_hz / 2.0 && !air.silenced(*id, m);
             let amp = if heard { counts(p.rx_dbw) } else { 0.0 };
             let step = m.sample_rate / rate_hz;
             let w = std::f64::consts::TAU * offset / rate_hz;
@@ -470,5 +477,15 @@ mod tests {
         }
         let level = re.hypot(im) / 9600.0;
         assert!(level > 50.0, "{level}");
+    }
+
+    #[test]
+    fn a_silenced_player_is_not_mixed_in() {
+        let mut air = Air::default();
+        let source = Source { freq_hz: 7.1e6, power_w: 100.0, pos: Default::default(), antenna: Default::default(), height_m: 10.0 };
+        let meta = Meta { from: "A".into(), mode_id: "x".into(), params: "{}".into(), bandwidth_hz: 3000.0, sample_rate: 48_000.0, wide: false, source };
+        assert!(!air.silenced(1, &meta));
+        air.muted.insert("A".into());
+        assert!(air.silenced(1, &meta) && !air.silenced(OWN_ID, &meta));
     }
 }
