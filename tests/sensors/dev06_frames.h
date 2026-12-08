@@ -30,7 +30,7 @@ inline B cat(B a, const B& b) { a.insert(a.end(), b.begin(), b.end()); return a;
 
 inline std::string esperanzaRows() {
     std::string o = "{0}0/{0}0";
-    for (int i = 2; i < 14; i++) o += i & 1 ? "/{0}0" : "/" + row({0x00, 0x53, 0xe5, 0x69, 0x02, 0x00}, 42);
+    for (int i = 2; i < 14; i++) o += i & 1 ? "/{4}0" : "/" + row({0x00, 0x53, 0xe5, 0x69, 0x02, 0x00}, 42);
     return o;
 }
 // second Manchester layer: 1 -> 01, 0 -> 10, after the 12 preamble bits
@@ -105,8 +105,8 @@ inline std::vector<Frame> frames() {
         {132, layered({0xa8, 0x21, 0xfa, 0x5b, 0x38, 0x54}), ""},
         {132, layered({0xa8, 0x22, 0x22, 0x5e, 0x90, 0x48}), ""},
         {147, drop({0x3a, 0xbc, 0xde, 0x05, 0x10, 0xaa, 0x00}),
-         R"({"model":"TFA-Drop","id":"abcde","battery_ok":1,"rain_mm":6.604,"mic":"CHECKSUM"})"},
-        {165, times(row(inv({0x09, 0x16, 0x10, 0x07, 0x49}), 41), 2), ""},
+         R"({"model":"TFA-Drop","id":703710,"battery_ok":1,"rain_mm":6.604,"mic":"CHECKSUM"})"},
+        {165, times(row(inv({0x09, 0x16, 0x10, 0x07, 0xd6}), 41), 2), ""},
         {182, marbella({0xaa, 0x2d, 0xd4, 0x68, 0x3f, 0x16, 0x0a, 0x31, 0x9a, 0xaa}),
          R"({"model":"TFA-Marbella","id":"683f16","counter":5,"battery_ok":1,"temperature_C":39.300,"mic":"CRC"})"},
         {232, row({0xaa, 0xaa, 0x5c, 0x28, 0xa0, 0xff, 0xce, 0x69}),
@@ -140,7 +140,7 @@ inline std::vector<Frame> frames() {
         {294, spike({0x5c, 0x50, 0x2e, 0xe3, 0x1f, 0x00, 0x2c}), ""},
         {294, spike({0x5c, 0x00, 0x2e, 0xe3, 0x1f, 0xc0, 0x02}), ""},
         {297, synced({0x01, 0x1e, 0xd6, 0x03, 0x6c, 0xaa, 0x14, 0xff}),
-         R"({"model":"ThermoPro-TP211B","id":"011ed6","battery_ok":1,"temperature_C":37.600,"mic":"CHECKSUM"})"},
+         R"({"model":"ThermoPro-TP211B","id":73430,"battery_ok":1,"temperature_C":37.600,"mic":"CHECKSUM"})"},
         {297, synced({0x01, 0x1e, 0xd6, 0x02, 0xfa, 0xaa, 0xc4, 0x1e}), ""},
     };
 }

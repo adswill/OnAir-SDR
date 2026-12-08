@@ -36,6 +36,7 @@ int esperanza(BitRows& rows, const RecordSink& sink) {
     for (unsigned i = 4; i <= 12; i += 2)
         if (!rows[i].sameAs(rows[2])) return kRejectContent;
     const Bytes b = head(rows[2], 5, 2);
+    if (!(b[0] | b[1] | b[2] | b[3] | b[4])) return kRejectContent;
     if ((crc4(b.data(), 4, 0x3, 0) ^ (b[4] >> 4)) != (b[4] & 15)) return kRejectIntegrity;
     const int raw = (b[2] & 15) << 8 | (b[2] >> 4) << 4 | (b[1] & 15);
     Record r = rec("Esperanza-EWS");
@@ -190,10 +191,9 @@ int tfaDrop(BitRows& rows, const RecordSink& sink) {
     if (b[0] >> 4 != 3) return kRejectNotMine;
     if (lfsrDigest8Reflect(b.data(), 7, 0x31, 0xf4) != b[7]) return kRejectIntegrity;
     if (b[5] != 0xaa) return kRejectContent;
-    const uint8_t id[3] = {(uint8_t)(b[0] & 15), b[1], b[2]};
     const unsigned tips = (((unsigned)b[6] << 8 | b[4]) + 10) & 0xffff;
     Record r = rec("TFA-Drop");
-    r.add("id", hexText(id, 3).substr(1)).add("battery_ok", b[3] & 0x80 ? 0 : 1).add("rain_mm", tips * 0.254).add("mic", "CHECKSUM");
+    r.add("id", (b[0] & 15) << 16 | b[1] << 8 | b[2]).add("battery_ok", b[3] & 0x80 ? 0 : 1).add("rain_mm", tips * 0.254).add("mic", "CHECKSUM");
     return one(sink, r);
 }
 

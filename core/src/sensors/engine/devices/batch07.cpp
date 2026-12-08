@@ -84,11 +84,9 @@ int tx7b(BitRows& rows, const RecordSink& sink) {
     if (!afterSync(rows, {0x55, 0x2d, 0xd4}, 260, 96, 9, b)) return kRejectLength;
     if (lfsrDigest8Reverse(b.data(), 8, 0x98, 0x25) != b[8]) return kRejectIntegrity;
     if (allAre(b, 8, 0x00)) return kRejectContent;
-    std::string flags;
-    for (int k = 3; k >= 0; k--) flags += (b[1] >> k) & 1 ? '1' : '0';
     Record r = rec("ThermoPro-TX7B");
-    r.add("id", hexText(b.data(), 1)).add("battery_ok", b[1] & 0x80 ? 0 : 1).add("button", (b[1] >> 6) & 1)
-        .add("channel", ((b[1] >> 4) & 3) + 1).add("flags", flags).add("temperature_C", ((b[2] << 4 | b[3] >> 4) - 400) / 10.0)
+    r.add("id", b[0]).add("battery_ok", b[1] & 0x80 ? 0 : 1).add("button", (b[1] >> 6) & 1)
+        .add("channel", ((b[1] >> 4) & 3) + 1).add("flags", b[1] & 15).add("temperature_C", ((b[2] << 4 | b[3] >> 4) - 400) / 10.0)
         .add("humidity", b[4]).add("mic", "CHECKSUM");
     return one(sink, r);
 }
@@ -131,7 +129,7 @@ int tp211b(BitRows& rows, const RecordSink& sink) {
         if ((b[k / 8] >> (7 - k % 8)) & 1) check ^= kTp211[k];
     if (check != (unsigned)(b[6] << 8 | b[7])) return kRejectIntegrity;
     Record r = rec("ThermoPro-TP211B");
-    r.add("id", hexText(b.data(), 3)).add("battery_ok", b[3] & 0x80 ? 0 : 1)
+    r.add("id", b[0] << 16 | b[1] << 8 | b[2]).add("battery_ok", b[3] & 0x80 ? 0 : 1)
         .add("temperature_C", (((b[3] & 15) << 8 | b[4]) - 500) / 10.0).add("mic", "CHECKSUM");
     return one(sink, r);
 }
@@ -145,8 +143,8 @@ int tp28b(BitRows& rows, const RecordSink& sink) {
     // BCD, low byte first
     auto bcd = [&](unsigned o) { return ((b[o + 1] >> 4) * 1000 + (b[o + 1] & 15) * 100 + (b[o] >> 4) * 10 + (b[o] & 15)) / 10.0; };
     Record r = rec("ThermoPro-TP28b");
-    r.add("id", hexText(b.data() + 14, 2)).add("temperature_1_C", bcd(0)).add("alarm_high_1_C", bcd(2)).add("alarm_low_1_C", bcd(4))
-        .add("temperature_2_C", bcd(6)).add("alarm_high_2_C", bcd(8)).add("alarm_low_2_C", bcd(10)).add("flags", hexText(b.data() + 12, 2))
+    r.add("id", b[14] << 8 | b[15]).add("temperature_1_C", bcd(0)).add("alarm_high_1_C", bcd(2)).add("alarm_low_1_C", bcd(4))
+        .add("temperature_2_C", bcd(6)).add("alarm_high_2_C", bcd(8)).add("alarm_low_2_C", bcd(10)).add("flags", b[12] << 8 | b[13])
         .add("mic", "CHECKSUM");
     return one(sink, r);
 }
@@ -160,11 +158,10 @@ double meatC(int raw) { return (raw - 500) / 10.0; }
 constexpr int kNoProbe = 0xedd, kNoTarget = 0xeaa;
 
 void meatHead(Record& r, const Bytes& b) {
-    r.add("id", hexText(b.data(), 1));
+    r.add("id", b[0]);
     if (b[1] >> 4 == 0) r.add("display_u", "Celsius");
     else if (b[1] >> 4 == 2) r.add("display_u", "Fahrenheit");
 }
-std::string lowDigit(uint8_t v) { return std::string(1, "0123456789abcdef"[v & 15]); }
 
 int tp828b(BitRows& rows, const RecordSink& sink) {
     Bytes b;
@@ -178,7 +175,7 @@ int tp828b(BitRows& rows, const RecordSink& sink) {
         const int now = packed(b, 3 * p), low = packed(b, 3 * p + 1), high = packed(b, 3 * p + 2);
         r.addIf(now != kNoProbe, names[p][0], meatC(now)).addIf(low != kNoTarget, names[p][1], meatC(low)).add(names[p][2], meatC(high));
     }
-    r.add("flags", lowDigit(b[1])).add("mic", "CHECKSUM");
+    r.add("flags", b[1] & 15).add("mic", "CHECKSUM");
     return one(sink, r);
 }
 
@@ -192,7 +189,7 @@ int tp829b(BitRows& rows, const RecordSink& sink) {
     meatHead(r, b);
     static const char* const names[4] = {"temperature_1_C", "temperature_2_C", "temperature_3_C", "temperature_4_C"};
     for (unsigned p = 0; p < 4; p++) r.addIf(packed(b, p) != kNoProbe, names[p], meatC(packed(b, p)));
-    r.add("flags", lowDigit(b[1])).add("mic", "CHECKSUM");
+    r.add("flags", b[1] & 15).add("mic", "CHECKSUM");
     return one(sink, r);
 }
 
@@ -204,7 +201,7 @@ int tempSpikeXr(BitRows& rows, const RecordSink& sink) {
     if ((crc8(b.data(), 7, 0x07, 0) ^ 0xdb) != b[7]) return kRejectIntegrity;
     const bool docked = b[1] & 0x40, booster = (b[5] >> 6) == 3, probe = ((b[6] >> 2) & 3) == 3;
     Record r = rec("ThermoPro-TempSpikeXR");
-    r.add("id", hexText(b.data(), 1)).add("color", b[1] & 0x10 ? "white" : "black").addIf(docked, "is_docked", 1)
+    r.add("id", b[0]).add("color", b[1] & 0x10 ? "white" : "black").addIf(docked, "is_docked", 1)
         .add("temperature_int_C", meatC(b[2] << 4 | b[3] >> 4)).add("temperature_amb_C", meatC((b[3] & 15) << 8 | b[4]))
         .addIf(probe, "is_probe", 1).addIf(booster, "is_booster", 1).addIf(probe, "probe_batery", (b[6] >> 4) & 3)
         .addIf(booster, "booster_battery", b[6] & 3).add("mic", "CRC");
