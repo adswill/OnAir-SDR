@@ -1,6 +1,8 @@
 // HD Radio receiver (see hdr_rx.h): resampling to 744187.5 Hz, the FM and AM Layer 1 receivers, Layer 2 and the data services, and the
 // telemetry for the interface.
 #include "dect2/hdr/hdr_rx.h"
+#include <cstdio>
+#include <cstdlib>
 #include "dect2/dsp/exact_resampler.h"
 #include "dect2/hdr/hdr_fec.h"
 #include "dect2/hdr/hdr_hdc.h"
@@ -216,6 +218,9 @@ struct HdrReceiver::Impl {
             fmSink.badP1 = amSink.badP1 = 0;
             say(mirror ? "HD Radio: the spectrum is mirrored (I and Q swapped), turning it round" : "HD Radio: trying the spectrum the right way round");
         }
+        if (std::getenv("HDR_LOG") && (int)(now * 4) != (int)((now - dt) * 4))
+            std::fprintf(stderr, "TMP %p t=%.2f band=%d mirror=%d fm=%d am=%d amM=%d p1=%llu/%llu bad=%d\n", (void*)this, now, band, (int)mirror, fm.state(), am.state(), amM.state(),
+                         (unsigned long long)am.stats().p1Frames, (unsigned long long)am.stats().p1Bad, amSink.badP1);
         nIn += (int64_t)n;
         now = (double)nIn / curRate;
         audio.advanceTo(now);
