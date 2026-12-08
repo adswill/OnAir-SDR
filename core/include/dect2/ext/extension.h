@@ -7,6 +7,7 @@
 #pragma once
 #include "dect2/automation/event.h"
 #include "dect2/common/incognito.h"
+#include "dect2/net/https_once.h"
 #include "dect2/session/privacy.h"
 #include "dect2/voicekeys/key_persist.h"
 #include "dect2/watchlist/watchlist.h"
@@ -20,9 +21,12 @@
 
 namespace onair_ext {
 
-struct HttpReply { int status = 0; int net = 0; std::string body, detail; };   // status 0: no answer (net != 0, detail says why)
+// status 0: no answer (net != 0, detail says why). A redirect is never followed: the 3xx status comes back with its Location header in
+// location, and nothing has been sent anywhere but to the host of the url given.
+struct HttpReply { int status = 0; int net = 0; std::string body, detail, location; };
 
-// What the program lends to the module. https blocks the caller: use it from the module's own thread.
+// What the program lends to the module. https blocks the caller: use it from the module's own thread. Its body and headers are never written
+// to disk or put on a command line.
 struct Host {
     std::function<HttpReply(const std::string& method, const std::string& url, const std::string& body, const std::string& contentType,
                             const std::vector<std::string>& headers, const std::string& userAgent, int timeoutSec, size_t maxReply)> https;
@@ -42,6 +46,7 @@ struct Extension {
     std::function<void()> tick;                       // every frame
     std::function<void()> shutdown;
     std::function<void()> topBar;                     // draws one small widget (Dear ImGui) in the top bar
+    std::function<bool()> topBarShown;                // asked every frame, before topBar; false: nothing to show, the bar is laid out as without it
     std::string settingsTitle;                        // a Settings entry of this name ...
     std::function<void()> settingsPanel;              // ... with this panel
     std::function<void(const FileInfo&)> pictureSaved;
@@ -53,6 +58,15 @@ struct Extension {
     std::function<void(const Host&)> serverStart;
     std::function<void()> serverStop;
 };
+
+inline bool topBarShown(const Extension& e) { return e.topBar && (!e.topBarShown || e.topBarShown()); }
+
+// Host::https of the app and of onair-server. plainLoopback is for tests (see dect2::HttpsOnceRequest).
+inline HttpReply httpsRequest(const std::string& method, const std::string& url, const std::string& body, const std::string& contentType,
+                              const std::vector<std::string>& headers, const std::string& userAgent, int timeoutSec, size_t maxReply, bool plainLoopback = false) {
+    const dect2::HttpsOnceReply r = dect2::httpsOnce({method, url, body, contentType, userAgent, headers, timeoutSec, maxReply, plainLoopback});
+    return {r.status, r.net, r.body, r.detail, r.location};
+}
 
 // ---- what may be handed to the module ----
 

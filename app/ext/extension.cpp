@@ -25,8 +25,7 @@ void start(App& a) {
     h.version = ONAIR_VERSION;
     h.https = [](const std::string& method, const std::string& url, const std::string& body, const std::string& type,
                  const std::vector<std::string>& headers, const std::string& agent, int timeoutSec, size_t maxReply) {
-        const plat::HttpResult r = plat::httpCall(method, url, body, type, headers, agent, timeoutSec, maxReply);
-        return onair_ext::HttpReply{r.status, r.net, r.body, r.detail};
+        return onair_ext::httpsRequest(method, url, body, type, headers, agent, timeoutSec, maxReply);
     };
     if (!dect2::incognito::active()) plat::installKeychainProvider();
     onair_ext::bindSecrets(h, h.dataDir + "/ext");
@@ -54,7 +53,7 @@ void shutdown() {
     if (E().shutdown) E().shutdown();
 }
 
-bool hasTopBar() { return (bool)E().topBar; }
+bool hasTopBar() { return onair_ext::topBarShown(E()); }
 void topBar() { if (E().topBar) E().topBar(); }
 const char* settingsTitle() { return E().settingsPanel && !E().settingsTitle.empty() ? E().settingsTitle.c_str() : nullptr; }
 void settingsPanel() { if (E().settingsPanel) E().settingsPanel(); }

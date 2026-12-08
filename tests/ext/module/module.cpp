@@ -13,6 +13,7 @@ void onairExtensionRegister(onair_ext::Extension& e) {
     e.tick = [] { extSeen()["tick"]++; };
     e.shutdown = [] { extSeen()["shutdown"]++; };
     e.topBar = [] { extSeen()["topBar"]++; };
+    e.topBarShown = [] { return extSeen()["hideTopBar"] == 0; };
     e.settingsTitle = "Test extension";
     e.settingsPanel = [] { extSeen()["settingsPanel"]++; };
     e.pictureSaved = [](const onair_ext::FileInfo& f) { extSeen()["pictureSaved"]++; extLast() = f.kind; };

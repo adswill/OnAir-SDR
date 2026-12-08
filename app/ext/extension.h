@@ -14,7 +14,7 @@ namespace ext {
 void start(App& a);
 void tick(App& a);
 void shutdown();
-bool hasTopBar();
+bool hasTopBar();              // false also when the module has nothing to show this frame
 void topBar();
 const char* settingsTitle();   // null: no Settings entry
 void settingsPanel();
