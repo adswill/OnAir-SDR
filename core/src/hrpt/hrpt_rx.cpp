@@ -3,6 +3,7 @@
 
 // HRPT / AHRPT receiver (see hrpt_rx.h). The demodulator follows the Meteor LRPT one; the code layers are meteor_proto.h's.
 #include "dect2/common/bits.h"
+#include "dect2/satweak/satweak_fec.h"
 #include "dect2/hrpt/hrpt_rx.h"
 #include "dect2/results/results_io.h"
 #include "dect2/hrpt/hrpt_tel.h"
@@ -152,6 +153,8 @@ struct HrptReceiver::Impl {
     bool searchLock = false;
     int xt = -1;
     hrpt::Viterbi vit;
+    satweak::CaduRetry retry{0.5};         // second chance for failed frames: passes earned a frame
+    int64_t vitBits = 0;                 // decoder output bits since its reset
     uint32_t sr = 0;
     int64_t bitCount = 0;
     bool inFrame = false, inv = false, frameLock = false;
@@ -544,7 +547,7 @@ struct HrptReceiver::Impl {
         searchLock = true; xt = t; sinceFrame = 0; dropSearch = false; badRun = 0;
         tel.rotation = t;
         lastAsmSec = nowSec();
-        vit.reset();
+        vit.reset(); retry.reset(); vitBits = 0;
         sr = 0; inFrame = false; frameLock = false;
         const int np = (int)(pairs.size() / 2);
         const int64_t base = pairN - np;   // the pair index of pairs[0]
@@ -560,6 +563,7 @@ struct HrptReceiver::Impl {
 
     void vitPush(int a, int b) {
         vit.push(a, b);
+        retry.push(a, b);
         auto& o = vit.out();
         for (uint8_t bit : o) frameBit(bit);
         o.clear();
@@ -568,6 +572,7 @@ struct HrptReceiver::Impl {
     void frameBit(uint8_t bit) {
         sr = sr << 1 | bit;
         sinceFrame++;
+        vitBits++;
         if (inFrame) {
             const uint8_t v = (uint8_t)(bit ^ (inv ? 1 : 0));
             uint8_t& by = frame[frameBits >> 3];
@@ -592,10 +597,12 @@ struct HrptReceiver::Impl {
 
     void gotFrame() {
         uint8_t v[meteor::kVcduBytes];
-        const int e = meteor::decodeCadu(frame, v);
+        const int e = retry.decode(frame, v, true, vitBits, inv, false);
         if (e < 0) {
             tel.blocksBad++;
-            if (++badRun >= 3) dropSearch = true;   // three in a row: a lock taken while the loops settled, or one that slipped since (as Meteor)
+            // a codeword that corrects shows the lock is right and the signal only weak
+            if (retry.goodWords() > 0) badRun = 0;
+            else if (++badRun >= 3) dropSearch = true;   // three in a row: a lock taken while the loops settled, or one that slipped since (as Meteor)
             return;
         }
         badRun = 0;
