@@ -46,6 +46,7 @@ public:
     std::string statusJson() override;
     bool metrics(dect2::apipol::Metrics& m) override;
     std::string devicesJson() override;
+    std::string bandPlanId() override;   // the settings key band_plan (docs/headless-server.md)
     std::string modesJson() override;
     std::string telemetryJson(uint64_t& seq) override;
     std::string panelJson(uint64_t& seq);   // the mode's web panel (dect2::webschema::panelJson), built once per new telemetry report; "null" when not running

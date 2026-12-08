@@ -37,6 +37,7 @@ const std::vector<SettingDef>& settingDefs() {
         {"web_name", "Server", "Name", "Shown in the page title and to visitors.", "text", "OnAir Web", false},
         {"web_location", "Server", "Location", "Shown to visitors, e.g. a town or a grid square. Leave it empty to show nothing.", "text", "", false},
         {"web_antenna", "Server", "Antenna", "Shown to visitors, e.g. 'discone on the roof'.", "text", "", false},
+        {"band_plan", "Server", "Band plan (for the AI assistant)", "A built-in plan id or country code, e.g. pl, de, gb, us. The assistant's band plan answers follow it. Empty: from the system language.", "text", "", false},
         {"web_lan", "Server", "Reachable from other computers", "Off: only this computer can open the page (127.0.0.1). On: every computer on the network can.", "bool", "0", true},
         {"web_port", "Server", "Port", "The web port. 8073 is the default; the relay and port forwarding use it.", "int", "8073", true},
         {"web_relay", "Server", "Relay (public address, no port forwarding)", "The server connects out to the relay and gets a public https address; nothing on your router changes.", "bool", "0", true},
