@@ -7,7 +7,7 @@
 
 namespace dect2 { namespace hdr {
 
-// 1011s 8.2: an 11-stage register, P(x) = 1 + x^9 + x^11, preset to 0111 1111 111 for each transfer frame
+// 1011s 8.2: an 11-stage register, P(x) = 1 + x^2 + x^11, preset to 0111 1111 111 for each transfer frame
 void scramble(uint8_t* bits, size_t n) {
     unsigned reg = 0x3FF;   // bit 10 is the leftmost stage of the preset
     for (size_t i = 0; i < n; i++) {
@@ -107,6 +107,161 @@ int reencodeErrors(const ConvCode& c, const float* soft, const uint8_t* bits, si
     }
     if (counted) *counted = total;
     return errors;
+}
+
+// ---------------------------------------------------------------- checks of the upper layers
+
+// 1017s 5.2.3.2: x^8 + x^5 + x^4 + 1, most significant bit first, register preset to zero
+uint8_t crc8(const uint8_t* p, size_t n) {
+    unsigned r = 0;
+    for (size_t i = 0; i < n; i++) {
+        r ^= p[i];
+        for (int b = 0; b < 8; b++) r = ((r << 1) ^ ((r & 0x80u) ? 0x31u : 0u)) & 0xFFu;
+    }
+    return (uint8_t)r;
+}
+
+// 1019s 6.2.4: the 16-bit FCS of PPP (RFC 1662), x^16 + x^12 + x^5 + 1, least significant bit first, preset to all ones
+uint16_t fcs16(const uint8_t* p, size_t n) {
+    unsigned r = 0xFFFF;
+    for (size_t i = 0; i < n; i++) {
+        r ^= p[i];
+        for (int b = 0; b < 8; b++) r = (r >> 1) ^ ((r & 1u) ? 0x8408u : 0u);
+    }
+    return (uint16_t)r;
+}
+
+// sent as its complement, low byte first
+void appendFcs(std::vector<uint8_t>& frame) {
+    const unsigned f = fcs16(frame.data(), frame.size()) ^ 0xFFFFu;
+    frame.push_back((uint8_t)(f & 0xFFu));
+    frame.push_back((uint8_t)(f >> 8));
+}
+
+// 1020s 4.10: bit 79 of the PDU is the highest term of the dividend, and the check bits 68..79 count as zero
+uint16_t crc12(const uint8_t* bits) {
+    unsigned r = 0;
+    for (int i = kPidsLen - 1; i >= 0; i--) {
+        r = (r << 1) | (i < kPidsLen - 12 ? (unsigned)(bits[i] & 1u) : 0u);
+        if (r & 0x1000u) r ^= 0x180Bu;
+    }
+    return (uint16_t)r;
+}
+
+// the remainder's most significant bit goes to bit 68
+void putCrc12(uint8_t* bits80) {
+    const unsigned c = crc12(bits80);
+    for (int i = 0; i < 12; i++) bits80[kPidsLen - 12 + i] = (uint8_t)((c >> (11 - i)) & 1u);
+}
+
+// ---------------------------------------------------------------- Reed-Solomon header code (1017s 5.2.3.1)
+
+namespace {
+
+// (255,247) over GF(2^8) with x^8 + x^4 + x^3 + x^2 + 1, shortened to 96 bytes. Byte i of the buffer is the coefficient of x^i, so
+// the 8 parity bytes lead the PDU. The generator's roots are a^kRsFirstRoot .. a^(kRsFirstRoot + 7).
+constexpr int kRsLen = 96, kRsParity = 8, kRsFirstRoot = 1;
+
+struct Gf {
+    uint8_t exp[510], log[256];
+    Gf() {
+        unsigned v = 1;
+        log[0] = 0;
+        for (int i = 0; i < 255; i++) {
+            exp[i] = exp[i + 255] = (uint8_t)v;
+            log[v] = (uint8_t)i;
+            v <<= 1;
+            if (v & 0x100u) v ^= 0x11Du;
+        }
+    }
+    uint8_t mul(uint8_t a, uint8_t b) const { return a && b ? exp[log[a] + log[b]] : (uint8_t)0; }
+    // value of a polynomial (lowest term first) at a^power
+    uint8_t eval(const uint8_t* c, int n, int power) const {
+        const uint8_t x = exp[power % 255];
+        uint8_t v = 0;
+        for (int i = n - 1; i >= 0; i--) v = (uint8_t)(mul(v, x) ^ c[i]);
+        return v;
+    }
+};
+
+const Gf& gf() {
+    static const Gf g;
+    return g;
+}
+
+bool rsSyndromes(const uint8_t* buf, uint8_t* s) {
+    bool clean = true;
+    for (int j = 0; j < kRsParity; j++) {
+        s[j] = gf().eval(buf, kRsLen, kRsFirstRoot + j);
+        clean = clean && !s[j];
+    }
+    return clean;
+}
+
+}
+
+void rsEncodeHeader(uint8_t* buf96) {
+    const Gf& f = gf();
+    uint8_t g[kRsParity + 1] = {1};
+    for (int j = 0; j < kRsParity; j++) {   // times (x + a^(first + j))
+        const uint8_t root = f.exp[kRsFirstRoot + j];
+        for (int i = j + 1; i > 0; i--) g[i] = (uint8_t)(g[i - 1] ^ f.mul(g[i], root));
+        g[0] = f.mul(g[0], root);
+    }
+    uint8_t r[kRsParity] = {};
+    for (int i = kRsLen - 1; i >= kRsParity; i--) {
+        const uint8_t top = (uint8_t)(r[kRsParity - 1] ^ buf96[i]);
+        for (int k = kRsParity - 1; k > 0; k--) r[k] = (uint8_t)(r[k - 1] ^ f.mul(top, g[k]));
+        r[0] = f.mul(top, g[0]);
+    }
+    std::copy(r, r + kRsParity, buf96);
+}
+
+bool rsDecodeHeader(uint8_t* buf96, int* corrected) {
+    const Gf& f = gf();
+    if (corrected) *corrected = 0;
+    uint8_t s[kRsParity];
+    if (rsSyndromes(buf96, s)) return true;
+    // Berlekamp-Massey: the shortest error locator that produces the syndromes
+    uint8_t loc[kRsParity + 1] = {1}, prev[kRsParity + 1] = {1};
+    int errors = 0, shift = 1;
+    uint8_t prevD = 1;
+    for (int n = 0; n < kRsParity; n++) {
+        uint8_t d = s[n];
+        for (int i = 1; i <= errors; i++) d ^= f.mul(loc[i], s[n - i]);
+        if (!d) { shift++; continue; }
+        const uint8_t scale = f.mul(d, f.exp[255 - f.log[prevD]]);
+        uint8_t old[kRsParity + 1];
+        std::copy(loc, loc + kRsParity + 1, old);
+        for (int i = 0; i + shift <= kRsParity; i++) loc[i + shift] ^= f.mul(scale, prev[i]);
+        if (2 * errors <= n) {
+            errors = n + 1 - errors;
+            std::copy(old, old + kRsParity + 1, prev);
+            prevD = d;
+            shift = 1;
+        } else shift++;
+    }
+    if (errors > kRsParity / 2) return false;
+    uint8_t omega[kRsParity] = {}, deriv[kRsParity] = {};
+    for (int i = 0; i < kRsParity; i++) for (int k = 0; k <= i; k++) omega[i] ^= f.mul(s[k], loc[i - k]);
+    for (int i = 1; i <= kRsParity; i += 2) deriv[i - 1] = loc[i];
+    uint8_t word[kRsLen];
+    std::copy(buf96, buf96 + kRsLen, word);
+    int found = 0;
+    for (int pos = 0; pos < kRsLen; pos++) {
+        const int inv = (255 - pos) % 255;
+        if (f.eval(loc, kRsParity + 1, inv)) continue;
+        const uint8_t den = f.eval(deriv, kRsParity, inv);
+        if (!den) return false;
+        uint8_t e = f.mul(f.eval(omega, kRsParity, inv), f.exp[255 - f.log[den]]);
+        e = f.mul(e, f.exp[(pos * (1 - kRsFirstRoot) % 255 + 255) % 255]);
+        word[pos] ^= e;
+        found++;
+    }
+    if (found != errors || !rsSyndromes(word, s)) return false;
+    std::copy(word, word + kRsLen, buf96);
+    if (corrected) *corrected = found;
+    return true;
 }
 
 // ---------------------------------------------------------------- FM interleavers (1011s 10.2, 10.4)
