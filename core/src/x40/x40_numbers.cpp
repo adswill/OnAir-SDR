@@ -196,6 +196,9 @@ private:
             drain();
             if (live) unlock(w);
             return;
+        } else if (quiet_ <= 2) {
+            // a fade inside a message: the strongest tone is usually right, while a dropped symbol always shortens its group
+            reader_.tone(toneNumber(w, s.tone));
         }
         drain();
     }
