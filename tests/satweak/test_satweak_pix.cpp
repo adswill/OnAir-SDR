@@ -20,6 +20,7 @@
 #include <string>
 
 using namespace dect2;
+using namespace dect2::sd3;
 using namespace satweak_test;
 
 struct Cond { const char* name; double cfoHz, driftHzPerS, linewidthHz, clockPpm; };
