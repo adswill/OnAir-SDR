@@ -39,6 +39,73 @@ use onair_skywave::worldstations;
 /// Listener noise power in 2500 Hz used for the downlink budget, dBW.
 const RX_NOISE_DBW: f64 = -150.0;
 
+/// A scheduled CW net of computer-run stations: every hour from `offset_s` past it,
+/// for `NET_SECS`. Callsigns are invented (no country has the Q prefix).
+pub struct Net {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub freq_hz: f64,
+    pub offset_s: i64,
+    /// Call, latitude, longitude; the first is net control.
+    pub members: [(&'static str, f64, f64); 4],
+}
+
+pub const NET_SECS: i64 = 720;
+const NET_TURN_SECS: i64 = 30;
+pub const NET_CONTROL_W: f64 = 100.0;
+const NET_MEMBER_W: f64 = 50.0;
+
+pub const NETS: [Net; 4] = [
+    Net { id: "net:80m", name: "Harbour CW net (80 m)", freq_hz: 3_560_000.0, offset_s: 0,
+        members: [("Q1HB", 52.1, 5.3), ("Q2HB", 55.7, 12.6), ("Q3HB", 48.2, 16.4), ("Q4HB", 53.4, -2.2)] },
+    Net { id: "net:40m", name: "Lantern CW net (40 m)", freq_hz: 7_030_000.0, offset_s: 900,
+        members: [("Q1LN", 41.9, -87.6), ("Q2LN", 45.5, -73.6), ("Q3LN", 33.7, -84.4), ("Q4LN", 39.7, -105.0)] },
+    Net { id: "net:20m", name: "Meridian CW net (20 m)", freq_hz: 14_050_000.0, offset_s: 1800,
+        members: [("Q1MD", 25.2, 55.3), ("Q2MD", 1.35, 103.8), ("Q3MD", -33.9, 18.4), ("Q4MD", 38.0, 23.7)] },
+    Net { id: "net:30m", name: "Compass CW net (30 m)", freq_hz: 10_120_000.0, offset_s: 2700,
+        members: [("Q1CP", -33.9, 151.2), ("Q2CP", 35.7, 139.7), ("Q3CP", -36.8, 174.8), ("Q4CP", -23.5, -46.6)] },
+];
+
+impl Net {
+    /// Seconds since this hour's start.
+    fn into_s(&self, unix: f64) -> i64 {
+        (unix as i64 - self.offset_s).rem_euclid(3600)
+    }
+
+    /// 0 while the net runs, else the Unix time it next starts.
+    pub fn next_unix(&self, unix: f64) -> i64 {
+        let into = self.into_s(unix);
+        if into < NET_SECS { 0 } else { unix as i64 - into + 3600 }
+    }
+
+    /// The station sending now: net control on every other turn and to close,
+    /// the members one after another in between.
+    pub fn speaker(&self, unix: f64) -> Option<Station> {
+        let into = self.into_s(unix);
+        if into >= NET_SECS {
+            return None;
+        }
+        let turn = into / NET_TURN_SECS;
+        let closing = turn >= NET_SECS / NET_TURN_SECS - 2;
+        let member = 1 + (turn / 2) as usize % (self.members.len() - 1);
+        let who = if closing || turn % 2 == 0 { 0 } else { member };
+        let ncs = self.members[0].0;
+        let (call, lat, lon) = self.members[who];
+        let text = if closing {
+            format!("NET QRT 73 DE {ncs} SK")
+        } else if turn == 0 {
+            format!("CQ NET DE {ncs} {ncs} QNI K")
+        } else if who == 0 {
+            format!("{} DE {ncs} GE PSE K", self.members[member].0)
+        } else {
+            format!("{ncs} DE {call} QNI RST 579 K")
+        };
+        let power_w = if who == 0 { NET_CONTROL_W } else { NET_MEMBER_W };
+        let modulation = Modulation::Cw { text, wpm: 18.0 };
+        Some(Station { name: call.to_string(), pos: LatLon::new(lat, lon), freq_hz: self.freq_hz, power_w, modulation })
+    }
+}
+
 /// Digital transmission as a plain carrier (see module note).
 pub fn digital_station(d: &DigitalTx) -> Station {
     Station { name: d.call.clone(), pos: d.pos, freq_hz: d.freq_hz, power_w: d.power_w, modulation: Modulation::Carrier }
@@ -179,14 +246,15 @@ impl WorldHost {
         Env { time: band.time(), sfi: space.sfi, k_index: space.k_index, space: space.clone(), seed: 1, unix_secs: unix }
     }
 
-    /// Stations for `Band::set_stations`: fixed world stations, ambient bots
-    /// and bots currently answering the player.
+    /// Stations for `Band::set_stations`: fixed world stations, ambient bots,
+    /// bots currently answering the player and, last, running nets.
     pub fn tick(&mut self, unix: f64, listener: &Endpoint, env: &Env) -> Vec<Station> {
         let mut v = worldstations::stations_at(unix as i64);
         v.extend(ambient_stations(&self.shared.tick(unix, self.humans, listener.pos)));
         let out = self.answer.tick(unix, self.humans, listener, env, &[]);
         v.extend(reply_stations(&out, &self.player_call));
         self.contacts.extend(out.player_contacts);
+        v.extend(NETS.iter().filter_map(|n| n.speaker(unix)));
         v
     }
 

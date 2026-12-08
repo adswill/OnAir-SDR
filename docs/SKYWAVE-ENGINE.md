@@ -71,6 +71,16 @@ after 2 to 20 s. When a contact is complete the engine sends
 `{"type":"log","call","mode","freqHz","rstSent","rstRcvd","grid","timeMs"}` once (`timeMs`: UTC, Unix milliseconds).
 An app that does not know `log` ignores it.
 
+## Scheduled nets
+
+Four CW nets of computer-run stations, all invented (`NETS` in `app/src/engine/world.rs`), each hourly for 12 minutes by UTC:
+3.560 MHz from :00, 7.030 MHz from :15, 14.050 MHz from :30, 10.120 MHz from :45. So one is running or starts within 3 minutes.
+Turns last 30 s with one station sending: net control on every other turn and for the last minute, the three members in between.
+They do not answer the user. In `stations` each net is one entry, never its members: kind "net", id `net:<band>`, `name`,
+`freqHz`, `mode` "cw" and `nextUnix` (0 while it runs, else the Unix time of the next start). While it runs the level, place and
+power are those of the station sending and `onAir` is true; otherwise `onAir` is false and the place is net control's. Nets are
+always listed. An app that does not know `net` lists them under "All" only.
+
 ## Who can hear you
 
 Once a second while joined: `{"type":"reach","hz":N,"list":[{"site":ID,"snrDb":N}]}`, one entry for every preset receive site,

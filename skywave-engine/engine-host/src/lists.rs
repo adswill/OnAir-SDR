@@ -21,6 +21,7 @@ use crate::data::settings::Settings;
 use crate::data::station_rows::StationRow;
 use crate::air::{Air, OWN_ID};
 use crate::chan::{self, GEO_LON, GEO_SHIFT_HZ, GEO_UP, LEO, LEO_DOWN_HZ, LEO_UP_HZ};
+use crate::engine::world::{Net, NETS, NET_CONTROL_W};
 use crate::repeaters::REPEATERS;
 use crate::rx::noise_dbm;
 use crate::sites::Site;
@@ -143,6 +144,22 @@ fn repeaters(s: &Settings, site: &Site, me: LatLon) -> impl Iterator<Item = Valu
     near.into_iter()
 }
 
+fn in_net(n: &Net, call: &str) -> bool {
+    n.members.iter().any(|m| m.0 == call)
+}
+
+/// One row per scheduled net, on air with the level of whoever is sending.
+fn nets<'a>(s: &'a Settings, rows: &'a [StationRow], unix: f64) -> impl Iterator<Item = Value> + 'a {
+    NETS.iter().map(move |n| {
+        let next = n.next_unix(unix);
+        let heard = rows.iter().find(|r| next == 0 && in_net(n, &r.call));
+        let (pos, power_w) = heard.map_or((LatLon::new(n.members[0].1, n.members[0].2), NET_CONTROL_W), |r| (r.pos(), r.power_w));
+        let mut e = entry(s, n.id.into(), n.name, "net", "cw", n.freq_hz, pos, power_w, heard.map(|r| r.snr_db - 130.0));
+        e["nextUnix"] = json!(next);
+        e
+    })
+}
+
 /// `stations` (strongest first) as heard at the site, and `players`, which stays empty: the
 /// players are among the stations, and OnAir would show anyone in both lists twice.
 pub fn stations_and_players(
@@ -154,7 +171,10 @@ pub fn stations_and_players(
     kinds: &HashMap<String, &'static str>,
     me: LatLon,
 ) -> (Value, Value) {
-    let mut stations: Vec<Value> = rows.iter().map(|r| station(s, r, kinds)).collect();
+    // Net members are listed as their net, not one by one.
+    let single = rows.iter().filter(|r| !NETS.iter().any(|n| in_net(n, &r.call)));
+    let mut stations: Vec<Value> = single.map(|r| station(s, r, kinds)).collect();
+    stations.extend(nets(s, rows, unix));
     stations.extend(satellites(s, site, me, unix));
     stations.extend(repeaters(s, site, me));
     for (id, m) in air.on_air() {
@@ -169,8 +189,8 @@ pub fn stations_and_players(
     }
     let level = |v: &Value| v["signalDbm"].as_f64().unwrap_or(-200.0);
     stations.sort_by(|a, b| level(b).total_cmp(&level(a)));
-    // The relays and the players are always listed, however weak.
-    let always = |v: &Value| ["satellite", "repeater", "player"].iter().any(|k| v["kind"] == *k);
+    // The relays, the nets and the players are always listed, however weak.
+    let always = |v: &Value| ["satellite", "repeater", "net", "player"].iter().any(|k| v["kind"] == *k);
     let (mut kept, mut rest): (Vec<Value>, Vec<Value>) = stations.into_iter().partition(always);
     rest.truncate(MAX_STATIONS.saturating_sub(kept.len()));
     rest.append(&mut kept);
@@ -255,6 +275,7 @@ pub fn sky_message(s: &Settings, sky: &SkyState, unix: f64) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::world::WorldHost;
 
     #[test]
     fn stations_carry_every_contract_field() {
@@ -298,6 +319,46 @@ mod tests {
         assert_eq!(shown[0]["signalDbm"], json!(round1(rx_dbw + 30.0)));
         assert_eq!(shown[0]["snrDb"], json!(round1(rx_dbw + 30.0 - noise_dbm(&s, 433e6))));
         assert_eq!((&shown[0]["kind"], &shown[0]["grid"]), (&json!("player"), &json!(grid_square(LatLon::new(site.lat + 0.05, site.lon)))));
+    }
+
+    #[test]
+    fn nets_are_on_air_only_in_their_schedule_and_listed_once() {
+        let site = crate::sites::find("europe");
+        let s = crate::rx::settings_for(site, onair_skywave::noise::Environment::Rural, 3.56e6, 768_000.0);
+        let me = LatLon::new(site.lat, site.lon);
+        let hour = 1_795_000_000 / 3600 * 3600;
+        let net = &NETS[0];
+        let rx = crate::data::settings::Settings::default();
+        let ep = Endpoint { pos: me, power_w: 100.0, antenna: rx.rx_antenna, site: None };
+        let mut host = WorldHost::new();
+        // Before, first second, last second, just after.
+        for (at, next) in [(-1, hour), (0, 0), (719, 0), (720, hour + 3600)] {
+            let unix = f64::from(hour + at);
+            let env = Env { time: SimTime::from_unix_secs(unix), sfi: 100.0, k_index: 2.0, space: SpaceWeather::default(), seed: 1, unix_secs: unix };
+            let on = host.tick(unix, &ep, &env);
+            assert_eq!(on.iter().filter(|t| in_net(net, &t.name)).count(), usize::from(next == 0), "{at}");
+            if next == 0 {
+                assert!(in_net(net, &on.last().unwrap().name));
+            }
+            let rows: Vec<StationRow> = on.iter().map(|t| crate::data::station_rows::from_station(t, Some(-100.0))).collect();
+            let (st, _) = stations_and_players(&s, site, &rows, &Air::default(), unix, &world_kinds(), me);
+            let list = st["list"].as_array().unwrap();
+            assert!(!list.iter().any(|e| NETS.iter().any(|n| in_net(n, e["name"].as_str().unwrap()))));
+            let row: Vec<&Value> = list.iter().filter(|e| e["id"] == net.id).collect();
+            assert_eq!(row.len(), 1);
+            let r = row[0];
+            assert_eq!((&r["kind"], &r["mode"], &r["name"], &r["freqHz"]), (&json!("net"), &json!("cw"), &json!(net.name), &json!(net.freq_hz)));
+            assert_eq!((&r["nextUnix"], &r["onAir"]), (&json!(next), &json!(next == 0)), "{at}");
+        }
+    }
+
+    #[test]
+    fn a_net_is_always_near_and_control_takes_every_other_turn() {
+        for unix in (0..3600).step_by(10).map(f64::from) {
+            assert!(NETS.iter().any(|n| n.next_unix(unix) == 0 || n.next_unix(unix) - unix as i64 <= 900), "{unix}");
+        }
+        let calls: Vec<String> = (0..8).map(|t| NETS[0].speaker(f64::from(t * 30)).unwrap().name).collect();
+        assert_eq!(calls, ["Q1HB", "Q2HB", "Q1HB", "Q3HB", "Q1HB", "Q4HB", "Q1HB", "Q2HB"]);
     }
 
     #[test]
