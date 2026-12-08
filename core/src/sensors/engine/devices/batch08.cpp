@@ -97,7 +97,7 @@ int h5059(BitRows& rows, const RecordSink& sink) {
         event = "Class 0x02";
     }
     Record r = goveeRecord("Govee-H5059", d);
-    r.add("event", event).add("msg_class", fmt("0x%02x", d[0])).add("subtype", fmt("0x%02x", d[13]))
+    r.add("event", event).add("msg_class", d[0]).add("subtype", d[13])
         .addIf(wet >= 0, "detect_wet", wet).addIf(wet == 1, "leak_top", d[14] == 1 ? 1 : 0)
         .addIf(wet == 1, "leak_bottom", d[15] == 1 ? 1 : 0).add("mic", "CRC");
     return one(sink, r);
@@ -173,7 +173,7 @@ int auriol4ld(BitRows& rows, const RecordSink& sink) {
         }
         const uint32_t rain = (uint32_t)b[4] << 12 | b[5] << 4 | b[6] >> 4;
         Record r = rec("Auriol-4LD5661");
-        r.add("id", fmt("%02x", b[0])).add("battery_ok", b[1] >> 7)
+        r.add("id", b[0]).add("battery_ok", b[1] >> 7)
             .add("temperature_C", signed12((b[1] & 15) << 8 | b[2]) / 10.0).add("rain_mm", rain * 1.0).add("rain", rain);
         n += one(sink, r);
     }
@@ -206,7 +206,7 @@ int auriolAfw(BitRows& rows, const RecordSink& sink) {
     if (humidity > 100 || t < -511 || t > 767) return kRejectContent;
     Record r = rec("Auriol-AFW2A1");
     r.add("id", b[0]).add("channel", (b[1] >> 4 & 3) + 1).add("battery_ok", b[1] >> 7).add("button", b[1] >> 6 & 1)
-        .add("temperature_C", t / 10.0).add("humidity", humidity);
+        .add("temperature_C", t / 10.0).add("humidity", (double)humidity);
     return one(sink, r);
 }
 
@@ -246,7 +246,7 @@ int auriolHg04641a(BitRows& rows, const RecordSink& sink) {
     const int t = signed12((b[2] & 15) << 8 | b[3]);
     if (t < -400 || t > 600) return kRejectContent;
     Record r = rec("Auriol-HG04641A");
-    r.add("id", fmt("%04x", (unsigned)(b[0] << 8 | b[1]))).add("battery_ok", flags & 8 ? 0 : 1).add("temperature_C", t / 10.0)
+    r.add("id", b[0] << 8 | b[1]).add("battery_ok", flags & 8 ? 0 : 1).add("temperature_C", t / 10.0)
         .add("mic", "CHECKSUM");
     return one(sink, r);
 }
