@@ -89,8 +89,9 @@ public:
     bool push(const float* in, std::vector<float>& out);   // false until the interleaver has been filled once (32 blocks)
     int frameLen() const { return len_; }
 private:
-    int len_ = 0, n_ = 0, i_ = 0;
+    int len_ = 0, n_ = 0, i_ = 0;          // frame length, frames held, next slot
     bool ready_ = false;
+    std::vector<int> delay_;
     std::vector<float> mem_;
 };
 // The transmit side: code words in decode order go in, the bits of each call come out (a code word is spread over the 32 blocks before
@@ -103,7 +104,8 @@ public:
     void call(uint8_t* out);                    // the 2 * frameLen bits of the next two blocks (0 where nothing was placed)
 private:
     int len_ = 0, n_ = 0;
-    int64_t g_ = 0, t_ = 0;                     // code word bits added, bits sent
+    int64_t added_ = 0, sent_ = 0;              // code words taken, calls made
+    std::vector<int> delay_;
     std::vector<uint8_t> ring_;
 };
 
