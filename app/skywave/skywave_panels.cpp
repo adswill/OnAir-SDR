@@ -46,6 +46,13 @@ std::string modeName(std::string m) {
     for (char& c : m) c = (char)std::toupper((unsigned char)c);
     return m;
 }
+std::string utc(int64_t ms, const char* fmt) {
+    const std::time_t t = (std::time_t)(ms / 1000);
+    const std::tm* tm = std::gmtime(&t);
+    char b[32] = {};
+    if (tm) std::strftime(b, sizeof b, fmt, tm);
+    return b;
+}
 
 }  // namespace
 
@@ -345,17 +352,23 @@ void chatAndLog() {
         const float inputH = ImGui::GetFrameHeightWithSpacing();
         ImGui::BeginChild("##skychatlines", ImVec2(0, -inputH));
         for (const auto& c : s.snap.chat) {
+            if (c.timeMs > 0) { ImGui::TextDisabled("%s", utc(c.timeMs, "%H:%M").c_str()); ImGui::SameLine(); }
             ImGui::TextColored(kit::tokens().accent, "%s", c.from.c_str());
             ImGui::SameLine();
             ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(c.text.c_str()); ImGui::PopTextWrapPos();
         }
         if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) ImGui::SetScrollHereY(1);
         ImGui::EndChild();
+        // offline the message stays in the box until it can be sent
+        const bool online = s.demo || s.snap.link == sw::LinkState::Online;
+        ImGui::BeginDisabled(!online);
         ImGui::SetNextItemWidth(-1);
-        if (ImGui::InputTextWithHint("##skychat", tr("Message"), s.chat, sizeof s.chat, ImGuiInputTextFlags_EnterReturnsTrue) && s.chat[0]) {
+        if (ImGui::InputTextWithHint("##skychat", online ? tr("Message") : tr("Not connected"), s.chat, sizeof s.chat, ImGuiInputTextFlags_EnterReturnsTrue) && s.chat[0] && online) {
             if (!s.demo) sw::Client::instance().sendChat("main", s.chat);
             s.chat[0] = 0;
         }
+        ImGui::EndDisabled();
+        if (!online && !s.snap.reason.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr(s.snap.reason.c_str()));
         ImGui::EndTabItem();
     }
     if (ImGui::BeginTabItem(trw("Log"))) {

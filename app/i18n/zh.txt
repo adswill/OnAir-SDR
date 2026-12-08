@@ -12854,3 +12854,4 @@ Bot	机器人
 Player	玩家
 Repeater	中继台
 Net	网络通联
+Not connected	未连接
