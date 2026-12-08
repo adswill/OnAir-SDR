@@ -1,4 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
 #include "dect2/engine/debug_dump.h"
+#include "dect2/common/incognito.h"
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -59,7 +63,7 @@ bool write(const std::string& utf8Path, std::string& err) {
     CloseHandle(file);
     if (lib) FreeLibrary(lib);
     if (!ok) {
-        DeleteFileW(path.c_str());
+        dect2::saveDeleteW(path.c_str());
         err = "MiniDumpWriteDump failed";
         return false;
     }
@@ -719,7 +723,7 @@ bool write(const std::string& utf8Path, std::string& err) {
         ok = dumpTo(fd, 0, nullptr, &here);
         ok = close(fd) == 0 && ok;
         if (!ok) {
-            unlink(utf8Path.c_str());
+            dect2::saveRemoveC(utf8Path.c_str());
             err = "writing the dump failed (disk full?)";
         }
     }

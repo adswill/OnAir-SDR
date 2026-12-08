@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
 #pragma once
 // A minidump of this process: the registers and stack memory of every thread, without the heap.
 // Written by the system on Windows and by OnAir on Linux x86-64.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
 // Writes a dump of a program with a few named threads and reads it back.
 // ONAIR_DUMP_TEST_KEEP=<path> keeps a copy of the dump.
 #include <atomic>

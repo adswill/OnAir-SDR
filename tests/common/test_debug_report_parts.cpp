@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
 // Parts of the problem report that need no window: CPU feature decoding, the log size limit and the
 // removal of addresses and positions.
 #include <cstdio>

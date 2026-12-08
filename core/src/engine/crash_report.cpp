@@ -215,8 +215,8 @@ void onSignal(int sig, siginfo_t* si, void* uctx) {
         const int dfd = open(gDump, O_WRONLY | O_CREAT | O_TRUNC, 0600);
         if (dfd >= 0) {
             const bool ok = dump::writeFromSignal(dfd, sig, si, uctx);
+            if (!ok) (void)!ftruncate(dfd, 0);   // an empty file counts as no dump
             close(dfd);
-            if (!ok) unlink(gDump);
         }
     }
     raise(sig);   // the handler was reset when it started (SA_RESETHAND): this ends the process the usual way
@@ -288,7 +288,7 @@ void install(const char* name, const char* dir) {
             std::error_code e3;
             const auto dt = fs::last_write_time(dmp, e3);
             // an older dump belongs to an earlier crash
-            if (!e3 && ct - dt <= std::chrono::seconds(60)) gPrevDump = fromPath(dmp);
+            if (!e3 && fs::file_size(dmp, e3) > 0 && ct - dt <= std::chrono::seconds(60)) gPrevDump = fromPath(dmp);
         }
     }
     {   // starts that never reached startupDone(): a crash, a hang or a kill while starting leaves the mark, with the count of such starts

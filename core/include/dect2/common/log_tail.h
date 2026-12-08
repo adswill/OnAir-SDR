@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
 #pragma once
 // Cuts a log down to the size limit of a problem report, keeping the newest lines.
 #include <algorithm>
