@@ -12,7 +12,7 @@
 // libavcodec[.N].dylib / libavcodec.so[.N] / avcodec-N.dll is tried, with the libavutil of the same folder loaded first. The decoder is looked up by
 // name ("cavs" unless DECT2_AVSPLUS_DECODER or avsPlusSetDecoderName() says otherwise; the add-on's README does not name it).
 //
-// NOT verified against a real AVS+ stream: only the loading, the calls and the player plumbing are tested (with a stock decoder standing in).
+// Real-stream playback and HD/SD switching can be checked with test_avsplus_recording (tests/tv/README.md); no broadcast recording is bundled.
 #pragma once
 #include <cstdint>
 #include <memory>
@@ -40,7 +40,7 @@ void avsPlusSetLibraryDir(const std::string& dir);
 void avsPlusSetDecoderName(const std::string& name);
 std::vector<std::string> avsPlusSearchFolders();
 
-// For tests: how many add-on decoder contexts are parked (the add-on's decoder is never closed, only flushed and reused)
+// For tests: how many add-on decoder contexts are parked (never closed; reused for the same decoder and AVS sequence format)
 size_t avsPlusParkedContexts();
 
 // Whether an avcodec_version() major number is one the stable-field use fits (FFmpeg 5 .. 9)

@@ -885,6 +885,7 @@ std::vector<DeviceInfo> listUsbHackrfDevices(std::string& err) {
         const std::string tail = info.serial.size() > 8 ? info.serial.substr(info.serial.size() - 8) : info.serial;
         info.name = info.board + (tail.empty() ? std::string() : " (" + tail + ")");
         info.settings = {ppmSetting(0.1), hackrfFilterSetting()};   // amplifier and antenna power have their own controls
+        info.minRateHz = 2e6; info.maxRateHz = 20e6;   // receive, as the Android entry above gives
         info.canTransmit = true;             // OnAir's own USB driver has a transmit path (see UsbHackrfTx); the libhackrf fallback has none
         info.txChannels = 1;                 // one SMA output
         info.txMinRateHz = 2e6; info.txMaxRateHz = 20e6;

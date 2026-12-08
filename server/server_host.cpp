@@ -526,10 +526,14 @@ std::string ServerHost::statusJson() {
     const DeviceInfo* d = devIdx_ >= 0 && devIdx_ < (int)devices_.size() ? &devices_[(size_t)devIdx_] : nullptr;
     char b[512];
     snprintf(b, sizeof b, ",\"frequencyHz\":%.0f,\"sampleRateHz\":%.0f,\"gainDb\":%s,\"gainMinDb\":%s,\"gainMaxDb\":%s,\"droppedSamples\":%llu,\"loadPct\":%.0f}",
-             freqHz_, run ? e_.radioRate() : (rateHz_ > 0 ? rateHz_ : 0.0), jsonNum(gainDb_).c_str(), jsonNum(d && d->isGeneric() ? d->gainMinDb : 0).c_str(),
+             freqHz_, run ? e_.radioRate() : (rateHz_ > 0 ? rateHz_ : 0.0), jsonNum(gainDb_).c_str(), jsonNum(d && d->isGeneric() ? d->gainMinDb : d && d->kind == DeviceInfo::HackRF && cfg_.flag("amp", false) ? 14 : 0).c_str(),
              jsonNum(d ? (d->isGeneric() ? d->gainMaxDb : d->kind == DeviceInfo::HackRF ? (cfg_.flag("amp", false) ? 116 : 102) : 0) : 0).c_str(), (unsigned long long)e_.droppedSamples(), (double)e_.sampleLoss().loadPct);
     std::string meshJ;   // Mesh (LoRa): frames saved by undoing sample jumps since the program started (RxFrame::jumpsFixed)
     if (m.family == 22) meshJ = ",\"meshJumpFrames\":" + std::to_string((unsigned long long)e_.mesh().framesWithJumpsFixed());
+    if (d && d->kind == DeviceInfo::HackRF) {   // the +14 dB amplifier: only the user's "amp" setting turns it on, and then at every gain (hackrfGain)
+        const bool allowed = cfg_.flag("amp", false), on = run ? tune_.ampOn : hackrfGain(*d, gainDb_, allowed).amp;
+        meshJ += std::string(",\"ampAllowed\":") + (allowed ? "true" : "false") + ",\"ampOn\":" + (on ? "true" : "false");
+    }
     return std::string("{\"running\":") + (run ? "true" : "false") + ",\"wanted\":" + (wantRun_ ? "true" : "false") + ",\"deviceIndex\":" + std::to_string(devIdx_) + ",\"device\":\"" +
            jsonEscape(d ? d->name : "") + "\",\"deviceKind\":\"" + (d ? kindName(d->kind) : "unknown") + "\",\"family\":" + std::to_string(m.family) + ",\"mode\":\"" + jsonEscape(m.name) +
            "\",\"modeId\":\"" + jsonEscape(m.id) + "\",\"sub\":" + (m.sub.empty() ? "null" : "\"" + jsonEscape(m.sub) + "\"") + ",\"demod\":\"" + demodName(demod_) + "\",\"error\":\"" + jsonEscape(err_) + "\"" + meshJ + b;
@@ -558,10 +562,17 @@ std::string ServerHost::devicesJson() {
         if (i) o += ',';
         o += "{\"index\":" + std::to_string(i) + ",\"name\":\"" + jsonEscape(d.name) + "\",\"kind\":\"" + kindName(d.kind) + "\",\"board\":\"" + jsonEscape(d.board) + "\"";
         if (d.kind != DeviceInfo::File) o += ",\"serial\":\"" + jsonEscape(d.serial) + "\"";
-        o += ",\"minRateHz\":" + jsonNum(d.minRateHz) + ",\"maxRateHz\":" + jsonNum(d.maxRateHz) + ",\"gainMinDb\":" + jsonNum(d.gainMinDb) + ",\"gainMaxDb\":" + jsonNum(d.gainMaxDb) +
+        const bool hackrf = d.kind == DeviceInfo::HackRF;   // its stages are not in DeviceInfo: the total range as get_status gives it (statusJson)
+        const double gMin = hackrf ? (cfg_.flag("amp", false) ? 14 : 0) : d.gainMinDb, gMax = hackrf ? (cfg_.flag("amp", false) ? 116 : 102) : d.gainMaxDb;
+        o += ",\"minRateHz\":" + jsonNum(d.minRateHz) + ",\"maxRateHz\":" + jsonNum(d.maxRateHz) + ",\"gainMinDb\":" + jsonNum(gMin) + ",\"gainMaxDb\":" + jsonNum(gMax) +
              ",\"minFreqHz\":" + jsonNum(d.minFreqHz) + ",\"maxFreqHz\":" + jsonNum(d.maxFreqHz) + ",\"selected\":" + (devIdx_ == (int)i ? "true" : "false") + "}";
     }
     return o + "]";
+}
+
+std::string ServerHost::bandPlanId() {
+    std::lock_guard<std::mutex> lk(mu_);
+    return cfg_.get("band_plan");
 }
 
 std::string ServerHost::modesJson() {
@@ -922,7 +933,10 @@ bool ServerHost::recordStart(const std::string& kind, std::string& err) {
     if (kind != "iq") { err = "the server records IQ only (kind iq); audio is recorded by the browser"; return false; }
     std::lock_guard<std::mutex> lk(mu_);
     if (!e_.running()) { err = "the receiver is not running"; return false; }
-    if (!recPath_.empty()) { err = "a recording is running: " + std::filesystem::path(recPath_).filename().string(); return false; }
+    if (!recPath_.empty()) {
+        if (recEndReason().empty()) { err = "a recording is running: " + std::filesystem::path(recPath_).filename().string(); return false; }
+        recFinish();   // it stopped by itself (disk error): close it and start the new one
+    }
     const std::string dir = cfg_.get("rec_dir", defaultRecDir());
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
@@ -934,23 +948,49 @@ bool ServerHost::recordStart(const std::string& kind, std::string& err) {
     const std::string path = (std::filesystem::path(dir) / name).string();
     if (!e_.startRecording(path, FileFormat::CF32, err)) return false;
     recPath_ = path;
-    recStart_ = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    recLast_.clear();
     return true;
 }
 
 bool ServerHost::recordStop(std::string& err) {
     std::lock_guard<std::mutex> lk(mu_);
     if (recPath_.empty()) { err = "no recording is running"; return false; }
-    e_.stopRecording();
-    recPath_.clear();
+    recFinish();
     return true;
+}
+
+// Why the recorder ended the recording on its own, "" while it still runs. It stops by itself only when writing fails (at the size cap of one
+// file it carries on in the next numbered one). Under mu_.
+std::string ServerHost::recEndReason() const {
+    const dect2::RecordingStats st = e_.recordingStats();
+    if (st.active) return "";
+    if (!st.error.empty()) return st.error;
+    return "the recorder stopped";
+}
+
+// The recording as JSON from the recorder's own counts: seconds of signal in the file (not time since start), bytes,
+// samples left out, and stopped_by_itself when it ended on its own. Under mu_.
+std::string ServerHost::recObject(const std::string& reason) const {
+    const dect2::RecordingStats st = e_.recordingStats();
+    std::string j = "{\"recording\":" + std::string(reason.empty() && st.active ? "true" : "false") + ",\"path\":\"" + jsonEscape(recPath_) +
+                    "\",\"seconds\":" + jsonNum(std::round(st.seconds * 10) / 10) + ",\"bytes\":" + std::to_string(st.bytes);
+    if (st.droppedSamples) j += ",\"dropped_samples\":" + std::to_string(st.droppedSamples);
+    if (!reason.empty()) j += ",\"stopped_by_itself\":\"" + jsonEscape(reason) + "\"";
+    return j + "}";
+}
+
+// Closes the recording (the file and its SigMF metadata) and keeps its summary for recordingJson(). Under mu_.
+void ServerHost::recFinish() {
+    const std::string reason = recEndReason();
+    e_.stopRecording();
+    recLast_ = recObject(reason);
+    recPath_.clear();
 }
 
 std::string ServerHost::recordingJson() {
     std::lock_guard<std::mutex> lk(mu_);
-    if (recPath_.empty()) return "{\"recording\":false}";
-    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - recStart_;
-    return "{\"recording\":true,\"path\":\"" + jsonEscape(recPath_) + "\",\"seconds\":" + jsonNum(secs) + "}";
+    if (!recPath_.empty()) return recObject(recEndReason());
+    return recLast_.empty() ? "{\"recording\":false}" : "{\"recording\":false,\"last\":" + recLast_ + "}";
 }
 
 } // namespace onair_server

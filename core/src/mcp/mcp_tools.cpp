@@ -15,6 +15,7 @@
 #include "dect2/engine/sig_ident.h"
 #include "mcp_internal.h"
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -137,9 +138,10 @@ SpecInfo spectrum(ToolCtx& c, int bins) {
     return s;
 }
 
-// The radio's DC spike in a spectrum: the strongest bin within dcGuardHz of the centre, if what stands there is narrow (falls 6 dB within
-// 2 x dcGuardHz). A station tuned onto the centre is wider and stays a signal. top: the strongest bin that is not the spike; dc: the spike
-// (-1e9 when there is none).
+// The radio's DC spike in a spectrum: the strongest bin within dcGuardHz of the centre, if everything within 6 dB of it around there is
+// narrow (no wider than dcGuardHz, or two bins when the bins are coarser than that). A station tuned onto the centre is wider (10 kHz DRM
+// or AM is three bins of a 2 MHz / 512 spectrum) and stays a signal. top: the strongest bin that is not the spike; dc: the spike (-1e9 when
+// there is none).
 struct SpecTop { float top = -1e9f, dc = -1e9f; size_t dcLo = 1, dcHi = 0; };
 SpecTop specTop(const SpecInfo& s) {
     SpecTop t;
@@ -150,13 +152,58 @@ SpecTop specTop(const SpecInfo& s) {
     size_t im = n;
     for (size_t i = 0; i < n; i++) if (std::fabs(off(i)) <= g && (im == n || s.db[i] > s.db[im])) im = i;
     if (im < n) {
+        // the outermost bins within 6 dB, not the first dip: the spectrum of a wide signal has ripple
         size_t l = im, r = im;
-        while (l > 0 && s.db[l - 1] > s.db[im] - 6) l--;
-        while (r + 1 < n && s.db[r + 1] > s.db[im] - 6) r++;
-        if ((double)(r - l + 1) * bin <= 2 * g) { t.dc = s.db[im]; t.dcLo = l; t.dcHi = r; }
+        const size_t reach = (size_t)std::ceil(2 * g / bin);
+        for (size_t i = im > reach ? im - reach : 0; i <= std::min(n - 1, im + reach); i++)
+            if (s.db[i] > s.db[im] - 6) { l = std::min(l, i); r = std::max(r, i); }
+        if ((double)(r - l + 1) * bin <= std::max(dcGuardHz(s.rateHz), 2 * bin)) { t.dc = s.db[im]; t.dcLo = l; t.dcHi = r; }
     }
     for (size_t i = 0; i < n; i++) if (i < t.dcLo || i > t.dcHi) t.top = std::max(t.top, s.db[i]);
     return t;
+}
+
+// The current mode's own channel (its width from the mode table, around the tuned frequency) against the noise floor of the rest of the
+// capture window: the median of the channel's bins (a wide signal lifts it, a lone interference line does not) and its strongest bin.
+// It tells an agent whether anything is where the decoder listens, which the decoder cannot say before it locks (its SNR is often missing
+// until then) and the strongest peak of the window cannot either (any other line in the window hides an empty channel). ok is false when
+// the mode has no channel width in the table, the channel fills most of the window (no floor left to compare with) or lies near its edges.
+struct ChanLevel { bool ok = false; double centreHz = 0, widthHz = 0, levelDb = 0, peakDb = 0; };
+ChanLevel channelLevel(ToolCtx& c, const Json& st) {
+    ChanLevel L;
+    if (!st.boolOr("running", false)) return L;
+    const ModeTuning* mt = modeTuning((int)st.numOr("family", -1));
+    const double f = st.numOr("frequencyHz", 0), rate = st.numOr("sampleRateHz", 0), bw = mt ? mt->bandwidthMhz * 1e6 : 0;
+    if (bw <= 0 || f <= 0 || rate <= 0 || bw > 0.4 * rate) return L;
+    const SpecInfo sp = spectrum(c, (int)std::clamp(std::ceil(8 * rate / bw), 256.0, 4096.0));
+    const size_t n = sp.db.size();
+    if (!sp.ok || sp.rateHz <= 0 || n < 16) return L;
+    const double bin = sp.rateHz / (double)n, edge = 0.45 * sp.rateHz, chOff = f - sp.centreHz;
+    if (std::fabs(chOff) + bw / 2 > edge) return L;
+    const SpecTop stp = specTop(sp);
+    std::vector<float> ch, rest;
+    for (size_t i = 0; i < n; i++) {
+        const double off = ((double)i + 0.5) * bin - sp.rateHz / 2;
+        if (std::fabs(off) > edge || (i >= stp.dcLo && i <= stp.dcHi)) continue;   // the radio's filter edges and its DC spike count for neither
+        (std::fabs(off - chOff) <= bw / 2 ? ch : rest).push_back(sp.db[i]);
+    }
+    if (ch.size() < 2 || rest.size() < 8) return L;
+    auto median = [](std::vector<float> v) { std::nth_element(v.begin(), v.begin() + (long)(v.size() / 2), v.end()); return (double)v[v.size() / 2]; };
+    const double floor = median(rest);
+    L.ok = true;
+    L.centreHz = f;
+    L.widthHz = bw;
+    L.levelDb = median(ch) - floor;
+    L.peakDb = *std::max_element(ch.begin(), ch.end()) - floor;
+    return L;
+}
+Json channelJson(const ChanLevel& L) {
+    Json o = Json::object();
+    o.setNum("frequency_mhz", std::round(L.centreHz) / 1e6);
+    o.setNum("width_khz", std::round(L.widthHz / 100) / 10);
+    o.setNum("level_over_floor_db", std::round(L.levelDb * 10) / 10);
+    o.setNum("peak_over_floor_db", std::round(L.peakDb * 10) / 10);
+    return o;
 }
 
 void needSpectrumWait(ToolCtx& c, SpecInfo& s, int bins, double sec) {
@@ -180,7 +227,7 @@ void ensureRunning(ToolCtx& c) {
 Json statusSummary(ToolCtx& c) {
     Json s = status(c);
     Json o = Json::object();
-    for (const char* k : {"running", "device", "deviceKind", "family", "mode", "modeId", "sub", "frequencyHz", "sampleRateHz", "gainDb", "gainMinDb", "gainMaxDb", "agc", "error", "loadPct", "droppedSamples"})
+    for (const char* k : {"running", "device", "deviceKind", "family", "mode", "modeId", "sub", "frequencyHz", "sampleRateHz", "gainDb", "gainMinDb", "gainMaxDb", "ampAllowed", "ampOn", "agc", "error", "loadPct", "droppedSamples"})
         if (const Json* v = s.get(k)) o.set(k, *v);
     if (s.has("frequencyHz")) o.setNum("frequencyMhz", s.numOr("frequencyHz", 0) / 1e6);
     return o;
@@ -514,6 +561,7 @@ Json diagnose(ToolCtx& c, const Json& st, const Json& tel, const SpecInfo& sp) {
     const std::vector<ModeRow> rows = modeRows(c);
     for (const ModeRow& r : rows) if (r.family == (int)st.numOr("family", -1) && (r.sub.empty() || r.sub == st.strOr("sub"))) { if (r.maxMhz > r.minMhz) { if (f / 1e6 < r.minMhz - 1e-6 || f / 1e6 > r.maxMhz + 1e-6) add("The frequency " + std::to_string(f / 1e6) + " MHz is outside the usual band of " + r.name + " (" + std::to_string(r.minMhz) + " - " + std::to_string(r.maxMhz) + " MHz): check the frequency."); } break; }
     (void)mt;
+    bool nothingInWindow = false;
     if (sp.ok) {
         if (sp.clip > 0.01) add("The input is clipping (" + std::to_string((int)(sp.clip * 100)) + " % of samples at full scale): lower the gain, or an attenuator may be needed.");
         std::vector<float> s = sp.db;
@@ -524,11 +572,27 @@ Json diagnose(ToolCtx& c, const Json& st, const Json& tel, const SpecInfo& sp) {
         if (onlyDc && tel.isObj() && tel.boolOr("locked", false))
             add("The decoder reports a lock, but the only strong line in the capture window is the radio's own DC spike on the exact tuned centre: "
                 "it is probably locked onto that, not onto a station. Use scan_band or identify_signal to find a real signal.");
-        if (top - floor < 6) add("There is no signal standing out of the noise in the capture window (strongest peak only " + std::to_string((int)(top - floor)) + " dB over the floor" +
+        nothingInWindow = top - floor < 6;
+        if (nothingInWindow) add("There is no signal standing out of the noise in the capture window (strongest peak only " + std::to_string((int)(top - floor)) + " dB over the floor" +
                                  (onlyDc ? ", the radio's DC spike on the centre left out" : "") + "): wrong frequency, an antenna problem, or the gain is too low.");
         else if (sp.rms > -12) add("The input level is very high (" + std::to_string((int)sp.rms) + " dBFS): lower the gain to avoid overload.");
         else if (sp.rms < -70 && !adcLevelCompensated()) add("The input level is very low (" + std::to_string((int)sp.rms) + " dBFS): raise the gain.");
     } else add("No spectrum yet: the radio is not delivering samples.");
+    const ChanLevel ch = sp.ok && !nothingInWindow && sp.clip <= 0.01 ? channelLevel(c, st) : ChanLevel{};   // a clipping input has no honest floor
+    if (ch.ok && !(tel.isObj() && tel.boolOr("locked", false)) && ch.levelDb < 2 && ch.peakDb < 6) {
+        char b[400];
+        snprintf(b, sizeof b, "Nothing stands out of the noise in the mode's own channel (%.4f MHz, %.0f kHz wide: %.1f dB over the floor, strongest bin %.1f dB), "
+                 "though there are signals elsewhere in the capture window: the station is not on this frequency or not transmitting now, or it is too weak "
+                 "for this antenna and gain.", ch.centreHz / 1e6, ch.widthHz / 1e3, ch.levelDb, ch.peakDb);
+        add(b);
+    }
+    // A HackRF at the top of its gain with the +14 dB amplifier off: only the user may allow the amplifier (a strong signal nearby can damage it)
+    const double gain = st.numOr("gainDb", NAN), gainMax = st.numOr("gainMaxDb", NAN);
+    if (st.strOr("deviceKind") == "hackrf" && st.has("ampOn") && !st.boolOr("ampOn", false) && gain >= gainMax - 2 && !(tel.isObj() && tel.boolOr("locked", false)) &&
+        sp.ok && sp.clip < 0.001 && sp.rms < -20)
+        add("The HackRF is at the top of its gain without the +14 dB amplifier (" + std::to_string((int)gainMax) + " dB) and the amplifier is " +
+            (st.boolOr("ampAllowed", false) ? "off" : "not allowed") + ". Only the user can allow it (the 'amp' setting of the server or the amp switch of the app): "
+            "a strong transmitter nearby can damage it, so ask them, or improve the antenna instead.");
     if (tel.isObj()) {
         const Json* q = tel.get("quality");
         if (q && q->isObj() && q->has("marginDb") && q->numOr("marginDb", 0) < 0)
@@ -584,7 +648,8 @@ std::vector<Tool> makeTools() {
     {
         Tool t;
         t.name = "get_status"; t.title = "Receiver status";
-        t.description = "The receiver's state: running or not, radio, mode, frequency, sample rate, gain, and any error.";
+        t.description = "The receiver's state: running or not, radio, mode, frequency, sample rate, gain, and any error. "
+                        "For a HackRF also its +14 dB amplifier: ampAllowed (the user's setting; only the user can change it) and ampOn (whether it is on now; in onair-server an allowed amplifier is on at every gain, which then counts its 14 dB).";
         t.schema = Schema().done();
         t.readOnly = true; t.idempotent = true;
         t.fn = [](ToolCtx& c, const Json&) { return statusSummary(c); };
@@ -598,7 +663,7 @@ std::vector<Tool> makeTools() {
         t.schema = Schema()
                        .add("device", prop("integer", "Radio index from list_radios. Stops the receiver and starts it on that radio."))
                        .add("sample_rate_msps", prop("number", "Sample rate in megasamples per second; 0 = automatic."))
-                       .add("gain_db", prop("number", "Total gain in dB (turns the AGC off)."))
+                       .add("gain_db", prop("number", "Total gain in dB (turns the AGC off). A HackRF goes from 0 to 102 dB, or from 14 to 116 dB with its amplifier when the user has allowed it (get_status: ampAllowed, ampOn)."))
                        .add("auto_gain", prop("boolean", "Turn automatic gain on or off."))
                        .add("bandwidth_khz", prop("number", "Channel bandwidth in kHz (where the mode supports it)."))
                        .add("capture_bandwidth_khz", prop("number", "Custom capture bandwidth of the current mode in kHz: any positive width (the radio's sample rate and filter follow it); 0 = the mode's own bandwidth."))
@@ -946,15 +1011,19 @@ std::vector<Tool> makeTools() {
     {
         Tool t;
         t.name = "get_decoder_state"; t.title = "Decoder state";
-        t.description = "What the running decoder reports: lock, SNR, quality and the mode's own live data (services, counters, latest decoded items). Large tables are left out and named; use get_messages for decoded text.";
+        t.description = "What the running decoder reports: lock, SNR, quality and the mode's own live data (services, counters, latest decoded items). Large tables are left out and named; use get_messages for decoded text. "
+                        "'channel' measures the mode's own channel in the spectrum, also before the decoder locks: how far its median (level_over_floor_db: lifted by a wide digital signal, hardly by a narrow line or an analogue FM carrier) and its strongest bin (peak_over_floor_db) stand over the noise floor of the rest of the capture window (left out for modes without a channel width or one that fills the window).";
         t.schema = Schema().done();
         t.readOnly = true; t.idempotent = true;
         t.fn = [](ToolCtx& c, const Json&) {
             uint64_t seq = 0;
             const Json tel = hostJson(c.host.telemetryJson(seq));
             Json o = Json::object();
+            const Json st = status(c);
             o.set("status", statusSummary(c));
             o.set("decoder", trimmedTelemetry(tel));
+            const ChanLevel ch = channelLevel(c, st);
+            if (ch.ok) o.set("channel", channelJson(ch));
             return o;
         };
         add(t);
@@ -1062,7 +1131,7 @@ std::vector<Tool> makeTools() {
     {
         Tool t;
         t.name = "get_receiver_health"; t.title = "Receiver health (why it is not decoding)";
-        t.description = "SNR, lock, signal level, clipping, load, and a list of plain-language hints about why the decoder is not decoding (wrong frequency, too much or too little gain, sample rate too low, no signal, overload ...).";
+        t.description = "SNR, lock, signal level, clipping, load, the level in the mode's own channel ('channel', as in get_decoder_state), and a list of plain-language hints about why the decoder is not decoding (wrong frequency, too much or too little gain, sample rate too low, no signal in the window or in the channel, overload ...).";
         t.schema = Schema().done();
         t.readOnly = true; t.idempotent = true;
         t.fn = [](ToolCtx& c, const Json&) {
@@ -1075,6 +1144,8 @@ std::vector<Tool> makeTools() {
             if (const Json* v = tel.get("snrDb")) o.set("snr_db", *v);
             if (const Json* v = tel.get("quality")) o.set("quality", *v);
             if (sp.ok) { o.setNum("input_level_dbfs", std::round(sp.rms * 10) / 10); o.setNum("clip_fraction", sp.clip); }
+            const ChanLevel ch = channelLevel(c, st);
+            if (ch.ok) o.set("channel", channelJson(ch));
             o.set("hints", diagnose(c, st, tel, sp));
             return o;
         };
@@ -1084,7 +1155,8 @@ std::vector<Tool> makeTools() {
         Tool t;
         t.name = "start_recording"; t.title = "Start recording";
         t.description = "Start recording the raw IQ samples or the demodulated audio. The file is kept by the program (you get its name, not a path). "
-                        "It stops by itself after max_seconds (default 60): IQ at a few Msps is tens of MB a second. stop_recording ends it earlier.";
+                        "It stops by itself after max_seconds (default 60) (IQ over 4 GiB continues in numbered files): IQ at a few Msps is tens of MB a second. "
+                        "stop_recording ends it earlier; get_recording_status says when it stopped by itself and why.";
         t.schema = Schema()
                        .add("kind", enumProp("What to record.", {"iq", "audio"}), true)
                        .add("max_seconds", prop("number", "Stop by itself after this many seconds (default 60, 1 to 3600)."))
@@ -1107,7 +1179,7 @@ std::vector<Tool> makeTools() {
     {
         Tool t;
         t.name = "stop_recording"; t.title = "Stop recording";
-        t.description = "Stop the recording that start_recording began.";
+        t.description = "Stop the recording that start_recording began. The answer's 'last' describes the file (seconds of signal, bytes, stopped_by_itself if it had already ended on its own).";
         t.schema = Schema().done();
         t.idempotent = true;
         t.fn = [](ToolCtx& c, const Json&) {
@@ -1123,7 +1195,7 @@ std::vector<Tool> makeTools() {
     {
         Tool t;
         t.name = "get_recording_status"; t.title = "Recording status";
-        t.description = "Is a recording running, which file, how long.";
+        t.description = "Is a recording running, which file, how many seconds of signal and bytes are in it. recording false with stopped_by_itself: it ended on its own (disk error) and the file holds only what is reported; 'last' describes the previous recording.";
         t.schema = Schema().done();
         t.readOnly = true; t.idempotent = true;
         t.fn = [](ToolCtx& c, const Json&) {
@@ -1177,16 +1249,18 @@ std::vector<Tool> makeTools() {
     {
         Tool t;
         t.name = "get_band_plan"; t.title = "Band plan at a frequency";
-        t.description = "What the built-in band plans say about a frequency: the band (broadcast, ham, airband, marine ...), its service, channel raster and suggested modes.";
-        t.schema = Schema().add("frequency_mhz", prop("number", "Frequency in MHz."), true).done();
+        t.description = "What the user's band plan says about a frequency: the band (broadcast, ham, airband, marine ...), its service, channel raster and suggested modes. "
+                        "The plan is the one set in OnAir SDR (or found from the system language); other countries' plans are listed apart in other_plans, because "
+                        "allocations differ by ITU region.";
+        t.schema = Schema()
+                       .add("frequency_mhz", prop("number", "Frequency in MHz."), true)
+                       .add("plan", prop("string", "A band plan id or country code (e.g. \"pl\", \"us\", \"gb\") to use instead of the user's; \"none\" lists every plan."))
+                       .done();
         t.readOnly = true; t.idempotent = true;
-        t.fn = [](ToolCtx&, const Json& a) {
+        t.fn = [](ToolCtx& c, const Json& a) {
             double hz = 0;
             freqArg(a, hz);
-            Json o = Json::object();
-            o.setNum("frequency_mhz", hz / 1e6);
-            o.set("bands", bandPlanFor(hz));
-            return o;
+            return bandPlanAt(c, hz, a.strOr("plan"));
         };
         add(t);
     }
@@ -1327,7 +1401,7 @@ std::vector<Tool> makeTools() {
 double dcGuardHz(double rateHz) { return std::max(6e3, 3.0 * rateHz / 4096); }
 bool dcSpikeAt(double offsetHz, double bwHz, double rateHz) {
     const double g = dcGuardHz(rateHz);
-    return std::fabs(offsetHz) <= g && bwHz <= 2 * g;
+    return std::fabs(offsetHz) <= g && bwHz <= g;   // the spike is about 4 kHz; 10 kHz DRM or AM on the centre is a signal
 }
 
 const std::vector<Tool>& allTools() {
@@ -1355,29 +1429,104 @@ Json resourceModeInfo(ToolCtx& c, const std::string& q, bool& found) {
     return r ? modeRowJson(*r) : Json();
 }
 
-Json bandPlanFor(double hz) {
-    Json arr = Json::array();
+namespace {
+Json bandJson(const bandplan::Plan& p, const bandplan::Band& b, double hz) {
+    Json j = Json::object();
+    j.setStr("plan", p.name);
+    j.setStr("plan_id", p.id);
+    if (!p.region.empty()) j.setStr("region", p.region);
+    if (p.ituRegion > 0) j.setNum("itu_region", p.ituRegion);
+    j.setStr("band", b.name);
+    j.setStr("service", b.service);
+    j.setNum("start_mhz", b.startHz / 1e6);
+    j.setNum("end_mhz", b.endHz / 1e6);
+    if (b.stepHz > 0) j.setNum("channel_step_khz", b.stepHz / 1e3);
+    if (b.bandwidthHz > 0) j.setNum("channel_width_khz", b.bandwidthHz / 1e3);
+    bandplan::Channel ch;
+    if (b.channelAt(hz, ch)) { j.setStr("nearest_channel", ch.label.empty() ? std::to_string(ch.number) : ch.label); j.setNum("channel_centre_mhz", ch.centreHz / 1e6); }
+    if (!b.modes.empty()) { Json m = Json::array(); for (const std::string& s : b.modes) m.push(Json::string(s)); j.set("suggested_modes", m); }
+    if (!b.note.empty()) j.setStr("note", b.note.size() > 200 ? b.note.substr(0, 200) + "..." : b.note);
+    return j;
+}
+
+std::string lowerAscii(std::string s) {
+    for (char& ch : s) ch = (char)std::tolower((unsigned char)ch);
+    return s;
+}
+
+// a built-in plan by id ("pl") or by country code ("PL", "uk")
+const bandplan::Plan* builtinPlan(const std::string& want) {
+    const std::string w = lowerAscii(want);
+    for (const bandplan::Plan& p : bandplan::builtinPlans()) if (lowerAscii(p.id) == w) return &p;
+    for (const bandplan::Plan& p : bandplan::builtinPlans())
+        for (const std::string& cc : p.countries) if (lowerAscii(cc) == w) return &p;
+    return nullptr;
+}
+} // namespace
+
+Json bandPlanAt(ToolCtx& c, double hz, const std::string& want) {
+    std::string id = want, source = "argument";
+    if (id.empty()) { id = c.host.bandPlanId(); source = "settings"; }
+    if (id.empty()) {
+        static const bandplan::Registry reg;
+        const std::string loc = bandplan::Registry::localeFromEnv();
+        id = reg.defaultFor(loc, loc);
+        source = "system language";
+    }
+    const bandplan::Plan* plan = id.empty() || lowerAscii(id) == "none" ? nullptr : builtinPlan(id);
+    Json o = Json::object();
+    o.setNum("frequency_mhz", hz / 1e6);
+    // the user's plan in full; the other plans of one ITU region with identical bands (one template shared by a region) folded into one entry with its plan ids
+    struct Other { const bandplan::Plan* p; const bandplan::Band* b; std::vector<std::string> ids; };
+    Json mine = Json::array();
+    std::vector<Other> other;
+    auto same = [](const bandplan::Band& x, const bandplan::Band& y) { return x.name == y.name && x.service == y.service && x.startHz == y.startHz && x.endHz == y.endHz; };
     for (const bandplan::Plan& p : bandplan::builtinPlans()) {
         for (const bandplan::Band& b : p.bands) {
             if (!b.contains(hz)) continue;
-            Json j = Json::object();
-            j.setStr("plan", p.name);
-            if (!p.region.empty()) j.setStr("region", p.region);
-            j.setStr("band", b.name);
-            j.setStr("service", b.service);
-            j.setNum("start_mhz", b.startHz / 1e6);
-            j.setNum("end_mhz", b.endHz / 1e6);
-            if (b.stepHz > 0) j.setNum("channel_step_khz", b.stepHz / 1e3);
-            if (b.bandwidthHz > 0) j.setNum("channel_width_khz", b.bandwidthHz / 1e3);
-            bandplan::Channel ch;
-            if (b.channelAt(hz, ch)) { j.setStr("nearest_channel", ch.label.empty() ? std::to_string(ch.number) : ch.label); j.setNum("channel_centre_mhz", ch.centreHz / 1e6); }
-            if (!b.modes.empty()) { Json m = Json::array(); for (const std::string& s : b.modes) m.push(Json::string(s)); j.set("suggested_modes", m); }
-            if (!b.note.empty()) j.setStr("note", b.note.size() > 200 ? b.note.substr(0, 200) + "..." : b.note);
-            arr.push(j);
-            if (arr.arr.size() >= 12) return arr;
+            if (plan && &p == plan) { mine.push(bandJson(p, b, hz)); continue; }
+            bool folded = false;
+            for (Other& e : other) if (e.p->ituRegion == p.ituRegion && same(*e.b, b)) { e.ids.push_back(p.id); folded = true; break; }
+            if (!folded) other.push_back({&p, &b, {p.id}});
         }
     }
-    return arr;
+    if (plan) {   // drop what the user's plan says too, then the user's own ITU region first
+        other.erase(std::remove_if(other.begin(), other.end(), [&](const Other& e) {
+            for (const bandplan::Band& b : plan->bands) if (b.contains(hz) && same(b, *e.b)) return true;
+            return false;
+        }), other.end());
+        std::stable_sort(other.begin(), other.end(), [&](const Other& x, const Other& y) { return (x.p->ituRegion == plan->ituRegion) > (y.p->ituRegion == plan->ituRegion); });
+    }
+    Json others = Json::array();
+    for (const Other& e : other) {
+        if (others.arr.size() >= 12) break;
+        Json j = bandJson(*e.p, *e.b, hz);
+        if (e.ids.size() > 1) {
+            Json ids = Json::array();
+            for (const std::string& i : e.ids) ids.push(Json::string(i));
+            j.set("plan_ids", ids);   // the same band in each of these plans; "plan" names the first
+        }
+        others.push(j);
+    }
+    if (plan) {
+        Json pj = Json::object();
+        pj.setStr("id", plan->id);
+        pj.setStr("name", plan->name);
+        if (plan->ituRegion > 0) pj.setNum("itu_region", plan->ituRegion);
+        pj.setStr("chosen_by", source);
+        o.set("plan", pj);
+        o.set("bands", mine);
+        if (!others.arr.empty()) o.set("other_plans", others);
+        if (mine.arr.empty())
+            o.setStr("note", "No band of the " + plan->name + " plan covers this frequency (the plans list broadcast, ham, airband, marine, ISM and similar bands, "
+                             "not every allocation). other_plans says what other countries use it for; that does not apply here.");
+    } else {
+        o.set("bands", others);
+        std::string why = lowerAscii(id) == "none" ? "The user chose no band plan" : id.empty() ? "The user's band plan is not known" : "'" + id + "' is not a built-in band plan";
+        o.setStr("note", why + ", so these entries come from every country's plan. Plans of different ITU regions disagree (70 cm is 430-440 MHz in region 1, "
+                       "420-450 MHz in region 2): use the entry for the user's country, or ask again with plan set to its code (e.g. \"de\", \"us\").");
+    }
+    return o;
 }
 
 std::string guideText() {

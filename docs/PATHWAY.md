@@ -2776,3 +2776,27 @@ First test against a real SimTX: it connected, then dropped after 3 s with SimTX
 ## 2026-12-08 DRM smoothness limits after the AAC section fix
 
 `drm_smooth` failed on two cases after the section coding fix. A 200-seed comparison with `integ-52` showed no difference beyond sampling noise, so the fixed seed was a bad draw for the new stream. Set the two cases' limits again by the test's 1.5-times rule (docs/DRM-AUDIT.md). A first attempt (running them over 300 s) did not work and was reverted.
+
+## 2026-12-08 5.2 overnight wrap-up (not released)
+
+- Merged: KiwiSDR fake-server fix (Windows) and the swarm pairing race (token saved before OK; also in 5.1).
+- Mode search click-through run hidden on macOS: about 2,300 queries in each of the new and classic interfaces, no crash; stopped by a 240 s limit, not run to the end.
+- Not released: full tests not finished, Skywave engine not in the packages (feat52-engine is local only), SKYWAVE_DEFAULT_SERVER not set, Windows/Linux engine untested, version still 5.1.
+
+## 2026-12-08 Click-through test of the real app (feat52-uidrive)
+
+CI now drives the app itself: every mode, every search box and the main buttons, failing on a crash, hang or broken control (docs/UI-DRIVE.md). It runs in the CI workflow (Linux; macOS on tags, nightly and on request) and on the shipped packages in release.yml. Found and fixed: the Antenna designer abort, four modes that could not be selected, a passive radar freeze, a crash on a channel wider than the capture, and a Direction finder freeze when a Dual AD9361 board is not there. The reported mode-search crash was reproduced; integ-52 already had its fix. Passed on Linux and macOS from source at 19c9ad644, on the Linux packages at 19c9ad644 and on the Windows package at 365aa5b42. Not run: the macOS packages, because the Intel disk image fails with "No space left on device" (runs 47928682088 and 47957717185, cause not established), which also skips the macOS start check. The per-run time limit went from 2400 s to 3000 s (not run since).
+
+## 2026-12-08 - mode search crash in 5.1 (#854, #863)
+Cause: four mode table rows had no subtitle, and 5.1's tr(nullptr) returned null. Already fixed on integ-52 by 4f1507696; added a test that tr(nullptr) stays empty (Linux CI).
+
+## 2026-12-08: the four new 5.2 test failures
+
+- mcp: real fault. The DC spike rule took up to 12 kHz as the spike and swallowed the 10 kHz DRM signal on the centre. Fixed; macOS run 47984033103 passed.
+- iq_modes, tdscdma, ft4: no code change. Linux run 47984039379: iq_modes and the tdscdma row passed; ft4 failed "neg" this time ("snr" in the 5.2 full run), so that row varies between runs. v5.1 on the same runner read +6.0 dB on the ATSC centre bin of the clean signal, the same figure that failed 5.2.
+
+## 2026-12-08: contributor pull requests and SDRplay low-IF rates (fix52-prs)
+- Merged #857, #858, #859, #861, #862; cherry-picked the signed-off commit of #855.
+- AVS+: decoder contexts are capped at 8 per library; unknown profiles must appear twice.
+- #860: low-IF output rates are 1 / 0.5 MS/s (450 kHz, by filter) and 2 MS/s (1620, 2048 kHz).
+- #857 adapted: the 5.2 recorder splits into numbered files at the size cap instead of stopping, so the server no longer reports a cap stop.

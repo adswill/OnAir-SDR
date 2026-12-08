@@ -95,6 +95,9 @@ public:
     virtual int handleMcp(const std::string& /*method*/, const std::string& /*body*/, std::string& /*out*/) { return 0; }
     // true: this server carries nothing but /mcp (every /api/v1 path and the page answer 404). Used by the separate MCP listener.
     virtual bool mcpOnly() const { return false; }
+    // The user's band plan for the AI assistant's band plan answers (docs/MCP.md): a built-in plan id ("pl", "us", ...) or a country code, "none" for
+    // none, "" when the host has no setting (the MCP server then goes by the system language and region).
+    virtual std::string bandPlanId() { return std::string(); }
 };
 
 class RemoteApiServer {

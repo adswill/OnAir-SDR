@@ -307,6 +307,12 @@ static sp::Bw_MHzT sdrplayBandwidth(double channelHz, double filterHz, double ra
     return sp::ifBandwidth(channelHz, filterHz, rate, offCentreHz);
 }
 
+// The engine tunes a narrow-channel mode this far above the channel (engine_tune.cpp): the IF filter must hold the channel there
+static double tuneOffsetHz(const TuneSettings& s) {
+    const auto it = s.radio.find("tune_offset_hz");
+    return it != s.radio.end() ? atof(it->second.c_str()) : 0;
+}
+
 // ------------------------------------------------------------------ the source
 
 // the radios OnAir has open: GetDevices() no longer lists those, so a rescan while streaming keeps them from this list
@@ -406,7 +412,9 @@ protected:
             double fs = std::max(2e6, want * dec);
             scan_ = s.scanMode;   // a scanner wants the widest hop: zero IF (the only mode with the 8 MHz filter); the user's low-IF choice returns when the radio is opened normally
             const std::string lowIf = scan_ ? std::string("zero") : radioOption(s, "lowif", "zero");
-            const sp::LowIfPlan plan = sp::lowIfPlan(lowIf == "450" ? 450 : lowIf == "1620" ? 1620 : lowIf == "2048" ? 2048 : 0, want, sp::BW_0_200);
+            // at 450 kHz the filter sets the output rate (issue #860), so it is chosen here and stays until the next start
+            const sp::Bw_MHzT ifBw = lowIf != "450" ? sp::BW_0_200 : want > 500e3 + 1 ? sp::BW_0_600 : sdrplayBandwidth(s.bandwidthMhz * 1e6, s.basebandFilterHz, want, tuneOffsetHz(s));
+            const sp::LowIfPlan plan = sp::lowIfPlan(lowIf == "450" ? 450 : lowIf == "1620" ? 1620 : lowIf == "2048" ? 2048 : 0, want, ifBw);
             lowIfBw_ = sp::BW_Undefined;
             if (plan.ifType != sp::IF_Zero) {
                 fs = plan.fsHz; dec = plan.decimation; lowIfBw_ = plan.bw;
@@ -433,16 +441,15 @@ protected:
             } else if ((dev_.hwVer == sp::kRspDx || dev_.hwVer == sp::kRspDxR2) && params_->devParams) {
                 params_->devParams->rspDxParams.antennaSel = port_ == 2 ? sp::RspDx_ANTENNA_C : port_ == 1 ? sp::RspDx_ANTENNA_B : sp::RspDx_ANTENNA_A;
             }
-            rate_ = fs / dec;
+            rate_ = plan.ifType != sp::IF_Zero ? plan.outRate : fs / dec;
             requested_ = s.sampleRate;
             checkRate(s.sampleRate, err);
         }
-        double offHz = 0;   // the engine tunes a narrow-channel mode this far above the channel (engine_tune.cpp): the IF filter must hold the channel there
-        { auto it = s.radio.find("tune_offset_hz"); if (it != s.radio.end()) offHz = atof(it->second.c_str()); }
+        const double offHz = tuneOffsetHz(s);
         sp::Bw_MHzT bw = sdrplayBandwidth(s.bandwidthMhz * 1e6, s.basebandFilterHz, rate_, offHz);
         if (lowIfBw_ != sp::BW_Undefined) {   // a low IF mode accepts only its own filters
             if (lowIfBw_ == sp::BW_1_536) bw = sp::BW_1_536;
-            else if (lowIfBw_ == sp::BW_0_600 || (int)lowIfBw_ <= 600) bw = (int)bw > 600 ? sp::BW_0_600 : bw;
+            else if ((int)lowIfBw_ <= 600) bw = lowIfBw_;
             else bw = (int)bw < 5000 ? sp::BW_5_000 : bw;
         }
         if (scan_ && lowIfBw_ == sp::BW_Undefined) bw = sp::BW_8_000;   // scan mode: the widest analogue filter, the whole 8 MHz is one hop

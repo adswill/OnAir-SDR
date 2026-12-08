@@ -46,6 +46,7 @@ public:
     std::string statusJson() override;
     bool metrics(dect2::apipol::Metrics& m) override;
     std::string devicesJson() override;
+    std::string bandPlanId() override;   // the settings key band_plan (docs/headless-server.md)
     std::string modesJson() override;
     std::string telemetryJson(uint64_t& seq) override;
     std::string panelJson(uint64_t& seq);   // the mode's web panel (dect2::webschema::panelJson), built once per new telemetry report; "null" when not running
@@ -121,7 +122,10 @@ private:
     std::string telJson_ = "{\"running\":false,\"available\":false}";
     uint64_t telSeq_ = 0;
     std::string recPath_;                   // the IQ recording running now (under mu_), empty: none
-    double recStart_ = 0;
+    std::string recLast_;                   // the last recording that ended, as JSON (under mu_), empty: none since the start
+    std::string recEndReason() const;
+    std::string recObject(const std::string& reason) const;
+    void recFinish();
     dect2::RxTelemetry rxSnap_;             // the latest report, for the web panel (built on demand under snapMu_)
     uint64_t rxSnapSeq_ = 0, panelSeq_ = 0;
     std::string panelJson_;

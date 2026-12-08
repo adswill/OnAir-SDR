@@ -162,6 +162,7 @@ bool tpsDecode(const uint8_t bits[68], Params& p, int& frameIdx, bool& odd, int 
 }
 
 // ============================================================================ constellation (4.3.5)
+// Follows GNU Radio gr-dtv/lib/dvbt/dvbt_map_impl.cc (Copyright Free Software Foundation, Inc., GPL-3.0-or-later).
 void constellation(int mod, int hier, std::vector<cf32>& pts) {
     const int m = bitsPerCell(mod);
     const int size = 1 << m, alpha = alphaOf(hier);

@@ -10,7 +10,7 @@
 set -u
 [ $# -ge 3 ] || { sed -n 2,10p "$0"; exit 2; }
 APP=$1; OUT=$2; shift 2
-LIMIT=${UI_DRIVE_TIMEOUT:-2400}   # seconds per run
+LIMIT=${UI_DRIVE_TIMEOUT:-3000}   # seconds per run; the buttons run has taken 2224 s on the Linux arm64 package
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) native() { cygpath -w "$1"; } ;; *) native() { printf '%s' "$1"; } ;; esac
 failed=""
