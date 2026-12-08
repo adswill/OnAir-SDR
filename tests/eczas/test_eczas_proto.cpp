@@ -17,7 +17,8 @@ static int fails = 0;
     } while (0)
 
 int main() {
-    // CRC matches sp5wwp/e-Czas main.c (poly 0x07, init 0)
+    // CRC-8, poly 0x07, init 0: the check value of "123456789" is 0xF4
+    CHECK(crc8Poly07((const uint8_t*)"123456789", 9) == 0xF4, "crc check value");
     CHECK(crc8Poly07((const uint8_t*)"\x00\x00\x00\x00\x00", 5) == 0, "crc empty");
 
     const uint32_t periods = 86400 / 3; // one day after epoch

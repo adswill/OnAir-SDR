@@ -1,19 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Decode e-Czas time packets from discriminator WAV recordings (scratchpad/eczas_recordings/).
-#include "dect2/eczas/eczas_rx.h"
+// Decode e-Czas time packets from audio WAV recordings (scratchpad/eczas_recordings/).
 #include "dect2/eczas/eczas_live.h"
 #include "dect2/eczas/eczas_tel.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <ctime>
 #include <fstream>
 #include <string>
 #include <vector>
-
-using namespace dect2::eczas;
 
 static int fails = 0;
 #define CHECK(c, ...)                                                                                                  \
@@ -56,22 +52,8 @@ static bool loadWavMono16(const std::string& path, std::vector<int16_t>& pcm, do
     }
 }
 
-static std::string formatUtc(int64_t utcSec) {
-    std::time_t t = (std::time_t)utcSec;
-    std::tm gt{};
-#if defined(_WIN32)
-    gmtime_s(&gt, &t);
-#else
-    gmtime_r(&t, &gt);
-#endif
-    char buf[64];
-    std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d %02d:%02d:%02d UTC", gt.tm_year + 1900, gt.tm_mon + 1, gt.tm_mday, gt.tm_hour,
-                  gt.tm_min, gt.tm_sec);
-    return buf;
-}
-
 // The streaming receiver the app uses on the same recording (audio input, carrier at 1 kHz): the time packets must agree with the signal time of the
-// recording (the stamps of two packets differ by the time between them), carry the Polish offset of the season, and be more than the first chain finds.
+// recording (the stamps of two packets differ by the time between them), carry the Polish offset of the season, and be at least as many as stated.
 static void checkLive(const std::vector<int16_t>& pcm, double rate, const char* name, size_t minPackets, int tz) {
     using namespace dect2;
     EczasLiveReceiver rx;
@@ -120,27 +102,5 @@ int main() {
         if (loadWavMono16(p, pcm, rate)) checkLive(pcm, rate, base, std::string(base) == "224k_1836" ? 3 : 25, 2);
         else printf("%s: not found, skipped\n", p.c_str());
     }
-    const std::string wav = std::string(DECT2_SOURCE_DIR) + "/scratchpad/eczas_recordings/224k_2102.wav";
-    std::vector<int16_t> pcm;
-    double rate = 0;
-    if (!loadWavMono16(wav, pcm, rate)) {
-        printf("%s: not found, skipped\n", wav.c_str());
-        return 0;
-    }
-    printf("loaded %s: %.0f Hz, %zu samples (%.1f s)\n", wav.c_str(), rate, pcm.size(), pcm.size() / rate);
-
-    const auto pkts = eczasDecodeRecording(pcm.data(), pcm.size(), rate);
-    CHECK(!pkts.empty(), "no time packet decoded");
-    if (pkts.empty()) return fails ? 1 : 0;
-
-    const EczasRxPacket& p = pkts[0];
-    CHECK(p.time.status == DecodeStatus::CrcOk, "status %d", (int)p.time.status);
-    CHECK(p.time.timeMarker == kTimeMarker, "marker 0x%x", p.time.timeMarker);
-    printf("decoded %zu packet(s); first utcSec=%lld (%s), TZ +%d h, periods3s=%u\n", pkts.size(), (long long)p.time.utcSec,
-           formatUtc(p.time.utcSec).c_str(), p.time.tzHours, p.time.periods3s);
-    printf("raw frame:");
-    for (int i = 0; i < kFrameBytes; i++) printf(" %02X", p.frame[i]);
-    printf("\n");
-
     return fails ? 1 : 0;
 }
