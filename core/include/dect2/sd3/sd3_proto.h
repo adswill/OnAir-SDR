@@ -111,6 +111,8 @@ struct GvarBlock {
     int id = -1, wordCount = 0, wordSize = 0, count = 0;
     bool crcOk = false;
 };
+constexpr int kGvarPreambleBits = 10032;                              // the synchronisation code before every block; its last 64 bits are kGvarSync
+std::vector<uint8_t> gvarPreambleBits();                              // one bit per element
 void gvarScramble(uint8_t* frame);                                   // the same in both directions, byte 8 on
 GvarBlock gvarHeader(const uint8_t* frame);                          // the triple header at 8, 38, 68: the CRC-good copy, else a majority vote
 int gvarCounter(const uint8_t* frame);                               // the line counter of a picture block, -1 when above the full disk

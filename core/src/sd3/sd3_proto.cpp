@@ -424,6 +424,16 @@ void buildUhritCadu(int scid, int vcid, uint32_t counter, const std::vector<uint
 
 // ---- GVAR -----------------------------------------------------------------------------------------------------------------
 
+std::vector<uint8_t> gvarPreambleBits() {
+    std::vector<uint8_t> out((size_t)kGvarPreambleBits);
+    uint16_t sh = 0b101001110110101;
+    for (auto& b : out) {
+        b = (uint8_t)(((sh >> 14) ^ (sh >> 7)) & 1);
+        sh = (uint16_t)(sh << 1 | b);
+    }
+    return out;
+}
+
 void gvarScramble(uint8_t* f) {
     static const std::vector<uint8_t> tab = [] {
         std::vector<uint8_t> t((size_t)kGvarBytes);

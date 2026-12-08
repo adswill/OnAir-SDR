@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// Pictures from the downlinks with no error correction (FY-2 S-VISSR, GOES GVAR) at weak signals: how many scan lines arrive and
+// how close they are to what was sent, through a receiver with a tuning error, drift, phase noise and a clock error.
+// ONAIR_SATWEAK_BENCH=1 prints the whole table (every Es/N0 and condition) and checks nothing.
+#include "satweak_scene.h"
+#include "dect2/fygeo/fygeo_gen.h"
+#include "dect2/fygeo/fygeo_proto.h"
+#include "dect2/fygeo/fygeo_rx.h"
+#include "dect2/fygeo/fygeo_tel.h"
+#include "dect2/sd3/sd3_gen.h"
+#include "dect2/sd3/sd3_proto.h"
+#include "dect2/sd3/sd3_rx.h"
+#include "dect2/wxsat/wxsat_tel.h"
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+using namespace dect2;
+using namespace satweak_test;
+
+struct Cond { const char* name; double cfoHz, driftHzPerS, linewidthHz, clockPpm; };
+static const Cond kClean{"clean", 0, 0, 0, 0};
+static const Cond kRough{"rough (11 kHz, 30 Hz/s, 20 Hz PN, 25 ppm)", 11000, 30, 20, 25};
+static const Cond kOff{"off-centre (+170 kHz, -15 Hz/s, -25 ppm)", 170000, -15, 10, -25};
+
+static int fails = 0;
+#define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
+
+// ---------------------------------------------------------------- FY-2 S-VISSR
+constexpr int kFirst = 1200;
+
+static float fyValue(int ch, float x, float y) { return scene(x, y, fygeo::kSvissrIrWidth, ch); }
+
+static void fyPicture(int line, uint8_t* a, uint8_t* b, uint8_t* c, uint8_t* d, uint8_t* vis) {
+    uint8_t* ir[4] = {a, b, c, d};
+    for (int k = 0; k < 4; k++)
+        for (int x = 0; x < fygeo::kSvissrIrWidth; x++) ir[k][x] = (uint8_t)std::lround(fyValue(k, (float)x, (float)line) * 255);
+    for (int r = 0; r < 4; r++)
+        for (int x = 0; x < fygeo::kSvissrVisWidth; x++)
+            vis[(size_t)r * fygeo::kSvissrVisWidth + x] = (uint8_t)std::lround(fyValue(0, x * 0.25f, line + r * 0.25f) * 255);
+}
+
+struct FyResult { Score ir, vis; uint64_t frames = 0; };
+
+static FyResult runFy(double esn0, const Cond& c, int lines) {
+    const double rate = 2.4e6;
+    SvissrGenConfig g;
+    g.rate = rate; g.snrDb = esn0; g.cfoHz = c.cfoHz; g.sroPpm = c.clockPpm;
+    g.firstLine = kFirst; g.lines = lines; g.picture = fyPicture;
+    SvissrGenerator gen(g);
+    FygeoReceiver rx;
+    rx.setLink(kFy2Svissr);
+    rx.setBlocking(true);
+    rx.configure(rate);
+    Impair imp;
+    imp.rate = rate; imp.driftHzPerS = c.driftHzPerS; imp.linewidthHz = c.linewidthHz;
+    // half a second to settle, then `lines` whole frames, and a little more so that the last one is out of the receiver
+    const double frameSec = (fygeo::kSvissrPreamble + fygeo::kSvissrFrameBits) / 660e3;
+    const size_t total = (size_t)(rate * (frameSec * lines + 0.15));
+    std::vector<cf32> buf(65536);
+    for (size_t at = 0; at < total;) {
+        const size_t n = std::min(buf.size(), total - at);
+        gen.generate(buf.data(), n);
+        imp.apply(buf.data(), n);
+        rx.feed(buf.data(), n);
+        at += n;
+    }
+    FygeoTelemetry t;
+    rx.telemetry(t, ~0ull);
+    FyResult r;
+    r.frames = t.blocksOk;
+    r.ir.wanted = r.vis.wanted = lines;
+    for (const auto& p : t.products) {
+        std::lock_guard<std::mutex> lk(p->mu);
+        const bool isIr = p->name.find("IR1") != std::string::npos, isVis = p->name.find("VIS") != std::string::npos;
+        if (isIr)
+            for (int y = kFirst; y < kFirst + lines && y < p->h; y++) {
+                if (!p->rowDone[(size_t)y]) continue;
+                std::vector<uint8_t> truth((size_t)fygeo::kSvissrIrWidth);
+                for (int x = 0; x < fygeo::kSvissrIrWidth; x++) truth[(size_t)x] = (uint8_t)std::lround(fyValue(0, (float)x, (float)y) * 255);
+                r.ir.add(p->pix.data() + (size_t)y * p->w, truth);
+            }
+        if (isVis)
+            for (int y = 2 * kFirst; y < 2 * (kFirst + lines) && y < p->h; y++) {
+                if (!p->rowDone[(size_t)y]) continue;
+                std::vector<uint8_t> truth((size_t)p->w);
+                const int line = y / 2, r0 = 2 * (y % 2);
+                for (int x = 0; x < p->w; x++) {
+                    double s = 0;
+                    for (int dy = 0; dy < 2; dy++)
+                        for (int dx = 0; dx < 2; dx++) s += std::lround(fyValue(0, (2 * x + dx) * 0.25f, line + (r0 + dy) * 0.25f) * 255);
+                    truth[(size_t)x] = (uint8_t)std::lround(s / 4);
+                }
+                r.vis.add(p->pix.data() + (size_t)y * p->w, truth);
+            }
+    }
+    return r;
+}
+
+// ---------------------------------------------------------------- GOES GVAR
+constexpr int kGvarRow0 = 600;   // where in the disc the test scan lines lie
+
+static uint16_t gvarPicture(int ch, int y, int x) {
+    if (ch == 4) return (uint16_t)std::lround(scene(x * 0.25f, kGvarRow0 + y * 0.25f, kGvarIrWidth, 0) * 1023);
+    return (uint16_t)std::lround(scene((float)x, kGvarRow0 + y * 0.5f, kGvarIrWidth, ch) * 1023);
+}
+
+struct GvarResult { Score ir, vis; uint64_t blocksOk = 0, blocksBad = 0; };
+
+static GvarResult runGvar(double esn0, const Cond& c, int scans) {
+    const double rate = 6e6;
+    Sd3GenConfig g;
+    g.profile = kSd3Gvar; g.rate = rate; g.snrDb = esn0; g.cfoHz = c.cfoHz; g.driftHzPerS = c.driftHzPerS; g.clockPpm = c.clockPpm;
+    g.gvarPicture = gvarPicture;
+    Sd3Generator gen(g);
+    Sd3Receiver rx(kSd3Gvar);
+    rx.setBlocking(true);
+    rx.configure(rate);
+    Impair imp;
+    imp.rate = rate; imp.linewidthHz = c.linewidthHz;
+    const double blockSec = (kGvarPreambleBits - 64 + kGvarBytes * 8) / 2.11e6;
+    const size_t total = (size_t)(rate * (blockSec * 12 * scans + 0.05));
+    std::vector<cf32> buf(65536);
+    for (size_t at = 0; at < total;) {
+        const size_t n = std::min(buf.size(), total - at);
+        gen.generate(buf.data(), n);
+        imp.apply(buf.data(), n);
+        rx.feed(buf.data(), n);
+        at += n;
+    }
+    rx.flush();
+    Sd3Telemetry t;
+    rx.telemetry(t, ~0ull);
+    GvarResult r;
+    r.blocksOk = t.blocksOk;
+    r.blocksBad = t.blocksBad;
+    r.ir.wanted = scans;
+    r.vis.wanted = 2 * scans;
+    if (t.image2)
+        for (int s = 0; s < scans && s < (int)t.image2->line.size(); s++) {
+            const auto& ln = t.image2->line[(size_t)s];
+            if (!ln) continue;
+            std::vector<uint8_t> truth((size_t)kGvarIrWidth / 2);
+            for (int i = 0; i < kGvarIrWidth / 2; i++) truth[(size_t)i] = (uint8_t)(gvarPicture(0, s * 2, i * 2) >> 2);
+            r.ir.add(ln->px.data(), truth);
+        }
+    if (t.image)
+        for (int y = 0; y < 2 * scans && y < (int)t.image->line.size(); y++) {
+            const auto& ln = t.image->line[(size_t)y];
+            if (!ln) continue;
+            std::vector<uint8_t> truth((size_t)kGvarIrWidth);
+            const int scan = y / 2, l0 = 4 * (y % 2);
+            for (int i = 0; i < kGvarIrWidth; i++) {
+                double s = 0;
+                for (int dy = 0; dy < 4; dy++)
+                    for (int dx = 0; dx < 4; dx++) s += gvarPicture(4, scan * 8 + l0 + dy, i * 4 + dx);
+                truth[(size_t)i] = (uint8_t)std::min(255.0, s / 16 / 4);
+            }
+            r.vis.add(ln->px.data(), truth);
+        }
+    return r;
+}
+
+static void fyRow(double esn0, const Cond& c, const FyResult& r) {
+    printf("S-VISSR  Es/N0 %5.1f dB  %-44s IR rows %3d/%-3d PSNR %5.1f dB   VIS rows %3d PSNR %5.1f dB\n", esn0, c.name, r.ir.rows, r.ir.wanted, r.ir.psnr(), r.vis.rows, r.vis.psnr());
+    fflush(stdout);
+}
+static void gvarRow(double esn0, const Cond& c, const GvarResult& r) {
+    printf("GVAR     Es/N0 %5.1f dB  %-44s IR rows %3d/%-3d PSNR %5.1f dB   VIS rows %3d PSNR %5.1f dB  (blocks %llu ok %llu bad)\n", esn0, c.name, r.ir.rows, r.ir.wanted, r.ir.psnr(),
+           r.vis.rows, r.vis.psnr(), (unsigned long long)r.blocksOk, (unsigned long long)r.blocksBad);
+    fflush(stdout);
+}
+
+int main() {
+    const bool bench = std::getenv("ONAIR_SATWEAK_BENCH") != nullptr;
+    if (bench) {
+        for (const Cond& c : {kClean, kRough, kOff})
+            for (double e : {-6.0, -4.0, -2.0, 0.0, 2.0, 3.0, 5.0, 8.0, 12.0}) fyRow(e, c, runFy(e, c, 14));
+        for (const Cond& c : {kClean, kRough, kOff})
+            for (double e : {-4.0, -2.0, 0.0, 2.0, 3.0, 5.0, 8.0, 12.0}) gvarRow(e, c, runGvar(e, c, 5));
+        return 0;
+    }
+    return fails ? 1 : 0;
+}

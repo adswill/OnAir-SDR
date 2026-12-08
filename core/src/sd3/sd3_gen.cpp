@@ -140,8 +140,12 @@ struct Sd3Generator::Impl {
         std::vector<uint8_t> f((size_t)kGvarBytes);
         for (int id : order) {
             auto pix = [](int ch, int y, int x) -> uint16_t { return (uint16_t)((((x / (ch == 4 ? 80 : 20)) ^ (y / (ch == 4 ? 8 : 2))) * 7 + ch * 31) & 0x3FF); };
-            gvarBuildFrame(id, line, pix, 90, f.data());
-            auto b = bitsOf(f, kGvarBytes * 8);
+            if (c.gvarPicture) gvarBuildFrame(id, line, c.gvarPicture, 90, f.data()); else gvarBuildFrame(id, line, pix, 90, f.data());
+            // as on the air: 10032 bits of the synchronisation PN sequence lead every block; its last 64 are the frame's first 8 bytes
+            auto b = gvarPreambleBits();
+            b.resize(b.size() - 64);
+            const auto d8 = bitsOf(f, kGvarBytes * 8);
+            b.insert(b.end(), d8.begin(), d8.end());
             for (auto d : b) { const int cur = (d ^ 1) ^ nrz; nrz = cur; pushSym(cur ? 1.f : -1.f, 0); }
         }
         line = (line + 1) % 1300;
