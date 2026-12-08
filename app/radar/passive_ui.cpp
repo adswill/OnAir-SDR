@@ -61,6 +61,11 @@ std::string illString() {
     for (const Illuminator& i : S.ill) { snprintf(b, sizeof b, "%s|%.6f|%.6f|%.4f;", i.name.c_str(), i.lat, i.lon, i.mhz); s += b; }
     return s;
 }
+// typed, saved or loaded: a latitude past a pole is held there and a longitude is wrapped, so the map never gets an absurd position
+void tidyTx() {
+    S.txLat = std::isfinite(S.txLat) ? std::clamp(S.txLat, -90.0, 90.0) : 0.0;
+    S.txLon = std::isfinite(S.txLon) ? std::remainder(S.txLon, 360.0) : 0.0;
+}
 void load() {
     if (S.loaded) return;
     S.loaded = true;
@@ -69,6 +74,7 @@ void load() {
     S.mhz = (float)p.getD("prMhz", 98.0); S.taps = std::clamp((int)p.getI("prTaps", 12), 4, 32);
     S.lockTuned = p.getB("prLock", false); S.nlms = p.getB("prNlms", false);
     S.txLat = p.getD("prTxLat", 0); S.txLon = p.getD("prTxLon", 0); S.txSet = p.getB("prTxSet", false);
+    tidyTx();
     const std::string c = p.getS("prIll", "");
     size_t pos = 0;
     while (pos < c.size()) {
@@ -206,7 +212,7 @@ void localMap(float w, float h) {
     ext = std::min(ext, 300e3);
     const float s = (float)(std::min(w, h) / 2 / ext);
     const ImVec2 c(p0.x + w / 2, p0.y + h / 2);
-    auto xy = [&](LatLon p) { double dl2 = p.lon - rx.lon; while (dl2 > 180) dl2 -= 360; while (dl2 < -180) dl2 += 360; return ImVec2(c.x + (float)(dl2 * mE) * s, c.y - (float)((p.lat - rx.lat) * mN) * s); };
+    auto xy = [&](LatLon p) { const double dl2 = std::remainder(p.lon - rx.lon, 360.0); return ImVec2(c.x + (float)(dl2 * mE) * s, c.y - (float)((p.lat - rx.lat) * mN) * s); };
     for (int i = 1; i <= 2; i++) dl->AddCircle(c, (float)(ext * i / 2 * s), IM_COL32(50, 54, 58, 255), 48);
     dl->AddText(ImVec2(p0.x + 4, p0.y + 2), IM_COL32(220, 222, 224, 255), "N");
     int idx = 0;
@@ -241,7 +247,7 @@ void illuminatorSection() {
     }
     ImGui::SetNextItemWidth(120 * gUi); ch |= ImGui::InputDouble(tr("Latitude"), &S.txLat, 0, 0, "%.5f");
     ImGui::SetNextItemWidth(120 * gUi); ch |= ImGui::InputDouble(tr("Longitude"), &S.txLon, 0, 0, "%.5f");
-    if (ch) S.txSet = std::fabs(S.txLat) > 1e-6 || std::fabs(S.txLon) > 1e-6;
+    if (ch) { tidyTx(); S.txSet = std::fabs(S.txLat) > 1e-6 || std::fabs(S.txLon) > 1e-6; }
     ImGui::SetNextItemWidth(140 * gUi); ImGui::InputText(tr("Name"), S.name, sizeof S.name);
     ImGui::SameLine();
     if (ImGui::Button(tr("Save")) && S.name[0] && S.txSet) {

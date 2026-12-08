@@ -121,5 +121,15 @@ int main() {
         b2.feed(sum.data(), blk);
         CHECK(b2.channelCount() == 0, "channels not removed");
     }
+    {   // a channel the capture cannot carry (a width far beyond it; WFM on a sound-card rate) is not run: it crashed the receiver thread
+        VfoBank b3; b3.configure(kFs);
+        VfoConfig c; c.id = 7; c.mode = VfoMode::Nfm; c.bandwidthHz = 1e9; b3.setChannels({c});
+        b3.feed(sum.data(), blk);
+        CHECK(!b3.warning(7).empty(), "a channel wider than the capture can carry must be kept with a warning");
+        VfoBank b4; b4.configure(48000);
+        c.mode = VfoMode::Wfm; c.bandwidthHz = 0; b4.setChannels({c});
+        b4.feed(sum.data(), blk);
+        CHECK(!b4.warning(7).empty(), "WFM on a 48 kHz capture must be kept with a warning");
+    }
     return testSummary("vfo");
 }

@@ -270,7 +270,7 @@ std::vector<LatLon> bistaticEllipse(LatLon tx, LatLon rx, double excessM, int po
     const double L = distanceM(tx, rx);
     if (excessM <= 0 || L <= 0 || points < 8) return out;
     // local tangent plane at the mid point (east, north), good to ~0.1 % at 100 km
-    double dlon = rx.lon - tx.lon; while (dlon > 180) dlon -= 360; while (dlon < -180) dlon += 360;
+    const double dlon = std::remainder(rx.lon - tx.lon, 360.0);   // not a loop: 1e30 - 360 is still 1e30
     LatLon mid{(tx.lat + rx.lat) / 2, tx.lon + dlon / 2};
     const double mN = kEarth * kPi / 180, mE = mN * std::cos(rad(mid.lat));
     const double ex = dlon * mE, ey = (rx.lat - tx.lat) * mN;
