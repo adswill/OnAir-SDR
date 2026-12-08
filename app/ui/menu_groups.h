@@ -104,6 +104,9 @@ inline const MovedItem* movedItems(int& n) {
     n = (int)(sizeof items / sizeof items[0]);
     return items;
 }
+// false: the item is not drawn at all. Skywave needs its engine, which not every installation has.
+inline bool toolOffered(Tool t, bool skywave) { return t != Tool::Skywave || skywave; }
+
 // case-insensitive substring test for the menu's search entry (an empty query matches everything)
 inline bool matchesQuery(const char* label, const char* q) {
     if (!q || !*q) return true;
