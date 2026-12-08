@@ -335,13 +335,20 @@ void txPanelBox(App& a, bool tight) {
     const bool can = !why;
     if (why) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", why); ImGui::PopTextWrapPos(); }
     ImGui::RadioButton(tr("Voice"), &s.txTab, 0); ImGui::SameLine();
-    ImGui::RadioButton("CW", &s.txTab, 1);
-    if (tight) ImGui::SameLine();   // the power slider shares the line
+    ImGui::RadioButton("CW", &s.txTab, 1); ImGui::SameLine();
+    ImGui::RadioButton(tr("Modes"), &s.txTab, 2);
+    if (tight && s.txTab != 2) ImGui::SameLine();   // the power slider shares the line
     const float maxW = (float)sw::limitsFor(txHz(a)).maxPowerW;
     float p = std::min((float)s.setup.powerW, maxW);
     ImGui::SetNextItemWidth(-1);
     if (ImGui::SliderFloat("##skypower", &p, 1, maxW, "%.0f W", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp)) s.setup.powerW = p;
     if (ImGui::IsItemDeactivatedAfterEdit()) { save(); if (!s.demo) sw::Client::instance().configure(s.setup); }
+    if (s.txTab == 2) {   // no push-to-talk here: space only types
+        pttHold(a, false); keyHold(a, false);
+        txModesBox(a, can);
+        heardAt(tight);
+        return;
+    }
     // Space is the same as holding the button, from a fresh press outside a text field
     static bool space = false;
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false) && !ImGui::GetIO().WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) space = true;
@@ -380,17 +387,6 @@ void txPanelBox(App& a, bool tight) {
     }
     if (!txMessage().empty()) { ImGui::PushTextWrapPos(0); ImGui::TextColored(t.error, "%s", tr(txMessage().c_str())); ImGui::PopTextWrapPos(); }
     heardAt(tight);
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::BeginCombo("##skymode", tr("Other modes in TX"), ImGuiComboFlags_HeightLarge)) {
-        for (const auto& m : dect2::txModes())
-            if (ImGui::Selectable(m.name)) {
-                stopTx();
-                txapi::selectMode(a, m.id);
-                txapi::setFrequencyMhz(txHz(a) / 1e6);
-                txOpenSkywave();
-            }
-        ImGui::EndCombo();
-    }
 }
 
 void chatAndLog() {

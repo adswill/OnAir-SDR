@@ -4,6 +4,7 @@
 // The transmit panel's pieces for other screens (tx_api.h): thin wrappers over the panel's own state and drawers.
 #include "tx_api.h"
 #include "tx_state.h"
+#include "dect2/skywave/skywave_tx.h"
 #include <cstdio>
 
 using namespace txui;
@@ -97,6 +98,34 @@ bool transmit(App& a) {
     return true;
 }
 void stop(App& a, const char* why) { stopTx(a, ui(), why ? why : "by the user"); txArm(ui(), false); }
+
+bool sendSkywave(App& a, TxRequest r, double powerW, std::string& err) {
+    TxUi& s = ui();
+    const TxModeSpec* m = txModeById(r.modeId);
+    if (!m) return false;
+    if (s.session.running() || s.pendingStart || s.schedArmed) { err = "Already transmitting"; return false; }
+    if (r.modeId == "kait") r.file = kaitPictureFile(r.file);
+    s.error.clear();
+    if (!s.session.start(dect2::skywave::makeSkywaveTxSink(r, powerW), r, {}, err)) return false;
+    s.sessionOut = tr("Sending into Skywave");
+    s.radioName = "Skywave";
+    s.modeName = m->name;
+    s.freqSent = r.tune.centerHz;
+    s.sessionDry = true;   // no radio: txTick tidies up when it ends
+    s.sessionFile = false;
+    s.carrierOnly = false;
+    s.startedAt = ImGui::GetTime();
+    s.current = TxUi::Sent();
+    s.current.mode = m->name;
+    s.current.mhz = r.tune.centerHz / 1e6;
+    s.current.what = r.text.substr(0, 40);
+    s.wasRunning = true;
+    a.engine.log(std::string("transmit into Skywave: ") + m->name);
+    return true;
+}
+bool skywaveSending() { return ui().session.running() && ui().radioName == "Skywave"; }
+double skywaveSeconds() { return ui().session.stats().seconds; }
+std::string lastError() { return ui().error; }
 
 void drawFlow(App& a) {
     const Ctx c = ctx(a);

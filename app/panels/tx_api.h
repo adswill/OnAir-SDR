@@ -7,6 +7,7 @@
 #pragma once
 #include "../app.h"
 #include "dect2/tx/tx_params.h"
+#include "dect2/tx/tx.h"
 #include <string>
 
 namespace txapi {
@@ -26,6 +27,12 @@ TxState state();
 bool arm(App& a);                                                   // step 1 (a radio as destination); false when nothing can be sent yet
 bool transmit(App& a);                                              // step 2: only when armed (or a test / IQ file); the panel opens the radio next frame
 void stop(App& a, const char* why = "by the user");                 // stops, cancels a schedule, disarms
+
+// One transmission into Skywave from the Skywave screen, on the same transmitter (no radio is opened or claimed)
+bool sendSkywave(App& a, dect2::TxRequest r, double powerW, std::string& err);
+bool skywaveSending();
+double skywaveSeconds();
+std::string lastError();                                            // why the last transmission failed ("" none)
 
 void drawFlow(App& a);                                              // the state line and ARM / TRANSMIT / STOP
 void drawWhatToSend(App& a);                                        // the Simple rows of the chosen mode

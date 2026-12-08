@@ -80,5 +80,6 @@ void mapPanel(App& a, ImVec2 size);
 void skyConditions(bool tight);       // tight: a short window, fewer lines
 void txPanelBox(App& a, bool tight);
 void chatAndLog();
+void txModesBox(App& a, bool can);    // skywave_txmodes.cpp: any other mode, sent from here
 void satellitesPanel(App& a);
 }  // namespace skyui

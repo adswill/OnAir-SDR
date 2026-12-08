@@ -2250,6 +2250,9 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_skywave_link tests/skywave/test_skywave_link.cpp)   # the Skywave engine link; the test is its own fake engine
   target_link_libraries(test_skywave_link PRIVATE dect2core)
   add_test(NAME skywave_link COMMAND test_skywave_link)
+  add_executable(test_skywave_txbox tests/skywave/test_skywave_txbox.cpp)   # every transmit mode from the Skywave box, with nothing typed, has a generator
+  target_link_libraries(test_skywave_txbox PRIVATE dect2core)
+  add_test(NAME skywave_txbox COMMAND test_skywave_txbox)
   add_executable(test_iqstream tests/source/test_iqstream.cpp)   # the IQ stream source against a fake sender on localhost
   target_link_libraries(test_iqstream PRIVATE dect2core)
   add_test(NAME native_iqstream COMMAND test_iqstream)

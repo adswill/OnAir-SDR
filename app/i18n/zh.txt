@@ -12797,7 +12797,6 @@ Highest usable	最高可用频率
 X-ray	X 射线
 Hold to key	按住发报
 Type and press Enter	输入后按回车
-Other modes in TX	在发射页使用其他模式
 Grid square (or click the map)	网格坐标（或点击地图）
 Half-wave dipole	半波偶极天线
 3-element Yagi	三单元八木天线
@@ -12859,3 +12858,8 @@ On air from another program	另一个程序正在发射
 Use other programs	使用其他程序
 IQ (float, 48k)	IQ（浮点，48k）
 Wide signal from %s on %.3f MHz: tune there to receive it	来自 %s 的宽带信号，频率 %.3f MHz：调谐到那里即可接收
+To (callsign)	收件方（呼号）
+Choose a file	选择文件
+Sending %.0f s	发送中 %.0f 秒
+More settings	更多设置
+Already transmitting	已在发射中

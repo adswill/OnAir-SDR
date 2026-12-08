@@ -2809,3 +2809,7 @@ HF bands stay buttons, the rest are under More; one "Use other programs" button 
 ## 2026-12-08: Skywave small windows (sky52-small)
 
 At 1000x650: one line per station name, all satellite segments named, taller spectrum and waterfall, no coordinates under the map credit, chat stays on screen under CW; no channel sharing in the spectrum menu. Checked by GitHub screenshots at 1000x650 and 1440x900 (run 48000753550); no local build.
+
+## 2026-12-08: transmit any mode from the Skywave tab
+
+The Skywave transmit box has a "Modes" choice: pick a mode, give a message, recipient, sound or file as the mode needs, Send, Stop. It uses the one TX session with the Skywave sink; other settings stay at defaults ("More settings" opens the TX tab). The request is built in core (skywave_txbox) and checked for every mode by the skywave_txbox test.
