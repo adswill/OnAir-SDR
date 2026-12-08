@@ -10,6 +10,7 @@
 #include "../panels/tx_api.h"
 #include "../ui/view_switch.h"
 #include "../platform/platform.h"
+#include "dect2/common/incognito.h"
 #include "dect2/general/general_rx.h"
 #include "dect2/geo/maidenhead.h"
 #include "dect2/net/netgate.h"
@@ -54,14 +55,14 @@ void saveContacts() {
     auto tmp = path;
     tmp += ".tmp";
     {
-        std::ofstream out(tmp, std::ios::trunc);
+        dect2::SaveStream out(tmp, std::ios::trunc);
         for (const auto& k : st().contacts)
             if (k.keep) out << k.c.timeMs << '\t' << (long long)k.c.freqHz << '\t' << clean(k.c.call) << '\t' << clean(k.c.mode) << '\t'
                             << clean(k.c.rstSent) << '\t' << clean(k.c.rstRcvd) << '\t' << clean(k.c.grid) << '\n';
         if (!out) return;
     }
     std::error_code ec;
-    std::filesystem::rename(tmp, path, ec);
+    dect2::saveRename(tmp, path, ec);
 }
 
 // the link forgets its contacts on every restart, so only the ones not yet here are added

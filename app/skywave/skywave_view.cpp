@@ -83,7 +83,7 @@ void setupScreen() {
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button(tr("Cancel"), half)) s.editStation = false;
-    if (wrong) { ImGui::PushStyleColor(ImGuiCol_Text, kit::tokens().error); ImGui::TextWrapped("%s", wrong); ImGui::PopStyleColor(); }
+    if (wrong) { ImGui::PushTextWrapPos(0); ImGui::TextColored(kit::tokens().error, "%s", wrong); ImGui::PopTextWrapPos(); }
     ImGui::EndChild();
     ImGui::SameLine(0, 12 * gUi);
     static adsbmap::View view;
@@ -348,7 +348,9 @@ void skyPanel(App& a) {
             ImGui::TextDisabled("%s", tr("Radio with other people over a simulated sky."));
             ImGui::Spacing();
             const ImVec2 sz(120 * gUi, 0);
+            ImGui::PushID("ask");
             if (ImGui::Button(tr("Connect"), sz)) { s.asked = true; ImGui::CloseCurrentPopup(); connectSky(a); }
+            ImGui::PopID();
             ImGui::SameLine();
             if (ImGui::Button(tr("Not now"), sz)) { s.asked = true; ImGui::CloseCurrentPopup(); }
             ImGui::EndPopup();

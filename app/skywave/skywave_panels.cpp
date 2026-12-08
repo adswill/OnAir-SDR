@@ -359,7 +359,9 @@ void txPanelBox(App& a, bool tight) {
         keyHold(a, false); pttHold(a, held);
         if (talking() || sendingFile()) ImGui::ProgressBar(std::sqrt(txLevel()), ImVec2(-1, 5 * gUi), "");
         if (sendingFile()) {
+            ImGui::PushID("file");
             if (ImGui::Button(tr("Stop"), ImVec2(-1, 0))) stopTx();
+            ImGui::PopID();
         } else {
             ImGui::BeginDisabled(!can || transmitting());
             if (ImGui::Button(tr("Send a file"), ImVec2(-1, 0))) sendFile(a, openFileDialog());
