@@ -1,7 +1,10 @@
 #pragma once
 #include "hdr_audio_pdu.h"
+#include "hdr_framing.h"
 #include "hdr_l2_frame.h"
+#include "hdr_lot.h"
 #include "hdr_names.h"
+#include "hdr_psd.h"
 #include "hdr_sis.h"
 #include "hdr_tel.h"
 #include <cstdint>
@@ -16,12 +19,6 @@ namespace dect2 { namespace hdr {
 
 class HdcAudio;
 
-constexpr uint32_t kLotMaxFrags = 2048, kLotMaxBytes = 1u << 20;
-
-void hdlcAppend(std::vector<uint8_t>& out, const std::vector<uint8_t>& frame);
-std::vector<uint8_t> aasFrame(uint16_t port, uint16_t seq, const std::vector<uint8_t>& payload);
-std::vector<uint8_t> id3Tag(const std::string& title, const std::string& artist, const std::string& album, const std::string& genre, int xhdrLot, uint32_t xhdrMime);
-
 struct SigService {
     bool audio = true;
     int number = 1;
@@ -30,13 +27,6 @@ struct SigService {
     std::vector<Comp> comps;
 };
 std::vector<uint8_t> sigTable(const std::vector<SigService>& services);
-
-struct LotFile { int lot; std::string name; uint32_t mime; std::vector<uint8_t> bytes; };
-std::vector<std::vector<uint8_t>> lotFragments(const LotFile& f, int repeat);
-
-struct FixedSpec { int subLen = 0; int cccWidth = 10; };
-void fixedRegion(const FixedSpec& f, std::vector<uint8_t>& sub, std::vector<uint8_t>& out);
-void fixedBlock(std::vector<uint8_t>& hdlc, std::vector<uint8_t>& out);
 
 class L2Decoder {
 public:

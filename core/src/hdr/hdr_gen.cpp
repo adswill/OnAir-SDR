@@ -92,6 +92,7 @@ struct Content {
     std::vector<uint8_t> psd[3];
     uint16_t psdSeq[3] = {0, 0, 0};
     std::vector<uint8_t> fixedHdlc, fixedSub;
+    FixedWriter fixedWriter;
     uint16_t sigSeq = 0, lotSeq = 0;
     std::vector<uint8_t> sig;
     std::vector<std::vector<uint8_t>> frags;
@@ -132,13 +133,12 @@ struct Content {
     void topPsd(int prog) {
         if (psd[prog].size() > 300) return;
         const HdrTestContent::Prog& p = progInfo(prog);
-        const HdrTestContent& c = info;
-        const std::vector<uint8_t> tag = id3Tag(p.title, p.artist, p.album, p.genre, prog == 0 ? c.artLot : -1, kMimePrimaryImage);
+        const std::vector<uint8_t> tag = id3Tag(p.title, p.artist, p.album, p.genre);
         hdlcAppend(psd[prog], aasFrame(prog == 0 ? 0x5100 : (uint16_t)(0x5200 + prog), psdSeq[prog]++, tag));
     }
     void topFixed(size_t need) {
         while (fixedSub.size() < need) {
-            if (fixedHdlc.size() < 255) {   // the carousel: the guide, then the logo
+            if (fixedHdlc.size() < (size_t)kFixedBlocksPerMarker * kCodewordBytes) {   // the carousel: the guide, then the logo
                 hdlcAppend(fixedHdlc, aasFrame(0x20, sigSeq++, sig));
                 for (const auto& fr : frags) hdlcAppend(fixedHdlc, aasFrame((uint16_t)info.artPort, lotSeq++, fr));
             }
@@ -161,11 +161,10 @@ struct Content {
         std::vector<uint8_t> o = program(0, 0, 0, 32, 160, -1);
         const std::vector<uint8_t> b = program(1, 0, 0, 32, 80, -1);
         o.insert(o.end(), b.begin(), b.end());
-        FixedSpec f;
-        f.subLen = 7 * 259;
-        topFixed((size_t)f.subLen);
+        const int subLen = 7 * 259;
+        topFixed((size_t)subLen);
         std::vector<uint8_t> tail;
-        fixedRegion(f, fixedSub, tail);
+        fixedWriter.region(subLen, 10, fixedSub, tail);
         const size_t total = (size_t)pduBytes(kP1LenFm);
         o.resize(total - tail.size(), 0);
         o.insert(o.end(), tail.begin(), tail.end());
@@ -177,11 +176,10 @@ struct Content {
         std::vector<uint8_t> o = program(0, 1, 0, 4, 24, 40);
         const std::vector<uint8_t> b = program(1, 1, 0, 4, 12, 30);
         o.insert(o.end(), b.begin(), b.end());
-        FixedSpec f;
-        f.subLen = 160;
-        topFixed((size_t)f.subLen);
+        const int subLen = 160;
+        topFixed((size_t)subLen);
         std::vector<uint8_t> tail;
-        fixedRegion(f, fixedSub, tail);
+        fixedWriter.region(subLen, 10, fixedSub, tail);
         const size_t total = (size_t)pduBytes(kP1LenAm);
         o.resize(total - tail.size(), 0);
         o.insert(o.end(), tail.begin(), tail.end());
