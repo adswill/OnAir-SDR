@@ -5,6 +5,7 @@
 // presets, squelch (auto or level), AGC or a fixed gain, de-emphasis, CW pitch, the shared volume, an S-meter and recording to WAV,
 // over the spectrum and the waterfall. On those plots the channel is a marker: a click puts it there (inside the band the radio
 // covers, without retuning; outside it the radio is retuned), its filter edges can be dragged.
+#include "dect2/audio/clip_min.h"
 #include "../ui/incognito_ui.h"
 #include "../ui/kit/kit.h"
 #include "app.h"
@@ -610,6 +611,14 @@ void recordingUi(App& a) {
     }
     const std::string& err = S.recErr.empty() && live(a) ? T(a).recordError : S.recErr;
     if (!err.empty()) { nxt(8); ImGui::TextColored(pal::warnAmber(), "%s", err.c_str()); }
+    {
+        float sec = (float)dect2::clipmin::seconds();
+        wid(190);
+        if (ImGui::DragFloat("##gclipmin", &sec, 0.1f, 0.f, 600.f, sec > 0 ? "delete under %.1f s" : "delete short: off", ImGuiSliderFlags_AlwaysClamp)) dect2::clipmin::setSeconds(sec);
+        if (ImGui::IsItemDeactivatedAfterEdit()) plat::prefs().setD("clipMinSec", dect2::clipmin::seconds());
+        tip("Delete a transmission file when the squelch was open for less than this many seconds (drag, or double-click to type). 0 keeps all. A recording started with the Record button is kept.");
+        nxt(8);
+    }
     wid(155);
     ImGui::SliderFloat("##gpr", &S.preRoll, 0.f, 3.f, "pre-roll %.1f s");
     if (ImGui::IsItemDeactivatedAfterEdit()) plat::prefs().setD("genPreRoll", S.preRoll);

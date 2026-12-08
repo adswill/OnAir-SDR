@@ -3,6 +3,7 @@
 
 // General receiver (see general_rx.h): one channel of the band mixed down, filtered, demodulated (NFM, WFM, AM, USB, LSB, CW),
 // squelched and played; optionally recorded to WAV, one file per transmission.
+#include "dect2/audio/clip_min.h"
 #include "dect2/common/incognito.h"
 #include "dect2/general/general_rx.h"
 #include "dect2/general/am_proc.h"
@@ -916,7 +917,7 @@ struct GeneralReceiver::Impl {
         const std::string path = wavPath, iq = iqPath;
         closeWav();
         txFile = false; iqThis = false;
-        if (openSec < txMinSec) {
+        if (openSec < txMinSec || dect2::clipmin::tooShort(openSec)) {
             dect2::saveRemoveC(path.c_str());
             if (!iq.empty()) dect2::saveRemoveC(iq.c_str());
             return;

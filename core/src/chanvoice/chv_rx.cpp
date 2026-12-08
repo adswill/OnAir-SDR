@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Channelised analog voice receiver (see chv_rx.h).
+#include "dect2/audio/clip_min.h"
 #include "dect2/chanvoice/chv_rx.h"
 #include "dect2/chanvoice/chv_mdc.h"
 #include "dect2/chanvoice/chv_fsync.h"
@@ -315,7 +316,7 @@ private:
         c.key = key_; c.label = label_; c.mhz = mhz_; c.wall = e.wallTime; c.startSec = callSpan_; c.durSec = e.durationSec();
         c.peakDb = e.peakDb; c.meanDb = e.meanDb; c.demod = (int)cur_; c.tone = callTone_;
         while (!q_.empty()) { emit(q_.front()); q_.pop_front(); }
-        if (ctx_ && ctx_->recOn.load() && recGateEnd_ > 0 && (double)recGateEnd_ / kRate >= ctx_->recMinSec.load()) {
+        if (ctx_ && ctx_->recOn.load() && recGateEnd_ > 0 && (double)recGateEnd_ / kRate >= ctx_->recMinSec.load() && !dect2::clipmin::tooShort((double)recGateEnd_ / kRate)) {
             const std::string dir = ctx_->dir();
             if (!dir.empty()) {
                 std::error_code ec;

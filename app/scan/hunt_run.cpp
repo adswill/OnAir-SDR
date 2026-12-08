@@ -96,6 +96,7 @@ void startHit(App& a, const HuntLock& lk) {
         dect2::AudioRecOptions o;
         char tag[96]; std::snprintf(tag, sizeof tag, "OnAir SDR scan %.3f MHz", h.freqHz / 1e6);
         o.tag = tag;
+        o.autoClip = true;
         std::string err;
         if (dect2::AudioRecorder::instance().start(recordingsDir() + "/" + name, o, err)) { h.recording = name; S.hitRec = true; }
         else a.engine.log("hit recording failed: " + err);
@@ -105,9 +106,14 @@ void startHit(App& a, const HuntLock& lk) {
 
 // the held hit ends (resume or stop): its recording stops and its row goes to the log
 void finishHit() {
-    if (S.hitRec) { dect2::AudioRecorder::instance().stop(); S.hitRec = false; }
+    bool dropped = false;
+    if (S.hitRec) {
+        dect2::AudioRecorder& rec = dect2::AudioRecorder::instance();
+        rec.stop(); S.hitRec = false;
+        dropped = rec.stats().files == 0;   // shorter than the limit: no file, so the row names none
+    }
     dect2::scan::HitRecord h;
-    if (S.hit.finish(unixMs(), h)) scanLogHit(h);
+    if (S.hit.finish(unixMs(), h)) { if (dropped) h.recording.clear(); scanLogHit(h); }
 }
 
 void worker() {

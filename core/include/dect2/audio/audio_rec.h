@@ -33,6 +33,7 @@ struct AudioRecOptions {
     double gateDb = -55;         // block RMS (dBFS) that counts as audio
     double hangSec = 1.5, preRollSec = 0.3, splitAfterSec = 3.0;
     int mp3Kbps = 128;
+    bool autoClip = false;       // OnAir started this recording itself for one transmission: the short-clip rule applies (audio/clip_min.h)
     std::string tag;             // a comment in the file's tags (the mode and frequency)
 };
 
