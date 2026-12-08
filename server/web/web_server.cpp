@@ -106,6 +106,23 @@ static std::string trimStr(const std::string& s) {
     while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r')) b--;
     return s.substr(a, b - a);
 }
+
+ProxyView proxyView(bool trustProxy, const std::string& socketPeer, const std::string* forwardedFor) {
+    ProxyView v;
+    v.peer = socketPeer;
+    v.loopback = socketPeer.compare(0, 4, "127.") == 0;
+    if (!trustProxy || !v.loopback) return v;
+    v.viaProxy = true;
+    if (forwardedFor) {   // the last address is the one the proxy saw
+        std::string a = *forwardedFor;
+        const size_t c = a.rfind(',');
+        if (c != std::string::npos) a = a.substr(c + 1);
+        a = trimStr(a);
+        if (!a.empty() && a.size() < 64) { v.peer = a; v.loopback = false; }
+    }
+    return v;
+}
+
 static const char* reason(int c) {
     switch (c) {
     case 101: return "Switching Protocols"; case 200: return "OK"; case 204: return "No Content"; case 302: return "Found"; case 304: return "Not Modified"; case 400: return "Bad Request";
@@ -140,6 +157,7 @@ struct WebServer::Impl {
     int open = 0;
     dect2::tls::Ctx* tctx = nullptr;
     sock_t ls = kBadSock;
+    sock_t lls = kBadSock;   // the limited listener (loopback only)
     std::thread acc;
     std::atomic<bool> quit{false};
     explicit Impl(WebHub& h) : hub(h) {}
@@ -171,6 +189,7 @@ struct WebServer::Impl {
         std::map<std::string, std::string> h;
         std::string peer;   // the listener's address (X-Forwarded-For when trusted)
         bool loopbackPeer = false;
+        bool limited = false;    // came in on the limited listener (decided by the socket it was accepted on, never by a header)
         bool viaProxy = false;   // the connection came from a reverse proxy on this computer that web_trust_proxy believes (also when it sent X-Forwarded-For)
     };
 
@@ -268,7 +287,7 @@ struct WebServer::Impl {
         if (ht != r.h.end()) {
             const std::string host = lowerStr(ht->second);
             if (o == std::string(tls ? "https://" : "http://") + host) return true;
-            if (cfg.trustProxy && r.viaProxy && o == "https://" + host) return true;   // TLS ends at the proxy
+            if ((cfg.trustProxy || r.limited) && r.viaProxy && o == "https://" + host) return true;   // TLS ends at the proxy
         }
         for (const auto& a : cfg.origins) if (o == lowerStr(a)) return true;
         return false;
@@ -394,7 +413,7 @@ struct WebServer::Impl {
     static AppRequest appRequest(const Req& r, bool tls) {
         AppRequest a;
         a.method = r.method; a.path = r.path; a.query = r.query; a.body = r.body; a.peer = r.peer;
-        a.loopback = r.loopbackPeer; a.tls = tls; a.viaProxy = r.viaProxy; a.headers = r.h;
+        a.loopback = r.loopbackPeer; a.tls = tls; a.viaProxy = r.viaProxy; a.limited = r.limited; a.headers = r.h;
         return a;
     }
     void appHttp(const Io& io, const Req& r) {
@@ -634,7 +653,8 @@ struct WebServer::Impl {
         reply(io, 200, data, contentType(p), csp, head);
     }
 
-    void connection(sock_t s, std::string peer, std::list<Worker>::iterator self) {
+    void connection(sock_t s, std::string peer, std::list<Worker>::iterator self, bool limited) {
+        const std::string countKey = limited ? "limited " + peer : peer;   // its connections do not use up the other listener's per-address cap
         Io io;
         io.s = s;
         // a request must arrive within 5 s; sends that cannot go out within 5 s end the connection
@@ -648,37 +668,35 @@ struct WebServer::Impl {
         setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
 #endif
         { int one = 1; setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof one); }
-        if (tctx) {
+        if (tctx && !limited) {
             std::string e;
             io.t = dect2::tls::accept(tctx, s, e);
-            if (!io.t) { finish(s, peer, self, std::string()); return; }
+            if (!io.t) { finish(s, countKey, self, std::string()); return; }
         }
         Req r;
         r.loopbackPeer = peer.compare(0, 4, "127.") == 0;
         r.peer = peer;
         std::string fwdKey;   // the forwarded address this connection is counted under (empty: counted by socket peer only)
         if (readRequest(io, r)) {
-            if (cfg.trustProxy && r.loopbackPeer) {
-                r.viaProxy = true;
-                auto xf = r.h.find("x-forwarded-for");
-                if (xf != r.h.end()) {   // the last address is the one the proxy saw
-                    std::string v = xf->second;
-                    const size_t c = v.rfind(',');
-                    if (c != std::string::npos) v = v.substr(c + 1);
-                    v = trimStr(v);
-                    if (!v.empty() && v.size() < 64) { r.peer = v; r.loopbackPeer = false; }
-                }
+            const auto xf = r.h.find("x-forwarded-for");
+            // on the limited listener the header only names the visitor for the limits; the role comes from the listener
+            const ProxyView pv = proxyView(cfg.trustProxy || limited, peer, xf == r.h.end() ? nullptr : &xf->second);
+            r.peer = pv.peer; r.loopbackPeer = pv.loopback && !limited; r.viaProxy = pv.viaProxy || limited; r.limited = limited;
+            if (pv.viaProxy && !(limited && pv.loopback)) {
+                const std::string key = limited ? "limited " + r.peer : r.peer;
                 // behind the trusted proxy every listener arrives from loopback, so the per-address cap counts the forwarded address
                 bool over = false;
                 {
                     std::lock_guard<std::mutex> g(mu);
-                    if (perFwd[r.peer] >= cfg.maxConnPerIp) { st.refused++; if (perFwd[r.peer] == 0) perFwd.erase(r.peer); over = true; }
-                    else { perFwd[r.peer]++; fwdKey = r.peer; }
+                    if (perFwd[key] >= cfg.maxConnPerIp) { st.refused++; if (perFwd[key] == 0) perFwd.erase(key); over = true; }
+                    else { perFwd[key]++; fwdKey = key; }
                 }
-                if (over) { replyErr(io, 429, "too many connections from this address"); if (io.t) dect2::tls::close(io.t); finish(s, peer, self, fwdKey); return; }
+                if (over) { replyErr(io, 429, "too many connections from this address"); if (io.t) dect2::tls::close(io.t); finish(s, countKey, self, fwdKey); return; }
             }
-            const bool behindTls = io.t || (cfg.trustProxy && peer.compare(0, 4, "127.") == 0);
+            const bool behindTls = limited || io.t || (cfg.trustProxy && peer.compare(0, 4, "127.") == 0);
             if (!behindTls && !cfg.plainInternet && !privateAddress(r.peer)) replyErr(io, 403, "this server needs HTTPS for listeners from the internet");
+            // the limited listener serves the application and nothing else (no listener page, listener WebSocket or admin API)
+            else if (limited && !(cfg.app && (r.path == "/app" || r.path.compare(0, 5, "/app/") == 0 || (r.path == "/" && cfg.appHome)))) replyErr(io, 403, "not available on this port");
             else if (cfg.app && (r.path == "/app" || r.path.compare(0, 5, "/app/") == 0)) {
                 if (cfg.app->isWebSocketPath(r.path)) appWebSocket(io, r);
                 else appHttp(io, r);
@@ -698,7 +716,7 @@ struct WebServer::Impl {
             else serveStatic(io, r);
         }
         if (io.t) dect2::tls::close(io.t);
-        finish(s, peer, self, fwdKey);
+        finish(s, countKey, self, fwdKey);
     }
     void finish(sock_t s, const std::string& peer, std::list<Worker>::iterator self, const std::string& fwdKey) {
         std::lock_guard<std::mutex> g(mu);
@@ -727,35 +745,41 @@ struct WebServer::Impl {
     void acceptLoop() {
         while (!quit) {
             fd_set rd; FD_ZERO(&rd); FD_SET(ls, &rd);
+            if (lls != kBadSock) FD_SET(lls, &rd);
             timeval tv{0, 200000};
-            const int sr = select((int)ls + 1, &rd, nullptr, nullptr, &tv);
+            const int sr = select((int)(lls != kBadSock && lls > ls ? lls : ls) + 1, &rd, nullptr, nullptr, &tv);
             reap();
             if (sr <= 0) continue;
-            sockaddr_in pa{};
-            socklen_t pl = sizeof pa;
-            const sock_t k = accept(ls, (sockaddr*)&pa, &pl);
-            if (k == kBadSock) continue;
-            char ip[64] = {0};
-            inet_ntop(AF_INET, &pa.sin_addr, ip, sizeof ip);
-            const std::string peer = ip;
-            {
-                std::lock_guard<std::mutex> g(mu);
-                // behind a trusted proxy every listener has the proxy's loopback address: the per-address cap is applied to X-Forwarded-For later
-                const bool proxied = cfg.trustProxy && peer.compare(0, 4, "127.") == 0;
-                if (open >= cfg.maxConnections || (!proxied && perIp[peer] >= cfg.maxConnPerIp)) {
-                    st.refused++;
-                    if (perIp[peer] == 0) perIp.erase(peer);
-                    dect2::sockClose(k);
-                    continue;
-                }
-                perIp[peer]++;
-                open++;
-                st.connections = open;
-                workers.emplace_back();
-                const auto self = std::prev(workers.end());
-                self->s = k;
-                self->t = std::thread([this, k, peer, self] { connection(k, peer, self); });
+            if (FD_ISSET(ls, &rd)) acceptOne(ls, false);
+            if (lls != kBadSock && FD_ISSET(lls, &rd)) acceptOne(lls, true);
+        }
+    }
+    void acceptOne(sock_t from, bool limited) {
+        sockaddr_in pa{};
+        socklen_t pl = sizeof pa;
+        const sock_t k = accept(from, (sockaddr*)&pa, &pl);
+        if (k == kBadSock) return;
+        char ip[64] = {0};
+        inet_ntop(AF_INET, &pa.sin_addr, ip, sizeof ip);
+        const std::string peer = ip;
+        {
+            std::lock_guard<std::mutex> g(mu);
+            // behind a trusted proxy every listener has the proxy's loopback address: the per-address cap is applied to X-Forwarded-For later
+            const bool proxied = limited || (cfg.trustProxy && peer.compare(0, 4, "127.") == 0);
+            const std::string countKey = limited ? "limited " + peer : peer;
+            if (open >= cfg.maxConnections || (!proxied && perIp[countKey] >= cfg.maxConnPerIp)) {
+                st.refused++;
+                if (perIp[countKey] == 0) perIp.erase(countKey);
+                dect2::sockClose(k);
+                return;
             }
+            perIp[countKey]++;
+            open++;
+            st.connections = open;
+            workers.emplace_back();
+            const auto self = std::prev(workers.end());
+            self->s = k;
+            self->t = std::thread([this, k, peer, self, limited] { connection(k, peer, self, limited); });
         }
     }
 };
@@ -793,6 +817,27 @@ bool WebServer::start(const WebServerConfig& c) {
     socklen_t al = sizeof a;
     getsockname(p.ls, (sockaddr*)&a, &al);
     p.st.port = ntohs(a.sin_port);
+    if (c.limitedPort >= 0) {
+        // the address is fixed: no setting can open this listener to the network
+        sockaddr_in la{};
+        la.sin_family = AF_INET;
+        la.sin_port = htons((uint16_t)c.limitedPort);
+        la.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        p.lls = socket(AF_INET, SOCK_STREAM, 0);
+        if (p.lls != kBadSock) { int one = 1; setsockopt(p.lls, SOL_SOCKET, SO_REUSEADDR, (const char*)&one, sizeof one); }
+        if (p.lls == kBadSock || c.limitedPort > 65535 || bind(p.lls, (sockaddr*)&la, sizeof la) != 0 || listen(p.lls, 32) != 0) {
+            p.st.lastError = "cannot listen on 127.0.0.1:" + std::to_string(c.limitedPort) + " (web_limited_port)";
+            if (p.lls != kBadSock) { dect2::sockClose(p.lls); p.lls = kBadSock; }
+            dect2::sockClose(p.ls); p.ls = kBadSock;
+            return false;
+        }
+        socklen_t ll = sizeof la;
+        getsockname(p.lls, (sockaddr*)&la, &ll);
+        char ip[64] = {0};
+        inet_ntop(AF_INET, &la.sin_addr, ip, sizeof ip);
+        p.st.limitedAddr = ip;
+        p.st.limitedPort = ntohs(la.sin_port);
+    }
     p.st.listening = true;
     p.st.tls = p.tctx != nullptr;
     p.quit = false;
@@ -819,6 +864,7 @@ void WebServer::stop() {
     p.workers.clear();
     p.perFwd.clear();
     if (p.ls != kBadSock) { dect2::sockClose(p.ls); p.ls = kBadSock; }
+    if (p.lls != kBadSock) { dect2::sockClose(p.lls); p.lls = kBadSock; }
     if (p.tctx) { dect2::tls::freeCtx(p.tctx); p.tctx = nullptr; }
     p.st.listening = false;
 }

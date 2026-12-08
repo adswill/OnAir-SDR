@@ -34,6 +34,7 @@ WebSettings loadWebSettings(onair_server::ConfigFile& c, bool& madeAdminToken) {
     s.tlsKey = c.get("web_tls_key", c.get("tls_key"));
     s.plainInternet = c.flag("web_plain_internet", false);
     s.trustProxy = c.flag("web_trust_proxy", false);
+    { const int v = (int)c.num("web_limited_port", 0); s.limitedPort = v > 0 ? v : -1; }
     s.webRoot = c.get("web_root");
     for (const auto& o : c.getAll("web_origin")) if (!o.empty()) s.origins.push_back(o);
     if (!authModeFromName(c.get("web_auth", "open"), s.auth.mode)) w.warnings.push_back("web_auth must be open, password or invite (using open)");

@@ -7,6 +7,8 @@
 //    not behind the relay or a proxy. Owners tune, change modes and settings, record and transmit.
 //  * Viewer: app_public=1 lets anyone open the page without a login, read-only; app_public_tune=1 also lets them tune and change the mode.
 //    Never settings, transmit, recording or private modes. At most app_public_max viewers at once.
+//  * Remote: the owner's password, used on the limited listener (web_limited_port). Watch, listen, tune and change the mode and the
+//    listening settings; everything else is refused (WebApp::remoteMayGet / remoteMayPost are the lists). No login: nothing.
 //  * None: a login is needed (the page shows the login form).
 // Passwords are stored as PBKDF2-HMAC-SHA256 (web_policy.h hashPassword); the plain password is on no disk. Sessions are random 256-bit
 // tokens in an HttpOnly SameSite=Strict cookie; every POST and the WebSocket need the session's CSRF token in a header as well (a cross-site
@@ -21,7 +23,7 @@
 
 namespace onair_app {
 
-enum class Role { None, Viewer, Owner };
+enum class Role { None, Viewer, Remote, Owner };
 const char* roleName(Role r);
 
 struct AccessConfig {
@@ -49,7 +51,7 @@ public:
     void setConfig(const AccessConfig& c);
     AccessConfig config() const;
 
-    Who identify(const std::string& cookieHeader, const std::string& peer, bool loopback, bool viaProxy, double now);
+    Who identify(const std::string& cookieHeader, const std::string& peer, bool loopback, bool viaProxy, double now, bool limited = false);
     // false: why says "wrong password", "too many attempts, wait a minute" or "no password set"
     bool login(const std::string& password, const std::string& peer, double now, std::string& token, std::string& why);
     void logout(const std::string& cookieHeader);
@@ -60,7 +62,7 @@ public:
     void setPasswordHash(const std::string& hash);             // after a password change every session but none is kept (the caller may logout all)
     void logoutAll();
 
-    bool mayControl(const Who& w) const;    // tune, mode, gain, rate, start / stop
+    bool mayControl(const Who& w) const;    // tune, mode, gain, rate (and start / stop for the owner)
     bool mayTransmit(const Who& w) const;   // the owner only
     bool maySettings(const Who& w) const;   // the owner only
     bool mayRecord(const Who& w) const;     // the owner only

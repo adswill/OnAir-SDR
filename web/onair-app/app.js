@@ -34,7 +34,7 @@
     const s = await api("session");
     S.session = s; S.csrf = s.csrf || "";
     S.info = await api("info");
-    S.perms = { role: s.role, owner: s.role === "owner", control: s.role === "owner" || (s.role === "viewer" && S.info.publicTune) };
+    S.perms = { role: s.role, owner: s.role === "owner", control: s.role === "owner" || s.role === "remote" || (s.role === "viewer" && S.info.publicTune) };
     $("srvname").textContent = S.info.name || "OnAir";
     document.title = (S.info.name || "OnAir") + " - OnAir SDR";
     $("loginbtn").textContent = s.loggedIn ? "Log out" : s.role === "owner" ? "Owner (LAN)" : "Log in";
