@@ -561,7 +561,7 @@ std::vector<char> playableSamples(const MpuFragment& f, const std::string& handl
         if (i < whole.size() && whole[i]) keep[i] = !broken;
         else if (!(i < disposable.size() && disposable[i] == 1)) broken = true;
     }
-    if (!gapAfter || !f.hasCompositionOffsets || !n || keep[n - 1]) return keep;
+    if (!gapAfter || !n || keep[n - 1]) return keep;
 
     std::vector<int64_t> shown(n);
     int64_t t = 0;
@@ -626,23 +626,41 @@ namespace {
 constexpr size_t kMaxStreams = 16;        // packet ids put together at once
 constexpr size_t kMaxFragmentsPerMpu = 64;
 constexpr size_t kMaxSignalling = 1u << 20;
+constexpr size_t kMaxUnitParts = 4096;    // pieces of data units waiting to be joined
+constexpr size_t kMaxPieces = 1u << 18;   // media pieces kept for one MPU
+constexpr size_t kReorderPackets = 4;     // packets of the next MPU kept back while the present one still has gaps
+constexpr long kIdlePackets = 4096;       // session packets without one of an asset before its open MPU is given up
 constexpr uint32_t kSeqWindow = 16;       // a step in MPU numbers larger than this has to be seen twice
 constexpr double kStartSeconds = 2.0;     // where the first MPU goes, leaving room for assets that began a little earlier
 
-// A data unit cut over several packets of one packet id.
+// A data unit cut over several packets of one packet id. Packet sequence numbers give the order of the pieces, so they may arrive
+// shuffled or twice.
 struct Joiner {
     std::vector<uint8_t> data;
-    uint32_t next = 0;
-    bool open = false;
+    std::map<uint32_t, std::pair<int, std::vector<uint8_t>>> parts;   // sequence number -> fragmentation indicator, bytes
+    size_t held = 0;
     // true when `data` now holds a whole unit
     bool add(int fragmentation, uint32_t sequence, const uint8_t* d, size_t n, size_t limit) {
-        if (fragmentation == 0 || fragmentation == 1) data.clear();
-        else if (!open || sequence != next) { open = false; return false; }
-        if (data.size() + n > limit) { open = false; return false; }
-        append(data, d, n);
-        next = sequence + 1;
-        open = fragmentation == 1 || fragmentation == 2;
-        return !open;
+        if (n > limit) return false;
+        if (fragmentation == 0) { data.assign(d, d + n); return true; }
+        if (parts.count(sequence)) return false;
+        if (parts.size() >= kMaxUnitParts || held + n > limit) { parts.clear(); held = 0; }
+        parts[sequence] = {fragmentation, std::vector<uint8_t>(d, d + n)};
+        held += n;
+        uint32_t first = sequence, last = sequence;
+        for (auto it = parts.find(first); it->second.first != 1; it = parts.find(--first))
+            if (!parts.count(first - 1)) return false;
+        for (auto it = parts.find(last); it->second.first != 3; it = parts.find(++last))
+            if (!parts.count(last + 1)) return false;
+        data.clear();
+        for (uint32_t i = first;; i++) {
+            const auto it = parts.find(i);
+            append(data, it->second.second.data(), it->second.second.size());
+            held -= it->second.second.size();
+            parts.erase(it);
+            if (i == last) break;
+        }
+        return true;
     }
 };
 
@@ -683,6 +701,10 @@ struct Stream {
     uint64_t mpuUnits = 0;                // decode time used so far in this MPU
     bool placed = false;
     uint64_t mpuStart = 0;
+    std::vector<std::vector<uint8_t>> early;   // datagrams of the next MPU
+    size_t pieces = 0, pieceBytes = 0;
+    long lastPacket = 0;
+    bool numberedThrough = false;         // sample numbers count through the MPU, not from 1 in each movie fragment
 
     MpuInit init;
     bool haveInit = false;
@@ -811,7 +833,7 @@ struct MmtpService::Impl {
     }
 
     // Sends one movie fragment. `final`: nothing more will come for it, so play what can be played.
-    bool send(uint16_t pid, Stream& s, uint32_t number, Fragment& fr, bool final, bool gapAfter) {
+    bool send(uint16_t pid, Stream& s, uint32_t number, Fragment& fr, uint32_t before, bool final, bool gapAfter) {
         MpuFragment f;
         bool rebuilt = false;
         if (!fr.moof.empty()) {
@@ -826,8 +848,14 @@ struct MmtpService::Impl {
         std::vector<std::vector<uint8_t>> samples(n);
         std::vector<char> whole(n, 0), disposable(n, 0);
         size_t complete = 0;
+        // `before`: samples in the earlier movie fragments of this MPU. The numbers received tell how they are counted.
+        if (before && !fr.samples.empty()) {
+            if (fr.samples.rbegin()->first > n) s.numberedThrough = true;
+            else if (fr.samples.begin()->first <= before) s.numberedThrough = false;
+        }
+        const uint32_t base0 = s.numberedThrough ? before : 0;
         for (size_t i = 0; i < n; i++) {
-            const auto it = fr.samples.find((uint32_t)i + 1);
+            const auto it = fr.samples.find(base0 + (uint32_t)i + 1);
             if (it == fr.samples.end()) continue;
             if (assemble(it->second, f.hintSize, rebuilt ? 0 : f.sizes[i], samples[i])) {
                 whole[i] = 1;
@@ -905,10 +933,15 @@ struct MmtpService::Impl {
     // Sends the fragments of the current MPU that are ready, in order; with `final`, all that is left.
     void emit(uint16_t pid, Stream& s, bool final) {
         if (!s.active || !s.haveInit || !playable(pid, s)) return;
+        uint32_t before = 0, next = 0;
         for (auto it = s.fragments.begin(); it != s.fragments.end(); ++it) {
+            before = next;
+            MpuFragment counted;
+            if (!it->second.moof.empty() && readMpuFragment(it->second.moof.data(), it->second.moof.size(), s.init, counted))
+                next = before + (uint32_t)counted.sizes.size();
             if (s.done.count(it->first)) continue;
             const bool gapAfter = std::next(it) == s.fragments.end();
-            if (send(pid, s, it->first, it->second, final, gapAfter)) continue;
+            if (send(pid, s, it->first, it->second, before, final, gapAfter)) continue;
             if (!final) break;
             st.fragmentsLost++;
             if (s.placed) {   // keep the later fragments where they belong
@@ -935,6 +968,7 @@ struct MmtpService::Impl {
             s.fragments.erase(bare[0]);
         }
         emit(pid, s, true);
+        if (s.placed) s.duration = s.mpuUnits;   // of all its movie fragments
         if (playable(pid, s)) {
             if (s.delivered) {
                 st.mpusDelivered++;
@@ -955,6 +989,7 @@ struct MmtpService::Impl {
         s.moof = Joiner();
         s.delivered = s.repaired = s.placed = false;
         s.mpuUnits = 0;
+        s.pieces = s.pieceBytes = 0;
         s.haveCandidate = false;
     }
 
@@ -985,7 +1020,28 @@ struct MmtpService::Impl {
         return true;
     }
 
-    void mpuPacket(const MmtpPacket& p) {
+    static bool complete(const Stream& s) { return !s.fragments.empty() && s.done.size() == s.fragments.size(); }
+
+    // Packets kept back are taken up, which moves the stream on.
+    void release(Stream& s) {
+        std::vector<std::vector<uint8_t>> early;
+        early.swap(s.early);
+        for (const auto& raw : early) {
+            MmtpPacket p;
+            if (parseMmtpPacket(raw.data(), raw.size(), p)) mpuPacket(p, nullptr);
+        }
+    }
+
+    void giveUpIdle() {
+        for (auto& s : streams) {
+            if (!s.second.active || st.packets - s.second.lastPacket <= kIdlePackets) continue;
+            release(s.second);
+            finish(s.first, s.second);
+        }
+    }
+
+    // `raw`: the datagram, when it may be kept back.
+    void mpuPacket(const MmtpPacket& p, const std::vector<uint8_t>* raw) {
         MpuPayload m;
         if (!parseMpuPayload(p.payload, p.payloadSize, m)) { st.bad++; return; }
         if (!m.timed) { st.nonTimed++; return; }
@@ -993,6 +1049,13 @@ struct MmtpService::Impl {
             if (streams.size() >= kMaxStreams || (haveTable && !media.count(p.packetId))) return;
         }
         Stream& s = streams[p.packetId];
+        s.lastPacket = st.packets;
+        if (raw && s.active && m.mpuSequence == s.mpu + 1 && !complete(s)) {
+            s.early.push_back(*raw);
+            if (s.early.size() > kReorderPackets) release(s);
+            return;
+        }
+        if (raw && !s.early.empty() && m.mpuSequence != s.mpu) release(s);
         if (!follow(p.packetId, s, m.mpuSequence)) return;
         for (const auto& u : m.units) {
             if (m.fragmentType == MpuMetadata) {
@@ -1022,17 +1085,16 @@ struct MmtpService::Impl {
                 if (!parseMfuHeader(u.first, u.second, h) || !h.sample || h.sample > kMpuMaxSamples) { st.bad++; continue; }
                 if (s.done.count(h.fragmentSequence)) continue;
                 if (!s.fragments.count(h.fragmentSequence) && s.fragments.size() >= kMaxFragmentsPerMpu) continue;
-                size_t held = u.second;
-                for (const auto& f : s.fragments)
-                    for (const auto& sm : f.second.samples)
-                        if (!sm.second.empty()) held += sm.second.back().data.size() * sm.second.size();
-                if (held > 2 * kMpuMaxBytes) { st.bad++; continue; }
+                if (s.pieces >= kMaxPieces || s.pieceBytes + u.second > 2 * kMpuMaxBytes) { st.bad++; continue; }
+                s.pieces++;
+                s.pieceBytes += u.second;
                 s.fragments[h.fragmentSequence].samples[h.sample].push_back(
                     {h.offset, m.fragmentation <= 1, m.fragmentation == 0 || m.fragmentation == 3,
                      std::vector<uint8_t>(u.first + kMfuHeaderBytes, u.first + u.second)});
             }
         }
         emit(p.packetId, s, false);
+        if (raw && !s.early.empty() && complete(s)) release(s);
     }
 };
 
@@ -1052,7 +1114,8 @@ bool MmtpService::push(const UdpDatagram& d) {
         p_->st.packets++;
         if (!parseMmtpPacket(d.payload.data(), d.payload.size(), p)) p_->st.bad++;
         else if (p.type == MmtpSignalling) p_->signallingPacket(p);
-        else if (p.type == MmtpMpu) p_->mpuPacket(p);
+        else if (p.type == MmtpMpu) p_->mpuPacket(p, &d.payload);
+        p_->giveUpIdle();
         out.swap(p_->queue);
     }
     for (const Output& o : out) {

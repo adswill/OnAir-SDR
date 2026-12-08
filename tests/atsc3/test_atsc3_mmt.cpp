@@ -63,13 +63,15 @@ static Bytes moofBox() {
 struct Sender {
     MmtpService& svc;
     uint32_t seq = 100;
+    std::vector<Bytes>* capture = nullptr;   // keep the packets instead of sending them
     void packet(int type, uint16_t pid, const Bytes& payload) {
         MmtpPacket p;
         p.type = type; p.packetId = pid; p.sequence = seq++;
         dect2::atsc3::UdpDatagram d;
         d.dstIp = 1; d.dstPort = 2;
         d.payload = makeMmtpPacket(p, payload);
-        CHECK(svc.push(d));
+        if (capture) capture->push_back(d.payload);
+        else CHECK(svc.push(d));
     }
     void mpu(uint32_t number, int ft, int fi, const Bytes& unit) {
         Bytes o;
@@ -98,6 +100,71 @@ struct Sender {
     }
 };
 
+// two movie fragments of two samples each; `through`: samples numbered 1 to 4 over the MPU, else 1 and 2 in each
+static void twoFragments(Sender& tx, uint32_t number, bool through) {
+    tx.mpu(number, MpuMetadata, 0, metadata(number));
+    for (uint32_t f = 0; f < 2; f++) {
+        Bytes traf = box("tfhd", words({0x020000, 1}));
+        add(traf, box("trun", words({0x000201, 2, 0, 20, 20})));
+        Bytes moof = box("mfhd", words({0, f + 1}));
+        add(moof, box("traf", traf));
+        add(moof, box("traf", box("tfhd", words({0x020000, 2}))));
+        const Bytes whole = box("moof", moof);
+        tx.mpu(number, MpuMovieFragment, 1, Bytes(whole.begin(), whole.begin() + 30));
+        tx.mpu(number, MpuMovieFragment, 3, Bytes(whole.begin() + 30, whole.end()));
+        for (uint32_t s = 0; s < 2; s++) {
+            Bytes u = words({f + 1, (through ? 2 * f : 0) + s + 1, 0});
+            put(u, 0, 2);
+            add(u, Bytes(6, 0xEE));   // hint sample
+            add(u, Bytes(20, (uint8_t)(2 * f + s + 1)));
+            tx.mpu(number, MpuMfu, 0, u);
+        }
+    }
+}
+
+// What a service makes of the packets, in the order given.
+static std::vector<Bytes> play(const std::vector<Bytes>& packets) {
+    MmtpService svc(0, 1, 2);
+    std::vector<Bytes> out;
+    svc.onObject = [&](uint16_t, const std::string&, bool init, const Bytes& d) { if (!init) out.push_back(d); };
+    for (const Bytes& b : packets) {
+        dect2::atsc3::UdpDatagram d;
+        d.dstIp = 1; d.dstPort = 2;
+        d.payload = b;
+        CHECK(svc.push(d));
+    }
+    return out;
+}
+
+static void orderAndNumbering() {
+    MmtpService unused(0, 1, 2);
+    for (bool through : {false, true}) {
+        std::vector<Bytes> packets;
+        Sender tx{unused};
+        tx.capture = &packets;
+        for (uint32_t n : {0xFFFFFFFFu, 0u, 1u}) twoFragments(tx, n, through);   // the MPU number wraps
+        const std::vector<Bytes> plain = play(packets);
+        CHECK(plain.size() == 6);
+        for (size_t i = 0; i < plain.size(); i++) {
+            const size_t mdat = findType(plain[i], "mdat");
+            CHECK(plain[i].size() - mdat - 4 == 40 && plain[i][mdat + 4] == (i % 2) * 2 + 1);
+            if (i) CHECK(at32(plain[i], findType(plain[i], "tfdt") + 12) - at32(plain[i - 1], findType(plain[i - 1], "tfdt") + 12) == 2048);
+        }
+        // neighbours swapped, across MPU boundaries too, and every packet sent twice
+        std::vector<Bytes> mixed;
+        for (size_t i = 0; i < packets.size(); i += 2) {
+            for (size_t k : {i + 1, i})
+                if (k < packets.size()) { mixed.push_back(packets[k]); mixed.push_back(packets[k]); }
+        }
+        CHECK(play(mixed) == plain);
+    }
+    // a lost last picture takes with it the kept ones presented after it
+    MpuFragment f;
+    f.sizes.assign(3, 1); f.durations.assign(3, 10); f.flags = {0, 0x10000, 0x10000};
+    f.compositionOffsets = {0, 10, -10};   // presented at 0, 20, 10
+    CHECK((playableSamples(f, "vide", {1, 1, 0}, {}, true) == std::vector<char>{1, 0, 0}));
+}
+
 static Bytes mptMessage() {
     Bytes asset = {0};
     put(asset, 0, 4); put(asset, 1, 4); asset.push_back('a');
@@ -118,6 +185,7 @@ static Bytes mptMessage() {
 }
 
 int main() {
+    orderAndNumbering();
     // version 0 header with counter and extension
     const Bytes raw = {0x23, 0x02, 0x12, 0x34, 0, 0, 0, 9, 0, 0, 0, 8, 0, 0, 0, 7, 0, 0, 0, 1, 0xAA, 0x55};
     MmtpPacket p;
