@@ -9,7 +9,7 @@
 using namespace dect2::subghz;
 
 int main() {
-    dect2::SensorsRx rx;
+    dect2::SensorsReceiver rx;
     for (const dev09::Frame& f : dev09::frames()) {
         BitRows rows;
         BitRows::parse(f.code, rows);
