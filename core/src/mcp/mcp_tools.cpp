@@ -137,9 +137,10 @@ SpecInfo spectrum(ToolCtx& c, int bins) {
     return s;
 }
 
-// The radio's DC spike in a spectrum: the strongest bin within dcGuardHz of the centre, if what stands there is narrow (falls 6 dB within
-// 2 x dcGuardHz). A station tuned onto the centre is wider and stays a signal. top: the strongest bin that is not the spike; dc: the spike
-// (-1e9 when there is none).
+// The radio's DC spike in a spectrum: the strongest bin within dcGuardHz of the centre, if everything within 6 dB of it around there is
+// narrow (no wider than dcGuardHz, or two bins when the bins are coarser than that). A station tuned onto the centre is wider (10 kHz DRM
+// or AM is three bins of a 2 MHz / 512 spectrum) and stays a signal. top: the strongest bin that is not the spike; dc: the spike (-1e9 when
+// there is none).
 struct SpecTop { float top = -1e9f, dc = -1e9f; size_t dcLo = 1, dcHi = 0; };
 SpecTop specTop(const SpecInfo& s) {
     SpecTop t;
@@ -150,10 +151,12 @@ SpecTop specTop(const SpecInfo& s) {
     size_t im = n;
     for (size_t i = 0; i < n; i++) if (std::fabs(off(i)) <= g && (im == n || s.db[i] > s.db[im])) im = i;
     if (im < n) {
+        // the outermost bins within 6 dB, not the first dip: the spectrum of a wide signal has ripple
         size_t l = im, r = im;
-        while (l > 0 && s.db[l - 1] > s.db[im] - 6) l--;
-        while (r + 1 < n && s.db[r + 1] > s.db[im] - 6) r++;
-        if ((double)(r - l + 1) * bin <= 2 * g) { t.dc = s.db[im]; t.dcLo = l; t.dcHi = r; }
+        const size_t reach = (size_t)std::ceil(2 * g / bin);
+        for (size_t i = im > reach ? im - reach : 0; i <= std::min(n - 1, im + reach); i++)
+            if (s.db[i] > s.db[im] - 6) { l = std::min(l, i); r = std::max(r, i); }
+        if ((double)(r - l + 1) * bin <= std::max(dcGuardHz(s.rateHz), 2 * bin)) { t.dc = s.db[im]; t.dcLo = l; t.dcHi = r; }
     }
     for (size_t i = 0; i < n; i++) if (i < t.dcLo || i > t.dcHi) t.top = std::max(t.top, s.db[i]);
     return t;
@@ -1327,7 +1330,7 @@ std::vector<Tool> makeTools() {
 double dcGuardHz(double rateHz) { return std::max(6e3, 3.0 * rateHz / 4096); }
 bool dcSpikeAt(double offsetHz, double bwHz, double rateHz) {
     const double g = dcGuardHz(rateHz);
-    return std::fabs(offsetHz) <= g && bwHz <= 2 * g;
+    return std::fabs(offsetHz) <= g && bwHz <= g;   // the spike is about 4 kHz; 10 kHz DRM or AM on the centre is a signal
 }
 
 const std::vector<Tool>& allTools() {

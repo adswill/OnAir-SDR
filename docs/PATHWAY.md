@@ -2789,3 +2789,8 @@ CI now drives the app itself: every mode, every search box and the main buttons,
 
 ## 2026-12-08 - mode search crash in 5.1 (#854, #863)
 Cause: four mode table rows had no subtitle, and 5.1's tr(nullptr) returned null. Already fixed on integ-52 by 4f1507696; added a test that tr(nullptr) stays empty (Linux CI).
+
+## 2026-12-08: the four new 5.2 test failures
+
+- mcp: real fault. The DC spike rule took up to 12 kHz as the spike and swallowed the 10 kHz DRM signal on the centre. Fixed; macOS run 47984033103 passed.
+- iq_modes, tdscdma, ft4: no code change. Linux run 47984039379: iq_modes and the tdscdma row passed; ft4 failed "neg" this time ("snr" in the 5.2 full run), so that row varies between runs. v5.1 on the same runner read +6.0 dB on the ATSC centre bin of the clean signal, the same figure that failed 5.2.
