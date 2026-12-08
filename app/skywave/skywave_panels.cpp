@@ -373,6 +373,19 @@ void chatAndLog() {
     }
     if (ImGui::BeginTabItem(trw("Log"))) {
         ImGui::BeginChild("##skyloglines");
+        if (!s.contacts.empty()) {
+            ImGui::SeparatorText(tr("Contacts"));
+            for (auto it = s.contacts.rbegin(); it != s.contacts.rend(); ++it) {
+                const sw::Contact& c = it->c;
+                ImGui::BeginGroup();
+                ImGui::TextDisabled("%s", utc(c.timeMs, "%H:%M").c_str()); ImGui::SameLine();
+                ImGui::TextColored(kit::tokens().accent, "%s", c.call.c_str()); ImGui::SameLine();
+                ImGui::PushTextWrapPos(0); ImGui::Text("%.3f %s %s/%s", c.freqHz / 1e6, modeName(c.mode).c_str(), c.rstSent.c_str(), c.rstRcvd.c_str()); ImGui::PopTextWrapPos();
+                ImGui::EndGroup();
+                ImGui::SetItemTooltip("%s UTC %s", utc(c.timeMs, "%Y-%m-%d %H:%M").c_str(), c.grid.c_str());
+            }
+            ImGui::SeparatorText(tr("Log"));
+        }
         for (auto it = s.log.rbegin(); it != s.log.rend(); ++it) {
             ImGui::TextDisabled("%s", it->time.c_str()); ImGui::SameLine();
             ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(it->text.c_str()); ImGui::PopTextWrapPos();

@@ -12,14 +12,71 @@
 #include "../platform/platform.h"
 #include "dect2/general/general_rx.h"
 #include "dect2/geo/maidenhead.h"
+#include "dect2/net/netgate.h"
 #include "dect2/skywave/skywave_source.h"
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 
 namespace skyui {
 
 State& st() { static State s; return s; }
+
+namespace {
+constexpr size_t kKeptContacts = 200;
+std::string contactsFile() { return plat::dataDir() + "/skywave-contacts.tsv"; }
+
+// one contact per line, tab separated: time, frequency, call, mode, RST sent, RST received, grid
+void loadContacts() {
+    std::ifstream in(std::filesystem::u8path(contactsFile()));
+    std::string line;
+    while (std::getline(in, line)) {
+        std::istringstream ls(line);
+        std::string f[7];
+        for (auto& x : f) std::getline(ls, x, '\t');
+        if (f[2].empty()) continue;
+        KeptContact k;
+        k.c.timeMs = std::strtoll(f[0].c_str(), nullptr, 10);
+        k.c.freqHz = std::strtod(f[1].c_str(), nullptr);
+        k.c.call = f[2]; k.c.mode = f[3]; k.c.rstSent = f[4]; k.c.rstRcvd = f[5]; k.c.grid = f[6];
+        st().contacts.push_back(k);
+        if (st().contacts.size() > kKeptContacts) st().contacts.erase(st().contacts.begin());
+    }
+}
+
+void saveContacts() {
+    if (dect2::netgate::active()) return;
+    const auto clean = [](std::string v) { for (char& c : v) if ((unsigned char)c < 32) c = ' '; return v; };
+    const auto path = std::filesystem::u8path(contactsFile());
+    auto tmp = path;
+    tmp += ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::trunc);
+        for (const auto& k : st().contacts)
+            if (k.keep) out << k.c.timeMs << '\t' << (long long)k.c.freqHz << '\t' << clean(k.c.call) << '\t' << clean(k.c.mode) << '\t'
+                            << clean(k.c.rstSent) << '\t' << clean(k.c.rstRcvd) << '\t' << clean(k.c.grid) << '\n';
+        if (!out) return;
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, path, ec);
+}
+
+// the link forgets its contacts on every restart, so only the ones not yet here are added
+void keepContacts() {
+    State& s = st();
+    bool added = false;
+    for (const auto& c : s.snap.contacts) {
+        if (std::any_of(s.contacts.begin(), s.contacts.end(), [&](const KeptContact& k) { return k.c.timeMs == c.timeMs && k.c.call == c.call && (long long)k.c.freqHz == (long long)c.freqHz; })) continue;
+        s.contacts.push_back({c, !dect2::netgate::active()});
+        if (s.contacts.size() > kKeptContacts) s.contacts.erase(s.contacts.begin());
+        added = true;
+    }
+    if (added) saveContacts();
+}
+}  // namespace
 
 void load() {
     State& s = st();
@@ -40,6 +97,7 @@ void load() {
     const char* e = getenv("DECT2_SKYVIEW");
     s.demo = e && std::string(e) == "demo";
     sw::setStoredSetup(s.setup);
+    if (!s.demo) loadContacts();
 }
 
 void save() {
@@ -174,6 +232,7 @@ void restoreRadio(App& a) {
 void follow(App& a) {
     State& s = st();
     if (s.demo) return;
+    keepContacts();
     const double now = ImGui::GetTime();
     if (s.snap.noticeSeq != s.noticeSeq) {
         s.noticeSeq = s.snap.noticeSeq;
