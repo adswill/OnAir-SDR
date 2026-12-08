@@ -56,6 +56,7 @@ int main() {
     r.basebandSink = true;   // 48 kHz IQ, as for a file or sound card: a radio's minimum rate does not apply
     r.opt["kbd.tones"] = 8;
     r.opt["kbd.bw"] = 500;
+    r.toneHz = 1500;   // where the decoder below looks (a request's default tone is 1000 Hz)
     const TxModeSpec* m = txModeById(r.modeId);
     if (!m) { printf("FAIL no olivia mode\n"); return 1; }
     check(txModeRepeats(*m), "olivia is a repeating message mode");

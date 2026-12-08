@@ -930,7 +930,8 @@ static std::unique_ptr<TxGenerator> makeSlowTxGenerator(const TxModeSpec& m, con
 }
 
 std::unique_ptr<TxGenerator> makeTxGenerator(const TxModeSpec& m, const TxRequest& r, double rateHz, std::string& err) {
-    if (r.loop && txModeRepeats(m)) {
+    // no pause and no count: the generator's own continuous repeat, as before (the receiver stays in sync); CP16's only sends once
+    if (r.loop && txModeRepeats(m) && (m.stdMode == 882 || r.repeatPauseSec > 0 || r.repeatCount > 0)) {
         auto one = std::make_shared<TxRequest>(r);
         one->loop = false;
         auto first = makeTxGenerator(m, *one, rateHz, err);
