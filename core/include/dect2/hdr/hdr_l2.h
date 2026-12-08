@@ -1,5 +1,7 @@
 #pragma once
 #include "hdr_l2_frame.h"
+#include "hdr_names.h"
+#include "hdr_sis.h"
 #include "hdr_tel.h"
 #include <cstdint>
 #include <functional>
@@ -13,10 +15,7 @@ namespace dect2 { namespace hdr {
 
 class HdcAudio;
 
-constexpr uint32_t kMimePrimaryImage = 0xBE4B7536, kMimeStationLogo = 0xD9C72536, kMimeHdc = 0x4DC66C5A, kMimeText = 0xBB492AAC;
-constexpr uint32_t kMimeJpeg = 0x1E653E9C, kMimePng = 0x4F328CA0, kMimeTtnTraffic = 0xFF8422D7, kMimeTtnWeather = 0xEF042E96;
 constexpr uint32_t kLotMaxFrags = 2048, kLotMaxBytes = 1u << 20;
-const char* mimeName(uint32_t mime);
 
 void hdlcAppend(std::vector<uint8_t>& out, const std::vector<uint8_t>& frame);
 std::vector<uint8_t> aasFrame(uint16_t port, uint16_t seq, const std::vector<uint8_t>& payload);
@@ -47,36 +46,6 @@ std::vector<uint8_t> audioPdu(const AudioPduSpec& s, std::vector<uint8_t>& psd);
 struct FixedSpec { int subLen = 0; int cccWidth = 10; };
 void fixedRegion(const FixedSpec& f, std::vector<uint8_t>& sub, std::vector<uint8_t>& out);
 void fixedBlock(std::vector<uint8_t>& hdlc, std::vector<uint8_t>& out);
-
-struct SisConfig {
-    std::string callSign = "WONR";
-    bool fmSuffix = false;
-    std::string name;
-    std::string longName;
-    std::string slogan;
-    std::string message;
-    std::string country = "US";
-    int facilityId = 0;
-    bool location = false;
-    double lat = 0, lon = 0; int altM = 0;
-    struct Asd { int program, type, access, soundExp; };
-    struct Dsd { int type, mime, access; };
-    std::vector<Asd> audio;
-    std::vector<Dsd> data;
-    std::vector<std::pair<int, int>> params;
-    std::string alert;
-    int alertCategory1 = 0, alertCategory2 = 0, alertFormat = 0;
-    std::vector<int> alertLocations;
-};
-class SisEncoder {
-public:
-    explicit SisEncoder(const SisConfig& c);
-    void next(uint8_t* bits80);
-private:
-    struct Msg { int id; std::vector<uint8_t> bits; };
-    std::vector<Msg> msgs_;
-    size_t pos_ = 0;
-};
 
 class L2Decoder {
 public:
