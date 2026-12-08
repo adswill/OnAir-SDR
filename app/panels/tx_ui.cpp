@@ -21,6 +21,7 @@
 #include "dect2/general/general_rx.h"
 #include "dect2/skywave/skywave_client.h"
 #include "dect2/skywave/skywave_tx.h"
+#include "../skywave/skywave_view.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -344,9 +345,7 @@ bool skyInstalled() {
 }
 
 const char* skyBlocked() {
-    const dect2::skywave::Snapshot k = dect2::skywave::Client::instance().snapshot();
-    if (k.link != dect2::skywave::LinkState::Online) return tr("SKYWAVE NOT CONNECTED");
-    return k.canTransmit ? nullptr : tr("SKYWAVE: NOT ALLOWED TO TRANSMIT YET");
+    return skyWhyNot(dect2::skywave::Client::instance().snapshot());
 }
 
 // Everything needed to press Start is there: a mode, and (unless this is a test) a radio that no receiver holds

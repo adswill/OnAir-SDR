@@ -7,6 +7,7 @@
 #include "dect2/tx/tx.h"
 #include "dect2/skywave/skywave_client.h"
 #include "dect2/skywave/skywave_tx.h"
+#include "dect2/skywave/skywave_voice.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -191,8 +192,26 @@ template <class F> bool waitFor(F f) {
 
 }  // namespace
 
+// a 1 kHz tone must land above the dial in USB, below it in LSB, and on both sides of a carrier in AM
+static void checkVoice() {
+    const auto level = [](VoiceMode mode, double hz) {
+        VoiceMod m;
+        m.mode = mode;
+        std::complex<double> sum;
+        for (int n = 0; n < 8064; n++) {
+            const std::complex<float> v = m.push(0.5f * (float)std::sin(2 * 3.14159265358979 * 1000 * n / 8000));
+            if (n >= 64) sum += std::complex<double>(v) * std::polar(1.0, -2 * 3.14159265358979 * hz * n / 8000);
+        }
+        return std::abs(sum) / 8000;
+    };
+    CHECK(level(VoiceMode::Usb, 1000) > 0.4 && level(VoiceMode::Usb, -1000) < 0.02);
+    CHECK(level(VoiceMode::Lsb, -1000) > 0.4 && level(VoiceMode::Lsb, 1000) < 0.02);
+    CHECK(level(VoiceMode::Am, 0) > 0.4 && level(VoiceMode::Am, 1000) > 0.1 && level(VoiceMode::Am, -1000) > 0.1);
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]) == "--connect") return fakeEngine(argv[2]);
+    checkVoice();
     Client& c = Client::instance();
     std::string err;
     Setup setup;

@@ -7,6 +7,7 @@
 // there, and Space or Esc stop (and disarm) when no text box has the keyboard. Space never starts anything. Nothing starts by itself.
 #include "tx_state.h"
 #include "../ui/ui2_internal.h"
+#include "../ui/view_switch.h"
 #include "../ui/icons.h"
 #include <algorithm>
 #include <cmath>
@@ -246,6 +247,7 @@ void drawStatusHeader(App& a, TxUi& s, const DeviceInfo* radio, int conflict, co
     const bool busy = running || s.pendingStart || s.schedArmed;
     const float stopW = std::max(90.f * gUi, w * 0.34f), gapW = 6 * gUi, mainW = w - stopW - gapW;
     // the main step: ARM, then TRANSMIT (or HOLD TO TALK); one step for a test or a file
+    std::string skyWhy;
     if (busy && voice && s.pttHold) {   // the push-to-talk button keeps its id (###ptt) while it is held
         flowButton((std::string(tr("TRANSMITTING (release to stop)")) + "###ptt").c_str(), kOnAir, kWhite, true, mainW);
         const bool down = ImGui::IsItemActive();
@@ -254,8 +256,8 @@ void drawStatusHeader(App& a, TxUi& s, const DeviceInfo* radio, int conflict, co
     } else if (busy) {
         ImGui::Dummy(ImVec2(mainW, ImGui::GetFrameHeight() * 1.7f));
     } else if (const char* why = s.destKind == 4 ? skyBlocked() : nullptr) {
-        flowButton(why, pal::accent(0.85f), kDark, false, mainW);
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Connect in the Skywave view first."));
+        skyWhy = why;
+        if (flowButton(tr("OPEN SKYWAVE"), pal::accent(0.85f), kDark, true, mainW)) setView(View::Sky);
     } else if (needArm && !s.armed) {
         if (flowButton(tr("ARM"), kAmber, kDark, can && mode, mainW)) txArm(s, true);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
@@ -278,6 +280,7 @@ void drawStatusHeader(App& a, TxUi& s, const DeviceInfo* radio, int conflict, co
     const bool stopLive = busy || s.armed;
     if (flowButton(tr("STOP"), stopLive ? kStopCol : ImVec4(0.30f, 0.12f, 0.12f, 1), kWhite, stopLive, stopW)) { stopTx(a, s, "by the user"); txArm(s, false); }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Stops the transmission, a carrier, a pending start and the schedule, and disarms. Space and Esc do the same."));
+    if (!skyWhy.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(skyWhy.c_str()); ImGui::PopTextWrapPos(); }
     if (voice) {
         ImGui::BeginDisabled(running);
         ImGui::Checkbox(tr("Push to talk (hold the button)"), &s.pttHold);
