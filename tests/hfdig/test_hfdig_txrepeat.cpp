@@ -15,12 +15,15 @@ static void check(bool ok, const char* what) { printf("%s %s\n", ok ? "ok  " : "
 
 constexpr double kRate = 48000;
 
-// real part of the upper-sideband IQ, down to 8 kHz; stops when the generator has finished or after maxSec
+// the generator puts the dial the tune offset below the IQ centre: mixed back, then the real part of the upper sideband, down to 8 kHz; stops when the generator has finished or after maxSec
 static std::vector<float> run(TxGenerator& g, double maxSec) {
     std::vector<float> a;
     std::vector<cf32> b(4800);
+    const double w = 2 * 3.14159265358979323846 * txModeTuneOffsetHz(*txModeById("olivia")) / kRate;   // the same for the whole HF digital family
+    uint64_t n = 0;
     while (!g.finished() && a.size() < (size_t)(maxSec * 8000)) {
         g.generate(b.data(), b.size());
+        for (cf32& v : b) v *= std::polar(1.f, (float)std::fmod(w * (double)n++, 2 * 3.14159265358979323846));
         for (size_t i = 0; i + 6 <= b.size(); i += 6) { float s = 0; for (int k = 0; k < 6; k++) s += b[i + (size_t)k].real(); a.push_back(s / 6); }
     }
     return a;
