@@ -2324,10 +2324,10 @@ static void spectrumPlot(App& a, ImVec2 size, int extraFlags) {
             if (ImGui::MenuItem(trw("Identify this signal"), nullptr, false, a.engine.running())) identifyAt(a, ctxMhz);
             if (!a.engine.running() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Start the receiver first"));
             if (ImGui::MenuItem(trw("Identify all signals"), nullptr, false, a.engine.running())) identifyAll(a);
+            if (ImGui::MenuItem(trw("Share this channel..."), nullptr, false, shareChannelAt(a, ctxMhz, false))) shareChannelAt(a, ctxMhz, true);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Adds this channel from your last scan to the public list. You see exactly what is sent first."));
+            ImGui::Separator();
         }
-        if (ImGui::MenuItem(trw("Share this channel..."), nullptr, false, shareChannelAt(a, ctxMhz, false))) shareChannelAt(a, ctxMhz, true);
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Adds this channel from your last scan to the public list. You see exactly what is sent first."));
-        ImGui::Separator();
         {   // the marker layer
             std::vector<double> m = markers(a);
             const double perPx = (gXHi - gXLo) / std::max(1.0, (double)ImGui::GetMainViewport()->Size.x);

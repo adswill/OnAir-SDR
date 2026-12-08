@@ -289,7 +289,7 @@ void mainScreen(App& a) {
     ImGui::Spacing();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float gap = 8 * gUi;
-    const float leftW = std::clamp(avail.x * 0.23f, 230 * gUi, 330 * gUi);
+    const float leftW = std::clamp(avail.x * 0.23f, 280 * gUi, 330 * gUi);
     const float rightW = std::clamp(avail.x * 0.19f, 210 * gUi, 290 * gUi);
     ImGui::BeginChild("##skyleft", ImVec2(leftW, 0));
     static float satH = 0;   // as drawn last frame
@@ -303,7 +303,9 @@ void mainScreen(App& a) {
     ImGui::SameLine(0, gap);
     ImGui::BeginChild("##skymid", ImVec2(std::max(200 * gUi, avail.x - leftW - rightW - 2 * gap), 0), 0, ImGuiWindowFlags_NoScrollbar);
     const float h = ImGui::GetContentRegionAvail().y;
-    ImGui::BeginChild("##skyspec", ImVec2(0, std::floor(h * 0.55f)), 0, ImGuiWindowFlags_NoScrollbar);
+    // a short window: the map gives its height to the spectrum and waterfall (45 % down to 28 %)
+    const float mapShare = std::clamp(0.28f + (h / gUi - 420) / 180 * 0.17f, 0.28f, 0.45f);
+    ImGui::BeginChild("##skyspec", ImVec2(0, std::floor(h * (1 - mapShare))), 0, ImGuiWindowFlags_NoScrollbar);
     static float frac = 0.45f;
     spectrumWaterfall(a, frac, true, true);
     ImGui::EndChild();
@@ -311,10 +313,11 @@ void mainScreen(App& a) {
     ImGui::EndChild();
     ImGui::SameLine(0, gap);
     ImGui::BeginChild("##skyright", ImVec2(0, 0));
-    skyConditions();
-    txPanelBox(a);
-    ImGui::Spacing();
-    ImGui::BeginChild("##skychat", ImVec2(0, std::max(140 * gUi, ImGui::GetContentRegionAvail().y)));
+    const bool tight = ImGui::GetContentRegionAvail().y < 520 * gUi;   // so that the chat stays on screen
+    skyConditions(tight);
+    txPanelBox(a, tight);
+    if (!tight) ImGui::Spacing();
+    ImGui::BeginChild("##skychat", ImVec2(0, std::max((tight ? 100 : 140) * gUi, ImGui::GetContentRegionAvail().y)));
     chatAndLog();
     ImGui::EndChild();
     ImGui::EndChild();

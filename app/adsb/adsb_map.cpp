@@ -496,6 +496,10 @@ void drawCoordinateGrid(ImDrawList* dl, ImVec2 p0, ImVec2 size, int zoom) {
         dl->AddText(ImVec2(at.x + 1, at.y + 1), shadow, value);
         dl->AddText(at, text, value);
     };
+    // the tile credit sits in the bottom right corner: no coordinate under it
+    const bool credit = onlineMap || gAny;
+    const float creditLeft = credit ? right - ImGui::CalcTextSize(kCredit).x - 10 : right;
+    const float creditTop = bottom - ImGui::GetTextLineHeight() - 5;
     const auto fmt = [](double deg, double step, bool latitude, char* buf, size_t cap) {
         const double normalized = latitude ? deg : std::remainder(deg, 360.0);
         const double absDeg = std::abs(normalized) < 1e-8 ? 0.0 : std::abs(normalized);
@@ -515,7 +519,7 @@ void drawCoordinateGrid(ImDrawList* dl, ImVec2 p0, ImVec2 size, int zoom) {
             char buf[48]; fmt(longitude, lonStep, false, buf, sizeof(buf));
             const float w = ImGui::CalcTextSize(buf).x;
             const float ly = gridLongitudeLabels == 0 ? top + 4 : bottom - ImGui::GetTextLineHeight() - 4;
-            if (x + 5 + w < right - 3) label(ImVec2(x + 5, ly), buf);
+            if (x + 5 + w < right - 3 && !(gridLongitudeLabels != 0 && x + 5 + w > creditLeft)) label(ImVec2(x + 5, ly), buf);
         }
     }
     const long long firstLat = (long long)std::ceil(south / latStep);
@@ -530,7 +534,7 @@ void drawCoordinateGrid(ImDrawList* dl, ImVec2 p0, ImVec2 size, int zoom) {
             char buf[48]; fmt(latitude, latStep, true, buf, sizeof(buf));
             const float w = ImGui::CalcTextSize(buf).x;
             const float lx = gridLatitudeLabels == 0 ? left + 5 : right - w - 5;
-            if (y + ImGui::GetTextLineHeight() < bottom - 3) label(ImVec2(lx, y + 3), buf);
+            if (y + ImGui::GetTextLineHeight() < bottom - 3 && !(lx + w > creditLeft && y + 3 + ImGui::GetTextLineHeight() > creditTop)) label(ImVec2(lx, y + 3), buf);
         }
     }
 }

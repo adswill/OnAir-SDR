@@ -77,8 +77,8 @@ void txPump(App& a);
 // skywave_panels.cpp
 void stationsPanel(App& a);
 void mapPanel(App& a, ImVec2 size);
-void skyConditions();
-void txPanelBox(App& a);
+void skyConditions(bool tight);       // tight: a short window, fewer lines
+void txPanelBox(App& a, bool tight);
 void chatAndLog();
 void satellitesPanel(App& a);
 }  // namespace skyui

@@ -2805,3 +2805,7 @@ HF bands stay buttons, the rest are under More; one "Use other programs" button 
 
 - The virtual radio raises its sample rate when a wide transmission starts while it runs; the app retunes so the engine restarts its receivers. Out of reach: a line says where to tune.
 - Wide transmissions now carry and read back all panel settings, held inside each mode's row ranges (input from other users).
+
+## 2026-12-08: Skywave small windows (sky52-small)
+
+At 1000x650: one line per station name, all satellite segments named, taller spectrum and waterfall, no coordinates under the map credit, chat stays on screen under CW; no channel sharing in the spectrum menu. Checked by GitHub screenshots at 1000x650 and 1440x900 (run 48000753550); no local build.
