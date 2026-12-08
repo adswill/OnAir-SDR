@@ -34,9 +34,10 @@ static bool validToken(const std::string& t) {
     return true;
 }
 
-Who Sessions::identify(const std::string& cookieHeader, const std::string& peer, bool loopback, bool viaProxy, double now) {
+Who Sessions::identify(const std::string& cookieHeader, const std::string& peer, bool loopback, bool viaProxy, double now, bool limited) {
     std::lock_guard<std::mutex> g(mu_);
     Who w;
+    w.forwarded = limited || (viaProxy && !loopback);
     const std::string tok = cookieValue(cookieHeader, "onair_session");
     if (validToken(tok)) {
         auto it = s_.find(tok);
@@ -44,11 +45,12 @@ Who Sessions::identify(const std::string& cookieHeader, const std::string& peer,
             if (now - it->second.created > cfg_.sessionHours * 3600) s_.erase(it);
             else {
                 it->second.last = now;
-                w.role = viaProxy && !loopback ? Role::Remote : Role::Owner; w.loggedIn = true; w.csrf = it->second.csrf;
+                w.role = limited ? Role::Remote : Role::Owner; w.loggedIn = true; w.csrf = it->second.csrf;
                 return w;
             }
         }
     }
+    if (limited) { w.why = "login"; return w; }   // the limited listener: a login or nothing
     // viaProxy: the relay (or a trusted reverse proxy) put the visitor's address into peer and cleared loopback. A connection that is still
     // from 127.0.0.1 was not rewritten (the relay always rewrites), so it is a program on this computer: the owner. A forwarded private
     // address is never trusted as the LAN.
@@ -104,7 +106,7 @@ bool Sessions::mayControl(const Who& w) const {
     if (w.role == Role::Viewer) { std::lock_guard<std::mutex> g(mu_); return cfg_.publicTune; }
     return false;
 }
-bool Sessions::mayTransmit(const Who& w) const { return w.role == Role::Owner; }
+bool Sessions::mayTransmit(const Who& w) const { return w.role == Role::Owner && !w.forwarded; }
 bool Sessions::maySettings(const Who& w) const { return w.role == Role::Owner; }
 bool Sessions::mayRecord(const Who& w) const { return w.role == Role::Owner; }
 

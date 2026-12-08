@@ -3,12 +3,13 @@
 
 // OnAir Web 3.9 access: who a request is, and what it may do (docs/WEB-3.9.md, "Access and security").
 //
-//  * Owner: knows the password (a login session, a cookie), and does not come through the relay or a proxy; or is on this computer or (app_lan=1,
-//    the default) on the private network. Owners tune, change modes and settings, record and transmit.
+//  * Owner: knows the password (a login session, a cookie), or is on this computer or (app_lan=1,
+//    the default) on the private network and
+//    not behind the relay or a proxy. Owners tune, change modes and settings, record and transmit (no transmit through the relay or a proxy).
 //  * Viewer: app_public=1 lets anyone open the page without a login, read-only; app_public_tune=1 also lets them tune and change the mode.
 //    Never settings, transmit, recording or private modes. At most app_public_max viewers at once.
-//  * Remote: the owner's password, used through the relay or a reverse proxy. Watch, listen, tune and change the mode and the listening
-//    settings; everything else is refused (WebApp::remoteMayPost is the list).
+//  * Remote: the owner's password, used on the limited listener (web_limited_port). Watch, listen, tune and change the mode and the
+//    listening settings; everything else is refused (WebApp::remoteMayGet / remoteMayPost are the lists). No login: nothing.
 //  * None: a login is needed (the page shows the login form).
 // Passwords are stored as PBKDF2-HMAC-SHA256 (web_policy.h hashPassword); the plain password is on no disk. Sessions are random 256-bit
 // tokens in an HttpOnly SameSite=Strict cookie; every POST and the WebSocket need the session's CSRF token in a header as well (a cross-site
@@ -41,6 +42,7 @@ struct Who {
     bool implicit = false;      // owner by address (this computer, the LAN)
     std::string csrf;           // the token POSTs must repeat in X-OnAir-CSRF ("lan" for an implicit owner)
     std::string why;            // for Role::None: "login" (a password exists) or "setup" (none yet; an owner on the LAN sets one)
+    bool forwarded = false;   // came through the relay, a proxy or the limited listener: no transmit
 };
 
 std::string cookieValue(const std::string& cookieHeader, const std::string& name);   // "" when absent
@@ -51,7 +53,7 @@ public:
     void setConfig(const AccessConfig& c);
     AccessConfig config() const;
 
-    Who identify(const std::string& cookieHeader, const std::string& peer, bool loopback, bool viaProxy, double now);
+    Who identify(const std::string& cookieHeader, const std::string& peer, bool loopback, bool viaProxy, double now, bool limited = false);
     // false: why says "wrong password", "too many attempts, wait a minute" or "no password set"
     bool login(const std::string& password, const std::string& peer, double now, std::string& token, std::string& why);
     void logout(const std::string& cookieHeader);
@@ -63,7 +65,7 @@ public:
     void logoutAll();
 
     bool mayControl(const Who& w) const;    // tune, mode, gain, rate (and start / stop for the owner)
-    bool mayTransmit(const Who& w) const;   // the owner only
+    bool mayTransmit(const Who& w) const;   // the owner only, and not through the relay or a proxy
     bool maySettings(const Who& w) const;   // the owner only
     bool mayRecord(const Who& w) const;     // the owner only
 

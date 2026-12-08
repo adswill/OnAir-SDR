@@ -2815,6 +2815,6 @@ Cause: four mode table rows had no subtitle, and 5.1's tr(nullptr) returned null
 
 Merged own52-satdata, own52-dvbsx, own52-timing and own52-uat; credits reworded for the parts now written from the specifications. The own52-dev sensor branches are combined separately. own52-dvbsip is not in integ-52.
 
-## 2026-12-08: web server remote role
+## 2026-12-08: web server limited port
 
-A login through the relay or a reverse proxy now gets the `remote` role (watch, listen, tune, mode, listening settings; all other changes refused). No transmit messages or admin API for forwarded connections. Branch feat52-remote; checked by CI only.
+New opt-in `web_limited_port` (127.0.0.1 only) with the `remote` role: login needed; watch, listen, tune, mode, listening settings; all else refused. Other listeners keep their abilities, relay and proxy logins included, except transmit through them. Branch feat52-remote; checked by CI only.
