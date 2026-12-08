@@ -171,7 +171,7 @@ int x3d(BitRows& rows, const RecordSink& sink) {
     Record r = rec("DeltaDore-X3D");
     static const char* const types[4] = {"Sensor", "Standard", "Pairing", "Beacon"};
     r.add("id", (unsigned)b[5] | (unsigned)b[6] << 8 | (unsigned)b[7] << 16).add("network", (int)b[8])
-        .add("subtype", type < 4 ? types[type] : "Unknown").add("msg_id", le(at2 + extLen)).add("msg_no", (int)b[2]);
+        .add("subtype", type < 4 ? types[type] : "Unknown").add("msg_id", le(at2 + extLen)).add("msg_no", (int)b[2]).add("mic", "CRC");
     if (ext == 0x08)
         r.add("temperature_C", (int16_t)le(13) / 100.0).add("temperature_type", b[12] == 0 ? "indoor" : b[12] == 1 ? "outdoor" : "");
     at2 += extLen + 4;
@@ -184,7 +184,6 @@ int x3d(BitRows& rows, const RecordSink& sink) {
             .add("target_ack", le(at2 + 10)).add("action", (int)b[at2 + 7]).add("register_high", (int)b[at2 + 8])
             .add("register_low", (int)b[at2 + 9]).add("raw_msg", raw);
     }
-    r.add("mic", "CRC");
     return one(sink, r);
 }
 
