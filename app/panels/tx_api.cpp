@@ -103,7 +103,7 @@ bool sendSkywave(App& a, TxRequest r, double powerW, std::string& err) {
     TxUi& s = ui();
     const TxModeSpec* m = txModeById(r.modeId);
     if (!m) return false;
-    if (s.session.running() || s.pendingStart || s.schedArmed) { err = "Already transmitting"; return false; }
+    if (s.session.running() || s.pendingStart || s.schedArmed) { err = N_("Already transmitting"); return false; }
     if (r.modeId == "kait") r.file = kaitPictureFile(r.file);
     s.error.clear();
     if (!s.session.start(dect2::skywave::makeSkywaveTxSink(r, powerW), r, {}, err)) return false;

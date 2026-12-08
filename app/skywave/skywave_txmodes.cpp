@@ -45,14 +45,14 @@ void txModesBox(App& a, bool can) {
     ImGui::EndDisabled();
     const ImVec2 big(-1, ImGui::GetFrameHeight() * 1.4f);
     ImGui::PushID("modes");
-    if (busy) {
-        ImGui::TextColored(kit::tokens().error, tr("Sending %.0f s"), txapi::skywaveSeconds());
-        if (ImGui::Button(tr("Stop"), big)) txapi::stop(a);
+    if (busy || transmitting()) {   // transmitting(): voice or CW started on the other pages still runs
+        if (busy) ImGui::TextColored(kit::tokens().error, tr("Sending %.0f s"), txapi::skywaveSeconds());
+        if (ImGui::Button(tr("Stop"), big)) { if (busy) txapi::stop(a); else stopTx(); }
     } else {
-        ImGui::BeginDisabled(!can || transmitting());
+        ImGui::BeginDisabled(!can);
         const bool press = ImGui::Button(tr("Send"), big);
         ImGui::EndDisabled();
-        if ((press || enter) && can && !transmitting()) {
+        if ((press || enter) && can) {
             sw::BoxInputs in;
             in.callsign = s.setup.callsign;
             in.grid = s.setup.grid;

@@ -334,6 +334,7 @@ void txPanelBox(App& a, bool tight) {
     const char* why = s.demo ? nullptr : skyWhyNot(s.snap);
     const bool can = !why;
     if (why) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", why); ImGui::PopTextWrapPos(); }
+    if (txapi::skywaveSending()) s.txTab = 2;   // its Stop stays on screen, and voice and key cannot cut across it
     ImGui::RadioButton(tr("Voice"), &s.txTab, 0); ImGui::SameLine();
     ImGui::RadioButton("CW", &s.txTab, 1); ImGui::SameLine();
     ImGui::RadioButton(tr("Modes"), &s.txTab, 2);
