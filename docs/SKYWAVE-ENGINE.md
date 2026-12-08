@@ -50,6 +50,13 @@ after 2 to 20 s. When a contact is complete the engine sends
 `{"type":"log","call","mode","freqHz","rstSent","rstRcvd","grid","timeMs"}` once (`timeMs`: UTC, Unix milliseconds).
 An app that does not know `log` ignores it.
 
+## Who can hear you
+
+Once a second while joined: `{"type":"reach","hz":N,"list":[{"site":ID,"snrDb":N}]}`, one entry for every preset receive site,
+for the user's place, antenna and power. `snrDb` is in 2.4 kHz against that site's noise, -100 where there is no path. `hz` is the
+running transmission's frequency, else the last one sent since the last `tune`, else the tuned centre. An app that does not know
+`reach` ignores it.
+
 ## Preset receive sites (ids)
 `namerica`, `samerica`, `europe`, `africa`, `mideast`, `asia`, `seasia`, `australia`, `russia`. The engine serves each as rtl_tcp on
 127.0.0.1 (ports 7370 to 7378 in that order, only rendering while a program is connected), so SDR++ and others can use them.

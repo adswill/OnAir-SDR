@@ -34,7 +34,7 @@ use crate::key::Keyer;
 use crate::lists;
 use crate::net::state::{control_url_for, http_base, normalize_server_url};
 use crate::relay::{Event, Out, Relay};
-use crate::rx::{Rx, DEFAULT_RATE_HZ};
+use crate::rx::{noise_dbm, settings_for, Rx, DEFAULT_RATE_HZ};
 use crate::sites::{self, Site, SITES};
 use crate::tx::Upload;
 
@@ -341,6 +341,8 @@ struct Control {
     wanted_connect: bool,
     humans: u32,
     tx: Option<OwnTx>,
+    /// Last transmit frequency since the last `tune`.
+    sent_hz: Option<f64>,
     /// Wide transmissions announced to OnAir.
     wide: HashSet<u64>,
     weather: Option<LiveWeather>,
@@ -372,6 +374,7 @@ impl Control {
             wanted_connect: false,
             humans: 0,
             tx: None,
+            sent_hz: None,
             wide: HashSet::new(),
             weather: None,
             kinds: lists::world_kinds(),
@@ -502,6 +505,7 @@ impl Control {
         if let Some(cmd) = own_tx(m, &meta) {
             self.rx.world(cmd);
         }
+        self.sent_hz = Some(meta.source.freq_hz);
         let keyer = (meta.mode_id == "cw" && !meta.wide).then(|| Keyer::new(meta.sample_rate));
         self.tx = Some(OwnTx { meta, up, started: Instant::now(), keyer });
     }
@@ -558,6 +562,7 @@ impl Control {
         match m["type"].as_str().unwrap_or("") {
             "configure" => self.configure(m),
             "tune" => {
+                self.sent_hz = None;
                 self.centre_hz = m["centerHz"].as_f64().unwrap_or(self.centre_hz);
                 self.rate_hz = m["rateHz"].as_f64().filter(|r| *r > 0.0).unwrap_or(DEFAULT_RATE_HZ);
                 self.retune();
@@ -726,6 +731,26 @@ impl Control {
             "playersOnline": self.humans, "smeterDbm": (smeter * 10.0).round() / 10.0, "rxSite": self.station.site}));
     }
 
+    /// `reach`: how well each receive site would hear the user now.
+    fn reach(&self) -> Value {
+        let st = &self.station;
+        let hz = self.tx.as_ref().map(|t| t.meta.source.freq_hz).or(self.sent_hz).unwrap_or(self.centre_hz);
+        let source = self.tx.as_ref().map_or_else(
+            || TxSource { freq_hz: hz, power_w: st.power_w.min(limits(hz).1), pos: st.pos, antenna: antenna(&st.antenna, st.height_m, st.azimuth_deg, hz), height_m: st.height_m },
+            |t| t.meta.source,
+        );
+        let weather = self.air.lock().unwrap().weather;
+        let list: Vec<Value> = SITES
+            .iter()
+            .map(|site| {
+                let snr = crate::chan::path(&source, site, &weather, unix_now())
+                    .map_or(-100.0, |p| p.rx_dbw + 30.0 - noise_dbm(&settings_for(site, st.noise, hz, self.rate_hz), p.freq_hz));
+                json!({"site": site.id, "snrDb": (snr.max(-100.0) * 10.0).round() / 10.0})
+            })
+            .collect();
+        json!({"type": "reach", "hz": hz, "list": list})
+    }
+
     fn lists(&mut self) {
         let (stations, players) = {
             let mut air = self.air.lock().unwrap();
@@ -734,6 +759,9 @@ impl Control {
         };
         self.say(stations);
         self.say(players);
+        if self.joined {
+            self.say(self.reach());
+        }
         self.wide_signals();
         if self.sky_at.map_or(true, |t| t.elapsed() >= SKY_EVERY) {
             if let Some(s) = &self.sky {
@@ -1002,5 +1030,33 @@ mod tests {
         let log = said(&out, "log");
         assert_eq!(log, [json!({"type": "log", "call": "DL1AAA", "mode": "cw", "freqHz": 14.03e6, "rstSent": "579",
             "rstRcvd": "599", "grid": "JO62", "timeMs": 1_800_000_000_000i64})]);
+    }
+
+    #[test]
+    fn reach_follows_the_transmit_frequency_while_joined() {
+        let (mut c, out) = joined();
+        c.station.pos = LatLon::new(52.3, 6.9);
+        c.station.power_w = 100.0;
+        c.message(&json!({"type": "tune", "centerHz": 145.0e6, "rateHz": 768000}));
+        c.lists();
+        let r = said(&out, "reach").remove(0);
+        assert_eq!((r["hz"].as_f64(), r["list"].as_array().unwrap().len()), (Some(145.0e6), SITES.len()));
+        let snr = |id: &str| r["list"].as_array().unwrap().iter().find(|e| e["site"] == id).unwrap()["snrDb"].as_f64().unwrap();
+        // Next door to the European site; nothing gets from there to Japan on 2 m.
+        assert!(snr("europe") > 10.0, "{}", snr("europe"));
+        assert_eq!(snr("asia"), -100.0);
+        let hz = |c: &mut Control| {
+            c.lists();
+            said(&out, "reach")[0]["hz"].as_f64().unwrap()
+        };
+        c.message(&json!({"type": "txStart", "freqHz": 145.5e6, "modeId": "usb"}));
+        assert_eq!(hz(&mut c), 145.5e6);
+        c.message(&json!({"type": "txStop"}));
+        assert_eq!(hz(&mut c), 145.5e6);
+        c.message(&json!({"type": "tune", "centerHz": 144.2e6, "rateHz": 768000}));
+        assert_eq!(hz(&mut c), 144.2e6);
+        c.joined = false;
+        c.lists();
+        assert!(said(&out, "reach").is_empty());
     }
 }
