@@ -1,34 +1,48 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
-// MUSE control signal: encode, damage, decode.
+
+// MUSE control signal and transmission curves.
 #include "dect2/muse/muse_proto.h"
-#include <cstdio>
-#include <cstdlib>
+#include <cmath>
+#include <random>
+#include <vector>
+#include "../common/test_util.h"
 using namespace dect2::muse;
 
 int main() {
-    int fails = 0;
-    for (int seed = 0; seed < 200; seed++) {
-        srand(seed);
+    std::mt19937 rng(7);
+    std::vector<float> frame(kFrameSamples, 128.0f);
+    int bad = 0;
+    for (int n = 0; n < 200; n++) {
         Control c;
-        c.fieldPhaseY = rand() & 1; c.framePhaseY = rand() & 1; c.framePhaseC = rand() & 1;
-        c.hMotion = rand() & 15; c.vMotion = rand() & 7; c.motionInfo = rand() & 7; c.still = rand() & 1;
-        c.motionSensitivity = rand() & 1; c.edgeOff = rand() & 1;
-        float rows[5][80];
-        controlEncodeRows(controlToBits(c), rows);
-        if (seed % 2) {   // one flipped bit (two samples) in a group, and one whole group destroyed
-            const int g = rand() % 24, b = rand() % 8;
-            rows[g / 5][16 * (g % 5) + 2 * b] = rows[g / 5][16 * (g % 5) + 2 * b] > 100 ? 16.f : 239.f;
-            rows[g / 5][16 * (g % 5) + 2 * b + 1] = rows[g / 5][16 * (g % 5) + 2 * b];
-            const int g2 = (g + 8) % 24;
-            for (int i = 0; i < 16; i++) rows[g2 / 5][16 * (g2 % 5) + i] = (float)(rand() & 1 ? 239 : 16);
+        c.yPhase = rng() % 2; c.hVector = rng() % 16; c.vVector = rng() % 8; c.yFramePhase = rng() % 2; c.cFramePhase = rng() % 2;
+        c.sensitivity = rng() % 2; c.edgeOff = rng() % 2; c.motion = rng() % 8; c.still = rng() % 2;
+        const int field = n & 1;
+        writeControl(frame.data(), field, c);
+        if (n % 4 >= 2) {
+            // one wrong bit in a group, and the same nibble's group of another copy destroyed
+            auto sample = [&](int group, int i) -> float& {
+                return frame[(kControlRow[field] + group / 5) * kCols + kControlCol + (group % 5) * 16 + i];
+            };
+            const int g = rng() % 8, bit = rng() % 8;
+            for (int i = 0; i < 2; i++) sample(g, 2 * bit + i) = 255 - sample(g, 2 * bit + i);
+            for (int b = 0; b < 8; b++) {
+                const float v = rng() & 1 ? 239.0f : 16.0f;
+                sample(g + 8, 2 * b) = sample(g + 8, 2 * b + 1) = v;
+            }
         }
-        const float* rp[5] = {rows[0], rows[1], rows[2], rows[3], rows[4]};
-        const Control d = controlFromBits(controlDecodeBits(rp));
-        const bool ok = d.fieldPhaseY == c.fieldPhaseY && d.framePhaseY == c.framePhaseY && d.framePhaseC == c.framePhaseC && d.hMotion == c.hMotion &&
-                        d.vMotion == c.vMotion && d.motionInfo == c.motionInfo && d.still == c.still && d.motionSensitivity == c.motionSensitivity && d.edgeOff == c.edgeOff;
-        if (!ok) { fails++; std::printf("seed %d: control not recovered\n", seed); }
+        const Control r = readControl(frame.data(), field);
+        bad += r.yPhase != c.yPhase || r.hVector != c.hVector || r.vVector != c.vVector || r.yFramePhase != c.yFramePhase ||
+               r.cFramePhase != c.cFramePhase || r.sensitivity != c.sensitivity || r.edgeOff != c.edgeOff || r.motion != c.motion || r.still != c.still;
     }
-    std::printf("muse control: %d failures of 200\n", fails);
-    return fails ? 1 : 0;
+    CHECK(bad == 0, "%d of 200 control blocks wrong", bad);
+
+    float worst = 0;
+    for (float v = 16; v <= 239; v += 0.5f) {
+        worst = std::max(worst, std::fabs(removeGammaY(applyGammaY(v)) - v));
+        worst = std::max(worst, std::fabs(removeGammaC(applyGammaC(v)) - v));
+        worst = std::max(worst, std::fabs(nlDeemphasis(nlEmphasis(v)) - v));
+    }
+    CHECK(worst < 0.1f, "curves are not inverses: %.3f levels", worst);
+    return testSummary("muse ctrl");
 }

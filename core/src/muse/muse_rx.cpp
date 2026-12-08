@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// MUSE receiver (see muse_rx.h).
 #include "dect2/muse/muse_rx.h"
 #include "dect2/audio/audioout.h"
 #include "dect2/muse/muse_audio.h"
-#include "dect2/muse/muse_demod.h"
+#include "dect2/muse/muse_dsp.h"
 #include "dect2/muse/muse_picture.h"
-#include "dect2/muse/muse_sync.h"
-#include "dect2/muse/muse_tel.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <mutex>
@@ -17,170 +15,244 @@
 
 namespace dect2 {
 
-struct MuseReceiver::Impl {
-    std::mutex mu;
-    double rate = 0, offsetHz = 0, devHz = 1.9e6;
-    std::atomic<bool> resetReq{true};
-    std::function<void(const std::string&)> log;
-    MuseTelemetry pub;
-    std::shared_ptr<const AtvFrame> pubFrame;
-    uint64_t frameSeq = 0, telSeq = 0, framesOk = 0, framesBad = 0;
-    int lastState = 0;
-    // streaming state (feed thread only)
-    std::unique_ptr<muse::MuseDemod> demod;
-    std::unique_ptr<muse::MuseSync> sync;
-    double rotPhase = 0;
-    std::vector<std::complex<float>> mixed;
-    std::vector<float> bb;
-    double nextReport = 0, tNow = 0;
-    // sound (feed thread only, except the atomics)
-    muse::MuseAudioDecoder adec;
-    std::atomic<float> volume{0.5f};
-    std::atomic<bool> muted{false}, silent{false};
-    std::unique_ptr<AudioOut> audio;
-    std::vector<float> inter;
-    double rsPos = 0; float prevL = 0, prevR = 0;   // linear resampler to 48 kHz: position in input samples, last input frame
-
-    // PCM of the decoder (interleaved 2 or 4 channels, 32 or 48 kHz) to stereo at 48 kHz, played like the TV receiver does
-    void playSound() {
-        const std::vector<int16_t> pcm = adec.take();
-        if (pcm.empty() || silent.load()) return;
-        const int nch = muse::audioChannels(adec.stats().mode), rate = muse::audioRate(adec.stats().mode);
-        if (nch == 0) return;
-        const size_t nf = pcm.size() / nch;
-        inter.clear();
-        const float k = 1.f / 32768.f;
-        auto lr = [&](size_t i, float& l, float& r) {
-            if (nch == 4) { l = 0.5f * (pcm[i * 4] + pcm[i * 4 + 2]) * k; r = 0.5f * (pcm[i * 4 + 1] + pcm[i * 4 + 3]) * k; }
-            else { l = pcm[i * 2] * k; r = pcm[i * 2 + 1] * k; }
-        };
-        const double step = (double)rate / 48000.0;
-        float l1, r1, l0 = prevL, r0 = prevR;
-        double pos = rsPos;   // position between the previous frame (0) and frame i (1)
-        size_t i = 0;
-        lr(0, l1, r1);
-        while (true) {
-            if (pos >= 1.0) { pos -= 1.0; l0 = l1; r0 = r1; if (++i >= nf) break; lr(i, l1, r1); continue; }
-            inter.push_back(l0 + (l1 - l0) * (float)pos); inter.push_back(r0 + (r1 - r0) * (float)pos);
-            pos += step;
-        }
-        rsPos = pos; prevL = l0; prevR = r0;
-        if (inter.empty()) return;
-        if (!audio) { audio = std::make_unique<AudioOut>(); audio->start(48000); audio->setStartThreshold(48000 / 5); }
-        audio->setVolume(volume.load()); audio->setMuted(muted.load());
-        audio->write(inter.data(), (int)(inter.size() / 2));
-    }
-
-    void resetState() {
-        std::lock_guard<std::mutex> lk(mu);
-        demod.reset(); sync.reset();
-        if (rate >= 20e6) {
-            demod = std::make_unique<muse::MuseDemod>(muse::MuseDemod::Input::Iq, rate, devHz);
-            sync = std::make_unique<muse::MuseSync>(demod->outRate());
-        }
-        rotPhase = 0; nextReport = 0; tNow = 0; pubFrame.reset(); framesOk = framesBad = 0; lastState = 0;
-        adec.reset(); rsPos = 0; prevL = prevR = 0;
-        if (audio) audio->flush();
-        pub = MuseTelemetry(); pub.seq = ++telSeq; pub.inputRate = rate;
-    }
-
-    void report(bool force) {
-        if (!sync) return;
-        const muse::MuseSyncStats st = sync->stats();
-        MuseTelemetry t = pub;
-        t.lines = st.lines; t.missed = st.missed; t.frames = st.frames; t.locks = st.locks; t.reanchors = st.reanchors;
-        t.syncQuality = st.lines ? 1.f - (float)st.missed / (float)st.lines : 0.f;
-        t.lineErrPpm = (st.periodRatio - 1.0) * 1e6;
-        t.state = !st.locked ? 0 : (st.frames > 0 && t.dataValid) ? 2 : 1;
-        t.blocksOk = framesOk; t.blocksBad = framesBad;
-        t.snrDb = st.locked ? std::max(0.f, 40.f * t.syncQuality - 4.f * std::min<float>(10.f, (float)framesBad)) : 0.f;
-        t.inputRate = rate;
-        const muse::MuseAudioStats as = adec.stats();
-        t.audioMode = (int)as.mode; t.audioChannels = muse::audioChannels(as.mode); t.audioRate = muse::audioRate(as.mode);
-        t.audioErrors = as.rowsBad + as.erased;
-        std::lock_guard<std::mutex> lk(mu);
-        if (!force && t.state == pub.state && t.frames == pub.frames && t.lines - pub.lines < 100000) return;
-        t.seq = ++telSeq;
-        pub = t;
-        if (t.state != lastState && log) log(t.state == 2 ? "MUSE: locked" : t.state == 1 ? "MUSE: line sync found" : "MUSE: signal lost");
-        lastState = t.state;
-    }
-
-    void feed(const cf32* x, size_t n) {
-        const cf32* in = x;
-        if (offsetHz != 0) {
-            mixed.resize(n);
-            const double w = -2.0 * M_PI * offsetHz / rate;
-            for (size_t i = 0; i < n; i++) { const double p = rotPhase + w * (double)i; mixed[i] = x[i] * std::complex<float>((float)std::cos(p), (float)std::sin(p)); }
-            rotPhase = std::fmod(rotPhase + w * (double)n, 2.0 * M_PI);
-            in = mixed.data();
-        }
-        bb.clear();
-        demod->process(in, n, bb);
-        sync->process(bb.data(), bb.size());
-        for (muse::MuseSyncFrame& f : sync->take()) {
-            const bool ok = f.levelsOk && f.pulseOk;
-            ok ? framesOk++ : framesBad++;
-            adec.feedFrame(f.levels.data());
-            playSound();
-            muse::MuseRgba pic = muse::musePicture(f.levels, f.ctrl);
-            auto af = std::make_shared<AtvFrame>();
-            af->width = pic.w; af->height = pic.h; af->fieldRate = 60; af->colour = true;
-            af->rgba = std::move(pic.rgba);
-            const int mi = f.ctrl[0].motionInfo.value_or(-1);
-            std::lock_guard<std::mutex> lk(mu);
-            af->seq = ++frameSeq;
-            pubFrame = af;
-            pub.dataValid = ok; pub.levelsOk = f.levelsOk; pub.pulseOk = f.pulseOk; pub.fieldMotion = mi;
-        }
-        tNow += (double)n / rate;
-        report(false);
-    }
-};
-
-MuseReceiver::MuseReceiver() : p_(new Impl) {}
-MuseReceiver::~MuseReceiver() = default;
-void MuseReceiver::configure(double r) { { std::lock_guard<std::mutex> lk(p_->mu); p_->rate = r; } p_->resetReq = true; }
-void MuseReceiver::setSignalOffset(double hz) { std::lock_guard<std::mutex> lk(p_->mu); p_->offsetHz = hz; }
-void MuseReceiver::setDeviationHz(double hz) { { std::lock_guard<std::mutex> lk(p_->mu); p_->devHz = hz; } p_->resetReq = true; }
-bool MuseReceiver::ready() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->rate >= museTuning().minSampleRate - 1; }
-void MuseReceiver::reset() { p_->resetReq = true; }
-
-void MuseReceiver::feed(const cf32* x, size_t n) {
-    Impl& m = *p_;
-    if (m.resetReq.exchange(false)) m.resetState();
-    if (!m.demod || n == 0) return;
-    m.feed(x, n);
-}
-
-bool MuseReceiver::telemetry(MuseTelemetry& out, uint64_t lastSeq) {
-    std::lock_guard<std::mutex> lk(p_->mu);
-    if (p_->pub.seq <= lastSeq) return false;
-    out = p_->pub;
-    return true;
-}
-
-std::shared_ptr<const AtvFrame> MuseReceiver::frame(uint64_t& lastSeq) {
-    std::lock_guard<std::mutex> lk(p_->mu);
-    if (!p_->pubFrame || p_->pubFrame->seq <= lastSeq) return nullptr;
-    lastSeq = p_->pubFrame->seq;
-    return p_->pubFrame;
-}
-
-void MuseReceiver::setVolume(float v) { p_->volume = v; }
-void MuseReceiver::setMuted(bool m) { p_->muted = m; }
-void MuseReceiver::setSilent(bool s) { p_->silent = s; }
-void MuseReceiver::setLogCallback(std::function<void(const std::string&)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->log = std::move(cb); }
-
 ModeTuning museTuning() {
     ModeTuning t;
-    t.stdMode = 910; t.id = "muse"; t.name = "MUSE";
-    t.minMhz = 50; t.maxMhz = 6000; t.defMhz = 1200.0;   // satellite first IF behind an LNB (BS-4 was 12 GHz)
+    t.stdMode = 910;
+    t.id = "muse";
+    t.name = "MUSE";
+    t.minMhz = 50;
+    t.maxMhz = 6000;
+    t.defMhz = 1200.0;
     t.sampleRate = 32e6;
     t.basebandHz = 32e6;
     t.bandwidthMhz = 27;
     t.minSampleRate = 20e6;
     return t;
+}
+
+namespace {
+
+// Decoded channels to interleaved stereo at 48 kHz. Mode A mixes channels 1+3 and 2+4 and goes from 32 to 48 kHz
+// with a windowed sinc (three half-input-step positions per two input samples).
+struct Player {
+    static constexpr int kHalf = 12;
+    std::vector<float> l, r;   // 32 kHz history
+    size_t next = 0;           // next output sample; it lies at kHalf + next * 2 / 3 input samples
+
+    void reset() { l.clear(); r.clear(); next = 0; }
+
+    void run(int mode, const std::array<std::vector<int16_t>, 4>& in, std::vector<float>& out) {
+        constexpr float k = 1.0f / 32768;
+        if (mode == 2) {
+            for (size_t i = 0; i < in[0].size(); i++) { out.push_back(in[0][i] * k); out.push_back(in[1][i] * k); }
+            return;
+        }
+        for (size_t i = 0; i < in[0].size(); i++) {
+            l.push_back(0.5f * k * (float)(in[0][i] + in[2][i]));
+            r.push_back(0.5f * k * (float)(in[1][i] + in[3][i]));
+        }
+        for (;;) {
+            const double t = kHalf + (double)next * 2 / 3;
+            const size_t i = (size_t)t;
+            if (i + kHalf >= l.size()) break;
+            float a = 0, b = 0, sum = 0;
+            for (int j = 1 - kHalf; j <= kHalf; j++) {
+                const double u = (double)j - (t - (double)i);
+                const double x = 3.14159265358979323846 * u;
+                const float w = (float)((std::fabs(u) < 1e-9 ? 1.0 : std::sin(x) / x) * (0.5 + 0.5 * std::cos(x / kHalf)));
+                a += w * l[i + j];
+                b += w * r[i + j];
+                sum += w;
+            }
+            out.push_back(a / sum);
+            out.push_back(b / sum);
+            next++;
+        }
+        const size_t groups = next / 3;   // three outputs use up two inputs
+        l.erase(l.begin(), l.begin() + (long)(2 * groups));
+        r.erase(r.begin(), r.begin() + (long)(2 * groups));
+        next -= 3 * groups;
+    }
+};
+
+} // namespace
+
+struct MuseReceiver::Impl {
+    std::atomic<double> rate{0}, offset{0}, deviation{muse::kDeviationHz};
+    std::atomic<bool> restart{true}, muted{false}, silent{false};
+    std::atomic<float> volume{0.5f};
+    std::function<void(const std::string&)> log;
+    std::function<void(const float*, size_t)> tap;
+
+    // owned by feed()
+    muse::FmDemod demod;
+    muse::LineSync sync;
+    muse::PictureDecoder picture;
+    muse::SoundDecoder sound;
+    Player player;
+    std::unique_ptr<AudioOut> audio;
+    std::vector<float> levels, frameCopy, stereo;
+    std::array<std::vector<int16_t>, 4> pcm;
+    MuseTelemetry t;
+    int lastState = 0;
+    double sinceReport = 0;
+
+    // shared with the readers
+    std::mutex m;
+    MuseTelemetry shared;
+    std::shared_ptr<const AtvFrame> latest;
+    uint64_t seq = 0, frameSeq = 0;
+
+    void start() {
+        const double fs = rate;
+        demod.configure(fs, deviation);
+        sync.configure(fs);
+        sync.onFrame = [this](const float* f) { onFrame(f); };
+        sync.onLoss = [this] {
+            picture.reset();
+            sound.reset();
+            player.reset();
+            t.dataValid = t.levelsOk = t.pulseOk = false;
+        };
+        picture.reset();
+        sound = muse::SoundDecoder();
+        player.reset();
+        if (audio) audio->flush();
+        t = MuseTelemetry();
+        t.inputRate = fs;
+        {
+            std::lock_guard<std::mutex> lock(m);
+            latest.reset();
+        }
+        publish();
+    }
+
+    void onFrame(const float* levelsIn) {
+        frameCopy.assign(levelsIn, levelsIn + muse::kFrameSamples);
+        const muse::FrameCheck check = muse::restoreLevels(frameCopy.data());
+        const muse::Control ctl[2] = {muse::readControl(frameCopy.data(), 0), muse::readControl(frameCopy.data(), 1)};
+        auto out = std::make_shared<AtvFrame>();
+        out->width = muse::kPicW;
+        out->height = muse::kPicH;
+        out->fieldRate = 60;
+        out->colour = true;
+        out->field = 1;
+        out->rgba.resize((size_t)muse::kPicW * muse::kPicH * 4);
+        picture.decode(frameCopy.data(), ctl, out->rgba.data());
+
+        t.frames++;
+        t.levelsOk = check.levelsOk;
+        t.pulseOk = check.pulseOk;
+        t.dataValid = check.levelsOk && check.pulseOk;
+        (t.dataValid ? t.blocksOk : t.blocksBad)++;
+        t.fieldMotion = ctl[0].motion;
+
+        for (auto& c : pcm) c.clear();
+        sound.frame(frameCopy.data(), pcm);
+        play();
+        {
+            std::lock_guard<std::mutex> lock(m);
+            out->seq = ++frameSeq;
+            latest = std::move(out);
+        }
+        publish();
+    }
+
+    void play() {
+        const int mode = sound.mode();
+        t.audioMode = mode;
+        t.audioChannels = mode == 1 ? 4 : mode == 2 ? 2 : 0;
+        t.audioRate = mode == 1 ? 32000 : mode == 2 ? 48000 : 0;
+        t.audioErrors = sound.errors();
+        if (!mode || pcm[0].empty()) return;
+        stereo.clear();
+        player.run(mode, pcm, stereo);
+        const size_t n = stereo.size() / 2;
+        if (!n) return;
+        if (tap) tap(stereo.data(), n);
+        if (silent) return;
+        if (!audio) {
+            audio = std::make_unique<AudioOut>();
+            audio->start(48000);
+            audio->setStartThreshold(9600);
+        }
+        audio->setVolume(volume);
+        audio->setMuted(muted);
+        audio->write(stereo.data(), (int)n);
+    }
+
+    void publish() {
+        t.lines = sync.lines();
+        t.missed = sync.missed();
+        t.locks = sync.locks();
+        t.reanchors = sync.reanchors();
+        t.syncQuality = t.lines ? 1.0f - (float)t.missed / (float)t.lines : 0.0f;
+        t.lineErrPpm = sync.periodErrorPpm();
+        t.state = !sync.locked() ? 0 : t.dataValid ? 2 : 1;
+        t.snrDb = t.state ? std::max(0.0f, 40 * t.syncQuality - 4 * (float)std::min<uint64_t>(10, t.blocksBad)) : 0.0f;
+        {
+            std::lock_guard<std::mutex> lock(m);
+            t.seq = ++seq;
+            shared = t;
+        }
+        sinceReport = 0;
+        if (t.state != lastState && log)
+            log(t.state == 2 ? "MUSE: locked" : t.state == 1 ? "MUSE: line sync found" : "MUSE: signal lost");
+        lastState = t.state;
+    }
+};
+
+MuseReceiver::MuseReceiver() : p_(std::make_unique<Impl>()) {}
+MuseReceiver::~MuseReceiver() = default;
+
+void MuseReceiver::configure(double inputRateHz) {
+    p_->rate = inputRateHz;
+    p_->restart = true;
+}
+void MuseReceiver::setSignalOffset(double hz) { p_->offset = hz; }
+void MuseReceiver::setDeviationHz(double hz) {
+    if (!(hz > 0)) return;
+    p_->deviation = hz;
+    p_->restart = true;
+}
+bool MuseReceiver::ready() const { return p_->rate >= museTuning().minSampleRate - 1; }
+void MuseReceiver::reset() { p_->restart = true; }
+void MuseReceiver::setVolume(float v) { p_->volume = std::clamp(v, 0.0f, 1.0f); }
+void MuseReceiver::setMuted(bool m) { p_->muted = m; }
+void MuseReceiver::setSilent(bool s) { p_->silent = s; }
+void MuseReceiver::setAudioTap(std::function<void(const float*, size_t)> tap) { p_->tap = std::move(tap); }
+void MuseReceiver::setLogCallback(std::function<void(const std::string&)> cb) { p_->log = std::move(cb); }
+
+void MuseReceiver::feed(const cf32* x, size_t n) {
+    Impl& I = *p_;
+    if (!ready()) return;
+    if (I.restart.exchange(false)) I.start();
+    I.demod.setOffset(I.offset);
+    while (n) {
+        const size_t m = std::min<size_t>(n, 65536);
+        I.levels.clear();
+        I.demod.process(x, m, I.levels);
+        const bool was = I.sync.locked();
+        I.sync.feed(I.levels.data(), m);
+        I.sinceReport += (double)m;
+        if (was != I.sync.locked() || I.sinceReport >= I.rate * 0.1) I.publish();
+        x += m;
+        n -= m;
+    }
+}
+
+bool MuseReceiver::telemetry(MuseTelemetry& out, uint64_t lastSeq) {
+    std::lock_guard<std::mutex> lock(p_->m);
+    if (p_->shared.seq <= lastSeq) return false;
+    out = p_->shared;
+    return true;
+}
+
+std::shared_ptr<const AtvFrame> MuseReceiver::frame(uint64_t& lastSeq) {
+    std::lock_guard<std::mutex> lock(p_->m);
+    if (!p_->latest || p_->latest->seq <= lastSeq) return nullptr;
+    lastSeq = p_->latest->seq;
+    return p_->latest;
 }
 
 } // namespace dect2

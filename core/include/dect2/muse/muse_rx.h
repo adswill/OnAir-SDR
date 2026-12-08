@@ -1,22 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// MUSE (Japanese Hi-Vision analogue HDTV) receiver: FM demodulator, line and frame sync, picture decoder (muse_demod.h, muse_sync.h, muse_picture.h).
-// The input is the FM channel at the centre (about 32 Msps complex). Pictures are 1122 x 1032 (16:9) RGBA in an AtvFrame, so the TV panel shows them.
-// Written to the engine's contract: configure() once the rate is known, feed() from the analysis thread, telemetry() and frame() from the interface thread.
-// Decoded: luminance and colour of every frame as if it were moving (no four-field still-picture path), sound (muse_audio.h) mixed to stereo at 48 kHz.
+// MUSE (Hi-Vision) receiver: FM channel to pictures and digital sound.
+// feed() runs on the analysis thread; telemetry(), frame() and the setters may be called from other threads.
 #pragma once
 #include "dect2/atv/atv_tel.h"
 #include "dect2/common/ring.h"
 #include "dect2/engine/mode_tuning.h"
-#include <cstdint>
+#include "dect2/muse/muse_tel.h"
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <string>
 
 namespace dect2 {
 
-struct MuseTelemetry;   // muse_tel.h
+ModeTuning museTuning();
 
 class MuseReceiver {
 public:
@@ -24,21 +23,22 @@ public:
     ~MuseReceiver();
     void configure(double inputRateHz);
     void setSignalOffset(double hz);
-    void setDeviationHz(double hz);                      // FM deviation of 112 levels (default 1.9 MHz)
-    bool ready() const;                                  // false when the input rate is too low (below 20 Msps)
+    void setDeviationHz(double hz);   // FM deviation (Hz)
+    bool ready() const;
     void reset();
     void feed(const cf32* x, size_t n);
     bool telemetry(MuseTelemetry& out, uint64_t lastSeq);
-    std::shared_ptr<const AtvFrame> frame(uint64_t& lastSeq);   // newest picture newer than lastSeq, else nullptr. Thread safe.
-    void setVolume(float v);                             // 0 .. 1, like the other sound modes
+    std::shared_ptr<const AtvFrame> frame(uint64_t& lastSeq);
+    void setVolume(float v);
     void setMuted(bool m);
-    void setSilent(bool s);                              // decode the sound but do not open the sound device (tests, command line)
+    void setSilent(bool s);           // decode the sound without opening an audio device
+    // Every block of decoded sound as interleaved stereo at 48 kHz, on the feed() thread. Set it before feeding.
+    void setAudioTap(std::function<void(const float* stereo, size_t frames)> tap);
     void setLogCallback(std::function<void(const std::string&)> cb);
+
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;
 };
-
-ModeTuning museTuning();
 
 } // namespace dect2

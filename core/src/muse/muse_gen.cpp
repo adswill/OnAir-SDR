@@ -1,255 +1,245 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
-// Parts adapted from museld, GPL-3.0-or-later, Copyright 2024-2026 Staffan Ulfberg (non-linearity and gamma constants, de-emphasis taps, luma placement).
+
 #include "dect2/muse/muse_gen.h"
+#include "dect2/muse/muse_audio.h"
+#include "dect2/muse/muse_dsp.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <random>
 
-namespace dect2::muse {
-
+namespace dect2 {
 namespace {
-constexpr int kOutW = 1122, kOutH = 1032;
+
+using namespace muse;
 constexpr double kPi = 3.14159265358979323846;
-constexpr float kDe[4] = {0.5f, 5.f / 32, 1.f / 16, 1.f / 32};
+constexpr int kLoopFrames = 6;   // 0.2 s: whole numbers of sound blocks, tone periods and sampling phases
 
-// museld non-linearity (receiver side, v in 0..255 scale, applied to picture and colour areas).
-float nlRx(float v) {
-    const float x = (v - 128.f) * 2.f;
-    constexpr float k = 964.23f, h = 96.65f, a = 483.50f, b = 883.43f;
-    float y;
-    if (x > 512.f) y = 512.f;
-    else if (x > 224.f) y = k - std::sqrt(std::max(0.f, b * b * (1.f - (x - h) * (x - h) / (a * a))));
-    else if (x < -512.f) y = -512.f;
-    else if (x < -224.f) y = -k + std::sqrt(std::max(0.f, b * b * (1.f - (-x - h) * (-x - h) / (a * a))));
-    else y = x / 2.f;
-    return y + 128.f;
-}
-// Transmitter side: u (receiver domain after the non-linearity) -> transmitted level.
-float nlTx(float u) {
-    const float y = u - 128.f, ay = std::fabs(y);
-    if (ay <= 112.f) return u;
-    constexpr float k = 964.23f, h = 96.65f, a = 483.50f, b = 883.43f;
-    const float q = (k - std::min(ay, 512.f)) / b;
-    const float x = h + a * std::sqrt(std::max(0.f, 1.f - q * q));
-    return 128.f + (y < 0 ? -x : x) / 2.f;
-}
-float invGammaY(float v) { const float n = (std::clamp(v, 16.f, 239.f) - 16.f) / 223.f; return ((0.6f * n + 0.4f) * n) * 223.f + 16.f; }
-float fwdGammaY(float t) { const float x = (std::clamp(t, 16.f, 239.f) - 16.f) / 223.f; return 16.f + 223.f * (-0.4f + std::sqrt(0.16f + 2.4f * x)) / 1.2f; }
-float invGammaC(float v) {
-    constexpr float a = -48.f / 11.f, b = 67.f / 33.f, c = -1.f / 132.f;
-    const float s = v >= 128.f ? 1.f : -1.f, y = std::min(112.f, std::fabs(v - 128.f)) / 112.f;
-    const float x = y < 5.f / 72.f ? 0.6f * y : y < 47.f / 33.f / 8.f ? -b / (2.f * a) - std::sqrt(std::max(0.f, b * b / (4.f * a * a) - (c - y) / a)) : 33.f / 31.f * (y - 2.f / 33.f);
-    return 128.f + x * s * 112.f;
-}
-float fwdGammaC(float t) {   // bisection through the monotone decoder curve, table of 4096 entries on |t-128|/112
-    static const std::vector<float> lut = [] {
-        std::vector<float> l(4097);
-        for (int i = 0; i <= 4096; i++) {
-            const float x = i / 4096.f;
-            float lo = 0, hi = 1;
-            for (int it = 0; it < 30; it++) { const float m = 0.5f * (lo + hi); (( invGammaC(128.f + 112.f * m) - 128.f) / 112.f < x ? lo : hi) = m; }
-            l[i] = 0.5f * (lo + hi);
+// Writes the emphasised version of `want` (levels after the receiver's gamma removal) into columns [from, from+count)
+void emphasise(float* line, int from, int count, bool chroma, const float* want) {
+    std::vector<float> target((size_t)count), x((size_t)count + 6, 128.0f);
+    for (int i = 0; i < count; i++) target[i] = chroma ? applyGammaC(want[i]) : applyGammaY(want[i]);
+    if (chroma)
+        for (int i = 0; i < 3; i++) x[i] = line[from - 3 + i];   // the sync's tail is read by the receiver's filter
+    for (int i = 0; i < count; i++) x[i + 3] = target[i];
+    // invert the linear de-emphasis (its gain lies between 0.25 and 1)
+    std::vector<float> y((size_t)count);
+    for (int it = 0; it < 30; it++) {
+        for (int i = 0; i < count; i++) {
+            const float* s = &x[i + 3];
+            float v = kDeemph[0] * s[0];
+            for (int k = 1; k < 4; k++) v += kDeemph[k] * (s[-k] + s[k]);
+            y[i] = x[i + 3] + 1.6f * (target[i] - v);
         }
-        return l;
-    }();
-    const float m = std::min(1.f, std::fabs(t - 128.f) / 112.f) * 4096.f;
-    const int i = std::min(4095, (int)m);
-    const float y = lut[i] + (lut[i + 1] - lut[i]) * (m - i);
-    return 128.f + (t >= 128.f ? y : -y) * 112.f;
-}
-
-void syncLine(float* v, int row) {
-    const float s = row == 0 ? 1.f : row == 1 ? -1.f : (row % 2 == 0 ? -1.f : 1.f);
-    v[0] = 128.f; v[10] = 128.f; v[5] = 128.f;
-    for (int c = 1; c <= 3; c++) v[c] = 128.f - s * 60.5f;
-    v[4] = 128.f - s * 30.f; v[6] = 128.f + s * 30.f;
-    for (int c = 7; c <= 9; c++) v[c] = 128.f + s * 60.5f;
-}
-
-// Find u with D(u) = g for one segment (luma or chroma of a row); read(u, i) gives the receiver's view of index i.
-template <class Rd> void solveDe(const float* g, float* u, int n, Rd rd) {
-    for (int i = 0; i < n; i++) u[i] = g[i];
-    for (int it = 0; it < 60; it++) {
-        float worst = 0;
-        std::vector<float> nu(n);
-        for (int i = 0; i < n; i++) {
-            float d = kDe[0] * u[i];
-            for (int k = 1; k <= 3; k++) d += kDe[k] * (rd(u, i - k) + rd(u, i + k));
-            const float e = g[i] - d;
-            nu[i] = u[i] + e; worst = std::max(worst, std::fabs(e));
-        }
-        std::copy(nu.begin(), nu.end(), u);
-        if (worst < 0.01f) break;
+        std::copy(y.begin(), y.end(), x.begin() + 3);
     }
+    for (int i = 0; i < count; i++) line[from + i] = std::clamp(nlEmphasis(x[i + 3]), 0.0f, 255.0f);
 }
+
+void yuv(double x, double y, float& luma, float& pb, float& pr) {
+    float c[3];
+    museTestColour(x, y, c);
+    luma = kYr * c[0] + kYg * c[1] + kYb * c[2];
+    pr = (c[0] - luma) / kPrScale;
+    pb = (c[2] - luma) / kPbScale;
+}
+
+class MuseSynth : public ModeSynth {
+public:
+    MuseSynth(const SynthConfig& cfg, double fs) : fs_(fs), step_(2 * kPi * cfg.cfoHz / fs), rng_(0x4d555345u) {
+        const std::vector<cf32> iq = museModulate(museTestLoop(), fs);
+        loop_.resize(iq.size() * 2);
+        for (size_t i = 0; i < iq.size(); i++) {
+            loop_[2 * i] = (int16_t)std::lround(iq[i].real() * 32000);
+            loop_[2 * i + 1] = (int16_t)std::lround(iq[i].imag() * 32000);
+        }
+        if (cfg.snrDb > -100) {
+            // carrier to noise in 20 MHz; the noise fills the whole sample rate
+            const double sigma = std::sqrt(std::pow(10.0, -cfg.snrDb / 10) * fs / 20e6 / 2);
+            noise_.resize(kNoise);
+            for (cf32& v : noise_) {
+                const double u = (rng_() + 1.0) / 4294967297.0, a = 2 * kPi * (rng_() / 4294967296.0);
+                const double r = sigma * std::sqrt(-2 * std::log(u));
+                v = cf32((float)(r * std::cos(a)), (float)(r * std::sin(a)));
+            }
+        }
+    }
+    double sampleRate() const override { return fs_; }
+    void generate(cf32* out, size_t n) override {
+        constexpr float k = 1.0f / 32000;
+        const size_t len = loop_.size() / 2;
+        double c = std::cos(phase_), s = std::sin(phase_);
+        const double cs = std::cos(step_), ss = std::sin(step_);
+        for (size_t i = 0; i < n; i++) {
+            float a = loop_[2 * pos_] * k, b = loop_[2 * pos_ + 1] * k;
+            if (++pos_ == len) pos_ = 0;
+            if (step_ != 0) {
+                const float re = a * (float)c - b * (float)s;
+                b = a * (float)s + b * (float)c;
+                a = re;
+                const double nc = c * cs - s * ss;
+                s = c * ss + s * cs;
+                c = nc;
+            }
+            if (!noise_.empty()) {
+                if ((count_ & 1023) == 0) noisePos_ = rng_() % kNoise;
+                const cf32 w = noise_[noisePos_];
+                noisePos_ = (noisePos_ + 1) % kNoise;
+                a += w.real();
+                b += w.imag();
+            }
+            count_++;
+            out[i] = cf32(0.5f * a, 0.5f * b);
+        }
+        phase_ = std::remainder(phase_ + step_ * (double)n, 2 * kPi);
+    }
+
+private:
+    static constexpr size_t kNoise = 1 << 18;
+    double fs_, step_, phase_ = 0;
+    std::mt19937 rng_;
+    std::vector<int16_t> loop_;
+    std::vector<cf32> noise_;
+    size_t pos_ = 0, noisePos_ = 0;
+    uint64_t count_ = 0;
+};
+
 } // namespace
 
-double museRrc(double x, double b) {
-    if (std::fabs(x) < 1e-9) return 1.0 + b * (4.0 / kPi - 1.0);
-    if (std::fabs(std::fabs(x) - 1.0 / (4.0 * b)) < 1e-9)
-        return b / std::sqrt(2.0) * ((1 + 2 / kPi) * std::sin(kPi / (4 * b)) + (1 - 2 / kPi) * std::cos(kPi / (4 * b)));
-    const double d = 4 * b * x;
-    return (std::sin(kPi * x * (1 - b)) + d * std::cos(kPi * x * (1 + b))) / (kPi * x * (1 - d * d));
+void museTestColour(double x, double y, float rgb[3]) {
+    const double w = muse::kPicW, h = muse::kPicH;
+    // upper half: eight bars with soft edges
+    static constexpr float bar[8][3] = {{1, 1, 1}, {1, 1, 0}, {0, 1, 1}, {0, 1, 0}, {1, 0, 1}, {1, 0, 0}, {0, 0, 1}, {0, 0, 0}};
+    const double p = std::clamp(x / w * 8 - 0.5, 0.0, 7.0);
+    const int i = std::min((int)p, 6);
+    double t = std::clamp((p - i - 0.5) * 5 + 0.5, 0.0, 1.0);
+    t = t * t * (3 - 2 * t);
+    float top[3];
+    for (int k = 0; k < 3; k++) top[k] = (float)(0.15 + 0.6 * (bar[i][k] * (1 - t) + bar[i + 1][k] * t));
+    // lower half: a grey zone pattern over a slow colour wash
+    const double dx = x - w / 2, dy = y - 0.75 * h;
+    const double z = 0.18 * std::cos((dx * dx + 2 * dy * dy) * kPi / 5000);
+    const float low[3] = {(float)(0.35 + 0.3 * x / w + z), (float)(0.5 + z), (float)(0.65 - 0.3 * x / w + z)};
+    const double m = std::clamp((y - h / 2) / 24 + 0.5, 0.0, 1.0);
+    for (int k = 0; k < 3; k++) rgb[k] = (float)(top[k] * (1 - m) + low[k] * m);
 }
 
-MusePicture museTestPicture(int w, int h) {
-    MusePicture p; p.w = w; p.h = h; p.rgba.resize((size_t)w * h * 4);
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++) {
-            const double u = (double)x / w, v = (double)y / h;
-            const double r = 0.5 + 0.30 * std::sin(2 * kPi * (3 * u + v)), g = 0.5 + 0.30 * std::sin(2 * kPi * (2 * v - u) + 1.0), b = 0.5 + 0.28 * std::cos(2 * kPi * (4 * u - 2 * v));
-            uint8_t* q = &p.rgba[((size_t)y * w + x) * 4];
-            q[0] = (uint8_t)std::lround(std::clamp(r, 0., 1.) * 255); q[1] = (uint8_t)std::lround(std::clamp(g, 0., 1.) * 255); q[2] = (uint8_t)std::lround(std::clamp(b, 0., 1.) * 255); q[3] = 255;
-        }
-    return p;
-}
-
-MuseFrameOut museGenerateFrame(const MusePicture& pic, const Control& ctrl) {
-    // 1. target planes Y', Pb, Pr at 1122 x 1032 (bilinear resample of the picture).
-    std::vector<float> Y((size_t)kOutW * kOutH), Pb(Y.size()), Pr(Y.size());
-    for (int y = 0; y < kOutH; y++) {
-        const double sy = std::clamp((y + 0.5) * pic.h / kOutH - 0.5, 0.0, pic.h - 1.0);
-        const int y0 = (int)sy, y1 = std::min(y0 + 1, pic.h - 1); const float fy = (float)(sy - y0);
-        for (int x = 0; x < kOutW; x++) {
-            const double sx = std::clamp((x + 0.5) * pic.w / kOutW - 0.5, 0.0, pic.w - 1.0);
-            const int x0 = (int)sx, x1 = std::min(x0 + 1, pic.w - 1); const float fx = (float)(sx - x0);
-            float c[3];
-            for (int k = 0; k < 3; k++) {
-                const float a = pic.rgba[((size_t)y0 * pic.w + x0) * 4 + k], b = pic.rgba[((size_t)y0 * pic.w + x1) * 4 + k];
-                const float d = pic.rgba[((size_t)y1 * pic.w + x0) * 4 + k], e = pic.rgba[((size_t)y1 * pic.w + x1) * 4 + k];
-                c[k] = ((a + (b - a) * fx) * (1 - fy) + (d + (e - d) * fx) * fy) / 255.f;
-            }
-            const float yy = 0.212f * c[0] + 0.701f * c[1] + 0.087f * c[2];
-            const size_t i = (size_t)y * kOutW + x;
-            Y[i] = yy; Pb[i] = (c[2] - yy) / (2.f * (1.f - 0.087f)); Pr[i] = (c[0] - yy) / (2.f * (1.f - 0.212f));
-        }
+std::vector<float> museTestFrame(int frameNo) {
+    std::vector<float> frame(kFrameSamples, 128.0f);
+    for (int r = 0; r < kLines; r++) {
+        const float s = (float)syncPolarity(r);
+        for (int c = 0; c < kSyncCols; c++) frame[r * kCols + c] = 128 + s * syncShape(c);
     }
-    MuseFrameOut o; o.baseband.assign((size_t)kH * kW, 128.f);
-    float* bb = o.baseband.data();
-    std::vector<float> tgt((size_t)kH * kW, 128.f);   // receiver-domain targets in the picture and colour areas
-    // 2. line structure: sync, levels, control, frame pulses.
-    for (int r = 0; r < kH; r++) syncLine(bb + (size_t)r * kW, r);
-    for (int c = 19; c <= 258; c++) { bb[c] = 239.f; bb[kW + c] = 16.f; }
-    for (int c = 312; c <= 477; c++) { bb[c] = 239.f; bb[kW + c] = 16.f; }
+    for (int r = 0; r < 2; r++) {
+        const float v = r ? 16.0f : 239.0f;
+        for (int c = kRefFrom; c < kRefTo; c++) frame[r * kCols + c] = v;
+        for (int c = kPulseFrom; c < kPulseTo; c++) frame[r * kCols + c] = v;
+    }
     for (int f = 0; f < 2; f++) {
-        Control c = ctrl;
-        c.fieldPhaseY = (ctrl.fieldPhaseY.value_or(0) + f) & 1;
-        c.framePhaseY = ctrl.framePhaseY.value_or(0); c.framePhaseC = ctrl.framePhaseC.value_or(0);
-        float rows[5][80];
-        controlEncodeRows(controlToBits(c), rows);
-        for (int i = 0; i < 5; i++) std::copy(rows[i], rows[i] + 80, bb + (size_t)(kCtrlRow0[f] + i) * kW + kCtrlCol0);
-        const int fpY = *c.fieldPhaseY, fpC = *c.framePhaseC;
-        // 3. picture area: targets, then transmit levels row by row.
+        Control ctl;
+        ctl.yPhase = (frameNo ^ f) & 1;
+        ctl.yFramePhase = frameNo & 1;
+        ctl.hVector = ctl.vVector = ctl.cFramePhase = ctl.sensitivity = ctl.edgeOff = ctl.motion = ctl.still = 0;
+        writeControl(frame.data(), f, ctl);
+        float want[kLumaN];
         for (int r = 0; r < kFieldRows; r++) {
-            const int yo = 2 * r + f;
-            float tl[kLumaW], tc[kChromaW];
-            const int par = (fpY + r + 1) & 1;
-            for (int cc = 0; cc < kLumaW; cc++) {
-                const double X = 1.5 * (2 * cc + par);
-                const int x0 = std::min((int)X, kOutW - 2); const float fx = (float)(X - x0);
-                const float* p = &Y[(size_t)yo * kOutW];
-                tl[cc] = 16.f + 223.f * std::clamp(p[x0] + (p[x0 + 1] - p[x0]) * fx, 0.f, 1.f);
+            const double y = 2 * r + f;
+            const int q = (ctl.yPhase + r + 1) & 1;
+            for (int c = 0; c < kLumaN; c++) {
+                float l, pb, pr;
+                yuv(1.5 * (2 * c + q), y, l, pb, pr);
+                want[c] = 16 + kLumaSpan * l;
             }
-            const float* pl = ((r + fpC) & 1) == 0 ? &Pr[(size_t)yo * kOutW] : &Pb[(size_t)yo * kOutW];
-            for (int j = 0; j < kChromaW; j++) {
-                const double Xc = (j + 0.5) * kOutW / kChromaW - 0.5;
-                float s = 0; const int c0 = (int)std::lround(Xc) - 6;
-                for (int i = 0; i < 12; i++) s += pl[std::clamp(c0 + i, 0, kOutW - 1)];
-                tc[j] = 128.f + 222.f * s / 12.f;
+            emphasise(&frame[(kLumaRow[f] + r) * kCols], kLumaCol, kLumaN, false, want);
+            const bool isR = (r & 1) == 0;
+            for (int j = 0; j < kChromaN; j++) {
+                const double centre = (j + 0.5) * kPicW / kChromaN - 0.5;
+                float sum = 0;
+                for (int k = 0; k < 12; k++) {
+                    float l, pb, pr;
+                    yuv(std::clamp(centre + k - 5.5, 0.0, kPicW - 1.0), y, l, pb, pr);
+                    sum += isR ? pr : pb;
+                }
+                want[j] = 128 + kChromaSpan * sum / 12;
             }
-            const int rl = kLumaRow0[f] + r, rc = kChromaRow0[f] + r;
-            float g[kLumaW], u[kLumaW];
-            for (int cc = 0; cc < kLumaW; cc++) { g[cc] = fwdGammaY(tl[cc]); tgt[(size_t)rl * kW + kLumaCol0 + cc] = tl[cc]; }
-            solveDe(g, u, kLumaW, [](const float* a, int i) { return (i < 0 || i >= kLumaW) ? 128.f : a[i]; });
-            for (int cc = 0; cc < kLumaW; cc++) bb[(size_t)rl * kW + kLumaCol0 + cc] = std::clamp(nlTx(u[cc]), 0.f, 255.f);
-            float gc[kChromaW], uc[kChromaW];
-            const float* base = bb + (size_t)rc * kW;
-            for (int j = 0; j < kChromaW; j++) { gc[j] = fwdGammaC(tc[j]); tgt[(size_t)rc * kW + kChromaCol0 + j] = tc[j]; }
-            solveDe(gc, uc, kChromaW, [base](const float* a, int i) { return i >= kChromaW ? 128.f : i < 0 ? base[kChromaCol0 + i] : a[i]; });
-            for (int j = 0; j < kChromaW; j++) bb[(size_t)rc * kW + kChromaCol0 + j] = std::clamp(nlTx(uc[j]), 0.f, 255.f);
+            emphasise(&frame[(kChromaRow[f] + r) * kCols], kChromaCol, kChromaN, true, want);
         }
     }
-    o.target = o.baseband;
-    for (int f = 0; f < 2; f++)
-        for (int r = 0; r < kFieldRows; r++) {
-            for (int c = 0; c < kLumaW; c++) o.target[(size_t)(kLumaRow0[f] + r) * kW + kLumaCol0 + c] = tgt[(size_t)(kLumaRow0[f] + r) * kW + kLumaCol0 + c];
-            for (int c = 0; c < kChromaW; c++) o.target[(size_t)(kChromaRow0[f] + r) * kW + kChromaCol0 + c] = tgt[(size_t)(kChromaRow0[f] + r) * kW + kChromaCol0 + c];
-        }
-    return o;
+    return frame;
 }
 
-void museEmulateRx(const float* frame, float* out) {
-    std::vector<float> nl((size_t)kH * kW);
-    auto lumaRow = [](int r) { return (r >= 46 && r < 562) || (r >= 608 && r < 1124); };
-    auto chromaRow = [](int r) { return (r >= 42 && r < 558) || (r >= 604 && r < 1120); };
-    for (int r = 0; r < kH; r++)
-        for (int c = 0; c < kW; c++) {
-            const float v = frame[(size_t)r * kW + c];
-            nl[(size_t)r * kW + c] = ((lumaRow(r) && c >= kLumaCol0) || (chromaRow(r) && c >= kChromaCol0 && c < 105)) ? nlRx(v) : v;
-        }
-    for (int r = 0; r < kH; r++) {
-        const float* a = &nl[(size_t)r * kW];
-        for (int c = 0; c < kW; c++) {
-            const bool pl = lumaRow(r) && c >= kLumaCol0, pc = chromaRow(r) && c >= kChromaCol0 && c < 105;
-            float v = a[c];
-            if (pl || pc) {
-                auto rd = [&](int i) { return pl ? ((i < kLumaCol0 || i >= kW) ? 128.f : a[i]) : (i >= 105 ? 128.f : a[i]); };
-                v = kDe[0] * a[c];
-                for (int k = 1; k <= 3; k++) v += kDe[k] * (rd(c - k) + rd(c + k));
-                v = pl ? invGammaY(v) : invGammaC(v);
-            }
-            out[(size_t)r * kW + c] = v;
-        }
+std::vector<float> museTestLoop() {
+    std::vector<std::vector<int16_t>> pcm(2, std::vector<int16_t>(48000 / 5));
+    const double hz[2] = {kMuseToneLeftHz, kMuseToneRightHz};
+    for (int ch = 0; ch < 2; ch++)
+        for (size_t i = 0; i < pcm[ch].size(); i++)
+            pcm[ch][i] = (int16_t)std::lround(kMuseToneAmplitude * std::sin(2 * kPi * hz[ch] * (double)i / 48000));
+    const std::vector<uint8_t> bits = encodeSound(2, pcm);
+    const std::vector<float> base[2] = {museTestFrame(0), museTestFrame(1)};
+    std::vector<float> loop;
+    loop.reserve((size_t)kLoopFrames * kFrameSamples);
+    for (int f = 0; f < kLoopFrames; f++) {
+        std::vector<float> frame = base[f & 1];
+        writeSound(bits.data() + (size_t)f * kSoundBitsPerFrame, frame.data());
+        loop.insert(loop.end(), frame.begin(), frame.end());
     }
+    return loop;
 }
 
-std::vector<float> museInterpolate(const std::vector<float>& bb, double fs) {
-    constexpr int kSteps = 256, kHalf = 10;
-    static const std::vector<float> tbl = [] {
-        std::vector<float> t(2 * kHalf * kSteps + 2);
-        for (size_t i = 0; i < t.size(); i++) t[i] = (float)museRrc((double)i / kSteps - kHalf);
-        return t;
-    }();
-    const size_t n = (size_t)std::floor(bb.size() * fs / kPixelHz);
-    std::vector<float> o(n);
-    const double dt = kPixelHz / fs;
+std::vector<cf32> museModulate(const std::vector<float>& levels, double sampleRate, bool wobble) {
+    const long count = (long)levels.size();
+    const size_t n = (size_t)std::llround((double)count / kSymRate * sampleRate);
+    const double perSample = (double)count / (double)n;   // symbols per output sample
+    // The frequency of a sample is the mean of the shaped baseband over the interval that ends at it
+    constexpr int kHalf = 16, kPhases = 512, kSize = 2 * kHalf + 2;
+    std::vector<float> table((size_t)(kPhases + 1) * kSize);
+    for (int p = 0; p <= kPhases; p++)
+        for (int k = 0; k < kSize; k++) {
+            const double t = (double)p / kPhases + kHalf - k;   // time from symbol (floor - kHalf + k)
+            double acc = 0;
+            for (int j = 0; j < 4; j++) acc += rrcPulse(t - perSample * (j + 0.5) / 4);
+            const double e = std::min(1.0, std::fabs(t) / (kHalf + 1));
+            table[(size_t)p * kSize + k] = (float)(acc / 4 * std::sqrt(0.5 + 0.5 * std::cos(kPi * e)));
+        }
+    // whole cycles per loop
+    const double seconds = (double)count / kSymRate;
+    const double slow = std::max(1.0, std::round(100 * seconds)), fast = std::max(1.0, std::round(15700 * seconds));
+
+    std::vector<double> phase(n);
+    double acc = 0;
+    const double k = 2 * kPi * kDeviationHz / 112 / sampleRate;
     for (size_t i = 0; i < n; i++) {
-        const double t = i * dt;
-        const long k0 = (long)std::floor(t) - kHalf + 1;
-        float s = 0;
-        for (long k = k0; k < k0 + 2 * kHalf; k++) {
-            if (k < 0 || k >= (long)bb.size()) continue;
-            const double p = (t - k + kHalf) * kSteps;
-            const int ip = (int)p; const float fr = (float)(p - ip);
-            s += bb[k] * (tbl[ip] + (tbl[ip + 1] - tbl[ip]) * fr);
+        double t = (double)i * perSample;
+        if (wobble) {
+            const double u = (double)i / (double)n;
+            t += kSymRate * (100e-9 * std::sin(2 * kPi * slow * u) + 20e-9 * std::sin(2 * kPi * fast * u));
         }
-        o[i] = s;
+        const double fl = std::floor(t);
+        const float* h = &table[(size_t)((t - fl) * kPhases + 0.5) * kSize];
+        long s = ((long)fl - kHalf) % count;
+        if (s < 0) s += count;
+        float v = 0;
+        for (int j = 0; j < kSize; j++) {
+            v += h[j] * (levels[(size_t)s] - 128);
+            if (++s == count) s = 0;
+        }
+        acc += k * v;
+        phase[i] = acc;
     }
-    return o;
+    // close the loop on a whole number of turns
+    const double rest = std::remainder(acc, 2 * kPi);
+    std::vector<cf32> out(n);
+    for (size_t i = 0; i < n; i++) {
+        const double p = phase[i] - rest * (double)(i + 1) / (double)n;
+        out[i] = cf32((float)std::cos(p), (float)std::sin(p));
+    }
+    return out;
 }
 
-std::vector<float> museFmRf(const std::vector<float>& bb, double fs, double devHz, double carrierHz) {
-    const std::vector<float> w = museInterpolate(bb, fs);
-    std::vector<float> o(w.size());
-    double ph = 0;
-    for (size_t i = 0; i < w.size(); i++) {
-        o[i] = (float)std::cos(ph);
-        ph += 2 * kPi * (carrierHz + devHz * (w[i] - 128.0) / 112.0) / fs;
-        if (ph > 2 * kPi) ph -= 2 * kPi;
-    }
-    return o;
+std::unique_ptr<ModeSynth> makeMuseSynth(const SynthConfig& cfg, double sampleRate) {
+    if (sampleRate < 20e6 - 1) return nullptr;
+    return std::make_unique<MuseSynth>(cfg, sampleRate);
 }
 
-std::vector<std::complex<float>> museFmIq(const std::vector<float>& bb, double fs, double devHz, double offHz) {
-    const std::vector<float> w = museInterpolate(bb, fs);
-    std::vector<std::complex<float>> o(w.size());
-    double ph = 0;
-    for (size_t i = 0; i < w.size(); i++) {
-        o[i] = {(float)std::cos(ph), (float)std::sin(ph)};
-        ph += 2 * kPi * (offHz + devHz * (w[i] - 128.0) / 112.0) / fs;
-        if (ph > 2 * kPi) ph -= 2 * kPi;
-    }
-    return o;
-}
-
-} // namespace dect2::muse
+} // namespace dect2

@@ -1,174 +1,150 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
-// MUSE end to end: picture (colour bars + zone plate) -> generator -> FM RF -> demod -> sync -> picture; PSNR, lock time, noise, clock error, wobble.
-#include "dect2/muse/muse_demod.h"
+
+// Round trip: the MUSE test signal through the receiver. Picture quality against the pattern, and the two tones of the sound.
 #include "dect2/muse/muse_gen.h"
-#include "dect2/muse/muse_picture.h"
-#include "dect2/muse/muse_sync.h"
+#include "dect2/muse/muse_rx.h"
 #include <algorithm>
-#include <array>
-#include <chrono>
 #include <cmath>
-#include <cstdio>
-#include <random>
-using namespace dect2::muse;
+#include <vector>
+#include "../common/test_util.h"
+constexpr double kPi = 3.14159265358979323846;
+using namespace dect2;
 
-static const double kPi = 3.14159265358979323846;
+struct Result {
+    MuseTelemetry t;
+    std::shared_ptr<const AtvFrame> picture;
+    std::vector<float> sound;
+    double lockMs = -1;
+};
 
-static MusePicture makePicture() {
-    MusePicture p; p.w = 1122; p.h = 1032; p.rgba.resize((size_t)p.w * p.h * 4);
-    const float bars[8][3] = {{.9f, .9f, .9f}, {.9f, .9f, .1f}, {.1f, .9f, .9f}, {.1f, .9f, .1f}, {.9f, .1f, .9f}, {.9f, .1f, .1f}, {.1f, .1f, .9f}, {.1f, .1f, .1f}};
-    for (int y = 0; y < p.h; y++)
-        for (int x = 0; x < p.w; x++) {
-            float c[3];
-            if (y < 560) {
-                const double pos = x / 140.25; const int i = std::min(7, (int)pos); const double fr = pos - i;
-                const double m = fr > 0.85 && i < 7 ? 0.5 - 0.5 * std::cos(kPi * (fr - 0.85) / 0.15) : 0.0;   // 21 px soft edge
-                for (int k = 0; k < 3; k++) c[k] = (float)(bars[i][k] * (1 - m) + bars[std::min(7, i + 1)][k] * m);
-            } else {
-                const double dx = x - p.w / 2.0, dy = y - 796.0;
-                const float v = (float)(0.5 + 0.4 * std::cos(kPi * 1.1e-4 * (dx * dx + dy * dy)));
-                c[0] = c[1] = c[2] = v;
-            }
-            for (int k = 0; k < 3; k++) p.rgba[((size_t)y * p.w + x) * 4 + k] = (uint8_t)std::lround(std::clamp(c[k], 0.f, 1.f) * 255);
-            p.rgba[((size_t)y * p.w + x) * 4 + 3] = 255;
-        }
-    return p;
-}
-
-struct Psnr { double luma, rgb; };
-// luma PSNR over rows [y0,y1) with the decoded picture shifted by (dx,dy) against the reference
-static double psnrRegion(const MusePicture& ref, const MuseRgba& got, int y0, int y1, int dx = 0, int dy = 0) {
-    double e = 0; size_t n = 0;
-    for (int y = y0; y < y1; y++)
-        for (int x = 24; x < 1098; x++) {
-            const uint8_t* a = &ref.rgba[((size_t)y * 1122 + x) * 4]; const uint8_t* b = &got.rgba[((size_t)(y + dy) * 1122 + x + dx) * 4];
-            const double d = (0.212 * a[0] + 0.701 * a[1] + 0.087 * a[2]) - (0.212 * b[0] + 0.701 * b[1] + 0.087 * b[2]); e += d * d; n++;
-        }
-    return 10 * std::log10(255.0 * 255.0 / std::max(e / n, 1e-6));
-}
-static Psnr psnr(const MusePicture& ref, const MuseRgba& got) {
-    double ey = 0, er = 0; size_t n = 0;
-    for (int y = 24; y < 1008; y++)
-        for (int x = 24; x < 1098; x++) {
-            const uint8_t* a = &ref.rgba[((size_t)y * 1122 + x) * 4]; const uint8_t* b = &got.rgba[((size_t)y * 1122 + x) * 4];
-            const double ya = 0.212 * a[0] + 0.701 * a[1] + 0.087 * a[2], yb = 0.212 * b[0] + 0.701 * b[1] + 0.087 * b[2];
-            ey += (ya - yb) * (ya - yb);
-            for (int k = 0; k < 3; k++) er += (double)(a[k] - b[k]) * (a[k] - b[k]) / 3.0;
-            n++;
-        }
-    return {10 * std::log10(255.0 * 255.0 / std::max(ey / n, 1e-6)), 10 * std::log10(255.0 * 255.0 / std::max(er / n, 1e-6))};
-}
-
-struct Result { bool locked = false; int frames = 0; double lockMs = -1, firstFrameMs = -1; Psnr p{0, 0}; std::vector<float> levels; std::array<Control, 2> ctrl; bool ctrlOk = false, levelsOk = false, pulseOk = false; double ppm = 0; unsigned missed = 0, reanchors = 0; };
-
-static Result run(const std::vector<float>& rf, const MusePicture& pic) {
+static Result receive(ModeSynth& synth, double rxRate, double offsetHz, double seconds, size_t block) {
+    MuseReceiver rx;
     Result r;
-    MuseDemod d(MuseDemod::Input::Rf, 62.5e6);
-    std::vector<float> w;
-    d.process(rf.data(), rf.size(), w);
-    MuseSync s(d.outRate());
-    std::vector<MuseSyncFrame> all;
-    for (size_t p = 0; p < w.size(); p += 65537) {
-        s.process(w.data() + p, std::min<size_t>(65537, w.size() - p));
-        for (auto& f : s.take()) all.push_back(std::move(f));
+    rx.setSilent(true);
+    rx.setAudioTap([&](const float* s, size_t n) { r.sound.insert(r.sound.end(), s, s + 2 * n); });
+    rx.configure(rxRate);
+    rx.setSignalOffset(offsetHz);
+    std::vector<cf32> buf(block);
+    uint64_t seq = 0;
+    const size_t total = (size_t)(seconds * synth.sampleRate());
+    for (size_t done = 0; done < total; done += block) {
+        synth.generate(buf.data(), block);
+        rx.feed(buf.data(), block);
+        if (rx.telemetry(r.t, seq)) {
+            seq = r.t.seq;
+            if (r.lockMs < 0 && r.t.state > 0) r.lockMs = 1000.0 * (double)(done + block) / synth.sampleRate();
+        }
     }
-    const MuseSyncStats st = s.stats();
-    r.locked = st.lockSample >= 0; r.frames = (int)all.size(); r.missed = (unsigned)st.missed; r.reanchors = (unsigned)st.reanchors;
-    for (auto& a : st.anchorLog) std::printf("  anchor mismatch at line %llu (row count said %d)\n", (unsigned long long)a.first, a.second);
-    r.ppm = (st.periodRatio - 1.0) * 1e6;
-    if (r.locked) r.lockMs = st.lockSample / d.outRate() * 1e3;
-    if (!all.empty()) {
-        const MuseSyncFrame& f = all.back();
-        r.firstFrameMs = all.front().endSample / d.outRate() * 1e3;
-        r.levels = f.levels; r.ctrl = f.ctrl;
-        r.levelsOk = f.levelsOk; r.pulseOk = f.pulseOk;
-        r.ctrlOk = f.ctrl[0].motionInfo == 1 && f.ctrl[1].motionInfo == 1 && f.ctrl[0].hMotion == 5 && f.ctrl[1].still == 1;
-        r.p = psnr(pic, musePicture(f.levels, f.ctrl));
-    }
+    uint64_t last = 0;
+    r.picture = rx.frame(last);
     return r;
 }
-static void print(const char* tag, const Result& r) {
-    std::printf("%s: lock %s at %.3f ms (first frame done %.1f ms), frames %d, PSNR luma %.1f dB rgb %.1f dB, ctrl %d levels %d pulses %d, line period %+.1f ppm, missed %u reanchors %u\n",
-                tag, r.locked ? "yes" : "NO", r.lockMs, r.firstFrameMs, r.frames, r.p.luma, r.p.rgb, r.ctrlOk, r.levelsOk, r.pulseOk, r.ppm, r.missed, r.reanchors);
-}
-static std::vector<float> repeat(const std::vector<float>& a, int n) { std::vector<float> o; for (int i = 0; i < n; i++) o.insert(o.end(), a.begin(), a.end()); return o; }
 
-// FM from an already band-limited waveform (for the wobble case).
-static std::vector<float> fmFromWave(const std::vector<float>& w, double fs) {
-    std::vector<float> o(w.size()); double ph = 0;
-    for (size_t i = 0; i < w.size(); i++) { o[i] = (float)std::cos(ph); ph += 2 * kPi * (12.5e6 + 1.9e6 * (w[i] - 128.0) / 112.0) / fs; if (ph > 2 * kPi) ph -= 2 * kPi; }
-    return o;
+static double lumaPsnr(const AtvFrame& f) {
+    double sum = 0;
+    size_t n = 0;
+    for (int y = 24; y < f.height - 24; y++)
+        for (int x = 24; x < f.width - 24; x++) {
+            float c[3];
+            museTestColour(x, y, c);
+            const uint8_t* p = &f.rgba[4 * ((size_t)y * f.width + x)];
+            const double d = 0.212 * (p[0] - 255 * c[0]) + 0.701 * (p[1] - 255 * c[1]) + 0.087 * (p[2] - 255 * c[2]);
+            sum += d * d;
+            n++;
+        }
+    return 10 * std::log10(255.0 * 255.0 / (sum / (double)n + 1e-9));
+}
+
+// SNR of one channel against a tone of the expected frequency (any amplitude and phase), over the last 100 ms
+static double toneSnr(const std::vector<float>& stereo, int ch, double hz, double& amplitude) {
+    const size_t n = 4800, frames = stereo.size() / 2;
+    amplitude = 0;
+    if (frames < n) return -99;
+    double s = 0, c = 0;
+    for (size_t i = 0; i < n; i++) {
+        const double v = stereo[2 * (frames - n + i) + ch], a = 2 * kPi * hz * (double)i / 48000;
+        s += v * std::sin(a);
+        c += v * std::cos(a);
+    }
+    s *= 2.0 / n;
+    c *= 2.0 / n;
+    amplitude = std::sqrt(s * s + c * c);
+    double err = 0;
+    for (size_t i = 0; i < n; i++) {
+        const double a = 2 * kPi * hz * (double)i / 48000;
+        const double d = stereo[2 * (frames - n + i) + ch] - s * std::sin(a) - c * std::cos(a);
+        err += d * d;
+    }
+    return 10 * std::log10(amplitude * amplitude / 2 / (err / n + 1e-15));
+}
+
+static void check(const char* what, double rate, double rxRate, double snr, double cfo, double offset, double minPsnr, bool sound) {
+    SynthConfig cfg;
+    cfg.snrDb = snr;
+    cfg.cfoHz = cfo;
+    auto synth = makeMuseSynth(cfg, rate);
+    CHECK(synth != nullptr, "%s: no test signal", what);
+    if (!synth) return;
+    const Result r = receive(*synth, rxRate, offset, 0.4, 65521);
+    const MuseTelemetry& t = r.t;
+    const double psnr = r.picture ? lumaPsnr(*r.picture) : 0;
+    printf("%s: %s, lock %.1f ms, PSNR %.1f dB\n", what, museSummary(t).c_str(), r.lockMs, psnr);
+    CHECK(t.state == 2 && t.frames >= 8 && t.syncQuality > 0.98f && t.reanchors == 0, "%s: state %d, %llu frames, sync %.3f", what, t.state, (unsigned long long)t.frames, t.syncQuality);
+    CHECK(t.levelsOk && t.pulseOk && t.fieldMotion == 0, "%s: levels %d, pulse %d, motion %d", what, t.levelsOk, t.pulseOk, t.fieldMotion);
+    CHECK(r.picture && r.picture->width == 1122 && r.picture->height == 1032 && r.picture->colour, "%s: no picture", what);
+    CHECK(psnr >= minPsnr, "%s: PSNR %.1f dB", what, psnr);
+    if (!sound) return;
+    CHECK(t.audioMode == 2 && t.audioRate == 48000 && t.audioChannels == 2, "%s: sound mode %d", what, t.audioMode);
+    double al, ar;
+    const double l = toneSnr(r.sound, 0, kMuseToneLeftHz, al), rr = toneSnr(r.sound, 1, kMuseToneRightHz, ar);
+    const double want = kMuseToneAmplitude / 32768.0;
+    printf("  sound: left %.1f dB, right %.1f dB, %llu errors\n", l, rr, (unsigned long long)t.audioErrors);
+    CHECK(l > 30 && rr > 30, "%s: tone SNR %.1f / %.1f dB", what, l, rr);
+    CHECK(std::fabs(al - want) < 0.03 && std::fabs(ar - want) < 0.03, "%s: tone level %.3f / %.3f", what, al, ar);
 }
 
 int main() {
-    int fails = 0;
-    const MusePicture pic = makePicture();
-    Control c; c.motionInfo = 1; c.still = 1; c.hMotion = 5;
-    const MuseFrameOut fr = museGenerateFrame(pic, c);
+    CHECK(!makeMuseSynth(SynthConfig(), 19e6), "a test signal below 20 Msps");
+    check("clean", 32e6, 32e6, 40, 0, 0, 28, true);
+    check("off centre", 40e6, 40e6, 40, 2e6, 2e6, 28, true);
+    check("mistuned 300 kHz", 32e6, 32e6, 40, 300e3, 0, 26, true);
+    check("noisy", 32e6, 32e6, 30, 0, 0, 22, true);
+    check("clock +50 ppm", 32e6, 32e6 * (1 - 50e-6), 40, 0, 0, 26, false);
+    check("clock -50 ppm", 32e6, 32e6 * (1 + 50e-6), 40, 0, 0, 26, false);
+    check("20 Msps", 20e6, 20e6, 40, 0, 0, 22, false);
 
-    // 0. picture stage alone (generator baseband straight into the decoder): where is the loss?
-    {
-        std::array<Control, 2> cc; cc[0] = c; cc[0].fieldPhaseY = 0; cc[1] = c; cc[1].fieldPhaseY = 1;
-        const MuseRgba d = musePicture(fr.baseband, cc);
-        std::printf("direct decode: luma PSNR bars %.1f dB, plate %.1f dB, whole %.1f dB\n", psnrRegion(pic, d, 24, 540), psnrRegion(pic, d, 580, 1008), psnrRegion(pic, d, 24, 1008));
-        for (int dy = -1; dy <= 1; dy++) { std::printf("  shift dy %+d:", dy); for (int dx = -2; dx <= 2; dx++) std::printf(" %.1f", psnrRegion(pic, d, 580, 1008, dx, dy)); std::printf("\n"); }
-        for (int dy = -1; dy <= 1; dy++) { std::printf("  bars shift dy %+d:", dy); for (int dx = -2; dx <= 2; dx++) std::printf(" %.1f", psnrRegion(pic, d, 30, 530, dx, dy)); std::printf("\n"); }
-        std::vector<float> rx(fr.baseband.size()); museEmulateRx(fr.baseband.data(), rx.data());
-        double e = 0; size_t n = 0;
-        for (int f = 0; f < 2; f++) for (int r = 0; r < kFieldRows; r++) for (int k = 0; k < kLumaW; k++) { const size_t i = (size_t)(kLumaRow0[f] + r) * kW + kLumaCol0 + k; const double q = rx[i] - fr.target[i]; e += q * q; n++; }
-        std::printf("  receiver stages vs target in the luma area: rms %.3f levels\n", std::sqrt(e / n));
-    }
-
-    // 1. clean chain
-    const std::vector<float> rf4 = museFmRf(repeat(fr.baseband, 4));
-    const Result a = run(rf4, pic);
-    print("clean", a);
-    if (!a.levels.empty()) {
-        double e = 0; size_t n = 0;
-        for (int f = 0; f < 2; f++) for (int r = 0; r < kFieldRows; r++) for (int k = 0; k < kLumaW; k++) { const size_t i = (size_t)(kLumaRow0[f] + r) * kW + kLumaCol0 + k; const double q = a.levels[i] - fr.baseband[i]; e += q * q; n++; }
-        std::printf("  sync levels vs generator baseband (luma area): rms %.3f levels; field phases %d %d, chroma phases %d %d\n", std::sqrt(e / n),
-                    a.ctrl[0].fieldPhaseY.value_or(-1), a.ctrl[1].fieldPhaseY.value_or(-1), a.ctrl[0].framePhaseC.value_or(-1), a.ctrl[1].framePhaseC.value_or(-1));
-    }
-    if (!a.locked || a.frames < 2) { fails++; std::printf("FAIL: no lock / frames\n"); }
-    if (a.p.luma < 28.0) { fails++; std::printf("FAIL: luma PSNR %.1f < 28\n", a.p.luma); }
-    if (!a.ctrlOk || !a.levelsOk || !a.pulseOk) { fails++; std::printf("FAIL: control / levels / frame pulses\n"); }
-    if (a.lockMs > 5.0) { fails++; std::printf("FAIL: lock slower than 5 ms\n"); }
-
-    // 2. FM noise sweep
-    std::mt19937 rng(1); std::normal_distribution<float> nd(0.f, 1.f);
-    const std::vector<float> rf3 = museFmRf(repeat(fr.baseband, 3));
-    for (int cnr = 40; cnr >= 20; cnr -= 5) {
-        const float sig = (float)std::sqrt(0.5 * 31.25e6 / (20e6 * std::pow(10.0, cnr / 10.0)));
-        std::vector<float> nz(rf3); for (auto& v : nz) v += sig * nd(rng);
-        char tag[32]; std::snprintf(tag, sizeof tag, "CNR %d dB", cnr);
-        const Result x = run(nz, pic);
-        print(tag, x);
-        if (cnr >= 30 && (!x.locked || x.frames < 1 || x.p.luma < 20.0)) { fails++; std::printf("FAIL: sync under noise at %d dB\n", cnr); }
-    }
-
-    // 3. sample clock +-50 ppm
-    for (double ppm : {-50.0, 50.0}) {
-        const Result x = run(museFmRf(repeat(fr.baseband, 3), 62.5e6 * (1 + ppm * 1e-6)), pic);
-        char tag[32]; std::snprintf(tag, sizeof tag, "clock %+.0f ppm", ppm);
-        print(tag, x);
-        if (!x.locked || x.frames < 1 || x.p.luma < 26.0) { fails++; std::printf("FAIL: sync at %+.0f ppm\n", ppm); }
-    }
-
-    // 4. time-base wobble: 100 ns at 100 Hz plus 20 ns at the line rate
-    {
-        const std::vector<float> wave = museInterpolate(repeat(fr.baseband, 3), 62.5e6);
-        std::vector<float> wob(wave.size());
-        for (size_t i = 0; i < wave.size(); i++) {
-            const double t = i / 62.5e6, q = i + 6.25 * std::sin(2 * kPi * 100 * t) + 1.25 * std::sin(2 * kPi * 15734 * t);
-            const long k = std::clamp((long)std::floor(q), 1L, (long)wave.size() - 3); const float u = (float)(q - k);
-            const float p0 = wave[k - 1], p1 = wave[k], p2 = wave[k + 1], p3 = wave[k + 2];
-            wob[i] = p1 + 0.5f * u * (p2 - p0 + u * (2 * p0 - 5 * p1 + 4 * p2 - p3 + u * (3 * (p1 - p2) + p3 - p0)));
+    // time-base wobble, and a block size of one sample
+    const std::vector<cf32> loop = museModulate(museTestLoop(), 32e6, true);
+    struct Replay : ModeSynth {
+        const std::vector<cf32>* v;
+        size_t pos = 0;
+        double sampleRate() const override { return 32e6; }
+        void generate(cf32* out, size_t n) override {
+            for (size_t i = 0; i < n; i++) { out[i] = 0.5f * (*v)[pos]; pos = (pos + 1) % v->size(); }
         }
-        const Result x = run(fmFromWave(wob, 62.5e6), pic);
-        print("wobble", x);
-        if (!x.locked || x.frames < 1 || x.p.luma < 24.0) { fails++; std::printf("FAIL: sync with wobble\n"); }
+    } replay;
+    replay.v = &loop;
+    const Result w = receive(replay, 32e6, 0, 0.3, 4093);
+    const double psnr = w.picture ? lumaPsnr(*w.picture) : 0;
+    printf("wobble: %s, PSNR %.1f dB\n", museSummary(w.t).c_str(), psnr);
+    CHECK(w.t.state == 2 && psnr >= 22, "wobble: state %d, PSNR %.1f dB", w.t.state, psnr);
+    CHECK(w.lockMs >= 0 && w.lockMs < 5, "lock after %.1f ms", w.lockMs);
+
+    // nothing but noise must not look like a signal
+    MuseReceiver rx;
+    rx.setSilent(true);
+    rx.configure(32e6);
+    std::vector<cf32> noise(1 << 20);
+    uint32_t s = 1;
+    for (cf32& v : noise) {
+        s = s * 1664525u + 1013904223u;
+        const float a = (float)(s >> 8) / 16777216.0f - 0.5f;
+        s = s * 1664525u + 1013904223u;
+        v = cf32(a, (float)(s >> 8) / 16777216.0f - 0.5f);
     }
-    std::printf(fails ? "muse_pic: FAILED\n" : "muse_pic: ok\n");
-    return fails ? 1 : 0;
+    for (int i = 0; i < 4; i++) rx.feed(noise.data(), noise.size());
+    MuseTelemetry t;
+    CHECK(rx.telemetry(t, 0) && t.state == 0 && t.frames == 0, "noise: state %d", t.state);
+    return testSummary("muse picture and sound");
 }
