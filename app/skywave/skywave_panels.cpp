@@ -352,10 +352,6 @@ void chatAndLog() {
     State& s = st();
     // GNU Radio and the like can transmit through the engine
     if (s.snap.externalTx) { ImGui::PushTextWrapPos(0); ImGui::TextColored(kit::tokens().error, "%s", tr("On air from another program")); ImGui::PopTextWrapPos(); }
-    if (s.snap.iqPort > 0) {
-        ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("Other programs: 127.0.0.1:%d (float IQ, 48k)"), s.snap.iqPort); ImGui::PopTextWrapPos();
-        if (ImGui::SmallButton(tr("Copy"))) ImGui::SetClipboardText(("127.0.0.1:" + std::to_string(s.snap.iqPort)).c_str());
-    }
     if (!ImGui::BeginTabBar("##skytabs")) return;
     if (ImGui::BeginTabItem(trw("Chat"))) {
         const float inputH = ImGui::GetFrameHeightWithSpacing();

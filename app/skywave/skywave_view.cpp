@@ -199,33 +199,60 @@ void splitRow(App& a) {
     if (ImGui::Button(tr("Split off"))) { stopTx(); s.split = {}; }
 }
 
+void tuneBand(App& a, const sw::Band& b) { tune(a, std::floor((b.lowHz + b.highHz) / 2000) * 1000, b.lowHz < 10e6 ? "lsb" : "usb"); }
+
 void bandRow(App& a) {
     const kit::Tokens& t = kit::tokens();
-    const auto& bands = st().snap.sky.bands;
-    if (bands.empty()) return;
-    const float sp = 3 * gUi, w = std::floor((ImGui::GetContentRegionAvail().x - sp * (bands.size() - 1)) / bands.size());
+    std::vector<const sw::Band*> hf, more;   // the HF bands are buttons, the rest are in a menu
+    for (const auto& b : st().snap.sky.bands) (b.lowHz < 30e6 ? hf : more).push_back(&b);
+    const int n = (int)hf.size() + (more.empty() ? 0 : 1);
+    if (!n) return;
+    const float sp = 3 * gUi, w = std::floor((ImGui::GetContentRegionAvail().x - sp * (n - 1)) / n);
     const float h = ImGui::GetTextLineHeight() * 2 + 10 * gUi;
     const double hz = dialHz(a);
-    for (size_t i = 0; i < bands.size(); i++) {
-        const sw::Band& b = bands[i];
+    auto inBand = [hz](const sw::Band& b) { return hz >= b.lowHz && hz <= b.highHz; };
+    auto color = [&t](const sw::Band& b) { return b.state == 2 ? t.ok : b.state == 1 ? t.warn : t.textDim; };
+    auto word = [](const sw::Band& b) { return b.state == 2 ? tr("open") : b.state == 1 ? tr("marginal") : tr("closed"); };
+    for (int i = 0; i < n; i++) {
+        const sw::Band* b = i < (int)hf.size() ? hf[i] : nullptr;   // nullptr: More
         if (i) ImGui::SameLine(0, sp);
         const ImVec2 p = ImGui::GetCursorScreenPos(), p1(p.x + w, p.y + h);
-        ImGui::PushID((int)i);
-        if (ImGui::InvisibleButton("##band", ImVec2(w, h))) {
-            tune(a, std::floor((b.lowHz + b.highHz) / 2000) * 1000, b.lowHz < 10e6 ? "lsb" : "usb");
-        }
-        const bool here = hz >= b.lowHz && hz <= b.highHz;
+        ImGui::PushID(i);
+        const bool click = ImGui::InvisibleButton("##band", ImVec2(w, h));
+        const bool here = b ? inBand(*b) : std::any_of(more.begin(), more.end(), [&](const sw::Band* m) { return inBand(*m); });
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->AddRectFilled(p, p1, kit::u32(ImGui::IsItemHovered() || here ? t.bg3 : t.bg2), 3 * gUi);
-        const ImVec4 c = b.state == 2 ? t.ok : b.state == 1 ? t.warn : t.textDim;
-        const char* word = b.state == 2 ? tr("open") : b.state == 1 ? tr("marginal") : tr("closed");
-        const ImVec2 n = ImGui::CalcTextSize(b.name.c_str()), ws = ImGui::CalcTextSize(word);
-        dl->AddText(ImVec2(p.x + (w - n.x) / 2, p.y + 3 * gUi), kit::u32(t.text), b.name.c_str());
-        if (ws.x < w) dl->AddText(ImVec2(p.x + (w - ws.x) / 2, p.y + 5 * gUi + n.y), kit::u32(c), word);
-        dl->AddRectFilled(ImVec2(p.x, p1.y - 3 * gUi), p1, kit::u32(c), 2 * gUi);
+        const char* name = b ? b->name.c_str() : tr("More");
+        const ImVec2 ns = ImGui::CalcTextSize(name);
+        dl->AddText(ImVec2(p.x + (w - ns.x) / 2, p.y + (b ? 3 * gUi : (h - ns.y) / 2)), kit::u32(t.text), name);
+        if (b) {
+            const ImVec2 ws = ImGui::CalcTextSize(word(*b));
+            if (ws.x < w) dl->AddText(ImVec2(p.x + (w - ws.x) / 2, p.y + 5 * gUi + ns.y), kit::u32(color(*b)), word(*b));
+            dl->AddRectFilled(ImVec2(p.x, p1.y - 3 * gUi), p1, kit::u32(color(*b)), 2 * gUi);
+            if (click) tuneBand(a, *b);
+        } else if (click) ImGui::OpenPopup("##morebands");
         if (here) dl->AddRect(p, p1, kit::u32(t.accent), 3 * gUi, 0, 2 * gUi);
+        if (!b && ImGui::BeginPopup("##morebands")) {
+            for (const sw::Band* m : more) {
+                if (ImGui::Selectable(m->name.c_str(), inBand(*m), 0, ImVec2(70 * gUi, 0))) tuneBand(a, *m);
+                ImGui::SameLine();
+                ImGui::TextColored(color(*m), "%s", word(*m));
+            }
+            ImGui::EndPopup();
+        }
         ImGui::PopID();
     }
+}
+
+// an address for another program, with a button that copies it
+void programRow(const char* what, int port) {
+    const std::string at = "127.0.0.1:" + std::to_string(port);
+    ImGui::PushID(what);
+    ImGui::AlignTextToFramePadding();
+    if (ImGui::SmallButton(tr("Copy"))) ImGui::SetClipboardText(at.c_str());
+    ImGui::SameLine();
+    ImGui::Text("%s  %s", what, at.c_str());
+    ImGui::PopID();
 }
 
 // where reception happens: one of the preset receivers, also served to other programs
@@ -239,9 +266,15 @@ void receiverRow(App& a) {
         for (const auto& x : st().snap.sites) if (ImGui::Selectable(x.name.c_str(), rx && rx->id == x.id)) setSite(x.id);
         ImGui::EndCombo();
     }
-    if (rx && rx->rtlPort) {
+    const int rtl = rx ? rx->rtlPort : 0, iq = st().snap.iqPort;
+    if (rtl || iq > 0) {
         ImGui::SameLine(0, 16 * gUi);
-        ImGui::TextDisabled("SDR++: rtl_tcp 127.0.0.1:%d", rx->rtlPort);
+        if (ImGui::Button(tr("Use other programs"))) ImGui::OpenPopup("##skyprograms");
+        if (ImGui::BeginPopup("##skyprograms")) {
+            if (rtl) programRow("SDR++, rtl_tcp", rtl);
+            if (iq > 0) programRow(tr("IQ (float, 48k)"), iq);
+            ImGui::EndPopup();
+        }
     }
     ImGui::SameLine(0, 16 * gUi);
     if (ImGui::Button(tr("Open in RX tab"))) openInRx(a);
