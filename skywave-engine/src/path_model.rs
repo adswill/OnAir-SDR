@@ -31,7 +31,7 @@ use crate::longpath::{
 use crate::noise::Environment;
 use crate::propagation::fspl_db;
 use crate::real::doppler::{profile_for, PathFacts};
-use crate::real::multihop::{best_mode, candidates, mode_spread_db, Mode, ModeResult};
+use crate::real::multihop::{candidates, mode_spread_db, Mode};
 use crate::real::site::Site;
 use crate::real::{dlayer, geomag, groundtype, lightning, polar, reliability, site};
 use crate::solar::{cos_zenith, SimTime};
@@ -191,6 +191,20 @@ pub fn above_muf_loss_db(f_mhz: f64, muf_mhz: f64) -> f64 {
     ABOVE_MUF_MAX_DB * x * x
 }
 
+/// Extra loss per `ABOVE_MUF_SPAN` beyond the first one on paths past the ground-wave limit.
+const FAR_ABOVE_MUF_DB: f64 = 40.0;
+/// A sporadic-E cloud forms and decays over this long, hours.
+const ES_EDGE_HOURS: f64 = 0.25;
+/// Extra loss through a cloud at the instant it forms or vanishes, dB.
+const ES_EDGE_DB: f64 = 90.0;
+
+/// `above_muf_loss_db` carried on past the span in a straight line, so that a
+/// layer moving quickly at sunrise or sunset cannot step the level.
+fn far_above_muf_loss_db(f_mhz: f64, muf_mhz: f64) -> f64 {
+    let x = (f_mhz / muf_mhz - 1.0) / ABOVE_MUF_SPAN;
+    above_muf_loss_db(f_mhz, muf_mhz) + FAR_ABOVE_MUF_DB * (x - 1.0).max(0.0)
+}
+
 /// `above_muf_loss_db` carried on past the span along the same square law.
 fn nvis_above_muf_loss_db(f_mhz: f64, muf_mhz: f64) -> f64 {
     let x = ((f_mhz / muf_mhz - 1.0) / ABOVE_MUF_SPAN).max(0.0);
@@ -247,7 +261,8 @@ fn compute_sky(tx: &Endpoint, rx: &Endpoint, f_mhz: f64, env: &Env, d: f64) -> P
     let fh = geomag::gyro_freq_mhz(gm_lat);
     let per_hop = (dlayer::hop_absorption_db(f_mhz, fh, i_idx, sec_d)
         + dlayer::night_residual_db(f_mhz))
-        * env.space.absorption_factor(!night, mid.lat_deg);
+        // A flare acts in proportion near the terminator, not all at once at sunrise.
+        * (1.0 + (env.space.absorption_factor(!night, mid.lat_deg) - 1.0) * (cz_mid / 0.2).clamp(0.0, 1.0));
     let per_hop = finite_or(per_hop, 0.0).max(0.0);
 
     // MUF: space-weather factor, then the instantaneous wander.
@@ -259,54 +274,57 @@ fn compute_sky(tx: &Endpoint, rx: &Endpoint, f_mhz: f64, env: &Env, d: f64) -> P
     let median_muf = median_cands.iter().map(|c| c.muf_mhz).fold(0.0, f64::max);
     let p_open = reliability::probability_open(f_mhz, median_muf, mid.lat_deg, utc);
 
-    // Sporadic E as an extra candidate (short path only): (muf, hops, loss).
-    let mut es: Option<(f64, u32, f64)> = None;
+    // Every way across competes at the level it would arrive with, antennas and site
+    // included, so that a change of mode never steps the level. Above its MUF a mode does
+    // not shut like a door: it fades out (the MUF is a median, and scatter carries some
+    // energy past it). Under the ground-wave limit the sky wave fades along the square law
+    // until the ground wave takes over.
+    let nvis = d < GROUND_WAVE_LIMIT_KM;
+    let ends_db = |hops: u32, h_layer: f64| {
+        let elev = takeoff_elevation_deg(path_km / hops.max(1) as f64, h_layer);
+        let gains = end_gain_db(&tx.antenna, bear_tx, elev) + end_gain_db(&rx.antenna, bear_rx, elev);
+        site_loss_db(tx, bear_tx, elev) + site_loss_db(rx, bear_rx, elev) - gains
+    };
+    // (mode, hops, muf, loss, layer height)
+    let mut ways: Vec<(Mode, u32, f64, f64, f64)> = cands
+        .iter()
+        .filter(|c| c.muf_mhz > 0.0)
+        .map(|c| {
+            let over = if nvis {
+                if f_mhz > c.muf_mhz { nvis_above_muf_loss_db(f_mhz, c.muf_mhz) } else { 0.0 }
+            } else {
+                far_above_muf_loss_db(f_mhz, c.muf_mhz)
+            };
+            let h = mode_height_km(c.mode, layer.hmf2);
+            (c.mode, c.hops, c.muf_mhz, c.loss_db + over + ends_db(c.hops, h), h)
+        })
+        .collect();
+
+    // Sporadic E as extra ways (short path only), one per cloud.
+    let mut es_muf = 0.0_f64;
     if !long {
-        let clouds = crate::sporadic_e::clouds_for(doy, utc, env.seed);
-        if !clouds.is_empty() {
-            if let Some(p) = crate::sporadic_e::best_es_path(tx.pos, rx.pos, &clouds) {
-                if p.muf_mhz >= f_mhz {
-                    let loss = fspl_db(d * 1.05 + 20.0, f_mhz)
-                        + p.loss_extra_db
-                        + dlayer::night_residual_db(f_mhz) * p.hops as f64;
-                    es = Some((p.muf_mhz, p.hops, loss));
-                }
+        // The same clock as the Es clouds drawn elsewhere; it runs on through midnight.
+        let hours = if env.unix_secs > 0.0 { env.unix_secs / 3600.0 } else { doy as f64 * 24.0 + utc };
+        for cloud in crate::sporadic_e::clouds_for(doy, hours, env.seed) {
+            let one = std::slice::from_ref(&cloud);
+            let Some(p) = crate::sporadic_e::best_es_path(tx.pos, rx.pos, one) else { continue };
+            if p.muf_mhz < f_mhz {
+                continue;
             }
+            es_muf = es_muf.max(p.muf_mhz);
+            let edge = (hours - cloud.start_hours).min(cloud.end_hours - hours).max(0.0);
+            let h = crate::sporadic_e::ES_HEIGHT_KM;
+            let loss = fspl_db(d * 1.05 + 20.0, f_mhz)
+                + p.loss_extra_db
+                + dlayer::night_residual_db(f_mhz) * p.hops as f64
+                + ES_EDGE_DB * (1.0 - edge / ES_EDGE_HOURS).max(0.0)
+                + ends_db(p.hops, h);
+            ways.push((Mode::Es(p.hops), p.hops, p.muf_mhz, loss, h));
         }
     }
+    let pick = ways.into_iter().min_by(|a, b| a.3.total_cmp(&b.3));
 
-    // Above the MUF a path does not shut like a door: signals fade out over the next ~15 %
-    // (the MUF is a median, and scatter carries some energy past it). Under the ground-wave
-    // limit the sky wave must not stop there: it can still be well below the ground wave's
-    // loss, so it keeps fading until the ground wave takes over, with no step.
-    let nvis = d < GROUND_WAVE_LIMIT_KM;
-    let best: Option<ModeResult> = best_mode(&cands, f_mhz).copied().or_else(|| {
-        cands
-            .iter()
-            .filter(|c| c.muf_mhz > 0.0 && (nvis || f_mhz <= c.muf_mhz * (1.0 + ABOVE_MUF_SPAN)))
-            .map(|c| {
-                let mut c = *c;
-                c.loss_db += if nvis {
-                    nvis_above_muf_loss_db(f_mhz, c.muf_mhz)
-                } else {
-                    above_muf_loss_db(f_mhz, c.muf_mhz)
-                };
-                c
-            })
-            .min_by(|a, b| a.loss_db.total_cmp(&b.loss_db))
-    });
-    // (mode, hops, muf, loss, layer height)
-    let from_f = best.map(|b| (b.mode, b.hops, b.muf_mhz, b.loss_db, mode_height_km(b.mode, layer.hmf2)));
-    let from_es = es.map(|(m, n, l)| (Mode::Es(n), n, m, l, crate::sporadic_e::ES_HEIGHT_KM));
-    let pick = match (from_f, from_es) {
-        (Some(a), Some(b)) => Some(if b.3 < a.3 { b } else { a }),
-        (a, b) => a.or(b),
-    };
-
-    let best_muf_hint = cands
-        .iter()
-        .map(|c| c.muf_mhz)
-        .fold(es.map(|e| e.0).unwrap_or(0.0), f64::max);
+    let best_muf_hint = cands.iter().map(|c| c.muf_mhz).fold(es_muf, f64::max);
     let spread = mode_spread_db(&cands, f_mhz);
 
     let (mode, hops, muf, mut loss, h_layer) = match pick {
@@ -336,14 +354,10 @@ fn compute_sky(tx: &Endpoint, rx: &Endpoint, f_mhz: f64, env: &Env, d: f64) -> P
     let polar_db = finite_or(polar::polar_path_penalty_db(&lats, f_mhz, env.k_index, 0.0), 0.0).max(0.0);
 
     let grey = finite_or(greyline_bonus_db(cz_tx, cz_rx, f_mhz, cz_mid), 0.0).max(0.0);
-    let gains = end_gain_db(&tx.antenna, bear_tx, elev)
-        + end_gain_db(&rx.antenna, bear_rx, elev)
-        + efficiency_db(tx.antenna.kind, f_mhz)
-        + efficiency_db(rx.antenna.kind, f_mhz);
-    let blockage = site_loss_db(tx, bear_tx, elev) + site_loss_db(rx, bear_rx, elev);
+    let efficiency = efficiency_db(tx.antenna.kind, f_mhz) + efficiency_db(rx.antenna.kind, f_mhz);
     let extra_long = if long { long_path_loss_extra_db(path_km) } else { 0.0 };
 
-    loss += polar_db + extra_long + blockage - grey - gains;
+    loss += polar_db + extra_long - grey - efficiency;
     let absorption = per_hop * hops as f64 + polar_db;
 
     let facts = PathFacts {
@@ -460,6 +474,53 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn long_and_short_paths_do_not_step_across_midnight() {
+        // Two days from each start, so both midnights and every sunrise and sunset are
+        // crossed. Anything at or past 200 dB is no signal at all, hence the clamp.
+        let paths = [
+            ((51.5, -0.12), (40.42, -3.70)),    // London - Madrid
+            ((51.5, -0.12), (40.7, -74.0)),     // London - New York
+            ((51.5, -0.12), (35.68, 139.7)),    // London - Tokyo
+            ((-1.29, 36.82), (6.45, 3.39)),     // Nairobi - Lagos
+            ((64.15, -21.94), (69.65, 18.96)),  // Reykjavik - Tromso
+            ((52.52, 13.40), (50.08, 8.24)),    // about 450 km
+            ((50.0, 8.0), (52.8, 8.0)),         // about 310 km
+            ((52.52, 13.40), (51.34, 12.37)),   // Berlin - Leipzig
+        ];
+        const YEAR_2026: f64 = 1_767_225_600.0;
+        let mut worst = (0.0_f64, String::new());
+        let mut over = 0u32;
+        for (a, b) in paths {
+            let (tx, rx) = (ep(a.0, a.1), ep(b.0, b.1));
+            for f in [1.85, 3.7, 7.1, 10.1, 14.1, 21.1, 28.4] {
+                for doy in [15, 80, 172, 266, 364] {
+                    for sfi in [93.0, 170.0] {
+                        let mut last: Option<f64> = None;
+                        for m in 0..2880 {
+                            let unix = YEAR_2026 + (doy - 1) as f64 * 86_400.0 + m as f64 * 60.0;
+                            let mut e = env(doy, 0.0, sfi);
+                            e.time = SimTime::from_unix_secs(unix);
+                            e.unix_secs = unix;
+                            let l = compute(&tx, &rx, f, &e).loss_db.min(UNUSABLE_LOSS_DB - 50.0);
+                            if let Some(p) = last {
+                                let step = (l - p).abs();
+                                if step >= 10.0 {
+                                    over += 1;
+                                }
+                                if step > worst.0 {
+                                    worst = (step, format!("{a:?}-{b:?} {f} MHz day {doy} sfi {sfi} minute {m}: {p:.1} -> {l:.1} dB"));
+                                }
+                            }
+                            last = Some(l);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(worst.0 < 10.0, "{over} steps of 10 dB or more, worst {}", worst.1);
     }
 
     fn ep(lat: f64, lon: f64) -> Endpoint {

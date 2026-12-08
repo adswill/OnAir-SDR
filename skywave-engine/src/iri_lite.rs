@@ -80,13 +80,23 @@ pub fn fof2_mhz(lat_deg: f64, lon_deg: f64, day_of_year: u32, utc_hours: f64, sf
     (base * diurnal * pre_dawn * lat_decline * equatorial * equinox * anomaly).max(1.0)
 }
 
+/// Cosine of the zenith angle within which the E layer is in twilight.
+const E_TWILIGHT: f64 = 0.2;
+
 /// E layer critical frequency in MHz (classic form), floored at 0.4 MHz at night.
+/// The classic fourth-root law rises infinitely fast at the horizon, so through
+/// twilight the frequency moves evenly (in ratio) between the two.
 pub fn foe_mhz(cos_zenith: f64, sfi: f64) -> f64 {
-    if cos_zenith <= 0.0 {
+    if cos_zenith <= -E_TWILIGHT {
         return 0.4;
     }
     let sfi = sfi.clamp(50.0, 300.0);
-    (0.9 * ((180.0 + 1.44 * sfi) * cos_zenith).powf(0.25)).max(0.4)
+    let day = |c: f64| (0.9 * ((180.0 + 1.44 * sfi) * c).powf(0.25)).max(0.4);
+    if cos_zenith >= E_TWILIGHT {
+        return day(cos_zenith);
+    }
+    let t = (cos_zenith + E_TWILIGHT) / (2.0 * E_TWILIGHT);
+    0.4 * (day(E_TWILIGHT) / 0.4).powf(t)
 }
 
 /// F2 peak height in km, 250..350, higher at night.

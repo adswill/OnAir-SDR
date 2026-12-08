@@ -119,12 +119,14 @@ fn local_factor(local_hour: f64) -> f64 {
 /// Es clouds active at `sim_hours_since_epoch` (epoch is 00:00 UTC of
 /// `day_of_year`). Deterministic for a given `seed`; the same cloud keeps the
 /// same parameters whatever time you ask at. Only clouds with
-/// `start_hours <= t < end_hours` are returned, at most six.
+/// `start_hours <= t < end_hours` are returned, at most six: a cloud born while
+/// six others are alive never shows, so none appears part-way through its life.
 pub fn clouds_for(day_of_year: u32, sim_hours_since_epoch: f64, seed: u64) -> Vec<EsCloud> {
     let t = sim_hours_since_epoch;
     let season = season(day_of_year);
     let last_slot = t.floor() as i64;
-    let first_slot = (t - MAX_LIFE_H).floor() as i64;
+    // Twice the longest life: enough to see what was alive when a live cloud was born.
+    let first_slot = (t - 2.0 * MAX_LIFE_H).floor() as i64;
     let mut out = Vec::new();
     for slot in first_slot..=last_slot {
         for k in 0..CANDIDATES_PER_SLOT {
@@ -143,7 +145,7 @@ pub fn clouds_for(day_of_year: u32, sim_hours_since_epoch: f64, seed: u64) -> Ve
                 continue;
             }
             let end = start + life_h;
-            if start <= t && t < end {
+            if start <= t {
                 out.push(EsCloud {
                     lat_deg: lat,
                     lon_deg: lon,
@@ -156,8 +158,11 @@ pub fn clouds_for(day_of_year: u32, sim_hours_since_epoch: f64, seed: u64) -> Ve
         }
     }
     out.sort_by(|a, b| a.start_hours.total_cmp(&b.start_hours));
-    out.truncate(MAX_CLOUDS);
-    out
+    let admitted = |c: &EsCloud| {
+        let older = out.iter().filter(|o| o.start_hours < c.start_hours && o.end_hours > c.start_hours);
+        older.count() < MAX_CLOUDS
+    };
+    out.iter().copied().filter(|c| t < c.end_hours && admitted(c)).collect()
 }
 
 /// Highest frequency (MHz) a single Es hop of `hop_km` supports: foEs times

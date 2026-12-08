@@ -71,9 +71,8 @@ fn winter_factor(lat_deg: f64, day_of_year: u32) -> f64 {
 pub fn absorption_index(cos_zenith: f64, ssn: f64, foe: f64, lat_deg: f64, day_of_year: u32) -> f64 {
     let _ = foe; // penetration factor figure unavailable; see module docs
     let cz = if cos_zenith.is_finite() { cos_zenith.clamp(-1.0, 1.0) } else { -1.0 };
-    if cz <= 0.0 {
-        return NIGHT_INDEX;
-    }
+    // The solar term runs on to a zenith angle of 102 degrees, where it meets the
+    // night value, so there is no step at the horizon.
     let chi = cz.acos().min(102.0_f64.to_radians());
     let ssn = if ssn.is_finite() { ssn.max(0.0) } else { 0.0 };
     let f_chi = (0.881 * chi).cos().max(0.0).powf(1.3).max(0.02);

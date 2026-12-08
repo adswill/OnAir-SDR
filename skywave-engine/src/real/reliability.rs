@@ -122,8 +122,21 @@ pub fn sample_open(p: f64, rng: &mut Rng) -> bool {
 /// sinusoids (periods 3 to 9 hours, amplitude sqrt(2/6) each, so unit
 /// variance), with fresh phases and periods for every day of year and seed.
 /// Varies slowly (adjacent minutes differ little) and independently day to
-/// day. Used to make the instantaneous MUF wander realistically.
+/// day; the last two hours of a day cross over into the next day's draw. Used to make the instantaneous MUF wander realistically.
 pub fn time_correlated_state(day_of_year: u32, utc_hours: f64, seed: u64) -> f64 {
+    const BLEND_FROM_H: f64 = 22.0;
+    let today = day_state(day_of_year, utc_hours, seed);
+    if utc_hours <= BLEND_FROM_H {
+        return today;
+    }
+    let next = if day_of_year >= 365 { 1 } else { day_of_year + 1 };
+    // Cosine and sine weights keep the variance of the two draws at one.
+    let a = std::f64::consts::FRAC_PI_2 * ((utc_hours - BLEND_FROM_H) / (24.0 - BLEND_FROM_H)).min(1.0);
+    a.cos() * today + a.sin() * day_state(next, utc_hours - 24.0, seed)
+}
+
+/// One day's own wander.
+fn day_state(day_of_year: u32, utc_hours: f64, seed: u64) -> f64 {
     const K: usize = 6;
     let mixed = seed
         ^ (day_of_year as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
