@@ -79,7 +79,7 @@ private:
     std::map<int, std::vector<int>> declared_;
     int ncrPid_ = -1;
     uint64_t ncrFirstT_ = 0, ncrLastT_ = 0, ncrPackets_ = 0;
-    double ncrFirstS_ = 0;
+    double ncrFirstS_ = 0, ncrLastS_ = 0;
     bool ncrHave_ = false;
     double clock_ = 0;
     std::set<int> tbtpLogons_, cmtLogons_;
