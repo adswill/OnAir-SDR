@@ -2822,6 +2822,3 @@ Merged own52-atscmmt, own52-railway and feat52-squelch: new ATSC 3.0 MMTP and se
 ## 2026-12-08: web server limited port
 
 New opt-in `web_limited_port` (127.0.0.1 only) with the `remote` role: login needed; watch, listen, tune, mode, listening settings; all else refused. Other listeners keep their abilities, relay and proxy logins included. Branch feat52-remote; checked by CI only.
-
-## 2026-12-09 Docker and Pi images without libfaad2
-libfaad2 removed from the Docker and Raspberry Pi image builds; docs/CODECS.md and the DAB panel say how to add it. Test: testWithoutFaad in test_dab_pad; the Pi image check refuses a preinstalled codec. codec2 varicode.c stays: it is part of the bundled codec2 library.

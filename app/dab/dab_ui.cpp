@@ -705,7 +705,7 @@ void dabStations(App& a) {
 #elif defined(__APPLE__)
                 row(Ic::Info, "libfaad", "%s", "In Terminal: brew install faad2, then restart OnAir SDR.");
 #else
-                row(Ic::Info, "libfaad", "%s", "Install the package libfaad2 (sudo apt install libfaad2), then restart OnAir SDR. Docker: docker exec -u root onair sh -c 'apt-get update && apt-get install -y libfaad2', then docker restart onair.");
+                row(Ic::Info, "libfaad", "%s", "Install the package libfaad2 (sudo apt install libfaad2), then restart OnAir SDR.");
 #endif
             }
             row(Ic::Speaker, "Channels", "core %s%s%s", p.coreChannels == 2 ? "stereo" : "mono", p.ps ? " + PS: output stereo" : "", p.surround ? " + MPEG Surround" : "");

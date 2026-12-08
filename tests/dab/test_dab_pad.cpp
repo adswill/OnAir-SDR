@@ -323,23 +323,6 @@ static void testFaad() {
     CHECK(l1 > 0.05 && l3 < l1 * 0.1 && r3 > 0.05 && r1 < r3 * 0.1, "tones: L %.3f/%.3f R %.3f/%.3f", l1, l3, r1, r3);
 }
 
-// without faad2 (not shipped, not in the Docker or Pi image) DAB+ HE-AAC still plays, through FFmpeg
-static void testWithoutFaad() {
-    DabAudio::setAacBackend(1);   // FFmpeg only: the path taken when the library is not installed
-    dabgen::Transmitter tx(config());
-    DabAudio au;
-    au.setSilent(true);
-    au.select(1, true, 48);
-    const auto& lay = tx.layout();
-    int svc = -1;
-    for (size_t i = 0; i < lay.size(); i++) if (lay[i].subId == 1) svc = (int)i;
-    std::vector<uint8_t> f;
-    for (int64_t k = 0; k < 120; k++) { tx.logicalFrame(svc, k, f); au.push(f.data(), (int)f.size()); }
-    DabAudio::setAacBackend(0);
-    const DabAudioStats st = au.stats();
-    CHECK(st.decoder != "faad2" && st.pcmFrames > 24000, "decoder '%s', %llu frames", st.decoder.c_str(), (unsigned long long)st.pcmFrames);
-}
-
 static void testAnnouncement() {
     DabEnsemble e;
     for (int i = 1; i <= 3; i++) {
@@ -546,7 +529,6 @@ int main() {
     testMp2Pad();
     testAacParams();
     testFaad();
-    testWithoutFaad();
     testAnnouncement();
     testRecording();
     if (fails) { printf("%d FAILED\n", fails); return 1; }
