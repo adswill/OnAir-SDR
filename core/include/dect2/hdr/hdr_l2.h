@@ -9,6 +9,7 @@
 // The decoder follows nrsc5 (GPL-3.0, github.com/theori-io/nrsc5: src/frame.c, src/pids.c, src/output.c); the encoder, used by the test
 // signal, builds exactly what that decoder reads.
 #pragma once
+#include "hdr_l2_frame.h"
 #include "hdr_tel.h"
 #include <cstdint>
 #include <functional>
@@ -22,24 +23,11 @@ namespace dect2 { namespace hdr {
 
 class HdcAudio;
 
-// ---- PCI code words (nrsc5 frame.c)
-constexpr uint32_t kPciAudio = 0x38D8D3, kPciAudioOpp = 0xCE3634, kPciAudioFixed = 0xE3634C, kPciAudioFixedOpp = 0x8D8D33, kPciFixed = 0x3634CE;
-
 // ---- MIME hashes (nrsc5 nrsc5.h)
 constexpr uint32_t kMimePrimaryImage = 0xBE4B7536, kMimeStationLogo = 0xD9C72536, kMimeHdc = 0x4DC66C5A, kMimeText = 0xBB492AAC;
 constexpr uint32_t kMimeJpeg = 0x1E653E9C, kMimePng = 0x4F328CA0, kMimeTtnTraffic = 0xFF8422D7, kMimeTtnWeather = 0xEF042E96;
 constexpr uint32_t kLotMaxFrags = 2048, kLotMaxBytes = 1u << 20;   // limits of one received file (fragments, bytes)
 const char* mimeName(uint32_t mime);        // "station logo", "JPEG", ... or "" when unknown
-
-// ---- transfer frame geometry: where the PCI bits sit and how long the PDU is
-struct FrameGeom { int lenBits; int start; int offset; int pciLen; };
-bool frameGeom(int lenBits, FrameGeom& g);
-int pduBytes(int lenBits);                  // bytes of the PDU in a transfer frame of that many bits
-// PDU bytes + PCI -> the transfer frame bits in L1 order (before the scrambler); the reverse of frame_push() of nrsc5
-void packTransfer(const std::vector<uint8_t>& pdu, uint32_t pci, int lenBits, uint8_t* bits);
-// L1 bits -> PDU bytes and the received PCI word (24 bits, the missing low bits zero in AM P1)
-void unpackTransfer(const uint8_t* bits, int lenBits, std::vector<uint8_t>& pdu, uint32_t& pci);
-int matchPci(uint32_t pci, int pciLen, uint32_t& match);   // bit errors to the nearest code word (<= 4), -1 when none is near
 
 // ---- encoder pieces (test signal)
 void hdlcAppend(std::vector<uint8_t>& out, const std::vector<uint8_t>& frame);   // escaped frame and a closing flag
