@@ -2792,3 +2792,7 @@ First test against a real SimTX: it connected, then dropped after 3 s with SimTX
 ## 2026-12-08 Skywave lists
 
 Station list (mode, tooltip, heard first, no clipping), chat only while connected with times, contacts shown and kept (none in incognito), external transmit input shown, two stale zh keys removed. Note: test_i18n embeds the catalogs at build time, so rebuild it before trusting a zh.txt change.
+
+## 2026-12-08 Send once or repeat
+
+RTTY, SSTV, the keyboard modes (Olivia, Contestia, MFSK, THOR, DominoEX, Hell) and CP16 send one complete message, or repeat it with a pause and a count (Repeat, Pause, Times beside the text; remote API `pause`, `times`). A carrier tune with Repeat off still ends after its seconds. Not done: the same for CW, PSK, ALE and JS8 (their generators have no `finished()`; JS8 is slot-aligned).
