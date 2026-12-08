@@ -2800,3 +2800,7 @@ Added an FM button and replaced the plain frequency text with the RX tab readout
 ## 2026-12-08: Skywave bands, other programs, plain spectrum
 
 HF bands stay buttons, the rest are under More; one "Use other programs" button holds the rtl_tcp and IQ addresses; `spectrumWaterfall(..., plain)` removes real-world names and identify tools from Skywave. Checked on GitHub CI only (no local build, no screenshots). Still open: small-window layout (station names, satellite mode bar, spectrum height, map attribution, CW box).
+
+## 2026-12-08: Skywave small windows (sky52-small)
+
+At 1000x650: one line per station name, all satellite segments named, taller spectrum and waterfall, no coordinates under the map credit, chat stays on screen under CW; no channel sharing in the spectrum menu. Checked by GitHub screenshots at 1000x650 and 1440x900 (run 48000753550); no local build.
