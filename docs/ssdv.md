@@ -50,7 +50,7 @@ telemetry, not the pictures.
 
 ## Licence
 
-The packet check, the Reed-Solomon code, the JPEG rebuild and the encoder are OnAir's own code (`core/src/ssdv`). JPEG pictures are shown with
+SSDV is the packet format of Philip Heron (fsphil, M0RPH). The packet check, the Reed-Solomon code, the JPEG rebuild and the encoder are OnAir's own code (`core/src/ssdv`). JPEG pictures are shown with
 stb_image (public domain / MIT).
 
 The Wenet part uses the code tables of **projecthorus/wenet** (Project Horus contributors, Mark Jessop VK5QI and others; GPL-3.0-or-later): the 516 x 12 parity-check
