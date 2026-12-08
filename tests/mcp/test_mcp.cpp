@@ -708,6 +708,52 @@ static void testChannelLevel() {
     CHECK(!err && !r.has("channel") && txt.find("own channel") == std::string::npos, "no channel at the edge of the window: %s", txt.substr(0, 300).c_str());
 }
 
+// ---------------------------------------------------------------- the HackRF's amplifier
+// A HackRF at a gain of g dB out of 102 without its amplifier, a weak signal in view, no lock.
+struct AmpHost : RemoteApiHost {
+    double gain = 102;
+    bool allowed = false, on = false;
+    std::string statusJson() override {
+        return "{\"running\":true,\"deviceKind\":\"hackrf\",\"frequencyHz\":137900000,\"sampleRateHz\":3000000,\"family\":7,\"gainDb\":" + std::to_string(gain) +
+               ",\"gainMinDb\":0,\"gainMaxDb\":" + (allowed ? "116" : "102") + ",\"ampAllowed\":" + (allowed ? "true" : "false") + ",\"ampOn\":" + (on ? "true" : "false") + "}";
+    }
+    std::string devicesJson() override { return "[]"; }
+    std::string modesJson() override { return "[]"; }
+    std::string telemetryJson(uint64_t& seq) override { seq = 1; return "{\"locked\":false}"; }
+    std::string spectrumJson(int bins, uint64_t& seq) override {
+        seq = 1;
+        const int n = bins > 0 ? bins : 512;
+        std::string d;
+        for (int i = 0; i < n; i++) d += std::string(i ? "," : "") + std::to_string(i == n / 4 ? -70.0 : -85 + 0.5 * std::sin(i * 1.7));
+        return "{\"centerHz\":138100000,\"sampleRateHz\":3000000,\"rmsDbfs\":-55,\"clipFraction\":0,\"dbfs\":[" + d + "]}";
+    }
+    bool start(int, std::string&) override { return true; }
+    bool stop(std::string&) override { return true; }
+    bool setMode(int, const std::string&, std::string&) override { return true; }
+    bool setFrequencyHz(double, std::string&) override { return true; }
+    bool setSampleRateHz(double, std::string&) override { return true; }
+    bool setGainDb(double, std::string&) override { return true; }
+};
+
+static void testHackrfAmp() {
+    AmpHost h;
+    Server s(h, nullptr);
+    Client c{s};
+    bool err = false;
+    std::string txt;
+    Json r = c.call("get_status", obj(), &err, &txt);
+    CHECK(!err && r.has("ampAllowed") && r.has("ampOn") && !r.boolOr("ampOn", true), "get_status says whether the amplifier is allowed and on: %s", txt.c_str());
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    CHECK(!err && txt.find("+14 dB amplifier") != std::string::npos && txt.find("not allowed") != std::string::npos && txt.find("No problem found") == std::string::npos,
+          "at the top of the gain without the amplifier the health check says so: %s", txt.substr(0, 800).c_str());
+    h.gain = 60;
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    CHECK(!err && txt.find("amplifier") == std::string::npos, "with gain to spare there is no amplifier hint: %s", txt.substr(0, 600).c_str());
+    h.gain = 116; h.allowed = true; h.on = true;
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    CHECK(!err && txt.find("amplifier") == std::string::npos, "with the amplifier on there is no amplifier hint: %s", txt.substr(0, 600).c_str());
+}
+
 static void testSnippets() {
     const std::string d = snippetClaudeDesktop("/Applications/OnAir.app/Contents/MacOS/onair-server", "", "");
     Json j;
@@ -726,6 +772,7 @@ int main() {
     testSnippets();
     testDcSpike();
     testChannelLevel();
+    testHackrfAmp();
     ConfigFile cfg;
     cfg.set("device", "test");
     cfg.set("mode", "fm");
