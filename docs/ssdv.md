@@ -50,9 +50,8 @@ telemetry, not the pictures.
 
 ## Licence
 
-The packet check, the Reed-Solomon code and the JPEG rebuild are the code of **fsphil/ssdv** (Philip Heron, M0RPH; GPL-3.0-or-later), vendored in
-`third_party/ssdv` (the Reed-Solomon routines are Phil Karn's, LGPL), see THIRD_PARTY.md and the credits in the program. The only change to the
-original files is that its diagnostic messages to stderr are compiled out. JPEG pictures are shown with stb_image (public domain / MIT).
+SSDV is the packet format of Philip Heron (fsphil, M0RPH). The packet check, the Reed-Solomon code, the JPEG rebuild and the encoder are OnAir's own code (`core/src/ssdv`). JPEG pictures are shown with
+stb_image (public domain / MIT).
 
 The Wenet part uses the code tables of **projecthorus/wenet** (Project Horus contributors, Mark Jessop VK5QI and others; GPL-3.0-or-later): the 516 x 12 parity-check
 table `Hrow2064.txt` and the 125-byte scrambler sequence, in `core/src/ssdv/wenet_tables.cpp`; the framing, the CRC and the unique word follow its
@@ -61,7 +60,7 @@ reference test vector (`tests/ssdv/wenet_vector.h`) is from the same repository.
 
 ## How it was checked
 
-With the SSDV encoder's own packets of a test picture (the encoder of the same library) as 2-FSK / GFSK in the generator: clean at 1200 - 19200 baud
+With the SSDV encoder's own packets of a test picture (OnAir's own encoder) as 2-FSK / GFSK in the generator: clean at 1200 - 19200 baud
 and RTTY-framed at 300 / 600 baud; carrier offsets of +-3 kHz, swapped frequencies, a clock off by 1000 ppm, a carrier drift of 200 Hz/s, noise (Eb/N0
 16 dB), all of them together, packets with 6 wrong bytes (the Reed-Solomon code repairs them); a fixed wrong speed gives nothing; noise gives nothing.
 The picture counts as received when its JPEG is byte for byte the one the packets give directly. No real recording was used.

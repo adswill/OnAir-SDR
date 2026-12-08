@@ -1,13 +1,11 @@
-// SSDV packet check, picture assembly and the test-signal side, see ssdv_proto.h. Uses fsphil/ssdv (GPL-3.0-or-later) and stb_image / stb_image_write.
+// SSDV packet check, picture assembly and the test-signal side, see ssdv_proto.h. Uses stb_image / stb_image_write.
 #include "dect2/ssdv/ssdv_proto.h"
+#include "ssdv_jpeg.h"
+#include "ssdv_rs.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
+#include <cstdlib>
 #include <cstring>
-
-extern "C" {
-#include "ssdv.h"
-}
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_JPEG
@@ -23,22 +21,84 @@ extern "C" {
 namespace dect2 {
 namespace ssdv {
 
-Info header(const uint8_t* pkt) {
-    ssdv_packet_info_t p;
-    uint8_t copy[kPktSize];
-    std::memcpy(copy, pkt, kPktSize);
-    ssdv_dec_header(&p, copy);
+namespace {
+
+// Packet layout: sync, type, callsign (4), image id, packet number (2), width / 16, height / 16, flags, MCU offset, MCU number (2), payload,
+// CRC-32 over everything after the sync, and for the normal type 32 Reed-Solomon bytes over the same plus the CRC
+constexpr uint8_t kSync = 0x55, kTypeFec = 0x66, kTypeNoFec = 0x67;
+constexpr int kHeader = 15, kPayloadFec = 205, kPayloadNoFec = 237;
+
+int payloadSize(const uint8_t* pkt) { return pkt[1] == kTypeNoFec ? kPayloadNoFec : kPayloadFec; }
+
+uint32_t crc32(const uint8_t* d, int n) {
+    uint32_t c = 0xFFFFFFFFu;
+    for (int i = 0; i < n; i++) {
+        c ^= d[i];
+        for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1)));
+    }
+    return ~c;
+}
+
+uint32_t be32(const uint8_t* p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
+void putBe32(uint8_t* p, uint32_t v) { p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }
+
+bool crcGood(const uint8_t* pkt) {
+    const int end = kHeader + payloadSize(pkt);
+    return crc32(pkt + 1, end - 1) == be32(pkt + end) && pkt[9] && pkt[10];
+}
+
+// Callsign: up to six characters in base 40, the first one in the lowest digit; 0 is '-', 1 .. 10 the digits, 14 .. 39 the letters
+uint32_t packCall(const std::string& call) {
+    uint32_t v = 0;
+    for (int i = (int)std::min<size_t>(call.size(), 6) - 1; i >= 0; i--) {
+        const char c = call[(size_t)i];
+        int d = 0;
+        if (c >= '0' && c <= '9') d = c - '0' + 1;
+        else if (c >= 'A' && c <= 'Z') d = c - 'A' + 14;
+        else if (c >= 'a' && c <= 'z') d = c - 'a' + 14;
+        v = v * 40 + (uint32_t)d;
+    }
+    return v;
+}
+
+std::string unpackCall(uint32_t v) {
+    std::string s;
+    for (; v && s.size() < 6; v /= 40) {
+        const int d = (int)(v % 40);
+        s += d >= 14 ? (char)('A' + d - 14) : d >= 1 && d <= 10 ? (char)('0' + d - 1) : '-';
+    }
+    return s;
+}
+
+} // namespace
+
+Info header(const uint8_t* p) {
     Info i;
-    i.type = p.type; i.call = p.callsign_s; i.imageId = p.image_id; i.packetId = p.packet_id;
-    i.width = p.width; i.height = p.height; i.eoi = p.eoi != 0; i.quality = p.quality; i.mcuMode = p.mcu_mode;
-    i.mcuOffset = p.mcu_offset; i.mcuId = p.mcu_id; i.mcuCount = p.mcu_count;
+    i.type = p[1] == kTypeNoFec ? 1 : 0;
+    i.call = unpackCall(be32(p + 2));
+    i.imageId = p[6];
+    i.packetId = (p[7] << 8) | p[8];
+    i.width = p[9] * 16; i.height = p[10] * 16;
+    i.quality = ((p[11] >> 3) & 7) ^ 4;
+    i.eoi = (p[11] & 4) != 0;
+    i.mcuMode = p[11] & 3;
+    i.mcuOffset = p[12];
+    i.mcuId = (p[13] << 8) | p[14];
+    i.mcuCount = (i.width / (8 * lumaH(i.mcuMode))) * (i.height / (8 * lumaV(i.mcuMode)));
     return i;
 }
 
 bool check(uint8_t* pkt, int* rsErrors, Info* info) {
-    int e = 0;
-    if (ssdv_dec_is_packet(pkt, kPktSize, &e) != 0) return false;
-    if (rsErrors) *rsErrors = e;
+    uint8_t c[kPktSize];
+    std::memcpy(c, pkt, kPktSize);
+    c[0] = kSync;
+    int errors = 0;
+    if (!(c[1] == kTypeNoFec && crcGood(c))) {
+        errors = rsCorrect(c + 1);
+        if (errors < 0 || c[1] != kTypeFec || !crcGood(c)) return false;
+    }
+    std::memcpy(pkt, c, kPktSize);
+    if (rsErrors) *rsErrors = errors;
     if (info) *info = header(pkt);
     return true;
 }
@@ -109,22 +169,71 @@ int fillGaps(Rgb& im, const std::vector<std::pair<int, int>>& gaps, int mcu) {
     return n;
 }
 
+// The packets of an unbroken run of packet numbers form one bit stream. Decoding starts at the first MCU that begins in the run, and at the
+// first MCU of every packet the stream is on a byte boundary and the DC prediction starts from zero. What no run covers stays grey.
 std::vector<uint8_t> Assembler::jpeg() const {
     if (pk_.empty()) return {};
-    ssdv_t s;
-    if (ssdv_dec_init(&s, kPktSize) != SSDV_OK) return {};
-    std::vector<uint8_t> buf((size_t)w_ * (size_t)h_ * 2 + 65536);
-    ssdv_dec_set_buffer(&s, buf.data(), buf.size());
-    for (const auto& kv : pk_) {
-        uint8_t p[kPktSize];
-        std::memcpy(p, kv.second.data(), kPktSize);
-        ssdv_dec_feed(&s, p);
+    const Info first = header(pk_.begin()->second.data());
+    const int mode = first.mcuMode, count = first.mcuCount, luma = lumaH(mode) * lumaV(mode), per = luma + 2;
+    if (count <= 0 || count > 0xFFFF) return {};
+
+    std::vector<uint8_t> out = jpegHeaders(first.width, first.height, mode, first.quality);
+    BitWriter w;
+    w.stuff = true;
+    int done = 0, dcOut[3] = {};
+    auto emit = [&](const Block* mcu) {   // DC absolute in, differences out
+        for (int k = 0; k < per; k++) {
+            const int c = k < luma ? 0 : k - luma + 1;
+            Block b = mcu[k];
+            b[0] = std::min(2047, std::max(-2047, mcu[k][0] - dcOut[c]));
+            dcOut[c] += b[0];
+            writeBlock(w, standardTables(c != 0), b);
+        }
+        done++;
+    };
+    const std::vector<Block> grey((size_t)per, Block{});
+
+    for (auto it = pk_.begin(); it != pk_.end();) {
+        std::vector<uint8_t> stream;
+        std::map<int, size_t> starts;   // MCU number -> byte of the stream
+        for (int id = it->first; it != pk_.end() && it->first == id; ++it, ++id) {
+            const uint8_t* p = it->second.data();
+            const Info i = header(p);
+            if (i.width != first.width || i.height != first.height || i.mcuMode != mode || i.quality != first.quality) break;
+            if (i.mcuId != 0xFFFF && i.mcuOffset < payloadSize(p)) starts[i.mcuId] = stream.size() + (size_t)i.mcuOffset;
+            stream.insert(stream.end(), p + kHeader, p + kHeader + payloadSize(p));
+        }
+        if (it != pk_.end()) {   // a packet that does not belong to this picture is passed over
+            const Info i = header(it->second.data());
+            if (i.width != first.width || i.height != first.height || i.mcuMode != mode || i.quality != first.quality) ++it;
+        }
+        auto s = starts.lower_bound(done);
+        if (s == starts.end() || s->first >= count) continue;
+        while (done < s->first) emit(grey.data());
+
+        BitReader r{stream.data(), stream.size(), s->second * 8};
+        int dc[3] = {};
+        std::vector<Block> mcu((size_t)per);
+        while (done < count) {
+            const auto here = starts.find(done);
+            if (here != starts.end()) { r.pos = here->second * 8; dc[0] = dc[1] = dc[2] = 0; }
+            bool ok = true;
+            for (int k = 0; k < per && ok; k++) {
+                const int c = k < luma ? 0 : k - luma + 1;
+                const Tables t = standardTables(c != 0);
+                ok = readBlock(r, *t.dc, *t.ac, mcu[(size_t)k]);
+                dc[c] = std::min(2047, std::max(-2047, dc[c] + mcu[(size_t)k][0]));
+                mcu[(size_t)k][0] = dc[c];
+            }
+            if (!ok) break;
+            emit(mcu.data());
+        }
     }
-    uint8_t* out = nullptr;
-    size_t len = 0;
-    ssdv_dec_get_jpeg(&s, &out, &len);
-    if (!out || len < 4 || len > buf.size()) return {};
-    return std::vector<uint8_t>(out, out + len);
+    while (done < count) emit(grey.data());
+    w.align();
+    out.insert(out.end(), w.out.begin(), w.out.end());
+    out.push_back(0xFF); out.push_back(0xD9);
+    return out;
 }
 
 bool decodeJpeg(const uint8_t* data, size_t n, Rgb& o) {
@@ -157,27 +266,75 @@ std::vector<uint8_t> testJpeg(int w, int h) {
     return out;
 }
 
+// The source coefficients are quantised again with the tables of the quality level and written with the standard Huffman tables. An MCU may
+// run over into the next packet; the first one that begins in a packet is aligned to a byte and has its DC terms in full.
 std::vector<std::array<uint8_t, kPktSize>> encodePackets(const std::vector<uint8_t>& jpeg, const std::string& call, int imageId, int quality, bool noFec) {
     std::vector<std::array<uint8_t, kPktSize>> out;
-    ssdv_t s;
-    char cs[16];
-    std::snprintf(cs, sizeof cs, "%s", call.c_str());
-    if (ssdv_enc_init(&s, noFec ? SSDV_TYPE_NOFEC : SSDV_TYPE_NORMAL, cs, (uint8_t)imageId, (int8_t)quality, kPktSize) != SSDV_OK) return out;
-    uint8_t pkt[kPktSize];
-    ssdv_enc_set_buffer(&s, pkt);
-    size_t pos = 0;
-    for (int guard = 0; guard < 100000; guard++) {
-        int r;
-        while ((r = ssdv_enc_get_packet(&s)) == SSDV_FEED_ME) {
-            if (pos >= jpeg.size()) { r = SSDV_EOI; break; }
-            const size_t n = std::min<size_t>(128, jpeg.size() - pos);
-            ssdv_enc_feed(&s, const_cast<uint8_t*>(jpeg.data()) + pos, n);
-            pos += n;
+    Source src;
+    if (!readJpeg(jpeg.data(), jpeg.size(), src)) return out;
+    quality = std::min(7, std::max(0, quality));
+    const int luma = lumaH(src.mode) * lumaV(src.mode), per = luma + 2, count = (int)src.blocks.size() / per;
+    const int size = noFec ? kPayloadNoFec : kPayloadFec;
+    const std::array<uint8_t, 64> q[2] = {quantTable(quality, false), quantTable(quality, true)};
+
+    BitWriter w;
+    std::map<int, std::pair<int, int>> starts;   // packet -> offset, MCU
+    int dc[3] = {};
+    for (int m = 0; m < count; m++) {
+        const bool fresh = starts.empty() || starts.rbegin()->first < (int)(w.out.size() / (size_t)size);
+        if (fresh) {
+            w.align();
+            starts[(int)(w.out.size() / (size_t)size)] = {(int)(w.out.size() % (size_t)size), m};
+            dc[0] = dc[1] = dc[2] = 0;
         }
-        if (r != SSDV_OK) break;
-        std::array<uint8_t, kPktSize> a;
-        std::memcpy(a.data(), pkt, kPktSize);
-        out.push_back(a);
+        for (int k = 0; k < per; k++) {
+            const int c = k < luma ? 0 : k - luma + 1;
+            const Block& in = src.blocks[(size_t)m * per + k];
+            Block b;
+            for (int i = 0; i < 64; i++) {
+                const int step = q[c ? 1 : 0][(size_t)i];
+                const int level = std::min(1023, (std::abs(in[i]) + step / 2) / step);   // nearest, halves away from zero
+                b[i] = in[i] < 0 ? -level : level;
+            }
+            const int abs = b[0];
+            b[0] -= dc[c];
+            dc[c] = abs;
+            writeBlock(w, standardTables(c != 0), b);
+        }
+    }
+    w.align();
+
+    const int packets = (int)((w.out.size() + (size_t)size - 1) / (size_t)size);
+    if (packets > 0x10000) return out;
+    // what is left of the last payload is filled with the CCSDS pseudo-random sequence, so the signal keeps its transitions
+    unsigned lfsr = 0xFF;
+    while (w.out.size() < (size_t)packets * size) {
+        unsigned byte = 0;
+        for (int i = 0; i < 8; i++) {
+            byte = (byte << 1) | (lfsr >> 7);
+            lfsr = ((lfsr << 1) | (((lfsr >> 7) ^ (lfsr >> 4) ^ (lfsr >> 2) ^ lfsr) & 1)) & 0xFF;
+        }
+        w.out.push_back((uint8_t)byte);
+    }
+    const uint32_t cs = packCall(call);
+    for (int n = 0; n < packets; n++) {
+        std::array<uint8_t, kPktSize> p{};
+        const auto s = starts.find(n);
+        const int offset = s == starts.end() ? 0xFF : s->second.first;
+        const int mcu = s == starts.end() ? 0xFFFF : s->second.second;
+        p[0] = kSync;
+        p[1] = noFec ? kTypeNoFec : kTypeFec;
+        putBe32(&p[2], cs);
+        p[6] = (uint8_t)imageId;
+        p[7] = (uint8_t)(n >> 8); p[8] = (uint8_t)n;
+        p[9] = (uint8_t)(src.width / 16); p[10] = (uint8_t)(src.height / 16);
+        p[11] = (uint8_t)((((quality ^ 4) & 7) << 3) | (n + 1 == packets ? 4 : 0) | src.mode);
+        p[12] = (uint8_t)offset;
+        p[13] = (uint8_t)(mcu >> 8); p[14] = (uint8_t)mcu;
+        std::memcpy(&p[kHeader], &w.out[(size_t)n * size], (size_t)size);
+        putBe32(&p[kHeader + size], crc32(&p[1], kHeader + size - 1));
+        if (!noFec) rsParity(&p[1], &p[1 + kRsData]);
+        out.push_back(p);
     }
     return out;
 }

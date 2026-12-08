@@ -420,9 +420,6 @@ if(NOT MSVC)
   set_source_files_properties(${ONAIR_R433_SRC} PROPERTIES COMPILE_OPTIONS "-w")
 endif()
 target_include_directories(dect2core PRIVATE third_party/rtl_433/include)
-target_sources(dect2core PRIVATE third_party/ssdv/ssdv.c third_party/ssdv/rs8.c)   # SSDV packet decoder / encoder (fsphil/ssdv, GPL-3.0-or-later; rs8.c Phil Karn LGPL), see THIRD_PARTY.md
-target_include_directories(dect2core PRIVATE third_party/ssdv)
-set_source_files_properties(third_party/ssdv/ssdv.c third_party/ssdv/rs8.c PROPERTIES LANGUAGE C)
 # libacars (szpajder/libacars, MIT, third_party/libacars): the asn1c tables, runtime and text formatter of the FANS-1/A CPDLC messages, see THIRD_PARTY.md
 file(GLOB ONAIR_LA_SRC CONFIGURE_DEPENDS third_party/libacars/libacars/*.c third_party/libacars/libacars/asn1/*.c)
 target_sources(dect2core PRIVATE ${ONAIR_LA_SRC})
@@ -456,12 +453,12 @@ target_sources(dect2core PRIVATE core/src/tx/tx_params.cpp)   # transmit: the pe
 # scan: session, radio pool, spur database, comb detector, lockout (pure logic, no radio code)
 file(GLOB DECT2_SCAN_SRC CONFIGURE_DEPENDS core/src/scan/*.cpp)
 target_sources(dect2core PRIVATE ${DECT2_SCAN_SRC})
-file(GLOB DECT2_NEQUICKG_SRC CONFIGURE_DEPENDS core/src/gnss/nequickg/*.cpp)
-target_sources(dect2core PRIVATE ${DECT2_NEQUICKG_SRC})
 foreach(m ${DECT2_MODES})
   file(GLOB DECT2_MODE_SRC CONFIGURE_DEPENDS core/src/${m}/*.cpp)
   target_sources(dect2core PRIVATE ${DECT2_MODE_SRC})
 endforeach()
+file(GLOB DECT2_SUBGHZ_SRC CONFIGURE_DEPENDS core/src/sensors/engine/*.cpp)   # sub-GHz sensor decoding engine (dect2/sensors/subghz.h)
+target_sources(dect2core PRIVATE ${DECT2_SUBGHZ_SRC})
 # KAAL voice codec 4 (docs/KAAL-CODEC.md): deterministic float, so no fused multiply-add contraction (same bits on every platform)
 file(GLOB DECT2_KAALVOICE_SRC CONFIGURE_DEPENDS core/src/kaalvoice/*.cpp)
 target_sources(dect2core PRIVATE ${DECT2_KAALVOICE_SRC})
@@ -1643,12 +1640,6 @@ if(DECT2_BUILD_TESTS)
   # the session framework (docs/MODE-EXPERIENCE.md, Wave 0a). Standalone programs on dect2_session_lite, so they build without the radio code and also
   # link under -DDECT2_SANITIZE_THREAD=ON quickly (the TSAN job of ci.yml builds only test_session_store_threads).
   add_executable(test_scan_radio_pool tests/scan/test_radio_pool.cpp ${DECT2_SCAN_SRC})   # scan radio pool: roles, dispatch, parking, loss, queue
-  add_executable(test_nequickg_part2 tests/gnss/test_nequickg_part2.cpp)   # NeQuick-G part 2: solar, MODIP grid
-  target_link_libraries(test_nequickg_part2 PRIVATE dect2core)
-  add_test(NAME nequickg_part2 COMMAND test_nequickg_part2)
-  add_executable(test_nequickg_layers tests/gnss/test_nequickg_layers.cpp)   # NeQuick-G layers: foF2, foE, hmF2, NmF2 sanity
-  target_link_libraries(test_nequickg_layers PRIVATE dect2core)
-  add_test(NAME nequickg_layers COMMAND test_nequickg_layers)
   target_include_directories(test_scan_radio_pool PRIVATE core/include)
   add_test(NAME scan_radio_pool COMMAND test_scan_radio_pool)
   add_executable(test_family_mask tests/session/test_family_mask.cpp)

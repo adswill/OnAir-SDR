@@ -138,6 +138,8 @@ pub fn parse_pos(s: &[u8], o: &mut Info) -> usize {
 
 /// Mic-E message names by the three standard message bits (APRS101 table on page 45).
 const MIC_E_NAMES: [&str; 8] = ["Emergency", "Priority", "Special", "Committed", "Returning", "In Service", "En Route", "Off Duty"];
+/// The same for the custom message bits (letters A-K in the destination). Bits 000 are neither set: the standard table's "Emergency".
+const MIC_E_CUSTOM: [&str; 8] = ["", "Custom-6", "Custom-5", "Custom-4", "Custom-3", "Custom-2", "Custom-1", "Custom-0"];
 
 /// Decodes a Mic-E packet: `dest` is the destination callsign (latitude digits and flags), `info` the information field. Writes position, speed,
 /// course, symbol, comment (arena), altitude and message name into `o`. False when it is not a valid Mic-E packet.
@@ -146,7 +148,7 @@ pub fn mic_e(dest: &[u8], info: &[u8], o: &mut Info, arena: &mut Arena) -> bool 
         return false;
     }
     let mut dig = [0i32; 6];
-    let (mut std_bits, mut custom) = (0usize, 0);
+    let (mut std_bits, mut custom) = (0usize, 0usize);
     for i in 0..6 {
         let c = dest[i];
         let (mut bit, mut cust) = (false, false);
@@ -250,11 +252,14 @@ pub fn mic_e(dest: &[u8], info: &[u8], o: &mut Info, arena: &mut Arena) -> bool 
         None => arena.put(comment),
     }
     o.comment = arena.since(m0);
-    if custom == 0 && std_bits != 0 {
-        o.mic_status = arena.push(MIC_E_NAMES[std_bits].as_bytes());
+    // standard and custom bits mixed in one destination have no meaning in the specification: no name
+    o.mic_status = if custom == 0 {
+        arena.push(MIC_E_NAMES[std_bits].as_bytes())
+    } else if std_bits == 0 {
+        arena.push(MIC_E_CUSTOM[custom].as_bytes())
     } else {
-        o.mic_status = Span::default();
-    }
+        Span::default()
+    };
     true
 }
 

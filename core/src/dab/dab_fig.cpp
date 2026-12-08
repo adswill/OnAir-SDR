@@ -1,347 +1,251 @@
-// FIG decoders. Ported from the FIG analyser of etisnoop (https://github.com/Opendigitalradio/etisnoop), GPL-3.0-or-later:
-//   Copyright (C) 2014 CSP Innovazione nelle ICT s.c.a r.l. (http://www.csp.it/)
-//   Copyright (C) 2018 Matthias P. Braendli (http://www.opendigitalradio.org)
-//   Copyright (C) 2015 Data Path
-// Each decoder works on one FIG data field copied into a zero padded buffer, so a truncated FIG reads zeros and ends its loops instead
-// of reading outside it; the global databases of etisnoop (international table, main identifier positions, label segments) come in
-// through DabFigContext.
-#include "dab_fig_internal.h"
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// FIG dispatch (EN 300 401 clause 5.2.2), the labels (5.2.2.2, 5.2.2.3, 8.1.13, 8.1.14) and the summaries over all the FIGs heard.
+#include "dab_fig_reader.h"
+#include "dect2/common/text_charset.h"
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
 
 namespace dect2 {
+namespace figdec {
 
-
-// ------------------------------------------------------------------ public
-const char* dabFigName(int type, int ext) {
-    if (type == 0) {
-        switch (ext) {
-            case 0: return "Ensemble information";
-            case 1: return "Basic sub-channel organization";
-            case 2: return "Basic service and service component definition";
-            case 3: return "Service component in packet mode";
-            case 4: return "Service component with conditional access";
-            case 5: return "Service component language";
-            case 6: return "Service linking information";
-            case 7: return "Configuration information";
-            case 8: return "Service component global definition";
-            case 9: return "Country, LTO and international table";
-            case 10: return "Date and time";
-            case 11: return "Region definition";
-            case 13: return "User application information";
-            case 14: return "FEC sub-channel organization";
-            case 16: return "Programme number";
-            case 17: return "Programme type";
-            case 18: return "Announcement support";
-            case 19: return "Announcement switching";
-            case 20: return "Service component information";
-            case 21: return "Frequency information";
-            case 22: return "Transmitter identification information (TII) database";
-            case 24: return "Other ensembles services";
-            case 25: return "Other ensembles announcement support";
-            case 26: return "Other ensembles announcement switching";
-            case 27: return "FM announcement support";
-            case 28: return "FM announcement switching";
-            case 31: return "FIC re-direction";
-            default: return "Reserved";
-        }
-    }
-    if (type == 1 || type == 2) {
-        switch (ext) {
-            case 0: return "Ensemble label";
-            case 1: return "Programme service label";
-            case 4: return "Service component label";
-            case 5: return "Data service label";
-            case 6: return "X-PAD user application label";
-            default: return "Reserved";
-        }
-    }
-    if (type == 5) return "Fast information data channel (FIDC)";
-    if (type == 6) return "Conditional access";
-    return "Reserved";
+void Fig::line(int level, const char* fmt, ...) {
+    char buf[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    out.lines.push_back({level, buf});
 }
 
-std::string dabFigHeader(const DabFigRecord& r) {
-    if (r.type == 0) return pf("0/%d  C/N %d  OE %d  P/D %d", r.ext, r.cn, r.oe, r.pd);
-    if (r.type == 1 || r.type == 2) return pf("%d/%d  OE %d", r.type, r.ext, r.oe);
-    return pf("%d", r.type);
+} // namespace figdec
+
+namespace {
+
+using figdec::Bytes;
+using figdec::Fig;
+
+std::string hexBytes(const std::vector<uint8_t>& v) {
+    std::string s;
+    char b[4];
+    for (uint8_t x : v) { snprintf(b, sizeof b, " %02X", x); s += b; }
+    return s;
 }
 
-DabFigContext dabFigContext(const DabFicAnalysis& a) {
-    DabFigContext c;
-    c.all = &a.figs;
-    for (const DabFigRecord& r : a.figs) {
-        if (r.type != 0 || r.data.size() < 4) continue;
-        if (r.ext == 9 && r.data.size() >= 4) c.intlTable = r.data[3];
-        else if (r.ext == 22) {   // main identifiers: latitude and longitude, for the offsets of the sub identifiers
-            const uint8_t* f = r.data.data();
-            const int n = (int)r.data.size();
-            for (int i = 1; i < n;) {
-                const int ms = f[i] >> 7, main = f[i] & 0x7F;
-                i++;
-                if (!ms) {
-                    if (i + 5 > n) break;
-                    const int16_t lac = (int16_t)((f[i] << 8) | f[i + 1]), loc = (int16_t)((f[i + 2] << 8) | f[i + 3]);
-                    c.mainPos[(r.oe << 8) | (r.pd << 7) | main] = {(double)(((int32_t)lac << 4) | (f[i + 4] >> 4)) * 90 / 524288,
-                                                                    (double)(((int32_t)loc << 4) | (f[i + 4] & 15)) * 180 / 524288};
-                    i += 5;
-                } else {
-                    if (i >= n) break;
-                    i += 1 + (f[i] & 7) * 6;
-                }
-            }
+// The identifier field of a label FIG, which FIG 1 and FIG 2 share
+struct LabelId {
+    uint32_t id = 0;
+    int scids = -1, xpad = -1;
+    bool wide = false;
+};
+
+bool labelId(int ext, Bytes& b, LabelId& out) {
+    switch (ext) {
+        case 0: case 1: out.id = b.u16(); break;                  // 8.1.13 EId; 8.1.14.1 SId
+        case 3: out.id = b.u8() & 0x3F; break;                    // V1.4.1 8.1.16.2 RegionId lower part
+        case 5: out.id = b.u32(); out.wide = true; break;         // 8.1.14.2 data SId
+        case 4: case 6: {                                         // 8.1.14.3 component; 8.1.14.4 X-PAD application
+            const uint32_t h = b.u8();
+            out.scids = (int)(h & 0x0F);
+            out.wide = (h & 0x80) != 0;
+            out.id = b.sid(out.wide);
+            if (ext == 6) out.xpad = (int)(b.u8() & 0x1F);
+            break;
         }
+        default: return false;
     }
-    return c;
+    return b.ok();
 }
 
-DabFigDecoded dabFigDecode(const DabFigRecord& r, const DabFigContext& ctx) {
-    DabFigDecoded out;
-    uint8_t buf[96] = {};
-    const int len = (int)std::min<size_t>(r.data.size(), 32);
-    std::copy(r.data.begin(), r.data.begin() + len, buf);
-    if (len < 1) { out.errors.push_back("empty FIG"); return out; }
-    Fig g{buf, len, r.cn, r.oe, r.pd, &ctx, &out};
-    // the shortest data field each decoder can read without running past the padding
-    auto need = [&](int n) { if (len >= n) return true; g.err(pf("FIG too short (%d bytes, %d expected)", len, n)); return false; };
-    bool done = true;
-    if (r.type == 0) {
-        switch (r.ext) {
-            case 0: if (need(5)) fig0_0(g); break;
-            case 1: fig0_1(g); break;
-            case 2: if (need(3)) fig0_2(g); break;
-            case 3: fig0_3(g); break;
-            case 5: fig0_5(g); break;
-            case 6: fig0_6(g); break;
-            case 7: fig0_7(g); break;
-            case 8: fig0_8(g); break;
-            case 9: fig0_9(g); break;
-            case 10: if (need(5)) fig0_10(g); break;
-            case 11: fig0_11(g); break;
-            case 13: if (need(g.pd ? 6 : 4)) fig0_13(g); break;
-            case 14: fig0_14(g); break;
-            case 16: fig0_16(g); break;
-            case 17: fig0_17(g); break;
-            case 18: fig0_18(g); break;
-            case 19: fig0_19(g); break;
-            case 21: fig0_21(g); break;
-            case 22: fig0_22(g); break;
-            case 24: fig0_24(g); break;
-            case 25: fig0_25(g); break;
-            case 26: fig0_26(g); break;
-            case 27: fig0_27(g); break;
-            case 28: fig0_28(g); break;
-            case 31: fig0_31(g); break;
-            default: done = false; out.errors.push_back(pf("FIG 0/%d: no decoder", r.ext)); break;
-        }
-    } else if (r.type == 1) {
-        fig1(g, buf[0] >> 4, r.ext);
-    } else if (r.type == 2) {
-        fig2(g, buf[0] >> 7, (buf[0] >> 4) & 7, (buf[0] >> 3) & 1, r.ext);
-    } else {
-        done = false;
+void showLabelId(Fig& f, int ext, const LabelId& l) {
+    if (ext == 0) f.line(0, "Ensemble ID=0x%04X", l.id);
+    else if (ext == 3) f.line(0, "RegionId lower part=%u", l.id);
+    else f.line(0, "Service ID=0x%0*X", l.wide ? 8 : 4, l.id);
+    if (l.scids >= 0) f.line(1, "SCIdS=%d", l.scids);
+    if (l.xpad >= 0) f.line(1, "X-PAD application type=%d", l.xpad);
+}
+
+void trimRight(std::string& s) {
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\0')) s.pop_back();
+}
+
+// The characters the flag field picks: bit 15 stands for the first character
+std::string shortLabel(const std::string& utf8, uint32_t flags) {
+    std::string out;
+    int index = -1;
+    for (char c : utf8) {
+        if (((unsigned char)c & 0xC0) != 0x80) index++;
+        if (index < 16 && (flags >> (15 - index) & 1)) out += c;
     }
-    if (!done || (out.lines.empty() && r.type != 1 && r.type != 2)) out.lines.push_back({0, "data: " + hexOf(r.data.data(), r.data.size())});
+    trimRight(out);
     return out;
 }
 
-const char* dabLanguageName(int code) { return language((unsigned)code); }
-const char* dabPtyName(int table, int pty) { return ptyName(table, (unsigned)pty); }
-const char* dabAnnouncementName(int bit) { return bit >= 0 && bit < 16 ? kAnnounce[bit] : "?"; }
-std::string dabUserAppName(int type) { return userApp(type); }
+// Returns the label as shown
+std::string showLabel(Fig& f, int charset, const uint8_t* p, size_t n, uint32_t flags) {
+    const std::string raw = text::dabCharset(charset, p, n);
+    std::string label = text::clean(raw);
+    trimRight(label);
+    f.line(0, "Label=\"%s\"", label.c_str());
+    f.line(0, "Short label=\"%s\"", text::clean(shortLabel(raw, flags)).c_str());
+    f.line(1, "character flag field=0x%04X", flags);
+    int chosen = 0;
+    for (int i = 0; i < 16; i++) chosen += (int)(flags >> i & 1);
+    if (chosen > 8) f.error("more than 8 characters flagged for the short label");
+    return label;
+}
+
+// 5.2.2.2 FIG type 1
+bool label(Fig& f, Bytes& b, int charset) {
+    LabelId l;
+    if (!labelId(f.rec.ext, b, l)) return !b.ok();
+    Bytes chars = b.take(16);
+    const uint32_t flags = b.u16();
+    if (!b.ok()) return true;
+    f.line(0, "Charset=%d", charset);
+    showLabelId(f, f.rec.ext, l);
+    const std::string name = showLabel(f, charset, chars.here(), chars.left(), flags);
+    if (f.rec.ext == 3 && f.regionNames) (*f.regionNames)[(int)l.id] = name;
+    return true;
+}
+
+// The segment field of the record of the same label with the given segment index, the most recent one
+const DabFigRecord* findSegment(const Fig& f, size_t idLength, int index) {
+    const DabFigRecord* best = nullptr;
+    if (!f.ctx.all) return nullptr;
+    const auto& me = f.rec.data;
+    for (const DabFigRecord& r : *f.ctx.all) {
+        if (r.type != 2 || r.ext != f.rec.ext || r.data.size() < 1 + idLength) continue;
+        if ((r.data[0] & 0x80) != (me[0] & 0x80) || (r.data[0] >> 4 & 7) != index) continue;
+        if (!std::equal(me.begin() + 1, me.begin() + 1 + (std::ptrdiff_t)idLength, r.data.begin() + 1)) continue;
+        if (!best || r.lastFrame > best->lastFrame) best = &r;
+    }
+    return best;
+}
+
+// 5.2.2.3 FIG type 2, whose label may be split over two FIGs
+bool extendedLabel(Fig& f, Bytes& b, int head) {
+    LabelId l;
+    const size_t before = b.left();
+    if (!labelId(f.rec.ext, b, l)) return !b.ok();
+    const size_t idLength = before - b.left();
+    const int segment = head >> 4 & 7;
+    f.line(0, "Toggle=%d, segment=%d", head >> 7, segment);
+    showLabelId(f, f.rec.ext, l);
+    if (segment > 1) { f.error("segment index out of range"); return true; }
+
+    const DabFigRecord* part[2] = {segment == 0 ? &f.rec : findSegment(f, idLength, 0), segment == 1 ? &f.rec : findSegment(f, idLength, 1)};
+    if (!part[0] || part[0]->data.size() < 1 + idLength + 3) {
+        if (segment == 0) f.error("extended label data field cut short");
+        else f.line(0, "first segment not received");
+        return true;
+    }
+    std::vector<uint8_t> field(part[0]->data.begin() + 1 + (std::ptrdiff_t)idLength, part[0]->data.end());
+    const bool ucs2 = (field[0] & 0x80) != 0;
+    const int segments = (field[0] >> 4 & 7) + 1;
+    f.line(0, "%s, segments=%d", ucs2 ? "UCS-2" : "UTF-8", segments);
+    if (segments == 2) {
+        if (!part[1]) { f.line(0, "second segment not received"); return true; }
+        field.insert(field.end(), part[1]->data.begin() + 1 + (std::ptrdiff_t)idLength, part[1]->data.end());
+    }
+    const uint32_t flags = (uint32_t)field[1] << 8 | field[2];
+    // TS 101 756 table 1: charset 6 is UCS-2, 15 is UTF-8
+    showLabel(f, ucs2 ? 6 : 15, field.data() + 3, field.size() - 3, flags);
+    return true;
+}
+
+void decode(Fig& f) {
+    const DabFigRecord& r = f.rec;
+    bool known = false;
+    if (!r.data.empty()) {
+        const int head = r.data[0];
+        Bytes b(r.data.data() + 1, r.data.size() - 1);
+        if (r.type == 0) known = figdec::decodeMux(f, b) || figdec::decodeService(f, b);
+        else if (r.type == 1) known = label(f, b, head >> 4);
+        else if (r.type == 2) known = extendedLabel(f, b, head);
+        if (known && !b.ok()) f.error("FIG cut short");
+    } else {
+        f.error("empty FIG");
+    }
+    if (!known) f.line(0, "data:%s", hexBytes(r.data).c_str());
+}
+
+} // namespace
+
+DabFigDecoded dabFigDecode(const DabFigRecord& r, const DabFigContext& ctx) {
+    DabFigDecoded out;
+    Fig f{r, ctx, out};
+    decode(f);
+    return out;
+}
+
+DabFigContext dabFigContext(const DabFicAnalysis& a) {
+    DabFigContext ctx;
+    ctx.all = &a.figs;
+    // later FIGs refer to the international table (FIG 0/9) and to the main identifier positions (FIG 0/22): read those two first
+    for (const DabFigRecord& r : a.figs) {
+        if (r.type != 0 || (r.ext != 9 && r.ext != 22)) continue;
+        DabFigDecoded ignored;
+        DabFicInfo info;
+        Fig f{r, ctx, ignored, &info};
+        if (r.ext == 9) {
+            decode(f);
+            if (info.hasEcc) ctx.intlTable = info.intlTable;
+            continue;
+        }
+        DabFigRecord own = r;   // the summary keeps this ensemble's transmitters only, the context needs the others' too
+        own.oe = 0;
+        Fig g{own, ctx, ignored, &info};
+        decode(g);
+        for (const auto& t : info.transmitters) ctx.mainPos[r.oe << 8 | r.pd << 7 | t.mainId] = {t.lat, t.lng};
+    }
+    return ctx;
+}
 
 DabFicInfo dabFicInfo(const DabFicAnalysis& a) {
-    DabFicInfo c;
-    auto sid16 = [](const uint8_t* p) { return (uint32_t)(p[0] << 8) | p[1]; };
-    // 0/9 first: the international table names the programme types
-    for (const DabFigRecord& r : a.figs) if (r.type == 0 && r.ext == 9 && r.data.size() >= 4) c.intlTable = r.data[3];
+    const DabFigContext ctx = dabFigContext(a);
+    DabFicInfo info;
+    std::map<int, std::string> regionNames;
     for (const DabFigRecord& r : a.figs) {
-        if (r.type != 0) continue;
-        uint8_t f[96] = {};
-        const int len = (int)std::min<size_t>(r.data.size(), 32);
-        std::copy(r.data.begin(), r.data.begin() + len, f);
-        const bool pd = r.pd;
-        auto u32 = [&](int i) { return ((uint32_t)f[i] << 24) | ((uint32_t)f[i + 1] << 16) | ((uint32_t)f[i + 2] << 8) | f[i + 3]; };
-        switch (r.ext) {
-            case 0:
-                if (len >= 5) { c.country = f[1] >> 4; c.eref = (f[1] & 15) * 256 + f[2]; c.alarm = (f[3] >> 5) & 1; c.cifHigh = f[3] & 0x1F; c.cifLow = f[4]; }
-                break;
-            case 5:
-                for (int i = 1; i < len - 1;) {
-                    if (!(f[i] >> 7)) { if (!((f[i] >> 6) & 1)) c.subLanguage[f[i] & 0x3F] = f[i + 1]; i += 2; } else i += 3;
-                }
-                break;
-            case 6:
-                for (int i = 1; i < len - 1;) {
-                    DabFicInfo::Link l;
-                    const int idl = f[i] >> 7;
-                    l.active = (f[i] >> 6) & 1; l.hard = (f[i] >> 5) & 1; l.intl = (f[i] >> 4) & 1; l.lsn = ((f[i] & 15) << 8) | f[i + 1];
-                    i += 2;
-                    if (idl && i < len) {
-                        const int n = f[i] & 15;
-                        const int w = pd ? 4 : l.intl ? 3 : 2;
-                        for (int j = 0; j < n && i + 1 + w * (j + 1) <= len; j++) {
-                            const int o = i + 1 + w * j;
-                            l.ids.push_back(w == 2 ? sid16(f + o) : w == 4 ? u32(o) : ((uint32_t)f[o] << 16) | sid16(f + o + 1));
-                        }
-                        i += n * w + 1;
-                    }
-                    c.links.push_back(l);
-                }
-                break;
-            case 7: if (len == 3) { c.services = (f[1] << 8 | f[2]) >> 10; c.reconfCount = (f[1] << 8 | f[2]) & 0x3FF; } break;
-            case 9:
-                if (len >= 4) { c.hasLto = true; c.ltoHalfHours = f[1] & 0x3F; if (c.ltoHalfHours & 0x20) c.ltoHalfHours -= 64; c.hasEcc = true; c.ecc = f[2]; }
-                break;
-            case 10:
-                if (len >= 5) {
-                    c.hasTime = true;
-                    c.mjd = ((f[1] & 0x7F) << 10) | (f[2] << 2) | (f[3] >> 6);
-                    c.hour = ((f[3] & 7) << 2) | (f[4] >> 6); c.minute = f[4] & 0x3F;
-                    c.second = (f[3] & 8) && len >= 6 ? f[5] >> 2 : -1;
-                }
-                break;
-            case 13: {
-                int k = 1;
-                if (len < (pd ? 6 : 4)) break;
-                uint32_t sid = pd ? u32(k) : sid16(f + k);
-                k += pd ? 4 : 2;
-                const int no = f[k] & 15;
-                k++;
-                for (int n = 0; n < no && k + 2 <= len; n++) {
-                    c.userApps[sid].push_back((f[k] << 3) | (f[k + 1] >> 5));
-                    k += 2 + (f[k + 1] & 0x1F);
-                }
-                break;
-            }
-            case 14: for (int i = 1; i < len; i++) c.subFec[f[i] >> 2] = f[i] & 3; break;
-            case 17:
-                for (int i = 1; i < len - 3;) {
-                    const uint32_t sid = sid16(f + i);
-                    const int l = (f[i + 2] >> 5) & 1, cc = (f[i + 2] >> 4) & 1;
-                    i += 3;
-                    if (l) { c.language[sid] = f[i]; i++; }
-                    if (i < len) { c.pty[sid] = f[i] & 0x1F; i++; }
-                    if (cc) i++;
-                }
-                break;
-            case 18: for (int i = 1; i < len - 4; i += 5 + (f[i + 4] & 0x1F)) c.announce[sid16(f + i)] = sid16(f + i + 2); break;
-            case 21:
-                for (int i = 1; i < len;) {
-                    const int flen = f[i + 1] & 0x1F;
-                    i += 2;
-                    const int end = std::min(len, i + flen);
-                    while (i + 3 <= end) {
-                        DabFicInfo::Freq q;
-                        q.id = sid16(f + i); q.rm = f[i + 2] >> 4;
-                        const int nfl = f[i + 2] & 7;
-                        i += 3;
-                        const int fe = std::min(end, i + nfl);
-                        if (q.rm == 0 || q.rm == 1) for (; i + 3 <= fe; i += 3) { const unsigned v = 16u * (((unsigned)(f[i] & 7) << 16) | (f[i + 1] << 8) | f[i + 2]); if (v) q.kHz.push_back(v); }
-                        else if (q.rm == 8 || q.rm == 9) for (; i < fe; i++) { if (f[i]) q.kHz.push_back(87500.0 + f[i] * 100.0); }
-                        else if (q.rm == 10) for (; i < fe; i++) { if (f[i]) q.kHz.push_back(f[i] < 16 ? 144.0 + f[i] * 9 : 387.0 + f[i] * 9); }
-                        else if (q.rm == 12) for (; i + 2 <= fe; i += 2) { const unsigned v = 5 * sid16(f + i); if (v) q.kHz.push_back(v); }
-                        i = fe;
-                        c.freqs.push_back(q);
-                    }
-                    i = end;
-                }
-                break;
-            case 22:
-                if (r.oe) break;   // the transmitters of another ensemble are not this one's
-                for (int i = 1; i < len;) {
-                    const int ms = f[i] >> 7, main = f[i] & 0x7F;
-                    i++;
-                    if (!ms) {
-                        if (i + 5 > len) break;
-                        const int16_t lac = (int16_t)(f[i] << 8 | f[i + 1]), loc = (int16_t)(f[i + 2] << 8 | f[i + 3]);
-                        c.transmitters.push_back({main, (double)(((int32_t)lac << 4) | (f[i + 4] >> 4)) * 90 / 524288, (double)(((int32_t)loc << 4) | (f[i + 4] & 15)) * 180 / 524288});
-                        i += 5;
-                    } else {
-                        if (i >= len) break;
-                        const int n = f[i] & 7;
-                        i++;
-                        for (int j = 0; j < n && i + 6 <= len; j++, i += 6) {
-                            DabFicInfo::SubTx t;
-                            t.mainId = main; t.subId = f[i] >> 3; t.delayUs = ((f[i] & 7) << 8) | f[i + 1];   // TD: 11 bits (figure 53)
-                            t.lat = (int16_t)(f[i + 2] << 8 | f[i + 3]) * 90.0 / 524288; t.lng = (int16_t)(f[i + 4] << 8 | f[i + 5]) * 180.0 / 524288;
-                            c.subTransmitters.push_back(t);
-                        }
-                    }
-                }
-                break;
-            case 11:   // region definitions (8.1.16.1): GATy 0 a TII list, GATy 1 a rectangle; a region may come in both kinds
-                if (r.oe) break;
-                for (int i = 1; i + 2 <= len;) {
-                    const int gaty = f[i] >> 4, global = (f[i] >> 3) & 1, id = ((f[i] & 7) << 8) | f[i + 1];
-                    i += 2;
-                    DabFicInfo::Region* g = nullptr;
-                    for (auto& q : c.regions) if (q.id == id) g = &q;
-                    if (!g) { c.regions.emplace_back(); g = &c.regions.back(); g->id = id; }
-                    g->global = global;
-                    if (gaty == 0) {
-                        if (i >= len) break;
-                        const int end = std::min(len, i + 1 + (f[i] & 0x1F));   // length of the TII list in bytes, after this byte
-                        i++;
-                        while (i + 2 <= end) {
-                            const int main = f[i] & 0x7F, nb = f[i + 1] & 0x1F;   // length of the SubId list in bytes: 5-bit SubIds, zero padding
-                            i += 2;
-                            const int se = std::min(end, i + nb);
-                            for (int bit = 0; (i * 8 + bit + 5) <= se * 8; bit += 5) {
-                                const int at = i * 8 + bit;
-                                const int v = (((f[at / 8] << 8) | f[at / 8 + 1]) >> (11 - at % 8)) & 0x1F;
-                                if (v >= 1 && v <= 23) g->tii.push_back({main, v});
-                            }
-                            i = se;
-                        }
-                        i = end;
-                    } else if (gaty == 1) {
-                        if (i + 7 > len) break;
-                        const int16_t la = (int16_t)(f[i] << 8 | f[i + 1]), lo = (int16_t)(f[i + 2] << 8 | f[i + 3]);
-                        const int el = (f[i + 4] << 4) | (f[i + 5] >> 4), eo = ((f[i + 5] & 15) << 8) | f[i + 6];
-                        g->hasBox = true; g->lat = la * 90.0 / 32768; g->lng = lo * 180.0 / 32768; g->extLat = el * 90.0 / 32768; g->extLng = eo * 180.0 / 32768;
-                        i += 7;
-                    } else {   // reserved kinds carry their length like GATy 0
-                        if (i >= len) break;
-                        i += 1 + (f[i] & 0x1F);
-                    }
-                }
-                break;
-            case 24:
-                for (int i = 1; i < len - (pd + 1) * 2;) {
-                    const uint32_t sid = pd ? u32(i) : sid16(f + i);
-                    i += pd ? 4 : 2;
-                    const int n = f[i] & 15;
-                    i++;
-                    auto& v = c.otherEnsembles[sid];
-                    for (int j = 0; j < n && i + 2 <= len; j++, i += 2) v.push_back((uint16_t)sid16(f + i));
-                }
-                break;
-            default: break;
-        }
+        DabFigDecoded ignored;
+        Fig f{r, ctx, ignored, &info, &regionNames};
+        decode(f);
     }
-    for (const DabFigRecord& r : a.figs)   // FIG 1/3: region labels, by the lower six bits of the region id (8.1.16.2)
-        if (r.type == 1 && r.ext == 3 && !r.oe && r.data.size() >= 20) {
-            const std::string l = dab_fig_detail::labelUtf8(r.data[0] >> 4, r.data.data() + r.data.size() - 18, 16);
-            for (auto& g : c.regions) if ((g.id & 0x3F) == (r.data[1] & 0x3F)) g.label = l;
-        }
-    for (auto& t : c.subTransmitters)   // the offset is from the position of the main identifier
-        for (const auto& m : c.transmitters) if (m.mainId == t.mainId) { t.lat += m.lat; t.lng += m.lng; t.placed = true; break; }
-    return c;
+    for (auto& g : info.regions) {
+        const auto it = regionNames.find(g.id & 0x3F);
+        if (it != regionNames.end()) g.label = it->second;
+    }
+    return info;
+}
+
+std::string dabFigHeader(const DabFigRecord& r) {
+    char b[48];
+    if (r.type == 0) snprintf(b, sizeof b, "0/%d C/N %d OE %d P/D %d", r.ext, r.cn, r.oe, r.pd);
+    else snprintf(b, sizeof b, "%d/%d", r.type, r.ext);
+    return b;
 }
 
 std::string dabFicText(const DabFicAnalysis& a) {
-    std::string s = pf("FIC: %llu frames, %llu FIBs ok, %llu bad\n\n", (unsigned long long)a.frames, (unsigned long long)a.fibOk, (unsigned long long)a.fibBad);
     const DabFigContext ctx = dabFigContext(a);
-    int lt = -1, le = -1;
-    for (const DabFigRecord& r : a.figs) {
-        if (r.type != lt || r.ext != le) {
-            s += pf("FIG %d/%d  %s\n", r.type, r.ext, dabFigName(r.type, r.ext));
-            lt = r.type; le = r.ext;
+    char b[160];
+    snprintf(b, sizeof b, "FIC: %llu frames, %llu good FIBs, %llu bad FIBs\n", (unsigned long long)a.frames, (unsigned long long)a.fibOk,
+             (unsigned long long)a.fibBad);
+    std::string s = b;
+    int type = -1, ext = -1;
+    for (const DabFigRecord& r : a.figs) {   // the records arrive sorted by type and extension
+        if (r.type != type || r.ext != ext) {
+            type = r.type;
+            ext = r.ext;
+            snprintf(b, sizeof b, "\nFIG %d/%d  %s\n", type, ext, dabFigName(type, ext));
+            s += b;
         }
-        s += pf("  %s  x%llu  frames %llu..%llu  FIB %d\n", dabFigHeader(r).c_str(), (unsigned long long)r.count, (unsigned long long)r.firstFrame,
-                (unsigned long long)r.lastFrame, r.lastFib);
+        snprintf(b, sizeof b, "  [%s]  received %llu times\n", dabFigHeader(r).c_str(), (unsigned long long)r.count);
+        s += b;
         const DabFigDecoded d = dabFigDecode(r, ctx);
-        for (const DabFigLine& l : d.lines) s += std::string((size_t)(4 + 2 * l.level), ' ') + l.text + "\n";
-        for (const std::string& e : d.errors) s += "    ERROR: " + e + "\n";
+        for (const DabFigLine& l : d.lines) s += std::string(4 + 2 * (size_t)l.level, ' ') + l.text + "\n";
+        for (const std::string& e : d.errors) s += "    ! " + e + "\n";
     }
     return s;
 }

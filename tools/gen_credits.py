@@ -130,10 +130,6 @@ Copyright David Rowe and the codec2 contributors. The licence text is `third_par
 
 Copyright 2015 Oliver Jowett; the Reed-Solomon routines are Copyright 2003 Phil Karn, KA9Q (LGPL). The headers stay in `third_party/uat_fec/*` and `core/src/uat/uat_decode.c`; the GPL-2.0 text is `LICENSES/GPL-2.0.txt`. As "version 2 or (at your option) any later version", it is combined here under GPL-3.0-or-later.
 
-### etisnoop (GPL-3.0-or-later)
-
-Copyright (C) 2014 CSP Innovazione nelle ICT s.c.a r.l., (C) 2015 Data Path, (C) 2018 Matthias P. Braendli. Kept in `core/src/dab/dab_fig.cpp`.
-
 ### libhackrf (BSD-3-Clause)
 
 Copyright (c) Great Scott Gadgets, Michael Ossmann, Jared Boone and others. Redistribution in binary form must reproduce the copyright notice, the list of conditions and the disclaimer of the BSD 3-clause licence (https://github.com/greatscottgadgets/hackrf/blob/master/COPYING); the neither-name-endorse clause also applies. This is that notice.

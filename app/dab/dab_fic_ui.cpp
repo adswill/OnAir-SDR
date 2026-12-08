@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// DAB: the FIC tab. The tree of everything the fast information channel carries, FIG by FIG, in the manner of etisnoop
-// (https://github.com/Opendigitalradio/etisnoop): a node per FIG type and extension, a node per distinct FIG under it with how often and how
+// DAB: the FIC tab. The tree of everything the fast information channel carries, FIG by FIG:
+// a node per FIG type and extension, a node per distinct FIG under it with how often and how
 // regularly it comes, and the decoded fields of that FIG under that (dab_fig.h).
 #include "app.h"
 #include "../ui/typography.h"
@@ -77,7 +77,7 @@ void dabFicTab(App& a) {
     const DabFicAnalysis& fic = v.a;
 
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("Everything the fast information channel (FIC) carries, decoded FIG by FIG (EN 300 401 clause 5.2 and 8, TS 101 756), after etisnoop.");
+    ImGui::TextDisabled("Everything the fast information channel (FIC) carries, decoded FIG by FIG (EN 300 401 clause 5.2 and 8, TS 101 756).");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
 

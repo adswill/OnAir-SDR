@@ -129,6 +129,30 @@ static void testAprs() {
     CHECK(ok && a.hasPos && nearBy(a.lat, -(25 + 23.05 / 60), 1e-4) && nearBy(a.lon, 55 + 18.27 / 60, 1e-4), "mic-e hemispheres %.4f %.4f", a.lat, a.lon);
     CHECK(a.hasAlt && nearBy(a.altM, 6249, 0.5) && a.comment == "hi" && a.hasSpeed && nearBy(a.speedKnots, 10, 1e-9) && a.courseDeg == 247, "mic-e altitude %.0f '%s'", a.altM, a.comment.c_str());
     CHECK(a.micEStatus == "En Route", "mic-e status '%s'", a.micEStatus.c_str());
+    // every message type: the first three letters of the destination carry the bits (digit = 0, P.. = standard 1, A.. = custom 1)
+    {
+        const std::string info = std::string("`") + (char)(55 + 28) + (char)(18 + 28) + (char)(27 + 28) + (char)(1 + 28) + (char)(2 + 28) + (char)(47 + 28) + ">/";
+        auto dest = [](int stdBits, int custom) {
+            std::string d = "252305";
+            for (int i = 0; i < 3; i++) {
+                if (stdBits & (4 >> i)) d[i] = (char)('P' + (d[i] - '0'));
+                else if (custom & (4 >> i)) d[i] = (char)('A' + (d[i] - '0'));
+            }
+            return d;
+        };
+        const char* std8[8] = {"Emergency", "Priority", "Special", "Committed", "Returning", "In Service", "En Route", "Off Duty"};
+        for (int b = 0; b < 8; b++) {
+            a = P(dest(b, 0).c_str(), info, &ok);
+            CHECK(ok && a.micEStatus == std8[b] && a.summary.find(std8[b]) != std::string::npos, "mic-e standard %d '%s' / '%s'", b, a.micEStatus.c_str(), a.summary.c_str());
+        }
+        for (int b = 1; b < 8; b++) {
+            a = P(dest(0, b).c_str(), info, &ok);
+            const std::string want = "Custom-" + std::to_string(7 - b);
+            CHECK(ok && a.micEStatus == want && a.summary.find(want) != std::string::npos, "mic-e custom %d '%s'", b, a.micEStatus.c_str());
+        }
+        a = P(dest(4, 2).c_str(), info, &ok);
+        CHECK(ok && a.micEStatus.empty(), "mic-e mixed bits '%s'", a.micEStatus.c_str());
+    }
     // object
     a = P("APRS", ";LEADER   *092345z4903.50N/07201.75W>088/036", &ok);
     CHECK(ok && a.type == "Object" && a.name == "LEADER" && a.live && nearBy(a.lat, 49.058333, 1e-5) && a.hasSpeed, "object '%s'", a.name.c_str());

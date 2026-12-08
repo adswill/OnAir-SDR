@@ -91,6 +91,41 @@ int main() {
         CHECK(m.hasRoute && nearBy(m.next.lat, -33.5, lsb) && nearBy(m.nextNext.lon, 148.8, lsb) && m.next.etaSec == 600 && m.nextNext.altFt == 39000, "route");
         CHECK(m.hasMeteo && nearBy(m.windKt, 42.5, 1e-9) && nearBy(m.windDeg, 265, 90.0 / 128) && nearBy(m.tempC, -54.25, 1e-9), "meteo %.1f %.1f %.2f", m.windKt, m.windDeg, m.tempC);
     }
+    {   // an emergency report is not replaced by another report of the same message, in either order; the other one is still named
+        const int order[4][2] = {{9, 10}, {10, 9}, {7, 9}, {9, 7}};
+        for (const auto& o : order) {
+            std::vector<uint8_t> g = aeroAdscBasicGroup(o[0] == 9 ? 10.0 : 20.0, 30.0, 35000, 100, 6, o[0]);
+            const std::vector<uint8_t> g2 = aeroAdscBasicGroup(o[1] == 9 ? 10.0 : 20.0, 30.0, 35000, 100, 6, o[1]);
+            g.insert(g.end(), g2.begin(), g2.end());
+            const std::string txt = aeroBuildAdscText("SYDCAYA", "VH-OQA", g);
+            AeroPosition p;
+            std::string detail;
+            const bool ok = aeroPositionFromMessage("B6", txt, false, p, &detail);
+            const int other = o[0] == 9 ? o[1] : o[0];
+            CHECK(ok && p.kind == "ADS-C Emergency basic report" && nearBy(p.lat, 10.0, 1e-3), "%d then %d: '%s' %.3f", o[0], o[1], p.kind.c_str(), p.lat);
+            CHECK(detail.find("Emergency basic report:") != std::string::npos && detail.find(std::string("also: ") + aeroAdscTagName(other)) != std::string::npos,
+                  "%d then %d detail:\n%s", o[0], o[1], detail.c_str());
+        }
+    }
+    {   // disconnect: the reason is the high four bits of its one octet
+        auto describe = [](uint8_t octet) {
+            std::vector<uint8_t> buf;
+            for (const char* c = "DIS.VH-OQA"; *c; c++) buf.push_back(uint8_t(*c));
+            buf.push_back(octet);
+            const uint16_t crc = uint16_t(~aeroArincCrc(buf.data(), buf.size()));
+            char t[64];
+            std::snprintf(t, sizeof t, "/SYDCAYA.DIS.VH-OQA%02X%04X", octet, crc);
+            AeroAdscMessage m;
+            CHECK(aeroDecodeAdsc(t, false, m) && m.disconnect && m.crcOk, "disconnect '%s'", t);
+            return aeroDescribeAdsc(m);
+        };
+        const std::pair<int, const char*> want[] = {{0x00, "reason: no reason given"}, {0x10, "reason: congestion"}, {0x20, "reason: application not available"},
+                                                   {0x80, "reason: normal disconnect"}, {0x30, "reason code 3"}};
+        for (const auto& w : want) {
+            const std::string d = describe(uint8_t(w.first));
+            CHECK(d.find(w.second) != std::string::npos, "reason octet %02X:\n%s", w.first, d.c_str());
+        }
+    }
     {   // text formats, values from the airframes decoder tests
         textPos("H1", "POSN43312W123174,EASON,215754,370,EBINY,220601,ELENN,M48,02216,185/TS215754,0921227A40", 43.52, -123.29, 1e-3, 37000);
         textPos("H1", "POSN45209W122550,PEGTY,220309,134,MINNE,220424,HISKU,M6,060013,269,366,355K,292K,730A5B", 45.348, -122.917, 5e-3, 13400);

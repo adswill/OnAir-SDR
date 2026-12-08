@@ -187,8 +187,8 @@ know.
 
 ## The DAB pilot
 
-`core/src/dab` has the codes in all the files that OnAir owns. The FIG analyser (`dab_fig*`) is third-party code and has none. The
-test-signal generators (`dab_gen*`) have none either.
+`core/src/dab` has the codes in all the files that OnAir owns. The FIG analyser (`dab_fig*`) and the
+test-signal generators (`dab_gen*`) have none.
 
 - **Recording errors.** The recording line of the DAB panel now shows them with their codes, for example "could not be created" and
   "write failed".

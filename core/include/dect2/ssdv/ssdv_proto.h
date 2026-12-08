@@ -4,8 +4,8 @@
 // SSDV (Slow Scan Digital Video, Philip Heron M0RPH / fsphil): the packet format of amateur satellites and high-altitude balloons.
 // A picture is a baseline JPEG cut into 256-byte packets (sync 0x55, type 0x66 with Reed-Solomon (255,223) or 0x67 without, a base-40 callsign,
 // image id, packet number, size, the MCU where the packet starts, the entropy-coded payload, CRC-32, 32 parity bytes). The check, the
-// Reed-Solomon correction and the JPEG rebuild are the code of fsphil/ssdv (GPL-3.0-or-later, third_party/ssdv, THIRD_PARTY.md); this header is
-// the C++ face of it. Only packets of 256 bytes are handled (the usual size).
+// Reed-Solomon correction (ssdv_rs.h), the JPEG rebuild and the encoder follow the public SSDV protocol description, ITU-T T.81 and CCSDS 131.0-B.
+// Only packets of 256 bytes are handled (the usual size).
 #pragma once
 #include <utility>
 #include <array>
