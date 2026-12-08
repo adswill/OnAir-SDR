@@ -880,6 +880,11 @@ struct MmtpService::Impl {
         s.nextTime = s.mpuStart + s.mpuUnits;
         s.timedMpu = s.mpu;
 
+        if (announced.insert(pid).second) {   // sent ahead of any table: announce what the metadata tells
+            MmtpAsset a;
+            a.packetIds.push_back(pid);
+            queue.push_back({pid, true, false, std::string(), {}, a});
+        }
         if (s.sentInit != s.init.init) {
             s.sentInit = s.init.init;
             queue.push_back({pid, false, true, s.init.handler, s.init.init, {}});
@@ -900,9 +905,16 @@ struct MmtpService::Impl {
         return true;
     }
 
+    // The MP table says which packet ids are video or audio. Until one is read, an MPU's own metadata says so: an MPU is a
+    // self-contained ISO BMFF file (ISO/IEC 23008-1).
+    bool playable(uint16_t pid, const Stream& s) const {
+        if (haveTable) return media.count(pid) != 0;
+        return s.haveInit && (s.init.handler == "vide" || s.init.handler == "soun");
+    }
+
     // Sends the fragments of the current MPU that are ready, in order; with `final`, all that is left.
     void emit(uint16_t pid, Stream& s, bool final) {
-        if (!s.active || !haveTable || !media.count(pid) || !s.haveInit) return;
+        if (!s.active || !s.haveInit || !playable(pid, s)) return;
         for (auto it = s.fragments.begin(); it != s.fragments.end(); ++it) {
             if (s.done.count(it->first)) continue;
             const bool gapAfter = std::next(it) == s.fragments.end();
@@ -933,7 +945,7 @@ struct MmtpService::Impl {
             s.fragments.erase(bare[0]);
         }
         emit(pid, s, true);
-        if (haveTable && media.count(pid)) {
+        if (playable(pid, s)) {
             if (s.delivered) {
                 st.mpusDelivered++;
                 if (s.repaired) st.mpusRepaired++;
@@ -963,7 +975,7 @@ struct MmtpService::Impl {
         const uint32_t ahead = mpu - s.mpu, behind = s.mpu - mpu;
         if (ahead <= kSeqWindow) {
             finish(pid, s);
-            if (haveTable && media.count(pid)) st.mpusDropped += (long)ahead - 1;
+            if (playable(pid, s)) st.mpusDropped += (long)ahead - 1;
             start(s, mpu);
             return true;
         }
@@ -1053,11 +1065,6 @@ bool MmtpService::push(const UdpDatagram& d) {
         std::lock_guard<std::mutex> lk(p_->mu);
         MmtpPacket p;
         p_->st.packets++;
-        if (p_->st.packets <= 12 || (d.payload.size() > 1 && (d.payload[1] & 0x0F) != 0)) {
-            fprintf(stderr, "DBG pkt %ld len=%zu bytes", p_->st.packets, d.payload.size());
-            for (size_t i = 0; i < d.payload.size() && i < 40; i++) fprintf(stderr, " %02x", d.payload[i]);
-            fprintf(stderr, "\n");
-        }
         if (!parseMmtpPacket(d.payload.data(), d.payload.size(), p)) p_->st.bad++;
         else if (p.type == MmtpSignalling) p_->signallingPacket(p);
         else if (p.type == MmtpMpu) p_->mpuPacket(p);
@@ -1070,7 +1077,7 @@ bool MmtpService::push(const UdpDatagram& d) {
     return true;
 }
 
-bool MmtpService::ready() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->haveTable && p_->st.initsDelivered > 0; }
+bool MmtpService::ready() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->st.initsDelivered > 0; }
 std::vector<MmtpAsset> MmtpService::assets() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->assets; }
 MmtpStats MmtpService::stats() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->st; }
 void MmtpService::setAlignBySequence(bool on) { std::lock_guard<std::mutex> lk(p_->mu); p_->bySequence = on; }

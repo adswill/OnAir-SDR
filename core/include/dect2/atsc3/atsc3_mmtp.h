@@ -137,13 +137,14 @@ public:
     // Any UDP datagram; true when it belongs to this session. One thread at a time; the other members are safe from any thread.
     bool push(const UdpDatagram& d);
 
-    bool ready() const;                     // an MP table is read and an init segment has gone out
+    bool ready() const;                     // an init segment has gone out
     std::vector<MmtpAsset> assets() const;
     MmtpStats stats() const;
     void setAlignBySequence(bool on);       // place assets by MPU number even when presentation times are signalled
 
     // Both are set before the first push and called from it, with no lock held. onAsset comes once per video or audio packet id, ahead
-    // of that asset's first object. handler is "vide" or "soun".
+    // of that asset's first object. handler is "vide" or "soun". Until an MP table is read, assets are taken from the metadata of their
+    // MPUs, and the asset given to onAsset holds the packet id only.
     std::function<void(uint16_t packetId, const std::string& handler, bool init, const std::vector<uint8_t>& data)> onObject;
     std::function<void(uint16_t packetId, const MmtpAsset& asset)> onAsset;
 

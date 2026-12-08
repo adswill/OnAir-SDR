@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// MMTP: headers and payloads byte by byte, the MP table, and a sound asset sent as MPUs with and without loss.
+// MMTP: headers and payloads byte by byte, the MP table, and a sound asset sent as MPUs, with and without loss and with no signalling.
 #include "dect2/atsc3/atsc3_mmtp.h"
 #include <cstdio>
 #include <cstring>
@@ -198,5 +198,19 @@ int main() {
     }
     const MmtpStats st = svc.stats();
     CHECK(st.bad == 0 && st.fragmentsRepaired == 1 && st.samplesLost == 1 && st.mpusDelivered == 2);
+
+    // no signalling at all: the MPU's own metadata is enough to play it
+    MmtpService bareSvc(0, 1, 2);
+    int announced = 0, bareInits = 0, bareObjects = 0;
+    bareSvc.onAsset = [&](uint16_t pid, const MmtpAsset&) { announced++; CHECK(pid == 35 && !bareInits && !bareObjects); };
+    bareSvc.onObject = [&](uint16_t, const std::string& h, bool isInit, const Bytes&) {
+        CHECK(h == "soun");
+        (isInit ? bareInits : bareObjects)++;
+    };
+    Sender bareTx{bareSvc};
+    bareTx.media(7, -1);
+    bareTx.media(8, -1);
+    CHECK(announced == 1 && bareInits == 1 && bareObjects == 2 && bareSvc.ready());
+    CHECK(bareSvc.assets().empty() && bareSvc.stats().mpusDelivered == 1);
     return failures ? 1 : 0;
 }
