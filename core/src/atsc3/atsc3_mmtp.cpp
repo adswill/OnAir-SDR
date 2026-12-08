@@ -4,7 +4,6 @@
 #include "dect2/atsc3/atsc3_mmtp.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -842,15 +841,6 @@ struct MmtpService::Impl {
                     disposable[i] = d == 1;
                 }
         }
-        if (complete == n || final) {
-            fprintf(stderr, "DBG send pid=%u mpu=%u frag=%u n=%zu complete=%zu hint=%u final=%d gap=%d rebuilt=%d initsame=%d initsize=%zu moof=%zu\n", pid, s.mpu, number, n, complete,
-                    f.hintSize, final, gapAfter, rebuilt, s.sentInit == s.init.init, s.init.init.size(), fr.moof.size());
-            for (size_t i = 0; i < n && i < 3; i++) {
-                const auto it = fr.samples.find((uint32_t)i + 1);
-                if (it == fr.samples.end()) { fprintf(stderr, "DBG  sample %zu size=%u none\n", i + 1, f.sizes[i]); continue; }
-                for (const Piece& q : it->second) fprintf(stderr, "DBG  sample %zu size=%u off=%u first=%d last=%d len=%zu\n", i + 1, f.sizes[i], q.offset, q.first, q.last, q.data.size());
-            }
-        }
         if (complete < n && !final) return false;
 
         if (rebuilt) layOutTrun(f);
@@ -1051,12 +1041,7 @@ MmtpService::MmtpService(uint32_t srcIp, uint32_t dstIp, int dstPort) : p_(new I
     p_->dstIp = dstIp;
     p_->dstPort = dstPort;
 }
-MmtpService::~MmtpService() {
-    const MmtpStats& t = p_->st;
-    fprintf(stderr, "DBG stats packets=%ld bad=%ld sig=%ld mpts=%ld late=%ld mpus=%ld/%ld/%ld frags=%ld/%ld/%ld samples=%ld/%ld inits=%ld skipped=%ld\n", t.packets, t.bad, t.signalling,
-            t.mpts, t.late, t.mpusDelivered, t.mpusDropped, t.mpusRepaired, t.fragmentsDelivered, t.fragmentsLost, t.fragmentsRepaired, t.samplesLost, t.samplesCut, t.initsDelivered, t.assetsSkipped);
-    for (auto& s : p_->streams) fprintf(stderr, "DBG stream pid=%u active=%d mpu=%u haveInit=%d frags=%zu media=%d\n", s.first, s.second.active, s.second.mpu, s.second.haveInit, s.second.fragments.size(), (int)p_->media.count(s.first));
-}
+MmtpService::~MmtpService() = default;
 
 bool MmtpService::push(const UdpDatagram& d) {
     if (d.dstIp != p_->dstIp || d.dstPort != p_->dstPort || (p_->srcIp && d.srcIp != p_->srcIp)) return false;

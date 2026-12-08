@@ -197,12 +197,6 @@ jobs:
           fi
           if [ -d build-cmp ]; then echo "===== the same tests from $CMP ====="; ctest --test-dir build-cmp -j 4 -R "$R" --output-on-failure --timeout "$TEST_TIMEOUT" $V || true; fi
           exit $rc
-      - name: Line-buffered run (temporary)
-        if: always()
-        run: |
-          stdbuf -oL -eL build/test_atsc3_mmtp tests/data/route_video.mp4 tests/data/route_audio.mp4 > mmtp.log 2>&1 || echo "exit $?"
-          wc -l mmtp.log; head -90 mmtp.log; echo ----; tail -40 mmtp.log; echo ----; grep -v '^DBG' mmtp.log | head -60
-
       - name: Upload SNR threshold CSV
         if: always() && inputs.os != 'windows'
         uses: actions/upload-artifact@v7
