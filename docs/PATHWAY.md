@@ -2800,3 +2800,8 @@ Cause: four mode table rows had no subtitle, and 5.1's tr(nullptr) returned null
 - AVS+: decoder contexts are capped at 8 per library; unknown profiles must appear twice.
 - #860: low-IF output rates are 1 / 0.5 MS/s (450 kHz, by filter) and 2 MS/s (1620, 2048 kHz).
 - #857 adapted: the 5.2 recorder splits into numbered files at the size cap instead of stopping, so the server no longer reports a cap stop.
+
+## 2026-12-08: HamDRM receives the QSSTV / EasyPal format (fix52-hamdrm)
+- The receiver was rewritten to QSSTV 9.5.8's format (12 kHz geometry, DRM-style pilots, FAC, MLC, MOT, Reed-Solomon files); the old format was made up.
+- Checked on audio made by QSSTV's own transmitter (tests/hfdig/data/hamdrm, remade with tools/hamdrm-ref). No off-air EasyPal recording tried.
+- The test transmitter writes the same format but has not been checked against another receiver; transmit is a later job.
