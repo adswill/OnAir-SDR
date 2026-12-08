@@ -26,7 +26,7 @@ bool alternating(const int* m) {
     return true;
 }
 
-class Crowd36 : public Decoder {
+class CrowdReceiver : public Decoder {
 public:
     bool configure(double fs) override {
         if (!front_.configure(fs)) return false;
@@ -145,6 +145,6 @@ private:
 
 } // namespace
 
-std::unique_ptr<Decoder> makeCrowd36() { return std::make_unique<Crowd36>(); }
+std::unique_ptr<Decoder> makeCrowd36() { return std::make_unique<CrowdReceiver>(); }
 
 } // namespace dect2::x40

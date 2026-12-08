@@ -65,7 +65,7 @@ std::string fileText(const uint8_t* d, int n, bool checked) {
 
 enum Traffic { Figures, Ascii, File };
 
-class F06 : public Decoder {
+class F06Receiver : public Decoder {
 public:
     bool configure(double fs) override {
         if (!front_.configure(fs)) return false;
@@ -244,6 +244,6 @@ private:
 
 } // namespace
 
-std::unique_ptr<Decoder> makeF06() { return std::make_unique<F06>(); }
+std::unique_ptr<Decoder> makeF06() { return std::make_unique<F06Receiver>(); }
 
 } // namespace dect2::x40

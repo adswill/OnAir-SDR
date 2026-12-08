@@ -68,7 +68,7 @@ std::string inverted(std::string s) {
     return s;
 }
 
-class Gw : public Decoder {
+class GwReceiver : public Decoder {
 public:
     bool configure(double fs) override {
         if (!front_.configure(fs)) return false;
@@ -260,6 +260,6 @@ private:
 
 } // namespace
 
-std::unique_ptr<Decoder> makeGw() { return std::make_unique<Gw>(); }
+std::unique_ptr<Decoder> makeGw() { return std::make_unique<GwReceiver>(); }
 
 } // namespace dect2::x40

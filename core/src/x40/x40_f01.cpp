@@ -38,7 +38,7 @@ struct Uart {
     }
 };
 
-class F01 : public Decoder {
+class F01Receiver : public Decoder {
 public:
     bool configure(double fs) override {
         if (!front_.configure(fs)) return false;
@@ -141,6 +141,6 @@ private:
 
 } // namespace
 
-std::unique_ptr<Decoder> makeF01() { return std::make_unique<F01>(); }
+std::unique_ptr<Decoder> makeF01() { return std::make_unique<F01Receiver>(); }
 
 } // namespace dect2::x40
