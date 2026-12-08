@@ -86,12 +86,12 @@ int maverickXr50(BitRows& rows, const RecordSink& sink) {
     const Bytes b = rows[0].extract(p + 32, 184);
     if (crc8(b.data(), 23, 0x31, 0)) return kRejectIntegrity;
     Record r = rec("Maverick-XR50");
-    r.add("id", fmt("%04x", (unsigned)(b[0] << 8 | b[1])));
+    r.add("id", b[0] << 8 | b[1]);
     for (unsigned n = 0; n < 4; n++) {
         const uint8_t* x = &b[2 + 5 * n];
         const int t = (x[0] & 15) << 8 | x[1];
         const std::string i = std::to_string(n + 1);
-        r.add("probe_" + i + "_flags", fmt("%x", x[0] >> 4))
+        r.add("probe_" + i + "_flags", x[0] >> 4)
             .addIf(t != 0, "temperature_" + i + "_C", (t - 500) / 10.0)
             .add("setpoint_high_" + i + "_C", ((x[2] << 4 | x[3] >> 4) - 500) / 10.0)
             .add("setpoint_low_" + i + "_C", (((x[3] & 15) << 8 | x[4]) - 500) / 10.0);
@@ -142,10 +142,8 @@ int netatmo(BitRows& rows, const RecordSink& sink) {
     if (crc16(b.data(), length + 1, 0x8005, 0xffff) != (b[length + 1] << 8 | b[length + 2])) return kRejectIntegrity;
     auto word = [&](unsigned i) { return (int)(int16_t)(b[i] | b[i + 1] << 8); };
     const bool th = length == 0x19, wind = length == 0x31;
-    char id[12];
-    snprintf(id, sizeof id, "%02x%02x%02x%02x", b[1], b[2], b[3], b[4]);
     Record r = rec(wind ? "NetAtmo-Wind" : th || length == 6 ? "NetAtmo-TH" : "NetAtmo-THW");
-    r.add("id", id);
+    r.add("id", (int32_t)((uint32_t)b[1] << 24 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 8 | b[4]));
     if (th) r.add("battery_mV", 2 * (b[7] | b[8] << 8));
     if (wind) r.add("battery_mV", b[7] | b[8] << 8);
     r.add("signal_dB", (int)(int8_t)b[6]);

@@ -67,7 +67,7 @@ int archos(BitRows& rows, const RecordSink& sink) {
     for (unsigned i = 0; i < len; i++) p[i] = (uint8_t)(c[i + 1] ^ (i ? c[i] : 0) ^ key[i % 16]);
     const uint32_t id = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
     Record r = rec("Archos-TBH");
-    r.add("id", fmt("%08X", id));
+    r.add("id", (int32_t)id);
     switch (p[4]) {
     case 1: {
         if (len < 15) return kRejectLength;
@@ -133,8 +133,8 @@ int arexx(BitRows& rows, const RecordSink& sink) {
         t = signExtend(raw & 0x1fff, 13) / 16;   // whole degrees, towards zero
     }
     Record r = rec("Arexx-ML");
-    r.add("id", fmt("%06x", id)).addIf(haveT, "temperature_C", t).addIf(len == 6, "temperature_alert", fmt("%x", raw >> 13))
-        .addIf(haveH, "humidity", humidity).add("sensor_raw", fmt("%04x", raw)).add("mic", "CRC");
+    r.add("id", id).addIf(haveT, "temperature_C", t).addIf(len == 6, "temperature_alert", raw >> 13)
+        .addIf(haveH, "humidity", humidity).add("sensor_raw", raw).add("mic", "CRC");
     return one(sink, r);
 }
 
@@ -160,7 +160,7 @@ int atech(BitRows& rows, const RecordSink& sink) {
     if (x) return kRejectIntegrity;
     const double t = (n[3] * 100 + n[4] * 10 + n[5]) * 0.1;
     Record r = rec("Atech-WS308");
-    r.add("id", n[0] << 4 | n[1]).add("temperature_C", n[2] & 2 ? -t : t).add("mic", "CHECKSUM");
+    r.add("id", n[0] << 4 | n[1]).add("temperature_C", n[2] & 2 ? -t : t).add("mic", "PARITY");
     return one(sink, r);
 }
 
@@ -171,7 +171,7 @@ int baldrRain(BitRows& rows, const RecordSink& sink) {
     if ((!b[0] && !b[2] && !b[3]) || (b[0] == 0xff && b[2] == 0xff && b[3] == 0xff)) return kRejectContent;
     const uint32_t rain = (uint32_t)(b[2] << 12 | b[3] << 4 | b[4] >> 4);
     Record r = rec("Baldr-Rain");
-    r.add("id", fmt("%03x", b[0] << 4 | b[1] >> 4)).add("flags", fmt("%x", b[1] & 15)).add("rain_in", rain * 0.001);
+    r.add("id", b[0] << 4 | b[1] >> 4).add("flags", b[1] & 15).add("rain_in", rain * 0.001);
     return one(sink, r);
 }
 
@@ -250,7 +250,7 @@ int calibeur(BitRows& rows, const RecordSink& sink) {
     const unsigned t = scattered(first, {8, 9, 10, 11, 6, 7, 12});
     const unsigned h = scattered(first, {16, 17, 18, 19, 20, 14, 15});
     Record r = rec("Calibeur-RF104");
-    r.add("id", f / 10).add("temperature_C", (int)t - 41 + (f % 10) * 0.1).add("humidity", (double)h).add("mic", "PARITY");
+    r.add("id", f / 10).add("temperature_C", (int)t - 41 + (f % 10) * 0.1).add("humidity", (double)h).add("mic", "CRC");
     return one(sink, r);
 }
 

@@ -53,7 +53,7 @@ int geevonTx19(BitRows& rows, const RecordSink& sink) {
     if (lfsrDigest8Reverse(b.data(), 8, 0x98, 0x25) != b[8]) return kRejectIntegrity;
     Record r = rec("Geevon-TX191");
     r.add("id", b[0]).add("battery_ok", b[1] & 0x80 ? 0 : 1).add("channel", (b[1] >> 4 & 3) + 1)
-        .add("temperature_C", ((b[2] << 4 | b[3] >> 4) - 500) / 10.0).add("humidity", b[4]);
+        .add("temperature_C", ((b[2] << 4 | b[3] >> 4) - 500) / 10.0).add("humidity", b[4]).add("mic", "CRC");
     return one(sink, r);
 }
 
@@ -84,7 +84,7 @@ int grillThermometer(BitRows& rows, const RecordSink& sink) {
     if (!found) return kRejectIntegrity;
     const bool overload = t == -1029;
     Record r = rec("RF-T0912");
-    r.addIf(!overload, "temperature_F", (double)t).add("overload", overload ? 1 : 0);
+    r.addIf(!overload, "temperature_F", (double)t).add("overload", overload ? 1 : 0).add("mic", "CHECKSUM");
     return one(sink, r);
 }
 
@@ -96,7 +96,7 @@ int gtTmbbq05(BitRows& rows, const RecordSink& sink) {
     const uint8_t even[4] = {b[0], b[1], b[2], (uint8_t)(b[3] & 0xf0)};
     if (parityBytes(even, 4) || ((sumNibbles(b.data(), 3) + (b[3] >> 4)) & 15) != (b[3] & 15u)) return kRejectIntegrity;
     Record r = rec("GT-TMBBQ05");
-    r.add("id", b[0] << 8 | b[2]).add("temperature_F", (double)(((b[3] >> 6) << 8 | b[1]) - 90));
+    r.add("id", b[0] << 8 | b[2]).add("temperature_F", (double)(((b[3] >> 6) << 8 | b[1]) - 90)).add("mic", "CHECKSUM");
     return one(sink, r);
 }
 
@@ -128,7 +128,7 @@ int gtWt02(BitRows& rows, const RecordSink& sink) {
         }
         Record r = rec("GT-WT02");
         r.add("id", b[0]).add("channel", channel).add("battery_ok", b[1] & 0x80 ? 0 : 1).add("temperature_C", t / 10.0)
-            .add("humidity", humidity).add("button", b[1] >> 6 & 1);
+            .add("humidity", (double)humidity).add("button", b[1] >> 6 & 1).add("mic", "CHECKSUM");
         return one(sink, r);
     }
     return why;
@@ -155,7 +155,7 @@ int gtWt03(BitRows& rows, const RecordSink& sink) {
     if (t <= -502 || t >= 702 || !gtHumidity(humidity, 95)) return kRejectContent;
     Record r = rec("GT-WT03");
     r.add("id", b[0]).add("channel", (b[2] >> 4 & 3) + 1).add("battery_ok", b[2] & 0x80 ? 0 : 1).add("temperature_C", t / 10.0)
-        .add("humidity", humidity).add("button", b[2] >> 6 & 1);
+        .add("humidity", (double)humidity).add("button", b[2] >> 6 & 1).add("mic", "CRC");
     return one(sink, r);
 }
 
@@ -174,14 +174,13 @@ int aokWeather(BitRows& rows, const RecordSink& sink) {
     const unsigned lux = (unsigned)(b[8] & 0x7f) << 10 | b[9] << 2 | b[10] >> 6;
     const bool holman = row.size() < 200 && !lux;
     if (!holman && row.size() >= 221) return kRejectLength;
-    char id[8];
-    snprintf(id, sizeof id, "%04X", (unsigned)(b[0] << 8 | b[1]));
     Record r = rec(holman ? "Holman-WS5029" : "AOK-5056");
-    r.add("id", id).add("temperature_C", signed12(b[2] << 4 | b[3] >> 4) / 10.0).add("humidity", (b[3] & 15) << 4 | b[4] >> 4)
+    r.add("id", b[0] << 8 | b[1]).add("temperature_C", signed12(b[2] << 4 | b[3] >> 4) / 10.0).add("humidity", (b[3] & 15) << 4 | b[4] >> 4)
         .add("rain_mm", rain * (holman ? 0.79 : 1.0)).add("wind_avg_km_h", (double)b[6]).add("wind_dir_deg", degrees[b[7] >> 4]);
     if (!holman)
         r.add("uvi", (double)((b[7] & 7) << 1 | b[8] >> 7)).add("light_lux", lux).add("counter", (b[10] & 15) << 8 | b[11])
             .add("battery_ok", b[10] & 0x30 ? 0 : 1);
+    r.add("mic", "CHECKSUM");
     return one(sink, r);
 }
 
@@ -197,7 +196,7 @@ int holmanPwm(BitRows& rows, const RecordSink& sink) {
     Record r = rec("Holman-WS5029");
     r.add("id", b[3]).add("battery_ok", b[4] & 0x80 ? 0 : 1).add("temperature_C", signed12((b[4] & 15) << 8 | b[5]) / 10.0)
         .add("humidity", b[6]).add("rain_mm", (b[7] << 4 | b[8] >> 4) * 0.79)
-        .add("wind_avg_km_h", (double)((b[8] & 15) << 4 | b[9] >> 4)).add("wind_dir_deg", (int)((b[9] & 15) * 22.5));
+        .add("wind_avg_km_h", (double)((b[8] & 15) << 4 | b[9] >> 4)).add("wind_dir_deg", (int)((b[9] & 15) * 22.5)).add("mic", "CHECKSUM");
     return one(sink, r);
 }
 
@@ -227,7 +226,7 @@ int kedsum(BitRows& rows, const RecordSink& sink) {
     Record r = rec("Kedsum-TH");
     r.add("id", b[0]).add("channel", (b[1] >> 4 & 3) + 1).add("battery_ok", level == 2 ? 1.0 : level * 0.1)
         .add("flags", (b[1] & 0xc0) + (b[4] >> 4)).add("temperature_F", (raw - 900) / 10.0)
-        .add("humidity", (b[3] & 15) << 4 | b[3] >> 4);
+        .add("humidity", (b[3] & 15) << 4 | b[3] >> 4).add("mic", "CRC");
     return one(sink, r);
 }
 
