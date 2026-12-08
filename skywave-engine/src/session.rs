@@ -493,6 +493,14 @@ impl Session {
 mod tests {
     use super::*;
 
+    /// 21 March 2026, 14:30 UTC: London - New York is open on 14 MHz. Tests must not
+    /// take their conditions from the clock.
+    const TEST_UNIX: f64 = 1_767_225_600.0 + 79.0 * 86_400.0 + 14.5 * 3600.0;
+
+    fn cfg() -> SessionConfig {
+        SessionConfig { start_unix: TEST_UNIX, ..Default::default() }
+    }
+
     fn stats(b: &[u8]) -> (f64, f64) {
         let n = b.len() as f64;
         let m = b.iter().map(|&x| x as f64).sum::<f64>() / n;
@@ -502,7 +510,7 @@ mod tests {
 
     #[test]
     fn renders_sane_samples() {
-        let mut s = Session::new(SessionConfig::default());
+        let mut s = Session::new(cfg());
         let mut buf = vec![0u8; 250_000]; // 0.5 s of IQ
         s.render(&mut buf);
         let (m, sd) = stats(&buf);
@@ -512,7 +520,7 @@ mod tests {
 
     #[test]
     fn retune_changes_band() {
-        let mut s = Session::new(SessionConfig { center_hz: 6_000_000.0, ..Default::default() });
+        let mut s = Session::new(SessionConfig { center_hz: 6_000_000.0, ..cfg() });
         let a = s.in_band_count();
         assert!(a >= 1);
         s.retune(14_100_000.0, 250_000.0);
@@ -534,20 +542,20 @@ mod tests {
 
     #[test]
     fn status_lists_defaults_and_bots() {
-        let mut s = Session::new(SessionConfig { max_bots: 30, ..Default::default() });
+        let mut s = Session::new(SessionConfig { max_bots: 30, ..cfg() });
         for _ in 0..70 {
             s.tick_world(1.0);
         }
         let st = s.status();
         assert!(st.links.len() >= 4, "{}", st.links.len());
         assert!(!st.bot_rows.is_empty());
-        assert!(st.sim_unix >= SessionConfig::default().start_unix + 60.0);
+        assert!(st.sim_unix >= cfg().start_unix + 60.0);
     }
 
     #[test]
     fn humans_lower_active_bots() {
         let count = |humans: usize| {
-            let mut s = Session::new(SessionConfig { max_bots: 30, ..Default::default() });
+            let mut s = Session::new(SessionConfig { max_bots: 30, ..cfg() });
             s.set_humans(humans);
             for _ in 0..200 {
                 s.tick_world(1.0);
@@ -563,7 +571,7 @@ mod tests {
     #[test]
     fn deterministic() {
         let mk = || {
-            let mut s = Session::new(SessionConfig::default());
+            let mut s = Session::new(cfg());
             let mut b = vec![0u8; 20_000];
             s.render(&mut b);
             b
@@ -573,7 +581,7 @@ mod tests {
 
     #[test]
     fn time_scale_advances() {
-        let mut s = Session::new(SessionConfig { time_scale: 60.0, ..Default::default() });
+        let mut s = Session::new(SessionConfig { time_scale: 60.0, ..cfg() });
         let t0 = s.sim_unix();
         s.tick_world(1.0);
         assert!((s.sim_unix() - t0 - 60.0).abs() < 1e-9);
@@ -591,7 +599,8 @@ mod tests {
     #[test]
     fn yagi_at_receiver_raises_far_station_power() {
         use crate::antenna::AntennaKind;
-        let env = sky_state::build(SessionConfig::default().start_unix, &SpaceWeather::default(), 1).to_env();
+        let space = SpaceWeather { sfi: 150.0, ..Default::default() };
+        let env = sky_state::build(TEST_UNIX, &space, 1).to_env();
         let tx = Endpoint {
             pos: LatLon::new(40.7, -74.0),
             power_w: 100.0,
@@ -608,6 +617,7 @@ mod tests {
         };
         let dip = path_model::compute(&tx, &aimed(AntennaKind::HalfWaveDipole), 14.1, &env);
         let yag = path_model::compute(&tx, &aimed(AntennaKind::Yagi3El), 14.1, &env);
+        assert!(dip.usable, "path closed: {dip:?}");
         assert!(yag.loss_db < dip.loss_db - 1.0, "yagi {} dipole {}", yag.loss_db, dip.loss_db);
     }
 
@@ -618,7 +628,7 @@ mod tests {
         let pos = LatLon::new(51.5, -0.1);
         let open = far_rx(AntennaKind::HalfWaveDipole, Some(build(pos, 10.0, Clutter::OpenField)));
         let urban = far_rx(AntennaKind::HalfWaveDipole, Some(build(pos, 10.0, Clutter::Urban)));
-        let mut s = Session::new(SessionConfig { rx: open.clone(), ..Default::default() });
+        let mut s = Session::new(SessionConfig { rx: open.clone(), ..cfg() });
         let a = s.status().noise_excess_db;
         s.set_rx_endpoint(urban, Environment::Residential);
         let b = s.status().noise_excess_db;
@@ -634,7 +644,7 @@ mod tests {
             site: None,
         };
         let muf = |k: f64| {
-            let mut s = Session::new(SessionConfig::default());
+            let mut s = Session::new(cfg());
             let mut w = LiveWeather::climatology(s.sim_unix());
             w.k_index = k;
             w.a_index = crate::spaceweather::k_to_a(k);
@@ -661,7 +671,7 @@ mod tests {
     #[test]
     fn set_rx_endpoint_changes_links_and_env() {
         use crate::antenna::AntennaKind;
-        let mut s = Session::new(SessionConfig::default());
+        let mut s = Session::new(cfg());
         let before: Vec<f32> = s.status().links.iter().map(|l| l.link.rx_power_dbw).collect();
         s.set_rx_endpoint(far_rx(AntennaKind::Yagi3El, None), Environment::Residential);
         let after: Vec<f32> = s.status().links.iter().map(|l| l.link.rx_power_dbw).collect();
