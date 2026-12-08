@@ -192,7 +192,7 @@ void list(App& a) {
     kv(a, "frames", num(t.frames), 90);
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("Tune the centre of the FM channel (about 32 Msps). The picture is decoded as moving video; the sound is not decoded.");
+    ImGui::TextDisabled("Tune the centre of the FM channel (about 32 Msps). The picture and the digital sound are decoded.");
     ImGui::PopTextWrapPos();
 }
 
