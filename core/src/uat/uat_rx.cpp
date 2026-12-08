@@ -4,7 +4,7 @@
 #include "dect2/common/incognito.h"
 #include "dect2/session/mode_adapters.h"
 #include "dect2/uat/uat_rx.h"
-#include "dect2/uat/uat_demod.h"
+#include "dect2/uat/uat_burst.h"
 #include "dect2/uat/uat_proto.h"
 #include "dect2/uat/uat_track.h"
 #include <atomic>

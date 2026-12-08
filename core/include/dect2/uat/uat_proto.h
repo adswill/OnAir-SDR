@@ -6,7 +6,7 @@
 #include "dect2/uat/uat_radar.h"
 #include "dect2/uat/uat_twgo.h"
 #include "uat_tel.h"
-#include "uat_demod.h"
+#include "uat_burst.h"
 #include <string>
 
 namespace dect2 {
