@@ -32,4 +32,6 @@ void onairExtensionRegister(onair_ext::Extension& e) {
         if (h.https && h.secretSet && h.secretSet("probe", "value") && h.secretGet("probe", v) && v == "value" && h.secretDel("probe") && !h.secretGet("probe", v)) extSeen()["host"]++;
     };
     e.serverStop = [] { extSeen()["serverStop"]++; };
+    e.limitedWanted = [](const onair_ext::Host& h) { extSeen()["limitedWanted"]++; return !h.dataDir.empty(); };
+    e.limitedReady = [](int port, const std::string& pass) { extSeen()["limitedReady"]++; extLast() = std::to_string(port) + " " + pass; };
 }

@@ -156,6 +156,9 @@ int main() {
     char* other[] = {a0, a2};
     CHECK(serverext::command(2, own, dir, "test") == 0);
     CHECK(serverext::command(2, other, dir, "test") == -1);
+    CHECK(serverext::limitedWanted(dir, "test"));
+    serverext::limitedReady(5, "p");
+    CHECK(extSeen()["limitedWanted"] == 1 && extSeen()["limitedReady"] == 1 && extLast() == "5 p");
     serverext::start(dir, "test");
     // finished files: a real writer reports its file; audio is kept back by the server
     std::string err;

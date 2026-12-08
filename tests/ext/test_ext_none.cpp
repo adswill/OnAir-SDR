@@ -13,13 +13,14 @@
 int main() {
     char a0[] = "onair-server", a1[] = "ext-test";
     char* argv[] = {a0, a1};
-    const bool ok = !ext::hasTopBar() && !ext::settingsTitle() && serverext::command(2, argv, ".", "test") == -1;
+    const bool ok = !ext::hasTopBar() && !ext::settingsTitle() && serverext::command(2, argv, ".", "test") == -1 && !serverext::limitedWanted(".", "test");
     ext::shutdown();
     ext::topBar();
     ext::settingsPanel();
     ext::pictureSaved("p", "s");
     ext::exportWritten("p", "adsb");
     ext::updateNotice();
+    serverext::limitedReady(1, "p");
     serverext::start(".", "test");
     serverext::stop();
     puts(ok ? "ok" : "FAIL");

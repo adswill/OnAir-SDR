@@ -60,6 +60,11 @@ struct Extension {
     std::function<int(int argc, char** argv, const Host&)> command;   // its own subcommands: the exit code, or -1 when it is not one
     std::function<void(const Host&)> serverStart;
     std::function<void()> serverStop;
+    // The limited local port (docs/WEB-3.9.md). limitedWanted is asked once before the web server starts; true turns the web server and the
+    // browser app on, with the limited port on 127.0.0.1 (a free one unless web_limited_port names it) and a new secret for this run. limitedReady,
+    // before serverStart, gives both: requests to that port with "X-OnAir-Pass: <pass>" get the limited role. Keep the secret in memory only.
+    std::function<bool(const Host&)> limitedWanted;
+    std::function<void(int port, const std::string& pass)> limitedReady;
 };
 
 inline bool topBarShown(const Extension& e) { return e.topBar && (!e.topBarShown || e.topBarShown()); }

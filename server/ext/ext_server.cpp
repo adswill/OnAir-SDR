@@ -46,4 +46,14 @@ void stop() {
     if (e.serverStop) e.serverStop();
 }
 
+bool limitedWanted(const std::string& configDir, const std::string& version) {
+    auto& e = onair_ext::extension();
+    return e.limitedWanted && e.limitedWanted(host(configDir, version));
+}
+
+void limitedReady(int port, const std::string& pass) {
+    auto& e = onair_ext::extension();
+    if (e.limitedReady) e.limitedReady(port, pass);
+}
+
 }  // namespace serverext
