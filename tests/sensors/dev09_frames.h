@@ -82,7 +82,7 @@ inline std::vector<Frame> frames() {
         shifted[i] |= ap[i] >> 4;
         shifted[i + 1] = (uint8_t)(ap[i] << 4);
     }
-    add(295, framed({0xaa, 0xaa, 0xa9}, shifted), R"j({"model":"Airpuxem-TYH11EU6ZQ","type":"TPMS","id":"12345678","position":1,"flags":2,"pressure_kPa":-6.000,"temperature_C":-5.000,"battery_V":3.000,"code":")" + hex(shifted) + R"(","mic":"CRC"})j");
+    add(295, framed({0xaa, 0xaa, 0xa9}, shifted), R"({"model":"Airpuxem-TYH11EU6ZQ","type":"TPMS","id":"12345678","position":1,"flags":2,"pressure_kPa":-6.000,"temperature_C":-5.000,"battery_V":3.000,"code":")" + hex(shifted) + R"(","mic":"CRC"})");
 
     B av = {0x12, 0x34, 0x56, 0x78, 100, 72, 0x71};
     av = add8(av, crc8(av.data(), av.size(), 0x31, 0xff));
@@ -94,10 +94,10 @@ inline std::vector<Frame> frames() {
     // the message bits are the complement of the pairwise decode
     const B g5m = {0x03, 0x23, 0xe1, 0x36, 0xa1, 0x4a, 0x3e, 0x01, 0x6b, 0x68};
     const B g5 = add8(g5m, crc8(g5m.data(), g5m.size(), 0x2f, 0xaa));
-    add(252, framed({0xaa, 0x59}, invertBytes(g5), 0, false), R"j({"model":"BMW-GEN5","type":"TPMS","brand":3,"id":"23e136a1","pressure_kPa":181.300,"temperature_C":10.000,"flags1":1,"flags2":107,"flags3":104,"msg":")" + hex(g5) + R"(","mic":"CRC"})j");
+    add(252, framed({0xaa, 0x59}, invertBytes(g5), 0, false), R"({"model":"BMW-GEN5","type":"TPMS","brand":3,"id":"23e136a1","pressure_kPa":181.300,"temperature_C":10.000,"flags1":1,"flags2":107,"flags3":104,"msg":")" + hex(g5) + R"(","mic":"CRC"})");
     const B am = {0x00, 0x20, 0xc0, 0x74, 0x57, 0x36, 0x4c};
     const B audi = add8(am, crc8(am.data(), am.size(), 0x2f, 0xaa));
-    add(252, framed({0xaa, 0x59}, invertBytes(audi), 0, false), R"j({"model":"Audi-PressureAlert","type":"TPMS","alert":"Alert Pressure increase/decrease !","brand":0,"id":"20c07457","pressure_kPa":132.300,"temperature_C":24.000,"msg":")" + hex(audi) + R"(","mic":"CRC"})j");
+    add(252, framed({0xaa, 0x59}, invertBytes(audi), 0, false), R"({"model":"Audi-PressureAlert","type":"TPMS","alert":"Alert Pressure increase/decrease !","brand":0,"id":"20c07457","pressure_kPa":132.300,"temperature_C":24.000,"msg":")" + hex(audi) + R"(","mic":"CRC"})");
 
     auto gen23 = [](const B& m) {
         Row r;
@@ -107,10 +107,10 @@ inline std::vector<Frame> frames() {
     };
     const B m3 = {0x1c, 0x50, 0xf1, 0x75, 0x85, 0x45, 0xf8, 0x02, 0x03};
     const B g3 = add16(m3, crc16(m3.data(), m3.size(), 0x1021, 0));
-    add(257, gen23(g3), R"j({"model":"BMW-GEN3","type":"TPMS","id":475066741,"uid":"475066741","pressure_kPa":225.000,"temperature_C":29.000,"flags1":248,"flags2":2,"flags3":3,"msg":")" + hex(g3) + R"(","mic":"CRC"})j");
+    add(257, gen23(g3), R"({"model":"BMW-GEN3","type":"TPMS","id":475066741,"uid":"475066741","pressure_kPa":225.000,"temperature_C":29.000,"flags1":248,"flags2":2,"flags3":3,"msg":")" + hex(g3) + R"(","mic":"CRC"})");
     const B m2 = {0x78, 0x34, 0xa9, 0x7e, 0x90, 0x3c, 0x80, 0x51};
     const B g2 = add16(m2, crc16(m2.data(), m2.size(), 0x1021, 0));
-    add(257, gen23(g2), R"j({"model":"BMW-GEN2","type":"TPMS","id":2016717182,"uid":"2016717182","pressure_kPa":252.500,"temperature_C":20.000,"flags1":128,"flags2":81,"msg":")" + hex(g2) + R"(","mic":"CRC"})j");
+    add(257, gen23(g2), R"({"model":"BMW-GEN2","type":"TPMS","id":2016717182,"uid":"2016717182","pressure_kPa":252.500,"temperature_C":20.000,"flags1":128,"flags2":81,"msg":")" + hex(g2) + R"(","mic":"CRC"})");
 
     B ci = {0xd1, 0x12, 0x34, 0x56, 0x78, 0x12, 170, 72, 9};
     ci = add8(ci, xorBytes(ci.data() + 1, ci.size() - 1));

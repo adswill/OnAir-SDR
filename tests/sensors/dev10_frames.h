@@ -59,7 +59,7 @@ inline std::vector<Frame> frames() {
     const B sol = add16(so, crc16(so.data(), so.size(), 0x8005, 0));
     B msg = {0xdd, 0x33};
     msg.insert(msg.end(), sol.begin(), sol.end());
-    add(180, framed({}, invertBytes(msg), 0, false), R"j({"model":"Jansite-Solar","type":"TPMS","id":"123456","flags":3,"pressure_kPa":224.000,"temperature_C":22.000,"code":")" + hex(sol) + R"(","mic":"CRC"})j");
+    add(180, framed({}, invertBytes(msg), 0, false), R"({"model":"Jansite-Solar","type":"TPMS","id":"123456","flags":3,"pressure_kPa":224.000,"temperature_C":22.000,"code":")" + hex(sol) + R"(","mic":"CRC"})");
     return f;
 }
 
