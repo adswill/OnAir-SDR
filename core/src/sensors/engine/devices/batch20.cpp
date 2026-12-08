@@ -54,7 +54,7 @@ int megacode(BitRows& rows, const RecordSink& sink) {
         }
         if (pulses != 24 || !(value >> 23)) return kRejectContent;
         Record r = rec("Megacode-Remote");
-        r.add("id", (value >> 3) & 0xffff).add("raw", fmt("%06X", value)).add("facility", (value >> 19) & 15).add("button", value & 7);
+        r.add("id", (value >> 3) & 0xffff).add("raw", value).add("facility", (value >> 19) & 15).add("button", value & 7);
         return one(sink, r);
     }
     return kRejectLength;
@@ -154,7 +154,7 @@ int secplusOne(BitRows& rows, const RecordSink& sink) {
     thread_local Pairing<SecOne> pairing;
     int n = 0, why = kRejectLength;
     for (unsigned k = 0; k < rows.size(); k++) {
-        if (rows[k].size() < 81) continue;
+        if (rows[k].size() < 84 || rows[k].size() > 130) continue;
         // give a first symbol back the zeros it lost in front of the first pulse
         Row row;
         if (rows[k].bit(0) && rows[k].bit(1) && rows[k].bit(2)) row.pushBits(0, 1);
@@ -419,7 +419,7 @@ int direcTv(BitRows& rows, const RecordSink& sink) {
     const unsigned button = (b[3] & 15) << 4 | b[4] >> 4;
     if (id > 999999) return kRejectContent;
     Record r = rec("DirecTV-RC66RX");
-    r.add("id", fmt("%06u", id)).add("button_id", fmt("0x%02X", button)).add("button_name", direcTvName(button))
+    r.add("id", id).add("button_id", button).add("button_name", direcTvName(button))
         .add("event", sync > 5 ? "INITIAL" : "REPEAT").add("mic", "CHECKSUM");
     return one(sink, r);
 }
