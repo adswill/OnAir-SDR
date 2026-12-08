@@ -112,6 +112,8 @@ bool Engine::retune(const TuneSettings& tune) {
         if (lastDev_.kind != DeviceInfo::File) rxIsdbs_.setCenterHz(radioTune(tune).centerHz);
         if (lastDev_.kind != DeviceInfo::File) rxC2_.setCenterHz(radioTune(tune).centerHz);
     }
+    // channelised voice and marine VHF name every channel from the radio's centre: without the new one a carrier is shown (and its channel chosen) off by the retune
+    if (const int a = activeStdFor(stdMode_.load()); moved && lastDev_.kind != DeviceInfo::File && (a == 156 || (a >= 341 && a <= 348))) placeReceiverAsPrimary(a);
     refreshSecondary(moved);
     return true;
 }
@@ -187,6 +189,8 @@ bool Engine::retuneReset(const TuneSettings& tune) {
         if (lastDev_.kind != DeviceInfo::File) rxIsdbs_.setCenterHz(radioTune(tune).centerHz);
         if (lastDev_.kind != DeviceInfo::File) rxC2_.setCenterHz(radioTune(tune).centerHz);
     }
+    // channelised voice and marine VHF name every channel from the radio's centre: without the new one a carrier is shown (and its channel chosen) off by the retune
+    if (const int a = activeStdFor(stdMode_.load()); moved && lastDev_.kind != DeviceInfo::File && (a == 156 || (a >= 341 && a <= 348))) placeReceiverAsPrimary(a);
     refreshSecondary(moved);
     resetReq_ = true;
     return true;

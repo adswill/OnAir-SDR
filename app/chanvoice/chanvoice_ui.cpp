@@ -211,7 +211,7 @@ void controls(App& a, chv::Service sv) {
         const auto& chs = chv::channels(sv, rg);
         const chv::Channel* c = selectedChannel(a, sv);
         ImGui::SetNextItemWidth(300 * gUi);
-        if (ImGui::BeginCombo("##chvch", c ? c->name.c_str() : tr("Automatic: the strongest open channel"), ImGuiComboFlags_HeightLarge)) {
+        if (ImGui::BeginCombo("##chvch", c ? c->name.c_str() : tr("Automatic: the tuned frequency, else the strongest open channel"), ImGuiComboFlags_HeightLarge)) {
             if (ImGui::Selectable(tr("Automatic: the strongest open channel"), !c)) { x.sel.clear(); x.listen.clear(); save(sv); }
             for (const chv::Channel& q : chs) {
                 char b[220]; snprintf(b, sizeof b, "%-9s %s   %.4f MHz", q.label.c_str(), q.name.c_str(), q.mhz);
@@ -311,7 +311,7 @@ void detail(App& a, chv::Service sv) {
         return;
     }
     const chv::Channel* c = selectedChannel(a, sv);
-    if (!c) { ImGui::TextDisabled("%s", tr("Automatic: the strongest open channel plays. Click a channel in the list to listen to it.")); return; }
+    if (!c) { ImGui::TextDisabled("%s", tr("Automatic: the tuned frequency plays when it is open, else the strongest open channel. Click a channel in the list to listen to it.")); return; }
     ImGui::PushFont(a.mono, 0);
     ImGui::Text("%s  %s", c->label.c_str(), c->name.c_str());
     ImGui::PopFont();

@@ -470,6 +470,7 @@ struct ChanVoiceReceiver::Impl {
     double dwellSec = 0.4, hangSec = 2.0;
     marinevhf::ChannelScan scan;
     int autoKey = -1; double lastAutoOpen = 0;
+    int why = kChvWhyStrongest;
     int micListen = 0, micBand = -1;
     // results
     std::deque<ChvCall> calls;
@@ -532,6 +533,7 @@ struct ChanVoiceReceiver::Impl {
         cfg.holdSec = isMic() ? 8 : 5; cfg.debounceSec = 0.12; cfg.avgSec = 0.05;
         if (isMic()) { cfg.avgSec = 0.1; cfg.debounceSec = 0.3; cfg.minSnrDb = 6; cfg.mergeSplit = true; cfg.skirtDb = 20; }
         finder.configure(rate, cfg);
+        clearSlots(); histN = 0;   // the finder starts over and numbers its carriers anew: the old channel receivers must not take them over
         gridOrigin = origin; gridStep = step; cfgDone = true;
         priors();
     }
@@ -578,6 +580,7 @@ struct ChanVoiceReceiver::Impl {
         if (scanOn && singleTuner && r >= 0 && r < n) tuneRequestMhz = plan()[(size_t)r].mhz;
         int play = -1;
         if (isMic()) { ctx.playKey = -1; return; }
+        why = scanOn ? kChvWhyScan : listenKey >= 0 ? kChvWhyPicked : kChvWhyStrongest;
         if (scanOn) play = (singleTuner ? (open(r) ? r : -1) : r);
         else if (listenKey >= 0) play = r >= 0 ? r : listenKey;
         else if (r >= 0) play = r;
@@ -591,6 +594,10 @@ struct ChanVoiceReceiver::Impl {
             } else if (autoKey < 0 || now - lastAutoOpen >= 1.0) autoKey = best;
             if (autoKey >= 0 && openAny(autoKey)) lastAutoOpen = now;
             play = autoKey;
+            // an open channel at the tuned frequency wins over any stronger one elsewhere in the span
+            int at = -1; double bd = matchTolHz();
+            for (int k = 0; dialHz > 0 && k < kMaxKeys; k++) if (openAny(k)) { const double d = std::fabs(ctx.act[k].mhz.load() * 1e6 - dialHz); if (d <= bd) { bd = d; at = k; } }
+            if (at >= 0) { play = at; why = kChvWhyTuned; }
         }
         ctx.playKey = play;
     }
@@ -810,6 +817,8 @@ void ChanVoiceReceiver::setCenterHz(double hz) {
         p_->finder.shift(hz - old);
         for (int id : p_->finder.takeRemoved()) p_->retire(id);
         p_->histN = 0;
+        // CB and HF channelizers sit on the plan frequency, not on the carrier: they move with the centre
+        for (auto& s : p_->slots) if (s.second->fixed) s.second->ch.setShift(s.second->mhz * 1e6 - hz);
     }
     p_->regrid();
 }
@@ -909,7 +918,7 @@ bool ChanVoiceReceiver::telemetry(ChvTelemetry& out, uint64_t lastSeq) {
             std::lock_guard<std::mutex> lk(I.mu);
             svc = I.svc; reg = I.region(); span = I.ctx.spanSec.load(); ctr = I.centerAbs();
             t.inputRate = I.rate;
-            scanOn = I.scanOn; singleTuner = I.singleTuner; scanState = (int)I.scan.state(); tuneReq = I.tuneRequestMhz; micL = I.micListen;
+            scanOn = I.scanOn; singleTuner = I.singleTuner; scanState = (int)I.scan.state(); t.playingWhy = I.why; t.dialMhz = I.dialHz / 1e6; tuneReq = I.tuneRequestMhz; micL = I.micListen;
             if (scanOn) { if (I.scanKeys.empty()) for (int k = 0; k < I.planSize(); k++) scanned.push_back(k); else scanned = I.scanKeys; }
             for (auto& p : I.slots) {
                 Slot& s = *p.second;
