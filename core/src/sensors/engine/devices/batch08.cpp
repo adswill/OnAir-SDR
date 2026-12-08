@@ -231,7 +231,7 @@ int auriolHg02832(BitRows& rows, const RecordSink& sink) {
     if (crc8(&x, 1, 0x31, 0x53) != b[4]) return kRejectIntegrity;
     Record r = rec("Auriol-HG02832");
     r.add("id", b[0]).add("channel", (b[2] >> 4 & 3) + 1).add("battery_ok", b[2] & 0x80 ? 0 : 1)
-        .add("temperature_C", signed12((b[2] & 15) << 8 | b[3]) / 10.0).add("humidity", b[1]).add("button", b[2] >> 6 & 1)
+        .add("temperature_C", signed12((b[2] & 15) << 8 | b[3]) / 10.0).add("humidity", (double)b[1]).add("button", b[2] >> 6 & 1)
         .add("mic", "CRC");
     return one(sink, r);
 }
