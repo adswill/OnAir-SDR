@@ -200,8 +200,7 @@ jobs:
       - name: Backtrace (temporary)
         if: always()
         run: |
-          command -v gdb >/dev/null || sudo apt-get install -y gdb >/dev/null
-          gdb -batch -ex run -ex bt build/test_atsc3_mmtp 2>&1 | grep -E '^#|SIG|FAIL|Inferior' | head -30 || true
+          stdbuf -oL -eL build/test_atsc3_mmtp 2>&1 | tail -60 || true
 
       - name: Upload SNR threshold CSV
         if: always() && inputs.os != 'windows'
