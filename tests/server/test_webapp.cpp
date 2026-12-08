@@ -46,7 +46,7 @@ static std::string readFor(sock_t s, int ms, size_t stopAt = 0) {
 struct Resp { int status = 0; std::string head, body; std::string header(const std::string& k) const { const size_t p = head.find("\r\n" + k + ": "); if (p == std::string::npos) return ""; const size_t s = p + k.size() + 4, e = head.find("\r\n", s); return head.substr(s, e - s); } };
 struct Client {
     int port;
-    std::string cookie, csrf, forwardedFor, origin;
+    std::string cookie, csrf, forwardedFor, origin, pass;
     int timeoutMs = 4000;
     Resp req(const std::string& method, const std::string& path, const std::string& body = "") {
         std::string e;
@@ -57,6 +57,7 @@ struct Client {
         if (!cookie.empty()) rq += "Cookie: onair_session=" + cookie + "\r\n";
         if (!forwardedFor.empty()) rq += "X-Forwarded-For: " + forwardedFor + "\r\n";
         if (!origin.empty()) rq += "Origin: " + origin + "\r\n";
+        if (!pass.empty()) rq += "X-OnAir-Pass: " + pass + "\r\n";
         if (method == "POST") rq += "Content-Type: application/json\r\nX-OnAir-CSRF: " + csrf + "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n";
         rq += "\r\n" + body;
         sockSendAll(s, rq.data(), rq.size());
@@ -106,6 +107,7 @@ struct Ws {
     sock_t s = kBadSock;
     std::string buf;
     int closeCode = 0;
+    std::string pass;
     bool open(int port, const std::string& csrf, const std::string& cookie, const std::string& fwd) {
         std::string e;
         s = tcpConnect("127.0.0.1", port, 2000, e);
@@ -113,6 +115,7 @@ struct Ws {
         std::string rq = "GET /app/v1/ws?csrf=" + csrf + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n";
         if (!cookie.empty()) rq += "Cookie: onair_session=" + cookie + "\r\n";
         if (!fwd.empty()) rq += "X-Forwarded-For: " + fwd + "\r\n";
+        if (!pass.empty()) rq += "X-OnAir-Pass: " + pass + "\r\n";
         rq += "\r\n";
         sockSendAll(s, rq.data(), rq.size());
         const std::string r = readFor(s, 3000, 1);
@@ -269,6 +272,7 @@ int main() {
     webCfg.server.app = &app;
     CHECK(webCfg.server.limitedPort == -1, "the limited listener is off by default");
     webCfg.server.limitedPort = 0;
+    webCfg.server.limitedPass = "0123456789abcdef0123456789abcdef";
     onair_web::WebServer web(hub);
     CHECK(web.start(webCfg.server), "web server starts: %s", web.status().lastError.c_str());
     const int port = web.status().port;
@@ -614,7 +618,7 @@ int main() {
         const std::string sc = r.header("Set-Cookie");
         if (sc.size() > 14) lim.cookie = sc.substr(14, sc.find(';') - 14);
         CHECK(lim.session() && has(lim.get("session").body, "\"role\":\"remote\""), "the session says remote");
-        for (const char* p : {"tx/start", "tx/stop", "settings", "codecs/accept", "option", "record/start", "record/stop", "start", "stop", "autostart", "password", "setup", "nothing"}) {
+        for (const char* p : {"tx/start", "tx/stop", "settings", "codecs/accept", "option", "record/start", "record/stop", "autostart", "password", "setup", "nothing"}) {
             r = lim.post(p, "{\"password\":\"another long one\",\"old\":\"correct horse battery\",\"id\":\"tetra\",\"on\":true,\"app_public\":true}");
             CHECK(r.status == 403 && has(r.body, "not available on this port"), "limited: %s is refused: %d %s", p, r.status, r.body.c_str());
         }
@@ -634,6 +638,52 @@ int main() {
         CHECK(countOf(t, "\"owner\":false") == 1 && countOf(t, "\"control\":true") == 1, "limited hello: not the owner, may control");
         CHECK(countOf(t, "unknown message type") == 10, "limited: the WebSocket takes none of these (%d)", countOf(t, "unknown message type"));
         ws.close();
+    }
+    {   // the limited listener's secret header: the limited role without a login, and never more
+        const std::string pass = webCfg.server.limitedPass;
+        for (const std::string& bad : {std::string("x"), pass.substr(1), pass + "0", std::string(pass.size(), '0')}) {
+            Client c{limPort};
+            c.pass = bad;
+            CHECK(has(c.get("session").body, "\"role\":\"none\"") && c.get("status").status == 401 && c.post("stop").status == 401, "wrong secret: nothing");
+        }
+        Client other{port};
+        other.pass = pass;
+        other.forwardedFor = "198.51.100.77";
+        CHECK(!has(other.get("session").body, "\"role\":\"remote\""), "the secret means nothing on the other port");
+        for (const std::string& fwd : {std::string("198.51.100.77"), std::string("127.0.0.1"), std::string("192.168.1.9"), std::string()}) {
+            Client c{limPort};
+            c.pass = pass;
+            c.forwardedFor = fwd;
+            r = c.get("session");
+            CHECK(has(r.body, "\"role\":\"remote\"") && !has(r.body, pass.c_str()), "secret: remote, not owner (header '%s'): %s", fwd.c_str(), r.body.c_str());
+        }
+        Client c{limPort};
+        c.pass = pass;
+        c.forwardedFor = "198.51.100.77";
+        CHECK(c.post("stop").status == 403, "secret: a POST needs the CSRF token");
+        CHECK(c.session() && c.csrf.size() == 32, "secret: a random CSRF token: %s", c.csrf.c_str());
+        const std::pair<const char*, const char*> allowed[] = {{"mode", "{\"id\":\"fm\"}"}, {"frequency", "{\"hz\":99500000}"}, {"gain", "{\"db\":20}"},
+            {"samplerate", "{\"hz\":0}"}, {"bandwidth", "{\"hz\":0}"}, {"demod", "{\"demod\":\"auto\"}"}, {"start", "{}"}, {"stop", "{}"},
+            {"start", "{\"device\":-1}"}, {"stop", "{}"}};
+        for (const auto& a : allowed) {
+            r = c.post(a.first, a.second);
+            CHECK(r.status == 200, "limited may %s %s: %d %s", a.first, a.second, r.status, r.body.c_str());
+        }
+        for (const char* d : {"{\"device\":0}", "{\"device\":-0.5}", "{\"device\":\"0\"}"}) CHECK(c.post("start", d).status == 403, "limited: no device change %s", d);
+        for (const char* p : {"tx/start", "tx/stop", "settings", "option", "record/start", "record/stop", "autostart", "biastee", "amp", "device", "keys", "codecs/accept",
+                              "password", "setup", "files"})
+            CHECK(c.post(p, "{\"on\":true}").status == 403, "limited may not POST %s", p);
+        for (const char* p : {"settings", "codecs", "viewers", "keys", "files", "recordings"}) CHECK(c.get(p).status == 403, "limited may not GET %s", p);
+        Ws ws;
+        CHECK(!ws.open(limPort, c.csrf, "", ""), "WebSocket without the secret is refused");
+        ws.close();
+        Ws ws2;
+        ws2.pass = pass;
+        CHECK(ws2.open(limPort, c.csrf, "", "198.51.100.77"), "WebSocket with the secret");
+        std::vector<std::string> t, b;
+        ws2.collect(800, t, b);
+        CHECK(countOf(t, "\"owner\":false") == 1 && countOf(t, "\"control\":true") == 1, "its hello: not the owner, may control");
+        ws2.close();
     }
     {   // no setting opens the limited listener to the network
         ConfigFile c;

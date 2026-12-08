@@ -51,7 +51,7 @@ public:
     void setConfig(const AccessConfig& c);
     AccessConfig config() const;
 
-    Who identify(const std::string& cookieHeader, const std::string& peer, bool loopback, bool viaProxy, double now, bool limited = false);
+    Who identify(const std::string& cookieHeader, const std::string& peer, bool loopback, bool viaProxy, double now, bool limited = false, bool passOk = false);   // passOk counts only with limited
     // false: why says "wrong password", "too many attempts, wait a minute" or "no password set"
     bool login(const std::string& password, const std::string& peer, double now, std::string& token, std::string& why);
     void logout(const std::string& cookieHeader);
@@ -62,7 +62,7 @@ public:
     void setPasswordHash(const std::string& hash);             // after a password change every session but none is kept (the caller may logout all)
     void logoutAll();
 
-    bool mayControl(const Who& w) const;    // tune, mode, gain, rate (and start / stop for the owner)
+    bool mayControl(const Who& w) const;    // tune, mode, gain, rate start / stop (owner and the limited role)
     bool mayTransmit(const Who& w) const;   // the owner only
     bool maySettings(const Who& w) const;   // the owner only
     bool mayRecord(const Who& w) const;     // the owner only
@@ -75,6 +75,7 @@ private:
     struct S { std::string csrf, peer; double created = 0, last = 0; };
     mutable std::mutex mu_;
     AccessConfig cfg_;
+    std::string passCsrf_;   // the CSRF token of requests admitted by the limited listener's secret
     std::map<std::string, S> s_;
     onair_web::FailLimiter fails_;
     dect2::apipol::RateLimiter rl_{30, 100, 512};

@@ -77,7 +77,7 @@ WebApp::WebApp(onair_server::ServerHost& host, onair_server::ConfigFile& cfg, Ap
 
 void WebApp::err(AppReply& out, int status, const std::string& msg) { json(out, status, "{\"error\":" + jsonStr(msg) + "}"); }
 
-Who WebApp::who(const AppRequest& r) { return sessions_.identify(r.header("cookie"), r.peer, r.loopback, r.viaProxy, onair_web::wallSeconds(), r.limited); }
+Who WebApp::who(const AppRequest& r) { return sessions_.identify(r.header("cookie"), r.peer, r.loopback, r.viaProxy, onair_web::wallSeconds(), r.limited, r.passOk); }
 
 void WebApp::tick(double now) { sessions_.prune(now); }
 
@@ -96,7 +96,7 @@ bool WebApp::remoteMayGet(const std::string& p) {
     return false;
 }
 bool WebApp::remoteMayPost(const std::string& p) {
-    static const char* const allowed[] = {"mode", "frequency", "gain", "samplerate", "bandwidth", "demod"};
+    static const char* const allowed[] = {"start", "stop", "mode", "frequency", "gain", "samplerate", "bandwidth", "demod"};
     for (const char* a : allowed) if (p == a) return true;
     return false;
 }
@@ -445,6 +445,8 @@ bool WebApp::api(const AppRequest& r, AppReply& out) {
                 }
             }
         }
+        double dev = -1;
+        if (w.role == Role::Remote && p == "start" && body.count("device") && !(numArg(body, "device", dev) && dev == -1)) { err(out, 403, "the radio is chosen by the owner: start without a device"); return true; }
         std::string j;
         int st = 200;
         control(p, body, j, st, w.role == Role::Viewer);
