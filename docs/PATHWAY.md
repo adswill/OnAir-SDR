@@ -2809,3 +2809,9 @@ HF bands stay buttons, the rest are under More; one "Use other programs" button 
 ## 2026-12-08: Skywave small windows (sky52-small)
 
 At 1000x650: one line per station name, all satellite segments named, taller spectrum and waterfall, no coordinates under the map credit, chat stays on screen under CW; no channel sharing in the spectrum menu. Checked by GitHub screenshots at 1000x650 and 1440x900 (run 48000753550); no local build.
+
+## 2026-12-08 - Skywave: no sudden level steps in the path model
+- Fixed steps on long paths, above the MUF, at sunrise (E and D layers), at midnight (MUF wander, sporadic-E clouds) and when the mode changes.
+- Modes now compete on arriving level with antenna gain, so on 20 m by day a one-hop spot can score above a nearby one. The coverage test says so now.
+- Session tests use a fixed time (one depended on the clock).
+- Can still step: past 200 dB loss (nothing decodes there), on a flare or K-index change, and in the planner without a timestamp at midnight.

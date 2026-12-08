@@ -472,13 +472,25 @@ mod tests {
     }
 
     #[test]
-    fn coverage_highest_near_transmitter() {
+    fn coverage_best_within_one_hop_of_transmitter() {
+        // 20 m at noon: a nearby station only has the ground wave, so a single F2 hop of 1000 km or more may well beat
+        // it. The best cell on the globe must still be within one hop (4000 km), and the nearby one must be usable.
         let p = Planner::new(150.0, 100.0, (3, 80));
         let tx = LatLon::new(5.3, 5.3);
         let m = p.coverage_map(tx, 14.1, 12.0, 10.0, 10.0);
         let near = m[9 * 36 + 18];
         let max = m.iter().cloned().fold(0.0_f32, f32::max);
-        assert!(near >= max - 1e-6 && near > 0.5, "near {near} max {max}");
+        let one_hop = m
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| {
+                let cell = LatLon::new(-85.0 + 10.0 * (i / 36) as f64, -175.0 + 10.0 * (i % 36) as f64);
+                great_circle_km(tx, cell) <= 4000.0
+            })
+            .map(|(_, v)| *v)
+            .fold(0.0_f32, f32::max);
+        assert!(near > 0.5, "near {near}");
+        assert!(one_hop >= max - 1e-6, "best within one hop {one_hop}, best anywhere {max}");
     }
 
     #[test]
