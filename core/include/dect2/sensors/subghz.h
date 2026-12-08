@@ -191,6 +191,10 @@ struct Device {
 // Calls deliver once for each message the package holds, sliced by the device's coding and timings.
 void slice(const Package& p, Coding coding, const Timing& timing, const std::function<void(BitRows&)>& deliver);
 
+// Seeds that let the Vivint sensor decoder read the status byte: "0019-0507610=05c9,..." (id = 16-bit hex seed, up to 8).
+// Replaces the earlier list; shared by all receivers.
+void setVivintSeeds(const std::string& text);
+
 // The built-in protocols, numbered from 1 in a fixed order (number = index + 1). Read only.
 size_t protocolCount();
 const Device& protocol(size_t index);
