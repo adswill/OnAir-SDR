@@ -159,7 +159,7 @@ void drawKaalmTx(AppState& s) {
     {
         ImGui::BeginDisabled(run);
         ImGui::SetNextItemWidth(120);
-        if (ImGui::InputInt("Stations", &k.stations, 1, 1)) { k.stations = std::max(1, std::min(kKaalmMaxUiStations, k.stations)); k.sanitize(); }
+        if (ImGui::InputInt("Stations", &k.stations, 1, 1)) { k.stations = std::max(1, std::min(kKaalmMaxUiStations, k.stations)); k.profile = (int)kaalmWithStations(k.profile, k.stations); k.sanitize(); }
         ImGui::SameLine(); ImGui::TextDisabled("1 to %d, each with its own name, songs and callsign", kKaalmMaxUiStations);
         int pick = strong ? 0 : 1;
         const bool changed = ImGui::RadioButton("Strong signal (narrower, needs about 18 dB or more)", &pick, 0);

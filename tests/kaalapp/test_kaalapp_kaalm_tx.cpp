@@ -204,7 +204,7 @@ int main() {
         CHECK(b.profile == s.profile && b.stations == 3 && !b.slotB && b.slot[0].file == "/tmp/a b.wav" && b.slot[1].callsign == "XY1" && b.toWav && b.wavSeconds == 12);
         CHECK(b.bio.size() == 500 && b.bioSent().size() == kKaalmBioCarried);
         KaalmTxSettings d;
-        d.profile = 99; d.slot[0].name = std::string(40, 'n'); d.level = 7; d.wavSeconds = 0; d.bio = std::string(2000, 'b');
+        d.profile = 200; d.slot[0].name = std::string(40, 'n'); d.level = 7; d.wavSeconds = 0; d.bio = std::string(2000, 'b');
         d.sanitize();
         {   // a width-variant id survives, an unknown id above the table is clamped
             const int vid = (int)dect2::kaalm::widthProfileId(1, 0, dect2::kaalm::SignalVariant::Weak);
@@ -252,10 +252,10 @@ int main() {
         s.profile = (int)widthProfileId(3, 2, SignalVariant::Weak); s.stations = 3;
         const KaalmTxSettings b = KaalmTxSettings::parse(s.text());
         CHECK(b.profile == s.profile && b.stations == 3);
-        KaalmTxSettings m; m.profile = (int)widthProfileId(2, 2, SignalVariant::Weak); m.stations = 5; m.sanitize();   // stepper moved: same rate and variant at 5 stations
-        CHECK(m.profile == (int)widthProfileId(5, 2, SignalVariant::Weak) && m.stations == 5);
-        KaalmTxSettings e; e.stations = 99; e.sanitize();
-        CHECK(e.stations == kKaalmMaxUiStations && kaalmStationsOf(e.profile) == kKaalmMaxUiStations);
+        KaalmTxSettings m; m.profile = (int)widthProfileId(2, 2, SignalVariant::Weak); m.stations = 5; m.sanitize();   // the id is the truth for the number of stations
+        CHECK(m.profile == (int)widthProfileId(2, 2, SignalVariant::Weak) && m.stations == 2);
+        KaalmTxSettings e; e.profile = 7; e.stations = 99; e.sanitize();   // a narrow speech id has no variant: the stepper value is clamped
+        CHECK(e.stations == kKaalmMaxUiStations && e.profile == 7);
         // an old profile number migrates through the table: 1x54 stereo -> 72 strong (one station), 2x24 -> two stations
         const KaalmTxSettings old = KaalmTxSettings::parse("profile=2\n");
         CHECK(old.profile == (int)widthProfileId(1, 0, SignalVariant::Strong) && old.stations == 1);

@@ -27,10 +27,7 @@ void KaalmTxSettings::sanitize() {
         if (kaalmIsVariant(m)) { profile = m; stations = kaalmStationsOf(m); }
     }
     stations = std::max(1, std::min(kKaalmMaxUiStations, stations));
-    if (kaalmIsVariant(profile)) {   // the variant id and the number of stations stay together: the stepper moves the id to the same rate and variant
-        if (kaalmStationsOf(profile) != stations) profile = (int)kaalmWithStations(profile, stations);
-        stations = kaalmStationsOf(profile);
-    }
+    if (kaalmIsVariant(profile)) stations = kaalmStationsOf(profile);   // the variant id is the truth; the stepper moves it with kaalmWithStations
     for (auto& s : slot) { s.name = cut(oneLine(s.name), 16); s.callsign = cut(oneLine(s.callsign), 12); s.file = oneLine(s.file); }
     nowPlaying = cut(oneLine(nowPlaying), 64);
     bio = cut(oneLine(bio), 1000);

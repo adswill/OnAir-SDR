@@ -20,7 +20,7 @@ struct KaalmSlotSettings {
 
 struct KaalmTxSettings {
     int profile = 0;        // dect2::kaalm::ProfileId as a number: a width variant (rate, stations, strong / weak) or an old id 5..10
-    int stations = 2;       // 1 .. 8; follows the variant id (sanitize keeps the two together)
+    int stations = 2;       // 1 .. 8; follows the variant id (sanitize); for an old narrow id it is the stepper value
     KaalmSlotSettings slot[2];
     bool slotB = false;     // legacy: read only to migrate an old profile number
     bool titlesAsNowPlaying = true;   // the now-playing text follows the song of station A
