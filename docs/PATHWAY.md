@@ -2905,3 +2905,7 @@ Stopping a transmission to a network IQ listener now sends a short silent tail a
 ## 2026-12-09: channel box position for sideband modes
 
 The channel box on the spectrum now sits where sideband modes listen (above the dial for upper sideband, below for lower), so a signal anywhere in the box is received; tests place FT8 stations across the whole box.
+
+## 2026-12-09: fax carrier search
+
+The fax receiver finds the carrier by the pair of black and white tones and moves it to the centre, so a picture placed anywhere in the channel box is received; tests sweep offsets from -3900 to +4000 Hz and drifts.
