@@ -123,6 +123,8 @@ void codeEnergies(Io& io, int nb, int hb0, int* en) {
 // Stereo parameters (the inter-channel level difference and prediction), one set per group of 1 << psMode bands, coded as
 // deltas to the previous group; the S band energies follow from the M energies and the level difference.
 const int kMaxPsMode = 4;
+// rate-distortion rounding of the quantiser: threshold for 0 -> 1 by neighbourhood activity (none / some / busy), bias for higher levels
+const double kRdoIso = 0.8, kRdoMid = 0.7, kRdoBusy = 0.6, kRdoOff = 0.4;
 const double kEnvFill = 0.6;  // narrow base layers: fraction of the byte budget the band envelope may take
 const double kPsFill = 0.7;  // fraction of the stereo layer the parameters may take before a coarser grouping is used
 void expandStereo(const Layout& L, GroupParams& g) {
@@ -527,7 +529,13 @@ std::vector<std::vector<Packet>> Encoder::encode(const std::vector<float>& pcm) 
                             const size_t o = ((size_t)c * 2 + blk) * n;
                             for (int i = edge[b]; i < edge[b + 1]; i++) {
                                 const double rv = res[o + i];
-                                const int m = (int)std::min(30000.0, std::fabs(rv) / (step * w[b]) + 0.4);
+                                const double x = std::fabs(rv) / (step * w[b]);
+                                // rate-distortion rounding: the 0 -> 1 threshold rises where the coder sees a quiet neighbourhood (a lone +-1 costs
+                                // many bits there), the higher levels round with a small bias towards the cheaper value
+                                const int* q = &gp.qv[k][o];
+                                const int nb = (i > 0 ? std::abs(q[i - 1]) : 0) + (i > 1 ? std::abs(q[i - 2]) : 0) + (blk ? std::abs(gp.qv[k][o - n + i]) + (i > 0 ? std::abs(gp.qv[k][o - n + i - 1]) : 0) : 0);
+                                const double t1 = nb == 0 ? kRdoIso : nb < 3 ? kRdoMid : kRdoBusy;
+                                int m = x < t1 ? 0 : (int)std::min(30000.0, std::max(1.0, x + kRdoOff));
                                 gp.qv[k][o + i] = rv < 0 ? -m : m;
                                 stats_.quantised++;
                             }
