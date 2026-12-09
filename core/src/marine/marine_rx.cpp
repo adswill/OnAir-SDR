@@ -402,6 +402,7 @@ void MarineReceiver::feed(const cf32* x, size_t n) {
         }
         if (en.fax) {
             s.audio.clear();
+            s.faxAudio.setHold(s.prevFaxState == 2);
             s.faxAudio.process(b, nb, s.audio);
             if (!s.audio.empty()) s.fax.push(s.audio.data(), s.audio.size());
         }
@@ -474,6 +475,7 @@ bool MarineReceiver::loadResults(const std::string& blob) {
 }
 bool MarineReceiver::latestImage(FaxImage& out, uint64_t& seq) const { return p_->fax.latestImage(out, seq); }
 FaxStatus MarineReceiver::faxStatus() const { return p_->fax.status(); }
+double MarineReceiver::faxShiftHz() const { return p_->faxAudio.shiftHz(); }
 
 ModeTuning marineTuning() {
     ModeTuning t;
