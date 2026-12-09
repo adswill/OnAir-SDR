@@ -3,6 +3,7 @@
 
 // The screens of the modes added after FM: the table that maps a family to its ModeUi, and small helpers for the shell.
 #include "../app.h"
+#include "dect2/railway/railway_modes.h"
 
 extern const ModeUi kDvbsUi;
 extern const ModeUi kDtmbUi;
@@ -88,8 +89,8 @@ extern const ModeUi kAntUi;
 extern const ModeUi kDectUi;
 extern const ModeUi kMultitoneUi;
 extern const ModeUi kLoraRawUi;
-extern const ModeUi kWisunUi;
 extern const ModeUi kEczasUi;
+extern const ModeUi kWisunUi;
 extern const ModeUi kFpvUi;
 extern const ModeUi kWmbusUi;
 extern const ModeUi kTonesUi;
@@ -135,6 +136,7 @@ extern const ModeUi kFy3MptUi;
 extern const ModeUi kLbjUi;
 extern const ModeUi kKlwUi;
 extern const ModeUi kTdcsUi;
+extern const ModeUi kEsubghzUi;
 extern const ModeUi kHorusUi;
 extern const ModeUi kSitorUi;
 extern const ModeUi kDgpsUi;
@@ -160,7 +162,6 @@ extern const ModeUi kLoraSatUi;
 extern const ModeUi kPactorUi;
 extern const ModeUi kHfuUi[dect2::kHfuKindsAll];
 extern const ModeUi kPactor2Ui, kPactor3Ui, kPactor4Ui;
-extern const ModeUi kEsubghzUi;
 extern const ModeUi kRprUi, kCatsUi, kSidewalkUi;
 extern const ModeUi kRprUi, kCatsUi, kDvbNipUi;
 extern const ModeUi kRprUi, kCatsUi, kLrfhssUi, kAuracastUi;
@@ -278,8 +279,6 @@ const ModeUi* modeUi(int family) {
     case 79: return &kTetrapolUi;
     case 80: return &kElektroUi;
     case 81: return &kLbjUi;
-    case dect2::railway::kKlwFamily: return &kKlwUi;
-    case dect2::railway::kTdcsFamily: return &kTdcsUi;
     case dect2::horus::kFamily: return &kHorusUi;
     case 120: return &kDgpsUi;
     case 127: return &kMpt1327Ui;
@@ -358,8 +357,10 @@ const ModeUi* modeUi(int family) {
     case 83: return &kUatUi;
     case 75: return &kMultitoneUi;
     case 71: return &kLoraRawUi;
-    case 84: return &kWisunUi;
     case 85: return &kEczasUi;
+    case 84: return &kWisunUi;
+    case dect2::railway::kKlwFamily: return &kKlwUi;
+    case dect2::railway::kTdcsFamily: return &kTdcsUi;
     case 101: return &kFpvUi;
     case 86: return &kWmbusUi;
     case 89: return &kTonesUi;
@@ -514,7 +515,6 @@ static std::set<int>& wideFamilies() {
 bool modeSupportsWideChannels(int family) { return family == 27 || family == 35; }   // VDL2, HFDL: the receiver decodes every channel in the capture (setWholeSpan)
 bool modeSupportsWide(int family) { return modeSupportsWideHf(family) || modeSupportsWideChannels(family) || wideFamilies().count(family) > 0; }
 void registerWideMode(int family) { wideFamilies().insert(family); }
-bool wideActive(const App& a) { return (a.wideDecode || a.wideFollow) && modeSupportsWide(a.family) && a.engine.running() && Engine::wideSupported(a.family + 1) && a.rx.standard == a.family + 1; }
 
 bool wideFamOn(const App& a, int f) {
     if (f < 0 || f >= 192) return false;
@@ -530,16 +530,21 @@ void setWideFam(App& a, int f, bool on) {
     if (on) m |= 1ull << (f & 63); else m &= ~(1ull << (f & 63));
 }
 
+bool wideActive(const App& a) {
+    return (a.wideDecode || a.wideFollow) && modeSupportsWide(a.family) && a.engine.running() &&
+           Engine::wideSupported(a.family + 1) && a.rx.standard == a.family + 1;
+}
+
 void wideSync(App& a) {
     static int lastFam = -1; static bool lastOn = false, lastMuted = false; static int lastSel = -1;
     if (a.family != lastFam) {   // the switch is kept per mode
         lastFam = a.family;
         a.wideDecode = wideFamOn(a, a.family);
         a.wideSel = 0; lastSel = -1;
-        if (a.wideFollow) { a.wideFollow = false; a.engine.setWideFollow(false, {}); }   // the follower belongs to the mode left
+        if (a.wideFollow) { a.wideFollow = false; a.engine.setWideFollow(false, {}); }   // the follower belongs to the mode that was left
     }
-    if (a.wideTuningDirty) { a.engine.setWideTuning(a.wideTuning); a.wideTuningDirty = false; }
     const bool on = (a.wideDecode || a.wideFollow) && modeSupportsWide(a.family) && Engine::wideSupported(a.family + 1);
+    if (a.wideTuningDirty) { a.engine.setWideTuning(a.wideTuning); a.wideTuningDirty = false; }
     if (on != lastOn) { a.engine.setWideVoice(on); lastOn = on; a.wideSel = 0; lastSel = -1; }
     if (!on) return;
     if (a.wideSel != lastSel) { a.engine.setWideSelected(a.wideSel); lastSel = a.wideSel; }

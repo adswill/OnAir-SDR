@@ -7,18 +7,18 @@
 // effect when the radio is opened restarts a running receiver. A value set back to its default is dropped, so the driver does what it always did.
 #include "../app.h"
 #include "../ui/ui_common.h"
+#include "dect2/common/thread_name.h"
+#include <atomic>
+#include <mutex>
+#include <set>
+#include <thread>
 #include "dect2/source/converter.h"
 #include "dect2/selfcal/selfcal.h"
 #include "dect2/selfcal/ppmcal.h"
 #include "dect2/source/icom_r8600.h"
-#include "dect2/common/thread_name.h"
 #include "dect2/sweep/station_health.h"
-#include <atomic>
 #include <cmath>
 #include <map>
-#include <mutex>
-#include <set>
-#include <thread>
 
 namespace {
 
@@ -77,16 +77,16 @@ bool settingRow(const RadioSetting& r, std::string& v, bool vertical) {
         break;
     }
     case RadioSetting::Text: {
-        // typed text is taken when the field is left (not at every key), as the numbers are; a password is shown as dots
+        // typed text is taken when the field is left (not at every key)
         static std::map<std::string, std::string> editing;
         auto it = editing.find(r.key);
         const std::string shown = it != editing.end() ? it->second : cur;
-        std::vector<char> buf(512, 0);
-        snprintf(buf.data(), buf.size(), "%s", shown.c_str());
         ImGui::TextDisabled("%s", r.label.c_str());
         if (ImGui::IsItemHovered() && !r.help.empty()) ImGui::SetTooltip("%s", r.help.c_str());
+        char buf[512];
+        snprintf(buf, sizeof buf, "%s", shown.c_str());
         ImGui::SetNextItemWidth(w);
-        if (ImGui::InputText("##v", buf.data(), buf.size(), r.secret ? ImGuiInputTextFlags_Password : 0)) editing[r.key] = buf.data();
+        if (ImGui::InputText("##v", buf, sizeof buf, r.secret ? ImGuiInputTextFlags_Password : 0)) editing[r.key] = buf;
         it = editing.find(r.key);
         if (it != editing.end() && !ImGui::IsItemActive()) {
             if (it->second != cur) { v = it->second; changed = true; }
@@ -610,9 +610,9 @@ static void icomFirmwareUi(App& a) {
 
 void radioSettingsUi(App& a, bool vertical) {
     if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size()) return;
-    DeviceInfo& d = a.devices[a.devIdx];
+    DeviceInfo& d = a.devices[(size_t)a.devIdx];
     if (!d.isRadio()) return;
-    if (d.kind == DeviceInfo::Soapy) soapyLearnRanges(d);   // the driver's settings: known once the radio was opened (a start or the probe below)
+    if (d.kind == DeviceInfo::Soapy) soapyLearnRanges(d);   // the driver's settings are known once the radio was opened
     syncRadioSettings(a);
     int changedN = 0;
     for (const auto& r : d.settings) if (a.tune.radio.count(r.key)) changedN++;
@@ -630,8 +630,8 @@ void radioSettingsUi(App& a, bool vertical) {
         open = ImGui::BeginPopup("##radiosetpop");
     }
     static std::mutex probeMu;
-    static std::set<std::string> probedOk;      // radios where a probe succeeded: do not probe again
-    static std::set<std::string> probedTried;   // radios already tried while the panel stayed open (cleared on close so a failed probe retries next open)
+    static std::set<std::string> probedOk;      // radios where a probe succeeded: never probed again
+    static std::set<std::string> probedTried;   // tried while the panel stayed open; cleared on close so a failed probe retries
     if (!open) { probedTried.clear(); return; }
     bool restart = false, retune = false;
     for (const auto& r : d.settings) {
@@ -681,24 +681,22 @@ void radioSettingsUi(App& a, bool vertical) {
         if (ImGui::InputFloat(tr("dBm offset (dB)"), &off, 0.5f, 5.f, "%+.1f")) setDbmOffset(a, std::max(-200.f, std::min(200.f, off)));
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Added to a level in dBFS to give dBm for this radio: feed a known signal into the antenna port and set the difference. Used when the spectrum shows dBm (Spectrum button on the plot)."));
     }
-    if (d.kind == DeviceInfo::Soapy && d.settings.size() <= 1) {
-        // Probe this SoapySDR device in the background when Radio settings is opened while stopped, so connection and driver
-        // settings (a host, a port, a password) can be edited before Play. A failed probe is retried the next time the panel opens.
+    if (d.kind == DeviceInfo::Soapy && d.settings.size() <= 1) {   // a host, a port or a password can be edited before Play
         static std::atomic<bool> probing{false};
-        const std::string pkey = d.serial.empty() ? d.soapyArgs : d.serial;
-        bool alreadyOk = false;
-        { std::lock_guard<std::mutex> lk(probeMu); alreadyOk = probedOk.count(pkey) > 0; }
-        if (!a.engine.running() && !probing.load() && !alreadyOk && !probedTried.count(pkey)) {
-            probedTried.insert(pkey);
+        const std::string key = d.serial.empty() ? d.soapyArgs : d.serial;
+        bool known;
+        { std::lock_guard<std::mutex> lk(probeMu); known = probedOk.count(key) > 0; }
+        if (!a.engine.running() && !probing.load() && !known && !probedTried.count(key)) {
+            probedTried.insert(key);
             probing = true;
             DeviceInfo copy = d;
-            dect2::namedThread("onair-probe", [copy, pkey] {
-                const bool ok = probeSoapyRanges(copy);
-                if (ok) { std::lock_guard<std::mutex> lk(probeMu); probedOk.insert(pkey); }
+            dect2::namedThread("onair-probe", [copy, key]() {
+                if (probeSoapyRanges(copy)) { std::lock_guard<std::mutex> lk(probeMu); probedOk.insert(key); }
                 probing = false;
             }).detach();
         }
-        ImGui::TextDisabled("%s", probing.load() ? tr("Loading driver settings...") : tr("The driver's own settings show up here\nonce this radio has been started."));
+        if (probing.load()) ImGui::TextDisabled("%s", tr("Loading driver settings..."));
+        else ImGui::TextDisabled("%s", tr("The driver's own settings show up here\nonce this radio has been started."));
     }
     if (vertical) ImGui::TreePop(); else ImGui::EndPopup();
     if (!a.engine.running()) return;   // the next start takes them
