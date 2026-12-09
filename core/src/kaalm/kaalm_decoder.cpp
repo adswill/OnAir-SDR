@@ -25,8 +25,9 @@ struct KaalmDecoder::Impl {
     explicit Impl(kaalm::ProfileId i) : rx(i), id(i) {}
 
     void resampleFeed(const cf32* iq, size_t n) {
-        if (std::fabs(inRate - 48000.0) < 1e-6) { rx.feedBaseband(iq, n); return; }
-        const double step = inRate / 48000.0;   // input samples per output sample
+        const double fsP = (double)rx.profile().sampleRate;
+        if (std::fabs(inRate - fsP) < 1e-6) { rx.feedBaseband(iq, n); return; }
+        const double step = inRate / fsP;   // input samples per output sample
         std::vector<cf32> o;
         o.reserve((size_t)((double)n / step) + 2);
         // pos is measured from `prev` (index 0) so that iq[i] sits at i + 1

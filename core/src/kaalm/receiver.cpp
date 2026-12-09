@@ -41,15 +41,16 @@ struct KaalmReceiver::Impl {
     int frameSamples = 0;
     int aidedPasses = 1;
 
-    explicit Impl(ProfileId id) : p(profileById(id)), oc(ofdmConfigFor(p)) {
+    explicit Impl(ProfileId id) : p(profileById(id)), oc((requireAvailable(p), ofdmConfigFor(p))) {
         stream.reset(new OfdmStream(oc));
         frameSamples = stream->layout().frameSamples();
         const ProfileBudget b = computeBudget(p);
         for (int s = 0; s < p.slots; s++) slots.emplace_back(new SlotRx(p, s, b.slots[s]));
-        const long long m = std::llround(oc.centerHz * 2048.0 / oc.fs);
-        osc.resize(2048);
-        for (int i = 0; i < 2048; i++)
-            osc[i] = std::polar(1.0f, (float)(2.0 * 3.14159265358979323846 * (double)((m * i) % 2048) / 2048.0));
+        const int N = oc.fftSize;
+        const long long m = std::llround(oc.centerHz * (double)N / oc.fs);
+        osc.resize((size_t)N);
+        for (int i = 0; i < N; i++)
+            osc[(size_t)i] = std::polar(1.0f, (float)(2.0 * 3.14159265358979323846 * (double)((m * i) % N) / (double)N));
         st.selectedSlot = sel;
         st.slots.assign(p.slots, KaalmSlotStatus());
         for (auto& s : st.slots) s.levels = p.numLevels;
@@ -230,7 +231,7 @@ void KaalmReceiver::feed(const float* x, size_t n) {
 
 void KaalmReceiver::feedBaseband(const std::complex<float>* iq, size_t n) {
     std::vector<float> x(n);
-    for (size_t i = 0; i < n; i++) x[i] = (iq[i] * p_->osc[(p_->bbCount + i) & 2047]).real();
+    for (size_t i = 0; i < n; i++) x[i] = (iq[i] * p_->osc[(size_t)((p_->bbCount + i) % p_->osc.size())]).real();
     p_->bbCount += n;
     feed(x.data(), n);
 }
