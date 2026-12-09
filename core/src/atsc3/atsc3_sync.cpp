@@ -418,28 +418,31 @@ BootstrapFind findBootstrap(const cf32* x, size_t n, double maxCfo, double cente
         // the window: 4 symbols plus margins on both sides
         const long w0 = (long)pa - 40;
         if (w0 < 0 || (size_t)(w0 + 4 * L + 100) > n) continue;
-        // the hypotheses do not depend on each other: a wide search tries them on a few threads
+        // the hypotheses: the fractional offset plus whole carrier spacings, each tested on its own copy of the window
         std::vector<double> fs;
-        for (int mi = -mMax; mi <= mMax; mi++) if (std::fabs(fFrac + mi * 3000.0) <= maxCfo + 1500) fs.push_back(fFrac + mi * 3000.0);
+        for (int mm = -mMax; mm <= mMax; mm++) {
+            const double f = fFrac + 3000.0 * mm;
+            if (std::fabs(f) <= maxCfo + 1500.0) fs.push_back(f);
+        }
+        const size_t segLen = std::min(n - (size_t)w0, (size_t)(8 * L + 100));
         std::vector<Detection> dets(fs.size());
-        auto test = [&](size_t k) {
-            std::vector<cf32> seg(x + w0, x + std::min(n, (size_t)(w0 + 8 * L + 100)));
-            derotate(seg.data(), seg.size(), fs[k], kFs, (double)w0);
-            // quick test of the hypothesis: the correlation with the first symbol over a few lags and the eight seeds
-            dets[k] = detectBootstrap(seg.data(), seg.size(), seedOnly);
+        std::atomic<size_t> nextHyp{0};
+        auto work = [&] {
+            for (size_t k = nextHyp++; k < fs.size(); k = nextHyp++) {
+                std::vector<cf32> seg(x + w0, x + w0 + segLen);
+                derotate(seg.data(), seg.size(), fs[k], kFs, (double)w0);
+                dets[k] = detectBootstrap(seg.data(), seg.size(), seedOnly);
+            }
         };
-        const int hw = (int)std::thread::hardware_concurrency();
-        const size_t nt = fs.size() > 3 ? (size_t)std::max(1, std::min(8, hw)) : 1;
-        if (nt <= 1) {
-            for (size_t k = 0; k < fs.size(); k++) test(k);
-        } else {
-            std::atomic<size_t> next{0};
-            auto work = [&] { for (size_t k; (k = next++) < fs.size();) test(k); };
+        // more than three hypotheses are spread over threads; the results do not depend on how many
+        const size_t nt = fs.size() > 3 ? std::min<size_t>(8, std::max(1u, std::thread::hardware_concurrency())) : 1;
+        {
             std::vector<std::thread> th;
             for (size_t t = 1; t < std::min(nt, fs.size()); t++) th.emplace_back(dect2::namedThread("onair-a3sync", work));
             work();
             for (auto& t : th) t.join();
         }
+        // the best metric wins; the earlier hypothesis keeps a tie
         for (size_t k = 0; k < fs.size(); k++) {
             const Detection& det = dets[k];
             if (!det.found || det.metric < 0.30f) continue;
@@ -483,21 +486,22 @@ BootstrapFind findBootstrap(const cf32* x, size_t n, double maxCfo, double cente
 
 struct Atsc3Sync::Pool {
     struct Job { long seq; std::vector<cf32> y; Bootstrap bs; bool gapBefore; L1ApInput ap; };
-    struct Done { FrameResult fr; Bootstrap bs; bool gapBefore; };
+    struct Done { FrameResult r; Bootstrap bs; bool gapBefore; };
     Atsc3Receiver* rx;
     std::mutex m;
     std::condition_variable cv, cvSpace;
     std::deque<Job> jobs;
     std::map<long, Done> done;
     long nextSeq = 0, nextCommit = 0;
-    long base = 0;                       // frames the receiver had committed when the pool started: job seq is frame number base + seq
+    long base = 0;   // frames the receiver had committed when the pool was made: job number seq is frame base + seq
     int inflight = 0, maxInflight = 2;
     bool committing = false, stop = false;
     double secDecode = 0;
     std::vector<std::thread> th;
 
-    // no more frames in flight than the receiver's decode plan looks back (Atsc3Receiver::decodePlan)
-    Pool(Atsc3Receiver* r, int n) : rx(r), base(r->framesCommitted()), maxInflight(std::min(2 * n, Atsc3Receiver::kPlanLag)) {
+    Pool(Atsc3Receiver* r, int n) : rx(r), base(r->framesCommitted()) {
+        // never more frames in flight than the receiver's plans reach back
+        maxInflight = std::max(1, std::min(2 * n, Atsc3Receiver::kPlanLag));
         for (int i = 0; i < n; i++) th.emplace_back(dect2::namedThread("onair-a3sync", [this] { run(); }));
     }
     ~Pool() {
@@ -545,8 +549,8 @@ struct Atsc3Sync::Pool {
                 lk.unlock();
                 {
                     DECT2_STAGE("a3.upper");
-                    if (c.gapBefore) rx->lostSamples();   // in the order of the frames: the ones before the gap are committed first
-                    rx->commitFrame(c.fr, c.bs);
+                    if (c.gapBefore) rx->lostSamples();
+                    rx->commitFrame(c.r, c.bs);
                 }
                 lk.lock();
                 inflight--;
@@ -580,21 +584,21 @@ void Atsc3Sync::push(const cf32* x, size_t n) {
 
 void Atsc3Sync::skip(size_t n) {
     if (n == 0) return;
-    // stream indices go on counting the lost samples, so the place of the next bootstrap is still known after the gap
-    const long gapEnd = rawStart_ + (long)raw_.size() + (long)n;
+    // what is buffered is dropped, and the stream index moves past it and past the lost samples
+    rawStart_ += (long)raw_.size() + (long)n;
     raw_.clear();
-    rawStart_ = gapEnd;
-    locked_ = false;          // a frame the gap cuts would decode to nothing, at the full cost of failing
+    locked_ = false;
     frameSamples_ = 0;
-    predNext_ = -1;           // the clock is not measured across the gap
-    long from = gapEnd;
-    if (haveHint_ && period_ > 0) {   // frames follow each other: the first bootstrap after the gap, a little early for the clock error
-        const double k = std::ceil(((double)gapEnd - bsExact_) / period_);
-        from = std::max(gapEnd, (long)std::floor(bsExact_ + k * period_ - rate_ * 0.002));
+    predNext_ = -1;
+    gap_ = true;
+    searchFrom_ = rawStart_;
+    if (haveHint_ && period_ > 0) {
+        // the bootstraps keep their rhythm: the first one expected at or after the end of the gap (less 2 ms)
+        const double k = std::ceil(((double)(rawStart_ - (long)(rate_ * 0.002)) - bsExact_) / period_);
+        const double expected = bsExact_ + std::max(1.0, k) * period_;
+        searchFrom_ = std::max(rawStart_, (long)expected);
     }
-    searchFrom_ = from;
-    gapBefore_ = true;
-    DIAG_DEBUG_EVERY(731958, 10.0, "%.2f s of ATSC 3.0 samples were lost, so the frame they cut is skipped and the next bootstrap is searched %.0f ms after the gap.", n / rate_, (from - gapEnd) * 1e3 / rate_);
+    DIAG_DEBUG_EVERY(731958, 10.0, "%zu ATSC 3.0 samples were lost, so what was buffered is dropped and the next bootstrap is searched after the gap.", n);
 }
 
 namespace {
@@ -617,20 +621,23 @@ bool Atsc3Sync::search() {
     // otherwise lose an edge in the resampler. Without a hint the centre comes from the spectrum.
     std::vector<cf32> seg(raw_.begin() + (from - rawStart_), raw_.begin() + (from - rawStart_) + take);
     if (!haveHint_) coarse_ = centreOfChannel(seg.data(), seg.size());
-    // the spectrum's centre can be off the true one (a radio filter that cuts into one edge of the channel moves it by a hundred kHz): without a
-    // hint the search also tries the middle of the band when the centre it found gives nothing
-    double pre = haveHint_ ? cfo_ : coarse_;
-    BootstrapFind bf;
-    for (int attempt = 0; attempt < 2; attempt++) {
+    st_.searches++;
+    // one attempt with the offset removed and the bootstrap searched within `range` of it
+    auto attempt = [&](double pre, double range) {
         std::vector<cf32> y;
         resampleExactRot(seg.data(), seg.size(), rate, kBootstrapRate, y, pre, (double)from);
-        if (attempt == 0) st_.searches++;
-        bf = haveHint_ ? findBootstrap(y.data(), y.size(), 2500.0, 0.0, bs_.minorVersion) : findBootstrap(y.data(), y.size(), 20000.0);
-        if (bf.found && bf.det.valid) break;
-        if (haveHint_ || attempt > 0 || std::fabs(coarse_) < 15000.0) break;
-        pre = 0.0;
+        BootstrapFind r = findBootstrap(y.data(), y.size(), range);
+        r.cfoHz += pre;   // the reported offset includes what was removed
+        return r;
+    };
+    BootstrapFind bf;
+    if (haveHint_) {
+        bf = attempt(cfo_, 2500.0);
+    } else {
+        bf = attempt(coarse_, 20000.0);
+        // a filter that cuts one edge of the channel skews the estimate of its centre: try once more around zero
+        if ((!bf.found || !bf.det.valid) && std::fabs(coarse_) >= 15000.0) bf = attempt(0.0, 20000.0);
     }
-    bf.cfoHz += pre;
     if (haveHint_ && !bf.found && ++hintMisses_ > 100) {   // lost: search widely again
         DIAG_DEBUG(418626, "No ATSC 3.0 bootstrap was found at the predicted position for 100 searches in a row, so the receiver lost frame timing and searches the whole capture again.");
         haveHint_ = false;
@@ -764,8 +771,10 @@ bool Atsc3Sync::cutFrame() {
     // 2. the whole frame: carrier offset removed at the radio's rate, then the rate converted to the frame's
     std::vector<cf32> y;
     resampleExactRot(raw_.data() + (frameStart_ - rawStart_), (size_t)(frameSamples_ + 16), rate, frameRate, y, cfo_, (double)frameStart_);
-    const bool gap = gapBefore_;
-    gapBefore_ = false;
+    const bool gap = gap_;
+    // the next search starts shortly before this frame's end: the signalled minimum time to the next frame is not a bound (real captures
+    // signal 250 ms and repeat every 242.7 ms)
+    const long next = frameStart_ + frameSamples_ - (long)(rate_ * 0.0005);
     if (pool_) {
         pool_->submit(std::move(y), bs_, gap, curAp_);
         st_.frames++;
@@ -776,10 +785,7 @@ bool Atsc3Sync::cutFrame() {
         st_.secDecode += std::chrono::duration<double>(std::chrono::steady_clock::now() - td).count();
         if (ok) { st_.frames++; missed_ = 0; } else missed_++;
     }
-    // the next bootstrap comes when this frame is over. The signalled minimum time to the next frame is not a lower bound to trust: a327hbr.cfile
-    // signals 250 ms but sends a frame every 242.7 ms, and searching from 250 ms skipped every second frame (and with it the FEC block that
-    // straddles the two)
-    long next = frameStart_ + frameSamples_ - (long)(rate * 0.0005);
+    gap_ = false;
     searchFrom_ = next;
     predNext_ = bsExact_ + bs_.numSymbols * 3072 / kBootstrapRate * rate + frameExact_;   // frames follow each other without a gap: the next bootstrap starts here
     period_ = predNext_ - bsExact_;
