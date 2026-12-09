@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 using namespace dect2::kaalm;
 
@@ -64,7 +65,9 @@ int main() {
                         {"moderate", true, 0}, {"moderate +50ppm", true, 50}, {"moderate -100ppm", true, -100}};
     printf("level thresholds (dB band SNR, >=95%% of %d superframes; design moderate 11/19/26)\n", SF);
     printf("%-18s | aided off: L0  L1  L2 | aided on: L0  L1  L2\n", "channel");
+    const char* only = std::getenv("KAALM_CFG");   // run only the rows whose name contains this text
     for (const Cfg& cf : cfgs) {
+        if (only && std::string(cf.name).find(only) == std::string::npos) continue;
         printf("%-18s |", cf.name);
         for (int aided = 0; aided <= 1; aided++) {
             double th[kMaxLevels];
