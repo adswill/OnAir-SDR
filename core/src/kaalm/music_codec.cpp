@@ -60,18 +60,24 @@ struct Io {
     }
 };
 
-void codeEnergies(Io& io, int nb, int* en) {
+// Band energies as steps from the previous band; with ref (the M energies, for S) the steps are taken on the difference
+// to ref, which is flat for a panned source. The first value is 6 raw bits (offset by 32 against ref).
+void codeEnergies(Io& io, int nb, int* en, const int* ref = nullptr) {
     AdaptiveModel m[3];
     for (auto& x : m) x = AdaptiveModel(21, 0.55, 10);
-    en[0] = io.bits(en[0], 6);
+    int v[kMaxBands];
+    for (int b = 0; b < nb; b++) v[b] = en[b] - (ref ? ref[b] - 0 : 0);
+    v[0] = io.bits(v[0] + (ref ? 32 : 0), 6) - (ref ? 32 : 0);
     int ctx = 1;
     for (int b = 1; b < nb; b++) {
-        const int s = io.sym(m[ctx], en[b] - en[b - 1] + 10);
-        en[b] = en[b - 1] + s - 10;
+        const int s = io.sym(m[ctx], v[b] - v[b - 1] + 10);
+        v[b] = v[b - 1] + s - 10;
         ctx = s < 10 ? 0 : s == 10 ? 1 : 2;
     }
+    for (int b = 0; b < nb; b++) en[b] = v[b] + (ref ? ref[b] : 0);
 }
 
+const int kCueGroup = 4;  // high bands share one correlation cue per this many bands
 void codePred(Io& io, int nb0, int* alpha) {
     AdaptiveModel m[3];
     for (auto& x : m) x = AdaptiveModel(17, 0.5, 8);
@@ -140,8 +146,8 @@ void codeLayer(Io& io, const Layout& L, int k, GroupParams& g) {
         g.shortF[1] = io.bits(g.shortF[1], 1);
         codeEnergies(io, L.nb, g.energy[0]);
     } else if (k == 1 && L.C == 2) {  // the stereo layer: S energies, M/S prediction, S residual only
-        codeEnergies(io, L.nb, g.energy[1]);
-        codePred(io, L.pi.layerHiBand[0], g.alpha);
+        codeEnergies(io, L.nb, g.energy[1], g.energy[0]);
+        codePred(io, L.pi.layerHiBand[0] + (L.nb - L.pi.layerHiBand[0] + kCueGroup - 1) / kCueGroup, g.alpha);
     }
     g.q[k] = io.bits(g.q[k], 6);
     const int chmin = (k == 1 && L.C == 2) ? 1 : 0, chmax = k == 0 ? 1 : L.C;
@@ -259,16 +265,34 @@ std::vector<std::vector<Packet>> Encoder::encode(const std::vector<float>& pcm) 
                         }
                     gp.alpha[b] = mm > 0 ? std::max(-8, std::min(8, (int)std::lround(8.0 * sm / mm))) : 0;
                 }
+                for (int j = 0; hb0 + j * kCueGroup < L.nb; j++) {  // above layer 0: a correlation cue (-4..4 = -1..1) per group of bands
+                    double sm = 0, mm = 0, ss = 0;
+                    for (int b = hb0 + j * kCueGroup; b < std::min(L.nb, hb0 + (j + 1) * kCueGroup); b++)
+                        for (int blk = 0; blk < 2; blk++)
+                            for (int i = edge[b]; i < edge[b + 1]; i++) {
+                                const double m0 = spec[(size_t)blk * n + i], s0 = spec[((size_t)1 * 2 + blk) * n + i];
+                                sm += s0 * m0; mm += m0 * m0; ss += s0 * s0;
+                            }
+                    gp.alpha[hb0 + j] = mm > 0 && ss > 0 ? std::max(-4, std::min(4, (int)std::lround(4.0 * sm / std::sqrt(mm * ss)))) : 0;
+                }
                 // the side information alone must fit the layer: give up detail until it does
-                int fullE[kMaxBands];
-                std::copy(gp.energy[1], gp.energy[1] + kMaxBands, fullE);
+                int fullE[kMaxBands];  // S energies as differences to M, steps limited to +-10
+                for (int b = 0; b < L.nb; b++) {
+                    int v = gp.energy[1][b] - gp.energy[0][b];
+                    if (b > 0) v = std::max(fullE[b - 1] - 10, std::min(fullE[b - 1] + 10, v));
+                    fullE[b] = v;
+                }
+                for (int b = 0; b < L.nb; b++) gp.energy[1][b] = gp.energy[0][b] + fullE[b];
                 for (int lvl = 0; lvl < 4; lvl++) {
                     if (lvl >= 1) std::fill(gp.alpha, gp.alpha + kMaxBands, 0);
                     if (lvl >= 2) {  // smoother S energies: delta limited to +-2 (lvl 2) or none (lvl 3)
                         const int lim = lvl == 2 ? 2 : 0;
-                        gp.energy[1][0] = lvl == 3 ? fullE[0] : fullE[0];
-                        for (int b = 1; b < L.nb; b++)
-                            gp.energy[1][b] = std::max(gp.energy[1][b - 1] - lim, std::min(gp.energy[1][b - 1] + lim, fullE[b]));
+                        int v = fullE[0];
+                        gp.energy[1][0] = gp.energy[0][0] + v;
+                        for (int b = 1; b < L.nb; b++) {
+                            v = std::max(v - lim, std::min(v + lim, fullE[b]));
+                            gp.energy[1][b] = gp.energy[0][b] + v;
+                        }
                     }
                     gp.q[1] = 63;
                     RangeEncoder re;
@@ -437,6 +461,7 @@ void Decoder::decodeGroup(const std::vector<Packet>& layers, std::vector<float>&
     const bool haveS = C == 2 && present[1];
     if (haveS)
         for (int k = 1; k < cnt; k++) sUse[k] = present[k];
+    std::vector<std::vector<double>> mUnit(2, std::vector<double>(n, 0.0));  // unit noise M was filled with, for S to correlate with
     for (int c = 0; c < C; c++) {
         if (c == 1 && !haveS) continue;  // stereo layer missing: output is mono
         const std::vector<char>& use = c == 0 ? mUse : sUse;
@@ -456,9 +481,23 @@ void Decoder::decodeGroup(const std::vector<Packet>& layers, std::vector<float>&
                 }
             }
             const double rms = energyRms(g.energy[c][b]), width = up - lo;
+            // correlation of the S noise with the M noise: sent above layer 0, implied by the predictor below it
+            double beta = 0;
+            if (c == 1) {
+                const int hb0 = L.pi.layerHiBand[0];
+                if (b < hb0) beta = g.alpha[b] / 8.0 * energyRms(g.energy[0][b]) / rms;
+                else beta = g.alpha[hb0 + (b - hb0) / kCueGroup] / 4.0;
+                beta = std::max(-1.0, std::min(1.0, beta));
+            }
+            const double beta2 = std::sqrt(1.0 - beta * beta);
+            auto fillNoise = [&](int blk, int i) {
+                const double u = d.noise();
+                if (c == 0) { mUnit[blk][i] = u; return u; }
+                return beta * mUnit[blk][i] + beta2 * u;
+            };
             if (lastLayer < 0) {  // high band: noise at the coded energy
                 for (int blk = 0; blk < 2; blk++)
-                    for (int i = lo; i < up; i++) spec[blk][c][i] = d.noise() * rms * noiseGain;
+                    for (int i = lo; i < up; i++) spec[blk][c][i] = fillNoise(blk, i) * rms * noiseGain;
                 continue;
             }
             double coded = 0;
@@ -473,7 +512,7 @@ void Decoder::decodeGroup(const std::vector<Packet>& layers, std::vector<float>&
             const double a = std::min(std::sqrt(std::max(0.0, target - coded) / zeros), 0.3 * stepOf(g.q[lastLayer]));
             for (int blk = 0; blk < 2; blk++)
                 for (int i = lo; i < up; i++)
-                    if (spec[blk][c][i] == 0.0) spec[blk][c][i] = d.noise() * a;
+                    if (spec[blk][c][i] == 0.0) spec[blk][c][i] = fillNoise(blk, i) * a;
         }
     }
     for (int c = 0; c < C; c++) d.last[c] = spec[1][c];

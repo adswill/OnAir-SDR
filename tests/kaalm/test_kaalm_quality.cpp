@@ -126,6 +126,12 @@ static void runCase(const char* name, const Config& c, const Pcm& in, bool stric
 }
 
 // level of each channel (rms) of a decoded stereo signal
+// correlation coefficient between the channels of a stereo signal
+static double lrCorr(const Pcm& p) {
+    double ll = 0, rr = 0, lr = 0;
+    for (size_t i = 0; i + 1 < p.size(); i += 2) { ll += (double)p[i] * p[i]; rr += (double)p[i + 1] * p[i + 1]; lr += (double)p[i] * p[i + 1]; }
+    return lr / std::sqrt(ll * rr + 1e-30);
+}
 static void levels(const Pcm& p, double& l, double& r) {
     double a = 0, b = 0;
     for (size_t i = 0; i + 1 < p.size(); i += 2) { a += (double)p[i] * p[i]; b += (double)p[i + 1] * p[i + 1]; }
@@ -179,8 +185,14 @@ int main() {
             const double ild_in = 20 * std::log10(il / ir), ild_full = 20 * std::log10(fl / fr), ild_mono = 20 * std::log10(ml / mr);
             std::printf("stereo %-22s ILD in %5.2f dB, all layers %5.2f dB, stereo layer dropped %5.2f dB\n", s.name, ild_in, ild_full, ild_mono);
             CHECK(std::fabs(ild_mono) < 0.3, "%s: dropped stereo layer must be mono (ILD %.2f)", s.name, ild_mono);
+            // Noise-like content at ~10 dB SNR: the coding error is level-neutral between the channels, which pulls the ILD of a
+            // panned source toward 0 dB by about 1.5 dB; the stereo cues (S energy steps relative to M, noise correlation) keep
+            // it from being worse (it was 2.1 dB off with independent M/S noise fill). Tonal and uncorrelated cases stay tight.
             const bool noisy = s.name[0] == 'c';
-            CHECK(std::fabs(ild_full - ild_in) < (noisy ? 2.5 : 1.5), "%s: ILD not preserved (%.2f vs %.2f)", s.name, ild_full, ild_in);
+            const double cin = lrCorr(s.p), cout = lrCorr(full);
+            std::printf("stereo %-22s L/R correlation in %.3f, decoded %.3f\n", s.name, cin, cout);
+            CHECK(std::fabs(ild_full - ild_in) < (noisy ? 1.7 : 0.5), "%s: ILD not preserved (%.2f vs %.2f)", s.name, ild_full, ild_in);
+            if (noisy) CHECK(cout > 0.9, "%s: decoded channels decorrelated (%.3f)", s.name, cout);
             for (int L = 0; L <= enc.info().numLayers; L++) {  // every prefix decodes, right length, finite
                 dec(c, gr, L, N, pre);
                 bool fin = pre.size() == s.p.size();
