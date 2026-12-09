@@ -100,7 +100,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.quality = k.audioLayersOk <= 0 ? "" : k.audioLayersOk <= 1 ? "Mono" : k.audioLayersOk >= k.audioLayersTotal ? "Full quality" : "Stereo";
         v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.level = k.level;
         v.selected = k.selected;
-        if (k.slots > 1) for (int i = 0; i < k.slots; i++) v.stations.push_back({k.slotInfo[(size_t)i].name});
+        if (k.slots > 1) for (int i = 0; i < k.slots; i++) v.stations.push_back({k.slotInfo[(size_t)i].name, k.slotInfo[(size_t)i].controlOk});
         v.pictures = k.pictures; v.pictureSeq = k.pictureSeq + (uint64_t)m.active * 1000000ull;
         v.recording = k.recording; v.recordPath = k.recordPath;
     } else if (m.active == 0 && m.lostFor <= kHoldLost) {

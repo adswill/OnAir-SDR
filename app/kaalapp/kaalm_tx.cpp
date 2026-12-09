@@ -183,6 +183,13 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             dect2::kaalm::StationMetadata meta = c.meta;
             if (c.nowPlayingFn) meta.nowPlaying = c.nowPlayingFn();
             g.setMetadata(meta);
+            for (int i = 0; i < prof.slots; i++) {   // each slot's control stream carries that slot's own station name, callsign and now-playing text
+                dect2::kaalm::StationMetadata m = meta;
+                if (!c.slot[i].name.empty()) m.stationName = c.slot[i].name;
+                if (!c.slot[i].callsign.empty()) m.callsign = c.slot[i].callsign;
+                if (c.slot[i].nowPlayingFn) m.nowPlaying = c.slot[i].nowPlayingFn();
+                g.setSlotMetadata(i, m);
+            }
             g.setUtcStart(utc0 + (uint32_t)elapsed);
             { std::lock_guard<std::mutex> l(mu_); g.setPictures(pics_); }
             Segment seg;

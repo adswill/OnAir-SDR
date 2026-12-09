@@ -39,6 +39,7 @@ private:
 struct KaalmSlotConfig {
     std::shared_ptr<IAudioSource> source;   // null: the slot is silent
     std::string name, callsign;
+    std::function<std::string()> nowPlayingFn;   // when set, asked once per segment for this slot's now-playing text (slot 0 falls back to KaalmTxConfig::nowPlayingFn)
     std::function<std::string()> nameFn;   // when set, asked once per segment for the service name (it follows the current track); else `name`
 };
 

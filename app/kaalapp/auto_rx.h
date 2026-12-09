@@ -14,7 +14,7 @@ namespace kaalapp {
 
 enum class AutoKind { Searching, VoiceData, Music };
 
-struct AutoStationTab { std::string name; };
+struct AutoStationTab { std::string name; bool live = false; };   // live: the slot's control block is decoded (it has audio)
 
 struct AutoView {
     AutoKind kind = AutoKind::Searching;
