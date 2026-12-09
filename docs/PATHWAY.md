@@ -2861,3 +2861,7 @@ DAB/DVB character table regenerated from TS 101 756 and the DVB-T constellation 
 ## 2026-12-09: channelised voice dial
 
 Channelised-voice modes draw a thin dial line instead of a shaded box, a spectrum click selects the channel under it, and picking a channel updates the frequency display.
+
+## 2026-12-09: video generator engine
+
+Video generator interface, hub queue, mux, sound sink and generator engine written anew; video generator tests pass on Linux.
