@@ -8,6 +8,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#if defined(DECT2_X86_DISPATCH)
+#include <immintrin.h>
+#endif
 #if defined(__ARM_NEON) && !defined(DECT2_NO_SIMD)
 #include <arm_neon.h>
 #include <cstdint>
@@ -358,7 +361,15 @@ DECT2_SIMD_MEMBER_BODY bool LdpcCode::decodeQ8Body(const std::vector<float>& llr
     // the two-minimum correction (boxCorrectMin1) in the units of the scaled values: g[t] = scale * log(1 + e^-(t / scale))
     int g[256] = {0};
     if (boxCorr) for (int t = 0; t < 256; t++) g[t] = (int)std::lround(scale * std::log1p(std::exp(-(double)t / scale)));
-    std::vector<int8_t> inf((size_t)G * Z), par((size_t)q * (Z + 1));
+    struct Q8Scratch {
+        std::vector<int8_t> inf, par, msg, L;
+        std::vector<size_t> base;
+    };
+    thread_local Q8Scratch sc;
+    sc.inf.resize((size_t)G * Z);
+    sc.par.resize((size_t)q * (Z + 1));
+    auto& inf = sc.inf;
+    auto& par = sc.par;
     auto P = [&](int r) { return par.data() + (size_t)r * (Z + 1) + 1; };
     for (int i = 0; i < G * Z; i++) inf[(size_t)i] = quant(llr[(size_t)i]);
     for (int r = 0; r < q; r++) {
@@ -366,27 +377,36 @@ DECT2_SIMD_MEMBER_BODY bool LdpcCode::decodeQ8Body(const std::vector<float>& llr
         p[-1] = kQMax;
         for (int m = 0; m < Z; m++) p[m] = quant(llr[(size_t)(k_ + r + q * m)]);
     }
-    std::vector<size_t> base((size_t)q + 1, 0);
-    for (int r = 0; r < q; r++) base[(size_t)r + 1] = base[(size_t)r] + (layers_[(size_t)r].size() + 2) * Z;
-    std::vector<int8_t> msg(base[(size_t)q], 0);
-    std::vector<int8_t> L, inc, min1(Z), min2(Z), idx1(Z), sg(Z);
+    sc.base.resize((size_t)q + 1);
+    auto& base = sc.base;
+    base[0] = 0;
+    size_t maxNc = 0;
+    for (int r = 0; r < q; r++) {
+        const size_t nc = layers_[(size_t)r].size() + 2;
+        if (nc > maxNc) maxNc = nc;
+        base[(size_t)r + 1] = base[(size_t)r] + nc * Z;
+    }
+    sc.msg.assign(base[(size_t)q], 0);
+    if (sc.L.size() < maxNc * Z) sc.L.resize(maxNc * Z);
+    auto& msg = sc.msg;
+    auto& L = sc.L;
+    alignas(64) int8_t inc[Z], min1[Z], min2[Z], idx1[Z], sg[Z], acc[Z];
     int it = 0, bad = 0;
     bool ok = false;
     // checks that fail, layer by layer (the 360 checks of a layer together: the sign bits of its variables, rotated, xor-ed); `all` false stops at the first
-    std::vector<int8_t> acc(Z);
     auto syndrome = [&](bool all) {
         int n = 0;
         for (int r = 0; r < q; r++) {
             const auto& cn = layers_[(size_t)r];
-            std::copy(P(r), P(r) + Z, acc.begin());
-            if (r > 0) q8Xor(acc.data(), P(r - 1), Z);
-            else { q8Xor(acc.data() + 1, P(q - 1), Z - 1); }
+            std::copy_n(P(r), Z, acc);
+            if (r > 0) q8Xor(acc, P(r - 1), Z);
+            else { q8Xor(acc + 1, P(q - 1), Z - 1); }
             for (const auto& c : cn) {
                 const int8_t* src = inf.data() + (size_t)c.group * Z;
-                q8Xor(acc.data() + c.shift, src, Z - c.shift);
-                q8Xor(acc.data(), src + (Z - c.shift), c.shift);
+                q8Xor(acc + c.shift, src, Z - c.shift);
+                q8Xor(acc, src + (Z - c.shift), c.shift);
             }
-            for (int m = 0; m < Z; m++) n += acc[(size_t)m] < 0;
+            for (int m = 0; m < Z; m++) n += acc[m] < 0;
             if (n && !all) return n;
         }
         return n;
@@ -395,8 +415,6 @@ DECT2_SIMD_MEMBER_BODY bool LdpcCode::decodeQ8Body(const std::vector<float>& llr
         for (int r = 0; r < q; r++) {
             const auto& cn = layers_[(size_t)r];
             const int nc = (int)cn.size() + 2;
-            L.assign((size_t)nc * Z, 0);
-            inc.assign((size_t)nc * Z, 0);
             int8_t* mr = msg.data() + base[(size_t)r];
             for (int j = 0; j < nc; j++) {
                 int8_t* Lj = L.data() + (size_t)j * Z;
@@ -411,25 +429,24 @@ DECT2_SIMD_MEMBER_BODY bool LdpcCode::decodeQ8Body(const std::vector<float>& llr
                     for (int m = 0; m < Z; m++) Lj[m] = (int8_t)(src[m] - mj[m]);
                 }
             }
-            for (int m = 0; m < Z; m++) { min1[(size_t)m] = 127; min2[(size_t)m] = 127; idx1[(size_t)m] = -1; sg[(size_t)m] = 0; }
-            for (int j = 0; j < nc; j++) q8Accumulate(L.data() + (size_t)j * Z, min1.data(), min2.data(), idx1.data(), sg.data(), (int8_t)j, Z);
+            for (int m = 0; m < Z; m++) { min1[m] = 127; min2[m] = 127; idx1[m] = -1; sg[m] = 0; }
+            for (int j = 0; j < nc; j++) q8Accumulate(L.data() + (size_t)j * Z, min1, min2, idx1, sg, (int8_t)j, Z);
             if (boxCorr)
                 for (int m = 0; m < Z; m++) {
-                    const int x = min1[(size_t)m], y = min2[(size_t)m];
+                    const int x = min1[m], y = min2[m];
                     const int c = x + g[(x + y) & 255] - g[(y - x) & 255];
-                    min1[(size_t)m] = (int8_t)(c > 0 ? c : 0);
+                    min1[m] = (int8_t)(c > 0 ? c : 0);
                 }
             for (int j = 0; j < nc; j++) {
-                int8_t* incj = inc.data() + (size_t)j * Z;
-                q8Apply(L.data() + (size_t)j * Z, mr + (size_t)j * Z, incj, min1.data(), min2.data(), idx1.data(), sg.data(), (int8_t)j, Z, k32);
+                q8Apply(L.data() + (size_t)j * Z, mr + (size_t)j * Z, inc, min1, min2, idx1, sg, (int8_t)j, Z, k32);
                 if (j < (int)cn.size()) {
                     int8_t* dst = inf.data() + (size_t)cn[(size_t)j].group * Z;
                     const int s = cn[(size_t)j].shift;
-                    q8Add(dst, incj + s, Z - s);
-                    q8Add(dst + (Z - s), incj, s);
+                    q8Add(dst, inc + s, Z - s);
+                    q8Add(dst + (Z - s), inc, s);
                 } else {
                     int8_t* dst = (j == (int)cn.size()) ? P(r) : (r > 0 ? P(r - 1) : P(q - 1) - 1);
-                    q8Add(dst, incj, Z);
+                    q8Add(dst, inc, Z);
                 }
             }
             P(q - 1)[-1] = kQMax;
@@ -448,21 +465,251 @@ DECT2_SIMD_MEMBER_BODY bool LdpcCode::decodeQ8Body(const std::vector<float>& llr
 }
 
 #if defined(DECT2_X86_DISPATCH)
+namespace {
+static bool cpuHasAvx512bw() {
+    static const bool v = [] {
+        const char* o = getenv("ONAIR_SIMD");
+        if (o && (!strcmp(o, "avx2") || !strcmp(o, "sse4") || !strcmp(o, "sse2") || !strcmp(o, "off"))) return false;
+        __builtin_cpu_init();
+        return __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512vl");
+    }();
+    return v;
+}
+
+#define DECT2_AVX512_TARGET __attribute__((target("avx512f,avx512bw,avx512vl")))
+
+DECT2_AVX512_TARGET static inline void q8Sub512(int8_t* __restrict dst, const int8_t* __restrict src, const int8_t* __restrict mj, int n) {
+    int m = 0;
+    for (; m + 64 <= n; m += 64) {
+        __m512i s = _mm512_loadu_si512(src + m);
+        __m512i v = _mm512_loadu_si512(mj + m);
+        _mm512_storeu_si512(dst + m, _mm512_sub_epi8(s, v));
+    }
+    if (m < n) {
+        __mmask64 km = (~0ULL) >> (64 - (n - m));
+        __m512i s = _mm512_maskz_loadu_epi8(km, src + m);
+        __m512i v = _mm512_maskz_loadu_epi8(km, mj + m);
+        _mm512_mask_storeu_epi8(dst + m, km, _mm512_sub_epi8(s, v));
+    }
+}
+
+DECT2_AVX512_TARGET static inline void q8Xor512(int8_t* __restrict dst, const int8_t* __restrict src, int n) {
+    int m = 0;
+    for (; m + 64 <= n; m += 64) {
+        __m512i d = _mm512_loadu_si512(dst + m);
+        __m512i s = _mm512_loadu_si512(src + m);
+        _mm512_storeu_si512(dst + m, _mm512_xor_si512(d, s));
+    }
+    if (m < n) {
+        __mmask64 km = (~0ULL) >> (64 - (n - m));
+        __m512i d = _mm512_maskz_loadu_epi8(km, dst + m);
+        __m512i s = _mm512_maskz_loadu_epi8(km, src + m);
+        _mm512_mask_storeu_epi8(dst + m, km, _mm512_xor_si512(d, s));
+    }
+}
+
+DECT2_AVX512_TARGET static inline void q8Add512(int8_t* __restrict dst, const int8_t* __restrict inc, int n) {
+    const __m512i vMax = _mm512_set1_epi8(kQMax);
+    const __m512i vMin = _mm512_set1_epi8(-kQMax);
+    int m = 0;
+    for (; m + 64 <= n; m += 64) {
+        __m512i d = _mm512_loadu_si512(dst + m);
+        __m512i i = _mm512_loadu_si512(inc + m);
+        __m512i v = _mm512_adds_epi8(d, i);
+        v = _mm512_max_epi8(vMin, _mm512_min_epi8(vMax, v));
+        _mm512_storeu_si512(dst + m, v);
+    }
+    if (m < n) {
+        __mmask64 km = (~0ULL) >> (64 - (n - m));
+        __m512i d = _mm512_maskz_loadu_epi8(km, dst + m);
+        __m512i i = _mm512_maskz_loadu_epi8(km, inc + m);
+        __m512i v = _mm512_adds_epi8(d, i);
+        v = _mm512_max_epi8(vMin, _mm512_min_epi8(vMax, v));
+        _mm512_mask_storeu_epi8(dst + m, km, v);
+    }
+}
+
+DECT2_AVX512_TARGET static inline int q8Syndrome512(int q, const std::vector<std::vector<LdpcCode::Conn>>& layers,
+                                                    const int8_t* inf, const int8_t* par, int8_t* acc, bool all) {
+    constexpr int Z = 360;
+    constexpr uint64_t kTail40 = (1ULL << 40) - 1;
+    auto P = [&](int r) { return par + (size_t)r * (Z + 1) + 1; };
+    int cnt = 0;
+    for (int r = 0; r < q; r++) {
+        const auto& cn = layers[(size_t)r];
+        std::copy_n(P(r), Z, acc);
+        if (r > 0) q8Xor512(acc, P(r - 1), Z);
+        else q8Xor512(acc + 1, P(q - 1), Z - 1);
+        for (const auto& c : cn) {
+            const int8_t* src = inf + (size_t)c.group * Z;
+            q8Xor512(acc + c.shift, src, Z - c.shift);
+            q8Xor512(acc, src + (Z - c.shift), c.shift);
+        }
+        for (int m = 0; m < 320; m += 64) cnt += __builtin_popcountll(_mm512_movepi8_mask(_mm512_load_si512(acc + m)));
+        cnt += __builtin_popcountll(_mm512_movepi8_mask(_mm512_load_si512(acc + 320)) & kTail40);
+        if (cnt && !all) return cnt;
+    }
+    return cnt;
+}
+
+// 64-byte aligned stride (384 = 6 * 64) for Z = 360 so inner accumulate/apply loops have zero tail masking
+DECT2_AVX512_TARGET static bool decodeQ8Avx512(int q, int G, int n, int k, const std::vector<std::vector<LdpcCode::Conn>>& layers,
+                                              const std::vector<float>& llr, int maxIter, std::vector<uint8_t>& hard,
+                                              int* iters, float alpha, int* unsat, bool boxCorr) {
+    constexpr int Z = 360, S = 384;
+    const int k32 = std::max(16, std::min(26, (int)std::lround(alpha * 32.f)));
+    float sum = 0;
+    for (int i = 0; i < n; i++) sum += std::fabs(llr[(size_t)i]);
+    const float scale = sum > 0 ? 16.f * (float)n / sum : 1.f;
+    auto quant = [&](float v) { const float t = std::nearbyint(v * scale); return (int8_t)(t > kQMsg ? kQMsg : (t < -kQMsg ? -kQMsg : t)); };
+    int g[256] = {0};
+    if (boxCorr) for (int t = 0; t < 256; t++) g[t] = (int)std::lround(scale * std::log1p(std::exp(-(double)t / scale)));
+
+    struct Scratch512 {
+        std::vector<int8_t> inf, par, msg, L;
+        std::vector<size_t> base;
+    };
+    thread_local Scratch512 sc;
+    sc.inf.resize((size_t)G * Z);
+    sc.par.resize((size_t)q * (Z + 1));
+    auto& inf = sc.inf;
+    auto& par = sc.par;
+    auto P = [&](int r) { return par.data() + (size_t)r * (Z + 1) + 1; };
+    for (int i = 0; i < G * Z; i++) inf[(size_t)i] = quant(llr[(size_t)i]);
+    for (int r = 0; r < q; r++) {
+        int8_t* p = P(r);
+        p[-1] = kQMax;
+        for (int m = 0; m < Z; m++) p[m] = quant(llr[(size_t)(k + r + q * m)]);
+    }
+    sc.base.resize((size_t)q + 1);
+    auto& base = sc.base;
+    base[0] = 0;
+    size_t maxNc = 0;
+    for (int r = 0; r < q; r++) {
+        const size_t nc = layers[(size_t)r].size() + 2;
+        if (nc > maxNc) maxNc = nc;
+        base[(size_t)r + 1] = base[(size_t)r] + nc * S;
+    }
+    sc.msg.assign(base[(size_t)q], 0);
+    if (sc.L.size() < maxNc * S) sc.L.resize(maxNc * S);
+    auto& msg = sc.msg;
+    auto& L = sc.L;
+    alignas(64) int8_t inc[S], min1[S], min2[S], idx1[S], sg[S], acc[S];
+    int it = 0, bad = 0;
+    bool ok = false;
+
+    const __m512i v127 = _mm512_set1_epi8(127);
+    const __m512i vNeg1 = _mm512_set1_epi8(-1);
+    const __m512i vZero = _mm512_setzero_si512();
+    const __m512i vQMsg = _mm512_set1_epi8(kQMsg);
+    const __m512i vScale16 = _mm512_set1_epi16((int16_t)(k32 * 1024));
+
+    for (; it < maxIter; it++) {
+        for (int r = 0; r < q; r++) {
+            const auto& cn = layers[(size_t)r];
+            const int nc = (int)cn.size() + 2;
+            int8_t* mr = msg.data() + base[(size_t)r];
+            for (int m = 0; m < S; m += 64) {
+                _mm512_store_si512(min1 + m, v127);
+                _mm512_store_si512(min2 + m, v127);
+                _mm512_store_si512(idx1 + m, vNeg1);
+                _mm512_store_si512(sg + m, vZero);
+            }
+            for (int j = 0; j < nc; j++) {
+                int8_t* Lj = L.data() + (size_t)j * S;
+                const int8_t* mj = mr + (size_t)j * S;
+                if (j < (int)cn.size()) {
+                    const int8_t* src = inf.data() + (size_t)cn[(size_t)j].group * Z;
+                    const int s = cn[(size_t)j].shift;
+                    q8Sub512(Lj + s, src, mj + s, Z - s);
+                    q8Sub512(Lj, src + (Z - s), mj, s);
+                } else {
+                    const int8_t* src = (j == (int)cn.size()) ? P(r) : (r > 0 ? P(r - 1) : P(q - 1) - 1);
+                    q8Sub512(Lj, src, mj, Z);
+                }
+                const __m512i vj = _mm512_set1_epi8((int8_t)j);
+                for (int m = 0; m < S; m += 64) {
+                    __m512i x = _mm512_loadu_si512(Lj + m);
+                    __m512i a = _mm512_abs_epi8(x);
+                    __m512i m1 = _mm512_load_si512(min1 + m);
+                    __m512i m2 = _mm512_load_si512(min2 + m);
+                    __mmask64 lt = _mm512_cmplt_epi8_mask(a, m1);
+                    _mm512_store_si512(min2 + m, _mm512_mask_mov_epi8(_mm512_min_epi8(a, m2), lt, m1));
+                    _mm512_store_si512(min1 + m, _mm512_mask_mov_epi8(m1, lt, a));
+                    _mm512_store_si512(idx1 + m, _mm512_mask_mov_epi8(_mm512_load_si512(idx1 + m), lt, vj));
+                    _mm512_store_si512(sg + m, _mm512_xor_si512(_mm512_load_si512(sg + m), x));
+                }
+            }
+            if (boxCorr) {
+                for (int m = 0; m < Z; m++) {
+                    const int x = min1[m], y = min2[m];
+                    const int c = x + g[(x + y) & 255] - g[(y - x) & 255];
+                    min1[m] = (int8_t)(c > 0 ? c : 0);
+                }
+            }
+            for (int j = 0; j < nc; j++) {
+                const int8_t* Lj = L.data() + (size_t)j * S;
+                int8_t* mj = mr + (size_t)j * S;
+                const __m512i vj = _mm512_set1_epi8((int8_t)j);
+                for (int m = 0; m < S; m += 64) {
+                    __m512i x = _mm512_loadu_si512(Lj + m);
+                    __m512i m1 = _mm512_load_si512(min1 + m);
+                    __m512i m2 = _mm512_load_si512(min2 + m);
+                    __mmask64 eq = _mm512_cmpeq_epi8_mask(_mm512_load_si512(idx1 + m), vj);
+                    __m512i mag8 = _mm512_mask_mov_epi8(m1, eq, m2);
+                    __m512i lo16 = _mm512_mulhrs_epi16(_mm512_cvtepu8_epi16(_mm512_castsi512_si256(mag8)), vScale16);
+                    __m512i hi16 = _mm512_mulhrs_epi16(_mm512_cvtepu8_epi16(_mm512_extracti64x4_epi64(mag8, 1)), vScale16);
+                    __m512i mag = _mm512_inserti64x4(_mm512_castsi256_si512(_mm512_cvtepi16_epi8(lo16)), _mm512_cvtepi16_epi8(hi16), 1);
+                    mag = _mm512_min_epi8(mag, vQMsg);
+                    __mmask64 neg = _mm512_movepi8_mask(_mm512_xor_si512(_mm512_load_si512(sg + m), x));
+                    __m512i nm = _mm512_mask_sub_epi8(mag, neg, vZero, mag);
+                    __m512i om = _mm512_loadu_si512(mj + m);
+                    _mm512_store_si512(inc + m, _mm512_sub_epi8(nm, om));
+                    _mm512_storeu_si512(mj + m, nm);
+                }
+                if (j < (int)cn.size()) {
+                    int8_t* dst = inf.data() + (size_t)cn[(size_t)j].group * Z;
+                    const int s = cn[(size_t)j].shift;
+                    q8Add512(dst, inc + s, Z - s);
+                    q8Add512(dst + (Z - s), inc, s);
+                } else {
+                    int8_t* dst = (j == (int)cn.size()) ? P(r) : (r > 0 ? P(r - 1) : P(q - 1) - 1);
+                    q8Add512(dst, inc, Z);
+                }
+            }
+            P(q - 1)[-1] = kQMax;
+        }
+        bad = q8Syndrome512(q, layers, inf.data(), par.data(), acc, false);
+        ok = bad == 0;
+        if (ok) { it++; break; }
+    }
+    hard.assign((size_t)n, 0);
+    for (int i = 0; i < G * Z; i++) hard[(size_t)i] = inf[(size_t)i] < 0;
+    for (int r = 0; r < q; r++) for (int m = 0; m < Z; m++) hard[(size_t)(k + r + q * m)] = P(r)[m] < 0;
+    if (iters) *iters = it;
+    if (!ok) bad = q8Syndrome512(q, layers, inf.data(), par.data(), acc, true);
+    if (unsat) *unsat = bad;
+    return ok;
+}
+} // namespace
+
 DECT2_AVX2_TARGET bool LdpcCode::decodeQ8Avx2(const std::vector<float>& llr, int maxIter, std::vector<uint8_t>& hard, int* iters, float alpha, int* unsat, bool boxCorr) const {
     return decodeQ8Body(llr, maxIter, hard, iters, alpha, unsat, boxCorr);
 }
 #endif
 
-bool LdpcCode::decodeFast8(const std::vector<float>& llr, int maxIter, std::vector<uint8_t>& hard, int* iters, float alpha, bool boxCorr) const {
+bool LdpcCode::decodeFast8(const std::vector<float>& llr, int maxIter, std::vector<uint8_t>& hard, int* iters, float alpha, bool boxCorr, bool floatFallback) const {
     int unsat = 0, it8 = 0;
 #if defined(DECT2_X86_DISPATCH)
-    bool ok = cpuHasAvx2() ? decodeQ8Avx2(llr, maxIter, hard, &it8, alpha, &unsat, boxCorr) : decodeQ8Body(llr, maxIter, hard, &it8, alpha, &unsat, boxCorr);
+    bool ok = cpuHasAvx512bw() ? decodeQ8Avx512(q_, groups_, n_, k_, layers_, llr, maxIter, hard, &it8, alpha, &unsat, boxCorr)
+            : (cpuHasAvx2() ? decodeQ8Avx2(llr, maxIter, hard, &it8, alpha, &unsat, boxCorr)
+                            : decodeQ8Body(llr, maxIter, hard, &it8, alpha, &unsat, boxCorr));
 #else
     bool ok = decodeQ8Body(llr, maxIter, hard, &it8, alpha, &unsat, boxCorr);
 #endif
     if (iters) *iters = it8;
     // the float decoder only for a frame that is close: a damaged one has a large part of its checks unsatisfied
-    if (!ok && unsat * 8 <= m_) {
+    if (!ok && floatFallback && unsat * 2 <= m_) {
         int it = 0;
         ok = decodeFast(llr, maxIter, hard, &it, alpha, boxCorr);
         if (iters) *iters = it8 + it;
