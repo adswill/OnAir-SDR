@@ -127,6 +127,10 @@ endif()
 add_executable(kaal_fake_rtl ${KL}/tests/kaalapp/kaal_fake_rtl.cpp)
 target_link_libraries(kaal_fake_rtl PRIVATE kaal_lean)
 
+# developer tool: a fake rtl_tcp server that plays one KAAL-M rate-list row the way a tuner delivers it (tests/kaalapp/kaalm_fake_rtl.cpp)
+add_executable(kaalm_fake_rtl ${KL}/tests/kaalapp/kaalm_fake_rtl.cpp)
+target_link_libraries(kaalm_fake_rtl PRIVATE kaal_lean)
+
 # developer tool: how heavy the receive path is while decoding (tests/kaalapp/kaal_perf_bench.cpp)
 add_executable(kaal_perf_bench ${KL}/tests/kaalapp/kaal_perf_bench.cpp)
 target_link_libraries(kaal_perf_bench PRIVATE kaal_lean)
