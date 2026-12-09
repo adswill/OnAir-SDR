@@ -316,7 +316,8 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
     std::vector<std::vector<cf>> Hk;   // time interpolated estimate per symbol at knot carriers (valid where known)
     std::vector<std::vector<uint8_t>> known;
     double sigma2 = 1e-6;
-    double theta = 0, omega = 0;
+    double theta = 0, omega = 0, rho = 0;
+    const double kc = 0.5 * (K - 1);
 
     for (int pass = 0; pass < 2; pass++) {
         Y.assign(T + 1, {});
@@ -338,23 +339,28 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
                     const cf p = L_.pilotValue(s, k);
                     kn[k].push_back({s + 1, unslope(Y[s + 1][k] / p, k), std::abs(p)});
                 }
-        // common phase rotation per symbol (carrier offset left) and noise from neighbouring knots on the same carrier
-        double wsum = 0, wphi = 0, nsum = 0, ncount = 0;
+        // Phase of the knots over time, phi(t, k) = omega t + rho t (k - kc): omega is the carrier offset left (radians per symbol, at the
+        // band centre), rho the change of the timing slope per symbol, which is the sampling clock error of the tuner (a few ppm to 50 ppm
+        // moves the symbol start by 0.07 samples per symbol and so tilts the phase across the band by an amount that grows with time).
+        // Least squares over the phase rate of every pair of neighbouring knots of a carrier, weighted by their magnitude.
+
+        double sw = 0, swx = 0, swxx = 0, swr = 0, swxr = 0, nsum = 0, ncount = 0;
         for (int k = 0; k < K; k++)
             for (size_t i = 1; i < kn[k].size(); i++) {
                 const Knot &a = kn[k][i - 1], &b = kn[k][i];
                 const cf d = b.h * std::conj(a.h);
-                const double w = std::abs(d);
-                wphi += w * std::arg(d) / (b.t - a.t);
-                wsum += w;
+                const double w = std::abs(d), x = k - kc, r = std::arg(d) / (b.t - a.t);
+                sw += w; swx += w * x; swxx += w * x * x; swr += w * r; swxr += w * x * r;
             }
-        omega = wsum > 0 ? wphi / wsum : 0;   // radians per symbol
+        const double det = sw * swxx - swx * swx;
+        rho = det > 1e-12 ? (sw * swxr - swx * swr) / det : 0;
+        omega = sw > 0 ? (swr - rho * swx) / sw : 0;   // radians per symbol
         resid = omega * c.fs / (2 * kPi * P);
-        auto derot = [&](const Knot& kt) { const double a = -omega * kt.t; return kt.h * cf((float)std::cos(a), (float)std::sin(a)); };
+        auto derot = [&](const Knot& kt, int k) { const double a = -(omega + rho * (k - kc)) * kt.t; return kt.h * cf((float)std::cos(a), (float)std::sin(a)); };
         for (int k = 0; k < K; k++)
             for (size_t i = 1; i < kn[k].size(); i++) {
                 const Knot &a = kn[k][i - 1], &b = kn[k][i];
-                const cf dh = derot(b) - derot(a);
+                const cf dh = derot(b, k) - derot(a, k);
                 nsum += std::norm(dh) / (1.0 / (a.b * a.b) + 1.0 / (b.b * b.b));
                 ncount += 1;
             }
@@ -369,13 +375,14 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
             for (int t = 1; t <= T; t++) {
                 while (seg + 2 < kn[k].size() && kn[k][seg + 1].t < t) seg++;
                 const Knot &a = kn[k][seg], &b = kn[k][seg + 1];
-                const cf ha = derot(a), hb = derot(b);
+                const cf ha = derot(a, k), hb = derot(b, k);
                 cf h;
                 if (t <= a.t) h = ha;
                 else if (t >= b.t) h = hb;
                 else { const float u = (float)(t - a.t) / (float)(b.t - a.t); h = ha * (1.f - u) + hb * u; }
                 // use the preamble knot only as an anchor when it is the sole neighbour on one side
-                Hk[t][k] = h * cf((float)std::cos(omega * t), (float)std::sin(omega * t));
+                const double rot = (omega + rho * (k - kc)) * t;
+                Hk[t][k] = h * cf((float)std::cos(rot), (float)std::sin(rot));
                 known[t][k] = 1;
             }
         }
@@ -412,7 +419,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         std::vector<std::vector<cf>> D(T + 1, std::vector<cf>(K, cf(0, 0)));
         std::vector<std::vector<float>> W(T + 1, std::vector<float>(K, 0.f));
         auto put = [&](int t, int k, cf x, float w) {
-            const double a = -(theta * k + omega * t);
+            const double a = -(theta * k + (omega + rho * (k - kc)) * t);
             D[t][k] = Y[t][k] / x * cf((float)std::cos(a), (float)std::sin(a));
             W[t][k] = w;
         };
@@ -439,7 +446,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
                     }
                 }
                 if (ws > 0) {
-                    const double a = theta * k + omega * t;
+                    const double a = theta * k + (omega + rho * (k - kc)) * t;
                     H2[t][k] = acc / ws * cf((float)std::cos(a), (float)std::sin(a));
                 } else H2[t][k] = H[t][k];
             }
