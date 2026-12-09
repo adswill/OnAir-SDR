@@ -285,6 +285,14 @@ const Channel* findLabel(Service s, int region, const std::string& text) {
     return nullptr;
 }
 
+std::string labelForDial(Service s, int region, double dialMhz, const std::string& current) {
+    if (!current.empty()) if (const Channel* c = findLabel(s, region, current)) if (std::fabs(c->mhz - dialMhz) < 0.001) return current;
+    const Channel* best = nullptr;
+    double bd = 0.0126;
+    for (const Channel& c : channels(s, region)) if (const double d = std::fabs(c.mhz - dialMhz); d < bd) { bd = d; best = &c; }
+    return best ? best->label : std::string();
+}
+
 double rasterHz(Service s, int region) {
     switch (s) {
     case Service::Cb: return region == 4 ? 12500.0 : region == 2 ? 1250.0 * 8 : 10000.0;   // the 27/81 channels sit 1.25 kHz off the 10 kHz grid: the cell is 10 kHz wide either way

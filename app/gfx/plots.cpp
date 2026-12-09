@@ -4,6 +4,7 @@
 // spectrum, waterfall, histogram and constellation plots
 #include "../ui/ui_preview.h"
 #include "../app.h"
+#include "dect2/chanvoice/chv_plan.h"
 #include "imgui_internal.h"   // the drag selftest prints the hovered window and active id on a failure
 #include "plot_util.h"
 #include "plot_split.h"
@@ -193,8 +194,8 @@ static void setupMainBandDrag(const App& a) {
     if (isGeneralFamily(a.family) || fileVfoActive(a) || a.second.drawing || touch::on() ||
         a.fmScan.running || a.identifyTool || voiceScoutScanning() || ImGui::GetIO().KeyShift ||
         !std::isfinite(clickTuneMhz(a, a.freqMhz, false))) return;
-    const double width = channelWidth(a).mhz;
-    if (width > 0) plt::SetupDragBand(a.freqMhz, width / 2, 7 * gUi);
+    const ChanWidth cw = channelWidth(a);
+    if (cw.mhz > 0 && !cw.marker) plt::SetupDragBand(a.freqMhz, cw.mhz / 2, 7 * gUi);
 }
 
 static bool mainBandDrag(App& a, int plotId) {
@@ -352,7 +353,7 @@ static void clickToTune(App& a, int plotId) {
         const plt::Rect lim = plt::GetPlotLimits();   // a red line where a click would tune to
         if (!ImGui::IsMouseDown(0)) {   // the ghost of the channel box: where it will sit after the click, so the whole signal can be put inside it
             const ChanWidth cw = channelWidth(a);
-            if (cw.mhz > 0) {
+            if (cw.mhz > 0 && !cw.marker) {
                 const double g0 = mhz - cw.mhz / 2, g1 = mhz + cw.mhz / 2;
                 if (plotId == 0) { plt::Spec gb; gb.FillColor = ImVec4(0.7f, 0.7f, 0.7f, 0.10f); plt::PlotVBand("##ghost", g0, g1, gb); }
                 const double ge[2] = {g0, g1};
@@ -411,6 +412,7 @@ ChanWidth channelWidth(const App& a) {
         const int ch = std::max(0, std::min(2, (int)plat::prefs().getI("drmChanFilter", 0)));
         w.mhz = drmfilter::boxWidthMhz(ch, det);
     }
+    else if (dect2::chv::Service sv; dect2::chv::serviceOfFamily(a.family, sv)) { w.mhz = 0.0125; w.marker = true; }   // channelised voice: the mode's bandwidth is the span it searches, not a channel
     else if (const ModeTuning* mt = modeTuning(a.family + 2)) w.mhz = mt->bandwidthMhz;
     return w;
 }
@@ -508,7 +510,7 @@ void specLookSet(App& a, int look, bool save);
 // The "Simple" tuner look: the VFO marker (vfo_marker.h), drawn by the ImGui draw list inside the plot
 static void tunerDraw(const App& a, bool spectrum) {
     const ChanWidth cw = channelWidth(a);
-    if (cw.mhz <= 0) return;
+    if (cw.mhz <= 0 || cw.marker) return;
     static vmark::Anim anim[2];
     static char label[2][40];
     const plt::Rect lim = plt::GetPlotLimits();
@@ -537,8 +539,13 @@ static void tunerDraw(const App& a, bool spectrum) {
 
 static void channelBandMain(const App& a, bool fill) {
     if (isGeneralFamily(a.family)) { generalChannelBand(a, fill); return; }
-    if (a.tunerStyle > 0) { if (!fill) tunerDraw(a, false); return; }   // the spectrum draws it over the trace (below)
     const ChanWidth cw = channelWidth(a);
+    if (cw.marker) {   // only a thin line: a click anywhere else on the plot stays a plain click
+        plt::Spec ln; ln.LineColor = pal::accent(0.75f); ln.LineWeight = 1.f;
+        plt::PlotInfLines("dialline", &a.freqMhz, 1, ln);
+        return;
+    }
+    if (a.tunerStyle > 0) { if (!fill) tunerDraw(a, false); return; }   // the spectrum draws it over the trace (below)
     if (lookOn(a)) { specLookBand(a, a.freqMhz - std::max(0.0, cw.mhz) / 2, a.freqMhz + std::max(0.0, cw.mhz) / 2, a.freqMhz, fill, bandEdgeDragging(fill ? 0 : 1)); return; }
     if (cw.mhz <= 0) return;
     const double x0 = a.freqMhz - cw.mhz / 2, x1 = a.freqMhz + cw.mhz / 2;
