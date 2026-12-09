@@ -2885,3 +2885,7 @@ Plot drawing, automatic labelling and the first part of the spectrum plots writt
 ## 2026-12-09: Wi-SUN receive path
 
 Wi-SUN frame generator and receiver written anew; the receiver now removes the carrier offset found in the preamble. Wi-SUN receive tests pass on Linux.
+
+## 2026-12-09: plot axis and drag band
+
+Plot axis ticks, mouse readout and drag-band handling rewritten; tests pass on Linux.
