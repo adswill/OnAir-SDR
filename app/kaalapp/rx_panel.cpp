@@ -11,6 +11,7 @@
 #include "kaalm_rx_ui.h"
 #include "rx_view.h"
 #include "multi_rx.h"
+#include "shared_audio.h"
 #include "stations_ui.h"
 #include "../ui/freq_digits.h"
 #include "dect2/kaal/kaal_rtl_input.h"
