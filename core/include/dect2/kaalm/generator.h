@@ -45,6 +45,11 @@ public:
     void setPictures(const std::vector<Picture>& p) { pics_ = p; }
     void setUtcStart(uint32_t utcSeconds) { utc_ = utcSeconds; }
     int superframes();
+    // The picture and metadata carousels, the control block's superframe counter and the UTC time continue across render() calls
+    // (a long programme rendered in segments keeps cycling through the records). Superframe index of the first frame of the next /
+    // current render; resetCarousel() restarts from 0.
+    uint64_t carouselPosition() const { return sfBase_; }
+    void resetCarousel() { sfBase_ = 0; lastSf_ = 0; }
     // Real passband audio at 48 kHz (RMS 0.2).
     std::vector<float> render();
     // Complex baseband at 48 kHz: the passband signal's analytic form shifted to the channel centre.
@@ -60,6 +65,8 @@ private:
     StationMetadata md_;
     std::vector<Picture> pics_;
     uint32_t utc_ = 0;
+    uint64_t sfBase_ = 0;   // superframes sent by the renders before the current one
+    uint64_t lastSf_ = 0;   // length of the current render
     RenderStats stats_;
     struct SlotState;
     std::vector<std::shared_ptr<SlotState>> st_;

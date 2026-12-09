@@ -37,6 +37,7 @@ struct KaalmReceiver::Impl {
     uint64_t bbCount = 0;
     std::vector<std::complex<float>> osc;
     int frameSamples = 0;
+    int aidedPasses = 1;
 
     explicit Impl(ProfileId id) : p(profileById(id)), oc(ofdmConfigFor(p)) {
         stream.reset(new OfdmStream(oc));
@@ -70,7 +71,7 @@ struct KaalmReceiver::Impl {
         for (int l = 0; l < kMaxLevels; l++) ss.levelOk[l] = false;
         const int maxLevel = full ? nl : 1;
         SlotDecodeOptions opt;
-        if (!full) opt.aidedPasses = 0;
+        opt.aidedPasses = full ? aidedPasses : 0;
         const SlotDecode sd = decodeSlotLevels(sr.mapper, sf.frame, maxLevel, opt,
                                                [&](const OfdmAid& aid) { return stream->refine(sf, aid); });
         std::vector<uint8_t> payload;
@@ -80,6 +81,7 @@ struct KaalmReceiver::Impl {
             ss.codewordsOk += (uint64_t)d.codewordsOk;
             ss.codewordsBad += (uint64_t)(d.codewords - d.codewordsOk);
             ss.levelOk[l] = d.allOk();
+            if (d.allOk()) ss.levelOkCount[l]++;
             ss.levelsOk += d.allOk();
             payload.insert(payload.end(), d.infoBytes.begin(), d.infoBytes.end());
             okByte.insert(okByte.end(), d.infoBytes.size(), (uint8_t)d.allOk());
@@ -198,6 +200,7 @@ void KaalmReceiver::selectSlot(int slot) {
     p_->st.selectedSlot = slot;
 }
 int KaalmReceiver::selectedSlot() const { return p_->sel; }
+void KaalmReceiver::setAidedPasses(int n) { p_->aidedPasses = std::max(0, n); }
 
 void KaalmReceiver::feed(const float* x, size_t n) {
     p_->stream->feed(x, n);
