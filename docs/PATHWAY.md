@@ -2936,3 +2936,5 @@ Written anew with tests: CJK sort order, preferences text, font loading, mode ac
 
 ## 2026-12-09
 - Removed the online sky-wave tab and its sources, tests and strings.
+
+- Fixed the across-the-box test placement for USB data modes.
