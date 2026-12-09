@@ -8083,3 +8083,14 @@ Transverter offset	Transverter ofseti
 The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	Telsiz, gösterilen frekanstan bu ofset çıkarılmış frekansta yayın yapar; telsizden sonraki transverter veya yükseltici dönüştürücü içindir. 0: değişiklik yok.
 radio transmits at %.6f MHz	telsiz %.6f MHz'de yayın yapar
 The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	Telsizin %.6f MHz'de yayın yapması gerekirdi, bu mümkün değil. Frekansı ve transverter ofsetini kontrol edin.
+(example)	(example)
+Author:	Author:
+Installed:	Installed:
+Kind:	Kind:
+Licence:	Licence:
+Not installed:	Not installed:
+Results the plugin sent beyond the limits:	Results the plugin sent beyond the limits:
+State:	State:
+allowed	allowed
+blocks:	blocks:
+dropped:	dropped:

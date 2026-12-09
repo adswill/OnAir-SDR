@@ -7272,3 +7272,14 @@ Transverter offset	トランスバーターオフセット
 The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	無線機は表示周波数からこのオフセットを引いた周波数で送信します。無線機の後段のトランスバーターやアップコンバーター用です。0: 変更なし。
 radio transmits at %.6f MHz	無線機の送信周波数 %.6f MHz
 The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	無線機は %.6f MHz で送信する必要がありますが、不可能です。周波数とトランスバーターオフセットを確認してください。
+(example)	(example)
+Author:	Author:
+Installed:	Installed:
+Kind:	Kind:
+Licence:	Licence:
+Not installed:	Not installed:
+Results the plugin sent beyond the limits:	Results the plugin sent beyond the limits:
+State:	State:
+allowed	allowed
+blocks:	blocks:
+dropped:	dropped:

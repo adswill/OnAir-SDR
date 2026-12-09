@@ -7510,3 +7510,14 @@ Transverter offset	Смещение трансвертера
 The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	Радио передаёт на показанной частоте минус это смещение, для трансвертера или повышающего конвертера после радио. 0: без изменений.
 radio transmits at %.6f MHz	радио передаёт на %.6f МГц
 The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	Радио пришлось бы передавать на %.6f МГц, что невозможно. Проверьте частоту и смещение трансвертера.
+(example)	(example)
+Author:	Author:
+Installed:	Installed:
+Kind:	Kind:
+Licence:	Licence:
+Not installed:	Not installed:
+Results the plugin sent beyond the limits:	Results the plugin sent beyond the limits:
+State:	State:
+allowed	allowed
+blocks:	blocks:
+dropped:	dropped:

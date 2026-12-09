@@ -6089,3 +6089,14 @@ Transverter offset	Przesunięcie transwertera
 The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	Radio nadaje na wyświetlanej częstotliwości pomniejszonej o to przesunięcie, dla transwertera lub konwertera w górę za radiem. 0: bez zmian.
 radio transmits at %.6f MHz	radio nadaje na %.6f MHz
 The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	Radio musiałoby nadawać na %.6f MHz, co jest niemożliwe. Sprawdź częstotliwość i przesunięcie transwertera.
+(example)	(example)
+Author:	Author:
+Installed:	Installed:
+Kind:	Kind:
+Licence:	Licence:
+Not installed:	Not installed:
+Results the plugin sent beyond the limits:	Results the plugin sent beyond the limits:
+State:	State:
+allowed	allowed
+blocks:	blocks:
+dropped:	dropped:

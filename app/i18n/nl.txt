@@ -7387,3 +7387,14 @@ Transverter offset	Transverteroffset
 The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	De radio zendt op de getoonde frequentie min deze offset, voor een transverter of up-converter achter de radio. 0: geen wijziging.
 radio transmits at %.6f MHz	radio zendt op %.6f MHz
 The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	De radio zou op %.6f MHz moeten zenden, en dat kan niet. Controleer de frequentie en de transverteroffset.
+(example)	(example)
+Author:	Author:
+Installed:	Installed:
+Kind:	Kind:
+Licence:	Licence:
+Not installed:	Not installed:
+Results the plugin sent beyond the limits:	Results the plugin sent beyond the limits:
+State:	State:
+allowed	allowed
+blocks:	blocks:
+dropped:	dropped:

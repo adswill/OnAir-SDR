@@ -8537,3 +8537,14 @@ Transverter offset	Desvio do transverter
 The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	O rádio transmite na frequência apresentada menos este desvio, para um transverter ou conversor elevador a seguir ao rádio. 0: sem alteração.
 radio transmits at %.6f MHz	o rádio transmite em %.6f MHz
 The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	O rádio teria de transmitir em %.6f MHz, o que não é possível. Verifique a frequência e o desvio do transverter.
+(example)	(example)
+Author:	Author:
+Installed:	Installed:
+Kind:	Kind:
+Licence:	Licence:
+Not installed:	Not installed:
+Results the plugin sent beyond the limits:	Results the plugin sent beyond the limits:
+State:	State:
+allowed	allowed
+blocks:	blocks:
+dropped:	dropped:

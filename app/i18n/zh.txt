@@ -12860,3 +12860,14 @@ The one mode out of all six systems that needs the least bandwidth; between equa
 The standards give no C/N for the modes that would carry this (T2-Lite 1/3 and 2/5), so none is proposed.	能够承载该码率的模式（T2-Lite 1/3 和 2/5）在标准中没有给出 C/N，因此不予推荐。
 VL-SNR set 1	VL-SNR 集 1
 VL-SNR set 2	VL-SNR 集 2
+(example)	(example)
+Author:	Author:
+Installed:	Installed:
+Kind:	Kind:
+Licence:	Licence:
+Not installed:	Not installed:
+Results the plugin sent beyond the limits:	Results the plugin sent beyond the limits:
+State:	State:
+allowed	allowed
+blocks:	blocks:
+dropped:	dropped:
