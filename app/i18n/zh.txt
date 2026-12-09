@@ -5236,7 +5236,6 @@ encrypted (silent)	已加密（静音）
 Automatic: these run on what the receiver already measures. Findings also go to View > Insights.	自动：这些基于接收机已测得的数据运行。结果也会进入“视图 > 洞察”。
 Automatic|4096|8192|16384|32768|65536|131072|262144	自动|4096|8192|16384|32768|65536|131072|262144
 Automation: band hopping	自动化：频段跳换
-Available modes	可用模式
 Average slow rows	慢速行取平均
 Aviation	航空
 Aviation (kt, ft, nm)|Metric	航空（kt, ft, nm）|公制
@@ -7113,7 +7112,6 @@ Max gain	最大增益
 Max-hold fall (dB per second)	最大保持下落（每秒 dB）
 Maximal-ratio (adds both)	最大比合并（两路相加）
 Maximal-ratio adds the two signals in phase so the noise partly cancels: up to 3 dB better with two equal radios. Selection simply uses the better radio and is the safe choice when the two do not hear the same signal.	最大比合并将两路信号同相相加，使噪声部分抵消：两台相同电台最多改善 3 dB。选择合并仅使用较好的电台，当两台收到的不是同一信号时更稳妥。
-Mbit/s	Mbit/s
 Meaning	含义
 Measure again	重新测量
 Measure every minute or so for 10 minutes and draw the drift: shows when the radio has warmed up.	在 10 分钟内约每分钟测一次并绘制漂移：显示电台何时预热完成。
@@ -7397,7 +7395,6 @@ No match. Type a locator or coordinates below instead.	无匹配。请在下方�
 No measured values to graph for this sensor.	此传感器没有可绘图的实测值。
 No mesh packet yet.	尚无网状网络数据包。
 No message yet. Tune 402.3 MHz (the HRDCP part of the Meteosat regional band, 402.2 to 402.435 MHz) with 0.25 Msps or more: platforms send in their assigned time slots, once every few minutes to once an hour.	尚无消息。调到 402.3 MHz（Meteosat 区域频段 402.2 至 402.435 MHz 的 HRDCP 部分），采样 0.25 Msps 以上：平台在指配时隙发送，频度从几分钟一次到每小时一次。
-No mode carries this bitrate within this bandwidth at this C/N. Allow more bandwidth, a lower bitrate or a better C/N, or leave more parameters on Any.	在此 C/N 和带宽内没有模式能承载此码率。请放宽带宽、降低码率或改善 C/N，或将更多参数设为任意。
 No mode has these parameters.	没有模式具有这些参数。
 No mode matches. Clear the search or the filters.	无匹配模式。清除搜索或过滤器。
 No mode with these parameters carries the bitrate within the bandwidth.	具有这些参数的模式无法在带宽内承载该码率。
@@ -7816,11 +7813,6 @@ Per band	按波段
 Per continent	按大洲
 Per hour of the day	按一天中的小时
 Per mode	按模式
-Per system, set the parameters you want or leave them on Any. The list beside them shows the modes that carry the bitrate within the bandwidth at the C/N, the best first: the smallest bandwidth, then the most C/N margin. Satellite modes have a free symbol rate: their bandwidth is what the bitrate needs, their capacity what the whole bandwidth would carry. The thresholds are the ideal AWGN values of the standards (no implementation margin, phase noise or multipath): keep a few dB in hand. The DVB-T2 bitrate is the ideal cell capacity (P1/P2 symbols and signalling not deducted), so the real one is a few percent lower. DVB-T2 has a Profile: T2-Lite (EN 302 755 annex I, for simple mobile receivers) carries at most 4 Mbit/s a programme and adds the code rates 1/3 and 2/5, which have no C/N figure in the standards and are therefore never proposed.	按系统设置所需参数或保留为任意。旁边的列表显示在该 C/N 下能在带宽内承载码率的模式，最优在前：先带宽最小，再 C/N 余量最大。卫星模式符号率自由：其带宽为码率所需，容量为整个带宽可承载量。门限为各标准的理想 AWGN 值（不含实现余量、相位噪声或多径）：请预留几 dB。DVB-T2 码率为理想单元容量（未扣除 P1/P2 符号和信令），实际低几个百分点。DVB-T2 有档次：T2-Lite（EN 302 755 附录 I，用于简单移动接收机）每个节目最多 4 Mbit/s，并增加 1/3 和 2/5 码率，它们在标准中无 C/N 数值，因此从不推荐。
-T2-Lite does not allow these parameters (EN 302 755 annex I): no 1K or 32K FFT, no PP8, 16 200-bit FEC frames only, no code rate 4/5 or 5/6, no 256-QAM with 2/3 or 3/4.	T2-Lite 不允许这些参数（EN 302 755 附录 I）：无 1K 或 32K FFT，无 PP8，仅 16 200 比特 FEC 帧，无 4/5 或 5/6 码率，256-QAM 不可用 2/3 或 3/4。
-The modes that would carry it have no C/N figure in the standards (T2-Lite code rates 1/3 and 2/5: TS 102 831 tables 44 and 45 start at 1/2), so they are not proposed.	能承载它的模式在标准中无 C/N 数值（T2-Lite 码率 1/3 和 2/5：TS 102 831 表 44 和 45 从 1/2 起），因此不推荐。
-T2-Lite carries at most 4 Mbit/s for a programme (EN 302 755 annex I.10): lower the bitrate, or choose T2-Base.	T2-Lite 每个节目最多承载 4 Mbit/s（EN 302 755 附录 I.10）：请降低码率，或选择 T2-Base。
-A code rate of T2-Lite only (EN 302 755 annex I, table I.1): set the profile to T2-Lite or Any.	仅 T2-Lite 的码率（EN 302 755 附录 I，表 I.1）：请将档次设为 T2-Lite 或任意。
 T2-Lite carries at most	T2-Lite 最多承载
 Per track. 64 to 96 kbit/s is fine for speech in mono, 128 to 192 kbit/s for music in stereo (MPEG-1 Layer II needs the higher end).	每条音轨。单声道语音 64 至 96 kbit/s 足够，立体声音乐 128 至 192 kbit/s（MPEG-1 Layer II 需偏高值）。
 Performance overlay	性能叠加层
@@ -9054,7 +9046,6 @@ That signal is gone.	该信号已消失。
 That station is not in the list any more: refresh it.	该台站已不在列表中：请刷新。
 The 20-minute cycle 160, 80, 60, 40, 30, 20, 17, 15, 12, 10 m, one band per 2-minute slot from the hour, as WSJT-X's coordinated hopping. A band you switched off gives its slot to the next one. Your own frequencies are not part of that cycle: with this on they are used only in an hour where no standard band is ticked; switch it off to hop to them in turn.	20 分钟循环 160、80、60、40、30、20、17、15、12、10 m，从整点起每个 2 分钟时隙一个波段，同 WSJT-X 的协调跳频。关闭的波段将其时隙让给下一个。你自定义的频率不在该循环中：开启本项时，仅在没有勾选任何标准波段的小时内使用；关闭本项可轮流跳到它们。
 The ATSC pilot sits 309.44 kHz above the lower channel edge; the radio is tuned to it. A main carrier, accurate to a fraction of a ppm.	ATSC 导频位于频道下边缘上方 309.44 kHz；电台调到该处。它是主载波，精度优于 1 ppm。
-The C/N is too low: these parameters need at least	C/N 过低：这些参数至少需要
 The CPU cannot keep up with the channels:	CPU 跟不上这些信道：
 The Dropbox link with the ready-built codec files is posted in the Discord: download the files for your system, put them in the codecs folder and press Look again.	预编译编解码文件的 Dropbox 链接发布在 Discord：下载适合你系统的文件，放入 codecs 文件夹，然后按“重新查找”。
 The Flipper's Sub-GHz chat: CC1101 GFSK, 9.99 kbaud, 19 kHz deviation, sync word 0x464C, packets of up to 60 octets with a CRC-16. Packets less than 0.5 s apart make one message, as the Flipper app joins them. Encrypted chats use AES-256-GCM with a key from a password (SHA-256) or typed in hex, and drop repeated messages.	Flipper 的 Sub-GHz 聊天：CC1101 GFSK，9.99 kbaud，频偏 19 kHz，同步字 0x464C，最长 60 字节并带 CRC-16 的数据包。间隔小于 0.5 s 的包合为一条消息，与 Flipper 应用一致。加密聊天使用 AES-256-GCM，密钥由口令 (SHA-256) 生成或以十六进制输入，并丢弃重复消息。
@@ -9171,7 +9162,6 @@ The messages as rtl_433 prints them (JSON), newest first.	rtl_433 输出的消�
 The middle of your signal in the audio passband. Choose a clear spot on the waterfall.	你的信号在音频通带中的中点。请在瀑布图上选一个空闲位置。
 The mode decides what OnAir SDR decodes: FM sound, TV pictures, aircraft positions and more. Pick another one in the Mode list, or type a name in its search box.	模式决定 OnAir SDR 解码什么：FM 声音、电视图像、飞机位置等等。在模式列表中选另一个，或在搜索框中输入名称。
 The mode decides what is decoded. Use the search box to find one by name.	模式决定解码什么。可用搜索框按名称查找。
-The mode with the smallest bandwidth that carries the bitrate at this C/N, over all systems and with the parameters set in their blocks; between modes of the same bandwidth, the one with the most C/N margin. Set parameters in a block (or the bandwidth) to steer it, e.g. to a system your receiver has.	在此 C/N 下能承载该码率且带宽最小的模式，涵盖所有制式并采用各块中设置的参数；同带宽时取 C/N 余量最大者。在块中设置参数（或带宽）可加以引导，例如指向你接收机支持的制式。
 The mode's own step	模式自身的步进
 The modem preset: LongFast, LongSlow, MediumFast, ShortFast, ... (the receiver must use the same).	调制解调预设：LongFast、LongSlow、MediumFast、ShortFast、...（接收机须用相同预设）。
 The moderators read every report and can remove the plugin. Your GitHub login name is sent with the report.	版主会阅读每份举报，并可移除插件。你的 GitHub 登录名会随举报发送。
@@ -9748,7 +9738,6 @@ What is encoded. Camera: a webcam or an HDMI / SDI capture card, opened only whe
 What is sent	发送内容
 What is sent##sondehubjson	发送内容##sondehubjson
 What the audio tracks carry. The test tone (1 kHz at -20 dBFS) is handy to check a receiver's sound. The sound of the video file or of the RTMP stream is only there with a video file or the RTMP server as input. Silence still makes a valid audio track.	音轨承载的内容。测试音（1 kHz，-20 dBFS）便于检查接收机声音。只有以视频文件或 RTMP 服务器为输入时，才有视频文件或 RTMP 流的声音。静音仍会生成有效音轨。
-What the link offers. The bitrate is what has to be carried: the generator's TS mux rate unless you untick it. The bandwidth is the room you have on the spectrum (a channel, a band-plan segment). The C/N is the ratio of the carrier to the noise you see on the spectrum analyser, in the same bandwidth as the signal.	链路可提供的条件。码率是需要承载的数据量：除非取消勾选，否则为生成器的 TS 复用速率。带宽是你在频谱上的可用空间（信道、频段规划分段）。C/N 是频谱分析仪上看到的载波与噪声之比，带宽与信号相同。
 What the mouse wheel, keys and extra mouse buttons do on the spectrum and waterfall: zoom, tune, pan, step size, shortcuts	鼠标滚轮、按键和鼠标侧键在频谱和瀑布图上的功能：缩放、调谐、平移、步进、快捷键
 What the network broadcasts	网络广播的内容
 What the public list shows. List or remove the radio with the button under the link at the top.	公开列表显示的内容。用顶部链接下方的按钮将电台列入或移出。
@@ -12848,3 +12837,26 @@ Transverter offset	变频器偏移
 The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	电台在显示频率减去此偏移的频率上发射，用于接在电台后的变频器或上变频器。0：不变。
 radio transmits at %.6f MHz	电台发射频率 %.6f MHz
 The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	电台需要在 %.6f MHz 上发射，这无法实现。请检查频率和变频器偏移。
+Any leaves a parameter open. The lists start with the mode that takes the least bandwidth, then the most C/N margin, then the most capacity. On satellite the symbol rate is free, so the bandwidth follows the bitrate. The C/N figures are for an ideal channel with white noise only: keep a few dB in hand. DVB-T2 bitrates do not count the P1 and P2 symbols or other signalling. T2-Lite carries at most 4 Mbit/s, and its code rates 1/3 and 2/5 have no C/N figure.	“任意”表示该参数不作限定。列表按占用带宽从小到大排列，其次按 C/N 余量从大到小，再按容量从大到小。卫星模式的符号率可自由选择，因此带宽随码率而定。C/N 数值仅适用于只有白噪声的理想信道：请留出几 dB 余量。DVB-T2 码率未计入 P1、P2 符号及其他信令。T2-Lite 最多承载 4 Mbit/s，其编码率 1/3 和 2/5 没有 C/N 数值。
+Available modes: %d / %d	可用模式：%d / %d
+Code rate	编码率
+Enter what the link has to do. Bitrate is the data to be carried. Bandwidth is the room there is in the spectrum. C/N is the carrier-to-noise ratio an analyser reads over the signal's bandwidth.	填写链路需要达到的要求。码率是要传输的数据量。带宽是频谱中可用的宽度。C/N 是频谱分析仪在信号带宽内读到的载噪比。
+Extended	扩展
+FEC frame	FEC 帧
+FFT	FFT
+Guard interval	保护间隔
+In the VL-SNR frame	在 VL-SNR 帧内
+Normal	常规
+Normal (64 800)	常规帧 (64 800)
+Nothing fits this link. Allow more bandwidth, ask for a lower bitrate, improve the C/N, or set more parameters to Any.	没有模式适合此链路。请放宽带宽、降低码率、提高 C/N，或将更多参数设为“任意”。
+Only the T2-Lite profile has this code rate.	只有 T2-Lite 规格具有此编码率。
+Pilot pattern	导频图样
+Pilots	导频
+Short (16 200)	短帧 (16 200)
+T2-Lite (annex I) has no such mode: it has no 1K or 32K FFT, no PP8, only 16 200 bit frames, no code rate 4/5 or 5/6, and no 256-QAM with 2/3 or 3/4.	T2-Lite（附录 I）没有这样的模式：它没有 1K 和 32K FFT，没有 PP8，只用 16 200 比特帧，没有 4/5 和 5/6 编码率，256-QAM 也不能配 2/3 或 3/4。
+T2-Lite stops at 4 Mbit/s. Lower the bitrate or use T2-Base.	T2-Lite 最高为 4 Mbit/s。请降低码率或改用 T2-Base。
+The C/N is too low: these parameters need at least %.1f dB.	C/N 过低：这些参数至少需要 %.1f dB。
+The one mode out of all six systems that needs the least bandwidth; between equals, the one with the most C/N margin. The filters of each system apply.	六种系统中占用带宽最小的一个模式；带宽相同时取 C/N 余量最大者。各系统的筛选条件同样生效。
+The standards give no C/N for the modes that would carry this (T2-Lite 1/3 and 2/5), so none is proposed.	能够承载该码率的模式（T2-Lite 1/3 和 2/5）在标准中没有给出 C/N，因此不予推荐。
+VL-SNR set 1	VL-SNR 集 1
+VL-SNR set 2	VL-SNR 集 2

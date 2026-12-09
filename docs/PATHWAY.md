@@ -2837,3 +2837,7 @@ New Chinese, Turkish and other catalogue texts (machine translated, unreviewed);
 ## 2026-12-09: transmit transverter offset
 
 The shared transmit section has a saved Transverter offset: the radio transmits at the shown frequency minus the offset. Passed CI on Linux.
+
+## 2026-12-09: DVB mode selector
+
+Mode catalogue, selector tab and their test written anew; passed CI on Linux (new tab not yet looked at on screen).
