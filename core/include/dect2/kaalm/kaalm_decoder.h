@@ -7,8 +7,8 @@
 //   KaalmDecoder d;  d.configure(48000);  d.setPlaySlot(0);  d.feed(iq, n);  d.status(st);
 //   d.metadata(); d.pictures(); d.takeAudio();       // KAAL-M extras beyond the interface
 //
-// Input is complex baseband with the channel centre at 0 Hz; any rate is accepted (linear resampling to the 48 kHz of the receiver
-// when it differs). Slots map one to one onto the profile's slots (both are music slots). The audio tap receives the played slot as
+// Input is complex baseband with the channel centre at 0 Hz; any rate is accepted (linear resampling to the profile's own OFDM sample rate, 48 kHz
+// to 1.536 MHz, when it differs; the channel must already be filtered to the input band). Slots map one to one onto the profile's slots (both are music slots). The audio tap receives the played slot as
 // 16 kHz mono; takeAudio() returns the full 48 kHz interleaved audio of the played slot.
 // Threading as the interface: feed() from one thread, status() / slots() / setters from another (a mutex guards the receiver).
 #pragma once

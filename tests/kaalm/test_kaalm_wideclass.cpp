@@ -6,8 +6,10 @@
 // 1. The numerology of every class, up to 1.536 MHz.
 // 2. The two classes no table row needs yet (768 kHz and 1.536 MHz): an OFDM frame stream through the transmitter and the continuous receiver,
 //    noiseless and in AWGN, with the time one superframe takes to generate and to decode.
-// 3. The widest table row (8 x 32 kbit/s weak signal): generation and decoding time per superframe through the whole chain.
+// 3. KaalmDecoder on a 384 kHz class row, fed at the profile rate and at twice the rate (resampled input).
+// 4. The widest table row (8 x 32 kbit/s weak signal): generation and decoding time per superframe through the whole chain.
 #include "dect2/kaalm/generator.h"
+#include "dect2/kaalm/kaalm_decoder.h"
 #include "dect2/kaalm/ofdm_stream.h"
 #include "dect2/kaalm/receiver.h"
 #include "hf_channel.h"
@@ -134,8 +136,45 @@ static void widestRow() {
            genMs / SF, rxMs / (SF + 1), (unsigned long long)s.superframesDecoded, SF);
 }
 
+// KaalmDecoder on a wide row: complex baseband at the profile's rate (384 kHz) and at twice that.
+static void decoderWide() {
+    const ProfileId id = widthProfileId(6, 1, SignalVariant::Weak);   // 6 x 32 kbit/s, weak signal: 109 kHz at 384 kHz
+    const int SF = 6;
+    Generator g;
+    g.setProfile(id);
+    const BroadcastProfile& p = g.profile();
+    for (int s = 0; s < p.slots; s++) {
+        SlotInput in;
+        in.channels = 2;
+        in.pcm.resize((size_t)(2.4 * SF * 48000) * 2);
+        for (size_t i = 0; i < in.pcm.size(); i++) in.pcm[i] = (float)(0.25 * std::sin(0.03 * (double)(i / 2) * (1 + s)));
+        in.name = "S" + std::to_string(s);
+        g.setSlot(s, in);
+    }
+    std::vector<cf> bb = g.renderBaseband();
+    bb.insert(bb.end(), (size_t)(2.4 * p.sampleRate), cf(0, 0));
+    for (int pass = 0; pass < 2; pass++) {
+        std::vector<dect2::cf32> in;
+        if (pass == 0) in.assign(bb.begin(), bb.end());
+        else for (size_t i = 0; i + 1 < bb.size(); i++) { in.push_back(bb[i]); in.push_back(0.5f * (bb[i] + bb[i + 1])); }
+        dect2::KaalmDecoder d(id);
+        d.configure(pass == 0 ? p.sampleRate : 2.0 * p.sampleRate);
+        d.setPlaySlot(0);
+        d.setSilent(true);
+        const auto t0 = std::chrono::steady_clock::now();
+        for (size_t i = 0; i < in.size(); i += 7777) d.feed(in.data() + i, std::min<size_t>(7777, in.size() - i));
+        const double ms = msSince(t0);
+        dect2::KaalDecoderStatus st;
+        CHECK(d.status(st) && st.state == 2 && st.framesOk >= (uint64_t)SF - 2, "decoder at %d Hz input: state %d, %llu superframes ok", pass == 0 ? p.sampleRate : 2 * p.sampleRate, st.state, (unsigned long long)st.framesOk);
+        CHECK(d.takeAudio().size() > 48000, "decoder audio");
+        printf("KaalmDecoder %s, input %7d Hz: state %d, %llu of %d superframes, %.0f ms per superframe\n", p.name, pass == 0 ? p.sampleRate : 2 * p.sampleRate, st.state,
+               (unsigned long long)st.framesOk, SF, ms / (SF + 1));
+    }
+}
+
 int main() {
     numerology();
+    decoderWide();
     ofdmClass(768000, 10000, 1000);   // 234 kHz upper edge
     ofdmClass(768000, 10000, 14);
     ofdmClass(1536000, 20000, 1000);  // 469 kHz upper edge
