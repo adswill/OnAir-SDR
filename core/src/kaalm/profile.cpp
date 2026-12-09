@@ -59,16 +59,17 @@ struct RateSpec {
     int sampleInternal;          // codec internal rate
     kaalm::Profile codec;
     std::initializer_list<int> layers;   // empty = the codec's own table
-    int widthStrongHz, widthWeakHz;     // one station
+    int baseTotalBytes = 0;              // > 0 (and no layers): layered table, 28 B base layer + this many bytes per 40 ms in all (24 kbit/s = 120)
 };
-const RateSpec kRates[7] = {
-    {72, true, 32000, kaalm::Profile::Hi, {}, 30000, 40000},
-    {32, true, 32000, kaalm::Profile::Std, {}, 15000, 25000},
-    {16, true, 24000, kaalm::Profile::Std, {25, 15, 20, 20}, 8000, 16000},
-    {8, false, 24000, kaalm::Profile::Std, {16, 12, 12}, 4500, 9000},
-    {4, false, 24000, kaalm::Profile::Std, {12, 8}, 2700, 5000},
-    {2, false, 24000, kaalm::Profile::Std, {10}, 1500, 3000},
-    {1, false, 24000, kaalm::Profile::Std, {5}, 1000, 2000},
+const RateSpec kRates[kNumWidthRates] = {
+    {72, true, 32000, kaalm::Profile::Hi, {}},
+    {32, true, 32000, kaalm::Profile::Std, {}},
+    {24, true, 32000, kaalm::Profile::Std, {}, 120},
+    {16, true, 24000, kaalm::Profile::Std, {25, 15, 20, 20}},
+    {8, false, 24000, kaalm::Profile::Std, {16, 12, 12}},
+    {4, false, 24000, kaalm::Profile::Std, {12, 8}},
+    {2, false, 24000, kaalm::Profile::Std, {10}},
+    {1, false, 24000, kaalm::Profile::Std, {5}},
 };
 
 struct LevelCap { int Z = 0, codewords = 0; size_t infoBytes = 0; };
@@ -81,9 +82,22 @@ LevelCap levelCap(size_t cells, int axisBits, int kb) {
     return c;
 }
 
+// Calibration of the planner's cost to the receiver-reported SNR (AWGN): fitted to the measured thresholds (tests/kaalm/test_kaalm_widths.cpp,
+// KAALM_WIDTHS=1; docs/KAAL-PROFILES.md): reported dB = cost + kFitOffset + kFit64Qam (64-QAM labels, one level, lose more).
+constexpr double kFitOffset = 3.4, kFit64Qam = 0.0;
+// What is left over per rate and variant {strong, weak} after the common fit (measured minus planned, dB; the codeword length and the codec
+// layer split change the real threshold of the same code by a few dB between rates): re-fitted by KAALM_WIDTHS=1 runs until the measured
+// threshold of every row is within 1 dB of its target.
+constexpr double kTrimDb[kNumWidthRates][2] = {
+    {0, 3.6}, {0, 0}, {0, 0}, {0, 1.5}, {0, 0}, {0, 0}, {0, 0}, {0, 0},
+};
+constexpr int kMinCarriers = 16;   // narrowest channel the OFDM grid (pilots, preamble, sync) supports
+constexpr double kPlanSlackDb = 0.5;   // the planner estimate may exceed the target by this much (the next code rate step is about 1.2 dB)
+
 // The lowest-SNR single level code that carries the control block and every audio layer of one slot: the smallest code rate (hence the
-// smallest SNR for the width) that still fits, over QPSK, 16 and 64-QAM labels; a higher order costs a little (BICM loss).
-void planLevels(BroadcastProfile& p) {
+// smallest SNR for the width) that still fits, over QPSK, 16 and 64-QAM labels; a higher order costs a little (BICM loss). Returns the
+// planner's cost in dB (the estimate of the SNR the code needs), NAN when no code fits.
+double planLevels(BroadcastProfile& p) {
     const OfdmLayout lay(ofdmConfigFor(p));
     const std::vector<uint8_t> so = slotOfCells(lay.dataCellsPerFrame(), p.slots);
     size_t cells = SIZE_MAX;
@@ -102,7 +116,7 @@ void planLevels(BroadcastProfile& p) {
             if (cost < best) { best = cost; p.levels[0] = {a, kb}; }
             break;
         }
-    if (best > 1e8) throw std::runtime_error("kaalm: no code fits the width variant");
+    return best > 1e8 ? NAN : best;
 }
 
 const Measured* findMeasured(int id) {
@@ -110,29 +124,14 @@ const Measured* findMeasured(int id) {
     return nullptr;
 }
 
-BroadcastProfile makeVariant(int stations, int ri, SignalVariant v) {
+// Everything of a width variant except the level code, for `carriers` carriers.
+BroadcastProfile variantSkeleton(int stations, int ri, SignalVariant v, int carriers) {
     const RateSpec& r = kRates[ri];
     BroadcastProfile p;
-    const int one = v == SignalVariant::Strong ? r.widthStrongHz : r.widthWeakHz;
-    const int width = one * stations;
     p.id = widthProfileId(stations, ri, v);
     p.variantProfile = true; p.variant = v; p.slots = stations; p.stereo = r.stereo;
-    p.numCarriers = (int)std::lround(width / 23.4375);
-    p.codec = r.codec; p.internalRate = r.sampleInternal; p.netKbps = r.kbps;
-    static std::deque<std::string> text;   // stable storage for the names and reasons (table() builds once)
-    char buf[96];
-    if (stations > 1) std::snprintf(buf, sizeof buf, "%d x %d kbit/s, %s signal", stations, r.kbps, v == SignalVariant::Strong ? "strong" : "weak");
-    else std::snprintf(buf, sizeof buf, "%d kbit/s, %s signal", r.kbps, v == SignalVariant::Strong ? "strong" : "weak");
-    text.emplace_back(buf);
-    p.name = text.back().c_str();
-    if (width > kMaxVariantHz) {
-        std::snprintf(buf, sizeof buf, "%d x %.1f kHz = %.1f kHz is wider than the %.0f kHz limit", stations, one / 1000.0, width / 1000.0, kMaxVariantHz / 1000.0);
-        text.emplace_back(buf);
-        p.available = false; p.unavailableReason = text.back().c_str();
-        p.numLevels = 1; p.levels[0] = {1, 12};
-        p.sampleRate = 192000;
-        return p;
-    }
+    p.numCarriers = carriers;
+    p.codec = r.codec; p.internalRate = r.sampleInternal; p.netKbps = r.kbps; p.baseTotalBytes = r.baseTotalBytes;
     p.sampleRate = (13 + p.numCarriers) * 23.4375 < 46000 ? ((13 + p.numCarriers) * 23.4375 < 20000 ? 48000 : 96000) : 192000;
     if (r.layers.size()) {
         p.layerCount = (int)r.layers.size();
@@ -142,7 +141,29 @@ BroadcastProfile makeVariant(int stations, int ri, SignalVariant v) {
     } else {
         p.audioLayers = profileInfo(codecConfigFor(p, 2)).numLayers;
     }
-    planLevels(p);
+    return p;
+}
+
+BroadcastProfile makeVariant(int stations, int ri, SignalVariant v) {
+    const RateSpec& r = kRates[ri];
+    const int one = variantCarriers(ri, v);
+    BroadcastProfile p = variantSkeleton(stations, ri, v, one * stations);
+    const double width = p.numCarriers * 23.4375;
+    static std::deque<std::string> text;   // stable storage for the names and reasons (table() builds once)
+    char buf[96];
+    if (stations > 1) std::snprintf(buf, sizeof buf, "%d x %d kbit/s, %s signal", stations, r.kbps, v == SignalVariant::Strong ? "strong" : "weak");
+    else std::snprintf(buf, sizeof buf, "%d kbit/s, %s signal", r.kbps, v == SignalVariant::Strong ? "strong" : "weak");
+    text.emplace_back(buf);
+    p.name = text.back().c_str();
+    if (width > kMaxVariantHz) {
+        std::snprintf(buf, sizeof buf, "%d x %.1f kHz = %.1f kHz is wider than the %.0f kHz limit", stations, one * 23.4375 / 1000.0, width / 1000.0, kMaxVariantHz / 1000.0);
+        text.emplace_back(buf);
+        p.available = false; p.unavailableReason = text.back().c_str();
+        p.numLevels = 1; p.levels[0] = {1, 12};
+        p.sampleRate = 192000;
+        return p;
+    }
+    if (std::isnan(planLevels(p))) throw std::runtime_error("kaalm: no code fits the width variant");
     // A station of an N station channel has the same width and code rate as a single station, so the thresholds of N > 1 that are not
     // measured themselves are taken from the single station row of the same rate and variant.
     const Measured* m = findMeasured((int)p.id);
@@ -156,7 +177,7 @@ const std::vector<BroadcastProfile>& table() {
     static const std::vector<BroadcastProfile> t = [] {
         std::vector<BroadcastProfile> v = legacy();
         for (int st = 1; st <= kMaxVariantStations; st++)
-            for (int ri = st > 1 ? 1 : 0; ri < 7; ri++)   // 72 kbit/s: one station only
+            for (int ri = st > 1 ? 1 : 0; ri < kNumWidthRates; ri++)   // 72 kbit/s: one station only
                 for (int vv = 0; vv < 2; vv++) v.push_back(makeVariant(st, ri, (SignalVariant)vv));
         return v;
     }();
@@ -244,6 +265,28 @@ int multiSlotMaxStations(StationRate r) {
     return n;
 }
 
+double plannedThresholdDb(int rateIndex, SignalVariant v, int stations, int carriers, LevelSpec* picked) {
+    BroadcastProfile p = variantSkeleton(stations, rateIndex, v, carriers);
+    const double c = planLevels(p);
+    if (picked) *picked = p.levels[0];
+    return std::isnan(c) ? c : c + kFitOffset + (p.levels[0].axisBits == 3 ? kFit64Qam : 0.0) + kTrimDb[rateIndex][(int)v];
+}
+
+int variantCarriers(int rateIndex, SignalVariant v) {
+    static std::mutex mu;
+    static int cache[kNumWidthRates][2] = {};
+    std::lock_guard<std::mutex> lk(mu);
+    int& k = cache[rateIndex][(int)v];
+    if (k) return k;
+    const double target = v == SignalVariant::Strong ? kStrongTargetDb : kWeakTargetDb;
+    const int maxK = (int)(kMaxVariantHz / 23.4375);
+    for (int c = kMinCarriers; c <= maxK; c++) {
+        const double t = plannedThresholdDb(rateIndex, v, 1, c);
+        if (!std::isnan(t) && t <= target + kPlanSlackDb) return k = c;
+    }
+    return k = maxK + 1;   // wider than the cap: listed as unavailable
+}
+
 const BroadcastProfile& profileById(ProfileId id) {
     if (isMultiSlotId(id)) {
         static std::mutex mu;
@@ -286,11 +329,11 @@ void requireAvailable(const BroadcastProfile& p) {
 
 ProfileId migrateProfileId(int oldId) {
     switch (oldId) {
-        case 0: return widthProfileId(2, 1, SignalVariant::Weak);     // 2 x 24 -> 2 x 32 weak signal (same layered two-station idea)
-        case 1: return widthProfileId(2, 1, SignalVariant::Strong);   // 2 x 22 clearer signal
+        case 0: return widthProfileId(2, 2, SignalVariant::Weak);     // 2 x 24 layered -> 2 x 24 weak signal
+        case 1: return widthProfileId(2, 2, SignalVariant::Strong);   // 2 x 22 clearer signal -> 2 x 24 strong signal
         case 2: return widthProfileId(1, 0, SignalVariant::Strong);   // stereo 54 -> 72 strong
-        case 3: return widthProfileId(1, 1, SignalVariant::Weak);     // 1 x 22 at 10 kHz -> 32 weak
-        case 4: return widthProfileId(1, 2, SignalVariant::Weak);     // 1 x 11 at 5 kHz -> 16 weak
+        case 3: return widthProfileId(1, 2, SignalVariant::Weak);     // 1 x 22 at 10 kHz -> 24 weak
+        case 4: return widthProfileId(1, 3, SignalVariant::Weak);     // 1 x 11 at 5 kHz -> 16 weak
         default: return (ProfileId)oldId;
     }
 }
