@@ -136,11 +136,13 @@ public:
     // integer offset and frame start from the preamble. z needs at least two frames of samples when the start is unknown.
     OfdmAcq acquire(const std::vector<cf>& z) const;
     // Demodulate the frame starting at `start` after removing a carrier offset of cfoHz. Needs frameSamples() samples from start.
-    OfdmFrame demodulateFrame(const std::vector<cf>& z, int start, double cfoHz) const;
+    // cellGain (optional, one amplitude per code cell, as Imprint::cellGains gives it) is a known transmit side gain of the data cells (the
+    // station mark's dips): it is divided out and a dipped cell is weighted by its lower SNR.
+    OfdmFrame demodulateFrame(const std::vector<cf>& z, int start, double cfoHz, const std::vector<float>* cellGain = nullptr) const;
     // The same with the channel estimate refined from decoded (re-encoded) data cells as extra pilots.
-    OfdmFrame demodulateFrameAided(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid& aid) const;
+    OfdmFrame demodulateFrameAided(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid& aid, const std::vector<float>* cellGain = nullptr) const;
 private:
-    OfdmFrame demod(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid* aid) const;
+    OfdmFrame demod(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid* aid, const std::vector<float>* cellGain) const;
     OfdmLayout L_;
     std::vector<cf> symbolBins(const std::vector<cf>& z, int symStart, double cfoHz) const;
 };

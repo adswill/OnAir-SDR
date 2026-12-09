@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/kaalm/receiver.h"
+#include "dect2/kaalm/imprint.h"
 #include <algorithm>
 #include <cmath>
 
@@ -38,6 +39,15 @@ struct KaalmReceiver::Impl {
     std::vector<std::complex<float>> osc;
     int frameSamples = 0;
     int aidedPasses = 1;
+    // Station mark: its mask follows from the superframe counter and the strength code of the control block. The counter runs one per
+    // frame, so it is predicted from the last one; a frame is probed (level 0 without the mask) only when the counter is not known.
+    bool maskOn = true;
+    ImprintConfig imprintBase;      // schedule of the mark
+    bool scheduleSet = false;       // a test told the whole config, dip depth included
+    bool ctrValid = false, markKnown = false;
+    uint64_t ctr = 0;               // counter of the last frame
+    uint8_t markCode = 0;
+    uint64_t seenRelocks = 0;
 
     explicit Impl(ProfileId id) : p(profileById(id)), oc(ofdmConfigFor(p)) {
         stream.reset(new OfdmStream(oc));
@@ -142,17 +152,49 @@ struct KaalmReceiver::Impl {
         ss.audioLayersOk = minLayers;
     }
 
+    // The frame demodulated with the mark of counter c divided out (frame untouched when the mark does not touch it).
+    bool masked(const OfdmStreamFrame& f, uint64_t c, OfdmStreamFrame& out) const {
+        ImprintConfig ic = imprintBase;
+        const float dip = ic.dipDb;
+        if (!imprintFromCode(markCode, ic)) return false;
+        if (scheduleSet) ic.dipDb = dip;
+        const std::vector<float> g = Imprint(ic).cellGains(c, stream->layout());
+        if (g.empty()) return false;
+        out = f;
+        out.frame = stream->remask(f, g);
+        out.gain = std::make_shared<const std::vector<float>>(g);
+        return true;
+    }
+
+    // Level 0 of the selected slot without the mask: learns counter and strength code from its control block.
+    void probe(const OfdmStreamFrame& f) {
+        SlotRx& sr = *slots[sel];
+        SlotDecodeOptions opt;
+        opt.aidedPasses = 0;
+        const SlotDecode sd = decodeSlotLevels(sr.mapper, f.frame, 1, opt, [&](const OfdmAid& aid) { return stream->refine(f, aid); });
+        ControlBlock cb;
+        if (sd.levelsRun > 0 && sd.lv[0].allOk() && sd.lv[0].infoBytes.size() >= kControlBytes && ControlBlock::unpack(sd.lv[0].infoBytes.data(), cb)) {
+            ctr = cb.superframe;
+            markCode = cb.imprint;
+            ctrValid = markKnown = true;
+        }
+    }
+
     void onFrame(const OfdmStreamFrame& f) {
         st.superframes++;
+        long long gapFrames = 0;
+        if (stream->status().relocks != seenRelocks) { seenRelocks = stream->status().relocks; ctrValid = false; }
         // gap since the previous frame (relock after a long dropout): conceal the missing superframes
         if (haveLast && f.startSample > lastStart) {
             const long long gaps = (long long)std::llround((double)(f.startSample - lastStart) / frameSamples) - 1;
+            gapFrames = std::max<long long>(gaps, 0);
             for (long long k = 0; k < std::min<long long>(gaps, 10); k++)
                 for (int s = 0; s < p.slots; s++) concealGroups(s, p.groupsPerSuperframe());
             if (gaps > 0) st.lostSuperframes += (uint64_t)gaps;
         }
         lastStart = f.startSample;
         haveLast = true;
+        if (ctrValid) ctr += 1 + (uint64_t)gapFrames;   // the counter of this frame
         if (!f.good) {
             st.lostSuperframes++;
             for (int s = 0; s < p.slots; s++) {
@@ -167,7 +209,18 @@ struct KaalmReceiver::Impl {
             return;
         }
         st.snrDb = st.snrDb == 0 ? f.frame.snrDb : 0.7f * st.snrDb + 0.3f * f.frame.snrDb;
-        for (int s = 0; s < p.slots; s++) decodeSlot(s, f, s == sel);
+        OfdmStreamFrame mf;
+        const OfdmStreamFrame* use = &f;
+        if (maskOn) {
+            if (!ctrValid || !markKnown) probe(f);
+            if (ctrValid && markCode && masked(f, ctr, mf)) use = &mf;
+        }
+        for (int s = 0; s < p.slots; s++) decodeSlot(s, *use, s == sel);
+        // the control block says whether the prediction was right (the next frame is then probed or masked with the right counter)
+        if (maskOn && st.slots[sel].controlOk) {
+            const ControlBlock& cb = slots[sel]->ctl;
+            if (cb.superframe != (uint32_t)ctr || cb.imprint != markCode || !ctrValid) { ctr = cb.superframe; markCode = cb.imprint; ctrValid = markKnown = true; }
+        }
     }
 
     void pump() {
@@ -201,6 +254,8 @@ void KaalmReceiver::selectSlot(int slot) {
 }
 int KaalmReceiver::selectedSlot() const { return p_->sel; }
 void KaalmReceiver::setAidedPasses(int n) { p_->aidedPasses = std::max(0, n); }
+void KaalmReceiver::setImprintSchedule(const ImprintConfig& c) { p_->imprintBase = c; p_->scheduleSet = true; }
+void KaalmReceiver::setImprintMask(bool on) { p_->maskOn = on; p_->ctrValid = p_->markKnown = false; }
 
 void KaalmReceiver::feed(const float* x, size_t n) {
     p_->stream->feed(x, n);

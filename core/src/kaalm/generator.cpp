@@ -137,6 +137,7 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     cb.slotName = in_[slot].name;
     cb.callsign = in_[slot].callsign;
     cb.pictureBytes = (uint16_t)st.layout.pictureBytes;
+    cb.imprint = imprintCode(imprint_);
     scheduleMetadata(metadataChunks(md_), (uint32_t)gsf, cb);
     const auto ctl = cb.pack();
     std::copy(ctl.begin(), ctl.end(), payload.begin());

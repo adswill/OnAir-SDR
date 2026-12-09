@@ -24,6 +24,7 @@ struct OfdmStreamFrame {
     OfdmFrame frame;                   // soft bits etc. (all zero when not good)
     std::shared_ptr<const std::vector<cf>> z;   // analytic window the frame was cut from (for the aided second pass)
     int zStart = 0;                    // frame start inside z
+    std::shared_ptr<const std::vector<float>> gain;   // known per cell transmit gain (station mark) used for `frame`; null = none
 };
 
 struct OfdmStreamStatus {
@@ -44,6 +45,8 @@ public:
     bool pop(OfdmStreamFrame& out);                // next demodulated frame, in order
     // The aided second pass on a popped frame.
     OfdmFrame refine(const OfdmStreamFrame& f, const OfdmAid& aid) const;
+    // The frame demodulated again with a known per cell transmit gain (the station mark's dips) divided out.
+    OfdmFrame remask(const OfdmStreamFrame& f, const std::vector<float>& cellGain) const;
     const OfdmStreamStatus& status() const { return st_; }
     float minSnrDb = -4.f;                         // a frame below this counts as bad
     int maxBad = 3;                                // consecutive bad frames before a new search

@@ -305,10 +305,10 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
     return acq;
 }
 
-OfdmFrame OfdmReceiver::demodulateFrame(const std::vector<cf>& z, int start, double cfoHz) const { return demod(z, start, cfoHz, nullptr); }
-OfdmFrame OfdmReceiver::demodulateFrameAided(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid& aid) const { return demod(z, start, cfoHz, &aid); }
+OfdmFrame OfdmReceiver::demodulateFrame(const std::vector<cf>& z, int start, double cfoHz, const std::vector<float>* cellGain) const { return demod(z, start, cfoHz, nullptr, cellGain); }
+OfdmFrame OfdmReceiver::demodulateFrameAided(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid& aid, const std::vector<float>* cellGain) const { return demod(z, start, cfoHz, &aid, cellGain); }
 
-OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid* aid) const {
+OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid* aid, const std::vector<float>* cellGain) const {
     const OfdmConfig& c = L_.cfg();
     const int K = c.numCarriers, T = c.nSymbols, P = L_.symbolLen(), bps = c.bitsPerCell;
     OfdmFrame fr;
@@ -415,6 +415,8 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         }
     }
     const auto& cells = L_.cells();
+    const bool gained = cellGain && cellGain->size() == cells.size();
+    auto gainOf = [&](size_t j) { return gained ? (*cellGain)[j] : 1.f; };
     if (aid && aid->cells && aid->known) {
         // raw estimates at pilots and known data cells, with the slope and the per symbol rotation removed so they are smooth
         std::vector<std::vector<cf>> D(T + 1, std::vector<cf>(K, cf(0, 0)));
@@ -428,7 +430,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
             for (int k = 0; k < K; k++)
                 if (L_.isPilot(s, k)) { const cf p = L_.pilotValue(s, k); put(s + 1, k, p, std::norm(p)); }
         for (size_t j = 0; j < cells.size(); j++)
-            if ((*aid->known)[j]) put(cells[j].sym + 1, cells[j].car, (*aid->cells)[j], 1.f);
+            if ((*aid->known)[j]) put(cells[j].sym + 1, cells[j].car, (*aid->cells)[j] * gainOf(j), gainOf(j) * gainOf(j));
         const int th = aid->timeHalf, fh = aid->freqHalf;
         std::vector<std::vector<cf>> H2(T + 1, std::vector<cf>(K));
         for (int t = 1; t <= T; t++)
@@ -457,7 +459,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         for (size_t j = 0; j < cells.size(); j++)
             if ((*aid->known)[j]) {
                 const int t = cells[j].sym + 1, k = cells[j].car;
-                ns += std::norm(Y[t][k] - H[t][k] * (*aid->cells)[j]);
+                ns += std::norm(Y[t][k] - H[t][k] * (*aid->cells)[j] * gainOf(j));
                 nc += 1;
             }
         if (nc > 20 && !aid->keepNoise) sigma2 = std::max(ns / nc * 1.1, 1e-9);
@@ -468,13 +470,13 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
     double pw = 0;
     for (size_t j = 0; j < cells.size(); j++) {
         const int t = cells[j].sym + 1, k = cells[j].car;
-        const cf h = H[t][k];
+        const cf h = H[t][k] * gainOf(j);   // the dips are part of the known channel of the cell
         const float h2 = std::max(std::norm(h), 1e-12f);
         const cf x = Y[t][k] / h;
         fr.eqCells[j] = x;
         fr.cellNoiseVar[j] = (float)(sigma2 * 1.25) / h2;
         qamDemap(x, fr.cellNoiseVar[j], bps, &fr.llr[j * bps]);
-        pw += h2;
+        pw += std::max(std::norm(H[t][k]), 1e-12f);   // band SNR without the dips
     }
     fr.snrDb = (float)(10 * std::log10(std::max(pw / std::max<size_t>(cells.size(), 1), 1e-20) / sigma2));
     return fr;

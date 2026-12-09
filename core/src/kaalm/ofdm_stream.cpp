@@ -27,7 +27,11 @@ bool OfdmStream::pop(OfdmStreamFrame& o) {
 }
 
 OfdmFrame OfdmStream::refine(const OfdmStreamFrame& f, const OfdmAid& aid) const {
-    return rx_.demodulateFrameAided(*f.z, f.zStart, f.cfoHz, aid);
+    return rx_.demodulateFrameAided(*f.z, f.zStart, f.cfoHz, aid, f.gain.get());
+}
+
+OfdmFrame OfdmStream::remask(const OfdmStreamFrame& f, const std::vector<float>& cellGain) const {
+    return rx_.demodulateFrame(*f.z, f.zStart, f.cfoHz, &cellGain);
 }
 
 void OfdmStream::trim(size_t keep) {

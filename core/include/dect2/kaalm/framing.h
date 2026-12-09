@@ -66,6 +66,7 @@ struct ControlBlock {
     std::string slotName;         // up to 16 characters: service table entry of this slot
     std::string callsign;         // up to 12
     uint16_t pictureBytes = 0;    // bytes of the slot payload holding picture records
+    uint8_t imprint = 0;          // station mark on the waterfall (imprint.h imprintCode); 0 = none
     MetaChunk meta;               // one metadata chunk per superframe (len 0 = none)
     std::array<uint8_t, kControlBytes> pack() const;                       // with sync word and CRC-16
     static bool unpack(const uint8_t* d, ControlBlock& out);               // false when the sync word or CRC fails

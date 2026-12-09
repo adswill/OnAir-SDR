@@ -16,6 +16,7 @@
 // The other slots' base level is decoded as well (cheap) so that the service table can list every slot name.
 #pragma once
 #include "dect2/kaalm/framing.h"
+#include "dect2/kaalm/imprint.h"
 #include "dect2/kaalm/multilevel.h"
 #include "dect2/kaalm/music_codec.h"
 #include "dect2/kaalm/ofdm_stream.h"
@@ -64,6 +65,12 @@ public:
     int selectedSlot() const;
     // Aided channel re-estimation passes between levels (default 1; 0 = off). For measurements.
     void setAidedPasses(int n);
+    // Divide the transmitter's waterfall mark (imprint.h) out of the cells (default on). Off only for measurements: with the mark on air the upper
+    // levels then fail.
+    void setImprintMask(bool on);
+    // The schedule (periods, columns, even a dip depth the strength codes do not have) the transmitter uses for the mark; without it the
+    // strength and orientation come from the control block. For tests.
+    void setImprintSchedule(const ImprintConfig& c);
 
     void feed(const float* passband, size_t n);
     // Complex baseband at 48 kHz as produced by Generator::renderBaseband (the channel centre at 0 Hz).

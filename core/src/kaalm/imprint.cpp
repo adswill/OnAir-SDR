@@ -49,17 +49,20 @@ Imprint::Where Imprint::locate(uint64_t g) const {
     return {};
 }
 
-void Imprint::shape(uint64_t frame, int t, std::vector<cf>& X, const OfdmLayout& L) const {
-    if (!cfg_.enabled || t < 1) return;
+std::vector<float> Imprint::gains(uint64_t frame, int t, const OfdmLayout& L) const {
     const int K = L.cfg().numCarriers, perFrame = L.cfg().nSymbols + 1;
+    std::vector<float> g(K, 1.f);
+    if (!cfg_.enabled || t < 1) return g;
     const Where w = locate(frame * (uint64_t)perFrame + (uint64_t)t);
-    if (w.scale < 0) return;
+    if (w.scale < 0) return g;
     const int k0 = (int)std::lround(K * (1 - cfg_.bandFraction) / 2), k1 = K - k0, width = k1 - k0;
     std::vector<uint8_t> dark(K, 0);
     int nd = 0, nb = 0;
     for (int k = k0; k < k1; k++) {
         if (L.isPilot(t - 1, k)) continue;
-        dark[k] = pixel(w.col, (k - k0) * kRows / width) ? 1 : 2;   // 1 = dip, 2 = background
+        int row = (k - k0) * kRows / width;
+        if (cfg_.flip) row = kRows - 1 - row;
+        dark[k] = pixel(w.col, row) ? 1 : 2;   // 1 = dip, 2 = background
         (dark[k] == 1 ? nd : nb)++;
     }
     const float gd = std::pow(10.f, -cfg_.dipDb / 20.f);
@@ -69,9 +72,47 @@ void Imprint::shape(uint64_t frame, int t, std::vector<cf>& X, const OfdmLayout&
         gl = std::sqrt(std::min(need, std::pow(10.f, cfg_.liftCapDb / 10.f)));
     }
     for (int k = k0; k < k1; k++) {
-        if (dark[k] == 1) X[k] *= gd;
-        else if (dark[k] == 2) X[k] *= gl;
+        if (dark[k] == 1) g[k] = gd;
+        else if (dark[k] == 2) g[k] = gl;
     }
+    return g;
+}
+
+void Imprint::shape(uint64_t frame, int t, std::vector<cf>& X, const OfdmLayout& L) const {
+    if (!cfg_.enabled || t < 1) return;
+    const std::vector<float> g = gains(frame, t, L);
+    for (size_t k = 0; k < g.size(); k++) X[k] *= g[k];
+}
+
+std::vector<float> Imprint::cellGains(uint64_t frame, const OfdmLayout& L) const {
+    std::vector<float> out;
+    if (!cfg_.enabled) return out;
+    const int T = L.cfg().nSymbols;
+    bool any = false;
+    std::vector<std::vector<float>> g(T + 1);
+    for (int t = 1; t <= T; t++) {
+        g[t] = gains(frame, t, L);
+        for (float v : g[t]) any = any || v != 1.f;
+    }
+    if (!any) return out;
+    const auto& cells = L.cells();
+    out.resize(cells.size());
+    for (size_t j = 0; j < cells.size(); j++) out[j] = g[cells[j].sym + 1][cells[j].car];
+    return out;
+}
+
+uint8_t imprintCode(const ImprintConfig& c) {
+    if (!c.enabled) return 0;
+    const int s = c.dipDb < 2.5f ? 0 : c.dipDb < 4.f ? 1 : 2;
+    return (uint8_t)(1 + s + (c.flip ? 4 : 0));
+}
+
+bool imprintFromCode(uint8_t code, ImprintConfig& c) {
+    c.enabled = (code & 3) != 0;
+    if (!c.enabled) return false;
+    c.dipDb = imprintStrengthDb((code & 3) - 1);
+    c.flip = (code & 4) != 0;
+    return true;
 }
 
 }  // namespace dect2::kaalm

@@ -54,6 +54,8 @@ public:
     // current render; resetCarousel() restarts from 0.
     uint64_t carouselPosition() const { return sfBase_; }
     void resetCarousel() { sfBase_ = 0; lastSf_ = 0; }
+    // A programme sent in separate generators passes the running superframe count here, so the counter and the station mark's schedule go on.
+    void setCarouselPosition(uint64_t sf) { sfBase_ = sf; lastSf_ = 0; }
     // Real passband audio at 48 kHz (RMS 0.2).
     std::vector<float> render();
     // Complex baseband at 48 kHz: the passband signal's analytic form shifted to the channel centre.
