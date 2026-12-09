@@ -72,9 +72,9 @@ std::string x40Subst(const char* pat, const std::vector<std::string>& args) {
 }
 
 std::string x40OokHeadline(const std::string& h) {
-    static const char* const kPwm = "PWM (pulse width, fixed bit period)";
-    static const char* const kPpm = "PPM (pulse position, the gap is the bit)";
-    if (h == "waiting for data" || h == "no OOK frame yet") return tr(h.c_str());
+    static const char* const kPwm = N_("PWM (pulse width, fixed bit period)");
+    static const char* const kPpm = N_("PPM (pulse position, the gap is the bit)");
+    if (h == N_("waiting for data") || h == N_("no OOK frame yet")) return tr(h.c_str());
     int n = 0, used = 0;
     if (std::sscanf(h.c_str(), "%d frames seen, none with a recognised pattern yet%n", &n, &used) == 1 && used > 0 && h[(size_t)used] == 0)
         return x40Subst(tr("%d frames seen, none with a recognised pattern yet"), {std::to_string(n)});
