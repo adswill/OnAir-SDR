@@ -2833,3 +2833,7 @@ The web server keeps frames a listener sends together with the upgrade request; 
 ## 2026-12-09: translations, video generator settings, ATSC 3.0 bit processing
 
 New Chinese, Turkish and other catalogue texts (machine translated, unreviewed); video generator encoder settings and picture overlay written anew; ATSC 3.0 LDPC, bit interleaving, bootstrap, baseband and L1 code written anew. Each branch passed its own CI on Linux.
+
+## 2026-12-09: transmit transverter offset
+
+The shared transmit section has a saved Transverter offset: the radio transmits at the shown frequency minus the offset. Passed CI on Linux.
