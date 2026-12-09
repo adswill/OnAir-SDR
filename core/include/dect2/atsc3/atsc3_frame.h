@@ -37,17 +37,16 @@ struct FrameTxState {
 
 BicmConfig plpBicm(const FramePlp& p);   // from the L1-Detail fields; nInner = 0 when the combination is not supported
 
-// LDM (A/322 6.4): an Enhanced PLP (layer 1) on the cells of a Core PLP (layer 0) is sent as beta (core + alpha enh), alpha^2 = 10^(-injection
-// level / 10) and beta = 1 / sqrt(1 + alpha^2). The Core layer is decoded with the Enhanced layer as noise: its cells are divided by beta and
-// alpha^2 goes on the noise. Without that the cells are beta times the Core constellation plus an Enhanced layer the noise figure leaves out.
+// Layered division multiplexing (A/322 6.4): what the receiver of the Core layer needs. The sent cell is beta (core + alpha enhanced).
 struct LdmCore {
-    bool on = false;            // an Enhanced PLP overlaps this PLP's cells
+    bool on = false;
     double alpha2 = 0, beta = 1;
 };
-double ldmInjectionDb(int code);   // L1D_plp_ldm_injection_level (A/322 Table 9.24) in dB, -1 for the reserved value
+// L1D_plp_ldm_injection_level in dB (A/322 Table 9.24), -1 for a reserved value.
+double ldmInjectionDb(int code);
+// On when `plp` is a Core PLP with an Enhanced PLP of the subframe on some of its cells.
 LdmCore ldmCoreOf(const L1DetailSubframe& sf, const L1DetailPlp& plp);
-// One Core cell with its noise (thermal, from the pilots) and its channel state weight (nullptr: none): back to the Core constellation, the
-// Enhanced layer added to the noise, the weight kept as the ratio of the new noise to the cell's own.
+// Brings a received cell to the Core constellation, the Enhanced layer counting as noise; `weight` (optional) is its channel state.
 void ldmCoreCell(const LdmCore& l, cf32& cell, double& noise, float* weight);
 
 struct FrameSetup {
@@ -77,57 +76,53 @@ struct PlpResult {
     int blocks = 0, blocksOk = 0;
     std::vector<std::vector<uint8_t>> packets;   // the decoded baseband packets (header included), only those that decoded
     std::vector<bool> ok;                         // per block: decoded
-    // A PLP with the convolutional time interleaver: its cells wait for the receiver, which de-interleaves in frame order (the interleaver keeps
-    // its state from one frame to the next) and cuts the FEC blocks, which may straddle frames.
+    // With the Convolutional Time Interleaver the cells are not decoded here: the de-interleaver's state spans frames, so the receiver does it.
     bool cti = false;
-    std::vector<cf32> cells;
+    std::vector<cf32> cells;                      // this subframe's cells of such a PLP
     std::vector<float> cellW;                     // their channel state weights, |h|^2 / mean |h|^2 (empty: none; 4.1)
     // A PLP in HTI with inter-subframe interleaving (A/322 7.1.5.5): this subframe's cells (in `cells`, `cellW`, `noise`) wait for the receiver,
     // which keeps the last subframes and de-interleaves the interleaving frame that this one completes (Atsc3Receiver::runHtiInter).
     bool htiInter = false;
     L1DetailPlp hti;                              // its L1-Detail fields
-    float noise = 0.1f;
+    float noise = 0.1f;                           // noise per cell of `cells`, `head` and `tail`
     int ctiRows = 0, ctiStartRow = 0, ctiFecBlockStart = 0;
-    FramePlp cfg;
-    // Without time interleaving the FEC blocks of a PLP run on from frame to frame: the frame starts with the end of the last block of the frame
-    // before (`head`), then whole blocks (decoded above), then the beginning of a block that ends in the next frame (`tail`). The receiver puts
-    // the tail of one frame and the head of the next together.
+    FramePlp cfg;                                 // id, FEC type, modulation and code rate
+    // Without time interleaving FEC blocks run on from frame to frame: `head` ends the last block of the frame before, `tail` begins a block
+    // that the next frame ends. The receiver joins them.
     bool straddle = false;
     std::vector<cf32> head, tail;
     std::vector<float> headW, tailW;              // their channel state weights (empty: none)
-    int skipped = 0;                              // blocks not tried: the PLP is backed off (DecodePlan) and none of its probe blocks decoded
-    // Left out on purpose (DecodePlan::leftOut): nothing of this PLP was read in this frame, which is not an error.
-    bool leftOut = false;
+    int skipped = 0;                              // blocks not tried because the probe found none that decoded
+    bool leftOut = false;                         // not decoded because the plan says so
 };
 
-// PLPs that have decoded nothing for a while (Atsc3Receiver::decodePlan): of each such PLP only `blocks` FEC blocks, spread over the frame, are
-// tried first. If one of them decodes, the whole PLP is decoded as usual; if none does, the other blocks are not tried (they count as failed).
-// A PLP that is not listed is decoded in full.
+// What decodeFrame may save: PLPs of which only a few blocks are tried first, and PLPs not decoded at all.
 struct DecodePlan {
-    struct Probe { int id = 0, blocks = 0; };
+    struct Probe {
+        int id = 0, blocks = 0;
+    };
     std::vector<Probe> probe;
-    int probeBlocks(int id) const { for (auto& p : probe) if (p.id == id) return p.blocks; return 0; }
-    // PLPs that carry nothing the receiver needs (Atsc3Receiver's PLP selection): bit i set = PLP i is left out. It is listed with
-    // PlpResult::leftOut set, none of its cells are taken and none of its FEC blocks decoded.
-    uint64_t leftOut = 0;
+    uint64_t leftOut = 0;                         // bit n: PLP n
+    int probeBlocks(int id) const {
+        for (const Probe& p : probe)
+            if (p.id == id) return p.blocks;
+        return 0;
+    }
     bool isLeftOut(int id) const { return id >= 0 && id < 64 && ((leftOut >> id) & 1); }
 };
 
-// Decodes FEC blocks of one PLP into `pr` (blocks, ok, packets, blocksOk; descrambled baseband packets), in batches on up to `threads` threads.
-// With `probe` > 0 and more blocks than that, only `probe` blocks spread over them are tried first, and the rest only if one of them decoded
-// (DecodePlan); the blocks not tried are counted in pr.skipped.
-void decodeFecBlocks(const Bicm& bicm, const std::vector<std::vector<cf32>>& blocks, float noise, const std::vector<std::vector<float>>* weights,
-                     int probe, int threads, PlpResult& pr);
+// Decodes FEC blocks of one PLP and adds them to `pr`, in order. `weights` (optional): one vector per block. With `probe` > 0 only that many
+// blocks, spread over the set, are tried first; when none decodes the others are left.
+void decodeFecBlocks(const Bicm& bicm, const std::vector<std::vector<cf32>>& blocks, float noise, const std::vector<std::vector<float>>* weights, int probe, int threads,
+                     PlpResult& pr);
 
 struct FrameResult {
     PreambleResult preamble;
     bool ok = false;
     std::vector<PlpResult> plps;
     SubframeParams subframe;
-    DecodePlan plan;                              // the plan it was decoded with (the receiver applies it to the PLPs it decodes itself)
-    // The noise power per data cell of the first subframe (from its pilots' impulse response; the cells have unit mean power), averaged over its
-    // symbols: 0 until a subframe was demodulated. The receiver's SNR figure is 1 / this.
-    float noiseVar = 0;
+    DecodePlan plan;                              // the plan that was used
+    float noiseVar = 0;                           // noise per data cell of the first subframe at unit cell power (SNR = 1 / noiseVar)
 };
 
 // `prevAp`: the additional parity of this frame's L1-Detail that the frame before carried (FrameResult::preamble.ap of that frame); it is used
