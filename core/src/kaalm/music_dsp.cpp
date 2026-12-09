@@ -19,7 +19,7 @@ bool configValid(const Config& c) {
     if (c.numLayersOverride) {
         if (c.numLayersOverride < 1 || c.numLayersOverride > kMaxLayers) return false;
         for (int i = 0; i < c.numLayersOverride; i++)
-            if (c.layerBytesOverride[i] < 4 || c.layerBytesOverride[i] > 400 || c.layerHiBandOverride[i] < 0 || c.layerHiBandOverride[i] > 48) return false;
+            if (c.layerBytesOverride[i] < 3 || c.layerBytesOverride[i] > 400 || c.layerHiBandOverride[i] < 0 || c.layerHiBandOverride[i] > 48) return false;
     }
     if (c.bandLimit < 0 || c.bandLimit > 48) return false;
     return true;

@@ -36,6 +36,8 @@ enum class ProfileId : uint8_t {
     Audio1x2 = 10,     // 1 kHz
 };
 constexpr int kNumProfiles = 11;
+constexpr size_t kControlBytes = 86;          // control block of the music profiles
+constexpr size_t kCompactControlBytes = 18;   // control block of the narrow audio ladder (framing.h)
 constexpr int kMaxLevels = 3;
 
 struct LevelSpec {
@@ -60,6 +62,7 @@ struct BroadcastProfile {
     int dataSymbols = 49;       // per superframe (the preamble symbol comes on top)
     int pilotDx = 8, pilotDy = 4;
     int bitsPerCell() const { int m = 0; for (int i = 0; i < numLevels; i++) m += levels[i].axisBits; return 2 * m; }
+    size_t controlBytes() const { return autoLayers ? kCompactControlBytes : kControlBytes; }
     int groupsPerSuperframe() const { return (dataSymbols + 1) * 6 / 5; }   // 50 symbols x 48 ms / 40 ms = 60
     double channelHz() const { return numCarriers * 48000.0 / 2048; }
     double superframeSeconds() const { return (dataSymbols + 1) * 2304.0 / 48000; }

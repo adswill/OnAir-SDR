@@ -90,13 +90,21 @@ struct KaalmReceiver::Impl {
         if (ss.levelsOk == nl) ss.superframesFull++;
 
         ControlBlock cb;
-        ss.controlOk = payload.size() >= kControlBytes && ControlBlock::unpack(payload.data(), cb);
+        const bool compact = p.autoLayers;
+        ss.controlOk = payload.size() >= p.controlBytes() && (compact ? ControlBlock::unpackCompact(payload.data(), cb) : ControlBlock::unpack(payload.data(), cb));
         if (ss.controlOk) {
+            if (compact) cb.audioLayers = (uint8_t)p.audioLayers;
             sr.ctl = cb;
             sr.haveCtl = true;
-            ss.name = cb.slotName;
-            ss.callsign = cb.callsign;
             if (cb.meta.len > 0) sr.meta.add(cb.meta);
+            if (compact) {
+                const StationMetadata& m = sr.meta.metadata();
+                ss.name = m.stationName;
+                ss.callsign = m.callsign;
+            } else {
+                ss.name = cb.slotName;
+                ss.callsign = cb.callsign;
+            }
         }
         if (!full) return;
 

@@ -36,8 +36,8 @@ const std::vector<BroadcastProfile>& table() {
         narrowAudio(ProfileId::Audio1x12, "1x12 audio at 4 kHz", 170, {1, 8}, {1, 14}, {1, 19}, 22, 14, 18, 22),
         narrowAudio(ProfileId::Audio1x8, "1x8 audio at 2.7 kHz", 115, {1, 10}, {1, 14}, {1, 19}, 20, 12, 16, 20),
         narrowAudio(ProfileId::Audio1x6, "1x6 audio at 2 kHz", 85, {1, 12}, {1, 16}, {1, 20}, 16, 10, 13, 16),
-        narrowAudio(ProfileId::Audio1x4, "1x4 audio at 1.5 kHz", 64, {1, 14}, {1, 17}, {1, 20}, 14, 8, 11, 14),
-        narrowAudio(ProfileId::Audio1x2, "1x2 audio at 1 kHz", 43, {1, 18}, {1, 19}, {1, 20}, 12, 8, 10, 12),
+        narrowAudio(ProfileId::Audio1x4, "1x4 audio at 1.5 kHz", 64, {1, 10}, {1, 17}, {1, 20}, 14, 8, 11, 14),
+        narrowAudio(ProfileId::Audio1x2, "1x2 audio at 1 kHz", 43, {1, 12}, {1, 17}, {1, 20}, 12, 8, 10, 12),
     };
     return t;
 }
@@ -83,7 +83,7 @@ kaalm::Config codecConfigFor(const BroadcastProfile& p, int channels) {
         c.bandLimit = p.bandLimit;
         c.numLayersOverride = p.audioLayers;
         for (int l = 0; l < p.audioLayers; l++) {
-            const size_t cap = sb.levels[l].infoBytes - (l == 0 ? kControlBytes : 0);
+            const size_t cap = sb.levels[l].infoBytes - (l == 0 ? p.controlBytes() : 0);
             c.layerBytesOverride[l] = (int)(cap / (size_t)p.groupsPerSuperframe());
             c.layerHiBandOverride[l] = p.layerHiBand[l];
         }

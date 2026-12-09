@@ -141,9 +141,18 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     cb.slotName = in_[slot].name;
     cb.callsign = in_[slot].callsign;
     cb.pictureBytes = (uint16_t)st.layout.pictureBytes;
-    scheduleMetadata(metadataChunks(md_), (uint32_t)gsf, cb);
-    const auto ctl = cb.pack();
-    std::copy(ctl.begin(), ctl.end(), payload.begin());
+    if (p_.autoLayers) {   // compact control block: the station name and callsign travel as metadata items
+        StationMetadata md = md_;
+        if (!in_[slot].name.empty()) md.stationName = in_[slot].name;
+        if (!in_[slot].callsign.empty()) md.callsign = in_[slot].callsign;
+        scheduleMetadataCompact(metadataChunks(md, 8), (uint32_t)gsf, cb);
+        const auto ctl = cb.packCompact();
+        std::copy(ctl.begin(), ctl.end(), payload.begin());
+    } else {
+        scheduleMetadata(metadataChunks(md_), (uint32_t)gsf, cb);
+        const auto ctl = cb.pack();
+        std::copy(ctl.begin(), ctl.end(), payload.begin());
+    }
     if (p_.audioLayers > 0) {
         const std::vector<std::vector<Packet>> slice(st.groups.begin() + (size_t)sf * gps, st.groups.begin() + (size_t)(sf + 1) * gps);
         const std::vector<uint8_t> a = packAudio(slice, p_.audioLayers);

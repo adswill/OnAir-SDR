@@ -29,14 +29,14 @@ std::string getStr(const uint8_t* d, size_t n) {
     while (l < n && d[l]) l++;
     return std::string((const char*)d, l);
 }
-void addItem(std::vector<MetaChunk>& out, MetaItem item, const std::vector<uint8_t>& bytes) {
+void addItem(std::vector<MetaChunk>& out, MetaItem item, const std::vector<uint8_t>& bytes, size_t chunk) {
     const size_t total = std::min<size_t>(bytes.size(), 255);
-    for (size_t off = 0; off < total; off += kMetaChunkPayload) {
+    for (size_t off = 0; off < total; off += chunk) {
         MetaChunk c;
         c.item = item;
         c.total = (uint8_t)total;
         c.offset = (uint8_t)off;
-        c.len = (uint8_t)std::min(kMetaChunkPayload, total - off);
+        c.len = (uint8_t)std::min(chunk, total - off);
         std::memcpy(c.data, &bytes[off], c.len);
         out.push_back(c);
     }
@@ -44,22 +44,23 @@ void addItem(std::vector<MetaChunk>& out, MetaItem item, const std::vector<uint8
 std::vector<uint8_t> bytesOf(const std::string& s, size_t maxLen) { return std::vector<uint8_t>(s.begin(), s.begin() + std::min(s.size(), maxLen)); }
 }  // namespace
 
-std::vector<MetaChunk> metadataChunks(const StationMetadata& m) {
+std::vector<MetaChunk> metadataChunks(const StationMetadata& m, size_t chunkBytes) {
+    const size_t ck = std::max<size_t>(1, std::min(chunkBytes, kMetaChunkPayload));
     std::vector<MetaChunk> out;
-    addItem(out, MetaItem::StationName, bytesOf(m.stationName, 16));
-    addItem(out, MetaItem::Callsign, bytesOf(m.callsign, 12));
-    addItem(out, MetaItem::NowPlaying, bytesOf(m.nowPlaying, 64));
-    addItem(out, MetaItem::Bio, bytesOf(m.bio, 200));
+    addItem(out, MetaItem::StationName, bytesOf(m.stationName, 16), ck);
+    addItem(out, MetaItem::Callsign, bytesOf(m.callsign, 12), ck);
+    addItem(out, MetaItem::NowPlaying, bytesOf(m.nowPlaying, 64), ck);
+    addItem(out, MetaItem::Bio, bytesOf(m.bio, 200), ck);
     std::vector<uint8_t> cl(4, ' ');
     for (size_t i = 0; i < 2 && i < m.country.size(); i++) cl[i] = (uint8_t)m.country[i];
     for (size_t i = 0; i < 2 && i < m.language.size(); i++) cl[2 + i] = (uint8_t)m.language[i];
-    if (!m.country.empty() || !m.language.empty()) addItem(out, MetaItem::CountryLanguage, cl);
+    if (!m.country.empty() || !m.language.empty()) addItem(out, MetaItem::CountryLanguage, cl, ck);
     std::vector<uint8_t> af;
     for (size_t i = 0; i < m.alternateFrequenciesHz.size() && i < 8; i++) {
         const uint32_t khz = m.alternateFrequenciesHz[i] / 1000;
         af.push_back((uint8_t)(khz >> 16)); af.push_back((uint8_t)(khz >> 8)); af.push_back((uint8_t)khz);
     }
-    addItem(out, MetaItem::AltFreq, af);
+    addItem(out, MetaItem::AltFreq, af, ck);
     return out;
 }
 
@@ -116,6 +117,41 @@ bool ControlBlock::unpack(const uint8_t* d, ControlBlock& o) {
     o.meta.len = (uint8_t)std::min<int>(d[48], (int)kMetaChunkPayload);
     std::memcpy(o.meta.data, &d[49], kMetaChunkPayload);
     return true;
+}
+
+std::array<uint8_t, kCompactControlBytes> ControlBlock::packCompact() const {
+    std::array<uint8_t, kCompactControlBytes> d{};
+    d[0] = 0xA5; d[1] = profile;
+    d[2] = (uint8_t)(superframe >> 16); d[3] = (uint8_t)(superframe >> 8); d[4] = (uint8_t)superframe;
+    d[5] = (uint8_t)(((unsigned)meta.item & 15) << 4 | (meta.len & 15)); d[6] = meta.total; d[7] = meta.offset;
+    std::memcpy(&d[8], meta.data, 8);
+    put16(&d[16], crc16(d.data(), 16));
+    return d;
+}
+
+bool ControlBlock::unpackCompact(const uint8_t* d, ControlBlock& o) {
+    if (d[0] != 0xA5 || crc16(d, 16) != get16(&d[16])) return false;
+    o = ControlBlock();
+    o.profile = d[1]; o.slot = 0; o.slots = 1; o.audioChannels = 1;
+    o.superframe = (uint32_t)d[2] << 16 | (uint32_t)d[3] << 8 | d[4];
+    o.meta.item = (MetaItem)(d[5] >> 4); o.meta.len = (uint8_t)std::min<int>(d[5] & 15, 8); o.meta.total = d[6]; o.meta.offset = d[7];
+    std::memcpy(o.meta.data, &d[8], 8);
+    return true;
+}
+
+void scheduleMetadataCompact(const std::vector<MetaChunk>& all, uint32_t sf, ControlBlock& cb) {
+    std::vector<const MetaChunk*> pri, np, other;
+    for (const auto& c : all)
+        (c.item == MetaItem::NowPlaying ? np : (c.item == MetaItem::StationName || c.item == MetaItem::Callsign || c.item == MetaItem::CountryLanguage) ? pri : other).push_back(&c);
+    cb.meta = MetaChunk();
+    const uint32_t q = sf / 4;
+    const std::vector<const MetaChunk*>* order[3];
+    uint32_t idx[3];
+    if (sf % 2 == 0) { order[0] = &pri; idx[0] = q * 2 + (sf % 4 == 2); order[1] = &np; idx[1] = q; order[2] = &other; idx[2] = q; }
+    else if (sf % 4 == 1) { order[0] = &np; idx[0] = q; order[1] = &other; idx[1] = q; order[2] = &pri; idx[2] = q; }
+    else { order[0] = &other; idx[0] = q; order[1] = &np; idx[1] = q; order[2] = &pri; idx[2] = q; }
+    for (int i = 0; i < 3; i++)
+        if (!order[i]->empty()) { cb.meta = *(*order[i])[idx[i] % order[i]->size()]; return; }
 }
 
 void scheduleMetadata(const std::vector<MetaChunk>& all, uint32_t sf, ControlBlock& cb) {
@@ -228,7 +264,7 @@ SlotPayloadLayout slotPayloadLayout(const BroadcastProfile& p, const SlotBudget&
     SlotPayloadLayout l;
     l.total = b.infoBytes;
     l.controlOff = 0;
-    l.audioOff = kControlBytes;
+    l.audioOff = p.controlBytes();
     ProfileInfo pi;
     if (p.audioLayers > 0) {
         pi = profileInfo(codecConfigFor(p, 2));
@@ -244,8 +280,8 @@ SlotPayloadLayout slotPayloadLayout(const BroadcastProfile& p, const SlotBudget&
         size_t o = 0;
         for (const auto& lv : b.levels) { start.push_back(o); cap.push_back(lv.infoBytes); o += lv.infoBytes; }
         std::vector<size_t> used(cap.size(), 0);
-        bool ok = !cap.empty() && cap[0] >= kControlBytes;
-        if (ok) used[0] = kControlBytes;
+        bool ok = !cap.empty() && cap[0] >= p.controlBytes();
+        if (ok) used[0] = p.controlBytes();
         size_t lvl = 0;
         for (int i = 0; ok && i < p.audioLayers; i++) {
             if (i == 0 && used[0] + l.layerLen[0] > cap[0]) { ok = false; break; }

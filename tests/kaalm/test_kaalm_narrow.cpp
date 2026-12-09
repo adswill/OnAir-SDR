@@ -53,7 +53,7 @@ int main() {
         const ProfileInfo pi = profileInfo(codecConfigFor(p, 1));
         const SlotPayloadLayout pl = slotPayloadLayout(p, computeBudget(p).slots[0]);
         CHECK(pl.fits && pl.strict, "%s: payload does not fit (strict %d)", p.name, (int)pl.strict);
-        CHECK(pi.layerBytes[0] >= 4, "%s: base layer %d bytes", p.name, pi.layerBytes[0]);
+        CHECK(pi.layerBytes[0] >= 3, "%s: base layer %d bytes", p.name, pi.layerBytes[0]);
         const std::vector<float> tx = g.render();
 
         auto run = [&](bool fading, double snr, ProfileId rxId, uint64_t seed) {
