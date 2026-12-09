@@ -87,6 +87,35 @@ struct Picture {
 std::vector<std::array<uint8_t, kPictureRecordBytes>> pictureRecords(const std::vector<Picture>& pics);
 struct PictureRecord { uint16_t id = 0, index = 0, count = 0; std::array<uint8_t, kPictureChunkBytes> data{}; };
 bool parsePictureRecord(const uint8_t* d, PictureRecord& out);   // false on CRC failure
+// Record layout (264 bytes, big endian): [0-1] picture id, [2-3] record index, [4-5] chunk count of the picture, [6-261] 256 data
+// bytes, [262-263] CRC-16/CCITT-FALSE of bytes 0-261. Data records have index 0..count-1 (the last one zero padded to 256 bytes).
+// The picture info record has index 0xFFFF (kPictureInfoIndex) and, in its data area: [6-69] title (zero padded, 64), [70-133] link
+// text (64), [134] content type (0 = JPEG), [135] display seconds (4 bits), [136-139] size of the picture in bytes (32 bit); the
+// rest is zero. The carousel repeats info, chunk 0 .. count-1 per picture, the generator rotating through them over superframes.
+// Receiver-side accumulator: feed raw 264-byte records (those failing the CRC are ignored), read back complete pictures. A change of
+// chunk count or size for a known id restarts that picture.
+class PictureAssembler {
+public:
+    // Returns true when this record completed a picture.
+    bool addRecord(const uint8_t* rec);
+    size_t completeCount() const { return done_.size(); }
+    // Pictures in the order they completed; data = exactly `size` JPEG bytes.
+    std::vector<Picture> pictures() const;
+private:
+    struct Entry {
+        bool haveInfo = false;
+        Picture pic;
+        uint32_t size = 0;
+        uint16_t count = 0;
+        std::vector<std::array<uint8_t, kPictureChunkBytes>> chunks;
+        std::vector<uint8_t> have;
+        int got = 0;
+        bool complete() const { return haveInfo && count > 0 && got == (int)count; }
+    };
+    std::vector<std::pair<uint16_t, Entry>> e_;
+    std::vector<uint16_t> done_;
+    Entry& entry(uint16_t id);
+};
 
 // ---- slot payload ------------------------------------------------------------------------------------------------
 struct SlotPayloadLayout {

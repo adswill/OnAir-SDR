@@ -165,6 +165,65 @@ bool parsePictureRecord(const uint8_t* d, PictureRecord& o) {
     return true;
 }
 
+PictureAssembler::Entry& PictureAssembler::entry(uint16_t id) {
+    for (auto& e : e_) if (e.first == id) return e.second;
+    e_.emplace_back(id, Entry());
+    return e_.back().second;
+}
+
+bool PictureAssembler::addRecord(const uint8_t* rec) {
+    PictureRecord r;
+    if (!parsePictureRecord(rec, r) || r.count == 0 || r.count > 4096) return false;
+    Entry& e = entry(r.id);
+    if (e.count != 0 && e.count != r.count) {   // the picture changed under the same id
+        e = Entry();
+        done_.erase(std::remove(done_.begin(), done_.end(), r.id), done_.end());
+    }
+    bool was = e.complete();
+    if (e.count == 0) { e.count = r.count; e.chunks.assign(r.count, {}); e.have.assign(r.count, 0); }
+    if (r.index == kPictureInfoIndex) {
+        const uint32_t size = get32(&rec[136]);
+        if (e.haveInfo && size != e.size) {   // new content, same chunk count: start over
+            const uint16_t id = r.id;
+            was = false;
+            e = Entry();
+            done_.erase(std::remove(done_.begin(), done_.end(), id), done_.end());
+            e.count = r.count; e.chunks.assign(r.count, {}); e.have.assign(r.count, 0);
+        }
+        e.haveInfo = true;
+        e.size = size;
+        e.pic.id = r.id;
+        e.pic.title = getStr(&rec[6], 64);
+        e.pic.linkText = getStr(&rec[70], 64);
+        e.pic.contentType = rec[134];
+        e.pic.displaySeconds = rec[135] & 15;
+    } else if (r.index < r.count && !e.have[r.index]) {
+        e.chunks[r.index] = r.data;
+        e.have[r.index] = 1;
+        e.got++;
+    }
+    if (!was && e.complete() && e.size <= (uint32_t)e.count * kPictureChunkBytes) {
+        done_.push_back(r.id);
+        return true;
+    }
+    return false;
+}
+
+std::vector<Picture> PictureAssembler::pictures() const {
+    std::vector<Picture> out;
+    for (uint16_t id : done_)
+        for (const auto& pr : e_) {
+            if (pr.first != id) continue;
+            const Entry& e = pr.second;
+            Picture p = e.pic;
+            p.data.clear();
+            for (const auto& c : e.chunks) p.data.insert(p.data.end(), c.begin(), c.end());
+            p.data.resize(e.size);
+            out.push_back(std::move(p));
+        }
+    return out;
+}
+
 SlotPayloadLayout slotPayloadLayout(const BroadcastProfile& p, const SlotBudget& b) {
     SlotPayloadLayout l;
     l.total = b.infoBytes;
