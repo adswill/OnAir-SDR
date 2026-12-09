@@ -71,11 +71,11 @@ std::string kHzText(double hz) {
 }
 
 // Set KAAL_TX_DEBUG=1 to print what Start really configures.
-void debugPrint(const KaalmTxConfig& c, int stations, const KaalmTxSettings& k) {
+void debugPrint(const KaalmTxConfig& c, int stations) {
     if (!getenv("KAAL_TX_DEBUG")) return;
     const auto& p = dect2::kaalm::profileById(c.profile);
     const auto b = dect2::kaalm::computeBudget(p);
-    fprintf(stderr, "[kaal-tx] profile id=%d (%s) slots=%d layers=%d bandwidth=%.0f Hz level=%.2f stations=%d (rate %d)\n", (int)c.profile, p.name, p.slots, p.audioLayers, p.channelHz(), c.level, stations, k.rateKbps);
+    fprintf(stderr, "[kaal-tx] profile id=%d (%s) slots=%d layers=%d bandwidth=%.0f Hz level=%.2f stations=%d\n", (int)c.profile, p.name, p.slots, p.audioLayers, p.channelHz(), c.level, stations);
     for (size_t i = 0; i < b.slots.size(); i++)
         fprintf(stderr, "[kaal-tx]   slot %zu: %zu bytes per superframe (%.1f kbit/s), source=%s name='%s' callsign='%s'\n", i, b.slots[i].infoBytes, b.slots[i].netKbps, c.slot[i].source ? "yes" : "silent", c.slot[i].name.c_str(), c.slot[i].callsign.c_str());
 }
@@ -85,9 +85,11 @@ void startMusic(AppState& s, Panel& P) {
     P.msg.clear();
     if (P.src[0] == 0 && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs to station A first."; return; }
     KaalmTxConfig c;
-    const KaalmRateChoice rc = kaalmRateChoice(k.rateKbps, k.stations);
-    if (!rc.ok) { P.msg = rc.text + ": " + rc.reason; return; }
-    c.profile = rc.id;
+    if (kaalmIsVariant(k.profile)) {
+        const auto& pr = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
+        if (!pr.available) { P.msg = std::string(pr.name) + ": " + pr.unavailableReason; return; }
+    }
+    c.profile = (dect2::kaalm::ProfileId)k.profile;
     const int stations = k.stations;
     for (int i = 0; i < stations && P.msg.empty(); i++) {
         P.pl[i].reset();
@@ -124,7 +126,7 @@ void startMusic(AppState& s, Panel& P) {
     c.seconds = k.toWav ? k.wavSeconds : 0;
     c.net = s.settings.link.net();
     c.sampleRateHz = s.settings.link.sampleRateHz;
-    debugPrint(c, stations, k);
+    debugPrint(c, stations);
     if (P.msg.empty()) P.ctl.setPictures(P.pics.jpegs());   // before the first segment is made
     if (!P.msg.empty() || !P.ctl.start(c, P.msg)) for (auto& p : P.pl) p.reset();
 }
@@ -138,6 +140,7 @@ void drawKaalmTx(AppState& s) {
         P.loaded = true;
         std::ifstream f(path());
         if (f) { std::ostringstream b; b << f.rdbuf(); k = KaalmTxSettings::parse(b.str()); }
+        else k.sanitize();   // the default profile becomes a variant of the table
         P.saved = k.text();
         for (int i = 0; i < 2; i++)   // a single file chosen before the song lists existed becomes a one-song list
             if (!k.slot[i].file.empty() && s.settings.kaalmSlots[i].tracks.empty()) { s.settings.kaalmSlots[i].tracks.push_back(k.slot[i].file); k.slot[i].file.clear(); }
@@ -150,36 +153,46 @@ void drawKaalmTx(AppState& s) {
         if (live(i)) { const PlaylistStatus st = liveStatus(i); sc.nowPlaying = nowPlayingFor(st.cur.path, st.cur.title); } else sc.nowPlaying.clear();
     }
 
-    // A. The rate list (every row stays visible; a row that cannot be used is greyed with its reason) and the number of stations
+    // A. The rate list (the width-variant table for this number of stations; every row stays visible, a row over the width cap is greyed with its reason)
     ImGui::TextUnformatted("Choose a rate and the number of stations");
+    const bool strong = !kaalmIsVariant(k.profile) || dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).variant == dect2::kaalm::SignalVariant::Strong;
     {
         ImGui::BeginDisabled(run);
         ImGui::SetNextItemWidth(120);
-        if (ImGui::InputInt("Stations", &k.stations, 1, 1)) k.stations = std::max(1, std::min(kKaalmMaxUiStations, k.stations));
+        if (ImGui::InputInt("Stations", &k.stations, 1, 1)) { k.stations = std::max(1, std::min(kKaalmMaxUiStations, k.stations)); k.sanitize(); }
         ImGui::SameLine(); ImGui::TextDisabled("1 to %d, each with its own name, songs and callsign", kKaalmMaxUiStations);
-        const auto& rates = kaalmRateList();
+        int pick = strong ? 0 : 1;
+        const bool changed = ImGui::RadioButton("Strong signal (narrower, needs about 18 dB or more)", &pick, 0);
+        ImGui::SameLine();
+        const bool changed2 = ImGui::RadioButton("Weak signal OK (wider, needs about 10 dB)", &pick, 1);
+        const std::vector<KaalmRow> rows = kaalmRows(k.stations, pick == 0);
+        if (changed || changed2) {   // the same rate in the other variant
+            const auto& cur = kaalmIsVariant(k.profile) ? dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile) : dect2::kaalm::profileById(dect2::kaalm::widthProfileId(1, 2, dect2::kaalm::SignalVariant::Strong));
+            for (const KaalmRow& r : rows) if (r.kbps == cur.netKbps) k.profile = (int)r.id;
+        }
         const float rowH = ImGui::GetTextLineHeightWithSpacing();
-        if (ImGui::BeginChild("##rates", ImVec2(0, rowH * (float)rates.size() + 12.f), true)) {
-            for (int kbps : rates) {
-                const KaalmRateChoice rc = kaalmRateChoice(kbps, k.stations);
-                ImGui::PushID(kbps);
-                ImGui::BeginDisabled(!rc.ok);
-                if (ImGui::Selectable(rc.text.c_str(), k.rateKbps == kbps)) k.rateKbps = kbps;
+        if (ImGui::BeginChild("##rates", ImVec2(0, rowH * 7.f + 12.f), true)) {
+            for (const KaalmRow& r : rows) {
+                ImGui::PushID((int)r.id);
+                ImGui::BeginDisabled(!r.ok);
+                if (ImGui::Selectable(r.text.c_str(), k.profile == (int)r.id)) k.profile = (int)r.id;
                 ImGui::EndDisabled();
-                if (!rc.ok) { ImGui::SameLine(); ImGui::TextColored(kWarn, "- %s", rc.reason.c_str()); }
+                if (!r.ok) { ImGui::SameLine(); ImGui::TextColored(kWarn, "- %s", r.reason.c_str()); }
                 ImGui::PopID();
             }
         }
         ImGui::EndChild();
         ImGui::EndDisabled();
-        const KaalmRateChoice cur = kaalmRateChoice(k.rateKbps, k.stations);
-        if (!cur.ok) ImGui::TextColored(kWarn, "%d kbit/s with %d stations is not possible: %s. Pick another rate or fewer stations.", k.rateKbps, k.stations, cur.reason.c_str());
+        if (kaalmIsVariant(k.profile)) {
+            const auto& cur = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
+            if (!cur.available) ImGui::TextColored(kWarn, "%s is not possible: %s. Pick another rate or fewer stations.", cur.name, cur.unavailableReason);
+        }
     }
 
     // B. Occupied width, Start / Stop and the status
-    {
-        const KaalmRateChoice cur = kaalmRateChoice(k.rateKbps, k.stations);
-        if (cur.ok) ImGui::Text("Occupies %s kHz", kHzText(cur.widthHz).c_str());
+    if (kaalmIsVariant(k.profile)) {
+        const auto& cur = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
+        if (cur.available) ImGui::Text("Occupies %s kHz", kHzText(cur.widthHz()).c_str());
     }
     if (!run) {
         ImGui::BeginDisabled(s.tx.running());

@@ -197,11 +197,11 @@ int main() {
     }
     {   // settings round trip, clamping and the visible bio cut
         KaalmTxSettings s;
-        s.profile = 3; s.slotB = false; s.slot[0].file = "/tmp/a b.wav"; s.slot[0].name = "Name"; s.slot[1].callsign = "XY1";
+        s.profile = (int)dect2::kaalm::widthProfileId(3, 2, dect2::kaalm::SignalVariant::Strong); s.stations = 3; s.slotB = false; s.slot[0].file = "/tmp/a b.wav"; s.slot[0].name = "Name"; s.slot[1].callsign = "XY1";
         s.nowPlaying = "song"; s.bio = std::string(500, 'x'); s.country = "AE"; s.language = "en"; s.toWav = true; s.wavPath = "/tmp/o.wav"; s.wavSeconds = 12; s.level = 0.5f;
         const KaalmTxSettings b = KaalmTxSettings::parse(s.text());
         CHECK(b.text() == s.text());
-        CHECK(b.profile == 3 && !b.slotB && b.slot[0].file == "/tmp/a b.wav" && b.slot[1].callsign == "XY1" && b.toWav && b.wavSeconds == 12);
+        CHECK(b.profile == s.profile && b.stations == 3 && !b.slotB && b.slot[0].file == "/tmp/a b.wav" && b.slot[1].callsign == "XY1" && b.toWav && b.wavSeconds == 12);
         CHECK(b.bio.size() == 500 && b.bioSent().size() == kKaalmBioCarried);
         KaalmTxSettings d;
         d.profile = 99; d.slot[0].name = std::string(40, 'n'); d.level = 7; d.wavSeconds = 0; d.bio = std::string(2000, 'b');
@@ -211,37 +211,58 @@ int main() {
             KaalmTxSettings v; v.profile = vid; v.sanitize();
             CHECK(v.profile == vid);
             KaalmTxSettings w; w.profile = 14; w.sanitize();
-            CHECK(w.profile == 10);
+            CHECK(w.profile == 10 && w.stations == 2);   // an id between the legacy ids and the table is clamped to the last legacy id
         }
         CHECK(d.profile == 10 && d.slot[0].name.size() == 16 && d.level == 1.f && d.wavSeconds == 1 && d.bio.size() == 1000);
         const KaalmTxSettings e = KaalmTxSettings::parse("profile=abc\nfoo=1\nlevel=0.3\n");
-        CHECK(e.profile == 0 && std::fabs(e.level - 0.3f) < 1e-6);
+        CHECK(e.profile == (int)dect2::kaalm::migrateProfileId(0) && e.stations == 2 && std::fabs(e.level - 0.3f) < 1e-6);
     }
-    {   // the rate list: 16 kbit/s x 3 sets the profile byte 0x80 | rate << 4 | (N - 1) and three station slots
-        const KaalmRateChoice c = kaalmRateChoice(16, 3);
-        CHECK(c.ok && c.reason.empty());
-        CHECK((int)c.id == (0x80 | 4 << 4 | 2));   // StationRate::K16 = 4, N = 3
-        CHECK(dect2::kaalm::profileById(c.id).slots == 3);
-        CHECK(dect2::kaalm::multiSlotStations(c.id) == 3 && dect2::kaalm::multiSlotRate(c.id) == dect2::kaalm::StationRate::K16);
-        CHECK(c.text.rfind("16 kbit/s x 3 stations - ", 0) == 0 && c.text.find("kHz - needs about ") != std::string::npos);
-        const KaalmRateChoice d = kaalmRateChoice(8, 4);
-        CHECK(d.ok && (int)d.id == (0x80 | 3 << 4 | 3) && dect2::kaalm::profileById(d.id).slots == 4);
-        // greyed rows say why: 54 kbit/s is one station, 24 kbit/s is two
-        const KaalmRateChoice g54 = kaalmRateChoice(54, 3), g24 = kaalmRateChoice(24, 3);
-        CHECK(!g54.ok && !g54.reason.empty() && !g24.ok && !g24.reason.empty());
-        CHECK(kaalmRateChoice(54, 1).ok && kaalmRateChoice(24, 2).ok);
-        for (int kbps : kaalmRateList()) { const KaalmRateChoice r = kaalmRateChoice(kbps, 8); CHECK(r.ok == r.reason.empty()); }
-        // settings: the rate and the number of stations round-trip and clamp; an old profile number migrates
+    {   // the rate list is the width-variant table: rows for N stations, strong / weak, greyed rows over the width cap
+        using namespace dect2::kaalm;
+        const std::vector<KaalmRow> r3 = kaalmRows(3, true);
+        CHECK(!r3.empty() && r3.size() == profileList(3).size() / 2);   // one variant per list, every rate listed
+        const KaalmRow* k16 = nullptr;
+        for (const auto& r : r3) if (r.kbps == 16) k16 = &r;
+        CHECK(k16 && k16->ok && k16->reason.empty() && k16->stations == 3 && k16->id == widthProfileId(3, 2, SignalVariant::Strong));
+        CHECK(k16 && k16->text.rfind("16 kbit/s x 3 stations - 24 kHz - needs about ", 0) == 0);
+        CHECK(k16 && k16->needDb == 12);   // the table's measured threshold, no estimate
+        const KaalmRow* w16 = nullptr;
+        const std::vector<KaalmRow> w3 = kaalmRows(3, false);
+        for (const auto& r : w3) if (r.kbps == 16) w16 = &r;
+        CHECK(w16 && w16->text.rfind("16 kbit/s x 3 stations - 48 kHz - needs about 6 dB", 0) == 0);
+        for (int n = 1; n <= kKaalmMaxUiStations; n++)
+            for (bool strong : {true, false}) {
+                const auto rows = kaalmRows(n, strong);
+                CHECK(!rows.empty());
+                for (const auto& r : rows) {
+                    CHECK(r.ok == r.reason.empty() && r.stations == n && r.strong == strong);
+                    CHECK(r.ok == profileById(r.id).available);
+                }
+            }
+        bool anyGrey = false;
+        for (const auto& r : kaalmRows(8, false)) anyGrey = anyGrey || (!r.ok && !r.reason.empty());
+        CHECK(anyGrey);   // 8 stations in a weak signal do not fit 60 kHz: listed, greyed, with the reason
+        CHECK(kaalmRows(1, true).size() == 7 && kaalmRows(2, true).size() == 6);   // 72 kbit/s is one station
+        // the stepper moves the id to the same rate and variant
+        const int id = (int)widthProfileId(2, 2, SignalVariant::Weak);   // 2 x 16 weak
+        CHECK((int)kaalmWithStations(id, 4) == (int)widthProfileId(4, 2, SignalVariant::Weak));
+        CHECK(kaalmStationsOf((int)widthProfileId(5, 3, SignalVariant::Strong)) == 5 && kaalmStationsOf(3) == 1);
+        // settings: the variant id and the stations round-trip and stay together; a variant id survives sanitize (the old clamp was <= 5)
         KaalmTxSettings s;
-        s.rateKbps = 16; s.stations = 3;
+        s.profile = (int)widthProfileId(3, 2, SignalVariant::Weak); s.stations = 3;
         const KaalmTxSettings b = KaalmTxSettings::parse(s.text());
-        CHECK(b.rateKbps == 16 && b.stations == 3);
-        KaalmTxSettings e; e.stations = 99; e.rateKbps = 5; e.sanitize();
-        CHECK(e.stations == kKaalmMaxUiStations && e.rateKbps == 24);
-        const KaalmTxSettings old = KaalmTxSettings::parse("profile=2\n");   // 1x54 stereo before the rate list
-        CHECK(old.rateKbps == 54 && old.stations == 1);
+        CHECK(b.profile == s.profile && b.stations == 3);
+        KaalmTxSettings m; m.profile = (int)widthProfileId(2, 2, SignalVariant::Weak); m.stations = 5; m.sanitize();   // stepper moved: same rate and variant at 5 stations
+        CHECK(m.profile == (int)widthProfileId(5, 2, SignalVariant::Weak) && m.stations == 5);
+        KaalmTxSettings e; e.stations = 99; e.sanitize();
+        CHECK(e.stations == kKaalmMaxUiStations && kaalmStationsOf(e.profile) == kKaalmMaxUiStations);
+        // an old profile number migrates through the table: 1x54 stereo -> 72 strong (one station), 2x24 -> two stations
+        const KaalmTxSettings old = KaalmTxSettings::parse("profile=2\n");
+        CHECK(old.profile == (int)widthProfileId(1, 0, SignalVariant::Strong) && old.stations == 1);
         const KaalmTxSettings old0 = KaalmTxSettings::parse("profile=0\n");
-        CHECK(old0.rateKbps == 24 && old0.stations == 2);
+        CHECK(old0.profile == (int)migrateProfileId(0) && old0.stations == 2);
+        const KaalmTxSettings oldN = KaalmTxSettings::parse("profile=7\n");   // a narrow speech id stays as it is
+        CHECK(oldN.profile == 7 && oldN.stations == 2);
         KaalmTxConfig cfg;
         CHECK(sizeof(cfg.slot) / sizeof(cfg.slot[0]) >= (size_t)kKaalmMaxUiStations);
     }

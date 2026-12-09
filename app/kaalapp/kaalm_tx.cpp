@@ -44,67 +44,48 @@ const std::vector<KaalmProfileInfo>& kaalmProfileInfos() {
     };
     return v;
 }
-const std::vector<int>& kaalmRateList() {
-    static const std::vector<int> v = {54, 32, 24, 22, 16, 11, 8, 4, 2, 1};
-    return v;
+namespace {
+int variantStations(int id) {
+    for (int st = 1; st <= kKaalmMaxUiStations; st++)
+        for (dect2::kaalm::ProfileId i : dect2::kaalm::profileList(st)) if ((int)i == id) return st;
+    return 0;
 }
+}  // namespace
 
-KaalmRateChoice kaalmRateChoice(int kbps, int stations) {
+bool kaalmIsVariant(int id) { return variantStations(id) > 0; }
+int kaalmStationsOf(int id) { const int st = variantStations(id); return st > 0 ? st : 1; }
+
+std::vector<KaalmRow> kaalmRows(int stations, bool strong) {
     using namespace dect2::kaalm;
-    KaalmRateChoice c;
-    c.kbps = kbps; c.stations = stations;
-    const bool fixedOne = kbps == 54 || kbps == 11;
-    const char* fixedWhy = nullptr;
-    ProfileId fixedId = ProfileId::Layered2x24;
-    if (kbps == 54) { fixedId = ProfileId::Stereo1x72; if (stations != 1) fixedWhy = "54 kbit/s stereo is for one station"; }
-    else if (kbps == 11) { fixedId = ProfileId::Narrow1x16; if (stations != 1) fixedWhy = "11 kbit/s is for one station"; }
-    else if (kbps == 24) { fixedId = ProfileId::Layered2x24; if (stations != 2) fixedWhy = "24 kbit/s is for two stations"; }
-    else if (kbps == 22) { fixedId = stations == 1 ? ProfileId::Narrow1x32 : ProfileId::Strong2x32; if (stations > 2) fixedWhy = "22 kbit/s is for one or two stations"; }
-    const bool fixed = fixedOne || kbps == 24 || kbps == 22;
-    std::string err;
-    BroadcastProfile p;
-    if (fixed) {
-        if (fixedWhy) c.reason = fixedWhy; else { p = profileById(fixedId); c.id = fixedId; }
-    } else {
-        StationRate r = StationRate::K1;
-        bool known = false;
-        for (int i = 0; i < kNumStationRates; i++) if (stationRateKbps((StationRate)i) == kbps) { r = (StationRate)i; known = true; }
-        if (!known) c.reason = "unknown rate";
-        else if (!multiSlotProfile(stations, r, p, &err)) c.reason = "does not fit: " + std::to_string(stations) + " x " + std::to_string(kbps) + " kbit/s needs more than " + std::to_string((int)(kMaxChannelHz / 1000)) + " kHz";
-        else c.id = multiSlotId(stations, r);
+    std::vector<KaalmRow> rows;
+    for (ProfileId id : profileList(stations)) {
+        const BroadcastProfile& p = profileById(id);
+        if ((p.variant == SignalVariant::Strong) != strong) continue;
+        KaalmRow r;
+        r.id = id; r.kbps = p.netKbps; r.stations = p.slots; r.strong = strong;
+        r.ok = p.available;
+        if (!p.available) r.reason = p.unavailableReason;
+        r.widthHz = p.widthHz();
+        r.needDb = p.baseThresholdDb;
+        char b[160], need[40];
+        if (r.needDb > 0) snprintf(need, sizeof need, "needs about %d dB", r.needDb); else snprintf(need, sizeof need, "needs: not measured yet");
+        snprintf(b, sizeof b, "%d kbit/s x %d %s - %.*f kHz - %s", r.kbps, r.stations, r.stations == 1 ? "station" : "stations", r.widthHz >= 9950 ? 0 : 1, r.widthHz / 1000, need);
+        r.text = b;
+        rows.push_back(r);
     }
-    if (c.reason.empty()) {
-        c.widthHz = p.channelHz();
-        c.needDb = p.baseThresholdDb;
-        if (c.widthHz > kKaalmMaxAudioHz) c.reason = "too wide for the 48 kHz sound rate (" + std::to_string((int)(c.widthHz / 1000 + 0.5)) + " kHz, the limit is " + std::to_string((int)(kKaalmMaxAudioHz / 1000)) + " kHz)";
-    }
-    c.ok = c.reason.empty();
-    char b[160];
-    const char* sw = stations == 1 ? "station" : "stations";
-    if (c.widthHz > 0) {
-        char need[32];
-        if (c.needDb > 0) snprintf(need, sizeof need, "needs about %d dB", c.needDb); else snprintf(need, sizeof need, "needs: not measured");
-        snprintf(b, sizeof b, "%d kbit/s x %d %s - %.*f kHz - %s", kbps, stations, sw, c.widthHz >= 9950 ? 0 : 1, c.widthHz / 1000, need);
-    } else snprintf(b, sizeof b, "%d kbit/s x %d %s", kbps, stations, sw);
-    c.text = b;
-    return c;
+    return rows;
 }
 
-void kaalmMigrateProfile(int id, bool slotB, int& kbps, int& stations) {
-    (void)slotB;
-    stations = 1;
-    switch (id) {
-        case 0: kbps = 24; stations = 2; break;
-        case 1: kbps = 22; stations = 2; break;
-        case 2: kbps = 54; break;
-        case 3: kbps = 22; break;
-        case 4: kbps = 11; break;
-        case 5: case 7: case 8: case 9: kbps = 4; break;
-        case 6: kbps = 8; break;
-        case 10: kbps = 2; break;
-        default: kbps = 24; stations = 2; break;
-    }
+dect2::kaalm::ProfileId kaalmWithStations(int id, int stations) {
+    using namespace dect2::kaalm;
+    if (!kaalmIsVariant(id)) return (ProfileId)id;
+    const BroadcastProfile& cur = profileById((ProfileId)id);
+    const auto& list = profileList(stations);
+    for (ProfileId i : list) { const BroadcastProfile& p = profileById(i); if (p.netKbps == cur.netKbps && p.variant == cur.variant) return i; }
+    return list.empty() ? (ProfileId)id : list.front();
 }
+
+int kaalmMigrateProfile(int legacyProfile) { return (int)dect2::kaalm::migrateProfileId(legacyProfile); }
 
 double kaalmNeedDb(const dect2::kaalm::BroadcastProfile& p) {
     if (p.baseThresholdDb > 0) return p.baseThresholdDb;

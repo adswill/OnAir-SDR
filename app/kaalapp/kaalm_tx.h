@@ -72,24 +72,28 @@ const std::vector<KaalmProfileInfo>& kaalmProfileInfos();
 const KaalmProfileInfo& kaalmProfileInfo(dect2::kaalm::ProfileId id);   // also for the width variants (made from the profile table)
 double kaalmNeedDb(const dect2::kaalm::BroadcastProfile& p);   // the measured base threshold, or the estimate (strong 14, weak 10 dB) when not measured
 
-// ---- the rate list of the Transmit page: every rate with any number of stations ----------------------------------------------
+// ---- the rate list of the Transmit page: the width-variant profile table, for 1..8 stations ---------------------------------
 constexpr int kKaalmMaxUiStations = 8;
-constexpr double kKaalmMaxAudioHz = 23000;   // widest channel that fits the 48 kHz audio rate
-const std::vector<int>& kaalmRateList();     // kbit/s per station, fastest first: 54 32 24 22 16 11 8 4 2 1
-struct KaalmRateChoice {
+struct KaalmRow {
+    dect2::kaalm::ProfileId id = dect2::kaalm::ProfileId::Layered2x24;   // what Start sends
     int kbps = 0, stations = 1;
+    bool strong = true;
     bool ok = false;
     std::string reason;                 // why it is greyed (plain words), "" when ok
-    dect2::kaalm::ProfileId id = dect2::kaalm::ProfileId::Layered2x24;   // what Start sends
     double widthHz = 0;
-    int needDb = 0;                     // base level, in the receiver's reported SNR; 0 = not known
-    std::string text;                   // "16 kbit/s x 3 stations - 24 kHz - needs about 8 dB"
+    int needDb = 0;                     // measured base threshold, in the receiver's reported SNR; 0 = not measured yet
+    std::string text;                   // "16 kbit/s x 3 stations - 24 kHz - needs about 12 dB"
 };
-// The profile for a rate and a number of stations. 54, 24, 22 and 11 keep their fixed profiles (54: one station; 24: two; 22: one or two; 11: one);
-// 32, 16, 8, 4, 2 and 1 take any number of stations that fits the width limit.
-KaalmRateChoice kaalmRateChoice(int kbps, int stations);
-// An old saved profile number as a rate and a station count.
-void kaalmMigrateProfile(int legacyProfile, bool slotB, int& kbps, int& stations);
+// The rows of the table for a number of stations and one signal variant, in the table's order (nothing hidden: rows over the width cap are listed, not ok).
+std::vector<KaalmRow> kaalmRows(int stations, bool strong);
+// True when the id is a width variant of the table (as opposed to an old profile number).
+bool kaalmIsVariant(int id);
+// The same rate and variant for another number of stations (the first row of that list when the rate does not exist there); other ids unchanged.
+dect2::kaalm::ProfileId kaalmWithStations(int id, int stations);
+// The number of stations of a variant id (1 for the old profiles).
+int kaalmStationsOf(int id);
+// Variant id from the old saved ids (the table's migration); ids that stay legacy come back unchanged.
+int kaalmMigrateProfile(int legacyProfile);
 
 class KaalmTxController {
 public:
