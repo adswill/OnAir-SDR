@@ -197,6 +197,89 @@ static void levels(const Pcm& p, double& l, double& r) {
     l = std::sqrt(a / (p.size() / 2)); r = std::sqrt(b / (p.size() / 2));
 }
 
+// Stereo image: per band (Hz edges below) and 1000-point frame, inter-channel level difference error (dB) and inter-channel
+// correlation (real part of the cross spectrum over sqrt of both powers) error, averaged over frames and bands with signal.
+struct Image { double ild = 0, ic = 0; };
+static Image stereoImage(const Pcm& a, const Pcm& b, int rate) {
+    const int FN = 1000;
+    const double be[7] = {0, 300, 800, 2000, 4000, 8000, 12000};
+    Fft f(FN);
+    std::vector<std::complex<double>> al(FN), ar(FN), bl(FN), br(FN), AL(FN), AR(FN), BL(FN), BR(FN);
+    double ildAcc = 0, icAcc = 0; long long cnt = 0;
+    const size_t N = std::min(a.size(), b.size()) / 2;
+    for (size_t o = 0; o + FN <= N; o += FN / 2) {
+        for (int i = 0; i < FN; i++) {
+            const double w = 0.5 - 0.5 * std::cos(2 * M_PI * i / FN);
+            al[i] = a[2 * (o + i)] * w; ar[i] = a[2 * (o + i) + 1] * w; bl[i] = b[2 * (o + i)] * w; br[i] = b[2 * (o + i) + 1] * w;
+        }
+        f.transform(al.data(), AL.data()); f.transform(ar.data(), AR.data()); f.transform(bl.data(), BL.data()); f.transform(br.data(), BR.data());
+        for (int bi = 0; bi < 6; bi++) {
+            if (be[bi + 1] > rate / 2.0 - 100) break;
+            double pl = 0, pr = 0, x = 0, ql = 0, qr = 0, y = 0;
+            for (int k = 1; k < FN / 2; k++) {
+                const double hz = (double)k * rate / FN;
+                if (hz < be[bi] || hz >= be[bi + 1]) continue;
+                pl += std::norm(AL[k]); pr += std::norm(AR[k]); x += std::real(AL[k] * std::conj(AR[k]));
+                ql += std::norm(BL[k]); qr += std::norm(BR[k]); y += std::real(BL[k] * std::conj(BR[k]));
+            }
+            if (pl + pr < 1e-5) continue;
+            ildAcc += std::min(20.0, std::fabs(10 * std::log10((pl + 1e-9) / (pr + 1e-9)) - 10 * std::log10((ql + 1e-9) / (qr + 1e-9))));
+            icAcc += std::fabs(x / std::sqrt(pl * pr + 1e-18) - y / std::sqrt(ql * qr + 1e-18));
+            cnt++;
+        }
+    }
+    Image m; m.ild = cnt ? ildAcc / cnt : 0; m.ic = cnt ? icAcc / cnt : 0;
+    return m;
+}
+
+static Pcm ambience(int rate, double sec) {  // a panned tone chord, a shared noise floor, plus independent noise per channel
+    const size_t N = (size_t)(rate * sec);
+    Pcm p(N * 2);
+    double lp = 0, lp2 = 0, lp3 = 0;
+    for (size_t i = 0; i < N; i++) {
+        const double t = (double)i / rate;
+        const double tone = 0.25 * std::sin(2 * M_PI * 330 * t) + 0.12 * std::sin(2 * M_PI * 990 * t);
+        lp += 0.2 * (rnd() * 0.5 - lp); lp2 += 0.2 * (rnd() * 0.5 - lp2); lp3 += 0.2 * (rnd() * 0.5 - lp3);
+        p[2 * i] = (float)(tone * 0.9 + lp * 0.6 + lp2 * 0.5);
+        p[2 * i + 1] = (float)(tone * 0.4 + lp * 0.6 + lp3 * 0.5);
+    }
+    return p;
+}
+static Pcm bandPanned(int rate, double sec) {  // low part left, high part right, a little of each in the other channel
+    const size_t N = (size_t)(rate * sec);
+    Pcm p(N * 2);
+    double lo = 0;
+    for (size_t i = 0; i < N; i++) {
+        const double t = (double)i / rate, env = 0.6 + 0.4 * std::sin(2 * M_PI * 3 * t);
+        const double bass = 0.3 * std::sin(2 * M_PI * 110 * t) + 0.2 * std::sin(2 * M_PI * 220 * t);
+        const double hi = (0.2 * std::sin(2 * M_PI * 1500 * t) + 0.15 * std::sin(2 * M_PI * 2300 * t)) * env;
+        lo += 0.3 * (rnd() * 0.3 - lo);
+        p[2 * i] = (float)(bass * 1.0 + lo + hi * 0.15);
+        p[2 * i + 1] = (float)(bass * 0.2 + lo * 0.4 + hi * 1.0);
+    }
+    return p;
+}
+
+// Stereo comparison table: total bytes per 40 ms (60 = 12, 120 = 24, 160 = 32, 360 = 72 kbit/s), three stereo signals.
+static void stereoTable() {
+    struct Sig { const char* name; Pcm p; } sigs[3] = {{"music panned", music(48000, 2, 3.0)}, {"ambience", ambience(48000, 3.0)}, {"band panned", bandPanned(48000, 3.0)}};
+    for (int total : {60, 120, 160, 360}) {
+        Config c; c.channels = 2; c.ioRate = 48000;
+        if (total == 160) { c.profile = Profile::Std; c.internalRate = 24000; }
+        else if (total == 360) { c.profile = Profile::Hi; c.internalRate = 24000; }
+        else { c.internalRate = 32000; applyLayeredBase28(c, total); }
+        Encoder enc(c);
+        for (auto& s : sigs) {
+            auto gr = enc.encode(s.p);
+            Pcm out;
+            dec(c, gr, enc.info().numLayers, s.p.size() / 2, out);
+            const Metrics m = measure(s.p, out, 2, 48000);
+            const Image im = stereoImage(s.p, out, 48000);
+            std::printf("STEREO %3.0f kbit/s %-13s SNR %6.2f  barkSD %5.2f  ILD err %5.2f dB  IC err %5.3f\n", total * 0.2, s.name, m.snr, m.bsd, im.ild, im.ic);
+        }
+    }
+}
+
 int main() {
     const double sec = 4.0;
     for (Profile pr : {Profile::Std, Profile::Hi}) {
@@ -273,6 +356,7 @@ int main() {
         CHECK(out.size() == sigs[1].p.size(), "lossy decode length");
         // stereo layer must matter for the image of the panned tone: full ILD within 1.5 dB while mono differs
     }
+    stereoTable();
     std::printf(fails ? "kaalm_quality FAILED\n" : "kaalm_quality OK\n");
     return fails ? 1 : 0;
 }
