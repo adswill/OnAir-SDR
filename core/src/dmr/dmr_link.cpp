@@ -962,33 +962,36 @@ void Link::finishMessage(Track& t) {
             if (svc.port == 4005) { msg.format = "ARS: radio on the system"; msg.text = svc.text.empty() ? "registration" : svc.text; }
             else if (svc.port == 4007) { msg.format = svc.ack ? "Text message acknowledgment" : "Text message (TMS)"; msg.text = svc.text; }
         }
-        bool have = parseDmrLrrp(data.data(), data.size(), loc);
-        if (!have) {
-            have = parseDmrNmea(msg.text.data(), msg.text.size(), loc)
-                || parseDmrNmea((const char*)data.data(), data.size(), loc)
-                || parseDmrLocn(data.data(), data.size(), loc);
-            if (have) nmea = true;
+        // Position report inside an IPv4/UDP datagram, else a text or LOCN fix.
+        if (parseDmrLrrp(data.data(), data.size(), loc)) {
+            haveLoc = true;
+        } else {
+            const char* raw = reinterpret_cast<const char*>(data.data());
+            const bool viaText = parseDmrNmea(msg.text.c_str(), msg.text.size(), loc);
+            if (viaText || parseDmrNmea(raw, data.size(), loc) || parseDmrLocn(data.data(), data.size(), loc)) {
+                nmea = true;
+                haveLoc = true;
+            }
         }
-        if (have) haveLoc = true;
     }
-    if (!haveLoc && m.prop.size() == 10 && m.crcAllOk) {   // a position behind a compressed header; the document's own length is the check
-        std::vector<uint8_t> v(m.prop.begin() + 2, m.prop.end());
-        v.insert(v.end(), data.begin(), data.end());
-        haveLoc = parseDmrLrrpCompressed(v.data(), v.size(), loc);
+    // Compressed-header form: the proprietary header holds ten bytes, the first two are not part of the report.
+    if (!haveLoc && m.prop.size() == 10 && m.crcAllOk) {
+        std::vector<uint8_t> joined(m.prop.begin() + 2, m.prop.end());
+        joined.insert(joined.end(), data.begin(), data.end());
+        haveLoc = parseDmrLrrpCompressed(joined.data(), joined.size(), loc);
     }
     if (haveLoc) {
         loc.sec = now;
         loc.slot = slotOf(t);
         loc.src = m.hdr.src;
         loc.dst = m.hdr.dst;
-        loc.unixSec = (double)time(nullptr);
+        loc.unixSec = static_cast<double>(std::time(nullptr));
         if (tel_.locations.size() >= 512) tel_.locations.erase(tel_.locations.begin());
         tel_.locations.push_back(loc);
         if (loc.hasFix) {
-            char pos[64];
-            snprintf(pos, sizeof pos, "%.5f, %.5f", loc.lat, loc.lon);
+            std::snprintf(fb, sizeof fb, "%.5f, %.5f", loc.lat, loc.lon);
             msg.format = nmea ? "NMEA GPS" : "LRRP GPS";
-            msg.text = pos;
+            msg.text = fb;
         } else {
             msg.format = "LRRP status";
             msg.text = loc.resultCode == 16 ? "no fix" : "status";
