@@ -61,14 +61,33 @@ void radioRow(App& a, TxUi& s, const DeviceInfo*& radio, bool running) {
     }
 }
 
+// a transverter or up-converter after the radio: the top bar keeps the on-air frequency
+void transverterRow(TxUi& s) {
+    const float labW = std::max(140.f * gUi, ImGui::GetContentRegionAvail().x * 0.42f);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(tr("Transverter offset"));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change."));
+    ImGui::SameLine(labW);
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputDouble("##txtransverter", &s.transverterMhz, 0.0, 0.0, "%.6f MHz")) plat::basePrefs().setD("tx.transverterMhz", s.transverterMhz);
+    if (s.transverterMhz == 0) return;
+    const double radioMhz = s.freqMhz - s.transverterMhz;
+    if (radioMhz > 0) ImGui::TextDisabled(tr("radio transmits at %.6f MHz"), radioMhz);
+    else {
+        char b[300];
+        std::snprintf(b, sizeof b, tr("The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset."), radioMhz);
+        banner(Note::Warn, b);
+    }
+}
+
 // the radio's own range as information (never a block) for the frequency in the top bar
 void rangeNote(TxUi& s, const DeviceInfo* radio) {
     if (!radio) return;
     const std::string r = rangeText(radio->minFreqHz, radio->maxFreqHz);
     if (!r.empty()) ImGui::TextDisabled(tr("radio range %s"), r.c_str());
     if (!noRadio(s)) {
-        const std::string note = txRangeInfo(*radio, s.freqMhz * 1e6);
-        if (!note.empty()) banner(Note::Info, note.c_str());
+        const std::string note = txRangeInfo(*radio, (s.freqMhz - s.transverterMhz) * 1e6);
+        if (!note.empty()) banner(s.transverterMhz != 0 ? Note::Warn : Note::Info, note.c_str());
         // frequency plan check (warning only, never blocks): the carrier or a harmonic lands on a protected band
         const auto plan = dect2::planCheck(s.freqMhz);
         for (const auto& w : plan) {
@@ -369,14 +388,14 @@ void stepSettings(App& a, TxUi& s, const DeviceInfo* radio, int conflict, const 
         snprintf(b, sizeof b, tr("%s is in use by RX %d, and this radio cannot receive and transmit at the same time. Choose another radio for transmitting, or stop that receiver first."), radio->name.c_str(), conflict);
         banner(Note::Warn, b);
     }
-    if (s.destKind == 0) { rangeNote(s, radio); levelRow(s, radio); }
+    if (s.destKind == 0) { transverterRow(s); rangeNote(s, radio); levelRow(s, radio); }
     if (running && s.destKind == 0) {   // a running radio can be retuned: the frequency and the level are live
-        const bool differs = std::fabs(s.freqMhz - s.appliedMhz) > 1e-9 || std::fabs(s.gainDb - s.appliedGain) > 1e-3f;
+        const bool differs = std::fabs(s.freqMhz - s.appliedMhz) > 1e-9 || std::fabs(s.transverterMhz - s.appliedTransverterMhz) > 1e-9 || std::fabs(s.gainDb - s.appliedGain) > 1e-3f;
         ImGui::BeginDisabled(!differs);
         if (ImGui::Button(tr("Apply frequency and level now"))) {
             std::string err;
             TxTune t = makeReq(s, *mode, false).tune;
-            if (s.session.retune(t, err)) { s.appliedMhz = s.freqMhz; s.appliedGain = s.gainDb; s.freqSent = t.centerHz; s.error.clear(); }
+            if (s.session.retune(t, err)) { s.appliedMhz = s.freqMhz; s.appliedTransverterMhz = s.transverterMhz; s.appliedGain = s.gainDb; s.freqSent = t.centerHz; s.error.clear(); }
             else s.error = err;
         }
         ImGui::EndDisabled();

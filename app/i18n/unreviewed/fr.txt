@@ -2109,3 +2109,7 @@ Remove the mode
 Removed from the mode list (the entry goes at the next start); the definition file is kept.
 The definition is valid.
 The definition is valid, with warnings:
+Transverter offset
+The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.
+radio transmits at %.6f MHz
+The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.

@@ -160,6 +160,7 @@ void loadPayloadPrefs(TxUi& s) {
     s.meshCallInMsg = p.getB("tx.meshCallInMsg", false);
     s.meshNodeInfo = p.getB("tx.meshNodeInfo", true);
     s.offsetMhz = p.getD("tx.offsetMhz", 0);
+    s.transverterMhz = p.getD("tx.transverterMhz", 0);
     s.dryRun = p.getB("tx.dryRun", false);
     s.destKind = std::max(0, std::min(4, (int)p.getI("tx.destKind", 0)));
     if (s.destKind == 4 && !skyInstalled()) s.destKind = 0;
@@ -225,6 +226,7 @@ TxRequest makeReq(const TxUi& s, const TxModeSpec& mode, bool carrier) {
     r.onceSeconds = s.onceSeconds;
     r.tune.centerHz = s.freqMhz * 1e6;
     r.tune.offsetHz = s.offsetMhz * 1e6;
+    if (s.destKind == 0) txApplyTransverter(r.tune, s.transverterMhz * 1e6);   // only a radio has a transverter behind it
     r.tune.sampleRate = s.autoSampleRate ? 0 : s.sampleRateMsps * 1e6;
     if (s.destKind == 1 && s.ifRateHz > 0) r.tune.sampleRate = s.ifRateHz;   // an IQ file: the rate the user chose
     if (s.destKind == 2 && s.netRateHz > 0) r.tune.sampleRate = s.netRateHz;   // the network: automatic (the signal's own rate) unless chosen
@@ -419,7 +421,7 @@ bool startTx(App& a, TxUi& s, const DeviceInfo* radio, const TxModeSpec* mode, b
         s.sessionDry = s.dryRun || noRf;
         s.sessionFile = toFile;
         s.startedAt = ImGui::GetTime();
-        s.appliedMhz = s.freqMhz; s.appliedGain = s.gainDb;
+        s.appliedMhz = s.freqMhz; s.appliedTransverterMhz = s.transverterMhz; s.appliedGain = s.gainDb;
         s.doneShown = false;
         s.wasRunning = true;
         {   // the TX log entry, finished by txSessionEnded
