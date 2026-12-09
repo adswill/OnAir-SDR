@@ -5,6 +5,7 @@
 // rebuilt as IQ with carrier offset, clock error, noise and low level: simulated signals, not an over-the-air test.
 // Per family, the engine must decode at least as many of them as the previous path.
 #include "dect2/sensors/sensors_rx.h"
+#include "dect2/sensors/sensors_tel.h"
 #include "dect2/common/mathconst.h"
 #include "old_rx.h"
 #include <fstream>
