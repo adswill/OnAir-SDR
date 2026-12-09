@@ -130,10 +130,13 @@ std::unique_ptr<DemoSignal> startDemoSignal(dect2::kaalm::ProfileId prof, const 
     return d;
 }
 
+std::unique_ptr<Demo> g_demo;
+bool g_demoStopped = false;
+
 Demo* demo() {
-    static std::unique_ptr<Demo> d;
+    std::unique_ptr<Demo>& d = g_demo;
     const char* e = std::getenv("ONAIR_KAALM_DEMO");
-    if (!e) return nullptr;
+    if (!e || g_demoStopped) return nullptr;
     if (d) return d.get();
     d = std::make_unique<Demo>();
     const char* sl = std::getenv("ONAIR_KAALM_DEMO_SLOT");   // developer: open on slot N
@@ -156,6 +159,11 @@ Demo* demo() {
 }  // namespace
 
 void kaalmRxSetBackend(gfx::Backend* b) { U().backend = b; }
+
+void kaalmRxDemoStop() {   // before the program exits: the feeding threads must not run while the statics they use are torn down (exit code 139 at exit)
+    g_demoStopped = true;
+    g_demo.reset();
+}
 
 AutoReceiver* kaalmRxDemo() {
     Demo* d = demo();
