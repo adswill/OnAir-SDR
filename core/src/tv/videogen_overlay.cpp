@@ -165,7 +165,7 @@ Picture loadPicture(const std::string& path) {
         std::fclose(f);
     }
     if (file.empty()) {
-        DIAG_DEBUG(390907, "overlay picture missing or empty: %s", path.c_str());
+        DIAG_DEBUG(390907, "The overlay picture file is missing or empty: %s.", path.c_str());
         return {};
     }
     Picture p;
@@ -174,7 +174,7 @@ Picture loadPicture(const std::string& path) {
         return p;
     p = {};
     if (!decodeWithFfmpeg(path, p)) {
-        DIAG_DEBUG(575313, "FFmpeg cannot open the overlay picture: %s", path.c_str());
+        DIAG_DEBUG(575313, "FFmpeg cannot open the overlay picture: %s.", path.c_str());
         return {};
     }
     return p;
@@ -365,7 +365,7 @@ bool OverlayRenderer::setFont(std::shared_ptr<const std::vector<uint8_t>> ttf) {
         }
     }
     if (!ok) {
-        DIAG_DEBUG(313899, "unusable overlay font data, %zu bytes", ttf ? ttf->size() : size_t(0));
+        DIAG_DEBUG(313899, "The overlay font data cannot be used as a font (%zu bytes).", ttf ? ttf->size() : size_t(0));
         return false;
     }
     impl_->font = std::move(ttf);
