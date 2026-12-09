@@ -47,14 +47,16 @@ public:
 };
 
 // A sink paced like the SimTX link (a write returns when the block has been "played"), that notes silent blocks
+struct PacedCounts { std::atomic<size_t> samples{0}, silentBlocks{0}; };   // outlives the sink (the controller owns and destroys it)
 class PacedSink : public dect2::TxSink {
 public:
+    explicit PacedSink(PacedCounts* n) : n_(n) {}
     bool open(const dect2::TxTune& t, std::string&) override { rate = t.sampleRate; next = std::chrono::steady_clock::now(); return true; }
     bool write(const dect2::cf32* x, size_t n, std::string&) override {
         bool any = false;
         for (size_t i = 0; i < n && !any; i++) any = x[i] != dect2::cf32(0, 0);
-        if (!any) silentBlocks++;
-        samples += n;
+        if (!any) n_->silentBlocks++;
+        n_->samples += n;
         next += std::chrono::nanoseconds((long long)(1e9 * (double)n / rate));
         std::this_thread::sleep_until(next);
         return true;
@@ -63,7 +65,7 @@ public:
     double sampleRate() const override { return rate; }
     bool realtime() const override { return true; }
     double rate = 0;
-    size_t samples = 0, silentBlocks = 0;
+    PacedCounts* n_;
     std::chrono::steady_clock::time_point next;
 };
 
@@ -351,7 +353,7 @@ int main() {
             const int vid = (int)dect2::kaalm::widthProfileId(1, 0, dect2::kaalm::SignalVariant::Weak);
             KaalmTxSettings v; v.profile = vid; v.sanitize();
             CHECK(v.profile == vid);
-            KaalmTxSettings w; w.profile = 14; w.sanitize();
+            KaalmTxSettings w; w.profile = 11; w.sanitize();
             CHECK(w.profile == 10 && w.stations == 2);   // an id between the legacy ids and the table is clamped to the last legacy id
         }
         CHECK(d.profile == 10 && d.slot[0].name.size() == 16 && d.level == 1.f && d.wavSeconds == 1 && d.bio.size() == 1000);
@@ -364,13 +366,13 @@ int main() {
         CHECK(!r3.empty() && r3.size() == profileList(3).size() / 2);   // one variant per list, every rate listed
         const KaalmRow* k16 = nullptr;
         for (const auto& r : r3) if (r.kbps == 16) k16 = &r;
-        CHECK(k16 && k16->ok && k16->reason.empty() && k16->stations == 3 && k16->id == widthProfileId(3, 2, SignalVariant::Strong));
-        CHECK(k16 && k16->text.rfind("16 kbit/s x 3 stations - 24 kHz - needs about ", 0) == 0);
-        CHECK(k16 && k16->needDb == 12);   // the table's measured threshold, no estimate
+        CHECK(k16 && k16->ok && k16->reason.empty() && k16->stations == 3 && k16->id == widthProfileId(3, 3, SignalVariant::Strong));
+        CHECK(k16 && (k16->text.rfind("16 kbit/s x 3 stations - 14 kHz - needs about 18 dB", 0) == 0 || k16->text.rfind("16 kbit/s x 3 stations - 15 kHz - needs about 18 dB", 0) == 0));   // the table without the width cap: 14.5 kHz
+        CHECK(k16 && k16->needDb == 18);   // the table's measured threshold, no estimate
         const KaalmRow* w16 = nullptr;
         const std::vector<KaalmRow> w3 = kaalmRows(3, false);
         for (const auto& r : w3) if (r.kbps == 16) w16 = &r;
-        CHECK(w16 && w16->text.rfind("16 kbit/s x 3 stations - 48 kHz - needs about 6 dB", 0) == 0);
+        CHECK(w16 && w16->text.rfind("16 kbit/s x 3 stations - 32 kHz - needs about 9 dB", 0) == 0);
         for (int n = 1; n <= kKaalmMaxUiStations; n++)
             for (bool strong : {true, false}) {
                 const auto rows = kaalmRows(n, strong);
@@ -380,10 +382,8 @@ int main() {
                     CHECK(r.ok == profileById(r.id).available);
                 }
             }
-        bool anyGrey = false;
-        for (const auto& r : kaalmRows(8, false)) anyGrey = anyGrey || (!r.ok && !r.reason.empty());
-        CHECK(anyGrey);   // 8 stations in a weak signal do not fit 60 kHz: listed, greyed, with the reason
-        CHECK(kaalmRows(1, true).size() == 7 && kaalmRows(2, true).size() == 6);   // 72 kbit/s is one station
+        for (const auto& r : kaalmRows(8, false)) CHECK(r.ok && r.reason.empty());   // no width cap: 8 stations in a weak signal (up to 146 kHz) are all usable
+        CHECK(kaalmRows(1, true).size() == 8 && kaalmRows(2, true).size() == 7);   // 72 kbit/s is one station
         {   // the link rate: rows the link cannot carry say so (still usable), and Start's refusal is the plain message
             const BroadcastProfile& p5 = profileById(widthProfileId(5, 2, SignalVariant::Strong));   // 16 kbit/s x 5, strong
             CHECK(p5.sampleRate > 48000);
@@ -430,8 +430,8 @@ int main() {
         c.segmentSuperframes = 1;
         c.seconds = 30;
         c.sampleRateHz = 48000;
-        PacedSink* ps = nullptr;
-        c.sinkFactory = [&] { auto s = std::make_unique<PacedSink>(); ps = s.get(); return std::unique_ptr<dect2::TxSink>(std::move(s)); };
+        PacedCounts pc;
+        c.sinkFactory = [&] { return std::unique_ptr<dect2::TxSink>(new PacedSink(&pc)); };
         bool spike2 = false, spike4 = false;
         c.beforeSegment = [&](double made) {
             if (!spike2 && made >= 9.5) { spike2 = true; std::this_thread::sleep_for(std::chrono::seconds(2)); }
@@ -443,10 +443,10 @@ int main() {
         CHECK(wait(ctl));
         CHECK(spike2 && spike4);
         CHECK(ctl.underruns() == 0);
-        CHECK(ps && ps->silentBlocks == 0);
-        CHECK(ps && ps->samples == (size_t)(30 * 48000));
+        CHECK(pc.silentBlocks == 0);
+        CHECK(pc.samples == (size_t)(30 * 48000));
         CHECK(ctl.maxWriteGapMs() < 300);   // blocks are 85 ms apart when the sender is never starved
-        printf("lag spike test: underruns %llu, silent blocks %zu, longest gap between writes %.0f ms\n", (unsigned long long)ctl.underruns(), ps ? ps->silentBlocks : 0, ctl.maxWriteGapMs());
+        printf("lag spike test: underruns %llu, silent blocks %zu, longest gap between writes %.0f ms\n", (unsigned long long)ctl.underruns(), pc.silentBlocks.load(), ctl.maxWriteGapMs());
     }
     if (fails) { fprintf(stderr, "%d failures\n", fails); return 1; }
     printf("kaalm_tx tests passed\n");
