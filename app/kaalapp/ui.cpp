@@ -6,6 +6,7 @@
 #include "ui.h"
 #include "file_dialog.h"
 #include "rx_panel.h"
+#include "slot_ui.h"
 #include "dect2/audio/audioin.h"
 #include "dect2/common/incognito.h"
 #include "imgui.h"
@@ -95,12 +96,15 @@ void transmitTab(AppState& s) {
         const size_t cut = t.audioFile.find_last_of("/\\");
         ImGui::TextUnformatted(t.audioFile.empty() ? "no file chosen" : t.audioFile.substr(cut == std::string::npos ? 0 : cut + 1).c_str());
         inputStr("Path", t.audioFile, 500, 420);   // the typed path stays editable (and is the only way on a platform without a file panel)
+        ImGui::TextDisabled("The song list below plays instead of this single file when it has songs.");
+        drawSlotEditor(s);
     } else if (t.audioSrc == 2) {
         ImGui::SetNextItemWidth(140); ImGui::InputDouble("Tone (Hz)", &t.toneHz, 10, 100, "%.0f");
     }
     ImGui::SetNextItemWidth(200); ImGui::SliderFloat("Output level", &t.level, 0.f, 1.f, "%.2f");
     ImGui::EndDisabled();
     s.settings.sanitize();
+    drawSlotTransport(s);
 
     ImGui::Separator();
     if (!run) {
