@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 
 using namespace dect2::kaalm;
@@ -40,6 +41,38 @@ static Pcm music(int rate, int ch, double sec) {  // decaying harmonic notes, a 
     return p;
 }
 
+
+static Pcm speech(int rate, double sec) {  // mono: voiced vowels (glottal pulses, drifting f0, 3 formants), fricative noise, pauses
+    const size_t N = (size_t)(rate * sec);
+    Pcm p(N, 0.f);
+    const double form[4][3] = {{700, 1200, 2600}, {300, 2200, 3000}, {500, 1500, 2500}, {350, 900, 2400}};
+    double ph = 0, y1[3] = {0, 0, 0}, y2[3] = {0, 0, 0};
+    for (size_t i = 0; i < N; i++) {
+        const double t = (double)i / rate, syl = t / 0.22;
+        const int si = (int)syl;
+        const double sp = syl - si;
+        const int kind = si % 5 == 4 ? 2 : (si % 7 == 6 ? 0 : 1);  // 2 fricative, 0 pause, 1 vowel
+        const double env = std::sin(M_PI * sp) * (kind ? 1.0 : 0.0);
+        const double f0 = 110 + 25 * std::sin(2 * M_PI * 0.7 * t) + 10 * std::sin(2 * M_PI * 5 * t);
+        ph += f0 / rate;
+        if (ph >= 1) ph -= 1;
+        const double pulse = ph < 0.02 ? 1.0 : 0.0;
+        double v = 0;
+        if (kind == 1) {
+            for (int f = 0; f < 3; f++) {
+                const double fr = form[si % 4][f], r = 0.96 - 0.01 * f, w = 2 * M_PI * fr / rate;
+                const double y = pulse + 2 * r * std::cos(w) * y1[f] - r * r * y2[f];
+                y2[f] = y1[f]; y1[f] = y;
+                v += y * (f == 0 ? 0.03 : 0.015);
+            }
+        } else if (kind == 2) {
+            v = 0.25 * rnd();
+        }
+        p[i] = (float)(v * env * 3.0);
+    }
+    return p;
+}
+
 static void dec(const Config& c, const std::vector<std::vector<Packet>>& gr, int layers, size_t frames, Pcm& out, bool dropStereoOnly = false) {
     Decoder d(c, (long long)frames);
     out.clear();
@@ -52,7 +85,7 @@ static void dec(const Config& c, const std::vector<std::vector<Packet>>& gr, int
     d.finish(out);
 }
 
-struct Metrics { double snr, seg, lsd[6]; };
+struct Metrics { double snr, seg, lsd[6], bsnr, bsd; };
 static Metrics measure(const Pcm& a, const Pcm& b, int ch, int rate) {
     Metrics m{};
     const size_t N = std::min(a.size(), b.size()) / ch;
@@ -84,6 +117,34 @@ static Metrics measure(const Pcm& a, const Pcm& b, int ch, int rate) {
         }
     }
     for (int i = 0; i < 6; i++) m.lsd[i] = lc[i] ? lsd[i] / lc[i] : 0;
+    {   // critical-band measures: per frame and Bark band, SNR (waveform, clipped -10..30 dB) and |log band power difference| (spectral)
+        const double be[25] = {0, 100, 200, 300, 400, 510, 630, 770, 920, 1080, 1270, 1480, 1720, 2000, 2320, 2700, 3150, 3700, 4400, 5300, 6400, 7700, 9500, 12000, 15500};
+        const int FN = 1000;
+        Fft g(FN);
+        double snrAcc = 0, sdAcc = 0; long long cnt = 0;
+        std::vector<std::complex<double>> xa(FN), XA(FN), xb(FN), XB(FN), xe(FN), XE(FN);
+        for (size_t o = 0; o + FN <= N; o += FN / 2) {
+            for (int i = 0; i < FN; i++) {
+                const double w = 0.5 - 0.5 * std::cos(2 * M_PI * i / FN), x = a[(o + i) * ch], y = b[(o + i) * ch];
+                xa[i] = x * w; xb[i] = y * w; xe[i] = (x - y) * w;
+            }
+            g.transform(xa.data(), XA.data()); g.transform(xb.data(), XB.data()); g.transform(xe.data(), XE.data());
+            for (int bi = 0; bi < 24; bi++) {
+                if (be[bi + 1] > rate / 2.0 - 100) break;
+                double pa = 0, pb = 0, pe = 0;
+                for (int k = 1; k < FN / 2; k++) {
+                    const double hz = (double)k * rate / FN;
+                    if (hz < be[bi] || hz >= be[bi + 1]) continue;
+                    pa += std::norm(XA[k]); pb += std::norm(XB[k]); pe += std::norm(XE[k]);
+                }
+                if (pa < 1e-6) continue;
+                snrAcc += std::max(-10.0, std::min(30.0, 10 * std::log10(pa / (pe + 1e-12))));
+                sdAcc += std::fabs(10 * std::log10((pa + 1e-9) / (pb + 1e-9)));
+                cnt++;
+            }
+        }
+        m.bsnr = cnt ? snrAcc / cnt : 0; m.bsd = cnt ? sdAcc / cnt : 0;
+    }
     return m;
 }
 
@@ -105,18 +166,22 @@ static bool loadWav(const char* path, Pcm& out, int& rate) {
 
 static void runCase(const char* name, const Config& c, const Pcm& in, bool strictMonotonic) {
     Encoder enc(c);
+    const clock_t t0 = clock();
     auto gr = enc.encode(in);
+    const double encMs = 1000.0 * (clock() - t0) / CLOCKS_PER_SEC / ((double)in.size() / c.channels / c.ioRate);
     const ProfileInfo& pi = enc.info();
     const size_t frames = in.size() / c.channels;
     for (auto& g : gr) for (int k = 0; k < pi.numLayers; k++) CHECK((int)g[k].size() == pi.layerBytes[k], "layer %d size %zu", k, g[k].size());
     double prevSnr = -1e9;
     for (int L = 1; L <= pi.numLayers; L++) {
         Pcm out;
+        const clock_t t1 = clock();
         dec(c, gr, L, frames, out);
+        if (L == pi.numLayers) std::printf("%-22s cpu: encode %.0f ms, decode %.0f ms per second of audio\n", name, encMs, 1000.0 * (clock() - t1) / CLOCKS_PER_SEC / ((double)frames / c.ioRate));
         CHECK(out.size() == in.size(), "length %zu vs %zu", out.size(), in.size());
         const Metrics m = measure(in, out, c.channels, c.ioRate);
-        std::printf("%-22s %s layers=%d %5.1f kbit/s  SNR %6.2f dB  segSNR %6.2f dB  LSD(dB) <300:%4.1f <800:%4.1f <2k:%4.1f <4k:%4.1f <8k:%4.1f\n", name,
-                    c.profile == Profile::Std ? "Std" : "Hi ", L, pi.kbitPerSecond(L), m.snr, m.seg, m.lsd[0], m.lsd[1], m.lsd[2], m.lsd[3], m.lsd[4]);
+        std::printf("%-22s %s layers=%d %5.1f kbit/s  SNR %6.2f  segSNR %6.2f  barkSNR %6.2f  barkSD %5.2f dB  LSD <300:%4.1f <800:%4.1f <2k:%4.1f <4k:%4.1f <8k:%4.1f\n", name,
+                    c.profile == Profile::Std ? "Std" : "Hi ", L, pi.kbitPerSecond(L), m.snr, m.seg, m.bsnr, m.bsd, m.lsd[0], m.lsd[1], m.lsd[2], m.lsd[3], m.lsd[4]);
         if (strictMonotonic && L > 1) CHECK(m.snr > prevSnr - 0.05, "SNR dropped with more layers: %.2f -> %.2f", prevSnr, m.snr);
         prevSnr = m.snr;
     }
@@ -139,6 +204,18 @@ int main() {
         runCase("music stereo 48k", c, music(48000, 2, sec), true);
         c.channels = 1;
         runCase("music mono 48k", c, music(48000, 1, sec), true);
+    }
+    {
+        Config c; c.profile = Profile::Std; c.channels = 1; c.internalRate = 24000; c.ioRate = 48000;
+        runCase("speech-like mono 48k", c, speech(48000, 4.0), true);
+    }
+    for (int total : {120, 96}) {  // layered table with a 28-byte base (2x24 profile), mono and stereo
+        for (int ch = 1; ch <= 2; ch++) {
+            Config c; c.profile = Profile::Std; c.channels = ch; c.internalRate = 32000; c.ioRate = 48000;
+            applyLayeredBase28(c, total);
+            CHECK(profileInfo(c).layerBytes[0] == 28 && profileInfo(c).groupBytes == total, "base28 table total %d", profileInfo(c).groupBytes);
+            runCase(total == 120 ? "base28/120 B music" : "base28/96 B music", c, music(48000, ch, 3.0), false);
+        }
     }
     {
         Config c; c.profile = Profile::Std; c.channels = 1; c.internalRate = 32000; c.ioRate = 44100;
