@@ -2869,3 +2869,7 @@ Video generator interface, hub queue, mux, sound sink and generator engine writt
 ## 2026-12-09: ATSC 3.0 sync and receiver
 
 ATSC 3.0 bootstrap sync and receive chain written anew; ATSC 3.0 tests passed on Linux.
+
+## 2026-12-09: Hermes Lite 2 and HydraSDR drivers
+
+Drivers for the Hermes Lite 2 (including Red Pitaya) and HydraSDR written anew with their own tests; tests pass on Linux. Real hardware has not been tried.
