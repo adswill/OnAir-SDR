@@ -12860,3 +12860,23 @@ The one mode out of all six systems that needs the least bandwidth; between equa
 The standards give no C/N for the modes that would carry this (T2-Lite 1/3 and 2/5), so none is proposed.	能够承载该码率的模式（T2-Lite 1/3 和 2/5）在标准中没有给出 C/N，因此不予推荐。
 VL-SNR set 1	VL-SNR 集 1
 VL-SNR set 2	VL-SNR 集 2
+1 h	1 小时
+30 min	30 分钟
+? unknown	? 未知
+Collapse to a strip	折叠为窄条
+Expand the radios panel	展开电台面板
+Following	跟随中
+Heading	航向
+Keep the map centred on this radio's new fixes (a manual pan pauses it).	让地图始终以该电台的最新定位为中心（手动平移会暂停）。
+MOVING	移动中
+STALE	已过时
+STOPPED	已停止
+Sort	排序
+Src	源
+Src: by radio number (an unknown source last). Newest: the freshest radio first.	Src：按电台编号（未知源排最后）。Newest：最新的电台排最前。
+Updated	更新时间
+last heard %s ago	%s前最后收到
+me	我
+radios %d	电台 %d
+radios %d: click to expand	电台 %d：点击展开
+start the receiver to see radios on the map	启动接收机以在地图上查看电台
