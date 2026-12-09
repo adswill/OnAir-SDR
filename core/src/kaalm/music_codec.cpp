@@ -16,6 +16,8 @@ namespace kaalm {
 namespace {
 
 const int kMaxBands = 48;
+const double kRound = 0.35;  // quantiser rounding offset (dead zone)
+
 const double kInvSqrt2 = 0.70710678118654752440;
 
 struct Layout {
@@ -337,7 +339,7 @@ std::vector<std::vector<Packet>> Encoder::encode(const std::vector<float>& pcm) 
                         const size_t o = ((size_t)c * 2 + blk) * n;
                         for (int i = 0; i < edge[hi]; i++) {
                             const double rv = res[o + i];
-                            const int m = (int)std::min(30000.0, std::fabs(rv) / step + 0.4);
+                            const int m = (int)std::min(30000.0, std::fabs(rv) / step + kRound);
                             gp.qv[k][o + i] = rv < 0 ? -m : m;
                             stats_.quantised++;
                         }
