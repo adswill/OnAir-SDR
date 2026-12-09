@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <thread>
 #include <vector>
@@ -26,11 +28,15 @@ struct Pacer {
     double rate = 1e6;
     std::chrono::steady_clock::time_point next;
     void start(double r) { rate = r > 0 ? r : 1e6; next = std::chrono::steady_clock::now(); }
+    double lastSleepMs = 0, lastOvershootMs = 0, lastBehindMs = 0;   // KAAL_TX_DEBUG: what the last wait() did
     void wait(size_t n) {
         const auto now = std::chrono::steady_clock::now();
+        lastBehindMs = std::chrono::duration<double, std::milli>(now - next).count();   // > 0: the pacer is late (the write before it took longer than its own pace)
         if (next < now - std::chrono::milliseconds(200)) next = now;   // no catching up after a stall
         next += std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>((double)n / rate));
+        lastSleepMs = std::chrono::duration<double, std::milli>(next - now).count();
         std::this_thread::sleep_until(next);
+        lastOvershootMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - next).count();   // how late the wake-up was
     }
 };
 
@@ -87,9 +93,23 @@ public:
     bool write(const cf32* x, size_t n, std::string& err) override {
         if (cfg_.toListener) {
             if (sock_ == kBadSock) { err = "the connection is closed"; return false; }
+            const auto tIn = std::chrono::steady_clock::now();
             iq_.assign(x, x + n);
             mix_.mix(iq_.data(), n);
-            if (!sendBare((const char*)iq_.data(), n * sizeof(cf32))) {   // the host's float layout is little endian on every platform OnAir runs on
+            sendWaits_ = 0; sendWaitMs_ = 0;
+            const bool sentOk = sendBare((const char*)iq_.data(), n * sizeof(cf32));
+            if (dbg_) {   // where the time of one write() went: the socket (a full buffer: the far end is not reading) or the pacer's sleep
+                const auto tSent = std::chrono::steady_clock::now();
+                const double sockMs = std::chrono::duration<double, std::milli>(tSent - tIn).count();
+                pace_.wait(n);
+                const double wallMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tIn).count();
+                const double ownMs = 1000.0 * (double)n / rate_;
+                if (wallMs > ownMs + 20 || sockMs > 20)
+                    fprintf(stderr, "[kaal-tx] sink write of %zu samples: %.1f ms in total (own pace %.1f ms): socket send %.1f ms (%d waits for a full buffer, %.0f ms waiting), pacer asked %.1f ms (late by %.1f ms before it), woke %.1f ms late\n",
+                            n, wallMs, ownMs, sockMs, sendWaits_, sendWaitMs_, pace_.lastSleepMs, pace_.lastBehindMs > 0 ? pace_.lastBehindMs : 0.0, pace_.lastOvershootMs);
+                paced_ = true;
+            }
+            if (!sentOk) {   // the host's float layout is little endian on every platform OnAir runs on
                 if (cfg_.counters) cfg_.counters->clients = 0;
                 char hz[32];
                 snprintf(hz, sizeof hz, "%.0f", rate_);
@@ -107,7 +127,7 @@ public:
             if (cfg_.counters) cfg_.counters->clients = tcp_->clients();
         }
         if (cfg_.counters) cfg_.counters->samples += n;
-        pace_.wait(n);
+        if (paced_) paced_ = false; else pace_.wait(n);
         return true;
     }
     bool retune(const TxTune& t, std::string&) override { centre_ = txRadioHz(t); return true; }   // the next packets carry the new centre (UDP; TCP keeps the one it started with)
@@ -150,12 +170,19 @@ private:
             if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) return false;
 #endif
             if (waited >= 2000) return false;
+            const auto w0 = std::chrono::steady_clock::now();
             sockWait(sock_, true, 50);
+            sendWaits_++;
+            sendWaitMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count();
             waited += 50;
         }
         return true;
     }
     TxNetConfig cfg_;
+    const bool dbg_ = getenv("KAAL_TX_DEBUG") && getenv("KAAL_TX_DEBUG")[0] == '1';
+    bool paced_ = false;
+    int sendWaits_ = 0;
+    double sendWaitMs_ = 0;
     OffsetMixer mix_;
     std::vector<cf32> iq_;
     double rate_ = 1e6, centre_ = 0;

@@ -387,6 +387,9 @@ void KaalmTxController::consume(KaalmTxConfig c) {
         }
         lastWrite = now;
     };
+    const auto dbgT0 = std::chrono::steady_clock::now();
+    auto wallNow = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - dbgT0).count(); };
+    size_t qLeft = 0;
     bool inUnderrun = true;   // the wait for the first segment is the start-up, not an underrun
     const bool dbg = getenv("KAAL_TX_DEBUG") && getenv("KAAL_TX_DEBUG")[0] == '1';
     dect2::cf32 prev(0, 0);   // last sample sent: the step to the next one is the click meter
@@ -406,12 +409,14 @@ void KaalmTxController::consume(KaalmTxConfig c) {
                 cv_.wait(l, [&] { return stopReq_.load() || !queue_.empty() || prodDone_.load(); });
             }
             if (!queue_.empty()) { seg = std::move(queue_.front()); queue_.erase(queue_.begin()); have = true; inUnderrun = false; }
+            qLeft = queue_.size();
         }
         cv_.notify_all();
         if (stopReq_) break;
         if (!have) {
             if (prodDone_) break;
             if (realtime) {   // silence for one block
+                if (dbg) fprintf(stderr, "[kaal-tx] %.3f s ZERO-FILLED block (queue empty) at %.2f s sent\n", wallNow(), (double)sent / rate);
                 block.assign(B, dect2::cf32(0, 0));
                 noteWrite();
                 if (!sink->write(block.data(), block.size(), err)) { fail(err); break; }
@@ -430,6 +435,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
             continue;
         }
         // the segment is finished (link rate, level, clip): copy it to the sink in blocks, nothing else
+        if (dbg) { size_t z = 0; for (const auto& v : seg.iq) { if (v.real() == 0.f && v.imag() == 0.f) z++; else break; } fprintf(stderr, "[kaal-tx] %.3f s segment join at %.2f s sent, %zu samples, queue left %zu, %zu leading zeros\n", wallNow(), (double)sent / rate, seg.iq.size(), qLeft, z); }
         const std::vector<dect2::cf32>& src = seg.iq;
         for (size_t o = 0; o < src.size() && !stopReq_ && sent < limit; o += B) {
             const size_t n = std::min({B, src.size() - o, limit - sent});
@@ -441,7 +447,13 @@ void KaalmTxController::consume(KaalmTxConfig c) {
             }
             peak_ = pk;
             noteWrite();
+            const auto tw = std::chrono::steady_clock::now();
             if (!sink->write(b, n, err)) { fail(err); break; }
+            if (dbg) {   // a write takes its own pace time (n / rate); report the excess
+                const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tw).count();
+                const double own = 1000.0 * (double)n / rate;
+                if (took > own + 20) fprintf(stderr, "[kaal-tx] %.3f s slow write: %.1f ms (own pace %.1f ms) at %.2f s sent\n", wallNow(), took, own, (double)sent / rate);
+            }
             sent += n;
             sentSamples_ = (double)sent;
         }
