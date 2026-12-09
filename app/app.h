@@ -1177,8 +1177,6 @@ bool& hamViewFlag();               // the Ham view (third choice of the switch, 
 bool& scanViewFlag();              // the Scan view (fourth choice; app/scan/scan_view.cpp); app/ui/view_switch.h keeps exactly one view
 void hamPanel(App& a);             // app/ham/ham_ui.cpp
 void scanPanel(App& a);            // app/scan/scan_view.cpp: the Scan view body (tab bar)
-bool& skyViewFlag();               // the Skywave view (app/skywave/skywave_view.h)
-void skyPanel(App& a);
 void skyTick(App& a);
 void txDevOpen(App& a, const char* modeId, bool dryRun);   // dev flags --tx / --txdry <mode id>: open the TX view on a signal, optionally with the test (no RF) running
 void txTopBar(App& a, ImVec2 disp);   // tx_panel.cpp: the top bar of the TX view (run button, frequency digits, link to RX, presets, output meter, level)
@@ -1189,7 +1187,6 @@ void txTick(App& a);               // every frame: gives the radio back when a t
 void iptvShutdown();               // iptv_ui.cpp: stops the stream (the program's end)
 void txShutdown();                 // stops a running transmission (the radio goes quiet before it returns); the program's end
 bool txActive();
-void txOpenSkywave();              // shows the TX view with the destination "Skywave" chosen (nothing changes while a transmission runs)
 void savePrefs(const App& a);
 // manual notches (app/panels/notch_ui.cpp)
 std::vector<dect2::Notch> notchList(const App& a);

@@ -448,8 +448,6 @@ void applyBandwidth(App& a) {
             a.tune.sampleRate = halowWantedRateHz(); a.tune.bandwidthMhz = halowWantedWidthMhz(); a.tune.basebandFilterHz = 0;
         } else if (mt->stdMode == 16 && a.freqMhz > 156.9 && a.freqMhz < 161.9) {   // AIS between the pairs: one capture for AIS 1 + 2 and 75 + 76 (message 27)
             a.tune.bandwidthMhz = 5.4; a.tune.sampleRate = 8e6; a.tune.basebandFilterHz = 7e6;
-        } else if (a.family == 55 && a.devices[a.devIdx].board == "skywave") {   // the engine's own rate: resampled higher, the spectrum is mostly empty filter skirt
-            a.tune.sampleRate = 768e3; a.tune.basebandFilterHz = 0;
         } else if (mt->stdMode == 15 && dect2::sondeIsLbandMhz(a.freqMhz)) {   // LMS6-1680: wide FSK (~170 kHz)
             a.tune.bandwidthMhz = 0.4; a.tune.sampleRate = 2e6; a.tune.basebandFilterHz = 0.4e6;
         }
