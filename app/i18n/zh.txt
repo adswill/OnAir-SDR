@@ -12760,13 +12760,6 @@ OnAir reaches only this computer and your local network; web links, other progra
 Recording and saving are off in incognito.	无痕模式下已关闭录制和保存。
 Opening other programs and web links is off in incognito.	无痕模式下已关闭打开其他程序和网页链接。
 Casting is off in incognito.	无痕模式下已关闭投屏。
-DOWN	下行
-UP	上行
-K index	K 指数
-Half-wave dipole	半波偶极天线
-City	城市
-Broadcast	广播
-Utility	公用业务
 Font	字体
 Standard font	标准字体
 Search fonts	搜索字体
