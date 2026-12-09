@@ -20,16 +20,15 @@ struct Rng {
 };
 }  // namespace
 
-LdpcLong::LdpcLong(LdpcRate rate, int Z, uint32_t seed) : Z_(Z) {
+LdpcLong::LdpcLong(LdpcRate rate, int Z, uint32_t seed)
+    : LdpcLong(rate == LdpcRate::R13 ? 8 : rate == LdpcRate::R12 ? 12 : rate == LdpcRate::R23 ? 16 : 18, Z, seed) {}
+
+LdpcLong::LdpcLong(int infoBlocks, int Z, uint32_t seed) : Z_(Z) {
     if (Z < 8) throw std::invalid_argument("ldpc Z");
-    switch (rate) {
-        case LdpcRate::R13: mb_ = 16; break;
-        case LdpcRate::R12: mb_ = 12; break;
-        case LdpcRate::R23: mb_ = 8; break;
-        case LdpcRate::R34: mb_ = 6; break;
-    }
-    kb_ = nb_ - mb_;
-    const int dv = (rate == LdpcRate::R13) ? 4 : 3;
+    if (infoBlocks < 1 || infoBlocks > 22) throw std::invalid_argument("ldpc rate");
+    kb_ = infoBlocks;
+    mb_ = nb_ - kb_;
+    const int dv = (kb_ <= 8) ? 4 : 3;
     std::vector<std::vector<int>> sh(mb_, std::vector<int>(nb_, -1));
     // parity part: column kb is weight 3 (shift 1, 0, 1), the others a dual diagonal of shift 0
     const int mid = mb_ / 2;

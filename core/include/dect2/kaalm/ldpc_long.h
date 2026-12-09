@@ -20,6 +20,8 @@ enum class LdpcRate { R13, R12, R23, R34 };
 class LdpcLong {
 public:
     explicit LdpcLong(LdpcRate rate, int Z = 192, uint32_t seed = 1);
+    // Any rate kb / 24 (kb = information block columns, 1..22); same construction as the named rates.
+    LdpcLong(int infoBlocks, int Z, uint32_t seed);
     int n() const { return nb_ * Z_; }
     int k() const { return kb_ * Z_; }
     int Z() const { return Z_; }
