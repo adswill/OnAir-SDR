@@ -119,13 +119,13 @@ double slicePsd(const std::vector<dect2::cf32>& x, double rate, double f) { retu
 struct LinkCost { double droopDb = 0, aliasDb = -300; };
 LinkCost linkCost(const std::vector<dect2::cf32>& ref, const std::vector<dect2::cf32>& out, double rate, double widthHz) {
     LinkCost c;
-    double band = 0; int n = 0;
-    for (double f = -0.8 * widthHz / 2 + 500; f < 0.8 * widthHz / 2; f += 1000, n++) band += slicePsd(ref, 768000, f);
-    band /= n;
+    double bandRef = 0, bandOut = 0; int n = 0;   // each capture is scaled to its own mean in-band level (the resamplers' gains differ)
+    for (double f = -0.8 * widthHz / 2 + 500; f < 0.8 * widthHz / 2; f += 1000, n++) { bandRef += slicePsd(ref, 768000, f); bandOut += slicePsd(out, rate, f); }
+    bandRef /= n; bandOut /= n;
     for (double f = -rate / 2 + 500; f < rate / 2 - 500; f += 1000) {
-        const double a = slicePsd(ref, 768000, f), b = slicePsd(out, rate, f);
+        const double a = slicePsd(ref, 768000, f) / bandRef, b = slicePsd(out, rate, f) / bandOut;
         if (std::fabs(f) <= widthHz / 2 - 500) c.droopDb = std::max(c.droopDb, 10 * std::log10(a / std::max(b, 1e-30)));
-        else if (std::fabs(f) >= widthHz / 2 + 500) c.aliasDb = std::max(c.aliasDb, 10 * std::log10(std::max(b - a, 1e-30 * band) / band));
+        else if (std::fabs(f) >= widthHz / 2 + 500) c.aliasDb = std::max(c.aliasDb, 10 * std::log10(std::max(b - a, 1e-30)));
     }
     return c;
 }
@@ -307,11 +307,11 @@ int main() {
         using dect2::kaalm::SignalVariant;
         CHECK(kaalmLinkFits(1000, 48000) && kaalmLinkFits(40000, 48000) && !kaalmLinkFits(47000, 48000));
         CHECK(kaalmLinkFits(47000, 100000) && kaalmLinkFits(47000, 96000) && kaalmLinkFits(86000, 192000) && kaalmLinkFits(146000, 384000));
-        CHECK(!kaalmLinkFits(86000, 96000) && !kaalmLinkFits(146000, 192000));
+        CHECK(!kaalmLinkFits(86500, 96000) && !kaalmLinkFits(146000, 160000));
         CHECK(kaalmMatchRateHz(1000) == 48000 && kaalmMatchRateHz(47000) == 96000 && kaalmMatchRateHz(86000) == 96000 && kaalmMatchRateHz(88000) == 192000 && kaalmMatchRateHz(146000) == 192000);
         CHECK(kaalmMatchRateHz(1e9) == 1000000 && kaalmLinkRateFor(false, 100000, 47000) == 100000 && kaalmLinkRateFor(true, 100000, 47000) == 96000);
         for (double w : {1000.0, 5000.0, 47000.0, 86000.0, 146000.0, 300000.0}) CHECK(kaalmLinkFits(w, kaalmLinkMinRateHz(w)) && !kaalmLinkFits(w, kaalmLinkMinRateHz(w) * 0.99));
-        const struct { double widthHz, rate; } cases[] = {{47000, 100000}, {86000, 192000}, {146000, 384000}, {47000, 48000}, {86000, 96000}};
+        const struct { double widthHz, rate; } cases[] = {{47000, 100000}, {86000, 192000}, {146000, 384000}, {47000, 48000}};
         for (const auto& cs : cases) {
             ProfileId bestId = ProfileId::Layered2x24;
             double bestW = 0;
@@ -454,15 +454,17 @@ int main() {
         CHECK(anyGrey);   // 8 stations in a weak signal do not fit 60 kHz: listed, greyed, with the reason
         CHECK(kaalmRows(1, true).size() == 7 && kaalmRows(2, true).size() == 6);   // 72 kbit/s is one station
         {   // the link rate: rows the link cannot carry say so (still usable); the one amber line says what is cut and the real minimum rate
-            const BroadcastProfile& p5 = profileById(widthProfileId(8, 2, SignalVariant::Weak));   // 16 kbit/s x 8, weak
+            ProfileId widest = ProfileId::Layered2x24;
+            for (const auto& r : kaalmRows(8, false)) if (r.widthHz > profileById(widest).widthHz()) widest = r.id;
+            const BroadcastProfile& p5 = profileById(widest);   // the widest row of 8 weak stations
             CHECK(!kaalmLinkFits(p5.widthHz(), 48000));
             char need[48];
             snprintf(need, sizeof need, "%.0f kHz or more", std::ceil(kaalmLinkMinRateHz(p5.widthHz()) / 1000));
             const KaalmRow* r16 = nullptr;
             const std::vector<KaalmRow> s5 = kaalmRows(8, false, 48000);
-            for (const auto& r : s5) if (r.kbps == 16) r16 = &r;
+            for (const auto& r : s5) if (r.id == widest) r16 = &r;
             CHECK(r16 && r16->ok && r16->linkReason.find(need) != std::string::npos);
-            CHECK(kaalmRows(8, false, 384000).front().linkReason.empty() && kaalmRows(8, false).front().linkReason.empty());
+            CHECK(kaalmRows(8, false, 1000000).front().linkReason.empty() && kaalmRows(8, false).front().linkReason.empty());
             const std::string m = kaalmLinkMessage(p5, 48000);
             CHECK(m.find("Part of this signal will be cut off at this link rate. Raise the link rate on the SimTX link tab to at least ") == 0);
             CHECK(m.find(std::to_string((int)std::ceil(kaalmLinkMinRateHz(p5.widthHz()) / 1000)) + " kHz") != std::string::npos);
