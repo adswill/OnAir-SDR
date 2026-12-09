@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Subtitles over the TV picture: DVB subtitles (EN 300 743, core/src/tv/dvbsub.cpp) as a bitmap texture, teletext subtitle pages (EN 300 706)
-// as boxed text, closed captions carried in the video (CEA-608 / 708, core/src/tv/cc_decode.cpp) as boxed lines, the on/off and language
-// choice, and the character-cell drawing of a teletext page that the Teletext tab shares.
+// as boxed text, closed captions carried in the video (CEA-608 / 708) as boxed lines, the on/off and language choice, and the teletext
+// page drawing the Teletext tab shares.
 #include "../app.h"
 #include "../transcribe/transcribe_app.h"
 #include "dect2/tv/epg.h"
@@ -50,9 +50,9 @@ void overlayThunk(void* ctx, ImDrawList* dl, ImVec2 p0, ImVec2 size) {
     if (!tx::captionsShowBroadcast()) return;
     if (a.subIdx < 0 || !a.subsOn || a.subIdx >= (int)a.subOpts.size()) return;
     const SubOpt& o = a.subOpts[a.subIdx];
-    if (o.cc) {
-        const std::string t = a.engine.player().captionAt(a.video.pts);
-        if (!t.empty()) tx::captionText(dl, p0, size, t);   // in the look chosen for captions (size, background)
+    if (o.cc) {   // closed captions carried in the video: the text at this picture time, in the caption look; nothing else for a CC choice
+        const std::string text = a.engine.player().captionAt(a.video.pts);
+        if (!text.empty()) tx::captionText(dl, p0, size, text);
         return;
     }
     if (!o.ttx) {
@@ -144,13 +144,12 @@ void subsUpdate(App& a) {
             o.label = tr("Teletext subtitles (page 888)"); o.key = "ttx::888:0";
             a.subOpts.push_back(o);
         }
+        if (sid >= 0 && pl.hasCaptions()) {   // the picture carries CEA-608 / 708 caption data
+            SubOpt o; o.cc = true;
+            o.label = tr("Closed captions (CC)"); o.key = "cc::1:0";
+            a.subOpts.push_back(o);
+        }
         for (const auto& st : sv.streams) if (st.kind == "teletext" && st.subs.empty() && firstTtxPid < 0) firstTtxPid = st.pid;
-    }
-    // closed captions in the video (CEA-608 / 708): offered once the playing picture has carried caption data
-    if (sid >= 0 && pl.hasCaptions()) {
-        SubOpt o; o.cc = true; o.key = "cc::1:0";
-        o.label = tr("Closed captions (CC)");
-        a.subOpts.push_back(o);
     }
     // ---- the chosen one: the saved key, else the same kind and language, else the first
     int idx = -1;
