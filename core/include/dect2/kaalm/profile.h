@@ -41,11 +41,16 @@ constexpr size_t kCompactControlBytes = 18;   // control block of the narrow aud
 constexpr int kMaxLevels = 3;
 
 // Width variants: every music rate in a STRONG signal (narrower channel, needs more signal) and a WEAK signal OK (wider channel, needs
-// less signal) variant. Single station rates (kbit/s): 72 32 16 8 4 2 1; two stations (per station): 32 16 8 4 2 1.
+// less signal) variant, for 1..kMaxVariantStations stations sharing one channel. Net audio rates per station (kbit/s): 72 (one station
+// only) 32 16 8 4 2 1. The channel width is the station count times the single station width of the rate; rows wider than
+// kMaxVariantHz are listed but unavailable (BroadcastProfile::available = false, with the reason).
+// Ids: 16 + ((stations - 1) * 7 + rateIndex) * 2 + variant: 16..127 (the ids from 128 are the runtime many-station profiles, multiSlotId).
 enum class SignalVariant : uint8_t { Strong = 0, Weak = 1 };
 constexpr int kWidthRates[7] = {72, 32, 16, 8, 4, 2, 1};
+constexpr int kMaxVariantStations = 8;
+constexpr double kMaxVariantHz = 60000.0;   // total width cap (96 kHz internal rate holds ~46 kHz, 192 kHz ~92 kHz)
 constexpr ProfileId widthProfileId(int stations, int rateIndex, SignalVariant v) {
-    return (ProfileId)((stations == 2 ? 32 : 16) + rateIndex * 2 + (int)v);
+    return (ProfileId)(16 + ((stations - 1) * 7 + rateIndex) * 2 + (int)v);
 }
 
 struct LevelSpec {
@@ -78,6 +83,8 @@ struct BroadcastProfile {
     // Width variants (ids >= 16): 0 for the legacy profiles
     int sampleRate = 48000;     // OFDM sample rate: 48 kHz up to 20 kHz channels, 96 / 192 kHz for wider ones (same 23.4375 Hz spacing and 48 ms symbols)
     bool variantProfile = false;
+    bool available = true;      // false: a width variant wider than kMaxVariantHz (listed, but cannot be generated or received)
+    const char* unavailableReason = "";
     SignalVariant variant = SignalVariant::Strong;
     bool stereo = true;         // the audio of a slot is stereo (rates of 16 kbit/s and up)
     int dataSymbols = 49;       // per superframe (the preamble symbol comes on top)
@@ -92,6 +99,8 @@ struct BroadcastProfile {
 
 // Ids with bit 7 set are runtime many-station profiles (multiSlotId): built on demand, thrown for when the combination does not fit.
 const BroadcastProfile& profileById(ProfileId id);
+// Throws std::invalid_argument with the reason when the profile is not available (generator and receiver call this).
+void requireAvailable(const BroadcastProfile& p);
 const std::vector<ProfileId>& allProfiles();
 
 // ---- adjustable many-station profiles --------------------------------------------------------------------------------
@@ -117,7 +126,8 @@ inline CodecEngine codecEngineForRate(StationRate r) { return r == StationRate::
 bool multiSlotProfile(int stations, StationRate r, BroadcastProfile& out, std::string* err = nullptr);
 // Largest N that fits at a rate.
 int multiSlotMaxStations(StationRate r);
-// Profiles the user picks from (the width variants only), for one or two stations: ordered by rate, strong signal before weak.
+// Profiles the user picks from (the width variants only), for 1..kMaxVariantStations stations: ordered by rate, strong signal before
+// weak. Rows over the width cap are included (check BroadcastProfile::available).
 const std::vector<ProfileId>& profileList(int stations);
 // Map an old (legacy) profile id to the nearest width variant (for saved settings); other ids come back unchanged.
 ProfileId migrateProfileId(int oldId);

@@ -39,7 +39,7 @@ struct KaalmReceiver::Impl {
     int frameSamples = 0;
     int aidedPasses = 1;
 
-    explicit Impl(ProfileId id) : p(profileById(id)), oc(ofdmConfigFor(p)) {
+    explicit Impl(ProfileId id) : p(profileById(id)), oc((requireAvailable(p), ofdmConfigFor(p))) {
         stream.reset(new OfdmStream(oc));
         frameSamples = stream->layout().frameSamples();
         const ProfileBudget b = computeBudget(p);
