@@ -45,6 +45,64 @@ const std::vector<KaalmProfileInfo>& kaalmProfileInfos() {
     };
     return v;
 }
+namespace {
+int variantStations(int id) {
+    for (int st = 1; st <= kKaalmMaxUiStations; st++)
+        for (dect2::kaalm::ProfileId i : dect2::kaalm::profileList(st)) if ((int)i == id) return st;
+    return 0;
+}
+}  // namespace
+
+bool kaalmIsVariant(int id) { return variantStations(id) > 0; }
+int kaalmStationsOf(int id) { const int st = variantStations(id); return st > 0 ? st : 1; }
+
+double kaalmLinkCarriesHz(double linkRateHz) { return 0.48 * linkRateHz; }
+
+std::string kaalmLinkMessage(const dect2::kaalm::BroadcastProfile& p, double linkRateHz) {
+    if (linkRateHz >= (double)p.sampleRate) return "";
+    char b[320];
+    snprintf(b, sizeof b, "This signal is %.0f kHz wide. The link to SimTX runs at %.0f kHz and can only carry about %.0f kHz. Raise the link rate to %d kHz on the SimTX link tab (SimTX must accept it).",
+             p.widthHz() / 1000, linkRateHz / 1000, kaalmLinkCarriesHz(linkRateHz) / 1000, p.sampleRate / 1000);
+    return b;
+}
+
+std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz) {
+    using namespace dect2::kaalm;
+    std::vector<KaalmRow> rows;
+    for (ProfileId id : profileList(stations)) {
+        const BroadcastProfile& p = profileById(id);
+        if ((p.variant == SignalVariant::Strong) != strong) continue;
+        KaalmRow r;
+        r.id = id; r.kbps = p.netKbps; r.stations = p.slots; r.strong = strong;
+        r.ok = p.available;
+        if (!p.available) r.reason = p.unavailableReason;
+        r.widthHz = p.widthHz();
+        r.needDb = p.baseThresholdDb;
+        if (linkRateHz > 0 && r.ok && linkRateHz < (double)p.sampleRate) {
+            char lb[96];
+            snprintf(lb, sizeof lb, "needs a link rate of %d kHz or more", p.sampleRate / 1000);
+            r.linkReason = lb;
+        }
+        char b[160], need[40];
+        if (r.needDb > 0) snprintf(need, sizeof need, "needs about %d dB", r.needDb); else snprintf(need, sizeof need, "needs: not measured yet");
+        snprintf(b, sizeof b, "%d kbit/s x %d %s - %.*f kHz - %s", r.kbps, r.stations, r.stations == 1 ? "station" : "stations", r.widthHz >= 9950 ? 0 : 1, r.widthHz / 1000, need);
+        r.text = b;
+        rows.push_back(r);
+    }
+    return rows;
+}
+
+dect2::kaalm::ProfileId kaalmWithStations(int id, int stations) {
+    using namespace dect2::kaalm;
+    if (!kaalmIsVariant(id)) return (ProfileId)id;
+    const BroadcastProfile& cur = profileById((ProfileId)id);
+    const auto& list = profileList(stations);
+    for (ProfileId i : list) { const BroadcastProfile& p = profileById(i); if (p.netKbps == cur.netKbps && p.variant == cur.variant) return i; }
+    return list.empty() ? (ProfileId)id : list.front();
+}
+
+int kaalmMigrateProfile(int legacyProfile) { return (int)dect2::kaalm::migrateProfileId(legacyProfile); }
+
 double kaalmNeedDb(const dect2::kaalm::BroadcastProfile& p) {
     if (p.baseThresholdDb > 0) return p.baseThresholdDb;
     return p.variantProfile ? (p.variant == dect2::kaalm::SignalVariant::Strong ? 14 : 10) : 15;   // the estimate until the table has a measurement
@@ -159,7 +217,7 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     stop();
     const auto& p = dect2::kaalm::profileById(c.profile);
     bool any = false;
-    for (int i = 0; i < p.slots; i++) any = any || (c.slot[i].source && (i == 0 || c.slotB));
+    for (int i = 0; i < p.slots && i < 8; i++) any = any || (c.slot[i].source && (i == 0 || c.slotB));
     if (!any) { err = "choose an audio file for slot A"; return false; }
     if (c.toWav && c.wavPath.empty()) { err = "choose where to save the WAV file"; return false; }
     if (c.toWav && c.seconds <= 0) { err = "a WAV file needs a length in seconds"; return false; }
@@ -167,7 +225,7 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     const double genRate = (double)p.sampleRate;
     const double linkRate = c.toWav ? genRate : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, genRate));
     if (!c.toWav && linkRate < genRate) {
-        err = "this sample rate cannot be made: this signal needs a link rate of at least " + std::to_string((long)genRate) + " Hz";
+        err = kaalmLinkMessage(p, linkRate);
         return false;
     }
     stopReq_ = false; prodDone_ = false; running_ = true;
@@ -203,7 +261,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             }
             dect2::kaalm::Generator g;
             g.setProfile(c.profile);
-            for (int i = 0; i < prof.slots; i++) {
+            for (int i = 0; i < prof.slots && i < 8; i++) {
                 dect2::kaalm::SlotInput in;
                 in.channels = ch;
                 in.callsign = c.slot[i].callsign;
@@ -215,7 +273,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             dect2::kaalm::StationMetadata meta = c.meta;
             if (c.nowPlayingFn) meta.nowPlaying = c.nowPlayingFn();
             g.setMetadata(meta);
-            for (int i = 0; i < prof.slots; i++) {   // each slot's control stream carries that slot's own station name, callsign and now-playing text
+            for (int i = 0; i < prof.slots && i < 8; i++) {   // each slot's control stream carries that slot's own station name, callsign and now-playing text
                 dect2::kaalm::StationMetadata m = meta;
                 if (!c.slot[i].name.empty()) m.stationName = c.slot[i].name;
                 if (!c.slot[i].callsign.empty()) m.callsign = c.slot[i].callsign;

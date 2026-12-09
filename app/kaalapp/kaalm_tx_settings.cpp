@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "kaalm_tx_settings.h"
+#include "kaalm_tx.h"
 #include "dect2/kaalm/profile.h"
 #include <algorithm>
 #include <cstdlib>
@@ -20,10 +21,13 @@ std::string cut(const std::string& s, size_t n) { return s.size() > n ? s.substr
 std::string KaalmTxSettings::bioSent() const { return cut(bio, kKaalmBioCarried); }
 
 void KaalmTxSettings::sanitize() {
-    bool variant = false;   // a width-variant id of the profile table stays as it is; the old ids 0..10 keep their meaning
-    for (int st = 1; st <= 2; st++)
-        for (dect2::kaalm::ProfileId id : dect2::kaalm::profileList(st)) variant = variant || (int)id == profile;
-    if (!variant) profile = std::max(0, std::min(10, profile));
+    if (!kaalmIsVariant(profile)) {   // an old saved id becomes the nearest variant of the table (the narrow speech ids 5..10 stay as they are)
+        profile = std::max(0, std::min(10, profile));
+        const int m = kaalmMigrateProfile(profile);
+        if (kaalmIsVariant(m)) { profile = m; stations = kaalmStationsOf(m); }
+    }
+    stations = std::max(1, std::min(kKaalmMaxUiStations, stations));
+    if (kaalmIsVariant(profile)) stations = kaalmStationsOf(profile);   // the variant id is the truth; the stepper moves it with kaalmWithStations
     for (auto& s : slot) { s.name = cut(oneLine(s.name), 16); s.callsign = cut(oneLine(s.callsign), 12); s.file = oneLine(s.file); }
     nowPlaying = cut(oneLine(nowPlaying), 64);
     bio = cut(oneLine(bio), 1000);
@@ -37,6 +41,7 @@ void KaalmTxSettings::sanitize() {
 std::string KaalmTxSettings::text() const {
     std::ostringstream o;
     o << "profile=" << profile << "\n"
+      << "stations=" << stations << "\n"
       << "slotB=" << (slotB ? 1 : 0) << "\n"
       << "titlesNow=" << (titlesAsNowPlaying ? 1 : 0) << "\n"
       << "guide=" << (sendGuide ? 1 : 0) << "\n";
@@ -61,6 +66,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         const std::string k = line.substr(0, eq), v = line.substr(eq + 1);
         double d = 0;
         if (k == "profile") { if (num(v, d)) s.profile = (int)d; }
+        else if (k == "stations") { if (num(v, d)) s.stations = (int)d; }
         else if (k == "slotB") { if (num(v, d)) s.slotB = d != 0; }
         else if (k == "titlesNow") { if (num(v, d)) s.titlesAsNowPlaying = d != 0; }
         else if (k == "guide") { if (num(v, d)) s.sendGuide = d != 0; }

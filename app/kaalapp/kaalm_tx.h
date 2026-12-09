@@ -46,8 +46,8 @@ struct KaalmSlotConfig {
 
 struct KaalmTxConfig {
     dect2::kaalm::ProfileId profile = dect2::kaalm::ProfileId::Layered2x24;
-    KaalmSlotConfig slot[2];
-    bool slotB = true;                       // only for a profile with two slots
+    KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
+    bool slotB = true;                       // false: only station A is sent, the others are silent
     dect2::kaalm::StationMetadata meta;
     std::function<std::string()> nowPlayingFn;   // when set, asked once per segment for the now-playing text; else meta.nowPlaying
     float level = 0.8f;                      // times the signal, 0 .. 1
@@ -73,6 +73,35 @@ struct KaalmProfileInfo {
 const std::vector<KaalmProfileInfo>& kaalmProfileInfos();
 const KaalmProfileInfo& kaalmProfileInfo(dect2::kaalm::ProfileId id);   // also for the width variants (made from the profile table)
 double kaalmNeedDb(const dect2::kaalm::BroadcastProfile& p);   // the measured base threshold, or the estimate (strong 14, weak 10 dB) when not measured
+
+// ---- the rate list of the Transmit page: the width-variant profile table, for 1..8 stations ---------------------------------
+constexpr int kKaalmMaxUiStations = 8;
+struct KaalmRow {
+    dect2::kaalm::ProfileId id = dect2::kaalm::ProfileId::Layered2x24;   // what Start sends
+    int kbps = 0, stations = 1;
+    bool strong = true;
+    bool ok = false;
+    std::string reason;                 // why it is greyed (plain words), "" when ok
+    std::string linkReason;             // "" when the current link rate carries it; else a short reason (the row stays usable: warn only)
+    double widthHz = 0;
+    int needDb = 0;                     // measured base threshold, in the receiver's reported SNR; 0 = not measured yet
+    std::string text;                   // "16 kbit/s x 3 stations - 24 kHz - needs about 12 dB"
+};
+// The rows of the table for a number of stations and one signal variant, in the table's order (nothing hidden: rows over the width cap are listed, not ok).
+// linkRateHz > 0 also fills linkReason for the rows the link to SimTX cannot carry at that rate.
+std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz = 0);
+// What a link at this sample rate carries (Hz of channel width): about 0.48 of the rate, so 23 kHz at 48 kHz, 92 kHz at 192 kHz.
+double kaalmLinkCarriesHz(double linkRateHz);
+// "" when a link at linkRateHz can carry the profile; else the plain-words message for Start ("This signal is 40 kHz wide. The link ...").
+std::string kaalmLinkMessage(const dect2::kaalm::BroadcastProfile& p, double linkRateHz);
+// True when the id is a width variant of the table (as opposed to an old profile number).
+bool kaalmIsVariant(int id);
+// The same rate and variant for another number of stations (the first row of that list when the rate does not exist there); other ids unchanged.
+dect2::kaalm::ProfileId kaalmWithStations(int id, int stations);
+// The number of stations of a variant id (1 for the old profiles).
+int kaalmStationsOf(int id);
+// Variant id from the old saved ids (the table's migration); ids that stay legacy come back unchanged.
+int kaalmMigrateProfile(int legacyProfile);
 
 class KaalmTxController {
 public:

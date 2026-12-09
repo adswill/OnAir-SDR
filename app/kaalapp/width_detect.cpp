@@ -232,10 +232,10 @@ std::vector<ProfileId> WidthDetector::match(double widthHz, const bool classFoun
     struct C { ProfileId id; double d; };
     std::vector<C> c;
     if (!(widthHz > 0)) return {};   // no width measured: no candidate
-    for (int stations = 1; stations <= 2; stations++)
+    for (int stations = 1; stations <= dect2::kaalm::kMaxVariantStations; stations++)
         for (ProfileId id : dect2::kaalm::profileList(stations)) {
             const auto& p = dect2::kaalm::profileById(id);
-            if (!classFound[classOf(p.sampleRate)]) continue;
+            if (!p.available || !classFound[classOf(p.sampleRate)]) continue;
             const double d = std::fabs(p.widthHz() - widthHz);
             if (d <= std::max(1500.0, 0.10 * p.widthHz())) c.push_back({id, d});
         }

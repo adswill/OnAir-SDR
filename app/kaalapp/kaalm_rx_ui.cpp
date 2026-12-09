@@ -226,7 +226,9 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     ImGui::PopTextWrapPos();
     if (!v.quality.empty()) { ImGui::TextUnformatted(v.quality.c_str()); ImGui::SameLine(0, 14); }
     ImGui::ProgressBar(v.signal, ImVec2(110, ImGui::GetTextLineHeight()), "");
-    ImGui::SameLine(); ImGui::TextDisabled("Signal %.0f dB", (double)v.snrDb);
+    ImGui::SameLine();
+    if (v.needDb > 0) ImGui::TextDisabled("needs ~%.0f dB / you have %.0f dB", v.needDb, (double)v.snrDb);
+    else ImGui::TextDisabled("Signal %.0f dB", (double)v.snrDb);
     if (!v.profileText.empty()) { ImGui::SameLine(0, 14); ImGui::TextDisabled("%s", v.profileText.c_str()); }
     const float boxH = std::max(60.f, side - (ImGui::GetCursorScreenPos().y - top) - 8.f);
     const float bioW = std::max(120.f, colW * 0.6f - 4.f);

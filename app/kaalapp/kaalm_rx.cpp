@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "kaalm_rx.h"
+#include "kaalm_tx.h"
 #include "dect2/audio/audioout.h"
 #include "dect2/common/incognito.h"
 #include "dect2/dsp/resampler.h"
@@ -137,6 +138,7 @@ struct KaalmRx::Impl {
         eng.reset(new Engine(profile));
         const auto& p = eng->profile();
         v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = needBaseDb(p); v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.widthHz(); v.sampleRateHz = p.sampleRate; v.slots = p.slots; v.speech = p.autoLayers;
+        v.needDb = p.baseThresholdDb > 0 ? p.baseThresholdDb : needBaseDb(p);
         v.audioLayersTotal = p.audioLayers; v.slotInfo.assign((size_t)p.slots, KaalmSlotView());
         v.pictures.clear(); v.pictureSeq++; picCount = 0; appliedSlot = -1;
         fedSec = 0; firstAudio = -1; firstAudible = -1; lastAudible = -1; loggedLock = loggedGood = loggedIq = false; goodSeen = false; held.clear();

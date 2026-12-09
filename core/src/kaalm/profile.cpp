@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include <cmath>
 #include "dect2/kaalm/framing.h"
 #include "dect2/kaalm/multilevel.h"
 #include "dect2/kaalm/profile.h"
@@ -222,6 +223,10 @@ BroadcastProfile runtimeProfile(int stations, StationRate r, int K, const char* 
     p.autoLayers = true;
     p.bandLimit = d.bandLimit;
     for (int i = 0; i < 3; i++) p.layerHiBand[i] = d.hi[i];
+    const ManyStationNeed n = manyStationThresholds(r);
+    p.netKbps = stationRateKbps(r);
+    p.baseThresholdDb = n.baseDb > 0 ? (int)std::lround(n.baseDb - 3.5) : 0;
+    p.fullThresholdDb = n.fullDb > 0 ? (int)std::lround(n.fullDb - 3.5) : 0;
     return p;
 }
 size_t minSlotBytes(const BroadcastProfile& p) {
@@ -231,6 +236,14 @@ size_t minSlotBytes(const BroadcastProfile& p) {
     return m;
 }
 }  // namespace
+
+ManyStationNeed manyStationThresholds(StationRate r) {
+    // ESTIMATES, not measured at these station counts yet (input SNR, dB): K72 is the measured 1x54 stereo profile (8 / 18 dB reported SNR + 3.5 dB
+    // input to reported, rounded up); the other rates are estimates that sit between the measured 1x11 / 1x22 / 1x54 entries. The Transmit page
+    // shows them as "about N dB". Replace with the KAALM_MEASURE=1 run of test_kaalm_stations once it has been measured.
+    static const ManyStationNeed t[kNumStationRates] = {{5, 8}, {5, 8}, {6, 9}, {7, 10}, {8, 12}, {10, 14}, {12, 22}};   // K1 K2 K4 K8 K16 K32 K72
+    return t[(int)r % kNumStationRates];
+}
 
 bool multiSlotProfile(int stations, StationRate r, BroadcastProfile& out, std::string* err) {
     auto fail = [&](const std::string& m) { if (err) *err = m; return false; };

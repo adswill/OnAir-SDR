@@ -33,6 +33,7 @@ struct KaalmRxView {
     std::string profileText;        // "2 x 24 kbit/s, 20 kHz"
     int baseNeedDb = 0, fullNeedDb = 0;   // measured thresholds of the profile (receiver-reported SNR), 0 = unknown
     double bandwidthHz = 0;
+    double needDb = 0;              // the signal-to-noise this profile needs (0: not known)
     int sampleRateHz = 48000;       // the profile's OFDM rate
     float snrDb = 0;
     double cfoHz = 0;
