@@ -2829,3 +2829,7 @@ Branch feat52-ext4: optional callbacks and a control frame in the relay client; 
 ## 2026-12-09: web test fix
 
 The web server keeps frames a listener sends together with the upgrade request; the web app test now matches the server (login refusal, limited controls, recording restart). Passed on Linux and Windows.
+
+## 2026-12-09: translations, video generator settings, ATSC 3.0 bit processing
+
+New Chinese, Turkish and other catalogue texts (machine translated, unreviewed); video generator encoder settings and picture overlay written anew; ATSC 3.0 LDPC, bit interleaving, bootstrap, baseband and L1 code written anew. Each branch passed its own CI on Linux.
