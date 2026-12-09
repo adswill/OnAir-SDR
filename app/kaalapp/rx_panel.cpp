@@ -13,6 +13,7 @@
 #include "imgui.h"
 #include <algorithm>
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <ctime>
 #include <string>
@@ -54,7 +55,7 @@ void tune(Rx& r) {
 void spectrumAndWaterfall(Rx& r, const kaalapp::AppState& app, float height) {
     rxview::In in;
     in.spec = &r.spec; in.wf = r.wfReady ? &r.wf : nullptr;
-    in.centreHz = r.mhz * 1e6; in.spanHz = r.in.config().sampleRate; in.bwHz = rxview::channelBandwidthHz(app.settings);
+    in.centreHz = r.mhz * 1e6; in.spanHz = r.in.config().sampleRate; in.bwHz = rxview::channelBandwidthHz(app.settings); in.boxHz = rxview::captureBoxHz(in.bwHz);
     in.cfoHz = r.last.cfoHz; in.stepHz = r.stepKhz * 1e3; in.state = r.in.connected() ? r.last.state : 0;
     in.minDb = r.wf.minDb; in.maxDb = r.wf.maxDb; in.height = height;
     const rxview::Out o = rxview::draw(in);
@@ -142,23 +143,85 @@ void drawRxPanel(kaalapp::AppState& a) {
         else ImGui::TextDisabled("%s", !r.st.message.empty() ? r.st.message.c_str() : on ? "connected" : "not connected");
     }
 
-    // big frequency readout; the buttons use the main app's digit arithmetic
+    // frequency readout: big digits (the main app's digit style), arrows over and under each digit, the wheel on a digit, click to type
     {
-        const long long hz = (long long)(r.mhz * 1e6 + 0.5), stepHz = (long long)(r.stepKhz * 1e3);
+        long long hz = (long long)(r.mhz * 1e6 + 0.5);
         ImFont* big = kaalapp::bigFont();
+        static bool typing = false, typeFocus = false;
+        static float wheelAcc = 0.f;
+        ImGui::TextDisabled("Frequency");
         if (big) ImGui::PushFont(big, 0.f);
-        ImGui::Text("%.4f", r.mhz);
+        const float cw = ImGui::CalcTextSize("0").x + 6.f, dotW = ImGui::CalcTextSize(".").x + 4.f, th = ImGui::GetTextLineHeight();
         if (big) ImGui::PopFont();
-        ImGui::SameLine(0, 8); ImGui::TextDisabled("MHz");
-        ImGui::SameLine(0, 20);
-        if (ImGui::Button("-")) { r.mhz = fdigits::applyMhz(hz, -stepHz, lo, hi); tune(r); }
-        ImGui::SameLine();
-        if (ImGui::Button("+")) { r.mhz = fdigits::applyMhz(hz, stepHz, lo, hi); tune(r); }
-        ImGui::SameLine(); ImGui::SetNextItemWidth(80);
-        ImGui::InputDouble("kHz step", &r.stepKhz, 0, 0, "%.2f");
-        if (r.stepKhz < 0.1) r.stepKhz = 0.1;
-        ImGui::SameLine(); ImGui::SetNextItemWidth(120);
-        if (ImGui::InputDouble("##mhz", &r.mhz, 0, 0, "%.4f", ImGuiInputTextFlags_EnterReturnsTrue)) { r.mhz = std::min(hi, std::max(lo, r.mhz)); tune(r); }
+        const int first = 3, last = 10;   // places 10^9 (1000 MHz) down to 10^2 (100 Hz): 0.0001 MHz
+        const float arrowH = 14.f, pad = 8.f, unitW = ImGui::CalcTextSize("MHz").x + 10.f;
+        const float boxW = pad * 2 + (float)(last - first + 1) * cw + dotW + unitW, boxH = pad * 2 + th + arrowH * 2;
+        const ImVec2 o = ImGui::GetCursorScreenPos();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(o, ImVec2(o.x + boxW, o.y + boxH), IM_COL32(16, 18, 26, 255), 6.f);
+        dl->AddRect(o, ImVec2(o.x + boxW, o.y + boxH), IM_COL32(120, 130, 160, 255), 6.f, 0, 1.5f);
+        if (typing) {
+            ImGui::SetCursorScreenPos(ImVec2(o.x + pad, o.y + boxH * 0.5f - ImGui::GetFrameHeight() * 0.5f));
+            ImGui::SetNextItemWidth(boxW - pad * 2);
+            const bool wasFocus = typeFocus;
+            if (typeFocus) { ImGui::SetKeyboardFocusHere(); typeFocus = false; }
+            double v = r.mhz;
+            if (ImGui::InputDouble("##typemhz", &v, 0, 0, "%.4f", ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll)) {
+                r.mhz = std::min(hi, std::max(lo, v)); tune(r); typing = false;
+            } else if (!wasFocus && !ImGui::IsItemActive()) typing = false;
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) typing = false;
+        } else {
+            float x = o.x + pad;
+            const float ty = o.y + pad + arrowH, mx = ImGui::GetIO().MousePos.x, my = ImGui::GetIO().MousePos.y;
+            for (int i = first; i <= last; i++) {
+                if (i == first + 4) x += dotW;   // the decimal point sits after the 10^6 place
+                const long long place = fdigits::placeOf(i);
+                ImGui::PushID(i);
+                const bool leading = i < first + 3 && hz < place;   // leading zeros of the integer part are dimmed
+                ImGui::SetCursorScreenPos(ImVec2(x, o.y + pad));
+                if (ImGui::InvisibleButton("up", ImVec2(cw, arrowH))) { r.mhz = fdigits::applyMhz(hz, place, lo, hi); tune(r); }
+                const bool upH = ImGui::IsItemHovered();
+                ImGui::SetCursorScreenPos(ImVec2(x, ty + th));
+                if (ImGui::InvisibleButton("dn", ImVec2(cw, arrowH))) { r.mhz = fdigits::applyMhz(hz, -place, lo, hi); tune(r); }
+                const bool dnH = ImGui::IsItemHovered();
+                const bool over = mx >= x && mx < x + cw && my >= o.y + pad && my < o.y + boxH - pad;
+                const float cx = x + cw * 0.5f;
+                dl->AddTriangleFilled(ImVec2(cx - 5, o.y + pad + arrowH - 3), ImVec2(cx + 5, o.y + pad + arrowH - 3), ImVec2(cx, o.y + pad + 2), upH ? IM_COL32(255, 255, 255, 255) : IM_COL32(120, 130, 160, 255));
+                dl->AddTriangleFilled(ImVec2(cx - 5, ty + th + 3), ImVec2(cx + 5, ty + th + 3), ImVec2(cx, ty + th + arrowH - 2), dnH ? IM_COL32(255, 255, 255, 255) : IM_COL32(120, 130, 160, 255));
+                if (over && ImGui::GetIO().MouseWheel != 0.f) {
+                    const int k = fdigits::wheelSteps(wheelAcc, ImGui::GetIO().MouseWheel);
+                    if (k) { r.mhz = fdigits::applyMhz(hz, (long long)k * place, lo, hi); tune(r); hz = (long long)(r.mhz * 1e6 + 0.5); }
+                }
+                char d[2] = {(char)('0' + fdigits::digitAt(hz, i)), 0};
+                if (big) ImGui::PushFont(big, 0.f);
+                dl->AddText(ImVec2(x + (cw - ImGui::CalcTextSize(d).x) * 0.5f, ty), leading ? IM_COL32(110, 115, 130, 255) : IM_COL32(235, 240, 250, 255), d);
+                if (big) ImGui::PopFont();
+                ImGui::PopID();
+                x += cw;
+            }
+            if (big) ImGui::PushFont(big, 0.f);
+            dl->AddText(ImVec2(o.x + pad + 4.f * cw + 2.f, ty), IM_COL32(235, 240, 250, 255), ".");
+            if (big) ImGui::PopFont();
+            dl->AddText(ImVec2(x + 6.f, ty + th * 0.5f - ImGui::GetTextLineHeight() * 0.5f), IM_COL32(170, 180, 200, 255), "MHz");
+            ImGui::SetCursorScreenPos(ImVec2(x, ty));
+            if (ImGui::InvisibleButton("##typeit", ImVec2(unitW, th))) { typing = true; typeFocus = true; }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to type a frequency");
+        }
+        ImGui::SetCursorScreenPos(o);
+        ImGui::Dummy(ImVec2(boxW, boxH));
+        ImGui::SameLine(0, 16);
+        {   // the step: used by a click, the wheel and the ghost box on the spectrum
+            static const double kStepsKhz[] = {0.1, 0.5, 1, 2.5, 5, 6.25, 8.33, 10, 12.5, 25, 50, 100};
+            ImGui::BeginGroup();
+            ImGui::TextDisabled("Step");
+            ImGui::SetNextItemWidth(110);
+            if (ImGui::BeginCombo("##step", fdigits::stepText(r.stepKhz * 1e3).c_str())) {
+                for (double k : kStepsKhz) if (ImGui::Selectable(fdigits::stepText(k * 1e3).c_str(), std::fabs(k - r.stepKhz) < 0.005)) r.stepKhz = k;
+                ImGui::EndCombo();
+            }
+            ImGui::TextDisabled("Click the MHz label to type");
+            ImGui::EndGroup();
+        }
     }
     ImGui::SetNextItemWidth(150);
     {   // HF: direct sampling (rtl_tcp command 0x09) or an upconverter in front of the radio
