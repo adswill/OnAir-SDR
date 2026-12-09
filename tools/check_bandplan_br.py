@@ -1,123 +1,220 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+"""Check the Brazil band plan against Anatel's open "Planos Basicos" data.
 
-"""Check the Brazil band plan (data/bandplans/builtin.json, plan "br") against Anatel's channel plans.
+The plan (id "br" in data/bandplans/builtin.json) is compared with the ZIP
+published by the regulator Anatel:
+https://www.anatel.gov.br/dadosabertos/paineis_de_dados/radiodifusao/planos_basicos.zip
 
-Anatel publishes its Planos Básicos as open data (CC licence), one ZIP with a CSV per plan:
-  https://www.anatel.gov.br/dadosabertos/paineis_de_dados/radiodifusao/planos_basicos.zip
-  PBFM.csv (FM, eFM and RTR), PBOM.csv (medium wave), PBTVD.csv (digital TV), PBOT.csv, Contorno_Protegido.csv
+The ZIP holds one CSV per plan: PBFM.csv (FM, eFM and RTR), PBOM.csv (medium
+wave), PBTVD.csv (digital TV), and also PBOT.csv and Contorno_Protegido.csv.
+For FM, MW and TV every row's channel number (and its frequency, where there
+is one) has to land on a channel of the plan. Rows that do not are printed,
+together with the channel range found and the dates of the files in the ZIP.
 
-For FM, MW and TV every row's channel number (and frequency, where the CSV has one) must land on a channel
-of the plan; the script prints the rows that do not, the channel range found, and the ZIP's file dates.
+TV rows give the nominal channel centre, while the ISDB-Tb centres of the
+plan sit 1/7 MHz above it, so TV is compared within 200 kHz.
 
-  python3 -I tools/check_bandplan_br.py planos_basicos.zip [--json data/bandplans/builtin.json]
+Exit status is 1 on any misfit, missing file, or a CSV without channel or
+frequency columns. Two rows of the 2024-11-01 snapshot are typos in Anatel's
+own file; they are only reported.
 
-TV rows give the nominal channel centre; the plan's ISDB-Tb centres sit 1/7 MHz above it, so TV frequencies are
-compared within 200 kHz. Exit status 1 when a row does not fit, a plan file is missing from the ZIP (found by
-name, in any folder, any case) or its CSV lacks the channel and frequency columns. Two rows of the 2024-11-01 snapshot are typos in
-Anatel's file and are only reported (KNOWN_TYPOS); any other odd row means the plan or the file changed.
-Stdlib only."""
-import argparse, csv, io, json, os, sys, zipfile
+Usage: python3 -I tools/check_bandplan_br.py planos_basicos.zip [--json FILE]
+"""
 
-ap = argparse.ArgumentParser()
-ap.add_argument('zip')
-ap.add_argument('--json', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data', 'bandplans', 'builtin.json'))
-ap.add_argument('--plan', default='br')
-ap.add_argument('--show', type=int, default=10, help='odd rows to print per file')
-a = ap.parse_args()
+import argparse
+import csv
+import io
+import json
+import os
+import sys
+import zipfile
 
-d = json.load(open(a.json, encoding='utf-8'))
-plan = next(p for p in d['plans'] if p['id'] == a.plan)
-bands = [b for t in plan['use'] for b in d['templates'][t]['bands']] + plan.get('bands', [])
+# (file, channel, frequency in MHz rounded to 3 decimals, municipality)
+KNOWN_TYPOS = {
+    ("PBFM.csv", 225, 93.1, "Castanhal - PA"):
+        "channel 225 is really 92.9 MHz",
+    ("PBTVD.csv", 23, 533.0, "Matriz de Camaragibe - AL"):
+        "channel 23 is really 527 MHz",
+}
 
-def channels(service):
-    """number (or None) -> centre Hz, for every raster channel of the plan's bands of this service"""
+CHECKS = [("PBFM.csv", "fm"), ("PBOM.csv", "am"), ("PBTVD.csv", "tv")]
+
+UNITS = {"hz": 1.0, "khz": 1e3, "mhz": 1e6, "ghz": 1e9}
+
+
+def plan_bands(path, plan_id):
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    templates = data.get("templates", {})
+    plan = next((p for p in data["plans"] if p.get("id") == plan_id), None)
+    if plan is None:
+        sys.exit("plan %r not found in %s" % (plan_id, path))
+    bands = []
+    for name in plan.get("use", []):
+        bands.extend(templates[name]["bands"])
+    bands.extend(plan.get("bands", []))
+    return bands
+
+
+def channel_list(bands, service):
+    """[(number or None, centre Hz, band name)] for the service."""
     out = []
     for b in bands:
-        if b['service'] != service or not b.get('step_hz'):
+        if b.get("service") != service or not b.get("step_hz"):
             continue
-        w = b.get('bandwidth_hz', 0)
-        c0 = b.get('first_centre_hz') or b['start_hz'] + w / 2
+        step = b["step_hz"]
+        bw = b.get("bandwidth_hz", 0)
+        start, end = b["start_hz"], b["end_hz"]
+        centre = b.get("first_centre_hz", start + bw / 2)
+        first = b.get("first_channel")
         k = 0
-        while c0 + k * b['step_hz'] + w / 2 <= b['end_hz'] + 5:
-            n = b['first_channel'] + k if 'first_channel' in b else None
-            out.append((n, c0 + k * b['step_hz'], b['name']))
+        while centre + k * step + bw / 2 <= end + 5:
+            number = first + k if first is not None else None
+            out.append((number, centre + k * step, b.get("name", "")))
             k += 1
     return out
 
-def col(header, *starts):
-    for s in starts:
+
+def find_column(header, prefixes):
+    for prefix in prefixes:
+        p = prefix.lower()
         for i, h in enumerate(header):
-            if h.lower().startswith(s.lower()):
+            if h.strip().lower().startswith(p):
                 return i
     return None
 
-def num(s):
-    s = (s or '').strip().replace(',', '.')
+
+def number(text):
     try:
-        return float(s)
+        return float(text.strip().replace(",", "."))
     except ValueError:
         return None
 
-# (file, channel, MHz, Município-UF) of rows known to be wrong in Anatel's file
-KNOWN_TYPOS = {('PBFM.csv', 225, 93.1, 'Castanhal - PA'),         # channel 225 is 92.9 MHz
-               ('PBTVD.csv', 23, 533.0, 'Matriz de Camaragibe - AL')}  # channel 23 is 527 MHz
-UNIT = {'hz': 1, 'khz': 1e3, 'mhz': 1e6, 'ghz': 1e9}
-CHECKS = [('PBFM.csv', 'fm'), ('PBOM.csv', 'am'), ('PBTVD.csv', 'tv')]
 
-z = zipfile.ZipFile(a.zip)
-members = {os.path.basename(n).lower(): n for n in z.namelist() if not n.endswith('/')}
-bad_total = 0
-print(f'{a.zip}')
-for info in z.infolist():
-    print(f'  {info.filename:28s} {info.file_size:>10d} bytes  dated {"%04d-%02d-%02d %02d:%02d" % info.date_time[:5]}')
-for name, service in CHECKS:
-    member = members.get(name.lower())
-    if member is None:
-        print(f'\n{name}: not in the ZIP'); bad_total += 1; continue
-    rows = list(csv.reader(io.TextIOWrapper(z.open(member), encoding='utf-8-sig'), delimiter=';'))
-    h, rows = (rows[0], rows[1:]) if rows else ([], [])
-    ic, iff, iu = col(h, 'Canal'), col(h, 'Frequência', 'Frequencia'), col(h, 'Medida')
-    if (ic is None and iff is None) or not rows:
-        print(f'\n{name}: no channel or frequency column, or no rows (columns: {";".join(h)})'); bad_total += 1; continue
-    im = col(h, 'Município', 'Municipio')
-    chans = channels(service)
-    by_num = {n: (c, bn) for n, c, bn in chans if n is not None}
-    print(f'\n{name}: {len(rows)} rows; plan "{plan["id"]}" has {len(chans)} {service} channels; columns channel={h[ic] if ic is not None else "-"} frequency={h[iff] if iff is not None else "-"}')
-    seen, odd, known = {}, [], []
-    for r in rows:
-        n = num(r[ic]) if ic is not None else None
-        f = num(r[iff]) if iff is not None else None
+def read_rows(raw):
+    text = raw.decode("utf-8-sig")
+    rows = list(csv.reader(io.StringIO(text), delimiter=";"))
+    if not rows:
+        return [], []
+    return rows[0], rows[1:]
+
+
+def find_member(zf, base):
+    for info in zf.infolist():
+        if info.is_dir():
+            continue
+        if os.path.basename(info.filename).lower() == base.lower():
+            return info
+    return None
+
+
+def check_file(zf, name, service, bands, show):
+    """Returns the number of failures for one CSV."""
+    info = find_member(zf, name)
+    print()
+    if info is None:
+        print("%s: not in the ZIP" % name)
+        return 1
+    header, rows = read_rows(zf.read(info))
+    c_chan = find_column(header, ["Canal"])
+    c_freq = find_column(header, ["Frequência", "Frequencia"])
+    c_unit = find_column(header, ["Medida"])
+    c_town = find_column(header, ["Município", "Municipio"])
+    if (c_chan is None and c_freq is None) or not rows:
+        print("%s: no channel or frequency column, or no rows (columns: %s)"
+              % (name, ";".join(header)))
+        return 1
+
+    channels = channel_list(bands, service)
+    by_number = {n: (c, w) for n, c, w in channels if n is not None}
+    centres = [c for _, c, _ in channels]
+    tol = 200e3 if service == "tv" else 1.0
+    print('%s: %d rows; plan "%s" has %d %s channels; columns channel=%s '
+          'frequency=%s' % (name, len(rows), PLAN_ID, len(channels), service,
+                            header[c_chan] if c_chan is not None else "-",
+                            header[c_freq] if c_freq is not None else "-"))
+
+    def cell(row, i):
+        return row[i] if i is not None and i < len(row) else ""
+
+    seen = {}
+    per_band = {}
+    odd, known = [], []
+    for row in rows:
+        n = number(cell(row, c_chan)) if c_chan is not None else None
+        f = number(cell(row, c_freq)) if c_freq is not None else None
         if f is not None:
-            f *= UNIT.get((r[iu] if iu is not None else 'MHz').strip().lower(), 1e6)
-        where = r[im] if im is not None else ''
-        if n is not None and by_num:
+            unit = cell(row, c_unit).strip().lower() if c_unit is not None \
+                else "mhz"
+            f *= UNITS.get(unit, 1e6)
+        town = cell(row, c_town).strip()
+        where = "%s, %s" % (name, town) if town else name
+        if n is not None and by_number:
             n = int(n)
             seen[n] = seen.get(n, 0) + 1
-            if n not in by_num:
-                odd.append(f'channel {n} is not in the plan ({where})')
-            elif f is not None and abs(by_num[n][0] - f) > (200e3 if service == 'tv' else 1):
-                msg = f'channel {n} listed at {f/1e6:.3f} MHz, plan has {by_num[n][0]/1e6:.3f} MHz ({where})'
-                if (name, n, round(f / 1e6, 3), where) in KNOWN_TYPOS:
+            if n not in by_number:
+                odd.append("channel %d is not in the plan (%s)" % (n, where))
+                continue
+            centre, band = by_number[n]
+            per_band[band] = per_band.get(band, 0) + 1
+            if f is not None and abs(centre - f) > tol:
+                msg = ("channel %d listed at %.3f MHz, plan has %.3f MHz (%s)"
+                       % (n, f / 1e6, centre / 1e6, where))
+                if (name, n, round(f / 1e6, 3), town) in KNOWN_TYPOS:
                     known.append(msg)
                 else:
                     odd.append(msg)
         elif f is not None:
-            if not any(abs(c - f) < 1 for _, c, _ in chans):
-                odd.append(f'{f/1e3:.0f} kHz is not on the plan raster ({where})')
+            if not any(abs(c - f) <= 1.0 for c in centres):
+                odd.append("%.0f kHz is not on the plan raster (%s)"
+                           % (f / 1e3, where))
+
     if seen:
-        print(f'  channels in the file: {min(seen)}-{max(seen)}, {len(seen)} distinct')
-        names = {}
-        for n in seen:
-            if n in by_num:
-                names[by_num[n][1]] = names.get(by_num[n][1], 0) + seen[n]
-        for bn, c in names.items():
-            print(f'    {bn}: {c} rows')
-    for k in known:
-        print('  known typo in the file: ' + k)
-    print(f'  rows that do not fit: {len(odd)}')
-    for o in odd[:a.show]:
-        print('    ' + o)
-    bad_total += len(odd)
-sys.exit(1 if bad_total else 0)
+        print("  channels in the file: %d-%d, %d distinct"
+              % (min(seen), max(seen), len(seen)))
+        for band, count in per_band.items():
+            print("    %s: %d rows" % (band, count))
+    for msg in known:
+        print("  known typo in the file: %s" % msg)
+    print("  rows that do not fit: %d" % len(odd))
+    for msg in odd[:show]:
+        print("    %s" % msg)
+    return len(odd)
+
+
+PLAN_ID = "br"
+
+
+def main():
+    global PLAN_ID
+    here = os.path.dirname(os.path.abspath(__file__))
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("zip")
+    ap.add_argument("--json", default=os.path.join(
+        here, "..", "data", "bandplans", "builtin.json"))
+    ap.add_argument("--plan", default="br")
+    ap.add_argument("--show", type=int, default=10,
+                    help="odd rows printed per file")
+    args = ap.parse_args()
+    PLAN_ID = args.plan
+    bands = plan_bands(args.json, args.plan)
+
+    print(args.zip)
+    failures = 0
+    with zipfile.ZipFile(args.zip) as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            d = info.date_time
+            print("  %-28s %10d bytes  dated %04d-%02d-%02d %02d:%02d"
+                  % (info.filename, info.file_size, d[0], d[1], d[2],
+                     d[3], d[4]))
+        for name, service in CHECKS:
+            failures += check_file(zf, name, service, bands, args.show)
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
