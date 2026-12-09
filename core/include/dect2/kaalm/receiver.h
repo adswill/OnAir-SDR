@@ -35,6 +35,7 @@ struct KaalmSlotStatus {
     uint64_t superframesDecoded = 0;        // superframes with at least level 0 ok
     uint64_t superframesFull = 0;           // all levels ok
     uint64_t superframesFailed = 0;         // level 0 failed
+    uint64_t levelOkCount[kMaxLevels] = {}; // superframes in which each level converged (selected slot only: other slots run level 0)
     uint64_t codewordsOk = 0, codewordsBad = 0;   // totals over all levels
     uint64_t groupsConcealed = 0;           // 40 ms groups without a layer 0 (frame lost or level 0 failed)
     std::string name, callsign;             // service table entry
@@ -61,6 +62,8 @@ public:
     // Slot whose audio, metadata and pictures are decoded in full (others: service table only). Clears nothing.
     void selectSlot(int slot);
     int selectedSlot() const;
+    // Aided channel re-estimation passes between levels (default 1; 0 = off). For measurements.
+    void setAidedPasses(int n);
 
     void feed(const float* passband, size_t n);
     // Complex baseband at 48 kHz as produced by Generator::renderBaseband (the channel centre at 0 Hz).

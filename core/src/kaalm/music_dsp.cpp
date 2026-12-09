@@ -3,6 +3,7 @@
 
 #include "dect2/kaalm/music_codec.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -14,7 +15,21 @@ const double kPi = 3.14159265358979323846;
 }  // namespace
 
 bool configValid(const Config& c) {
-    return (c.channels == 1 || c.channels == 2) && (c.internalRate == 24000 || c.internalRate == 32000) && c.ioRate >= 8000 && c.ioRate <= 96000;
+    if (!((c.channels == 1 || c.channels == 2) && (c.internalRate == 24000 || c.internalRate == 32000) && c.ioRate >= 8000 && c.ioRate <= 96000)) return false;
+    if (c.numLayersOverride) {
+        if (c.numLayersOverride < 1 || c.numLayersOverride > kMaxLayers) return false;
+        for (int i = 0; i < c.numLayersOverride; i++)
+            if (c.layerBytesOverride[i] < 8 || c.layerBytesOverride[i] > 400 || c.layerHiBandOverride[i] < 0 || c.layerHiBandOverride[i] > 48) return false;
+    }
+    return true;
+}
+
+void applyLayeredBase28(Config& c, int totalBytes) {
+    const int enh = totalBytes - 28, mid = (enh * 25 + 50) / 100;
+    c.numLayersOverride = 3;
+    c.layerBytesOverride[0] = 28; c.layerBytesOverride[1] = mid; c.layerBytesOverride[2] = enh - mid;
+    c.layerHiBandOverride[0] = 12; c.layerHiBandOverride[1] = 24; c.layerHiBandOverride[2] = 40;
+    for (int i = 3; i < kMaxLayers; i++) c.layerBytesOverride[i] = c.layerHiBandOverride[i] = 0;
 }
 
 const std::vector<int>& bandEdges() {
@@ -43,9 +58,10 @@ ProfileInfo profileInfo(const Config& c) {
     static const int stdBytes[4] = {50, 30, 40, 40}, hiBytes[6] = {50, 30, 40, 40, 100, 100};
     static const int stdBand[4] = {21, 32, 40, 40}, hiBand[6] = {21, 32, 40, 44, 48, 48};
     p.numLayers = c.profile == Profile::Std ? 4 : 6;
+    if (c.numLayersOverride > 0) p.numLayers = c.numLayersOverride;
     for (int i = 0; i < p.numLayers; i++) {
-        p.layerBytes[i] = c.profile == Profile::Std ? stdBytes[i] : hiBytes[i];
-        const int hb = c.profile == Profile::Std ? stdBand[i] : hiBand[i];
+        p.layerBytes[i] = c.numLayersOverride > 0 ? c.layerBytesOverride[i] : c.profile == Profile::Std ? stdBytes[i] : hiBytes[i];
+        const int hb = c.numLayersOverride > 0 && c.layerHiBandOverride[i] ? c.layerHiBandOverride[i] : c.profile == Profile::Std ? stdBand[std::min(i, 3)] : hiBand[std::min(i, 5)];
         p.layerHiBand[i] = hb < p.numBands ? hb : p.numBands;
         p.groupBytes += p.layerBytes[i];
     }
