@@ -294,52 +294,50 @@ bool cirDenoiseChannel(int N, int noc, int D, int k0, const std::vector<cf32>& e
     }
     fft.forward(c.data());
     hch.resize(noc);
-    // the response is one comb period (N/D samples) of the inverse transform of the pilots: the transform back gives N/D times the channel,
-    // whatever share of the N carriers the comb covers (1/M, M the pilots in the band, was N/(M D), about N/noc = 1.18 times too large)
+    // One comb period of the response (N/D samples long) transforms back to N/D times the channel, however much of the band carries pilots.
     const float g = (float)D / (float)N;
     for (int k = 0; k < noc; k++) hch[k] = c[bin(k)] * g;
     return true;
 }
 
 float cirNoiseShare(int N, int noc, int D, int k0, const std::vector<cf32>& est, const std::vector<uint8_t>& ok) {
-    if (D < 1 || noc < 16 || (int)est.size() < noc) return -1;
+    constexpr int kMinRun = 64;
+    if (D < 1 || noc < 16 || k0 < 0 || (int)est.size() < noc || (int)ok.size() < noc) return -1.f;
     const int mid = (noc - 1) / 2;
-    auto bin = [&](int k) { return ((k - mid) % N + N) % N; };
-    const double pi = 3.14159265358979323846;
-    // Each run of the comb without a hole on its own (in practice the two halves either side of the middle carriers). A hole filled in by
-    // interpolation is wrong by the channel's turn from one pilot to the next (a long echo on a wide comb: SP6_4 with an echo at 150 samples
-    // read 18 dB for 45), and one left at zero leaks the channel into every tap. Each run is tapered with a Hann window, or its cut-off ends do
-    // the same (8K SP4_2: about -23 dB).
+    const int W = std::min(N, (int)std::lround((double)N / D)), pre = W / 4;
+    if (W < 4) return -1.f;
     Fft fft(N);
     std::vector<cf32> b((size_t)N);
-    double shareSum = 0;
+    std::vector<float> pw((size_t)W);
+    double sum = 0;
     int pilots = 0;
-    for (int start = k0; start < noc;) {
-        while (start < noc && !ok[(size_t)start]) start += D;
-        int end = start;
-        while (end < noc && ok[(size_t)end]) end += D;
-        const int M = (end - start) / D;
-        if (M >= 64) {
-            std::fill(b.begin(), b.end(), cf32(0, 0));
-            for (int i = 0; i < M; i++) {
-                const int k = start + i * D;
-                b[(size_t)bin(k)] = est[(size_t)k] * (float)(0.5 - 0.5 * std::cos(2 * pi * (i + 0.5) / M));
-            }
-            fft.inverse(b.data());
-            const int W = std::min(N, (int)std::lround((double)N / D)), pre = W / 4;
-            std::vector<float> pw((size_t)W);
-            double all = 0;
-            for (int j = 0; j < W; j++) { pw[(size_t)j] = std::norm(b[(size_t)(((j - pre) % N + N) % N)]); all += pw[(size_t)j]; }
-            if (all > 0) {
-                std::nth_element(pw.begin(), pw.begin() + W / 4, pw.end());
-                const double meanNoise = pw[(size_t)(W / 4)] / 0.2877;   // 25th percentile of an exponential distribution
-                shareSum += std::min(0.999, (double)W * meanNoise / all) * M;
-                pilots += M;
-            }
+    // Each unbroken run of pilots on its own: filling or interpolating a hole would change the noise that is being measured.
+    int k = k0;
+    while (k < noc) {
+        if (!ok[(size_t)k]) { k += D; continue; }
+        const int first = k;
+        int len = 0;
+        for (; k < noc && ok[(size_t)k]; k += D) len++;
+        if (len < kMinRun) continue;
+        std::fill(b.begin(), b.end(), cf32(0, 0));
+        for (int i = 0; i < len; i++) {
+            const int c = first + i * D;
+            const float w = (float)(0.5 - 0.5 * std::cos(2.0 * 3.14159265358979323846 * (i + 0.5) / len));   // Hann
+            b[(size_t)(((c - mid) % N + N) % N)] = est[(size_t)c] * w;
         }
-        start = end;
+        fft.inverse(b.data());
+        double total = 0;
+        for (int j = 0; j < W; j++) {
+            pw[(size_t)j] = std::norm(b[(size_t)(((j - pre) % N + N) % N)]);
+            total += pw[(size_t)j];
+        }
+        if (!(total > 0)) continue;
+        std::nth_element(pw.begin(), pw.begin() + W / 4, pw.end());
+        const double noise = pw[(size_t)(W / 4)] / 0.2877;   // noise power per tap is exponential: its 25th percentile is 0.2877 of the mean
+        sum += std::min(0.999, W * noise / total) * len;
+        pilots += len;
     }
-    return pilots ? (float)(shareSum / pilots) : -1.f;
+    return pilots ? (float)(sum / pilots) : -1.f;
 }
 
 bool demodulatePreambleSymbol(const PreambleParams& p, int cred, int l, const cf32* x, std::vector<cf32>& cells, float* noiseVar, std::vector<float>* weights) {

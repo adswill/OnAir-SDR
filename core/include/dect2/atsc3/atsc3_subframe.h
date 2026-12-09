@@ -41,17 +41,19 @@ std::vector<cf32> modulateSubframeSymbol(const SubframeParams& s, int l, const s
 // The reverse; the cells come back in the order they were passed to the modulator.
 bool demodulateSubframeSymbol(const SubframeParams& s, int l, const cf32* x, std::vector<cf32>& cells, float* noiseVar = nullptr);
 
-// The same in steps, so that the channel estimates of neighbouring symbols can be averaged: the FFT and the channel estimate of a symbol, the
-// estimate of symbol l averaged with those of the `half` symbols on each side (their common phase taken off), and the equalised cells.
+// One received symbol before equalisation.
 struct SymbolRx {
-    std::vector<cf32> y, hch;
-    float nv = 0;
-    float nvCir = 0;   // the noise per data cell measured on the pilots' impulse response (0: not measured); for the SNR shown, not the decoder
+    std::vector<cf32> y;     // the active carriers, numCarriers(fftSize, cred) of them
+    std::vector<cf32> hch;   // channel estimate of every carrier
+    float nv = 0;            // noise per data cell, for the decoder
+    float nvCir = 0;         // noise per data cell from the impulse response (every fourth symbol, else 0): for display only
 };
+// FFT and channel estimate of symbol `l`; x points at the first sample of its guard interval.
 bool receiveSymbol(const SubframeParams& s, int l, const cf32* x, SymbolRx& rx);
-// symbol l's channel response from the scattered pilots of the symbols around it as well (see the .cpp); kinds caches subframeCarrierKinds
-// per symbol across calls for one subframe (start it empty)
+// Channel of symbol `l` from the pilots of its neighbours too (comb spacing Dx instead of Dx Dy, so longer echoes fit). rx holds all symbols of
+// the subframe in order; `kinds` is a cache of subframeCarrierKinds that starts empty. False when it does not apply.
 bool timeCombChannel(const SubframeParams& s, const std::vector<SymbolRx>& rx, int l, std::vector<std::vector<uint8_t>>& kinds, std::vector<cf32>& hch);
+// The estimate of symbol `l` averaged with `half` symbols on each side, their common phase removed.
 void smoothChannel(const std::vector<SymbolRx>& rx, int l, int half, std::vector<cf32>& out);
 // weights (optional): the channel state of each cell, |h|^2 against the symbol's mean (0 for an erased cell), in the order of `cells`
 void symbolCells(const SubframeParams& s, int l, const SymbolRx& rx, const std::vector<cf32>& hch, std::vector<cf32>& cells, std::vector<float>* weights = nullptr);

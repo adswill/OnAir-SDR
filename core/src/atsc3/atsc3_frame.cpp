@@ -12,7 +12,6 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
-#include <numeric>
 #include <thread>
 
 namespace dect2 {
@@ -38,9 +37,9 @@ double ldmInjectionDb(int code) {
 LdmCore ldmCoreOf(const L1DetailSubframe& sf, const L1DetailPlp& plp) {
     LdmCore l;
     if (plp.layer != 0 || plp.size <= 0) return l;
-    for (const auto& q : sf.plps) {
-        if (q.layer != 1 || q.size <= 0 || q.start >= plp.start + plp.size || plp.start >= q.start + q.size) continue;
-        const double db = ldmInjectionDb(q.ldmInjectionLevel);
+    for (const L1DetailPlp& e : sf.plps) {
+        if (e.layer != 1 || e.size <= 0 || e.start >= plp.start + plp.size || plp.start >= e.start + e.size) continue;
+        const double db = ldmInjectionDb(e.ldmInjectionLevel);
         if (db < 0) continue;
         l.on = true;
         l.alpha2 = std::pow(10.0, -db / 10.0);
@@ -52,10 +51,11 @@ LdmCore ldmCoreOf(const L1DetailSubframe& sf, const L1DetailPlp& plp) {
 
 void ldmCoreCell(const LdmCore& l, cf32& cell, double& noise, float* weight) {
     if (!l.on) return;
-    const double b2 = l.beta * l.beta, n = noise / b2 + l.alpha2;
+    const double b2 = l.beta * l.beta;
     cell /= (float)l.beta;
-    if (weight && *weight > 0 && noise > 0) *weight = (float)(n / (noise / (b2 * *weight) + l.alpha2));   // the cell's noise was noise / w
-    noise = n;
+    const double average = noise / b2 + l.alpha2;
+    if (weight && *weight > 0 && noise > 0) *weight = (float)(average / (noise / (b2 * *weight) + l.alpha2));
+    noise = average;
 }
 
 static SubframeParams subframeFrom(const L1Basic& l1, const L1Detail& d) {
@@ -226,85 +226,91 @@ size_t frameLengthSamples(const Bootstrap& bs, const L1Basic& l1, const L1Detail
     return total;
 }
 
-// The parameters of subframe i of the frame (the first one comes from L1-Basic, the others from L1-Detail).
+// Subframe `i` of a frame: the first from L1-Basic and L1-Detail, the later ones from L1-Detail alone.
 static bool subframeParams(const L1Basic& l1, const L1Detail& d, int i, SubframeParams& s) {
-    if (i == 0) { s = subframeFrom(l1, d); return s.fftSize != 0 && s.guard != 0; }
-    if (i >= (int)d.subframes.size()) return false;
-    const L1DetailSubframe& q = d.subframes[(size_t)i];
-    s = SubframeParams();
-    s.fftSize = fftFromCode(q.fftSize);
-    s.cred = q.reducedCarriers;
-    s.guard = guardFromCode(q.guardInterval);
-    s.spPattern = q.scatteredPilotPattern;
-    s.spBoost = q.scatteredPilotBoost;
-    s.numSymbols = q.numOfdmSymbols + 1;
-    s.sbsFirst = q.sbsFirst;
-    s.sbsLast = q.sbsLast;
-    s.freqInterleaver = q.frequencyInterleaver;
-    s.sbsNullCells = q.sbsNullCells;
-    s.fiOffset = 0;   // the interleaver counts the symbols from the start of each later subframe (A/322 7.3)
+    if (i < 0 || i >= (int)d.subframes.size()) return false;
+    if (i == 0) {
+        s = subframeFrom(l1, d);
+    } else {
+        const L1DetailSubframe& f = d.subframes[(size_t)i];
+        s = SubframeParams();
+        s.fftSize = fftFromCode(f.fftSize);
+        s.cred = f.reducedCarriers;
+        s.guard = guardFromCode(f.guardInterval);
+        s.spPattern = f.scatteredPilotPattern;
+        s.spBoost = f.scatteredPilotBoost;
+        s.numSymbols = f.numOfdmSymbols + 1;
+        s.sbsFirst = f.sbsFirst != 0;
+        s.sbsLast = f.sbsLast != 0;
+        s.freqInterleaver = f.frequencyInterleaver != 0;
+        s.sbsNullCells = f.sbsNullCells;
+        s.fiOffset = 0;   // the interleaver's symbol count starts again (A/322 7.3)
+    }
     return s.fftSize != 0 && s.guard != 0;
 }
 
-void decodeFecBlocks(const Bicm& bicm, const std::vector<std::vector<cf32>>& blocks, float noise, const std::vector<std::vector<float>>* weights,
-                     int probe, int threads, PlpResult& pr) {
-    const size_t n = blocks.size();
-    const bool haveW = weights && weights->size() == n;
-    std::vector<std::vector<uint8_t>> bits(n);
-    std::vector<char> ok(n, 0);
-    // the blocks are independent: they go to the decoder in batches (one block per vector lane), the batches on a few threads
-    auto decode = [&](const std::vector<size_t>& idx) {
-        // 16 blocks to a batch. Where a batch is decoded word by word (no AVX2: the int16 kernel of atsc3_ldpc_q16.c takes a batch in one
-        // go, a word to a lane, so there full batches are the cheapest), fewer when 16 would leave threads idle: a PLP with 34 blocks in a
-        // frame made three batches (16, 16, 2), so two threads did all the work whatever the machine had.
-        static const bool lanes = dect2_ldpc_q16_available() && !getenv("DECT2_ATSC3_NOQ16");
-        const size_t nth = (size_t)std::max(1, threads);
-        const size_t bs = lanes ? 16 : std::max<size_t>(1, std::min<size_t>(16, (idx.size() + nth - 1) / nth)), nBatches = (idx.size() + bs - 1) / bs;
-        auto work = [&](std::atomic<size_t>& next) {
-            for (size_t k; (k = next++) < nBatches;) {
-                const size_t from = k * bs, to = std::min(idx.size(), from + bs);
-                std::vector<const cf32*> in;
-                std::vector<const float*> win;
-                for (size_t i = from; i < to; i++) { in.push_back(blocks[idx[i]].data()); if (haveW) win.push_back((*weights)[idx[i]].data()); }
-                std::vector<std::vector<uint8_t>> pl;
-                std::vector<char> good;
-                bicm.decodeBatch(in, noise, pl, good, haveW ? &win : nullptr);
-                for (size_t i = from; i < to; i++) { ok[idx[i]] = good[i - from]; bits[idx[i]].swap(pl[i - from]); }
+void decodeFecBlocks(const Bicm& bicm, const std::vector<std::vector<cf32>>& blocks, float noise, const std::vector<std::vector<float>>* weights, int probe, int threads,
+                     PlpResult& pr) {
+    const int count = (int)blocks.size();
+    if (weights && weights->size() != blocks.size()) weights = nullptr;
+    std::vector<std::vector<uint8_t>> bits((size_t)count);
+    std::vector<char> good((size_t)count, 0);
+    const char* noQ16 = getenv("DECT2_ATSC3_NOQ16");
+    const bool wide = dect2_ldpc_q16_available() && !noQ16;
+
+    // the blocks named in `which`, in batches of up to 16, the batches shared between the threads
+    auto run = [&](const std::vector<int>& which) {
+        const int n = (int)which.size(), workers = std::max(1, threads);
+        if (!n) return;
+        const int size = wide ? 16 : std::min(16, std::max(1, (n + workers - 1) / workers));
+        const int batches = (n + size - 1) / size;
+        std::atomic<int> next{0};
+        auto work = [&] {
+            for (int b = next++; b < batches; b = next++) {
+                const int from = b * size, to = std::min(n, from + size);
+                std::vector<const cf32*> cells;
+                std::vector<const float*> w;
+                for (int i = from; i < to; i++) {
+                    cells.push_back(blocks[(size_t)which[(size_t)i]].data());
+                    if (weights) w.push_back((*weights)[(size_t)which[(size_t)i]].data());
+                }
+                std::vector<std::vector<uint8_t>> payload;
+                std::vector<char> ok;
+                bicm.decodeBatch(cells, noise, payload, ok, weights ? &w : nullptr);
+                for (int i = from; i < to; i++) {
+                    const size_t j = (size_t)(i - from), k = (size_t)which[(size_t)i];
+                    good[k] = j < ok.size() && ok[j];
+                    if (good[k]) bits[k] = std::move(payload[j]);
+                }
             }
         };
-        std::atomic<size_t> next{0};
-        const size_t nt = std::min<size_t>(nBatches, (size_t)std::max(1, threads));
-        std::vector<std::thread> th;
-        for (size_t t = 1; t < nt; t++) th.emplace_back(dect2::namedThread("onair-a3w", work, std::ref(next)));
-        work(next);
-        for (auto& t : th) t.join();
+        std::vector<std::thread> extra;
+        for (int t = 1; t < std::min(batches, workers); t++) extra.push_back(namedThread("onair-a3w", work));
+        work();
+        for (std::thread& t : extra) t.join();
     };
-    bool full = true;
-    if (probe > 0 && n > (size_t)probe) {
-        // a PLP that has decoded nothing for a while: a few blocks spread over the frame first. A word that cannot decode costs the decoder all its
-        // iterations, so a PLP far below its threshold (or one the antenna does not reach) would cost the receiver the time of every one of its
-        // blocks in every frame. If one of them decodes, the PLP is decoded in full, in the same batches as without the plan (the probe blocks a
-        // second time), so that the result is the same as without it.
-        std::vector<size_t> idx;
-        for (size_t i = 0; i < (size_t)probe; i++) idx.push_back((2 * i + 1) * n / (2 * (size_t)probe));
-        decode(idx);
-        full = false;
-        for (size_t i : idx) full = full || ok[i];
-        if (!full) pr.skipped += (int)(n - idx.size());
+
+    bool all = true;
+    if (probe > 0 && count > probe) {
+        std::vector<int> which;
+        for (int i = 0; i < probe; i++) which.push_back((int)((2LL * i + 1) * count / (2LL * probe)));
+        run(which);
+        all = false;
+        for (int k : which) all = all || good[(size_t)k];
+        if (!all) pr.skipped += count - probe;
     }
-    if (full) {
-        std::vector<size_t> all(n);
-        std::iota(all.begin(), all.end(), (size_t)0);
-        decode(all);
+    if (all) {   // all of them again in the normal batches, so that the result is the same as without a probe
+        std::vector<int> which((size_t)count);
+        for (int i = 0; i < count; i++) which[(size_t)i] = i;
+        run(which);
     }
-    for (size_t k = 0; k < n; k++) {
+    for (int k = 0; k < count; k++) {
         pr.blocks++;
-        pr.ok.push_back(ok[k] != 0);
-        if (ok[k]) {
-            bbScramble(bits[k]);
-            pr.packets.push_back(bitsToBytes(bits[k]));
-            pr.blocksOk++;
-        }
+        pr.ok.push_back(good[(size_t)k] != 0);
+        if (!good[(size_t)k]) continue;
+        bbScramble(bits[(size_t)k]);
+        pr.packets.push_back(bitsToBytes(bits[(size_t)k]));
+        pr.blocksOk++;
     }
 }
 
@@ -319,16 +325,16 @@ FrameResult decodeFrame(const cf32* x, size_t n, const Bootstrap& bs, const Deco
     }
     const L1Basic& l1 = r.preamble.basic;
     const L1Detail& d = r.preamble.detail;
-    size_t pos = r.preamble.samples;   // the first sample of the subframe being read
-    const int nSub = std::min<int>(l1.numSubframes + 1, (int)d.subframes.size());
+    size_t pos = r.preamble.samples;
+    const int nSub = std::min(l1.numSubframes + 1, (int)d.subframes.size());
     for (int si = 0; si < nSub; si++) {
         SubframeParams s;
         if (!subframeParams(l1, d, si, s)) {
             DIAG_DEBUG_EVERY(889278, 5.0, "Subframe %d of an ATSC 3.0 frame has no valid FFT size or guard interval in its L1 signalling, so the rest of the frame is not decoded.", si);
             return r;
         }
-        if (si == 0) r.subframe = s;
         const size_t symLen = (size_t)s.fftSize + s.guard;
+        if (si == 0) r.subframe = s;
         if (n < pos + symLen * s.numSymbols) {
             DIAG_DEBUG_EVERY(220786, 5.0, "Subframe %d of an ATSC 3.0 frame is cut off (%zu samples present, %zu needed), so %s.", si, n - std::min(n, pos), symLen * (size_t)s.numSymbols, si == 0 ? "the frame is not decoded" : "only the earlier subframes are decoded");
             if (si == 0) return r;
@@ -346,7 +352,7 @@ FrameResult decodeFrame(const cf32* x, size_t n, const Bootstrap& bs, const Deco
         }
         pos += symLen * s.numSymbols;
         if (si == 0) r.noiseVar = snrNoise;
-        // the data cells of the first subframe start in the last Preamble symbol
+        // the cells of the subframe; the first also has those left over in the last Preamble symbol
         std::vector<cf32> all;
         std::vector<float> noise, weight;
         if (si == 0) { all = r.preamble.leftover; noise.assign(all.size(), r.preamble.leftoverNoise); weight.assign(all.size(), 1.f); }
@@ -354,44 +360,52 @@ FrameResult decodeFrame(const cf32* x, size_t n, const Bootstrap& bs, const Deco
         noise.insert(noise.end(), nv.begin(), nv.end());
         if (csi && wv.size() == active.size()) weight.insert(weight.end(), wv.begin(), wv.end()); else weight.clear();
         const bool haveW = !weight.empty() && weight.size() == all.size();
-        for (auto& pl : d.subframes[(size_t)si].plps) {
+        const L1DetailSubframe& sub = d.subframes[(size_t)si];
+        for (const L1DetailPlp& pl : sub.plps) {
             PlpResult pr;
-            pr.id = pl.id;
-            FramePlp fp; fp.id = pl.id; fp.fecType = pl.fecType; fp.mod = pl.mod; fp.cod = pl.cod;
-            pr.cfg = fp;
-            if (r.plan.isLeftOut(pl.id)) {   // not wanted by the receiver: no cells, no FEC decoding
+            pr.id = pr.cfg.id = pl.id;
+            pr.cfg.fecType = pl.fecType;
+            pr.cfg.mod = pl.mod;
+            pr.cfg.cod = pl.cod;
+            if (r.plan.isLeftOut(pl.id)) {
                 pr.leftOut = true;
                 r.plps.push_back(std::move(pr));
                 continue;
             }
-            BicmConfig bc = plpBicm(fp);
-            Bicm bicm(bc);
             PlpAlloc a;
-            a.start = pl.start; a.size = pl.size; a.dispersed = pl.type == 1; a.numSubslices = pl.numSubslices; a.subsliceInterval = pl.subsliceInterval;
-            const LdmCore ldm = ldmCoreOf(d.subframes[(size_t)si], pl);   // the Core layer of an LDM pair: the Enhanced layer is noise
+            a.start = pl.start;
+            a.size = pl.size;
+            a.dispersed = pl.type == 1;
+            a.numSubslices = pl.numSubslices;
+            a.subsliceInterval = pl.subsliceInterval;
+            const Bicm bicm(plpBicm(pr.cfg));
+            const LdmCore ldm = ldmCoreOf(sub, pl);
             auto planeCells = [&](int first, int count, std::vector<cf32>& cells, double& nsum, std::vector<float>* wout = nullptr) {
-                cells.resize((size_t)count);
-                if (wout) wout->assign((size_t)count, 1.f);
+                cells.assign((size_t)count, cf32(0, 0));
                 nsum = 0;
+                if (wout) wout->assign((size_t)count, 1.f);
                 for (int i = 0; i < count; i++) {
-                    long idx = plpCellIndex(a, first + i);
-                    cells[(size_t)i] = idx >= 0 && idx < (long)all.size() ? all[(size_t)idx] : cf32(0, 0);
-                    double n = idx >= 0 && idx < (long)noise.size() ? noise[(size_t)idx] : 0;
+                    const long idx = plpCellIndex(a, first + i);
+                    const bool in = idx >= 0 && idx < (long)all.size();
+                    cf32 c = in ? all[(size_t)idx] : cf32(0, 0);
+                    double nz = in && idx < (long)noise.size() ? noise[(size_t)idx] : 0.0;
                     if (wout) (*wout)[(size_t)i] = idx >= 0 && idx < (long)weight.size() ? weight[(size_t)idx] : 0.f;
-                    ldmCoreCell(ldm, cells[(size_t)i], n, wout ? &(*wout)[(size_t)i] : nullptr);
-                    nsum += n;
+                    ldmCoreCell(ldm, c, nz, wout ? &(*wout)[(size_t)i] : nullptr);
+                    cells[(size_t)i] = c;
+                    nsum += nz;
                 }
             };
             if (bicm.ok() && pl.tiMode == 1 && pl.layer == 0 && a.size > 0) {
                 pr.cti = true;
                 pr.ctiRows = ctiRows(pl.ctiDepth, pl.tiExtendedInterleaving != 0);
-                pr.ctiStartRow = pl.ctiStartRow; pr.ctiFecBlockStart = pl.ctiFecBlockStart;
-                double nsum;
+                pr.ctiStartRow = pl.ctiStartRow;
+                pr.ctiFecBlockStart = pl.ctiFecBlockStart;
+                double nsum = 0;
                 planeCells(0, a.size, pr.cells, nsum, haveW ? &pr.cellW : nullptr);   // the weights go through the receiver's de-interleaver too
                 pr.noise = (float)std::max(nsum / a.size, 0.002);
             } else if (bicm.ok() && pl.tiMode == 0 && pl.layer == 0 && a.size > 0) {
                 const int cb = bicm.cells();
-                const int first = std::min(std::max(pl.fecBlockStart, 0), a.size);   // the first complete FEC block starts here
+                const int first = std::min(std::max(pl.fecBlockStart, 0), a.size);
                 const int whole = (a.size - first) / cb;
                 std::vector<std::vector<cf32>> blocks;
                 std::vector<std::vector<float>> wblocks;
@@ -399,18 +413,18 @@ FrameResult decodeFrame(const cf32* x, size_t n, const Bootstrap& bs, const Deco
                 for (int b = 0; b < whole; b++) {
                     blocks.emplace_back();
                     wblocks.emplace_back();
-                    double ns;
+                    double ns = 0;
                     planeCells(first + b * cb, cb, blocks.back(), ns, haveW ? &wblocks.back() : nullptr);
                     nsum += ns;
                 }
-                const float nz = (float)std::max(nsum / std::max<double>(1.0, (double)blocks.size() * cb), 0.002);
-                if (!blocks.empty()) decodeFecBlocks(bicm, blocks, nz, haveW ? &wblocks : nullptr, r.plan.probeBlocks(pl.id), 1, pr);
-                if (first > 0 || first + whole * cb < a.size) {   // blocks across the frame boundaries
+                const float blockNoise = (float)std::max(whole ? nsum / ((double)whole * cb) : 0.0, 0.002);
+                decodeFecBlocks(bicm, blocks, blockNoise, haveW ? &wblocks : nullptr, r.plan.probeBlocks(pl.id), 1, pr);
+                if (first > 0 || first + whole * cb < a.size) {
                     pr.straddle = true;
-                    pr.noise = nz;
-                    double ns;
+                    double ns = 0;
                     planeCells(0, first, pr.head, ns, haveW ? &pr.headW : nullptr);
                     planeCells(first + whole * cb, a.size - first - whole * cb, pr.tail, ns, haveW ? &pr.tailW : nullptr);
+                    pr.noise = whole ? blockNoise : (float)std::max(ns / std::max(1, a.size - first), 0.002);
                 }
             } else if (bicm.ok() && pl.tiMode == 2 && pl.layer == 0 && pl.htiInterSubframe == 1 && pl.htiNumTiBlocks > 0 && a.size > 0 &&
                        (int)pl.htiNumFecBlocks.size() >= pl.htiNumTiBlocks + 1) {
@@ -421,25 +435,25 @@ FrameResult decodeFrame(const cf32* x, size_t n, const Bootstrap& bs, const Deco
                 planeCells(0, a.size, pr.cells, nsum, haveW ? &pr.cellW : nullptr);
                 pr.noise = (float)std::max(nsum / a.size, 0.002);
             } else if (bicm.ok() && pl.tiMode == 2 && pl.layer == 0 && (pl.htiInterSubframe == 0 || pl.htiNumTiBlocks == 0) && a.size > 0 && !pl.htiNumFecBlocks.empty()) {
-                // hybrid time interleaver inside the subframe: the interleaving frame is a few TI blocks, each deinterleaved on its own
-                // (inter-subframe interleaving over one subframe is the same, with the one TI block of the interleaving frame)
                 const int cb = bicm.cells();
+                // (inter-subframe interleaving over one subframe is the same, with the one TI block of the interleaving frame)
+                // hybrid time interleaver within the subframe: TI blocks one after the other
                 const int nTi = pl.htiInterSubframe == 1 ? 1 : pl.htiNumTiBlocks + 1, nFecIf = pl.htiNumFecBlocks[0] + 1;
-                const int nFecMax = (pl.htiNumFecBlocksMax + 1 + nTi - 1) / nTi;   // per TI block: the columns of the twisted block interleaver
+                const int nFecMax = (pl.htiNumFecBlocksMax + nTi) / nTi;   // ceil((max + 1) / nTi)
+                std::vector<std::vector<cf32>> blocks;
                 if ((long)nFecIf * cb <= a.size) {
-                    std::vector<std::vector<cf32>> blocks;
                     std::vector<std::vector<float>> wblocks;
-                    double nsum = 0;
                     int first = 0;
+                    double nsum = 0;
                     for (int t = 0; t < nTi; t++) {
                         const int nFec = htiBlocksInTiBlock(nFecIf, nTi, t);
                         std::vector<cf32> ti;
                         std::vector<float> tw;
-                        double ns;
+                        double ns = 0;
                         planeCells(first, nFec * cb, ti, ns, haveW ? &tw : nullptr);
                         nsum += ns;
                         first += nFec * cb;
-                        std::vector<cf32> de = htiDeinterleave(ti, cb, nFec, nFecMax, pl.htiCellInterleaver != 0);
+                        const std::vector<cf32> de = htiDeinterleave(ti, cb, nFec, nFecMax, pl.htiCellInterleaver != 0);
                         std::vector<cf32> dw;
                         if (haveW) {   // the weights through the same de-interleaver (as the real parts of a cell vector)
                             std::vector<cf32> twc(tw.size());
@@ -451,7 +465,8 @@ FrameResult decodeFrame(const cf32* x, size_t n, const Bootstrap& bs, const Deco
                             if (haveW && dw.size() == de.size()) { wblocks.emplace_back((size_t)cb); for (int i = 0; i < cb; i++) wblocks.back()[(size_t)i] = dw[(size_t)f * cb + i].real(); }
                         }
                     }
-                    if (!blocks.empty()) decodeFecBlocks(bicm, blocks, (float)std::max(nsum / ((double)nFecIf * cb), 0.002), haveW && wblocks.size() == blocks.size() ? &wblocks : nullptr, r.plan.probeBlocks(pl.id), 1, pr);
+                    decodeFecBlocks(bicm, blocks, (float)std::max(nsum / std::max(1, first), 0.002), haveW && wblocks.size() == blocks.size() ? &wblocks : nullptr,
+                                    r.plan.probeBlocks(pl.id), 1, pr);
                 }
             }
             r.plps.push_back(std::move(pr));

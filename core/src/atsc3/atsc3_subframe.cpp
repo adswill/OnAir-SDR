@@ -7,14 +7,24 @@
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
 #include <cmath>
-#include <complex>
+#include <cstdlib>
 
 namespace dect2 {
 namespace atsc3 {
 
 namespace {
 
-const float kFadeErase = 0.1f;
+// The unit phasor that turns channel estimate `from` onto `to` (the common phase between two symbols).
+cf32 commonPhase(const std::vector<cf32>& to, const std::vector<cf32>& from) {
+    cf32 sum(0, 0);
+    for (size_t k = 0; k < to.size(); k++) sum += to[k] * std::conj(from[k]);
+    const float m = std::abs(sum);
+    return m > 0 ? sum / m : cf32(1, 0);
+}
+
+// The carriers next to the centre are spoilt by the receiver's DC offset and not used as pilots.
+bool nearCentre(int k, int noc) { return noc > 64 && std::abs(k - (noc - 1) / 2) <= 1; }
+
 const int kDx[16] = {3, 3, 4, 4, 6, 6, 8, 8, 12, 12, 16, 16, 24, 24, 32, 32};
 const int kDy[16] = {2, 4, 2, 4, 2, 4, 2, 4, 2, 4, 2, 4, 2, 4, 2, 4};
 
@@ -174,7 +184,7 @@ bool receiveSymbol(const SubframeParams& s, int l, const cf32* x, SymbolRx& rx) 
     std::vector<cf32> ph;
     for (int k = 0; k < noc; k++) {
         if (kind[k] == 0) continue;
-        if (std::abs(k - mid) <= 1 && noc > 64) continue;   // the receiver's DC offset lands on the middle carrier: a pilot there would give a wild channel estimate
+        if (nearCentre(k, noc)) continue;
         double a = kind[k] == 2 ? acp : asp;
         pk.push_back(k);
         ph.push_back(y[k] / (float)(2 * a * (0.5 - r[k])));
@@ -191,12 +201,19 @@ bool receiveSymbol(const SubframeParams& s, int l, const cf32* x, SymbolRx& rx) 
         float t = (float)(k - pk[seg]) / (float)(pk[seg + 1] - pk[seg]);
         hch[k] = ph[seg] * (1 - t) + ph[seg + 1] * t;
     }
-    double nv = 0; int nn = 0;
-    for (size_t i = 0; i + 1 < pk.size(); i++) if (pk[i + 1] - pk[i] <= 2 * spDx(s.spPattern)) { nv += std::norm(ph[i + 1] - ph[i]) / 2.0; nn++; }
-    double hm = 0;
-    for (auto& c : hch) hm += std::norm(c);
-    hm /= noc;
-    rx.nv = (nn && hm > 0) ? (float)(nv / nn * asp * asp / hm) : 0.f;
+    {   // noise from the difference of neighbouring pilot estimates, brought to the scale of a data cell
+        const int reach = 2 * spDx(s.spPattern);
+        double diff = 0, power = 0;
+        int n = 0;
+        for (size_t i = 0; i + 1 < pk.size(); i++) {
+            if (pk[i + 1] - pk[i] > reach) continue;
+            diff += std::norm(ph[i + 1] - ph[i]) / 2.0;
+            n++;
+        }
+        for (const cf32& h : hch) power += std::norm(h);
+        power /= noc;
+        rx.nv = n && power > 0 ? (float)(diff / n * asp * asp / power) : 0.f;
+    }
     // below about 25 dB the pilot noise of the interpolation is the larger part of the loss: take the response from the pilot comb and drop its noise taps
     if (rx.nv > 3e-3f) {
         const int dx = spDx(s.spPattern), dy = spDy(s.spPattern);
@@ -214,10 +231,8 @@ bool receiveSymbol(const SubframeParams& s, int l, const cf32* x, SymbolRx& rx) 
         std::vector<cf32> hc;
         if (cirDenoiseChannel(N, noc, D, k0, est, okp, hc)) hch = hc;
     }
-    // The noise for the SNR shown, on every 4th symbol (an N-point transform each). The neighbour differences above (rx.nv) also count the
-    // channel's own change between pilots (an echo reads as noise) and, where the scattered pilots are 4 dx apart, use only the pairs next to
-    // continual pilots; the noise taps of the impulse response have neither problem (test_atsc3_frame). The pilot noise is
-    // sigma^2 / asp^2 against |h|^2, a data cell's sigma^2.
+    // Echoes raise the pilot differences above; the part of the impulse response without paths shows the noise alone.
+    rx.nvCir = 0;
     if (l % 4 == 0) {
         const int dx = spDx(s.spPattern), dy = spDy(s.spPattern);
         const bool bnd = isBoundarySymbol(s, l);
@@ -225,97 +240,85 @@ bool receiveSymbol(const SubframeParams& s, int l, const cf32* x, SymbolRx& rx) 
         std::vector<cf32> est((size_t)noc);
         std::vector<uint8_t> okp((size_t)noc, 0);
         for (int k = k0; k < noc; k += D) {
-            // every pilot on the comb (a continual pilot has its own amplitude): filled in between neighbours instead, a long echo turns the
-            // phase too far from one pilot to the next (SP6_4: 0.44 turns for an echo at 150 samples) and the error reads as noise
-            if (kind[k] != 1 && kind[k] != 2 && kind[k] != 4) continue;
-            if (std::abs(k - mid) <= 1 && noc > 64) continue;
-            est[(size_t)k] = y[k] / (float)(2 * (kind[k] == 2 ? acp : asp) * (0.5 - r[k]));
+            if ((kind[k] != 1 && kind[k] != 2 && kind[k] != 4) || nearCentre(k, noc)) continue;
+            const double a = kind[k] == 2 ? acp : asp;
+            est[(size_t)k] = y[k] / (float)(2 * a * (0.5 - r[k]));
             okp[(size_t)k] = 1;
         }
         const float share = cirNoiseShare(N, noc, D, k0, est, okp);
-        if (share > 0 && share < 0.999f) rx.nvCir = (float)(asp * asp * share / (1.0 - share));
+        if (share > 0 && share < 0.999f) rx.nvCir = (float)(asp * asp * share / (1 - share));
     }
     return true;
 }
 
-// The channel response of symbol l from the scattered pilots of its neighbours as well: every carrier k = dx m carries a pilot every dy symbols, so
-// the pilots of the symbols around l, interpolated in time to l, form a comb of spacing dx instead of the dx dy of l's own pilots. Its impulse
-// response is dy times longer (N / dx samples), long enough for echoes up to the guard interval: from l's own comb (N / (dx dy) samples, 1024
-// for 8K SP4_2) an echo later than 3/4 of that aliases, and the denoised estimate is wrong. The noise taps are then dropped (cirDenoiseChannel).
 bool timeCombChannel(const SubframeParams& s, const std::vector<SymbolRx>& rx, int l, std::vector<std::vector<uint8_t>>& kinds, std::vector<cf32>& hch) {
-    const int noc = numCarriers(s.fftSize, s.cred), N = s.fftSize;
-    const int dx = spDx(s.spPattern), dy = spDy(s.spPattern), L = (int)rx.size();
-    if (dy < 2 || isBoundarySymbol(s, l) || L < 2) return false;
+    const int dx = spDx(s.spPattern), dy = spDy(s.spPattern), count = (int)rx.size();
+    if (dy < 2 || count < 2 || l < 0 || l >= count || isBoundarySymbol(s, l)) return false;
+    const int noc = numCarriers(s.fftSize, s.cred);
+    const int lo = std::max(0, l - dy), hi = std::min(count - 1, l + dy);
+    if (kinds.size() < rx.size()) kinds.resize(rx.size());
+    std::vector<cf32> turn((size_t)(hi - lo + 1), cf32(1, 0));
+    for (int j = lo; j <= hi; j++) {
+        if (kinds[(size_t)j].empty()) kinds[(size_t)j] = subframeCarrierKinds(s, j);
+        if (j != l && (int)rx[(size_t)j].hch.size() == noc && (int)rx[(size_t)l].hch.size() == noc)
+            turn[(size_t)(j - lo)] = commonPhase(rx[(size_t)l].hch, rx[(size_t)j].hch);
+    }
     const auto r = referenceSequence(noc);
     const double asp = spAmplitude(s), acp = continualPilotAmplitude();
-    const int mid = (noc - 1) / 2;
-    if (kinds.size() != (size_t)L) kinds.assign((size_t)L, {});
-    auto kindOf = [&](int j) -> const std::vector<uint8_t>& { if (kinds[(size_t)j].empty()) kinds[(size_t)j] = subframeCarrierKinds(s, j); return kinds[(size_t)j]; };
-    // the pilot estimate of carrier k in symbol j, with the common phase of j against l taken off (carrier offset, phase noise)
-    std::vector<cf32> rot((size_t)L, cf32(1, 0));
-    for (int j = std::max(0, l - dy); j <= std::min(L - 1, l + dy); j++) {   // only the symbols that lend pilots below
-        if (j == l || rx[(size_t)j].hch.size() != (size_t)noc) continue;
-        std::complex<double> c(0, 0);
-        for (int k = 0; k < noc; k++) c += std::complex<double>(rx[(size_t)l].hch[(size_t)k]) * std::conj(std::complex<double>(rx[(size_t)j].hch[(size_t)k]));
-        const double m = std::abs(c);
-        if (m > 0) rot[(size_t)j] = cf32((float)(c.real() / m), (float)(c.imag() / m));
-    }
-    auto pilot = [&](int j, int k, cf32& v) {
-        if (j < 0 || j >= L || rx[(size_t)j].y.size() != (size_t)noc) return false;
-        const uint8_t kd = kindOf(j)[(size_t)k];
-        if (kd != 1 && kd != 2 && kd != 4) return false;
-        if (std::abs(k - mid) <= 1 && noc > 64) return false;
-        const double a = kd == 2 ? acp : asp;
-        v = rx[(size_t)j].y[(size_t)k] / (float)(2 * a * (0.5 - r[(size_t)k])) * rot[(size_t)j];
-        return true;
+    auto has = [&](int j, int k) {
+        const int kd = kinds[(size_t)j][(size_t)k];
+        return (kd == 1 || kd == 2 || kd == 4) && (int)rx[(size_t)j].y.size() == noc;
+    };
+    auto pilot = [&](int j, int k) {
+        const double a = kinds[(size_t)j][(size_t)k] == 2 ? acp : asp;
+        return rx[(size_t)j].y[(size_t)k] / (float)(2 * a * (0.5 - r[(size_t)k])) * turn[(size_t)(j - lo)];
     };
     std::vector<cf32> est((size_t)noc);
-    std::vector<uint8_t> ok((size_t)noc, 0);
+    std::vector<uint8_t> okp((size_t)noc, 0);
     for (int k = 0; k < noc; k += dx) {
-        cf32 v;
-        if (pilot(l, k, v)) { est[(size_t)k] = v; ok[(size_t)k] = 1; continue; }
-        // the nearest symbols before and after l with a pilot on k (boundary symbols have one on every dx)
-        int j1 = l - 1, j2 = l + 1;
-        cf32 v1, v2;
-        bool h1 = false, h2 = false;
-        for (; j1 >= std::max(0, l - dy) && !(h1 = pilot(j1, k, v1)); j1--) {}
-        for (; j2 <= std::min(L - 1, l + dy) && !(h2 = pilot(j2, k, v2)); j2++) {}
-        if (h1 && h2) { const float t = (float)(l - j1) / (float)(j2 - j1); est[(size_t)k] = v1 * (1 - t) + v2 * t; ok[(size_t)k] = 1; }
-        else if (h1 || h2) { est[(size_t)k] = h1 ? v1 : v2; ok[(size_t)k] = 1; }
+        if (nearCentre(k, noc)) continue;
+        if (has(l, k)) {
+            est[(size_t)k] = pilot(l, k);
+        } else {
+            int a = l - 1, b = l + 1;
+            while (a >= lo && !has(a, k)) a--;
+            while (b <= hi && !has(b, k)) b++;
+            if (a >= lo && b <= hi) {
+                const float t = (float)(l - a) / (float)(b - a);
+                est[(size_t)k] = pilot(a, k) * (1 - t) + pilot(b, k) * t;
+            } else if (a >= lo) est[(size_t)k] = pilot(a, k);
+            else if (b <= hi) est[(size_t)k] = pilot(b, k);
+            else continue;
+        }
+        okp[(size_t)k] = 1;
     }
-    return cirDenoiseChannel(N, noc, dx, 0, est, ok, hch);
+    return cirDenoiseChannel(s.fftSize, noc, dx, 0, est, okp, hch);
 }
 
 void smoothChannel(const std::vector<SymbolRx>& rx, int l, int half, std::vector<cf32>& out) {
-    const std::vector<cf32>& h0 = rx[l].hch;
-    const size_t noc = h0.size();
-    out = h0;
+    const std::vector<cf32>& own = rx[(size_t)l].hch;
+    out = own;
     if (half <= 0) return;
-    std::vector<cf32> acc(h0);
-    int count = 1;
+    int n = 1;
     for (int j = std::max(0, l - half); j <= std::min((int)rx.size() - 1, l + half); j++) {
-        if (j == l || rx[j].hch.size() != noc) continue;
-        // the common phase between the two symbols (carrier offset, phase noise) is taken off before averaging
-        std::complex<double> c(0, 0);
-        for (size_t k = 0; k < noc; k++) c += std::complex<double>(h0[k]) * std::conj(std::complex<double>(rx[j].hch[k]));
-        const float m = std::abs(c) > 0 ? 1.f / (float)std::abs(c) : 0.f;
-        const cf32 rot((float)c.real() * m, (float)c.imag() * m);
-        for (size_t k = 0; k < noc; k++) acc[k] += rx[j].hch[k] * rot;
-        count++;
+        const std::vector<cf32>& h = rx[(size_t)j].hch;
+        if (j == l || h.size() != own.size()) continue;
+        const cf32 turn = commonPhase(own, h);
+        for (size_t k = 0; k < out.size(); k++) out[k] += h[k] * turn;
+        n++;
     }
-    const float inv = 1.f / (float)count;
-    for (size_t k = 0; k < noc; k++) out[k] = acc[k] * inv;
+    for (cf32& v : out) v /= (float)n;
 }
 
 void symbolCells(const SubframeParams& s, int l, const SymbolRx& rx, const std::vector<cf32>& hch, std::vector<cf32>& cells, std::vector<float>* weights) {
     const int noc = numCarriers(s.fftSize, s.cred);
-    auto kind = subframeCarrierKinds(s, l);
+    const auto kind = subframeCarrierKinds(s, l);
     std::vector<cf32> a;
     std::vector<float> aw;
-    {   // cells in a deep fade of the channel estimate are mostly noise: they become erasures (zero, which the decoders read as no information)
-        double hm = 0;
-        for (int k = 0; k < noc; k++) hm += std::norm(hch[k]);
-        const float lim = (float)(kFadeErase * hm / noc);
+    double hm = 0;
+    for (int k = 0; k < noc; k++) hm += std::norm(hch[k]);
+    const float lim = (float)(0.1 * hm / noc);   // carriers this far under the mean are erased
+    {
         const float inv = hm > 0 ? (float)(noc / hm) : 0.f;
         for (int k = 0; k < noc; k++) if (kind[k] == 0) {
             const float p = std::norm(hch[k]);
