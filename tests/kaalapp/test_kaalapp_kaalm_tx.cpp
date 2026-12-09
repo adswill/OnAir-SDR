@@ -46,6 +46,27 @@ public:
     size_t samples = 0;
 };
 
+// A sink paced like the SimTX link (a write returns when the block has been "played"), that notes silent blocks
+class PacedSink : public dect2::TxSink {
+public:
+    bool open(const dect2::TxTune& t, std::string&) override { rate = t.sampleRate; next = std::chrono::steady_clock::now(); return true; }
+    bool write(const dect2::cf32* x, size_t n, std::string&) override {
+        bool any = false;
+        for (size_t i = 0; i < n && !any; i++) any = x[i] != dect2::cf32(0, 0);
+        if (!any) silentBlocks++;
+        samples += n;
+        next += std::chrono::nanoseconds((long long)(1e9 * (double)n / rate));
+        std::this_thread::sleep_until(next);
+        return true;
+    }
+    void close() override {}
+    double sampleRate() const override { return rate; }
+    bool realtime() const override { return true; }
+    double rate = 0;
+    size_t samples = 0, silentBlocks = 0;
+    std::chrono::steady_clock::time_point next;
+};
+
 // Records what the transmitter hands to the sink
 class CaptureSink : public dect2::TxSink {
 public:
@@ -400,6 +421,32 @@ int main() {
         CHECK(oldN.profile == 7 && oldN.stations == 2);
         KaalmTxConfig cfg;
         CHECK(sizeof(cfg.slot) / sizeof(cfg.slot[0]) >= (size_t)kKaalmMaxUiStations);
+    }
+    {   // lag spikes of the producer (2 s and 4 s) in a 30 s real-time run: the finished-segment buffer keeps the output going, no silent block, no gap
+        KaalmTxConfig c;
+        c.profile = ProfileId::Layered2x24;
+        c.slot[0].source = std::make_shared<NoiseSource>();
+        c.slot[1].source = std::make_shared<NoiseSource>();
+        c.segmentSuperframes = 1;
+        c.seconds = 30;
+        c.sampleRateHz = 48000;
+        PacedSink* ps = nullptr;
+        c.sinkFactory = [&] { auto s = std::make_unique<PacedSink>(); ps = s.get(); return std::unique_ptr<dect2::TxSink>(std::move(s)); };
+        bool spike2 = false, spike4 = false;
+        c.beforeSegment = [&](double made) {
+            if (!spike2 && made >= 9.5) { spike2 = true; std::this_thread::sleep_for(std::chrono::seconds(2)); }
+            if (!spike4 && made >= 19) { spike4 = true; std::this_thread::sleep_for(std::chrono::seconds(4)); }
+        };
+        KaalmTxController ctl;
+        std::string err;
+        CHECK(ctl.start(c, err));
+        CHECK(wait(ctl));
+        CHECK(spike2 && spike4);
+        CHECK(ctl.underruns() == 0);
+        CHECK(ps && ps->silentBlocks == 0);
+        CHECK(ps && ps->samples == (size_t)(30 * 48000));
+        CHECK(ctl.maxWriteGapMs() < 300);   // blocks are 85 ms apart when the sender is never starved
+        printf("lag spike test: underruns %llu, silent blocks %zu, longest gap between writes %.0f ms\n", (unsigned long long)ctl.underruns(), ps ? ps->silentBlocks : 0, ctl.maxWriteGapMs());
     }
     if (fails) { fprintf(stderr, "%d failures\n", fails); return 1; }
     printf("kaalm_tx tests passed\n");

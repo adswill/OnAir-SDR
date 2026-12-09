@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <future>
 #include <stdexcept>
 
 namespace dect2::kaalm {
@@ -113,16 +114,22 @@ void Generator::prepare() {
         st->layout = slotPayloadLayout(p_, st->budget);
         if (!st->layout.fits) throw std::runtime_error("kaalm: audio does not fit the slot payload of this profile");
         st->mapper = std::make_shared<MultilevelMapper>(p_, s);
-        if (p_.audioLayers > 0) {
-            std::vector<float> pcm = in_[s].pcm;
-            pcm.resize((size_t)G * 1920 * st->channels, 0.f);   // 40 ms = 1920 frames at 48 kHz
-            Encoder enc(codecConfigFor(p_, st->channels));
-            st->groups = enc.encode(pcm);
-            Packet zero;
-            st->groups.resize(G, std::vector<Packet>(p_.audioLayers));
-            for (auto& g : st->groups) g.resize(p_.audioLayers);
-        }
         st_.push_back(st);
+    }
+    if (p_.audioLayers > 0) {   // the slots' codec encodes are independent: one task per slot
+        std::vector<std::future<void>> jobs;
+        for (int s = 0; s < p_.slots; s++) {
+            jobs.push_back(std::async(std::launch::async, [this, s, G] {
+                SlotState& st = *st_[(size_t)s];
+                std::vector<float> pcm = in_[(size_t)s].pcm;
+                pcm.resize((size_t)G * 1920 * st.channels, 0.f);   // 40 ms = 1920 frames at 48 kHz
+                Encoder enc(codecConfigFor(p_, st.channels));
+                st.groups = enc.encode(pcm);
+                st.groups.resize((size_t)G, std::vector<Packet>(p_.audioLayers));
+                for (auto& g : st.groups) g.resize((size_t)p_.audioLayers);
+            }));
+        }
+        for (auto& j : jobs) j.get();
     }
 }
 

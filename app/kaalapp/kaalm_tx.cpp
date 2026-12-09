@@ -12,7 +12,18 @@
 #include <cstdlib>
 #include <ctime>
 
+#ifdef __APPLE__
+#include <pthread.h>
+#endif
 namespace kaalapp {
+namespace {
+// the transmit threads must not be starved by the window or other programs
+void raiseThreadPriority() {
+#ifdef __APPLE__
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+#endif
+}
+}  // namespace
 
 using dect2::kaalm::ProfileId;
 
@@ -227,7 +238,7 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
         err = kaalmLinkMessage(p, linkRate);
         return false;
     }
-    stopReq_ = false; prodDone_ = false; running_ = true;
+    stopReq_ = false; prodDone_ = false; running_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
     occupiedHz_ = p.widthHz();
     rate_ = linkRate;
@@ -245,7 +256,17 @@ void KaalmTxController::stop() {
 }
 
 void KaalmTxController::produce(KaalmTxConfig c) {
+    raiseThreadPriority();
     try {
+        // the resample to the link rate, the level and the clip are done here, never on the sender's thread: the sender only copies
+        dect2::RationalResampler rs;
+        const double linkRate = rate_.load();
+        if (!c.toWav && linkRate != (double)dect2::kaalm::profileById(c.profile).sampleRate && !rs.configure((double)dect2::kaalm::profileById(c.profile).sampleRate, linkRate)) {
+            fail("this sample rate cannot be made");
+            prodDone_ = true; cv_.notify_all();
+            return;
+        }
+        std::vector<dect2::cf32> resampled;
         const auto& prof = dect2::kaalm::profileById(c.profile);
         const size_t sfFrames = (size_t)std::llround(prof.superframeSeconds() * 48000);
         const size_t frames = sfFrames * (size_t)std::max(1, c.segmentSuperframes);
@@ -258,6 +279,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 cv_.wait(l, [&] { return stopReq_.load() || queue_.size() < 2; });
                 if (stopReq_) break;
             }
+            if (c.beforeSegment) c.beforeSegment(elapsed);
             dect2::kaalm::Generator g;
             g.setProfile(c.profile);
             for (int i = 0; i < prof.slots && i < 8; i++) {
@@ -301,6 +323,14 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             const double sec = (double)n / (double)prof.sampleRate;
             const double load = sec > 0 ? wall / sec : 0;
             cpu_ = cpu_.load() > 0 ? 0.7 * cpu_.load() + 0.3 * load : load;
+            if (!c.toWav) {
+                std::vector<dect2::cf32>* v = &seg.iq;
+                if (!rs.passthrough()) { resampled.clear(); rs.process(seg.iq.data(), seg.iq.size(), resampled); seg.iq.swap(resampled); }
+                for (auto& x : *v) {
+                    x *= c.level;
+                    x = dect2::cf32(std::max(-1.f, std::min(1.f, x.real())), std::max(-1.f, std::min(1.f, x.imag())));   // saturate, never wrap
+                }
+            }
             elapsed += sec;
             produced_ = elapsed;
             carouselSf_ += segSf;
@@ -318,13 +348,13 @@ void KaalmTxController::produce(KaalmTxConfig c) {
 }
 
 void KaalmTxController::consume(KaalmTxConfig c) {
+    raiseThreadPriority();
     std::unique_ptr<dect2::TxSink> sink;
     WavWriter wav;
     std::string err;
     const double rate = rate_.load();
     const double genRate = (double)dect2::kaalm::profileById(c.profile).sampleRate;
     bool realtime = false;
-    dect2::RationalResampler rs;
     if (c.toWav) {
         if (!wav.open(c.wavPath, (int)genRate, err)) { fail(err); running_ = false; return; }
         setStatus("writing " + c.wavPath);
@@ -334,13 +364,28 @@ void KaalmTxController::consume(KaalmTxConfig c) {
         tune.sampleRate = rate;
         if (!sink->open(tune, err)) { fail(err); running_ = false; return; }
         realtime = sink->realtime();
-        if (rate != genRate && !rs.configure(genRate, rate)) { fail("this sample rate cannot be made"); sink->close(); running_ = false; return; }
         setStatus("sending at " + std::to_string((long)rate) + " Hz");
     }
     const size_t limit = c.seconds > 0 ? (size_t)std::llround(c.seconds * rate) : (size_t)-1;
     size_t sent = 0;
-    std::vector<dect2::cf32> block, out;
+    std::vector<dect2::cf32> block;
     const size_t B = 4096;
+    if (realtime) {   // do not send the first sample before the buffer is full (two finished segments): a late start costs nothing, a gap on the air does
+        setStatus("buffering");
+        std::unique_lock<std::mutex> l(mu_);
+        cv_.wait(l, [&] { return stopReq_.load() || queue_.size() >= 2 || prodDone_.load(); });
+        l.unlock();
+        if (!stopReq_) setStatus("sending at " + std::to_string((long)rate) + " Hz");
+    }
+    auto lastWrite = std::chrono::steady_clock::time_point{};
+    auto noteWrite = [&] {   // the gap between two sink writes: the number that shows on the spectrum when it is long
+        const auto now = std::chrono::steady_clock::now();
+        if (lastWrite.time_since_epoch().count() != 0) {
+            const double ms = std::chrono::duration<double, std::milli>(now - lastWrite).count();
+            if (ms > maxGapMs_.load()) maxGapMs_ = ms;
+        }
+        lastWrite = now;
+    };
     bool inUnderrun = true;   // the wait for the first segment is the start-up, not an underrun
     const bool dbg = getenv("KAAL_TX_DEBUG") && getenv("KAAL_TX_DEBUG")[0] == '1';
     dect2::cf32 prev(0, 0);   // last sample sent: the step to the next one is the click meter
@@ -367,6 +412,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
             if (prodDone_) break;
             if (realtime) {   // silence for one block
                 block.assign(B, dect2::cf32(0, 0));
+                noteWrite();
                 if (!sink->write(block.data(), block.size(), err)) { fail(err); break; }
                 sentSamples_ = sentSamples_.load() + (double)B;
             }
@@ -382,25 +428,24 @@ void KaalmTxController::consume(KaalmTxConfig c) {
             sentSamples_ = (double)sent;
             continue;
         }
-        const std::vector<dect2::cf32>* src = &seg.iq;
-        if (!rs.passthrough()) { out.clear(); rs.process(seg.iq.data(), seg.iq.size(), out); src = &out; }
-        for (size_t o = 0; o < src->size() && !stopReq_ && sent < limit; o += B) {
-            const size_t n = std::min({B, src->size() - o, limit - sent});
-            block.assign(src->begin() + (long)o, src->begin() + (long)(o + n));
+        // the segment is finished (link rate, level, clip): copy it to the sink in blocks, nothing else
+        const std::vector<dect2::cf32>& src = seg.iq;
+        for (size_t o = 0; o < src.size() && !stopReq_ && sent < limit; o += B) {
+            const size_t n = std::min({B, src.size() - o, limit - sent});
+            const dect2::cf32* b = src.data() + o;
             float pk = 0;
-            for (auto& x : block) {
-                x *= c.level;
-                x = dect2::cf32(std::max(-1.f, std::min(1.f, x.real())), std::max(-1.f, std::min(1.f, x.imag())));   // saturate, never wrap
-                pk = std::max(pk, std::max(std::fabs(x.real()), std::fabs(x.imag())));
-                if (dbg) { maxStep = std::max(maxStep, std::abs(x - prev)); prev = x; }
+            for (size_t i = 0; i < n; i++) {
+                pk = std::max(pk, std::max(std::fabs(b[i].real()), std::fabs(b[i].imag())));
+                if (dbg) { maxStep = std::max(maxStep, std::abs(b[i] - prev)); prev = b[i]; }
             }
             peak_ = pk;
-            if (!sink->write(block.data(), block.size(), err)) { fail(err); break; }
+            noteWrite();
+            if (!sink->write(b, n, err)) { fail(err); break; }
             sent += n;
             sentSamples_ = (double)sent;
         }
     }
-    if (dbg) fprintf(stderr, "[kaal-tx] %.1f s sent, %llu underruns, largest sample-to-sample step %.4f\n", (double)sent / rate, (unsigned long long)underruns_.load(), maxStep);
+    if (dbg) fprintf(stderr, "[kaal-tx] %.1f s sent, %llu underruns, largest sample-to-sample step %.4f, longest gap between writes %.1f ms\n", (double)sent / rate, (unsigned long long)underruns_.load(), maxStep, maxGapMs_.load());
     if (sink) sink->close();
     wav.close();
     stopReq_ = true;   // the producer ends too
