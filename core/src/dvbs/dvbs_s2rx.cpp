@@ -168,7 +168,7 @@ struct S2Rx::Impl {
     S2Stats st;
     uint64_t statSyms = 0;
     uint64_t seqNext = 0;
-    int plN = 0;
+    int plN = 0, plNDetected = 0;
 
     // Loop noise bandwidths (times the symbol period). The data loop is narrow: with decisions on noisy symbols a wide loop slips cycles, which costs
     // more than the phase noise of an LNB. The frequency is found before the loop starts (acquire), so it only has to follow drift. Known symbols
@@ -216,11 +216,11 @@ struct S2Rx::Impl {
         tail.clear(); tailing = false;
         vl = false; vlIdx = -1; vlShift = vlShiftHint; vlAcc[0] = vlAcc[1] = cf32(0.f, 0.f);
         lastHeaderL = 0;
-        plN = o.plCode_.load() < 0 ? 0 : o.plCode_.load();
+        plN = o.plCode_.load() < 0 ? plNDetected : o.plCode_.load();
         rn = &s2ScramblingRn(plN);
         cellRing.assign(2048, cf32()); cellPos = 0; cellCount = 0;
         { std::lock_guard<std::mutex> lk(statMu); cellSnap.clear(); phaseSnap = 0; lockSnap = false; }
-        { std::lock_guard<std::mutex> lk(statMu); st = S2Stats(); }
+        { std::lock_guard<std::mutex> lk(statMu); st = S2Stats(); st.plScramblingCode = plN; }
         // the first header is at the start: set its parameters from the hunt (the PLS is decoded again as the symbols come in)
         L = 90;
         pilotAcc = cf32(0.f, 0.f);
@@ -868,8 +868,23 @@ struct S2Rx::Impl {
     }
 
     S2HuntResult acquire(const S2HuntResult& h, const cf32* win, size_t n) {
+        plNDetected = 0;
         if (h.headers < 2 || h.firstPos + 90 >= n) return h;
         plN = o.plCode_.load() < 0 ? 0 : o.plCode_.load();
+        if (o.plCode_.load() < 0 && h.pilots && !o.sfPil_.load()) {
+            const int L0 = s2PlsFrameSymbols(s2PlsValue(h.modcod, h.shortFrame, true));
+            if (L0 > 90 && h.firstPos + (size_t)L0 <= n) {
+                std::vector<cf32> fr((size_t)L0);
+                if (h.inverted) for (int i = 0; i < L0; i++) fr[(size_t)i] = std::conj(win[h.firstPos + (size_t)i]);
+                else            std::copy_n(win + h.firstPos, L0, fr.data());
+                const int det = s2DetectPlCodeFromPilots(fr.data(), L0, h.phi);
+                if (det >= 0) {
+                    plN = plNDetected = det;
+                    if (det != 0) log("DVB-S2: PL scrambling code " + std::to_string(det) + " detected");
+                }
+            }
+        }
+        { std::lock_guard<std::mutex> lk(statMu); st.plScramblingCode = plN; }
         S2HuntResult r;
         if (acquireVl(h, win, n, r)) return r;
         if (acquireByHeaders(h, win, n, r)) return r;

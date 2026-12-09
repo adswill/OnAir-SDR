@@ -814,7 +814,7 @@ struct DvbsReceiver::Impl {
                 t.modcod = vlPlsCode(m.set);
                 t.frameSize = m.nldpc == 16200 ? 2 : m.nldpc == 64800 ? 1 : 3;
             }
-            t.plScramblingCode = plCode.load() < 0 ? 0 : plCode.load();
+            t.plScramblingCode = plCode.load() < 0 ? s.plScramblingCode : plCode.load();
             t.inverted = s2.inverted();
             t.merDb = (float)s.merDb; t.snrDb = (float)s.merDb;
             t.lockCarrier = s2.carrierLocked();

@@ -87,6 +87,20 @@ int main() {
         printf("%s: %llu packets, roll-off %.2f (source %d)\n", what, (unsigned long long)r.good, r.tel.rollOff, r.tel.rollOffSource);
     }
 
+    // ---- automatic PLS Gold code detection (pilots on, receiver in default auto mode)
+    for (int code : {262140, 131070}) {
+        RunConfig rc = makeRun(2, k16apsk, 5, 2e6, 4e6, s2QefEsN0(k16apsk, 5, false) + 4.0, 3.0);
+        rc.sig.tx.pilots = true;
+        rc.sig.tx.plScramble = code;
+        rc.sig.inverted = (code == 131070);
+        const RunResult r = runCase(rc);
+        char what[64];
+        snprintf(what, sizeof what, "DVB-S2 16APSK 2/3 pilots Gold %d%s", code, rc.sig.inverted ? " inv" : "");
+        expectClean(r, what, dvbsNetBitrate(rc.sig.tx) / 1504.0 * 1.6, 1.2);
+        CHECK(r.tel.plScramblingCode == code && r.tel.tsLock, "%s: detected code %d (wanted %d); %s", what, r.tel.plScramblingCode, code, dvbsSummary(r.tel).c_str());
+        printf("%s: %llu packets, detected Gold %d, first after %.2f s\n", what, (unsigned long long)r.good, r.tel.plScramblingCode, r.firstPacketSecs);
+    }
+
     printf(fails ? "dvbs rx: FAILED (%d)\n" : "dvbs rx: ok\n", fails);
     return fails ? 1 : 0;
 }

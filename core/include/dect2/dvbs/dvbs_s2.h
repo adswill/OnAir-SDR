@@ -140,6 +140,9 @@ inline cf32 s2Bpsk(int j, int y) {
 // Physical layer scrambling sequence (clause 5.5.4), Gold code number n: the symbol i is multiplied by exp(j R(i) pi/2).
 // Returns R(i) in 0..3 for i < count.
 const std::vector<uint8_t>& s2ScramblingRn(int n);
+// Automatic physical layer scrambling Gold code detection (0..262141) from pilot blocks of a PLFRAME.
+// `frame` starts at SOF[0]; `w` is the approximate carrier frequency in rad/symbol. Fast-paths n = 0; returns -1 if unmatched.
+int s2DetectPlCodeFromPilots(const cf32* frame, int frameLen, double w);
 inline cf32 s2RotateByR(cf32 s, int r) {   // s * exp(j r pi/2), without a branch: r is random, so a jump table here mispredicts most of the time
     r &= 3;
     const float re = s.real(), im = s.imag();
