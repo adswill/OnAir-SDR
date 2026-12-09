@@ -36,6 +36,9 @@ struct SimTxOptions {
     double warmupSec = 2.0;            // the envelope is not judged before this
     double readStallAtSec = 0;         // > 0: once, after this much signal arrived, the far end stops reading for readStallSec (a stalled server or link)
     double readStallSec = 0;
+    // throttled (paced only): between throttleFromSec and throttleUntilSec after the connection the far end's clock runs at `throttle` times the sample rate,
+    // so a far end that is slower than the signal (a loaded SimTX, a poor link) makes the sender's writes wait. throttleUntilSec <= 0: to the end.
+    double throttle = 1.0, throttleFromSec = 0, throttleUntilSec = 0;
 };
 
 struct SimTxResult {
@@ -100,6 +103,7 @@ private:
             starveRun = 0;
         };
         bool stalledOnce = false;
+        const auto t0 = Clock::now();
         while (run_) {
             if (!stalledOnce && o_.readStallAtSec > 0 && o_.readStallSec > 0) {
                 bool due;
@@ -116,7 +120,12 @@ private:
             const double dt = std::chrono::duration<double>(now - last).count();
             last = now;
             size_t want = buf.size() / 8;
-            if (started && o_.paced) { budget += dt * rate; want = (size_t)std::min<double>(budget, (double)want); }
+            double factor = 1.0;
+            if (o_.throttle != 1.0) {
+                const double since = std::chrono::duration<double>(now - t0).count();
+                if (since >= o_.throttleFromSec && (o_.throttleUntilSec <= 0 || since < o_.throttleUntilSec)) factor = o_.throttle;
+            }
+            if (started && o_.paced) { budget += dt * rate * factor; want = (size_t)std::min<double>(budget, (double)want); }
             size_t got = 0;
             if (want > 0) {
                 const long long r = ::recv(fd, buf.data() + have, want * 8 - have, 0);

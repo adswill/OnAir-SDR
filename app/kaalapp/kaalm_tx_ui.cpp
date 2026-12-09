@@ -199,7 +199,11 @@ void drawKaalmTx(AppState& s) {
         if (s.settings.link.matchSignal) ImGui::Text("Occupies %s kHz - link rate follows the signal: %.0f Hz (set SimTX's Bandwidth to this)", kHzText(cur.widthHz()).c_str(), rateNow);
         else ImGui::Text("Occupies %s kHz - link carries up to %s kHz", kHzText(cur.widthHz()).c_str(), kHzText(kaalmLinkCarriesHz(rateNow)).c_str());
         const std::string msg = k.toWav ? std::string() : kaalmLinkMessage(cur, rateNow);   // the one warning of the page; Start is never refused
-        if (!msg.empty()) ImGui::TextColored(kWarn, "%s", msg.c_str());
+        if (!msg.empty()) { ImGui::PushStyleColor(ImGuiCol_Text, kWarn); ImGui::TextWrapped("%s", msg.c_str()); ImGui::PopStyleColor(); }
+    }
+    if (run && !k.toWav) {   // the link takes the signal slower than it is sent: one amber line, gone 3 s after it recovers; Start and Stop work as always
+        const LinkThroughputWatch::State lt = P.ctl.linkThroughput();
+        if (lt.slow) { ImGui::PushStyleColor(ImGuiCol_Text, kWarn); ImGui::TextWrapped("%s", kaalmSlowLinkMessage(lt.measuredHz, lt.rateHz).c_str()); ImGui::PopStyleColor(); }
     }
     KAAL_PERF("tx C status");
     if (!run) {
@@ -224,7 +228,7 @@ void drawKaalmTx(AppState& s) {
         else if (P.ctl.status().rfind("sending", 0) == 0) ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Sending to SimTX: connected");
         else ImGui::TextColored(kWarn, "Sending to SimTX: not connected yet");
         if (P.ctl.peak() >= 0.999f) ImGui::TextColored(kWarn, "The signal is clipping: lower Level under Options.");
-    } else if (!P.msg.empty()) ImGui::TextColored(kWarn, "%s", P.msg.c_str());
+    } else if (!P.msg.empty()) { ImGui::PushStyleColor(ImGuiCol_Text, kWarn); ImGui::TextWrapped("%s", P.msg.c_str()); ImGui::PopStyleColor(); }   // wraps at the window edge: the stalled-link text is long
     else ImGui::TextUnformatted("Stopped");
     ImGui::EndGroup();
     if (k.toWav) ImGui::TextDisabled("Output: a WAV file (set under Options), nothing is sent to SimTX.");

@@ -141,7 +141,7 @@ void poll(Rx& r) {
 
 void rxPanelSetBackend(gfx::Backend* b) { R().backend = b; kaalapp::kaalmRxSetBackend(b); }
 
-void rxPanelShutdown() { R().in.disconnect(); }
+void rxPanelShutdown() { R().in.disconnect(); kaalapp::kaalmRxDemoStop(); }
 
 void drawRxPanel(kaalapp::AppState& a) {
     Rx& r = R();

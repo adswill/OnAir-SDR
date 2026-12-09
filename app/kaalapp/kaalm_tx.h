@@ -115,6 +115,25 @@ int kaalmStationsOf(int id);
 // Variant id from the old saved ids (the table's migration); ids that stay legacy come back unchanged.
 int kaalmMigrateProfile(int legacyProfile);
 
+// How fast the link takes the signal. The sender writes at the pace of the sample rate, so a healthy link takes the rate; a far end that reads slower
+// (a loaded SimTX, a weak network) makes the writes wait and the throughput falls under it. Measured in windows of 1 s of wall time: slow after 3 s in a
+// row under 90% of the rate, back to normal after 3 s in a row at or above it. Thread safe: the sender notes what it wrote, the window thread asks.
+class LinkThroughputWatch {
+public:
+    static constexpr double kShare = 0.90, kWindowSec = 1.0, kSlowSec = 3.0, kClearSec = 3.0;
+    struct State { bool slow = false; double measuredHz = 0, rateHz = 0; };
+    void reset(double rateHz, double nowSec);                 // a new run starts counting here
+    void note(double nowSec, double totalSamples);            // samples handed to the link so far
+    State state(double nowSec);                               // evaluates the elapsed window too, so a link that stopped taking anything shows at once
+private:
+    void evaluate(double nowSec);
+    std::mutex mu_;
+    double rate_ = 0, total_ = 0, winStart_ = 0, winTotal_ = 0, measured_ = 0, slowSince_ = -1, slowTotal_ = 0, okSince_ = -1;
+    bool slow_ = false;
+};
+// The one amber line of the Transmit page while the link takes the signal slower than it is sent.
+std::string kaalmSlowLinkMessage(double measuredHz, double rateHz);
+
 class KaalmTxController {
 public:
     ~KaalmTxController() { stop(); }
@@ -141,6 +160,7 @@ public:
     double renderSpeed() const { double c = cpu_.load(); return c > 0 ? 1.0 / c : 0; }   // times real time
     float peak() const { return peak_.load(); }
     double occupiedHz() const { return occupiedHz_.load(); }
+    LinkThroughputWatch::State linkThroughput();                   // slow = true while the link takes the signal slower than it is sent (never stops the run)
     double producedSeconds() const { return produced_.load(); }
     // The most recent text of why a run ended ("" while running or when it ended on request)
     std::string lastError() const;
@@ -156,6 +176,7 @@ private:
     std::atomic<double> sentSamples_{0}, rate_{0}, cpu_{0}, produced_{0}, occupiedHz_{0};
     std::atomic<float> peak_{0};
     std::atomic<double> maxGapMs_{0};
+    LinkThroughputWatch watch_;
     mutable std::mutex mu_;
     std::string status_ = "stopped", err_;
     std::vector<dect2::kaalm::Picture> pics_;
