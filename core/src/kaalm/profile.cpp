@@ -52,6 +52,8 @@ OfdmConfig ofdmConfigFor(const BroadcastProfile& p) {
     c.pilotDy = p.pilotDy;
     c.contSpacing = 0;
     c.clipRatioDb = 6.5f;
+    c.taperHead = c.cpLen * 3 / 16;   // 48 of the 64 samples before the receiver's window
+    c.taperTail = c.cpLen * 5 / 8;    // 160 of the 192 samples after it
     return c;
 }
 

@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 
 namespace kaalapp {
@@ -164,9 +165,9 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         double elapsed = 0;
         const uint32_t utc0 = (uint32_t)std::time(nullptr);
         while (!stopReq_ && (c.seconds <= 0 || elapsed < c.seconds)) {
-            {   // room for one more (the sender holds the one it plays)
+            {   // room for two more (the sender holds the one it plays): a slow render has two segments (4.8 s) to catch up before a gap
                 std::unique_lock<std::mutex> l(mu_);
-                cv_.wait(l, [&] { return stopReq_.load() || queue_.size() < 1; });
+                cv_.wait(l, [&] { return stopReq_.load() || queue_.size() < 2; });
                 if (stopReq_) break;
             }
             dect2::kaalm::Generator g;
@@ -233,6 +234,9 @@ void KaalmTxController::consume(KaalmTxConfig c) {
     std::vector<dect2::cf32> block, out;
     const size_t B = 4096;
     bool inUnderrun = true;   // the wait for the first segment is the start-up, not an underrun
+    const bool dbg = getenv("KAAL_TX_DEBUG") && getenv("KAAL_TX_DEBUG")[0] == '1';
+    dect2::cf32 prev(0, 0);   // last sample sent: the step to the next one is the click meter
+    float maxStep = 0;
     while (!stopReq_ && sent < limit) {
         Segment seg;
         bool have = false;
@@ -240,7 +244,10 @@ void KaalmTxController::consume(KaalmTxConfig c) {
             std::unique_lock<std::mutex> l(mu_);
             if (queue_.empty() && realtime && !prodDone_) {
                 // the sink is paced by its clock: do not wait, keep it fed with silence and count the gap once
-                if (!inUnderrun) { underruns_++; inUnderrun = true; }
+                if (!inUnderrun) {
+                    underruns_++; inUnderrun = true;
+                    if (dbg) fprintf(stderr, "[kaal-tx] underrun %llu at %.2f s sent\n", (unsigned long long)underruns_.load(), (double)sent / rate);
+                }
             } else {
                 cv_.wait(l, [&] { return stopReq_.load() || !queue_.empty() || prodDone_.load(); });
             }
@@ -275,8 +282,9 @@ void KaalmTxController::consume(KaalmTxConfig c) {
             float pk = 0;
             for (auto& x : block) {
                 x *= c.level;
-                x = dect2::cf32(std::max(-1.f, std::min(1.f, x.real())), std::max(-1.f, std::min(1.f, x.imag())));
+                x = dect2::cf32(std::max(-1.f, std::min(1.f, x.real())), std::max(-1.f, std::min(1.f, x.imag())));   // saturate, never wrap
                 pk = std::max(pk, std::max(std::fabs(x.real()), std::fabs(x.imag())));
+                if (dbg) { maxStep = std::max(maxStep, std::abs(x - prev)); prev = x; }
             }
             peak_ = pk;
             if (!sink->write(block.data(), block.size(), err)) { fail(err); break; }
@@ -284,6 +292,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
             sentSamples_ = (double)sent;
         }
     }
+    if (dbg) fprintf(stderr, "[kaal-tx] %.1f s sent, %llu underruns, largest sample-to-sample step %.4f\n", (double)sent / rate, (unsigned long long)underruns_.load(), maxStep);
     if (sink) sink->close();
     wav.close();
     stopReq_ = true;   // the producer ends too

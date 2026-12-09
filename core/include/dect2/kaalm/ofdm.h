@@ -48,6 +48,10 @@ struct OfdmConfig {
     uint32_t seed = 0x4b41414du;   // pilot / preamble sequence seed
     float clipRatioDb = 0;      // PAPR clip level above RMS in dB (0 = no clipping); clip + filter iterations
     int clipIterations = 3;
+    // Raised-cosine edges on every symbol (0 = rectangular): the first taperHead and last taperTail samples fade in and out, so the symbol joins
+    // are continuous (a rectangular join is a step of the size of the signal, which spreads over the whole band next to the channel).
+    // Both stay inside what the receiver never reads: its FFT window starts cpLen / 4 into the symbol and ends before the last cpLen * 3 / 4.
+    int taperHead = 0, taperTail = 0;
     float outRms = 0.2f;        // RMS of the transmitted audio
     double maxCfoHz = 2500;     // receiver carrier offset search range (tuner clock errors reach kHz at VHF)
 };

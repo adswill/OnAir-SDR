@@ -97,6 +97,7 @@ void TxRunner::run(Settings s, double rate) {
         float pk = 0;
         for (auto& x : buf) {
             x *= s.tx.level;
+            x = dect2::cf32(std::max(-1.f, std::min(1.f, x.real())), std::max(-1.f, std::min(1.f, x.imag())));   // saturate, never wrap
             pk = std::max(pk, std::max(std::fabs(x.real()), std::fabs(x.imag())));
         }
         peak_ = pk;

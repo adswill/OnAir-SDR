@@ -179,6 +179,10 @@ float OfdmModulator::paprDb(const std::vector<float>& x) {
     return (float)(10 * std::log10(pk / (e / x.size())));
 }
 
+namespace {
+float taperGain(float x) { const float s = std::sin(0.5f * 3.14159265f * x); return s * s; }   // raised cosine, 0 .. 1
+}  // namespace
+
 std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bitsIn) const {
     const OfdmConfig& c = L_.cfg();
     const int N = c.fftSize, K = c.numCarriers, P = L_.symbolLen(), bps = c.bitsPerCell;
@@ -218,6 +222,8 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
         float* o = &out[(size_t)t * P];
         for (int i = 0; i < c.cpLen; i++) o[i] = body[N - c.cpLen + i].real() * scale;
         for (int i = 0; i < N; i++) o[c.cpLen + i] = body[i].real() * scale;
+        for (int i = 0; i < c.taperHead; i++) o[i] *= taperGain((i + 0.5f) / (float)c.taperHead);
+        for (int i = 0; i < c.taperTail; i++) o[P - 1 - i] *= taperGain((i + 0.5f) / (float)c.taperTail);
     }
     return out;
 }
