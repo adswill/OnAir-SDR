@@ -225,6 +225,7 @@ void payloadGet(const uint8_t* burst, uint8_t out[kPayloadDibits]) {
         if (i == kDuidPos[0] || i == kDuidPos[1] || i == kDuidPos[2] || i == kDuidPos[3]) continue;
         out[k++] = burst[i];
     }
+}
 
 // ---------------------------------------------------------------- MAC PDU codewords
 void macEncode(bool facch, const uint8_t* mac, uint8_t* dibits) {
