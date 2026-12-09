@@ -82,6 +82,10 @@ const std::vector<Channel>& channels(Service s, int region);
 const Channel* findFrequency(Service s, int region, double mhz, double tolMhz, bool matchInput = false);
 const Channel* findLabel(Service s, int region, const std::string& text);   // "19", "ch 19", "15r", "rv48", case blind
 
+// The label that goes with a dial the user moved (spectrum click, wheel, typed): `current` while the dial is still on it, else the nearest
+// channel within 12.5 kHz, else "" (automatic).
+std::string labelForDial(Service s, int region, double dialMhz, const std::string& current);
+
 // The raster the carrier finder uses for a service and region (every channel of the plan is a multiple of it, to within its tolerance)
 double rasterHz(Service s, int region);
 // Default frequency (the middle of the plan: a wide capture holds every channel) and the span the plan covers

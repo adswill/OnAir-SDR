@@ -1418,7 +1418,7 @@ void dockRegisterIni();                 // once, before the first per-mode layou
 // The width of the channel the mode's receiver works with: the light band on the spectrum, its edges on the waterfall. DVB-T2 / DVB-T: the
 // measured or chosen raster width; FM: the channel filter; DTMB: 8 or 6 MHz; DVB-S/S2: symbol rate x (1 + roll-off) once it is known; the
 // others: the width their standard (and receiver) fixes. settable: the user can choose it (channelWidthPopup), hasAuto: and leave it automatic.
-struct ChanWidth { double mhz = 0; bool settable = false, hasAuto = false, manual = false; };
+struct ChanWidth { double mhz = 0; bool settable = false, hasAuto = false, manual = false; bool marker = false; };   // marker: a thin line at the dial, no box to drag
 ChanWidth channelWidth(const App& a);
 std::string widthText(double mhz);   // "7 MHz", "1.536 MHz", "12.5 kHz"
 void channelWidthPopup(App& a);      // automatic or manual, where the mode allows it; otherwise what fixes the width

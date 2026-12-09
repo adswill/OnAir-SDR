@@ -6,6 +6,7 @@
 // the busy-channel list with the CTCSS / DCS tone heard on each channel, a squelch, a multi-channel scan (a narrow radio, HF: the scan retunes the
 // radio), recording of every transmission, the call log, the MDC-1200 unit IDs and the wireless microphone candidates. Receive only (docs/CHANNELS-3.8.md).
 #include "app.h"
+#include "state/listen_freq.h"
 #include "state/results_export.h"
 #include "codec/speech_codec_ui.h"
 #include "ui/ui_common.h"
@@ -50,6 +51,8 @@ struct State {
     int view = 0;
     int pushedSvc = -1;
     double lastTuneReq = 0;
+    double lastDial = 0;      // the dial last seen, to notice that the user moved it
+    int dialSvc = -1;
     int micListen = 0;
 };
 State S;
@@ -147,8 +150,10 @@ const chv::Channel* selectedChannel(const App& a, chv::Service sv) {
 }
 void pick(App& a, chv::Service sv, const chv::Channel& c) {
     st(sv).sel = c.label; st(sv).listen = c.label;
-    if (live(a) && !covered(a.rx.chanvoice, c.mhz)) tuneDialTo(a, c.mhz);
-    else if (!a.engine.running()) tuneFreq(a, c.mhz);   // stopped: the channel sets the frequency too
+    if (live(a) || !a.engine.running() || a.second.drawing) {   // the frequency display shows what is played
+        tuneListen(a, c.mhz);
+        S.lastDial = c.mhz;
+    }
     save(sv);
 }
 
@@ -556,6 +561,21 @@ void tick(App& a) {
     if (lv && x.scan && a.rx.chanvoice.singleTuner && a.rx.chanvoice.tuneRequestMhz > 0 && std::fabs(a.rx.chanvoice.tuneRequestMhz - S.lastTuneReq) > 1e-9 && !covered(a.rx.chanvoice, a.rx.chanvoice.tuneRequestMhz)) {
         S.lastTuneReq = a.rx.chanvoice.tuneRequestMhz;
         tuneDialTo(a, S.lastTuneReq);
+        S.lastDial = S.lastTuneReq;
+    }
+    // a click on the spectrum (or the wheel, or a typed frequency) selects the channel there, else automatic
+    if (S.dialSvc != (int)sv) { S.dialSvc = (int)sv; S.lastDial = a.freqMhz; }
+    else if (lv && !a.second.drawing && !x.scan && !ImGui::IsMouseDown(0) && std::fabs(a.freqMhz - S.lastDial) > 1e-6) {
+        S.lastDial = a.freqMhz;
+        const std::string l = chv::labelForDial(sv, region(a, sv), a.freqMhz, x.listen);
+        if (l != x.listen || l != x.sel) {
+            x.sel = x.listen = l;
+            save(sv);
+        }
+        if (const chv::Channel* c = l.empty() ? nullptr : chv::findLabel(sv, region(a, sv), l); c && std::fabs(c->mhz - a.freqMhz) > 1e-6) {
+            tuneListen(a, c->mhz);
+            S.lastDial = c->mhz;
+        }
     }
     if (!S.wasRunning || S.dirty || S.pushedSvc != (int)sv) {
         r.setService(sv);
