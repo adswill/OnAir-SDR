@@ -6,7 +6,7 @@
 // clock error, shifted by 1.2 kHz, mixed with noise at (the row's measured threshold + a margin) in the SNR the receiver reports, and quantised to 8 bits.
 // Two receivers: "kx" = KaalmRx on the row's own profile (core + rate path, no detector), "auto" = the AutoReceiver exactly as the app wires it.
 // Without arguments a small default set runs as the ctest check. Arguments (key=value): mode=kx|auto|both, n=1..8 (comma list), rate=72,32,... (kbit/s, comma list),
-// var=s|w|both, margin=4 (dB over the reported-SNR threshold; the input SNR is 3.5 dB higher), sf=superframes, link=0|96000|192000 (0: no transmit path), table=1 prints the rows only.
+// var=s|w|both, margin=4 (dB over the reported-SNR threshold; the input SNR is 3.5 dB higher), sf=superframes, link=0|96000|192000 (0: no transmit path), cfo=Hz (1200), ppm=30, table=1 prints the rows only.
 #include "auto_rx.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/kaalm/generator.h"
@@ -88,7 +88,7 @@ int main(int argc, char** argv) {
     std::set<int> ns, rates;
     double margin = 4;
     int sf = 12, link = 0;
-    double cfo = 1200;
+    double cfo = 1200, ppm = 30;
     bool norm = true;
     bool tableOnly = false, deflt = argc <= 1;
     for (int i = 1; i < argc; i++) {
@@ -101,6 +101,7 @@ int main(int argc, char** argv) {
         else if (!std::strncmp(a, "sf=", 3)) sf = std::atoi(a + 3);
         else if (!std::strncmp(a, "link=", 5)) link = std::atoi(a + 5);
         else if (!std::strncmp(a, "cfo=", 4)) cfo = std::atof(a + 4);
+        else if (!std::strncmp(a, "ppm=", 4)) ppm = std::atof(a + 4);
         else if (!std::strncmp(a, "norm=", 5)) norm = std::atoi(a + 5) != 0;
         else if (!std::strncmp(a, "table=", 6)) tableOnly = std::atoi(a + 6) != 0;
     }
@@ -128,7 +129,7 @@ int main(int argc, char** argv) {
             std::string err;
             const std::vector<cf32> bb = cleanSignal(id, sf, link, rate, err);
             if (bb.empty()) { CHECK(false, "row %d: %s", (int)id, err.c_str()); continue; }
-            const std::vector<cf32> q = toTuner(bb, rate, p, inSnr, cfo, 30, norm);
+            const std::vector<cf32> q = toTuner(bb, rate, p, inSnr, cfo, ppm, norm);
             for (int m = 0; m < 2; m++) {
                 if ((m == 0 && mode == "auto") || (m == 1 && mode == "kx")) continue;
                 const Out o = m == 0 ? runKx(id, q) : runAuto(id, q);
