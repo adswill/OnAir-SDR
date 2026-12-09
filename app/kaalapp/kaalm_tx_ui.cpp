@@ -99,10 +99,11 @@ void startMusic(AppState& s, Panel& P) {
         P.pl[i] = pl;
         c.slot[i].source = pl;
         c.slot[i].nameFn = [pl, sc] { const PlaylistStatus st = pl->status(); return serviceNameFor(sc, st.cur.path, st.cur.title); };   // follows the song when 'Use the song title as the station name' is ticked
-        if (i == 0 && k.titlesAsNowPlaying) c.nowPlayingFn = [pl] { const PlaylistStatus st = pl->status(); return nowPlayingFor(st.cur.path, st.cur.title); };
+        if (k.titlesAsNowPlaying) c.slot[i].nowPlayingFn = [pl] { const PlaylistStatus st = pl->status(); return nowPlayingFor(st.cur.path, st.cur.title); };
+        if (i == 0) c.nowPlayingFn = c.slot[0].nowPlayingFn;
     }
     c.slotB = two;
-    c.meta.stationName = P.pl[0] ? c.slot[0].nameFn() : c.slot[0].name;
+    c.meta.stationName = c.slot[0].name;   // the station name stays the chosen one; only the service table name follows the song
     c.meta.callsign = c.slot[0].callsign;
     c.meta.nowPlaying = k.nowPlaying;
     c.meta.bio = k.bioSent();

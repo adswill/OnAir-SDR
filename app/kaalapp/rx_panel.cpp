@@ -359,7 +359,10 @@ void drawRxPanel(kaalapp::AppState& a) {
         if (on && oo.volumeChanged) r.in.decoder().setVolume(r.volume);
         if (on && oo.mutedChanged) r.in.decoder().setMuted(r.muted);
         if (on && oo.recordChanged) { if (r.multi) r.multi->setRecording(r.record); else if (r.autoRx) r.autoRx->setRecording(r.record); }
-        if (on && oo.pickStation >= 0 && oo.pickStation != r.view.selected) r.in.decoder().setPlaySlot(oo.pickStation);
+        if (oo.pickStation >= 0 && oo.pickStation != r.view.selected) {
+            if (on) r.in.decoder().setPlaySlot(oo.pickStation);
+            else if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) d->setPlaySlot(oo.pickStation);
+        }
     }
     ImGui::EndChild();
 }

@@ -136,7 +136,7 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     cb.slotName = in_[slot].name;
     cb.callsign = in_[slot].callsign;
     cb.pictureBytes = (uint16_t)st.layout.pictureBytes;
-    scheduleMetadata(metadataChunks(md_), (uint32_t)gsf, cb);
+    { const auto it = slotMd_.find(slot); scheduleMetadata(metadataChunks(it != slotMd_.end() ? it->second : md_), (uint32_t)gsf, cb); }
     const auto ctl = cb.pack();
     std::copy(ctl.begin(), ctl.end(), payload.begin());
     if (p_.audioLayers > 0) {

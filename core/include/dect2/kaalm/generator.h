@@ -11,6 +11,7 @@
 #pragma once
 #include "dect2/kaalm/framing.h"
 #include "dect2/kaalm/multilevel.h"
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -42,6 +43,8 @@ public:
     // Same, reading a 16-bit PCM or float WAV file (mono or stereo, any rate: resampled to 48 kHz). Throws std::runtime_error on failure.
     void setSlotFromWav(int i, const std::string& path, const std::string& name, const std::string& callsign);
     void setMetadata(const StationMetadata& m) { md_ = m; }
+    // The metadata of one slot, when it differs from the shared setMetadata (each slot has its own control stream, so its own name, callsign, now playing).
+    void setSlotMetadata(int i, const StationMetadata& m) { slotMd_[i] = m; }
     void setPictures(const std::vector<Picture>& p) { pics_ = p; }
     void setUtcStart(uint32_t utcSeconds) { utc_ = utcSeconds; }
     int superframes();
@@ -63,6 +66,7 @@ private:
     BroadcastProfile p_;
     std::vector<SlotInput> in_;
     StationMetadata md_;
+    std::map<int, StationMetadata> slotMd_;
     std::vector<Picture> pics_;
     uint32_t utc_ = 0;
     uint64_t sfBase_ = 0;   // superframes sent by the renders before the current one
