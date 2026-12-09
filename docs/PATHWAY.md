@@ -2901,3 +2901,7 @@ P25 phase 2 burst layer, receiver, generator and the wide trunk-following code w
 ## 2026-12-09: clean end of the network IQ stream
 
 Stopping a transmission to a network IQ listener now sends a short silent tail and shuts the connection down cleanly; tests check each mode starts a fresh stream after a stop.
+
+## 2026-12-09: channel box position for sideband modes
+
+The channel box on the spectrum now sits where sideband modes listen (above the dial for upper sideband, below for lower), so a signal anywhere in the box is received; tests place FT8 stations across the whole box.
