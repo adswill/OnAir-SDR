@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // KAAL-M music codec, building blocks (original code): layer/profile table, band layout, mixed-radix FFT, MDCT with window
-// switching, and a rational resampler. The layered bitstream coder is not in this commit yet.
+// switching, a rational resampler, an adaptive range coder, and the layered encoder / decoder.
 #pragma once
+#include <memory>
 #include <complex>
 #include <cstddef>
 #include <cstdint>
@@ -93,6 +94,91 @@ private:
     std::vector<double> table_;
     std::vector<double> hist_;
     long long base_ = 0, total_ = 0, m_ = 0;
+};
+
+// ---- adaptive range coder (carry-propagating, 32-bit range, multi-symbol frequency tables) ----
+class RangeEncoder {
+public:
+    void encode(uint32_t cum, uint32_t freq, uint32_t total);  // total <= 65536
+    void encodeBits(uint32_t value, int nbits);                // equiprobable, nbits <= 16
+    std::vector<uint8_t> finish();                             // shortest tail; trailing zero bytes dropped (decoder reads zeros past the end)
+    long long symbols = 0;                                     // encode() calls (for the operation count)
+private:
+    void shiftLow();
+    uint64_t low_ = 0;
+    uint32_t range_ = 0xFFFFFFFFu;
+    uint8_t cache_ = 0;
+    uint64_t cacheSize_ = 1;
+    std::vector<uint8_t> out_;
+};
+
+class RangeDecoder {
+public:
+    RangeDecoder(const uint8_t* data, size_t n);
+    uint32_t target(uint32_t total);  // value in [0,total) to look up, then call consume()
+    void consume(uint32_t cum, uint32_t freq);
+    uint32_t decodeBits(int nbits);
+private:
+    uint8_t next() { return pos_ < n_ ? data_[pos_++] : 0; }
+    const uint8_t* data_;
+    size_t n_, pos_ = 0;
+    uint32_t code_ = 0, range_ = 0xFFFFFFFFu, r_ = 1;
+};
+
+// Adaptive frequency table over nsym symbols, geometric starting prior (ratio r), increment 24, halved at 2^13.
+class AdaptiveModel {
+public:
+    AdaptiveModel() = default;
+    AdaptiveModel(int nsym, double ratio, int centre = 0);  // prior ~ ratio^|s-centre|
+    void encode(RangeEncoder& e, int sym);
+    int decode(RangeDecoder& d);
+private:
+    void update(int sym);
+    std::vector<uint16_t> f_;
+    uint32_t total_ = 0;
+};
+
+// ---- layered codec ----
+// One group = 40 ms = two MDCT blocks. Layer k of a group is one range-coded packet of exactly layerBytes[k] bytes.
+// Layer 0: block types, all M band energies, coarse M coefficients (decodable alone, mono). Layer 1: S energies and
+// first refinement. Later layers refine the residual with a finer quantizer chosen to fill the byte budget.
+using Packet = std::vector<uint8_t>;
+struct EncodeStats {
+    long long groups = 0;
+    long long fftButterflies = 0;   // complex multiply-adds in all FFTs
+    long long rangeSymbols = 0;     // range coder symbols over all gain-search passes
+    long long searchPasses = 0;     // layer encodes tried by the gain search
+    long long quantised = 0;        // coefficient quantiser evaluations
+};
+
+class Encoder {
+public:
+    explicit Encoder(const Config& c);  // throws std::invalid_argument on a bad config
+    // pcm: interleaved ioRate samples in [-1,1]. Returns groups[g][layer] (each packet exactly layerBytes[layer] long).
+    std::vector<std::vector<Packet>> encode(const std::vector<float>& pcm);
+    const EncodeStats& stats() const { return stats_; }
+    const ProfileInfo& info() const { return pi_; }
+private:
+    Config cfg_;
+    ProfileInfo pi_;
+    EncodeStats stats_;
+};
+
+class Decoder {
+public:
+    // numSamples: frames per channel at ioRate to emit in total (-1 = everything decoded).
+    explicit Decoder(const Config& c, long long numSamples = -1);
+    // layers[k] empty = packet missing. Layers after the first missing one in a group are ignored (they refine it).
+    // A group with no layer 0 is concealed from the previous one. Appends interleaved ioRate samples.
+    void decodeGroup(const std::vector<Packet>& layers, std::vector<float>& out);
+    void finish(std::vector<float>& out);
+    const ProfileInfo& info() const { return pi_; }
+    double noiseGain = 0.6;  // high-band noise level relative to the coded band energy
+private:
+    struct Impl;
+    std::shared_ptr<Impl> p_;
+    Config cfg_;
+    ProfileInfo pi_;
 };
 
 }  // namespace kaalm
