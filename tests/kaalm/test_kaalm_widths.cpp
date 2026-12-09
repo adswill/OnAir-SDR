@@ -8,7 +8,8 @@
 //    band SNR at which the single level converges in >= 95% of the superframes, in AWGN and in moderate fading (Watterson, fs = the
 //    profile's own sample rate), and prints the thresholds in the SNR the receiver reports plus the .inc rows {id, base, full, fading}.
 //    There is one level, so base and full are the same number. Filters: KAALM_W_N (stations, default 1,2), KAALM_W_RATE (kbit/s, default
-//    all), KAALM_W_VARIANT (0 strong / 1 weak, default both), KAALM_SF (superframes per point, default 10), KAALM_W_FADING=0 (AWGN only).
+//    all), KAALM_W_VARIANT (0 strong / 1 weak, default both), KAALM_SF (superframes per point, default 10), KAALM_W_FADING=0 (AWGN only),
+//    KAALM_WIDTHS_ONLY=1 (measure only; KAALM_WIDTHS is then not needed). The filters are a cross product: N 1..8 covers every width.
 #include "dect2/kaalm/generator.h"
 #include "dect2/kaalm/receiver.h"
 #include "hf_channel.h"
@@ -73,22 +74,28 @@ static void table() {
                 const BroadcastProfile& p = profileById(widthProfileId(n, ri, (SignalVariant)v));
                 const double want = n * (v ? ww : sw);
                 CHECK(std::fabs(p.widthHz() - want) < 1, "%s width %.1f vs %.1f", p.name, p.widthHz(), want);
-                CHECK(p.available == (want <= kMaxVariantHz), "%s availability at %.0f Hz", p.name, want);
-                CHECK(p.available || p.unavailableReason[0], "%s reason", p.name);
-                if (p.available) {
-                    const double t = plannedThresholdDb(ri, (SignalVariant)v, 1, variantCarriers(ri, (SignalVariant)v));
-                    CHECK(t <= (v ? kWeakTargetDb : kStrongTargetDb) + 0.5 + 1e-9, "%s planned %.1f dB over the target", p.name, t);
-                }
+                CHECK(p.available && !p.unavailableReason[0], "%s is available (no width cap)", p.name);
+                const double t = plannedThresholdDb(ri, (SignalVariant)v, 1, variantCarriers(ri, (SignalVariant)v));
+                CHECK(t <= (v ? kWeakTargetDb : kStrongTargetDb) + 0.5 + 1e-9, "%s planned %.1f dB over the target", p.name, t);
+                // sample rate class: the smallest of 48 / 96 / 192 / 384 / 768 / 1536 kHz that holds the upper band edge
+                const double edge = (13 + p.numCarriers) * 23.4375;
+                CHECK(p.sampleRate == variantSampleRate(p.numCarriers), "%s sample rate %d", p.name, p.sampleRate);
+                CHECK(edge < p.sampleRate * 0.48 || (p.sampleRate <= 96000 && edge < (p.sampleRate == 48000 ? 20000.0 : 46000.0)), "%s edge %.0f Hz fits %d", p.name, edge, p.sampleRate);
+                if (p.sampleRate > 48000) CHECK(edge >= (p.sampleRate == 96000 ? 20000.0 : 0.48 * p.sampleRate / 2), "%s edge %.0f Hz would fit %d", p.name, edge, p.sampleRate / 2);
             }
         }
     }
     CHECK(widthProfileId(1, 0, SignalVariant::Strong) == (ProfileId)12 && widthProfileId(8, 7, SignalVariant::Weak) == (ProfileId)125, "id range");
     CHECK(migrateProfileId(4) == widthProfileId(1, 3, SignalVariant::Weak) && migrateProfileId(1) == widthProfileId(2, 2, SignalVariant::Strong), "legacy ids migrate");
-    BroadcastProfile bad = profileById(widthProfileId(8, 1, SignalVariant::Weak));   // 8 x 32 kbit/s weak: over the cap
-    CHECK(!bad.available, "8 x 32 weak is over the cap");
-    try { Generator g; g.setProfile(bad.id); CHECK(false, "unavailable profile accepted by the generator"); } catch (const std::invalid_argument&) {}
-    try { KaalmReceiver rx(bad.id); CHECK(false, "unavailable profile accepted by the receiver"); } catch (const std::invalid_argument&) {}
-    printf("variant table: %d available rows, %d over the cap\n", avail, off);
+    // no width cap: the widest rows are listed, available and accepted by the generator and the receiver
+    const BroadcastProfile& wide = profileById(widthProfileId(8, 1, SignalVariant::Weak));   // 8 x 32 kbit/s weak, ~146 kHz
+    CHECK(wide.available && wide.widthHz() > 100000 && wide.sampleRate >= 384000, "8 x 32 weak is available, %.0f Hz at %d", wide.widthHz(), wide.sampleRate);
+    try { Generator g; g.setProfile(wide.id); KaalmReceiver rx(wide.id); } catch (const std::exception& e) { CHECK(false, "wide profile refused: %s", e.what()); }
+    CHECK(variantSampleRate(100) == 48000 && variantSampleRate(840) == 48000 && variantSampleRate(900) == 96000 && variantSampleRate(1900) == 96000 &&
+          variantSampleRate(2000) == 192000 && variantSampleRate(3900) == 192000 && variantSampleRate(3950) == 384000 &&
+          variantSampleRate(7800) == 384000 && variantSampleRate(7900) == 768000 && variantSampleRate(15700) == 768000 && variantSampleRate(15750) == 1536000 &&
+          variantSampleRate(31000) == 1536000 && variantSampleRate(31500) == 3072000, "sample rate classes");
+    printf("variant table: %d rows available, %d unavailable\n", avail, off);
 }
 
 // Noiseless loopback of one variant: every superframe after the lock decodes and audio comes out.
@@ -154,6 +161,31 @@ struct Probe {
     }
 };
 
+static void initProbe(Probe& pr, Generator& g, int sf) {
+    pr.p = &g.profile(); pr.sf = sf;
+    pr.tx = g.render();
+    const OfdmConfig oc = ofdmConfigFor(*pr.p);
+    const OfdmLayout lay(oc);
+    pr.bandHz = lay.bandwidthHz(); pr.sigP = (double)oc.outRms * oc.outRms; pr.frame = (size_t)lay.frameSamples();
+}
+
+// Wide channel at threshold + 4 dB: AWGN, the measured threshold of the profile (the band SNR at which the measurement passed, which is also
+// what the receiver reports for the rows measured so far: the inSNR and AWGN columns of the KAALM_WIDTHS=1 table agree) plus 4 dB: the
+// single level must converge in >= 95% of the superframes.
+static void awgnWide(ProfileId id, int wantRate) {
+    const int SF = 8;
+    Generator g;
+    setupGenerator(g, id, SF);
+    Probe pr;
+    initProbe(pr, g, SF);
+    const BroadcastProfile& p = *pr.p;
+    CHECK(p.sampleRate == wantRate && p.fullThresholdDb > 0, "%s: rate %d (want %d), measured threshold %d dB", p.name, p.sampleRate, wantRate, p.fullThresholdDb);
+    const double snr = p.fullThresholdDb + 4.0;
+    const bool ok = pr.pass(snr, false);
+    CHECK(ok, "%s (%.1f kHz at %d Hz) does not decode at threshold %d dB + 4 dB (band SNR %.1f dB)", p.name, p.widthHz() / 1000, p.sampleRate, p.fullThresholdDb, snr);
+    printf("awgn %-26s fs %7d Hz, %6.1f kHz wide, band SNR %.1f dB (threshold %d + 4): %s\n", p.name, p.sampleRate, p.widthHz() / 1000, snr, p.fullThresholdDb, ok ? "decodes" : "FAILS");
+}
+
 static std::vector<int> envList(const char* name, std::vector<int> def) {
     const char* e = std::getenv(name);
     if (!e) return def;
@@ -166,33 +198,28 @@ static void measure() {
     int sf = 10;
     if (const char* e = std::getenv("KAALM_SF")) sf = std::max(6, std::atoi(e));
     const bool fadingToo = !(std::getenv("KAALM_W_FADING") && std::atoi(std::getenv("KAALM_W_FADING")) == 0);
-    const std::vector<int> ns = envList("KAALM_W_N", {1, 2});
+    const std::vector<int> ns = envList("KAALM_W_N", {1, 2});   // all of 1..8 is the full table (the wide ones take a while)
     const std::vector<int> rates = envList("KAALM_W_RATE", {72, 32, 24, 16, 8, 4, 2, 1});
     const std::vector<int> variants = envList("KAALM_W_VARIANT", {0, 1});
     printf("width variant thresholds (dB, receiver-reported SNR, >=95%% of %d superframes; one level: base == full)\n", sf);
-    printf("%-30s %5s %7s %6s | %6s %6s %7s\n", "profile", "N", "kHz", "fs", "AWGN", "fading", "extra");
+    printf("%-30s %5s %7s %6s | %6s %6s %7s %6s\n", "profile", "N", "kHz", "fs", "AWGN", "fading", "extra", "inSNR");
     std::string inc;
     for (int n : ns)
         for (int ri = 0; ri < kNumWidthRates; ri++) {
             if (std::find(rates.begin(), rates.end(), kWidthRates[ri]) == rates.end() || (n > 1 && ri == 0)) continue;
             for (int v : variants) {
                 const ProfileId id = widthProfileId(n, ri, (SignalVariant)v);
-                if (!profileById(id).available) continue;
                 Generator g;
                 setupGenerator(g, id, sf);
                 Probe pr;
-                pr.p = &g.profile(); pr.sf = sf;
-                pr.tx = g.render();
-                const OfdmLayout lay(ofdmConfigFor(*pr.p));
-                const OfdmConfig oc = ofdmConfigFor(*pr.p);
-                pr.bandHz = lay.bandwidthHz(); pr.sigP = (double)oc.outRms * oc.outRms; pr.frame = (size_t)lay.frameSamples();
+                initProbe(pr, g, sf);
                 double repA = NAN, repF = NAN;
                 const double a = pr.threshold(false, -4, 34, &repA);
                 double f = NAN;
                 if (fadingToo && !std::isnan(a)) f = pr.threshold(true, a, 44, &repF);
                 const int base = std::isnan(a) ? 99 : (int)std::lround(repA);
                 const int extra = std::isnan(f) ? 0 : (int)std::lround(f - a);
-                printf("%-30s %5d %7.1f %6d | %6.0f %6.0f %7d\n", pr.p->name, n, pr.p->widthHz() / 1000, pr.p->sampleRate, std::isnan(a) ? 99 : repA, std::isnan(repF) ? 0 : repF, extra);
+                printf("%-30s %5d %7.1f %6d | %6.0f %6.0f %7d %6.0f\n", pr.p->name, n, pr.p->widthHz() / 1000, pr.p->sampleRate, std::isnan(a) ? 99 : repA, std::isnan(repF) ? 0 : repF, extra, a);
                 fflush(stdout);
                 char row[160];
                 std::snprintf(row, sizeof row, "{%d, %d, %d, %d},   // %s, N=%d\n", (int)id, base, base, extra, pr.p->name, n);
@@ -217,10 +244,16 @@ static void planDump(int mode) {
 
 int main() {
     if (const char* e = std::getenv("KAALM_PLAN")) { planDump(std::atoi(e)); return 0; }
+    if (std::getenv("KAALM_WIDTHS_ONLY")) { measure(); return 0; }   // the measurement without the table and loopback checks
     table();
     loopback(widthProfileId(1, 2, SignalVariant::Strong), 48000);   // 16 kbit/s, 8 kHz
     loopback(widthProfileId(1, 0, SignalVariant::Strong), 96000);   // 72 kbit/s stereo, 30 kHz
     loopback(widthProfileId(5, 3, SignalVariant::Weak), 192000);    // 5 x 16 kbit/s, ~54 kHz
+    loopback(widthProfileId(6, 1, SignalVariant::Weak), 384000);    // 6 x 32 kbit/s, ~109 kHz
+    awgnWide(widthProfileId(1, 0, SignalVariant::Weak), 192000);    // 72 kbit/s, 63.4 kHz
+    awgnWide(widthProfileId(8, 3, SignalVariant::Weak), 192000);    // 8 x 16 kbit/s, 86.4 kHz (upper edge 86.7 kHz < 0.48 x 192 kHz)
+    awgnWide(widthProfileId(6, 1, SignalVariant::Weak), 384000);    // 6 x 32 kbit/s, ~110 kHz
+    awgnWide(widthProfileId(8, 1, SignalVariant::Weak), 384000);    // 8 x 32 kbit/s, ~146 kHz
     if (std::getenv("KAALM_WIDTHS")) measure();
     printf(g_fail ? "FAILED (%d)\n" : "ok\n", g_fail);
     return g_fail ? 1 : 0;
