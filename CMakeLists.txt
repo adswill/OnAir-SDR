@@ -23,6 +23,11 @@ endif()
 # Off by default: GCC's .gch is not byte-identical from one build to the next, and ccache hashes it, so with a PCH every CI run would miss the
 # shared warm cache. A warm cache saves far more than a PCH (docs/CI-FAST.md, 5.0). Turn it on for a cold local build without ccache.
 option(DECT2_PCH "Precompiled headers for dect2core, dect2 and imgui (standard headers only; see cmake/onair_pch.h)" OFF)
+option(ONAIR_KAALM_PHY "Build the KAAL-M PHY blocks and their tests (kaalm/CMakeLists.txt; also builds standalone)" OFF)
+if(ONAIR_KAALM_PHY)
+  enable_testing()
+  add_subdirectory(kaalm)
+endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
