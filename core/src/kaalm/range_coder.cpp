@@ -80,6 +80,10 @@ AdaptiveModel::AdaptiveModel(int nsym, double ratio, int centre) : f_(nsym) {
     }
 }
 
+AdaptiveModel::AdaptiveModel(const uint16_t* freq, int nsym) : f_(freq, freq + nsym) {
+    for (int s = 0; s < nsym; s++) total_ += f_[s];
+}
+
 void AdaptiveModel::update(int sym) {
     f_[sym] += 24;
     total_ += 24;

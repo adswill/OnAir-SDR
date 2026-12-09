@@ -325,6 +325,26 @@ static void transientTable() {
     }
 }
 
+// Rate sweep: SNR and Bark SNR of stereo and mono music at one total per 40 ms group (RATE lines: total bytes, kbit/s). The Std table
+// (160 B = 32 kbit/s, 24 kHz internal) is the reference the lower layered totals are compared with.
+static void rateSweep() {
+    for (int ch = 2; ch >= 1; ch--) {
+        const Pcm in = music(48000, ch, 4.0);
+        for (int total : {80, 100, 120, 140, 160, 161}) {
+            Config c; c.channels = ch; c.ioRate = 48000;
+            if (total == 161) { c.profile = Profile::Std; c.internalRate = 24000; }
+            else { c.internalRate = 32000; applyLayeredBase28(c, total); }
+            Encoder enc(c);
+            auto gr = enc.encode(in);
+            Pcm out;
+            dec(c, gr, enc.info().numLayers, in.size() / ch, out);
+            const Metrics m = measure(in, out, ch, 48000);
+            std::printf("RATE %s %3d B %5.1f kbit/s%s  SNR %6.2f  barkSNR %6.2f  barkSD %5.2f\n", ch == 2 ? "stereo" : "mono  ", total == 161 ? 160 : total,
+                        (total == 161 ? 160 : total) * 0.2, total == 161 ? " (Std table)" : "", m.snr, m.bsnr, m.bsd);
+        }
+    }
+}
+
 int main() {
     const double sec = 4.0;
     for (Profile pr : {Profile::Std, Profile::Hi}) {
@@ -402,6 +422,7 @@ int main() {
         // stereo layer must matter for the image of the panned tone: full ILD within 1.5 dB while mono differs
     }
     stereoTable();
+    rateSweep();
     transientTable();
     std::printf(fails ? "kaalm_quality FAILED\n" : "kaalm_quality OK\n");
     return fails ? 1 : 0;

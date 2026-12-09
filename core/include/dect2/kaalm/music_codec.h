@@ -138,6 +138,8 @@ class AdaptiveModel {
 public:
     AdaptiveModel() = default;
     AdaptiveModel(int nsym, double ratio, int centre = 0);  // prior ~ ratio^|s-centre|
+    AdaptiveModel(const uint16_t* freq, int nsym);          // prior given as frequencies (each >= 1)
+    bool empty() const { return f_.empty(); }
     void encode(RangeEncoder& e, int sym);
     int decode(RangeDecoder& d);
 private:
