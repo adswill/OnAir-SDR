@@ -20,6 +20,7 @@ struct AutoView {
     AutoKind kind = AutoKind::Searching;
     std::string profileText;            // for a tooltip only
     std::string stationName, callsign, nowPlaying, bio, country, language;
+    std::string status;                 // while nothing is picked: "Searching..." / "Found signal, syncing..."; picked but silent yet: "Locked, buffering..."
     std::string quality;                // "Mono" / "Stereo" / "Full quality" (music), "Voice and data"
     float snrDb = 0, signal = 0;        // signal 0..1 for the bar
     uint64_t concealed = 0;

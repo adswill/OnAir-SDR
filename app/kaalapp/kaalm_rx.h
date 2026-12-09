@@ -57,6 +57,7 @@ public:
     const char* name() const override { return "KAAL-M"; }
     void configure(double inputRateHz) override;
     void reset() override;
+    void retuned(double deltaHz) override;      // thread safe: applied at the next feed()
     void feed(const dect2::cf32* iq, size_t n) override;
     bool status(dect2::KaalDecoderStatus& out) override;
     std::vector<dect2::KaalSlotInfo> slots() const override;
@@ -79,6 +80,7 @@ public:
     void setRecordDir(const std::string& dir);
     void setRecording(bool on);
     KaalmRxView view() const;
+    bool streamLocked() const;           // the frame sync is up (a good superframe may still be missing)
     bool lockInfo(float& snrDb) const;   // cheap: locked now, and the SNR (no picture copies)
 
 private:

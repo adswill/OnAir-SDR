@@ -3,6 +3,7 @@
 
 #include "auto_rx.h"
 #include <algorithm>
+#include <cmath>
 #include <mutex>
 
 namespace kaalapp {
@@ -107,6 +108,11 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.kind = AutoKind::VoiceData; v.profileText = m.voiceSt.summary; v.callsign = m.voiceSt.callsign; v.stationName = m.voiceSt.callsign;
         v.nowPlaying = m.voiceSt.text; v.quality = "Voice and data"; v.snrDb = m.voiceSt.snrDb; v.bandwidthHz = 10000;
     }
+    if (v.kind == AutoKind::Searching) {
+        bool sync = false;
+        for (int i = 0; i < kMusic; i++) sync = sync || m.music[i]->streamLocked();
+        v.status = sync ? "Found signal, syncing..." : "Searching...";
+    } else if (v.kind == AutoKind::Music && m.music[m.active - 1]->lastAudibleSec() < 0) v.status = "Locked, buffering...";
     v.signal = v.kind == AutoKind::Searching ? 0.f : std::max(0.f, std::min(1.f, v.snrDb / 30.f));
     m.last = std::move(v);
 }
@@ -149,7 +155,15 @@ double AutoReceiver::lastAudibleSec() const {
     for (auto& k : p_->music) r = std::max(r, k->lastAudibleSec());
     return r;
 }
-void AutoReceiver::retuned(double) {}
+void AutoReceiver::retuned(double d) {
+    Impl& m = *p_;
+    for (auto& k : m.music) k->retuned(d);
+    if (std::fabs(d) < 20000.0) return;   // within the widest box: the shown receiver keeps its lock
+    std::lock_guard<std::mutex> lk(m.mu);   // another station: pick again on its first good superframe
+    m.active = -1; m.lostFor = 0; m.betterFor = 0; m.betterIdx = -1;
+    for (double& l : m.lockedFor) l = 0;
+    m.applyAudio();
+}
 double AutoReceiver::firstAudibleSec() const {
     double r = -1;
     for (auto& k : p_->music) { const double t = k->firstAudibleSec(); if (t >= 0 && (r < 0 || t < r)) r = t; }

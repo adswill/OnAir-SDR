@@ -131,7 +131,7 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     ImFont* big = kaalapp::bigFont();
     ImGui::BeginChild("##onair", ImVec2(0, 0), ImGuiChildFlags_Borders);
     if (v.kind == AutoKind::Searching) {
-        ImGui::TextDisabled("Searching...");
+        ImGui::TextDisabled("%s", v.status.empty() ? "Searching..." : v.status.c_str());
         ImGui::TextDisabled("Tune to a station. The receiver finds out by itself what is on air.");
         ImGui::EndChild();
         return;
@@ -175,6 +175,7 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     if (!v.callsign.empty() && v.callsign != name) ImGui::TextDisabled("%s", v.callsign.c_str());
     if (!v.nowPlaying.empty()) ImGui::Text("Now playing: %s", v.nowPlaying.c_str());
     if (!v.country.empty() || !v.language.empty()) ImGui::TextDisabled("%s", (v.country + (v.country.empty() || v.language.empty() ? "" : " / ") + v.language).c_str());
+    if (!v.status.empty()) ImGui::TextDisabled("%s", v.status.c_str());
     if (!v.quality.empty()) { ImGui::TextUnformatted(v.quality.c_str()); if (ImGui::IsItemHovered() && !v.profileText.empty()) ImGui::SetTooltip("%s", v.profileText.c_str()); }
     ImGui::SameLine(0, 14);
     ImGui::ProgressBar(v.signal, ImVec2(110, ImGui::GetTextLineHeight()), "");

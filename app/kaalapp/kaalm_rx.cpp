@@ -64,6 +64,8 @@ struct Engine {
     std::unique_ptr<KaalmReceiver> rx;
     explicit Engine(ProfileId id) : rx(new KaalmReceiver(id)) {}
     void select(int s) { rx->selectSlot(s); }
+    void retuned(double d) { rx->retuned(d); }
+    double channelHz() const { return rx->profile().channelHz(); }
     void feedBaseband(const std::complex<float>* iq, size_t n) { rx->feedBaseband(iq, n); }
     std::vector<float> audio() { return rx->takeAudio(); }
     int channels() const { return rx->audioChannels(); }
@@ -105,7 +107,8 @@ struct KaalmRx::Impl {
     std::atomic<bool> muted{false}, silent{false}, recWanted{false}, inactive{false};
     std::atomic<double> fedSec{0}, firstAudio{-1}, firstAudible{-1}, lastAudible{-1};
     bool loggedLock = false, loggedGood = false, loggedIq = false;
-    bool profileChanged = false, resetWanted = false;
+    bool profileChanged = false, resetWanted = false, retunePending = false;
+    double pendingRetune = 0;
     std::string recDir;
     std::function<void(const int16_t*, size_t)> tap;
     // feed-thread state
@@ -190,7 +193,7 @@ struct KaalmRx::Impl {
         const auto pics = eng->pictures();
         std::lock_guard<std::mutex> lk(mu);
         if (st.locked && !loggedLock) { loggedLock = true; lockLog(v.profileName.c_str(), fedSec.load(), "signal found, frame sync (cfo %.0f Hz)", st.cfoHz); }
-        if (!loggedGood && !st.slots.empty() && st.slots[(size_t)std::max(0, sel)].superframesDecoded > 0) { loggedGood = true; goodSeen = true; lockLog(v.profileName.c_str(), fedSec.load(), "first good superframe"); }
+        if (!loggedGood && !st.slots.empty() && (st.slots[(size_t)std::max(0, sel)].superframesDecoded > 0 || st.slots[(size_t)std::max(0, sel)].controlOk)) { loggedGood = true; goodSeen = true; lockLog(v.profileName.c_str(), fedSec.load(), "first good superframe"); }
         v.locked = st.locked; v.searching = !st.locked;
         v.snrDb = st.snrDb; v.cfoHz = st.cfoHz; v.selected = st.selectedSlot;
         v.superframes = st.superframes; v.lostSuperframes = st.lostSuperframes;
@@ -220,6 +223,7 @@ KaalmRx::KaalmRx(ProfileId id) : p_(new Impl(id)) { p_->rebuildResampler(); }
 KaalmRx::~KaalmRx() = default;
 
 void KaalmRx::configure(double r) { std::lock_guard<std::mutex> lk(p_->mu); p_->inRate = r; p_->rebuildResampler(); }
+void KaalmRx::retuned(double d) { std::lock_guard<std::mutex> lk(p_->mu); p_->pendingRetune += d; p_->retunePending = true; }
 void KaalmRx::reset() { std::lock_guard<std::mutex> lk(p_->mu); p_->resetWanted = true; }
 void KaalmRx::setPlaySlot(int s) { std::lock_guard<std::mutex> lk(p_->mu); p_->wantSlot = std::max(0, s); }
 void KaalmRx::setVolume(float v) { p_->volume = std::max(0.f, std::min(1.f, v)); }
@@ -235,6 +239,7 @@ void KaalmRx::setProfile(ProfileId id) { std::lock_guard<std::mutex> lk(p_->mu);
 void KaalmRx::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; }
 void KaalmRx::setRecording(bool on) { p_->recWanted = on; }
 KaalmRxView KaalmRx::view() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v; }
+bool KaalmRx::streamLocked() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.locked; }
 bool KaalmRx::lockInfo(float& snr) const { std::lock_guard<std::mutex> lk(p_->mu); snr = p_->v.snrDb; return p_->v.locked && p_->goodSeen; }   // locked and a CRC-good superframe seen: a false sync on noise never counts
 int KaalmRx::slotCount() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.slots; }
 
@@ -263,9 +268,22 @@ void KaalmRx::feed(const dect2::cf32* iq, size_t n) {
     Impl& m = *p_;
     int slot;
     {
-        std::lock_guard<std::mutex> lk(m.mu);
+        std::unique_lock<std::mutex> lk(m.mu);
         if (m.profileChanged || m.resetWanted) { m.profileChanged = false; m.resetWanted = false; m.build(); m.rs.reset(); }
         slot = m.wantSlot;
+        if (m.retunePending) {
+            m.retunePending = false;
+            const double d = m.pendingRetune;
+            m.pendingRetune = 0;
+            lk.unlock();
+            m.eng->retuned(d);
+            if (std::fabs(d) >= m.eng->channelHz()) {   // another station: nothing of the old one is kept or played
+                m.rs.reset(); m.held.clear(); m.goodSeen = false; m.loggedLock = m.loggedGood = false;
+                if (m.out) m.out->flush();
+                lockLog(m.v.profileName.c_str(), m.fedSec.load(), "retuned by %.0f Hz: lock dropped", d);
+            }
+            lk.lock();
+        }
     }
     if (!m.loggedIq) { m.loggedIq = true; lockLog("KAAL-M", 0, "first IQ received (%s)", m.v.profileName.c_str()); }
     if (!m.inactive.load() && !m.held.empty()) { std::vector<float> h; h.swap(m.held); m.fedSec = m.fedSec.load() + (double)n / m.inRate; m.play(h, m.heldCh); m.fedSec = m.fedSec.load() - (double)n / m.inRate; }
