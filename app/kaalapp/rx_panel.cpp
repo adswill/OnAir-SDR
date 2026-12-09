@@ -48,7 +48,7 @@ struct Rx {
     std::string text;       // the latest text the receiver decoded
     double stepKhz = 12.5;
     bool autoTried = false;
-    int mode = 0;           // 0 old KAAL, 1 KAAL-M (music)
+    int mode = 1;           // 0 voice and data, 1 music (the default)
     kaalapp::KaalmRx* kmx = nullptr;   // the KAAL-M controller while it is the input's decoder
     bool lowHint = false;   // the typed frequency was below the tuner range and neither direct sampling nor an upconverter is set
     kaalapp::MultiKaalDecoder* multi = nullptr;   // the decoder inside `in` when the multi-station receiver is on (else null: the single decoder)
@@ -164,11 +164,11 @@ void drawRxPanel(kaalapp::AppState& a) {
         snprintf(r.host, sizeof r.host, "%s", h.c_str());
         std::string e; r.msg = startRx(r, a, e) ? "" : e;
     }
-    if (const char* em = std::getenv("ONAIR_KAAL_RX_MODE"); em && !r.autoTried && !r.in.connected()) r.mode = atoi(em) == 1 ? 1 : 0;   // developer: start in KAAL-M
+    if (const char* em = std::getenv("ONAIR_KAAL_RX_MODE"); em && !r.autoTried && !r.in.connected()) r.mode = atoi(em) == 1 ? 1 : 0;   // developer: start in music mode
     if (r.mode == 1 && !r.in.connected()) { if (kaalapp::KaalmRx* d = kaalapp::kaalmRxDemo()) kaalapp::kaalmRxAttach(d); }   // developer: synthetic broadcast, no radio
     poll(r, a);
     const bool on = r.in.connected();
-    const char* states[] = {"no input", "searching", "locked"};
+    const char* states[] = {"No signal", "Searching", "Locked"};
     const dect2::KaalDecoderStatus& s = r.last;
     const int stIdx = !on || s.state < 0 || s.state > 2 ? 0 : s.state;
 
@@ -196,14 +196,14 @@ void drawRxPanel(kaalapp::AppState& a) {
         ImGui::Dummy(ImVec2(18, ImGui::GetFrameHeight()));
         ImGui::SameLine();
         if (!r.msg.empty()) ImGui::TextColored(ImVec4(1.f, 0.6f, 0.3f, 1.f), "%s", r.msg.c_str());
-        else ImGui::TextDisabled("%s", !r.st.message.empty() ? r.st.message.c_str() : on ? "connected" : "not connected");
+        else ImGui::TextDisabled("%s", !r.st.message.empty() ? r.st.message.c_str() : on ? "Connected" : "Not connected");
     }
 
     {   // the receiver: the old KAAL voice receiver or KAAL-M music (switching while connected reconnects with the other one)
         int m = r.mode;
-        ImGui::TextDisabled("Receiver");
-        ImGui::SameLine(); ImGui::RadioButton("Old KAAL", &m, 0);
-        ImGui::SameLine(); ImGui::RadioButton("KAAL-M", &m, 1);
+        ImGui::TextDisabled("Receive");
+        ImGui::SameLine(); ImGui::RadioButton("Music", &m, 1);
+        ImGui::SameLine(); ImGui::RadioButton("Voice and data", &m, 0);
         if (m != r.mode) {
             const bool was = r.in.connected();
             if (was) r.in.disconnect();
@@ -302,22 +302,23 @@ void drawRxPanel(kaalapp::AppState& a) {
                 for (double k : kStepsKhz) if (ImGui::Selectable(fdigits::stepText(k * 1e3).c_str(), std::fabs(k - r.stepKhz) < 0.005)) r.stepKhz = k;
                 ImGui::EndCombo();
             }
-            ImGui::TextDisabled("Click the MHz label to type");
+            ImGui::TextDisabled("Click MHz to type");
             ImGui::EndGroup();
         }
     }
-    ImGui::SetNextItemWidth(150);
-    {   // HF: direct sampling (rtl_tcp command 0x09) or an upconverter in front of the radio
+    if (a.expandAll) ImGui::SetNextItemOpen(true);
+    const bool radioOpen = ImGui::CollapsingHeader("Radio settings");
+    if (radioOpen) {   // HF: direct sampling (rtl_tcp command 0x09) or an upconverter in front of the radio
         const char* ds[] = {"Off", "I branch", "Q branch"};
         bool changed = false;
         ImGui::SetNextItemWidth(120);
-        if (ImGui::BeginCombo("Direct sampling", ds[rs.directSampling])) {
+        if (ImGui::BeginCombo("Direct sampling (HF)", ds[rs.directSampling])) {
             for (int i = 0; i < 3; i++) if (ImGui::Selectable(ds[i], rs.directSampling == i)) { rs.directSampling = i; changed = true; }
             ImGui::EndCombo();
         }
         ImGui::SameLine(); ImGui::SetNextItemWidth(110);
         ImGui::BeginDisabled(rs.directSampling != 0);
-        if (ImGui::InputDouble("Upconverter offset (MHz)", &rs.upconverterMhz, 0, 0, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) changed = true;
+        if (ImGui::InputDouble("Converter offset (MHz)", &rs.upconverterMhz, 0, 0, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) changed = true;
         ImGui::EndDisabled();
         if (changed) {
             a.settings.sanitize();
@@ -331,34 +332,36 @@ void drawRxPanel(kaalapp::AppState& a) {
             }
         }
     }
-    if (ImGui::SliderFloat("Gain dB", &r.gain, 0.f, 50.f, "%.1f") && on) { std::string e; r.in.setGain(r.gain, e); }
+    if (radioOpen) {
+    if (ImGui::SliderFloat("Gain (dB)", &r.gain, 0.f, 50.f, "%.1f") && on) { std::string e; r.in.setGain(r.gain, e); }
     ImGui::SameLine(); ImGui::SetNextItemWidth(80);
-    if (ImGui::InputFloat("ppm", &r.ppm, 0, 0, "%.1f", ImGuiInputTextFlags_EnterReturnsTrue) && on) { std::string e; r.in.setPpm(r.ppm, e); }
+    if (ImGui::InputFloat("Frequency error (ppm)", &r.ppm, 0, 0, "%.1f", ImGuiInputTextFlags_EnterReturnsTrue) && on) { std::string e; r.in.setPpm(r.ppm, e); }
+    }
     if (r.mode == 0) {
-        ImGui::SameLine(); ImGui::SetNextItemWidth(110);
+        ImGui::SetNextItemWidth(110);
         if (ImGui::SliderFloat("Volume", &r.volume, 0.f, 1.f, "%.2f") && on) r.in.decoder().setVolume(r.volume);
         ImGui::SameLine();
         if (ImGui::Checkbox("Mute", &r.muted) && on) r.in.decoder().setMuted(r.muted);
     }
 
-    {   // multi-station receive: find every KAAL signal in the span (off: one decoder, as before)
+    if (radioOpen) {   // multi-station receive: find every KAAL signal in the span (off: one decoder, as before)
         kaalapp::MultiSettings& ms = a.settings.multi;
         if (ImGui::Checkbox("Find all stations", &ms.multiAuto) && on && ms.multi) {   // the decoder changes: reconnect at once
             std::string e;
             r.in.disconnect();
             r.msg = startRx(r, a, e) ? "" : e;
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Search the whole span for KAAL signals and decode all of them at once.\nOff: one decoder on the tuned frequency.");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Look across the whole picture for stations and play any of them.\nOff: only the tuned frequency.");
         if (ms.useMulti()) {
             ImGui::SameLine(0, 14); ImGui::SetNextItemWidth(90);
-            ImGui::InputInt("Max stations", &ms.multiMax, 1, 1);
+            ImGui::InputInt("Most stations", &ms.multiMax, 1, 1);
             ms.multiMax = std::max(1, std::min(8, ms.multiMax));
             ImGui::SameLine(0, 14);
-            ImGui::Checkbox("Monitor all", &ms.multiMonitorAll);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Also play the other stations, quieter. The selected one stays loud.");
+            ImGui::Checkbox("Hear all", &ms.multiMonitorAll);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Also play the other stations, quieter.");
             if (r.multi) {
                 ImGui::SameLine(0, 14);
-                ImGui::TextDisabled("CPU %.0f%%  %d decoders", r.multi->cpuLoad() * 100.0, r.multi->activeDecoders());
+                ImGui::TextDisabled("Load %.0f%%", r.multi->cpuLoad() * 100.0);
             }
         }
     }
@@ -383,16 +386,16 @@ void drawRxPanel(kaalapp::AppState& a) {
     // status strip
     ImGui::Text("%s", states[stIdx]);
     ImGui::SameLine(0, 16); ImGui::TextDisabled("SNR"); ImGui::SameLine(); ImGui::Text("%.1f dB", (double)s.snrDb);
-    ImGui::SameLine(0, 16); ImGui::TextDisabled("CFO"); ImGui::SameLine(); ImGui::Text("%+.0f Hz", s.cfoHz);
-    ImGui::SameLine(0, 16); ImGui::TextDisabled("frames"); ImGui::SameLine(); ImGui::Text("%llu ok, %llu bad", (unsigned long long)s.framesOk, (unsigned long long)s.framesBad);
+    ImGui::SameLine(0, 16); ImGui::TextDisabled("Offset"); ImGui::SameLine(); ImGui::Text("%+.0f Hz", s.cfoHz);
+    ImGui::SameLine(0, 16); ImGui::TextDisabled("Frames"); ImGui::SameLine(); ImGui::Text("%llu ok, %llu bad", (unsigned long long)s.framesOk, (unsigned long long)s.framesBad);
     if (!s.summary.empty()) { ImGui::SameLine(0, 16); ImGui::TextDisabled("%s", s.summary.c_str()); }
     ImGui::SetNextItemWidth(130);
-    if (ImGui::InputInt("Slot", &r.slot, 1, 1)) {
+    if (ImGui::InputInt("Channel", &r.slot, 1, 1)) {
         const int n = std::max(1, r.in.decoder().slotCount());
         r.slot = std::max(-1, std::min(n - 1, r.slot));
         if (on) r.in.decoder().setPlaySlot(r.slot);
     }
-    ImGui::SameLine(); ImGui::TextDisabled("(-1: the first voice slot)");
+    ImGui::SameLine(); ImGui::TextDisabled("(-1: the first voice channel)");
     for (const auto& k : r.slots) {
         ImGui::SameLine(0, 14);
         ImGui::Text("[%d] %s %s%s%s", k.index, k.profile.c_str(), k.talker.c_str(), k.voice ? " voice" : "", k.playing ? " playing" : "");

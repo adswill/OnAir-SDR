@@ -154,7 +154,7 @@ void setPicture(const unsigned char* rgba, int w, int h) {
 
 void drawKaalmRx(AppState& a) {
     Ui& u = U();
-    if (!u.rx) { ImGui::TextDisabled("KAAL-M: not connected"); return; }
+    if (!u.rx) { ImGui::TextDisabled("Not connected"); return; }
     KaalmRx& rx = *u.rx;
     const KaalmRxView v = rx.view();
     ImGui::BeginChild("##kmbody", ImVec2(0, std::max(300.f, ImGui::GetContentRegionAvail().y)), ImGuiChildFlags_None);
@@ -167,8 +167,7 @@ void drawKaalmRx(AppState& a) {
         ImGui::Dummy(ImVec2(18, ImGui::GetFrameHeight()));
         ImGui::SameLine();
         ImGui::Text("%s", v.locked ? "Locked" : "Searching");
-        ImGui::SameLine(0, 16); ImGui::TextDisabled("Profile"); ImGui::SameLine(); ImGui::Text("%s", v.profileText.c_str());
-        ImGui::SameLine(0, 16); ImGui::TextDisabled("SNR"); ImGui::SameLine(); ImGui::Text("%.1f dB", (double)v.snrDb);
+                ImGui::SameLine(0, 16); ImGui::TextDisabled("SNR"); ImGui::SameLine(); ImGui::Text("%.1f dB", (double)v.snrDb);
         ImGui::SameLine(0, 16); ImGui::TextDisabled("CPU"); ImGui::SameLine();
         ImGui::ProgressBar(std::min(1.f, v.cpu), ImVec2(70, ImGui::GetTextLineHeight()), "");
         ImGui::SameLine(); ImGui::Text("%.0f%%", (double)v.cpu * 100.0);
@@ -179,7 +178,7 @@ void drawKaalmRx(AppState& a) {
         static int cur = 0;
         const auto& all = dect2::kaalm::allProfiles();
         ImGui::SetNextItemWidth(190);
-        if (ImGui::BeginCombo("Broadcast profile", dect2::kaalm::profileById(all[(size_t)cur]).name)) {
+        if (ImGui::BeginCombo("Quality of the broadcast", dect2::kaalm::profileById(all[(size_t)cur]).name)) {
             for (size_t i = 0; i < all.size(); i++)
                 if (ImGui::Selectable(dect2::kaalm::profileById(all[i]).name, (int)i == cur)) { cur = (int)i; rx.setProfile(all[i]); }
             ImGui::EndCombo();
@@ -188,19 +187,19 @@ void drawKaalmRx(AppState& a) {
     // audio quality: three layer bars
     {
         const int ok = v.audioLayersOk, tot = std::max(1, v.audioLayersTotal);
-        ImGui::TextDisabled("Audio quality");
+        ImGui::TextDisabled("Quality");
         ImGui::SameLine(0, 10);
         ImGui::TextUnformatted(v.quality.c_str());
         ImGui::SameLine(0, 20);
-        indicator("Base", kGreen(), ok >= 1);
+        indicator("Mono", kGreen(), ok >= 1);
         ImGui::SameLine(0, 14); indicator("Stereo", kGreen(), ok >= 2);
-        ImGui::SameLine(0, 14); indicator("Enhancement", kGreen(), ok >= tot && ok > 0);
+        ImGui::SameLine(0, 14); indicator("Full quality", kGreen(), ok >= tot && ok > 0);
     }
     ImGui::TextDisabled("Frames");
-    ImGui::SameLine(); ImGui::Text("%llu received, %llu lost", (unsigned long long)v.superframes, (unsigned long long)v.lostSuperframes);
-    ImGui::SameLine(0, 16); ImGui::TextDisabled("Concealed");
+    ImGui::SameLine(); ImGui::Text("%llu good, %llu lost", (unsigned long long)v.superframes, (unsigned long long)v.lostSuperframes);
+    ImGui::SameLine(0, 16); ImGui::TextDisabled("Repaired");
     ImGui::SameLine(); ImGui::Text("%llu", (unsigned long long)v.groupsConcealed);
-    ImGui::SameLine(0, 16); ImGui::TextDisabled("Frame errors");
+    ImGui::SameLine(0, 16); ImGui::TextDisabled("Errors");
     ImGui::SameLine(); ImGui::Text("%llu", (unsigned long long)v.frameErrors);
     ImGui::Separator();
 
@@ -218,7 +217,7 @@ void drawKaalmRx(AppState& a) {
             if (i + 1 < v.slots) ImGui::SameLine(0, 20);
         }
         const KaalmSlotView* si = v.selected >= 0 && v.selected < v.slots ? &v.slotInfo[(size_t)v.selected] : nullptr;
-        field("Service", si ? si->name : std::string());
+        field("Name", si ? si->name : std::string());
         field("Station", v.stationName);
         field("Callsign", v.callsign.empty() && si ? si->callsign : v.callsign);
         field("Now playing", v.nowPlaying);
@@ -266,7 +265,7 @@ void drawKaalmRx(AppState& a) {
     ImGui::SameLine(0, 16);
     {
         bool rec = v.recording || u.recDirSet == "on";
-        if (ImGui::Checkbox("Record to WAV", &rec)) {
+        if (ImGui::Checkbox("Record", &rec)) {
             if (rec) {
                 const std::string dir = configDir() + "/recordings";
                 std::error_code ec;
