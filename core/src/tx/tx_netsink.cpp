@@ -112,6 +112,7 @@ public:
     }
     bool retune(const TxTune& t, std::string&) override { centre_ = txRadioHz(t); return true; }   // the next packets carry the new centre (UDP; TCP keeps the one it started with)
     void close() override {
+        if (sock_ != kBadSock && cfg_.toListener) endStream();
         if (sock_ != kBadSock) { sockClose(sock_); sock_ = kBadSock; }
         tcp_.reset();
     }
@@ -121,6 +122,21 @@ public:
     bool basebandOnly() const override { return true; }
     bool anyRate() const override { return cfg_.toListener; }
 private:
+    // The program on the other end keeps what it has already been given and may go on sending it (or hold its last block) after the stream ends, so the
+    // last thing it holds must be silence: a short run of zeros that fits in the socket, then a clean end of the stream (never waits more than 100 ms)
+    void endStream() {
+        const size_t n = (size_t)std::max(4096.0, std::min(32768.0, rate_ * 0.25));
+        const std::vector<cf32> zeros(n, cf32(0.f, 0.f));
+        const char* p = (const char*)zeros.data();
+        size_t left = n * sizeof(cf32);
+        for (int waited = 0; left > 0 && waited < 100;) {
+            const long long r = sockSend(sock_, p, left);
+            if (r > 0) { p += r; left -= (size_t)r; continue; }
+            sockWait(sock_, true, 10);
+            waited += 10;
+        }
+        sockShutdown(sock_);
+    }
     // all the bytes, or false: the program is gone, or took nothing for two seconds (never blocks Stop for longer)
     bool sendBare(const char* p, size_t n) {
         int waited = 0;
