@@ -207,7 +207,7 @@ void KaalmTxController::fail(const std::string& why) {
 }
 
 void KaalmTxController::setSlotGuide(int slot, const dect2::kaalm::GuideSchedule& g) {
-    if (slot < 0 || slot > 1) return;
+    if (slot < 0 || slot > 7) return;
     std::lock_guard<std::mutex> l(mu_);
     guide_[slot] = g;
 }

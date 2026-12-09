@@ -141,7 +141,7 @@ private:
     mutable std::mutex mu_;
     std::string status_ = "stopped", err_;
     std::vector<dect2::kaalm::Picture> pics_;
-    dect2::kaalm::GuideSchedule guide_[2];
+    dect2::kaalm::GuideSchedule guide_[8];   // one per station (kKaalmMaxUiStations)
     std::atomic<uint64_t> carouselSf_{0}, startSf_{0};
     std::vector<Segment> queue_;   // at most 2
     std::condition_variable cv_;

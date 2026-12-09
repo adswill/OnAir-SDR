@@ -103,7 +103,7 @@ struct AutoReceiver::Impl {
     Impl() {
         voice = dect2::makeKaalVoiceDecoder();
         for (ProfileId id : kLegacy) { Music m; m.id = id; m.rx = std::make_unique<KaalmRx>(id); music.push_back(std::move(m)); }
-        for (int st = 1; st <= 2; st++)
+        for (int st = 1; st <= dect2::kaalm::kMaxVariantStations; st++)
             for (ProfileId id : dect2::kaalm::profileList(st)) { Music m; m.id = id; m.variant = true; music.push_back(std::move(m)); }
         lockedFor.assign(music.size() + 1, 0.0);
         det.configure(inRate);
