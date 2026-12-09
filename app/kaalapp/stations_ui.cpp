@@ -76,7 +76,7 @@ StripOut drawStrip(const std::vector<kaalapp::StationView>& v, kaalapp::MultiKaa
         dl->AddRectFilled(c, e, s.selected ? IM_COL32(30, 40, 62, 255) : IM_COL32(22, 25, 34, 255), 6.f);
         dl->AddRect(c, e, s.selected ? IM_COL32(110, 170, 255, 255) : IM_COL32(60, 66, 84, 255), 6.f, 0, s.selected ? 2.f : 1.f);
         dl->AddRectFilled(ImVec2(c.x, c.y + 8), ImVec2(c.x + 3, e.y - 8), lockCol);
-        if (s.warm) dl->AddCircleFilled(ImVec2(e.x - 10, c.y + 10), 4.f, IM_COL32(110, 230, 140, 255));   // warm: a switch to it is heard at once   // the lock colour: blue searching, green locked
+        if (s.warm) dl->AddCircleFilled(ImVec2(e.x - 10, c.y + 10), 4.f, stateColor(2, 255));   // warm: a switch to it is heard at once   // the lock colour: blue searching, green locked
         // click anywhere on the card to listen to it (the buttons are on top)
         ImGui::SetCursorScreenPos(c);
         if (ImGui::InvisibleButton("card", ImVec2(kCardW, kCardH))) out.listenId = s.id;
