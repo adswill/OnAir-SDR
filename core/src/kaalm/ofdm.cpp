@@ -227,7 +227,7 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
 std::vector<cf> OfdmReceiver::symbolBins(const std::vector<cf>& z, int symStart, double cfoHz) const {
     const OfdmConfig& c = L_.cfg();
     const int N = c.fftSize, K = c.numCarriers;
-    const int w0 = symStart + c.cpLen / 2;   // FFT window: the middle of the cyclic prefix, so an echo of up to cpLen samples stays ISI free once the tracker centres the delay spread
+    const int w0 = symStart + c.cpLen / 4;   // FFT window: inside the cyclic prefix, a quarter in (the middle position cost AWGN base-layer margin at 14 dB)
     std::vector<cf> a(N, cf(0, 0));
     const double dphi = -2 * kPi * cfoHz / c.fs;
     for (int i = 0; i < N; i++) {
@@ -383,8 +383,8 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         cfoHz += resid;   // second pass with the corrected offset
     }
     fr.residualCfoHz = resid;
-    // The window starts cpLen - cpLen / 2 samples before the useful part, which shows up as a constant slope: not a timing error.
-    fr.timingSamples = -theta * c.fftSize / (2 * kPi) - (double)(c.cpLen - c.cpLen / 2);
+    // The window starts cpLen - cpLen / 4 samples before the useful part, which shows up as a constant slope: not a timing error.
+    fr.timingSamples = -theta * c.fftSize / (2 * kPi) - (double)(c.cpLen - c.cpLen / 4);
 
     // frequency interpolation and equalisation
     std::vector<std::vector<cf>> H(T + 1, std::vector<cf>(K));
