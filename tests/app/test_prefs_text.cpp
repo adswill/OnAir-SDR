@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // settings.conf text format: values with line breaks, Windows paths, checked writes, cut files (app/platform/prefs_text.h, #360).
-#include "platform/prefs_text.h"
+#include "../../app/platform/prefs_text.h"
 #include <cstdio>
 #include <filesystem>
 #include <string>

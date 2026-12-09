@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The fine-frequency snap of Auto setup (app/ui/kit/mode_actions_logic.h).
-#include "ui/kit/mode_actions_logic.h"
+#include "../../app/ui/kit/mode_actions_logic.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>

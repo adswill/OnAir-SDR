@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Order of the merged CJK fonts by interface language (app/platform/cjk_order.h).
-#include "platform/cjk_order.h"
+#include "../../app/platform/cjk_order.h"
 #include <cstdio>
 
 namespace {
