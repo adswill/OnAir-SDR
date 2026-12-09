@@ -223,9 +223,9 @@ int main(int argc, char** argv) {
         CHECK(r.profile.find(rt) != std::string::npos && r.profile.find("kHz wide") != std::string::npos, "%s: profile text '%s'", n, r.profile.c_str());
     }
     if (!explore) { txPath(strong, "72 strong"); if (pw.available) txPath(weak, "72 weak"); }
-    // a signal wider than the input rate: the 72 kbit/s weak signal (63 kHz) seen by a radio that shows 70 kHz fills the span, no candidate fits, the status says so in plain words
+    // a signal wider than the input rate: the 72 kbit/s weak signal (63 kHz) seen by a radio that shows only 48 kHz fills the span, no candidate fits, the status says so in plain words
     if (!explore) {
-        const double narrow = 70000;
+        const double narrow = 48000;
         const std::vector<cf32> q = makeIq(weak, needFor(weak) + 10, 0, 0, 12, narrow);
         kaalapp::AutoReceiver rx;
         rx.setSilent(true);
@@ -236,9 +236,9 @@ int main(int argc, char** argv) {
             said = said || rx.view().status.find("wider than this radio can show") != std::string::npos;
         }
         const kaalapp::AutoView v = rx.view();
-        printf("wide signal at %.0f Hz input: status '%s', kind %d\n", narrow, v.status.c_str(), (int)v.kind);
+        printf("wide signal at %.0f Hz input: status '%s', kind %d, detected width %.0f Hz, candidates %zu\n", narrow, v.status.c_str(), (int)v.kind, v.detectedWidthHz, rx.detectorCandidates().size());
         CHECK(said, "a signal wider than the input rate: status '%s'", v.status.c_str());
-        CHECK(v.kind == kaalapp::AutoKind::Searching, "a signal the radio cannot show is not locked");
+        CHECK(v.status.find("48 kHz") != std::string::npos && v.kind == kaalapp::AutoKind::Searching, "the status names the radio span and nothing is locked: '%s'", v.status.c_str());
     }
     // the Transmit page's many-station rows at their measured threshold + 6.5 dB input SNR: 16 kbit/s strong x 2..5, 16 kbit/s weak x 3, 24 kbit/s x 2, 32 kbit/s x 2 and x 4 (full=1; two by default)
     struct Case { int kbps, n; SignalVariant v; };

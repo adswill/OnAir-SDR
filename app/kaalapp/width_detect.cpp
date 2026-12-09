@@ -60,7 +60,7 @@ struct CpStage {
 
     void init(int rate, double inRate) {
         fs = rate; N = (int)(2048LL * rate / 48000); L = (int)(256LL * rate / 48000); T = N + L;
-        on = (inRate >= rate * 0.999 || rate <= 1.6 * inRate) && rs.configure(inRate, (double)rate);   // a class just above the input rate (384 kHz from a 250 kHz tuner) is tested on the up-sampled signal
+        on = (inRate >= rate * 0.999 || rate <= 400000) && rs.configure(inRate, (double)rate);   // a class above the input rate (up to 384 kHz) is tested on the up-sampled signal: a signal clipped by a narrow radio still shows its cyclic prefix
         rs.reset();
         x.assign((size_t)(N + L), cf32(0, 0));
         pos = 0; S = {0, 0}; E = 0;
@@ -197,7 +197,10 @@ struct WidthDetector::Impl {
         }
         const std::vector<Run> rs = runs();
         if (!rs.empty()) { r.widthHz = rs[0].hi - rs[0].lo; r.centreHz = 0.5 * (rs[0].hi + rs[0].lo); r.fillsSpan = r.widthHz >= kFillsSpan * inRate; }
-        if (std::any_of(r.classFound, r.classFound + kClasses, [](bool b) { return b; })) {
+        const bool anyClass = std::any_of(r.classFound, r.classFound + kClasses, [](bool b) { return b; });
+        // a signal that fills the span leaves no noise floor to measure its edges against: the cyclic prefix still shows it, and no band can be bounded
+        if (anyClass && rs.empty()) r.fillsSpan = true;
+        if (anyClass) {
             for (const Run& u : rs)
                 for (ProfileId id : WidthDetector::match(u.hi - u.lo, r.classFound, 8))
                     if (std::find(r.candidates.begin(), r.candidates.end(), id) == r.candidates.end()) r.candidates.push_back(id);
