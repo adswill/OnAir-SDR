@@ -41,12 +41,17 @@ void Atsc3Rx::start() {
         sync_.reset(new Atsc3Sync(rate_, rx_.get()));
     }
     sync_->setThreads(std::max(2, std::min(4, (int)std::thread::hardware_concurrency() / 2)));
-    if (allPlps_) rx_->setDecodeAllPlps(true);
-    if (guideOnly_) rx_->setGuideOnly(true);
-    else if (want_ >= 0) rx_->selectService(want_); else rx_->setAutoSelect(true);
+    if (decodeAll_) rx_->setDecodeAllPlps(true);
+    if (guideOnly_) {
+        rx_->setGuideOnly(true);   // no service is selected: the scan only wants the list and the guide
+    } else {
+        const int wanted = want_;
+        if (wanted >= 0) rx_->selectService(wanted);
+        else rx_->setAutoSelect(true);
+    }
     stop_ = false;
     queued_ = 0;
-    lost_ = 0;
+    lostPending_ = 0;
     q_.clear();
     busySec_ = 0; signalSec_ = 0; lastFrameWall_ = 0; lastFrames_ = 0; tsBytes_ = 0;
     { std::lock_guard<std::mutex> lk(tmu_); tel_ = Atsc3Telemetry(); }
@@ -78,21 +83,27 @@ void Atsc3Rx::feed(const cf32* x, size_t n) {
     DECT2_STAGE("a3.input");
     std::unique_lock<std::mutex> lk(mu_);
     if (blocking_) {
-        const size_t cap = (size_t)(rate_ * 1.5);   // a second and a half of samples may wait
+        const size_t cap = (size_t)(rate_ * 1.5);   // a recording waits when more than a second and a half is queued
         while (queued_ > cap && !stop_) cvSpace_.wait_for(lk, std::chrono::milliseconds(20));
         if (stop_) return;
-    } else if (const size_t cap = (size_t)(rate_ * std::max(0.5, queueSec_.load())); queued_ + n > cap && !q_.empty()) {
-        // Behind by more than the queue holds: the oldest samples go in one piece, down to a quarter of the queue, not a block at a time.
-        // Every dropped block cut a frame, a cut frame decodes to nothing at the full cost of its LDPC words, and the decoder fell further
-        // behind until nothing decoded. One gap costs the frames it covers: the synchroniser is told how many samples are missing,
-        // goes straight to the next bootstrap and restarts the time interleavers.
-        size_t lost = 0;
-        long blocks = 0;
-        while (!q_.empty() && queued_ + n > cap / 4) { lost += q_.front().size(); queued_ -= q_.front().size(); q_.pop_front(); blocks++; }
-        lost_ += lost;
-        dropped_ += blocks;
-        droppedSec_ = droppedSec_ + (double)lost / rate_;
-        DIAG_EVERY(294979, 10.0, "The ATSC 3.0 decoder fell %.1f s behind the incoming samples, so %.1f s of signal were dropped (%.1f s so far) and decoding goes on from the next frame.", (double)(queued_ + lost) / rate_, (double)lost / rate_, droppedSec_.load());
+    } else {
+        // live: more than the queue holds drops the oldest blocks in one go, down to a quarter of it. One large gap ruins one frame; many small
+        // cuts would ruin one each.
+        const size_t cap = (size_t)(rate_ * std::max(0.5, queueSeconds_));
+        if (queued_ + n > cap && !q_.empty()) {
+            size_t lostNow = 0;
+            long blocks = 0;
+            while (!q_.empty() && queued_ + n > cap / 4) {
+                lostNow += q_.front().size();
+                queued_ -= q_.front().size();
+                q_.pop_front();
+                blocks++;
+            }
+            lostPending_ += lostNow;
+            dropped_ += blocks;
+            droppedSec_ = droppedSec_ + (double)lostNow / rate_;
+            DIAG_EVERY(294979, 10.0, "The ATSC 3.0 decoder is behind the radio, so %ld blocks (%.2f s of signal) were dropped from its input queue.", blocks, (double)lostNow / rate_);
+        }
     }
     q_.emplace_back(x, x + n);
     queued_ += n;
@@ -108,24 +119,29 @@ void Atsc3Rx::selectService(int id) {
 }
 
 void Atsc3Rx::setDecodeAllPlps(bool on) {
-    allPlps_ = on;
+    decodeAll_ = on;
     std::lock_guard<std::mutex> lk(rxMu_);
     if (rx_ && useHook_) useHook_();
     if (rx_) rx_->setDecodeAllPlps(on);
 }
 
 void Atsc3Rx::autoSelect() {
-    if (!rx_ || guideOnly_ || rx_->selectedService() >= 0) return;
+    if (guideOnly_ || !rx_ || want_ >= 0 || rx_->selectedService() >= 0) return;
     for (auto& s : rx_->services()) {
-        if (s.category == 1 && !s.hidden && (s.slsProtocol == 1 || s.slsProtocol == 2)) { rx_->selectServiceIfNone(s.serviceId); return; }
+        if (s.category == 1 && !s.hidden && (s.slsProtocol == 1 || s.slsProtocol == 2)) {
+            rx_->selectService(s.serviceId);
+            break;
+        }
     }
 }
 
 void Atsc3Rx::worker() {
     DenormalsOff ftz;   // x86: no microcode assists on denormal values (nothing elsewhere)
-    double lastTel = 0, lastGuide = 0;
-    size_t guideFragments = 0;
+    double lastTel = 0;
+    // the guide as last built: rebuilding copies every event, so it waits for new fragments
     std::shared_ptr<const std::map<int, std::vector<EpgEvent>>> guide;
+    size_t guideFrags = 0;
+    double guideAt = -1e9;
     while (!stop_) {
         std::vector<cf32> blk;
         bool have = false;
@@ -138,8 +154,8 @@ void Atsc3Rx::worker() {
                 blk = std::move(q_.front());
                 q_.pop_front();
                 queued_ -= blk.size();
-                lost = lost_;   // dropped between the block taken last and this one
-                lost_ = 0;
+                lost = lostPending_;   // goes to the synchroniser with the block that follows the gap
+                lostPending_ = 0;
                 have = true;
                 cvSpace_.notify_all();
             }
@@ -178,19 +194,17 @@ void Atsc3Rx::worker() {
             t.selected = rx_->selectedService();
             t.serviceReady = rx_->serviceReady();
             t.frame = rx_->frameInfo();
-            {   // joining the guide's fragments costs more than the rest of the telemetry: only when fragments came, and at once when it is whole
-                const size_t nf = rx_->guideFragments();
-                const bool whole = nf > 0 && rx_->guideComplete();
-                if (nf != guideFragments && (whole || now - lastGuide > 1.0)) {
-                    lastGuide = now;
-                    guideFragments = nf;
-                    auto g = std::make_shared<std::map<int, std::vector<EpgEvent>>>(rx_->guide());
-                    if (!g->empty()) guide = std::move(g);
-                }
-                t.guide = guide;
-                t.guideFragments = nf;
-                t.guideComplete = whole && nf == guideFragments && guide;
+            const size_t frags = rx_->guideFragments();
+            const bool complete = rx_->guideComplete();
+            if (frags != guideFrags && (complete || now - guideAt > 1.0)) {
+                auto g = rx_->guide();
+                guideFrags = frags;
+                guideAt = now;
+                if (!g.empty()) guide = std::make_shared<const std::map<int, std::vector<EpgEvent>>>(std::move(g));
             }
+            t.guide = guide;
+            t.guideFragments = frags;
+            t.guideComplete = complete && frags > 0 && frags == guideFrags && guide;
             t.bsid = rx_->bsid();
             t.tsBytes = tsBytes_;
             t.droppedBlocks = dropped_;
