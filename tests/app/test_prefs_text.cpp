@@ -1,54 +1,58 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The values of settings.conf on Linux and Windows (app/platform/prefs_text.h, #360): a value with line breaks comes back whole,
-// and a file from before the escapes is read as it is.
-#include "../../app/platform/prefs_text.h"
+// settings.conf text format: values with line breaks, Windows paths, checked writes, cut files (app/platform/prefs_text.h, #360).
+#include "platform/prefs_text.h"
 #include <cstdio>
 #include <filesystem>
 #include <string>
 
-static int failures = 0;
-#define CHECK(c, msg) do { if (!(c)) { failures++; std::printf("FAIL: %s\n", msg); } } while (0)
-
-// what one line of the file holds after a save and a read
-static std::string roundTrip(const std::string& v) { return prefstext::fromFile(prefstext::escape(v), prefstext::kFormat); }
+namespace {
+int failures = 0;
+void check(bool ok, const char* what) {
+    if (!ok) { std::printf("FAIL: %s\n", what); failures++; }
+}
+std::string roundTrip(const std::string& v) { return prefstext::fromFile(prefstext::escape(v), 2); }
+}
 
 int main() {
     using namespace prefstext;
-    // the mesh channel keys: protocol<TAB>name<TAB>secret, one a line (app/mesh/mesh_settings_ui.cpp)
-    const std::string keys = "2\t#norniron\t8b3387e9c5cdea6ac9e5edbaa115cd72\n2\t#test\tabcdef0123456789abcdef0123456789\n1\tSC\tAQ==\n";
-    CHECK(escape(keys).find('\n') == std::string::npos, "an escaped value is one line");
-    CHECK(roundTrip(keys) == keys, "three keys come back as three keys");
-    // the FM scan list: fields split by '|', stations by line breaks (app/state/prefs.cpp)
-    const std::string fm = "100.900|Radio CBN|News|31.2|1|1|C2A1|0|Ola|\n104.500|Atlantida|Pop|28|1|1|C3B2|1||Atl\n";
-    CHECK(roundTrip(fm) == fm, "the FM stations keep their '|' and their lines");
-    // Windows paths and backslashes
-    const std::string path = "C:\\Users\\me\\Recordings\\new\\rtl";
-    CHECK(roundTrip(path) == path, "a Windows path comes back as it was");
-    CHECK(escape(path).find("\\\\n") != std::string::npos, "its \\n is not taken for a line break");
-    CHECK(roundTrip("ends with \\") == "ends with \\", "a trailing backslash");
-    CHECK(roundTrip("\r\n\\\\") == "\r\n\\\\", "CR, LF and two backslashes");
-    CHECK(roundTrip("") == "", "an empty value");
-    CHECK(escape("plain text; a=b|c") == "plain text; a=b|c", "a plain value is written as it is");
-    // a file from before the escapes: no settingsFormat line
-    CHECK(fromFile(path, 0) == path, "an old file's Windows path keeps its single backslashes");
-    CHECK(fromFile("a\\nb", 0) == "a\\nb", "an old file is not unescaped");
-    // a hand edit with an escape that is not one of ours
-    CHECK(unescape("tab\\there") == "tab\\there", "an unknown escape is kept");
-    // 5.2: a full disk or a cut file must not replace the settings
-    {
-        const std::filesystem::path d = std::filesystem::temp_directory_path() / "onair_prefs_a1";
-        std::filesystem::create_directories(d);
-        CHECK(writeChecked(d / "ok.conf", "a=1\n"), "a normal write succeeds");
-        CHECK(!writeChecked(d, "a=1\n"), "a write that cannot happen is reported");
-        if (std::filesystem::exists("/dev/full")) CHECK(!writeChecked("/dev/full", std::string(1 << 20, 'x')), "a full disk is reported");
-        std::filesystem::remove_all(d);
-        const std::string full = std::string(kFormatKey) + "=2\na=1\n" + kEndKey + "=1\n";
-        CHECK(complete(full) && complete(full.substr(0, full.size() - 3)) == false, "a file cut before its end line is not complete");
-        CHECK(complete("a=1\nb=2\n"), "an older file without a format line is read");
-        CHECK(stripCR("key=val\r") == "key=val", "CR is stripped");
+    // three mesh channel keys, one line each: they come back whole and the escaped form is a single line
+    for (const char* v : {"proto\tname one\tsecret1\nproto\tname two\tsecret2\nproto\tname three\tsecret3",
+                          "88.0|99.0|a\nb|c\n1|2|x"}) {
+        check(roundTrip(v) == v, "multi-line value round trip");
+        check(escape(v).find('\n') == std::string::npos, "escaped form has no line feed");
     }
-    std::puts(failures ? "FAILED" : "prefs_text ok");
-    return failures ? 1 : 0;
+    const std::string path = "C:\\Users\\me\\Recordings\\new\\rtl";
+    check(roundTrip(path) == path, "windows path round trip");
+    check(escape(path).find("\\\\n") != std::string::npos, "\\new is not a line break");
+    for (const char* v : {"ends with \\", "\r\n\\\\", "", "plain text; a=b|c"})
+        check(roundTrip(v) == v, "edge value round trip");
+    check(escape("plain text; a=b|c") == "plain text; a=b|c", "plain text unchanged");
+    check(fromFile(path, 0) == path, "old format keeps backslashes");
+    check(fromFile("a\\nb", 0) == "a\\nb", "old format keeps \\n");
+    check(unescape("tab\\there") == "tab\\there", "unknown escape kept");
+
+    const auto dir = std::filesystem::temp_directory_path() / "onair_prefs_a1";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    check(writeChecked(dir / "ok.conf", "key=value\n"), "write into a temp folder");
+    std::string back;
+    check(readText(dir / "ok.conf", back) && back == "key=value\n", "read back");
+    check(!writeChecked(dir, "x"), "writing to a folder fails");
+    check(!readText(dir / "missing.conf", back), "missing file does not read");
+    if (std::filesystem::exists("/dev/full"))
+        check(!writeChecked("/dev/full", std::string(1 << 20, 'x')), "full disk is reported");
+    std::filesystem::remove_all(dir, ec);
+
+    const std::string whole = std::string(kFormatKey) + "=2\na=b\n" + kEndKey + "=1\n";
+    check(complete(whole), "whole new file is complete");
+    check(!complete(whole.substr(0, whole.size() - 3)), "cut file is incomplete");
+    check(complete("a=b\nc=d\n"), "old file is complete");
+    check(!complete(std::string(kFormatKey) + "=2\n" + std::string(1, '\0')), "NUL byte is incomplete");
+    check(stripCR("key=val\r") == "key=val", "stripCR");
+
+    if (failures) return 1;
+    std::printf("prefs_text ok\n");
+    return 0;
 }
