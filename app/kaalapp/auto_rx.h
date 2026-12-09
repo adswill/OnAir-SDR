@@ -58,6 +58,9 @@ public:
     void setRatedTap(std::function<void(const int16_t*, size_t, int)> cb);
     void setRecordDir(const std::string& dir);
     void setRecording(bool on);
+    // Async mode: every music receiver decodes its superframes on its own worker thread (see KaalmRx::setAsync); flush() waits for the queued ones.
+    void setAsync(bool on);
+    void flush();
     AutoView view() const;
     // Stream time (seconds of IQ since the last reset) of the first audio / first audible audio the picked receiver delivered; -1 until then.
     double firstAudioSec() const;

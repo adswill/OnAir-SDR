@@ -12,9 +12,12 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
 #include <ctime>
+#include <deque>
 #include <mutex>
+#include <thread>
 
 namespace kaalapp {
 
@@ -132,13 +135,39 @@ struct KaalmRx::Impl {
     std::vector<float> tmp, held;
     int heldCh = 0;
     bool goodSeen = false;
+    // async mode: feed() queues blocks, the worker runs feedNow() on them
+    struct Block { std::vector<dect2::cf32> iq; double retune = 0; bool isRetune = false; };
+    std::mutex qmu;
+    std::condition_variable qcv, qdone;
+    std::deque<Block> queue;
+    size_t queuedSamples = 0;
+    bool busy = false, stopWorker = false;
+    std::thread worker;
+    std::atomic<bool> async{false};
+    std::atomic<uint64_t> drops{0};
 
     explicit Impl(ProfileId id) : profile(id) { build(); }
+    ~Impl() { stopAsync(); }
+    void stopAsync() {
+        if (!worker.joinable()) return;
+        { std::lock_guard<std::mutex> lk(qmu); stopWorker = true; }
+        qcv.notify_all();
+        worker.join();
+        async = false;
+    }
+    void run(KaalmRx* self);
+    void feedNow(const dect2::cf32* iq, size_t n);   // the blocking receive of one block (the whole of feed() in inline mode)
+    std::atomic<double> chanHz{20000.0};
     void build() {
         eng.reset(new Engine(profile));
         const auto& p = eng->profile();
+<<<<<<< HEAD
         v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = needBaseDb(p); v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.widthHz(); v.sampleRateHz = p.sampleRate; v.slots = p.slots; v.speech = p.autoLayers;
         v.needDb = p.baseThresholdDb > 0 ? p.baseThresholdDb : needBaseDb(p);
+=======
+        chanHz = p.channelHz();
+        v.profileName = p.name; v.profileText = profileText(p); v.bandwidthHz = p.channelHz(); v.slots = p.slots; v.speech = p.autoLayers;
+>>>>>>> pub/kaalapp-perf2
         v.audioLayersTotal = p.audioLayers; v.slotInfo.assign((size_t)p.slots, KaalmSlotView());
         v.pictures.clear(); v.pictureSeq++; picCount = 0; appliedSlot = -1;
         fedSec = 0; firstAudio = -1; firstAudible = -1; lastAudible = -1; loggedLock = loggedGood = loggedIq = false; goodSeen = false; held.clear();
@@ -244,7 +273,18 @@ KaalmRx::KaalmRx(ProfileId id) : p_(new Impl(id)) { p_->rebuildResampler(); }
 KaalmRx::~KaalmRx() = default;
 
 void KaalmRx::configure(double r) { std::lock_guard<std::mutex> lk(p_->mu); p_->inRate = r; p_->rebuildResampler(); }
-void KaalmRx::retuned(double d) { std::lock_guard<std::mutex> lk(p_->mu); p_->pendingRetune += d; p_->retunePending = true; }
+void KaalmRx::retuned(double d) {
+    Impl& m = *p_;
+    if (m.async.load()) {   // in order with the queued blocks; a hard retune drops the ones of the old station
+        std::lock_guard<std::mutex> lk(m.qmu);
+        if (std::fabs(d) >= m.chanHz.load()) { m.queue.clear(); m.queuedSamples = 0; }
+        Impl::Block b; b.isRetune = true; b.retune = d;
+        m.queue.push_back(std::move(b));
+        m.qcv.notify_one();
+        return;
+    }
+    std::lock_guard<std::mutex> lk(m.mu); m.pendingRetune += d; m.retunePending = true;
+}
 void KaalmRx::reset() { std::lock_guard<std::mutex> lk(p_->mu); p_->resetWanted = true; }
 void KaalmRx::setPlaySlot(int s) { std::lock_guard<std::mutex> lk(p_->mu); p_->wantSlot = std::max(0, s); }
 void KaalmRx::setVolume(float v) { p_->volume = std::max(0.f, std::min(1.f, v)); }
@@ -259,12 +299,16 @@ void KaalmRx::setAudioTap(std::function<void(const int16_t*, size_t)> cb) { std:
 void KaalmRx::setProfile(ProfileId id) { std::lock_guard<std::mutex> lk(p_->mu); if (id != p_->profile) { p_->profile = id; p_->profileChanged = true; } }
 void KaalmRx::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; }
 void KaalmRx::setRecording(bool on) { p_->recWanted = on; }
+<<<<<<< HEAD
 KaalmRxView KaalmRx::view() const {
     std::lock_guard<std::mutex> lk(p_->mu);
     KaalmRxView v = p_->v;
     if (v.guide.valid) v.guide.advance(std::chrono::duration<double>(std::chrono::steady_clock::now() - p_->guideAt).count());   // between control blocks the clock runs on
     return v;
 }
+=======
+KaalmRxView KaalmRx::view() const { std::lock_guard<std::mutex> lk(p_->mu); KaalmRxView r = p_->v; r.decodeDrops = p_->drops.load(); return r; }
+>>>>>>> pub/kaalapp-perf2
 bool KaalmRx::streamLocked() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.locked; }
 bool KaalmRx::lockInfo(float& snr) const { std::lock_guard<std::mutex> lk(p_->mu); snr = p_->v.snrDb; return p_->v.locked && p_->goodSeen; }   // locked and a CRC-good superframe seen: a false sync on noise never counts
 int KaalmRx::slotCount() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.slots; }
@@ -290,8 +334,8 @@ bool KaalmRx::status(dect2::KaalDecoderStatus& o) {
     return true;
 }
 
-void KaalmRx::feed(const dect2::cf32* iq, size_t n) {
-    Impl& m = *p_;
+void KaalmRx::Impl::feedNow(const dect2::cf32* iq, size_t n) {
+    Impl& m = *this;
     int slot;
     {
         std::unique_lock<std::mutex> lk(m.mu);
@@ -326,6 +370,70 @@ void KaalmRx::feed(const dect2::cf32* iq, size_t n) {
     m.snapshot();
     { std::lock_guard<std::mutex> lk(m.mu); m.v.cpu = (float)m.cpuSmooth; }
     m.play(a, m.eng->channels());
+}
+
+
+// ---- async mode ----
+void KaalmRx::Impl::run(KaalmRx*) {
+    for (;;) {
+        Block b;
+        {
+            std::unique_lock<std::mutex> lk(qmu);
+            busy = false;
+            qdone.notify_all();
+            qcv.wait(lk, [&] { return stopWorker || !queue.empty(); });
+            if (queue.empty()) return;   // stop requested and nothing left
+            b = std::move(queue.front());
+            queue.pop_front();
+            if (!b.isRetune) queuedSamples -= b.iq.size();
+            busy = true;
+        }
+        if (b.isRetune) { std::lock_guard<std::mutex> lk(mu); pendingRetune += b.retune; retunePending = true; }
+        else feedNow(b.iq.data(), b.iq.size());
+    }
+}
+
+void KaalmRx::setAsync(bool on) {
+    Impl& m = *p_;
+    if (on) {
+        if (m.worker.joinable()) return;
+        { std::lock_guard<std::mutex> lk(m.qmu); m.stopWorker = false; }
+        m.async = true;
+        m.worker = std::thread([this] { p_->run(this); });
+        return;
+    }
+    if (!m.worker.joinable()) return;
+    flush();
+    m.stopAsync();
+}
+
+void KaalmRx::flush() {
+    Impl& m = *p_;
+    if (!m.worker.joinable()) return;
+    std::unique_lock<std::mutex> lk(m.qmu);
+    m.qdone.wait(lk, [&] { return m.queue.empty() && !m.busy; });
+}
+
+void KaalmRx::feed(const dect2::cf32* iq, size_t n) {
+    Impl& m = *p_;
+    if (!m.async.load()) { m.feedNow(iq, n); return; }
+    Impl::Block b;
+    b.iq.assign(iq, iq + n);
+    {
+        std::lock_guard<std::mutex> lk(m.qmu);
+        m.queue.push_back(std::move(b));
+        m.queuedSamples += n;
+        const size_t cap = (size_t)(12.0 * m.inRate);
+        while (m.queuedSamples > cap) {   // the worker lags by more than the limit: the oldest block goes (counted)
+            auto it = m.queue.begin();
+            while (it != m.queue.end() && it->isRetune) ++it;
+            if (it == m.queue.end()) break;
+            m.queuedSamples -= it->iq.size();
+            m.queue.erase(it);
+            m.drops++;
+        }
+    }
+    m.qcv.notify_one();
 }
 
 }  // namespace kaalapp

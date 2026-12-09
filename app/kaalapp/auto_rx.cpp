@@ -7,7 +7,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <condition_variable>
+#include <deque>
 #include <mutex>
+#include <thread>
 
 namespace kaalapp {
 
@@ -41,10 +44,48 @@ constexpr double kDropAfter = 30.0;    // a width-variant receiver that is not a
 constexpr double kFreezeAfter = 5.0;   // the shown receiver has held its lock this long: the variant receivers are not needed
 }  // namespace
 
+<<<<<<< HEAD
 // The music receivers: the ten old profiles run all the time (unchanged); the width variants get a receiver only while the detector names them
 // as candidates (cyclic-prefix peak at their sample-rate class plus a matching occupied width), so 26 variants never run in parallel.
+=======
+// Runs the voice decoder's feed() on its own thread in async mode (its frequency sweep takes ~100 ms): the blocks are queued in order, flush() waits for them.
+struct VoiceWorker {
+    std::mutex m;
+    std::condition_variable cv, idle;
+    std::deque<std::vector<dect2::cf32>> q;
+    size_t queued = 0, cap = 0;
+    bool busy = false, stop = false;
+    std::thread th;
+    void start(dect2::KaalDecoder* d, size_t capSamples) {
+        cap = capSamples;
+        th = std::thread([this, d] {
+            for (;;) {
+                std::vector<dect2::cf32> b;
+                {
+                    std::unique_lock<std::mutex> lk(m);
+                    busy = false; idle.notify_all();
+                    cv.wait(lk, [&] { return stop || !q.empty(); });
+                    if (q.empty()) return;
+                    b = std::move(q.front()); q.pop_front(); queued -= b.size(); busy = true;
+                }
+                d->feed(b.data(), b.size());
+            }
+        });
+    }
+    void push(const dect2::cf32* iq, size_t n) {
+        { std::lock_guard<std::mutex> lk(m); q.emplace_back(iq, iq + n); queued += n; while (queued > cap && q.size() > 1) { queued -= q.front().size(); q.pop_front(); } }
+        cv.notify_one();
+    }
+    void flush() { if (!th.joinable()) return; std::unique_lock<std::mutex> lk(m); idle.wait(lk, [&] { return q.empty() && !busy; }); }
+    void join() { if (!th.joinable()) return; { std::lock_guard<std::mutex> lk(m); stop = true; } cv.notify_all(); th.join(); }
+    ~VoiceWorker() { join(); }
+};
+
+>>>>>>> pub/kaalapp-perf2
 struct AutoReceiver::Impl {
     mutable std::mutex mu;
+    VoiceWorker vw;
+    bool async = false;
     std::unique_ptr<dect2::KaalDecoder> voice;
     struct Music { ProfileId id; bool variant = false; std::unique_ptr<KaalmRx> rx; double idleFor = 0; };
     std::vector<Music> music;               // legacy first, then every width variant (receiver null while not a candidate)
@@ -149,6 +190,7 @@ int AutoReceiver::choose(int active, const std::vector<Cand>& c, double lostFor,
 
 void AutoReceiver::configure(double r) {
     Impl& m = *p_;
+    m.vw.flush();
     std::lock_guard<std::mutex> lk(m.mu);
     m.inRate = r;
     m.voice->reset(); m.voice->configure(r);
@@ -157,6 +199,7 @@ void AutoReceiver::configure(double r) {
 }
 void AutoReceiver::reset() {
     Impl& m = *p_;
+    m.vw.flush();
     std::lock_guard<std::mutex> lk(m.mu);
     m.voice->reset();
     for (size_t i = 0; i < m.music.size(); i++) {
@@ -178,10 +221,16 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         act = m.active;
         steady = act >= 0 && m.lostFor == 0 && m.lockedFor[(size_t)act] >= kSteadyFor && std::fmod(m.streamSec, kProbePeriod) >= kProbeLen;
     }
+<<<<<<< HEAD
     if (!steady || act == 0) m.voice->feed(iq, n);
     m.det.feed(iq, n);
     for (size_t i = 0; i < m.music.size(); i++)
         if (m.music[i].rx && (!steady || act == (int)i + 1)) m.music[i].rx->feed(iq, n);
+=======
+    if (!steady || act == 0) { if (m.async) m.vw.push(iq, n); else m.voice->feed(iq, n); }
+    for (int i = 0; i < kMusic; i++)
+        if (!steady || act == i + 1) m.music[i]->feed(iq, n);
+>>>>>>> pub/kaalapp-perf2
     std::lock_guard<std::mutex> lk(m.mu);
     const double dt = (double)n / m.inRate;
     m.streamSec += dt;
@@ -300,8 +349,18 @@ double AutoReceiver::firstAudibleSec() const {
     for (auto& k : p_->music) if (k.rx) { const double t = k.rx->firstAudibleSec(); if (t >= 0 && (r < 0 || t < r)) r = t; }
     return r;
 }
+<<<<<<< HEAD
 int AutoReceiver::variantReceivers() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->variantReceivers(); }
 std::vector<dect2::kaalm::ProfileId> AutoReceiver::detectorCandidates() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->det.result().candidates; }
+=======
+void AutoReceiver::setAsync(bool on) {
+    Impl& m = *p_;
+    for (auto& k : m.music) k->setAsync(on);
+    if (on && !m.async) { m.async = true; m.vw.start(m.voice.get(), (size_t)(12.0 * m.inRate)); }
+    if (!on && m.async) { m.vw.join(); m.async = false; }
+}
+void AutoReceiver::flush() { p_->vw.flush(); for (auto& k : p_->music) k->flush(); }
+>>>>>>> pub/kaalapp-perf2
 AutoView AutoReceiver::view() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->last; }
 
 }  // namespace kaalapp

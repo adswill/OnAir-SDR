@@ -65,7 +65,7 @@ bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
     if (ms.useMulti()) {
         auto m = std::make_unique<kaalapp::MultiKaalDecoder>();
         r.multi = m.get();
-        m->setDecoderFactory([] { return std::make_unique<kaalapp::AutoReceiver>(); });
+        m->setDecoderFactory([] { auto d = std::make_unique<kaalapp::AutoReceiver>(); d->setAsync(true); return d; });
         std::shared_ptr<kaalapp::StationMixer> mx = m->mixer();
         kaalapp::SharedAudio::instance().setSource([mx](float* o, int n) { mx->pull(o, n); });
         r.in.setDecoder(std::move(m));
@@ -74,6 +74,7 @@ bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
     } else {
         kaalapp::SharedAudio::instance().setSource(nullptr);
         auto d = std::make_unique<kaalapp::AutoReceiver>();
+        d->setAsync(true);
         r.autoRx = d.get();
         r.in.setDecoder(std::move(d));
         r.cfg.sampleRate = dect2::KaalRtlConfig().sampleRate;

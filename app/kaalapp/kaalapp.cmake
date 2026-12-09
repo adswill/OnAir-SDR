@@ -48,7 +48,11 @@ if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings fo
 endif()
 
 # the pure-logic tests: no GUI, no sound, no network
+<<<<<<< HEAD
 foreach(t settings link rtl view playlist picture kaalm_tx multi_ui kaalm_rx live locktime rxchannel multi_warm autorx_wide)
+=======
+foreach(t settings link rtl view playlist picture kaalm_tx multi_ui kaalm_rx live locktime rxchannel multi_warm async)
+>>>>>>> pub/kaalapp-perf2
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)
