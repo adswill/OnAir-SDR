@@ -4289,7 +4289,10 @@ if(DECT2_BUILD_TESTS)
     string(REGEX REPLACE "^test_" "" tname ${stem})
     add_test(NAME ${tname} COMMAND ${stem})
   endforeach()
-  file(GLOB DECT2_KAALM_TESTS CONFIGURE_DEPENDS tests/kaalm/test_kaalm_*.cpp)   # KAAL-M music codec tests
+  set(DECT2_KAALM_TESTS)
+  if(NOT ONAIR_KAALM_PHY)   # with the option on, kaalm/CMakeLists.txt builds every tests/kaalm test
+    file(GLOB DECT2_KAALM_TESTS CONFIGURE_DEPENDS tests/kaalm/test_kaalm_*.cpp)   # KAAL-M tests
+  endif()
   foreach(src ${DECT2_KAALM_TESTS})
     get_filename_component(stem ${src} NAME_WE)
     add_executable(${stem} ${src})
