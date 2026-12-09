@@ -74,18 +74,21 @@ int main() {
         CHECK(t.src == "LY1ABC" && t.slowText.find("no codec here") != std::string::npos, "data without codec: '%s' '%s'", t.src.c_str(), t.slowText.c_str());
     }
 
-    // silent (no sound device, as in onair-server) still decodes V/D mode 1 through the user's mbelib when there is no plug-in
+    // silent still decodes V/D mode 1 through mbelib when there is no plug-in
     {
         GenParams p;
         p.dt = 0; p.commFrames = 6;
         FusionReceiver r;
         r.setSilent(true);
-        size_t tapped = 0;
+        uint64_t tapped = 0;
         r.setAudioTap([&](const float*, size_t n, int) { tapped += n; });
         run(r, signal({p}, 0, 25));
         const FusionTelemetry t = last(r);
-        if (nxdnAmbeAvailable()) CHECK(t.voiceDecoded == 30 && tapped == 30 * 160, "silent: V/D mode 1 through mbelib: %llu frames", (unsigned long long)t.voiceDecoded);
-        else CHECK(t.voiceDecoded == 0 && tapped == 0, "no mbelib, no plug-in: no audio");
+        if (nxdnAmbeAvailable()) {
+            CHECK(t.voiceDecoded == 30 && tapped == 30 * 160, "silent: V/D mode 1 through mbelib: %llu frames", (unsigned long long)t.voiceDecoded);
+        } else {
+            CHECK(t.voiceDecoded == 0 && tapped == 0, "no mbelib, no plug-in: no audio");
+        }
     }
 
     // the loader gate: no file -> not installed; file but no notice -> the notice; accepted -> ready, and the receiver then uses it
