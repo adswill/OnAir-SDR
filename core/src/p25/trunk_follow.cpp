@@ -99,7 +99,7 @@ void Follower::close(Slot& s, CallLog& log, double now, const char* why) {
             hopBlock_.push_back({r->tg, now + cfg_.hopBackoffSec});
             if (r->note.empty()) r->note = "radio heard nothing on the channel after the retune";
         }
-        if (!s.leave) {
+        if (!s.leave) {   // a call that was left stays running in the log
             r->active = false;
             r->durSec = std::max(0.0, std::max(s.lastSec, r->lastSec) - r->startSec);
         }
@@ -130,10 +130,11 @@ void Follower::remoteFailed(uint64_t callId, const std::string& why, double now,
     }
 }
 
+// Stop following the call but keep it logged as running: the slot closes at the next tick, the grant repeats keep the record alive
 void Follower::leave(uint64_t callId, double now) {
     lastNow_ = now;
     for (Slot& s : slots_)
-        if (s.used && s.callId == callId) { s.leave = true; s.lastSec = now - cfg_.hangSec - 0.001; }   // closed at the next tick, the call stays in the log
+        if (s.used && s.callId == callId) { s.leave = true; s.lastSec = now - cfg_.hangSec - 0.001; }
 }
 
 // Where the radio is now, as far as known: the last retune, else the capture centre of a single-channel capture
@@ -239,10 +240,9 @@ void Follower::onGrant(const Grant& g, const TalkgroupList::Decision& d, double 
         if (r.freqHz <= 0 && g.freqHz > 0) { r.freqHz = g.freqHz; r.slot = g.slot; r.channel = g.channel; r.note.clear(); }   // the identifier update arrived since the grant
         if (g.emergency) r.emergency = true;
         bool owned = false;
-        for (Slot& s : slots_) if (s.used && s.callId == r.id) { owned = true; if (!s.leave && !s.remote) s.lastSec = now; }   // the voice radio's call lives on what it hears, not on grant repeats
-        // a call that found every radio busy when it was granted and is still on the air: its repeat tries again (the call followed then may have
-        // ended, and the radio should go to the call that is still running rather than wait for a new grant)
-        if (!owned && r.missed && !r.followed && !r.encrypted) follow(g, d, now, log, r.id);
+        for (Slot& s : slots_)
+            if (s.used && s.callId == r.id) { owned = true; if (!s.leave && !s.remote) s.lastSec = now; }   // the voice radio's call lives on what it hears
+        if (!owned && r.missed && !r.followed && !r.encrypted) follow(g, d, now, log, r.id);   // a repeat retries a call that found every radio busy
         return;
     }
     if (g.explicitUpdate) {   // an update (carries no new service) for a call that just ended: control channel latency, not a new call
@@ -259,17 +259,17 @@ void Follower::onGrant(const Grant& g, const TalkgroupList::Decision& d, double 
     follow(g, d, now, log, id);
 }
 
-// Give a logged call a slice, the voice radio or the hopped radio, or log why not. Also a repeat of a call that was busy when it was granted.
+// Decide what to do with a logged call: a slice, the voice radio or the hopped radio, or a note of why not
 void Follower::follow(const Grant& g, const TalkgroupList::Decision& d, double now, CallLog& log, uint64_t id) {
     CallRecord* rp = log.byId(id);   // trim moves records: look it up again
     if (!rp) return;
     auto skip = [&](const std::string& why, bool missed) {
         rp->note = why;
-        if (missed && !rp->missed) { rp->missed = true; missed_++; }   // a retry that is still busy is not missed twice
+        if (missed && !rp->missed) { rp->missed = true; missed_++; }
     };
     auto followed = [&]() {
         rp->followed = true;
-        if (rp->missed) { rp->missed = false; if (missed_) missed_--; rp->note = "joined late: busy when it was granted"; }
+        if (rp->missed) { rp->missed = false; if (missed_ > 0) missed_--; rp->note = "joined late: busy when it was granted"; }
     };
     if (g.encrypted) { skip("encrypted: not followed", false); return; }
     if (!d.follow) { skip(d.reason, d.retry); return; }
@@ -279,7 +279,7 @@ void Follower::follow(const Grant& g, const TalkgroupList::Decision& d, double n
         return;
     }
     const bool p2 = g.tdma && !g.dmr;
-    const int p2Slot = p2 ? g.slot : -1;   // the Phase 2 time slot of the call (-1: Phase 1)
+    const int p2Slot = p2 ? g.slot : -1;
     if (p2 && !cfg_.followPhase2) { skip("P25 Phase 2 call: Phase 2 following is off", false); return; }
     const int prio = g.emergency ? 1 : d.priority;   // an emergency call ranks above everything
     auto lowest = [&](bool hoppedOnly, bool anyOnly) -> Slot* {
@@ -297,17 +297,15 @@ void Follower::follow(const Grant& g, const TalkgroupList::Decision& d, double n
         noticed_.push_back({g.freqHz, now});
         note(text);
     };
-    // one Phase 2 call at a time inside the capture (the engine has one Phase 2 receiver to run beside the control channel): the running one
-    // gives way to a higher priority call, else this call does not get in
-    auto phase2Room = [&]() {
-        for (Slot& x : slots_) {
-            if (!x.used || x.hopped || !x.tdma) continue;
-            if (effPrio(prio) >= effPrio(x.prio)) return false;
-            close(x, log, now, "preempted by a higher priority call");
-        }
+    const bool captured = inSpan(g.freqHz);
+    // One Phase 2 call at a time inside the capture (the engine runs one Phase 2 receiver): a higher priority call takes its place
+    auto phase2Room = [&]() -> bool {
+        for (const Slot& s : slots_)
+            if (s.used && !s.hopped && s.tdma && effPrio(prio) >= effPrio(s.prio)) return false;
+        for (Slot& s : slots_)
+            if (s.used && !s.hopped && s.tdma) close(s, log, now, "preempted by a higher priority call");
         return true;
     };
-    const bool captured = inSpan(g.freqHz);
     if (captured && (p2 || slices_)) {
         if (p2 && !phase2Room()) { skip("busy: one Phase 2 call at a time inside the capture", true); return; }
         Slot* s = freeSlot();
@@ -316,7 +314,7 @@ void Follower::follow(const Grant& g, const TalkgroupList::Decision& d, double n
             if (v && effPrio(prio) < effPrio(v->prio)) { close(*v, log, now, "preempted by a higher priority call"); s = v; }
         }
         if (!s) { skip("busy: every slice is in use", true); return; }
-        s->used = true; s->hopped = false; s->tdma = p2; s->callId = id; s->prio = prio; s->freqHz = g.freqHz; s->startSec = s->lastSec = now;
+        s->used = true; s->hopped = false; s->remote = false; s->voiced = false; s->tdma = p2; s->callId = id; s->prio = prio; s->freqHz = g.freqHz; s->startSec = s->lastSec = now;
         Action a;
         a.kind = Action::OpenSlice; a.callId = id; a.slice = (int)(s - slots_.data()); a.freqHz = g.freqHz;
         a.tdma = s->tdma; a.slot = p2Slot;
@@ -371,7 +369,7 @@ void Follower::follow(const Grant& g, const TalkgroupList::Decision& d, double n
         return;
     }
     // outside the capture: the radio has to leave the control channel, which blinds it to every other grant
-    if (!cfg_.allowRetune && captured) {   // a Phase 1 call inside the capture, but nothing decodes it there
+    if (captured && !cfg_.allowRetune) {   // Phase 1 inside the capture, and no slices to decode it with
         skip("inside the capture: turn on whole-span decoding (or let the radio retune)", true);
         announce("Call on " + std::to_string(g.freqHz / 1e6).substr(0, 9) + " MHz is inside the capture: turn on whole-span decoding to follow it there");
         return;
@@ -394,7 +392,7 @@ void Follower::follow(const Grant& g, const TalkgroupList::Decision& d, double n
     if (homeHz_ <= 0 && ccHz_ <= 0) homeHz_ = centerHz_;
     Slot* s = freeSlot();
     if (!s) return;
-    s->used = true; s->hopped = true; s->tdma = p2; s->callId = id; s->prio = prio; s->freqHz = g.freqHz; s->startSec = s->lastSec = now;
+    s->used = true; s->hopped = true; s->remote = false; s->voiced = false; s->tdma = p2; s->callId = id; s->prio = prio; s->freqHz = g.freqHz; s->startSec = s->lastSec = now;
     Action a;
     a.kind = Action::Retune; a.callId = id; a.freqHz = g.freqHz;
     a.tdma = s->tdma; a.slot = p2Slot;

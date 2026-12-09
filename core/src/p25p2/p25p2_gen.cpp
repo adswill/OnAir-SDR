@@ -6,7 +6,7 @@
 #include "dect2/p25p2/p25p2_proto.h"
 #include <algorithm>
 #include <cmath>
-#include <cstring>
+#include <complex>
 #include <random>
 
 namespace dect2 {
@@ -19,16 +19,18 @@ uint64_t mix(uint64_t x) {
     return x ^ (x >> 31);
 }
 
-// What a logical channel sends in its p-th burst of the superframe during a call (as heard on the NSW PSN): channel 1 (slots 0, 2, 4, 6, 8, 11)
-// 4V 4V 4V 4V 2V SACCH, channel 2 (slots 1, 3, 5, 7, 9, 10) 4V 4V 4V 2V 4V SACCH
+const int kSlotOf[2][6] = {{0, 2, 4, 6, 8, 11}, {1, 3, 5, 7, 9, 10}};   // the slots of the superframe each logical channel owns, in burst order
 enum Kind { k4V, k2V, kSig };
+// Channel 1 sends 4V 4V 4V 4V 2V SACCH, channel 2 sends 4V 4V 4V 2V 4V SACCH
 Kind kindOf(int channel, int p) {
     if (p == 5) return kSig;
-    if (channel == 1) return p == 4 ? k2V : k4V;
-    return p == 3 ? k2V : k4V;
+    return p == (channel == 1 ? 4 : 3) ? k2V : k4V;
 }
-// the p-th burst of logical channel 1 / 2 in the superframe is in slot ...
-const int kSlotOf[2][6] = {{0, 2, 4, 6, 8, 11}, {1, 3, 5, 7, 9, 10}};
+// The first burst of a call is the PTT and the last signalling burst is the END_PTT: neither carries voice
+bool carriesVoice(const P25p2GenCall& k, int sf, int p) {
+    if (p == 5) return false;
+    return !(p == 0 && sf == k.startSf);
+}
 
 const P25p2GenCall* callAt(const P25p2GenConfig& c, int channel, int sf) {
     for (const auto& k : c.calls)
@@ -36,12 +38,6 @@ const P25p2GenCall* callAt(const P25p2GenConfig& c, int channel, int sf) {
     return nullptr;
 }
 
-// a burst of the call that carries voice: neither the PTT (first burst of the first superframe) nor the END_PTT (last burst of the last)
-bool carriesVoice(const P25p2GenCall& k, int sf, int p) {
-    if (sf == k.startSf && p == 0) return false;
-    if (sf == k.startSf + k.nSf - 1 && p == 5) return false;
-    return p != 5;
-}
 } // namespace
 
 void p25p2VoiceBits(int channel, int index, uint8_t bits[72]) {
@@ -66,24 +62,25 @@ int p25p2VoiceFrames(const P25p2GenConfig& c, int channel) {
 std::vector<uint8_t> p25p2Dibits(const P25p2GenConfig& c) {
     std::vector<uint8_t> out;
     uint64_t rs = mix(c.seed);
-    auto rnd = [&]() { rs = mix(rs); return (uint8_t)(rs & 3); };
-    for (int i = 0; i < c.leadDibits; i++) out.push_back(rnd());
+    auto rnd = [&]() -> int { rs = mix(rs); return (int)(rs & 3); };
+    for (int i = 0; i < c.leadDibits; i++) out.push_back((uint8_t)rnd());
     uint8_t seq[p25p2::kScrambleDibits];
-    p25p2::scrambleSeq(c.scramble ? c.wacn : 0, c.scramble ? c.sysId : 0, c.scramble ? c.colorCode : 0, seq);
+    if (c.scramble) p25p2::scrambleSeq(c.wacn, c.sysId, c.colorCode, seq);
+    else p25p2::scrambleSeq(0, 0, 0, seq);
     int vidx[3] = {0, 0, 0};
-    int essPart[3] = {0, 0, 0};
+    int essPart[3] = {0, 0, 0};   // per channel: the next ESS-B part
     size_t sysIdx = 0;
     for (int sf = 0; sf < c.superframes; sf++) {
-        uint8_t burst[p25p2::kSlotsPerSuperframe][p25p2::kBurstDibits];
-        for (int ch = 1; ch <= 2; ch++)
+        uint8_t slots[p25p2::kSlotsPerSuperframe][p25p2::kBurstDibits];
+        for (int ch = 1; ch <= 2; ch++) {
             for (int p = 0; p < 6; p++) {
                 const int s = kSlotOf[ch - 1][p];
-                uint8_t* b = burst[s];
-                for (int i = 0; i < p25p2::kBurstDibits; i++) b[i] = rnd();
+                uint8_t* b = slots[s];
+                for (int i = 0; i < p25p2::kBurstDibits; i++) b[i] = (uint8_t)rnd();
                 const P25p2GenCall* call = callAt(c, ch, sf);
                 const int nF = c.ownMacLayout ? p25p2::kFacchMacBytes : p25p2::kFacchAirBytes, nS = c.ownMacLayout ? p25p2::kSacchMacBytes : p25p2::kSacchAirBytes;
                 auto sig = [&](bool facch, const std::vector<uint8_t>& mac) {
-                    uint8_t cw[p25p2::kFacchDibits];
+                    uint8_t cw[p25p2::kPayloadDibits];
                     if (c.ownMacLayout) {
                         p25p2::macEncode(facch, mac.data(), cw);
                         p25p2::payloadPut(cw, facch ? p25p2::kFacchDibits : p25p2::kSacchDibits, b);
@@ -97,7 +94,8 @@ std::vector<uint8_t> p25p2Dibits(const P25p2GenConfig& c) {
                 if (!call) {
                     const bool facch = p != 5;
                     const int n = facch ? nF : nS;
-                    sig(facch, c.sysMsgs.empty() ? p25p2::macIdle(n) : p25p2::macSignal(n, {c.sysMsgs[sysIdx++ % c.sysMsgs.size()]}));
+                    if (c.sysMsgs.empty()) sig(facch, p25p2::macIdle(n));
+                    else sig(facch, p25p2::macSignal(n, std::vector<std::vector<uint8_t>>(1, c.sysMsgs[sysIdx++ % c.sysMsgs.size()])));
                     continue;
                 }
                 const bool first = sf == call->startSf, last = sf == call->startSf + call->nSf - 1;
@@ -115,37 +113,40 @@ std::vector<uint8_t> p25p2Dibits(const P25p2GenConfig& c) {
                                                 : p25p2::macActive(nS, call->svcOpts, call->group, call->src));
                     continue;
                 }
-                // voice: the frames, and the call's encryption sync (ESS-B a quarter at a time in the 4V bursts, ESS-A in the 2V)
-                uint8_t essB[16], essA[28], mi[9] = {};
-                for (int i = 0; i < 9; i++) mi[i] = (uint8_t)(call->algId == p25p2::kAlgClear ? 0 : 0x11 * (i + 1));
+                uint8_t mi[9];
+                callMi(mi);
+                uint8_t essB[16], essA[28];
                 p25p2::essEncode(call->algId, call->algId == p25p2::kAlgClear ? 0 : call->keyId, mi, essB, essA);
                 if (call->noEss) { for (auto& v : essB) v = (uint8_t)(rnd() | (rnd() << 2)); for (auto& v : essA) v = (uint8_t)(rnd() | (rnd() << 2)); }
                 else if (sf == call->essBadSf) for (auto& v : essA) v = (uint8_t)(rnd() | (rnd() << 2));
-                const bool v4 = kindOf(ch, p) == k4V;
-                for (int k = 0; k < (v4 ? 4 : 2); k++) {
-                    uint8_t bits[72];
+                const bool is4v = kindOf(ch, p) == k4V;
+                for (int k = 0; k < (is4v ? 4 : 2); k++) {
+                    uint8_t bits[p25p2::kVoiceBits];
                     char fr[4][24];
                     p25p2VoiceBits(ch, vidx[ch]++, bits);
                     p25p2::ambeUnflatten(bits, fr);
                     p25p2::ambePut(fr, p25p2::kVoiceOff[k], b);
                 }
-                if (v4) {
+                if (is4v) {
                     if (essPart[ch] >= 4) essPart[ch] = 0;
-                    p25p2::hexbitsPut(essB + 4 * essPart[ch]++, 4, b + p25p2::kEssBPos);
+                    p25p2::hexbitsPut(essB + 4 * essPart[ch], 4, b + p25p2::kEssBPos);
+                    essPart[ch]++;
+                    p25p2::duidPut(p25p2::kDuid4V, b);
                 } else {
                     p25p2::hexbitsPut(essA, 16, b + p25p2::kEssA1Pos);
                     p25p2::hexbitsPut(essA + 16, 12, b + p25p2::kEssA2Pos);
                     essPart[ch] = 0;
+                    p25p2::duidPut(p25p2::kDuid2V, b);
                 }
-                p25p2::duidPut(v4 ? p25p2::kDuid4V : p25p2::kDuid2V, b);
             }
+        }
         for (int s = 0; s < p25p2::kSlotsPerSuperframe; s++) {
-            uint8_t* b = burst[s];
-            // scrambled: everything but the ISCH and the DUID
-            for (int i = p25p2::kIschDibits; i < p25p2::kBurstDibits; i++)
-                if (i != p25p2::kDuidPos[0] && i != p25p2::kDuidPos[1] && i != p25p2::kDuidPos[2] && i != p25p2::kDuidPos[3]) b[i] ^= seq[s * p25p2::kSlotDibits + i];
-            // the ISCH: the sync word in slots 2, 3, 6, 7, 10, 11, an I-ISCH (location, channel, ultraframe count) in the others
-            if ((s & 2) != 0) p25p2::ischSync(b);
+            uint8_t* b = slots[s];
+            for (int i = p25p2::kIschDibits; i < p25p2::kBurstDibits; i++) {
+                if (i == p25p2::kDuidPos[0] || i == p25p2::kDuidPos[1] || i == p25p2::kDuidPos[2] || i == p25p2::kDuidPos[3]) continue;
+                b[i] ^= seq[s * p25p2::kBurstDibits + i];
+            }
+            if (s & 2) p25p2::ischSync(b);
             else p25p2::ischInfo(p25p2::ischInfoOf(s & 1, s / 4, 0, sf & 3), b);
             out.insert(out.end(), b, b + p25p2::kBurstDibits);
         }
