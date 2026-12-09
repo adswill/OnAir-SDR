@@ -343,7 +343,7 @@ void sideToolsBody(App& a) {
     tool("Data packs...", a.packsOpen, N_("Download map tiles, satellite elements and airports once, to work without internet"));
     tool("Frequencies...", a.freqOpen, "Known frequencies of every mode (Ctrl+Shift+F)");
     tool("Transmit...", txViewFlag(), N_("Send this mode's own signal through a radio that can transmit. Off until you start it; needs a licence or permission."));
-    tool("Skywave", skyViewFlag(), N_("Talk and listen with other people over a simulated sky, without a radio"));
+    if (skyViewOffered()) tool("Skywave", skyViewFlag(), N_("Talk and listen with other people over a simulated sky, without a radio"));
     tool("Map", a.mapOpen, "A world map: find a position by coordinates or Maidenhead locator, distance and bearing from your location");
     tool("Propagation...", a.propOpen, "Where a transmitter can be received: Simple (a preset, power, a plain answer and a coverage map) or Advanced (link budget, receiver and SDR, sweeps, compare, terrain from your own elevation file)");
     tool("Antenna designer...", a.antdOpen, N_("Design and model wire antennas: templates, impedance and SWR across a band, radiation pattern, optimiser, calculators"));
@@ -602,6 +602,7 @@ const char* kVariantNames[8] = {N_("Sidebar"), N_("Scope"), N_("Tiles"), N_("Fac
 
 // one Tools menu item (the label, tooltip, shortcut text and checked state it always had)
 static void toolMenuItem(App& a, const menugroups::ToolItem& it) {
+    if (!menugroups::toolOffered(it.id, skyViewOffered())) return;
     using T = menugroups::Tool;
     const char* lab = tr(it.label);
     auto tip = [](const char* t) { if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", t); };   // t is already tr()-ed at the call

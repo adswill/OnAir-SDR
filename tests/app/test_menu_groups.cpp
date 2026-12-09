@@ -120,6 +120,12 @@ int main() {
         CHECK(perSub[s] >= 2 && perSub[s] <= 9, "submenu %d (%s) has %d items", s, subMenu(s).title, perSub[s]);
     }
     CHECK(perSub[0] == 3 && perSub[1] == 2 && perSub[2] == 3 && perSub[3] == 6 && perSub[4] == 3 && perSub[5] == 4 && perSub[6] == 3 && perSub[7] == 8, "submenu item counts");
+    // Skywave is listed only where its engine is installed; nothing else depends on it
+    for (int i = 0; i < n; i++) {
+        const Tool id = toolItems(n)[i].id;
+        CHECK(toolOffered(id, true), "tool %d hidden with the engine", i);
+        CHECK(toolOffered(id, false) == (id != Tool::Skywave), "tool %d without the engine", i);
+    }
     CHECK(matchesQuery("Interference hunter", "HUNT") && matchesQuery("Map", "") && !matchesQuery("Map", "zzz"), "search");
     // Alt accelerators: one letter per top-level menu, no two the same, anything else opens nothing
     CHECK(menuForAccelerator('f') == TopMenu::File && menuForAccelerator('F') == TopMenu::File, "Alt+F opens File");
