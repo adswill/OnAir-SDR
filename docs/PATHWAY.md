@@ -2865,3 +2865,7 @@ Channelised-voice modes draw a thin dial line instead of a shaded box, a spectru
 ## 2026-12-09: video generator engine
 
 Video generator interface, hub queue, mux, sound sink and generator engine written anew; video generator tests pass on Linux.
+
+## 2026-12-09: ATSC 3.0 sync and receiver
+
+ATSC 3.0 bootstrap sync and receive chain written anew; ATSC 3.0 tests passed on Linux.
