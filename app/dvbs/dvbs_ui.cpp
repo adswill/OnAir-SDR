@@ -324,7 +324,14 @@ void streamsSection(App& a, const DvbsTelemetry& t) {
             ImGui::TableNextColumn(); ImGui::Text("%llu", (unsigned long long)d.frames);
             ImGui::TableNextColumn(); ImGui::TextUnformatted(d.modcods.c_str());
             ImGui::TableNextColumn(); ImGui::Text("%.1f kbit/s", d.bps / 1e3);
-            ImGui::TableNextColumn(); if (d.decoded) ImGui::TextColored(pal::accent(), "decoded as TS");
+            ImGui::TableNextColumn();
+            if (d.decoded) {
+                ImGui::TextColored(pal::accent(), "decoded as TS");
+            } else if (!d.single && (d.content == "transport stream" || d.content.rfind("transport packets", 0) == 0)) {
+                ImGui::PushID(d.isi);
+                if (ImGui::SmallButton("Decode")) { a.engine.dvbs().setIsi(d.isi); a.engine.player().select(-1); }
+                ImGui::PopID();
+            }
         }
         ImGui::PopFont();
         ImGui::EndTable();
