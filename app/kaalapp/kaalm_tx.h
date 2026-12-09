@@ -128,7 +128,7 @@ public:
 private:
     void evaluate(double nowSec);
     std::mutex mu_;
-    double rate_ = 0, total_ = 0, winStart_ = 0, winTotal_ = 0, measured_ = 0, slowSince_ = -1, okSince_ = -1;
+    double rate_ = 0, total_ = 0, winStart_ = 0, winTotal_ = 0, measured_ = 0, slowSince_ = -1, slowTotal_ = 0, okSince_ = -1;
     bool slow_ = false;
 };
 // The one amber line of the Transmit page while the link takes the signal slower than it is sent.

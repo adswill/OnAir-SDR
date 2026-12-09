@@ -97,6 +97,14 @@ void unitTests() {
         CHECK(seen);
         CHECK(t > 3.5 && t < 7.5);   // the last write was at 2 s; the window that holds it is partly empty, then 3 s in a row
     }
+    {   // a slow link hands over whole blocks: some windows hold none, the number shown is still the average (about 40%), never 0
+        LinkThroughputWatch w; w.reset(R, 0);
+        double total = 0, t = 0;
+        for (int i = 0; i < 16; i++) { t += 1.25; total += R * 0.4 * 1.25; w.note(t, total); }
+        const auto st = w.state(t);
+        CHECK(st.slow);
+        CHECK(std::fabs(st.measuredHz - 0.4 * R) < 0.08 * R);
+    }
     {   // the text
         const std::string m = kaalmSlowLinkMessage(23999.6, 48000);
         CHECK(m == "SimTX is taking the signal slower than it is sent (about 24000 of 48000 samples per second). Check the SimTX connection or lower the link rate.");

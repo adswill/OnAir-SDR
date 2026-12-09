@@ -228,7 +228,7 @@ void drawKaalmTx(AppState& s) {
         else if (P.ctl.status().rfind("sending", 0) == 0) ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Sending to SimTX: connected");
         else ImGui::TextColored(kWarn, "Sending to SimTX: not connected yet");
         if (P.ctl.peak() >= 0.999f) ImGui::TextColored(kWarn, "The signal is clipping: lower Level under Options.");
-    } else if (!P.msg.empty()) ImGui::TextColored(kWarn, "%s", P.msg.c_str());
+    } else if (!P.msg.empty()) { ImGui::PushStyleColor(ImGuiCol_Text, kWarn); ImGui::TextWrapped("%s", P.msg.c_str()); ImGui::PopStyleColor(); }   // wraps at the window edge: the stalled-link text is long
     else ImGui::TextUnformatted("Stopped");
     ImGui::EndGroup();
     if (k.toWav) ImGui::TextDisabled("Output: a WAV file (set under Options), nothing is sent to SimTX.");

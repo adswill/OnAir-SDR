@@ -221,14 +221,16 @@ LinkThroughputWatch::State LinkThroughputWatch::state(double nowSec) {
 }
 void LinkThroughputWatch::evaluate(double nowSec) {
     if (rate_ <= 0 || nowSec - winStart_ < kWindowSec) return;
-    measured_ = (total_ - winTotal_) / (nowSec - winStart_);
-    const double from = winStart_;
+    const double window = (total_ - winTotal_) / (nowSec - winStart_);
+    const double from = winStart_, fromTotal = winTotal_;
     winStart_ = nowSec; winTotal_ = total_;
-    if (measured_ < kShare * rate_) {
+    if (window < kShare * rate_) {
         okSince_ = -1;
-        if (slowSince_ < 0) slowSince_ = from;
+        if (slowSince_ < 0) { slowSince_ = from; slowTotal_ = fromTotal; }
+        measured_ = (total_ - slowTotal_) / (nowSec - slowSince_);   // the average of the slow stretch: one window of a slow link can hold no whole block at all
         if (nowSec - slowSince_ >= kSlowSec - 0.05) slow_ = true;
     } else {
+        measured_ = window;
         slowSince_ = -1;
         if (slow_) {
             if (okSince_ < 0) okSince_ = from;
