@@ -2853,3 +2853,7 @@ Written anew; ATSC 3.0 tests passed on Linux.
 ## 2026-12-09: Signal Hound driver
 
 Driver for the Signal Hound BB, SP, SM and VSG families written anew with its own test library; tests pass on Linux. Real hardware has not been tried.
+
+## 2026-12-09: character tables and DVB-T mapping
+
+DAB/DVB character table regenerated from TS 101 756 and the DVB-T constellation function rewritten from EN 300 744; 1438 tests passed on Linux.
