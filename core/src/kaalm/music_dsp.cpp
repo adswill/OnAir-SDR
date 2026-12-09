@@ -25,12 +25,39 @@ bool configValid(const Config& c) {
     return true;
 }
 
-void applyLayeredBase28(Config& c, int totalBytes) {
+void applyLayeredBase28(Config& c, int totalBytes, int topBand) {
     const int enh = totalBytes - 28, mid = (enh * 25 + 50) / 100;
     c.numLayersOverride = 3;
     c.layerBytesOverride[0] = 28; c.layerBytesOverride[1] = mid; c.layerBytesOverride[2] = enh - mid;
-    c.layerHiBandOverride[0] = 12; c.layerHiBandOverride[1] = 24; c.layerHiBandOverride[2] = 40;
+    c.layerHiBandOverride[0] = 12; c.layerHiBandOverride[1] = 24; c.layerHiBandOverride[2] = topBand;
     for (int i = 3; i < kMaxLayers; i++) c.layerBytesOverride[i] = c.layerHiBandOverride[i] = 0;
+}
+
+namespace {
+struct TableDef { int rate, nl, bytes[3], hi[3]; };
+const TableDef kTables[kNumTables + 1] = {
+    {0, 0, {}, {}},
+    {32000, 3, {28, 23, 69}, {12, 24, 40}},  {32000, 3, {28, 18, 54}, {12, 24, 38}}, {32000, 3, {28, 13, 39}, {12, 22, 36}},
+    {32000, 3, {22, 10, 28}, {10, 18, 32}},  {24000, 3, {16, 8, 16}, {10, 16, 26}},  {24000, 3, {12, 8, 10}, {8, 14, 22}},
+    {24000, 2, {12, 8, 0}, {8, 20, 0}},      {24000, 1, {15, 0, 0}, {20, 0, 0}},
+    {24000, 1, {10, 0, 0}, {18, 0, 0}},      {24000, 1, {15, 0, 0}, {20, 0, 0}},     {24000, 1, {20, 0, 0}, {20, 0, 0}},
+};
+}  // namespace
+
+int layerTableBytes(int tableId) {
+    if (tableId < 1 || tableId > kNumTables) return 0;
+    int t = 0;
+    for (int i = 0; i < kTables[tableId].nl; i++) t += kTables[tableId].bytes[i];
+    return t;
+}
+
+bool applyLayerTable(Config& c, int tableId) {
+    if (tableId < 1 || tableId > kNumTables) return false;
+    const TableDef& e = kTables[tableId];
+    c.internalRate = e.rate;
+    c.numLayersOverride = e.nl;
+    for (int i = 0; i < kMaxLayers; i++) { c.layerBytesOverride[i] = i < e.nl ? e.bytes[i] : 0; c.layerHiBandOverride[i] = i < e.nl ? e.hi[i] : 0; }
+    return true;
 }
 
 const std::vector<int>& bandEdges() {

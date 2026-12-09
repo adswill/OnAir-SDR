@@ -21,6 +21,7 @@ static double rnd() { rs = rs * 1664525u + 1013904223u; return (rs >> 8) / 83886
 typedef std::vector<float> Pcm;  // interleaved
 
 static Pcm music(int rate, int ch, double sec) {  // decaying harmonic notes, a bass line, noise bursts, panned
+    rs = 7;  // identical noise on every call
     const size_t N = (size_t)(rate * sec);
     Pcm p(N * ch, 0.f);
     const double notes[8] = {220, 277.2, 329.6, 440, 392, 523.3, 293.7, 349.2};
@@ -43,6 +44,7 @@ static Pcm music(int rate, int ch, double sec) {  // decaying harmonic notes, a 
 
 
 static Pcm speech(int rate, double sec) {  // mono: voiced vowels (glottal pulses, drifting f0, 3 formants), fricative noise, pauses
+    rs = 7;  // identical noise on every call
     const size_t N = (size_t)(rate * sec);
     Pcm p(N, 0.f);
     const double form[4][3] = {{700, 1200, 2600}, {300, 2200, 3000}, {500, 1500, 2500}, {350, 900, 2400}};
@@ -233,6 +235,7 @@ static Image stereoImage(const Pcm& a, const Pcm& b, int rate) {
 }
 
 static Pcm ambience(int rate, double sec) {  // a panned tone chord, a shared noise floor, plus independent noise per channel
+    rs = 7;  // identical noise on every call
     const size_t N = (size_t)(rate * sec);
     Pcm p(N * 2);
     double lp = 0, lp2 = 0, lp3 = 0;
@@ -246,6 +249,7 @@ static Pcm ambience(int rate, double sec) {  // a panned tone chord, a shared no
     return p;
 }
 static Pcm bandPanned(int rate, double sec) {  // low part left, high part right, a little of each in the other channel
+    rs = 7;  // identical noise on every call
     const size_t N = (size_t)(rate * sec);
     Pcm p(N * 2);
     double lo = 0;
@@ -285,6 +289,7 @@ static void stereoTable() {
 // steady tone. Pre-echo: decoded energy in the 12 ms window that ends 1 ms before each attack, in dB re the 12 ms after the
 // attack (the original is ~ -50 dB there: only the floor).
 static Pcm castanets(int rate, double sec, bool tone) {
+    rs = 7;  // identical noise on every call
     const size_t N = (size_t)(rate * sec);
     Pcm p(N, 0.f);
     for (size_t i = 0; i < N; i++) {
@@ -325,6 +330,45 @@ static void transientTable() {
     }
 }
 
+// Rate sweep: SNR and Bark SNR of stereo and mono music at one total per 40 ms group (RATE lines: total bytes, kbit/s). The Std table
+// (160 B = 32 kbit/s, 24 kHz internal) is the reference the lower layered totals are compared with.
+static void rateSweep() {
+    for (int ch = 2; ch >= 1; ch--) {
+        const Pcm in = music(48000, ch, 4.0);
+        for (int total : {80, 100, 120, 140, 160, 161}) {
+            const int top = total == 80 ? 36 : total == 100 ? 38 : 40;  // as the layer tables
+            Config c; c.channels = ch; c.ioRate = 48000;
+            if (total == 161) { c.profile = Profile::Std; c.internalRate = 24000; }
+            else { c.internalRate = 32000; applyLayeredBase28(c, total, top); }
+            Encoder enc(c);
+            auto gr = enc.encode(in);
+            Pcm out;
+            dec(c, gr, enc.info().numLayers, in.size() / ch, out);
+            const Metrics m = measure(in, out, ch, 48000);
+            std::printf("RATE %s %3d B (top band %2d) %5.1f kbit/s%s  SNR %6.2f  barkSNR %6.2f  barkSD %5.2f\n", ch == 2 ? "stereo" : "mono  ", total == 161 ? 160 : total,
+                        top, (total == 161 ? 160 : total) * 0.2, total == 161 ? " (Std table)" : "", m.snr, m.bsnr, m.bsd);
+        }
+    }
+}
+
+// Per-table objective quality on music (mono) and speech-like material (TABLE lines).
+static void tableSweep() {
+    const Pcm mus = music(48000, 1, 4.0), sp = speech(48000, 4.0);
+    for (int id = kTable24; id <= kNumTables; id++) {
+        Config c; c.channels = 1; c.ioRate = 48000;
+        applyLayerTable(c, id);
+        for (int w = 0; w < 2; w++) {
+            const Pcm& in = w ? sp : mus;
+            Encoder enc(c);
+            auto gr = enc.encode(in);
+            Pcm out;
+            dec(c, gr, enc.info().numLayers, in.size(), out);
+            const Metrics m = measure(in, out, 1, 48000);
+            std::printf("TABLE %2d %4.1f kbit/s %s  SNR %6.2f  barkSNR %6.2f  barkSD %5.2f\n", id, layerTableBytes(id) * 0.2, w ? "speech" : "music ", m.snr, m.bsnr, m.bsd);
+        }
+    }
+}
+
 int main() {
     const double sec = 4.0;
     for (Profile pr : {Profile::Std, Profile::Hi}) {
@@ -345,6 +389,25 @@ int main() {
             runCase(total == 120 ? "base28/120 B music" : "base28/96 B music", c, music(48000, ch, 3.0), false);
         }
     }
+    for (int id = kTable24; id <= kNumTables; id++) {  // the low-budget tables: sizes, exact mono on layer drop (stereo), sane output
+        Config c; c.channels = 2; c.ioRate = 48000;
+        CHECK(applyLayerTable(c, id), "table id %d", id);
+        CHECK(profileInfo(c).groupBytes == layerTableBytes(id) && profileInfo(c).layerBytes[0] >= 8, "table %d bytes %d", id, profileInfo(c).groupBytes);
+        const Pcm in = music(48000, 2, 3.0);
+        Encoder enc(c);
+        auto gr = enc.encode(in);
+        for (auto& g : gr) for (int k = 0; k < enc.info().numLayers; k++) CHECK((int)g[k].size() == enc.info().layerBytes[k], "table %d layer %d size", id, k);
+        Pcm mono, full;
+        dec(c, gr, enc.info().numLayers, in.size() / 2, mono, true);
+        dec(c, gr, enc.info().numLayers, in.size() / 2, full);
+        double ml, mr; levels(mono, ml, mr);
+        bool fin = full.size() == in.size();
+        for (float v : full) fin = fin && std::isfinite(v);
+        CHECK(fin && std::fabs(20 * std::log10(ml / mr)) < 0.3, "table %d: stereo layer drop must give mono, finite output", id);
+    }
+    {
+        Config bad; CHECK(!applyLayerTable(bad, 0) && !applyLayerTable(bad, kNumTables + 1) && bad.numLayersOverride == 0, "unknown table id leaves the config alone");
+    }
     {
         Config c; c.profile = Profile::Std; c.channels = 1; c.internalRate = 32000; c.ioRate = 44100;
         runCase("music mono 44.1k/32k", c, music(44100, 1, 2.0), true);
@@ -362,6 +425,7 @@ int main() {
         struct Sig { const char* name; Pcm p; } sigs[4];
         for (auto& s : sigs) s.p.assign(N * 2, 0.f);
         sigs[0].name = "L/R different tones"; sigs[1].name = "panned tone (0.8/0.3)"; sigs[2].name = "correlated LF noise"; sigs[3].name = "uncorrelated noise";
+        rs = 7;
         double lp = 0;  // noise low-passed below ~2 kHz: the coded bands carry the stereo image (high bands are noise-filled)
         for (size_t i = 0; i < N; i++) {
             const double t = (double)i / rate, tone = std::sin(2 * M_PI * 440 * t) * 0.4, n1raw = rnd() * 0.2, n2 = rnd() * 0.2;
@@ -402,6 +466,8 @@ int main() {
         // stereo layer must matter for the image of the panned tone: full ILD within 1.5 dB while mono differs
     }
     stereoTable();
+    rateSweep();
+    tableSweep();
     transientTable();
     std::printf(fails ? "kaalm_quality FAILED\n" : "kaalm_quality OK\n");
     return fails ? 1 : 0;

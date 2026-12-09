@@ -39,7 +39,7 @@ const double kGainAlpha = 0.5;   // fraction of the envelope contrast that is fl
 const double kGainRatio = 30.0;  // a span is controlled when its loudest segment (or the next span's start) is this much above its quietest
 const int kGainLook = 4;         // segments of the next span that count
 
-double stepOf(int q) { return std::pow(2.0, q / 4.0 - 10.0); }
+double stepOf(int q) { return std::pow(2.0, q / 8.0 - 10.0); }  // 0.75 dB per step, q in 0..127
 double energyRms(int e) { return std::pow(2.0, (e - 36) / 2.0); }
 
 // Temporal gain control: before the transform the encoder divides a span by a smooth gain that is low in the quiet part before
@@ -103,6 +103,8 @@ struct Io {
 };
 
 // Bands below hb0 (the base layer's range) carry their own energy; above it the envelope is coarser: one value per pair of bands.
+// A base layer coding fewer than 12 bands (the narrowest tables) shares one value per group of four bands above its range.
+int envGroup(int hb0) { return hb0 < 12 ? 4 : 2; }
 void codeEnergies(Io& io, int nb, int hb0, int* en) {
     AdaptiveModel m[6];
     for (int i = 0; i < 6; i++) m[i] = AdaptiveModel(21, i < 3 ? 0.55 : 0.45, 10);
@@ -110,7 +112,7 @@ void codeEnergies(Io& io, int nb, int hb0, int* en) {
     int ctx = 1;
     for (int b = 1; b < nb; b++) {
         const bool high = b >= hb0;
-        if (high && ((b - hb0) & 1)) { en[b] = en[b - 1]; continue; }
+        if (high && ((b - hb0) % envGroup(hb0))) { en[b] = en[b - 1]; continue; }
         const int s = io.sym(m[ctx + (high ? 3 : 0)], en[b] - en[b - 1] + 10);
         en[b] = en[b - 1] + s - 10;
         ctx = s < 10 ? 0 : s == 10 ? 1 : 2;
@@ -148,6 +150,39 @@ void codeStereoParams(Io& io, const Layout& L, GroupParams& g) {
     expandStereo(L, g);
 }
 
+// Context coding of the quantised coefficients. A coefficient's magnitude is coded with a model chosen by (a) the expected
+// magnitude from the band energy and the layer step, (b) the magnitudes already coded around it: the two lower neighbours and,
+// for the second block of the group, the three nearest bins of the first block. Priors are geometric with a mean that blends
+// (a) and (b); the models adapt within the packet (packets stay independently decodable).
+const int kE = 12;   // classes of the band-energy estimate (half octaves)
+const int kN = 7;    // classes of the neighbourhood estimate
+const int kMagSyms = 16;
+const double kNbrMean[kN] = {0.05, 0.25, 0.6, 1.1, 1.9, 3.5, 7.0};
+
+int nbrClass(int sum, int weight) {  // sum of weighted neighbour magnitudes over the total weight
+    const double e = (double)sum / weight;
+    return e < 0.1 ? 0 : e < 0.4 ? 1 : e < 0.8 ? 2 : e < 1.4 ? 3 : e < 2.5 ? 4 : e < 5.0 ? 5 : 6;
+}
+
+const std::vector<uint16_t>& magPrior(int cls, int nc, int set) {
+    static const std::vector<std::vector<uint16_t>> table = [] {
+        std::vector<std::vector<uint16_t>> t((size_t)2 * kE * kN);
+        for (int s = 0; s < 2; s++)
+            for (int e = 0; e < kE; e++)
+                for (int n = 0; n < kN; n++) {
+                    const double me = std::pow(2.0, (e - 8 + 0.5) / 2.0) * 0.8;
+                    const double wn = s ? 0.5 : 0.4;
+                    const double mu = std::max(0.02, (1.0 - wn) * me + wn * kNbrMean[n]);
+                    const double r = std::max(0.03, std::min(0.92, mu / (1.0 + mu)));
+                    std::vector<uint16_t>& f = t[((size_t)s * kE + e) * kN + n];
+                    f.resize(kMagSyms);
+                    for (int i = 0; i < kMagSyms; i++) f[i] = (uint16_t)(1 + (int)std::lround(512.0 * std::pow(r, i)));
+                }
+        return t;
+    }();
+    return table[((size_t)set * kE + cls) * kN + nc];
+}
+
 void codeCoefs(Io& io, const Layout& L, int k, const GroupParams& g, int ch, int* qv) {
     const std::vector<int>& edge = *L.edge;
     const int hi = L.pi.layerHiBand[k];
@@ -160,30 +195,32 @@ void codeCoefs(Io& io, const Layout& L, int k, const GroupParams& g, int ch, int
         if (pk >= 0 && L.pi.layerHiBand[pk] > b) rms = std::min(rms, 0.29 * stepOf(g.q[pk]) * w[b]);
         eb[b] = rms / (step * w[b]);
     }
-    const int kE = 12;  // classes of eb on a half-octave scale
-    std::vector<AdaptiveModel> mag((size_t)kE * 3), nz((size_t)kE * 2);
-    for (int e = 0; e < kE; e++) {
-        const double m = std::pow(2.0, (e - 8 + 0.5) / 2.0) * 0.8;
-        for (int nb = 0; nb < 3; nb++) {
-            const double mm = m * (nb == 0 ? 0.7 : nb == 1 ? 1.0 : 1.4);
-            mag[(size_t)e * 3 + nb] = AdaptiveModel(16, std::max(0.03, std::min(0.9, mm / (1.0 + mm))));
-        }
-        const double pnz = std::min(0.97, std::max(0.03, 1.0 - std::exp(-4.0 * m)));  // ~4 coefficients per band at least
-        for (int pv = 0; pv < 2; pv++) {
-            const double q = pv ? std::min(0.97, pnz * 1.3) : pnz * 0.8;
-            nz[(size_t)e * 2 + pv] = q >= 0.5 ? AdaptiveModel(2, (1 - q) / q, 1) : AdaptiveModel(2, q / (1 - q), 0);
-        }
-    }
+    std::vector<AdaptiveModel> mag((size_t)2 * kE * kN), nz((size_t)kE * 6), esc(1);
+    const int n = L.n;
     for (int blk = 0; blk < 2; blk++) {
-        int* v = qv + (size_t)blk * L.n;
+        int* v = qv + (size_t)blk * n;
+        const int* v0 = qv;  // the group's first block
         int a = 0, b2 = 0, prev = 0;
         for (int band = 0; band < hi; band++) {
             const int lo = edge[band], up = edge[band + 1];
             const int cls = std::max(0, std::min(kE - 1, (int)std::floor(2.0 * std::log2(eb[band] + 1e-9)) + 8));
-            int any = 0;
+            int any = 0, any0 = 0;
             if (io.e)
                 for (int i = lo; i < up; i++) any |= v[i] != 0;
-            any = io.sym(nz[(size_t)cls * 2 + prev], any);
+            if (blk)
+                for (int i = lo; i < up; i++) any0 |= v0[i] != 0;
+            const int nzc = blk ? 2 + 2 * any0 + prev : prev;
+            AdaptiveModel& mn = nz[(size_t)cls * 6 + nzc];
+            if (mn.empty()) {
+                const double m = std::pow(2.0, (cls - 8 + 0.5) / 2.0) * 0.8;
+                const double pnz = std::min(0.97, std::max(0.03, 1.0 - std::exp(-4.0 * m)));  // ~4 coefficients per band at least
+                const double q = std::min(0.97, std::max(0.03, prev ? std::min(0.97, pnz * 1.3) : pnz * 0.8));
+                double qq = q;
+                if (blk) qq = any0 ? std::min(0.97, q * 1.25) : q * 0.6;
+                qq = std::min(0.97, std::max(0.03, qq));
+                mn = qq >= 0.5 ? AdaptiveModel(2, (1 - qq) / qq, 1) : AdaptiveModel(2, qq / (1 - qq), 0);
+            }
+            any = io.sym(mn, any);
             prev = any;
             if (!any) {
                 for (int i = lo; i < up; i++) v[i] = 0;
@@ -191,15 +228,24 @@ void codeCoefs(Io& io, const Layout& L, int k, const GroupParams& g, int ch, int
                 continue;
             }
             for (int i = lo; i < up; i++) {
-                const int sum = a + b2;
-                const int nbc = sum == 0 ? 0 : sum <= 2 ? 1 : 2;
+                int nc;
+                if (blk) {
+                    const int p0 = std::min(15, std::abs(v0[i])), pl = i > 0 ? std::min(15, std::abs(v0[i - 1])) : p0,
+                              pr = i + 1 < n ? std::min(15, std::abs(v0[i + 1])) : p0;
+                    nc = nbrClass(2 * a + b2 + pl + 2 * p0 + pr, 7);
+                } else {
+                    nc = nbrClass(2 * a + b2, 3);
+                }
+                AdaptiveModel& mm = mag[((size_t)blk * kE + cls) * kN + nc];
+                if (mm.empty()) mm = AdaptiveModel(magPrior(cls, nc, blk).data(), kMagSyms);
                 int m = std::abs(v[i]);
-                const int sy = io.sym(mag[(size_t)cls * 3 + nbc], std::min(m, 15));
-                if (sy == 15) {  // escape: Elias-gamma style, length in 4 raw bits then the low bits
+                const int sy = io.sym(mm, std::min(m, 15));
+                if (sy == 15) {  // escape: Elias-gamma style, length from an adaptive model then the low bits
                     int u = m - 15 + 1, len = 0;
                     if (io.e)
                         while ((u >> (len + 1)) != 0) len++;
-                    len = io.bits(len, 4);
+                    if (esc[0].empty()) esc[0] = AdaptiveModel(15, 0.55, 0);
+                    len = io.sym(esc[0], len);
                     const int low = io.bits(io.e ? (u & ((1 << len) - 1)) : 0, len);
                     u = (1 << len) | low;
                     m = 15 + u - 1;
@@ -216,7 +262,7 @@ void codeCoefs(Io& io, const Layout& L, int k, const GroupParams& g, int ch, int
                 a = std::min(m, 15);
             }
         }
-        for (int i = edge[hi]; i < L.n; i++) v[i] = 0;
+        for (int i = edge[hi]; i < n; i++) v[i] = 0;
     }
 }
 
@@ -235,7 +281,7 @@ void codeLayer(Io& io, const Layout& L, int k, GroupParams& g) {
     } else if (k == 1 && L.C == 2) {  // the stereo layer: S energies, M/S prediction, S residual only
         codeStereoParams(io, L, g);
     }
-    g.q[k] = io.bits(g.q[k], 6);
+    g.q[k] = io.bits(g.q[k], 7);
     const int chmin = (k == 1 && L.C == 2) ? 1 : 0, chmax = k == 0 ? 1 : L.C;
     for (int ch = chmin; ch < chmax; ch++) codeCoefs(io, L, k, g, ch, g.qv[k].data() + (size_t)ch * 2 * L.n);
 }
@@ -359,8 +405,8 @@ std::vector<std::vector<Packet>> Encoder::encode(const std::vector<float>& pcm) 
         for (int c = 0; c < C; c++) {
             const int hb0 = L.pi.layerHiBand[0];
             for (int b = 0; b < L.nb; b++) {
-                if (b > hb0 && ((b - hb0) & 1)) { gp.energy[c][b] = gp.energy[c][b - 1]; continue; }
-                const int bEnd = (b >= hb0 && b + 1 < L.nb) ? b + 2 : b + 1;  // a pair above the base range
+                if (b > hb0 && ((b - hb0) % envGroup(hb0))) { gp.energy[c][b] = gp.energy[c][b - 1]; continue; }
+                const int bEnd = b >= hb0 ? std::min(L.nb, b + envGroup(hb0)) : b + 1;  // a group above the base range
                 double sum = 0;
                 for (int blk = 0; blk < 2; blk++)
                     for (int i = edge[b]; i < edge[bEnd]; i++) {
@@ -405,7 +451,7 @@ std::vector<std::vector<Packet>> Encoder::encode(const std::vector<float>& pcm) 
                         gp.aG[gi] = (gi * w < hb0 && mm > 0) ? std::max(-8, std::min(8, (int)std::lround(8.0 * sm / mm))) : 0;
                     }
                     expandStereo(L, gp);
-                    gp.q[1] = 63;
+                    gp.q[1] = 127;
                     RangeEncoder re;
                     Io io;
                     io.e = &re;
@@ -445,7 +491,7 @@ std::vector<std::vector<Packet>> Encoder::encode(const std::vector<float>& pcm) 
                 stats_.searchPasses++;
                 return re.finish();
             };
-            int lo = 0, up = 63;
+            int lo = 0, up = 127;
             while (lo < up) {
                 const int mid = (lo + up) / 2;
                 if ((int)build(mid).size() <= budget) up = mid; else lo = mid + 1;
