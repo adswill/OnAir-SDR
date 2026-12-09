@@ -2845,3 +2845,7 @@ Mode catalogue, selector tab and their test written anew; passed CI on Linux (ne
 ## 2026-12-09: DVB-T2 tables
 
 Pilot, cell and FEC tables regenerated from EN 302 755 (one unsupported 32K PP3 list now follows Table G.1); T2 and FEC tests passed on Linux.
+
+## 2026-12-09: ATSC 3.0 OFDM, subframe, cell multiplexer, frame
+
+Written anew; ATSC 3.0 tests passed on Linux.
