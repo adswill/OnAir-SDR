@@ -6,6 +6,7 @@
 #include "kaalm_rx.h"
 #include "settings.h"
 #include "../gfx/gfx.h"
+#include "../ui/theme.h"
 #include "dect2/kaalm/generator.h"
 #include "imgui.h"
 #define STB_IMAGE_IMPLEMENTATION
@@ -26,7 +27,9 @@ namespace kaalapp {
 
 namespace {
 
-constexpr ImU32 kBlue = IM_COL32(80, 150, 255, 255), kGreen = IM_COL32(70, 220, 120, 255), kGrey = IM_COL32(70, 76, 92, 255);
+ImU32 kBlue() { return ImGui::GetColorU32(pal::accent()); }
+ImU32 kGreen() { return ImGui::GetColorU32(pal::okGreen()); }
+ImU32 kGrey() { return ImGui::GetColorU32(ImGuiCol_FrameBg); }
 
 struct Ui {
     gfx::Backend* backend = nullptr;
@@ -47,7 +50,7 @@ void indicator(const char* label, ImU32 col, bool filled) {
     ImGui::AlignTextToFramePadding();
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float h = ImGui::GetFrameHeight();
-    dl->AddRectFilled(ImVec2(p.x, p.y + h * 0.25f), ImVec2(p.x + 34.f, p.y + h * 0.75f), filled ? col : kGrey, 3.f);
+    dl->AddRectFilled(ImVec2(p.x, p.y + h * 0.25f), ImVec2(p.x + 34.f, p.y + h * 0.75f), filled ? col : kGrey(), 3.f);
     ImGui::Dummy(ImVec2(34.f, h));
     ImGui::SameLine(0, 6);
     ImGui::TextUnformatted(label);
@@ -160,7 +163,7 @@ void drawKaalmRx(AppState& a) {
     // lock row
     {
         const ImVec2 q = ImGui::GetCursorScreenPos();
-        dl->AddCircleFilled(ImVec2(q.x + 8, q.y + ImGui::GetFrameHeight() * 0.5f), 6.f, v.locked ? kGreen : kBlue);
+        dl->AddCircleFilled(ImVec2(q.x + 8, q.y + ImGui::GetFrameHeight() * 0.5f), 6.f, v.locked ? kGreen() : kBlue());
         ImGui::Dummy(ImVec2(18, ImGui::GetFrameHeight()));
         ImGui::SameLine();
         ImGui::Text("%s", v.locked ? "Locked" : "Searching");
@@ -189,9 +192,9 @@ void drawKaalmRx(AppState& a) {
         ImGui::SameLine(0, 10);
         ImGui::TextUnformatted(v.quality.c_str());
         ImGui::SameLine(0, 20);
-        indicator("Base", kGreen, ok >= 1);
-        ImGui::SameLine(0, 14); indicator("Stereo", kGreen, ok >= 2);
-        ImGui::SameLine(0, 14); indicator("Enhancement", kGreen, ok >= tot && ok > 0);
+        indicator("Base", kGreen(), ok >= 1);
+        ImGui::SameLine(0, 14); indicator("Stereo", kGreen(), ok >= 2);
+        ImGui::SameLine(0, 14); indicator("Enhancement", kGreen(), ok >= tot && ok > 0);
     }
     ImGui::TextDisabled("Frames");
     ImGui::SameLine(); ImGui::Text("%llu received, %llu lost", (unsigned long long)v.superframes, (unsigned long long)v.lostSuperframes);
@@ -239,11 +242,11 @@ void drawKaalmRx(AppState& a) {
             const float s = std::min(side / (float)u.picW, side / (float)u.picH);
             ImGui::Image(u.pic->texture(), ImVec2((float)u.picW * s, (float)u.picH * s));
         } else {
-            dl->AddRectFilled(p, ImVec2(p.x + side, p.y + side), IM_COL32(24, 27, 38, 255), 6.f);
-            dl->AddRect(p, ImVec2(p.x + side, p.y + side), IM_COL32(70, 76, 92, 255), 6.f);
+            dl->AddRectFilled(p, ImVec2(p.x + side, p.y + side), ImGui::GetColorU32(ImGuiCol_ChildBg), 6.f);
+            dl->AddRect(p, ImVec2(p.x + side, p.y + side), ImGui::GetColorU32(ImGuiCol_Border), 6.f);
             const char* t = "No picture";
             const ImVec2 ts = ImGui::CalcTextSize(t);
-            dl->AddText(ImVec2(p.x + (side - ts.x) * 0.5f, p.y + (side - ts.y) * 0.5f), IM_COL32(130, 135, 150, 255), t);
+            dl->AddText(ImVec2(p.x + (side - ts.x) * 0.5f, p.y + (side - ts.y) * 0.5f), ImGui::GetColorU32(ImGuiCol_TextDisabled), t);
             ImGui::Dummy(ImVec2(side, side));
         }
         if (v.pictures.size() > 1) {

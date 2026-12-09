@@ -3,6 +3,7 @@
 
 #include "kaalm_rx.h"
 #include "dect2/audio/audioout.h"
+#include "dect2/common/incognito.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/kaalm/receiver.h"
 #include <algorithm>
@@ -24,7 +25,7 @@ static void le16(unsigned char* p, uint16_t v) { p[0] = (unsigned char)v; p[1] =
 
 bool WavWriter::open(const std::string& path, int channels, int rate) {
     close();
-    f_ = std::fopen(path.c_str(), "wb");
+    f_ = dect2::saveFopen(path.c_str(), "wb");
     if (!f_) return false;
     ch_ = channels; frames_ = 0;
     unsigned char h[44] = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0};
