@@ -77,10 +77,10 @@ std::string profileText(const dect2::kaalm::BroadcastProfile& p) {
     double kbit = 6.5;
     switch (p.id) {
         case ProfileId::Layered2x24: kbit = 24; break;
-        case ProfileId::Strong2x32: kbit = 32; break;
-        case ProfileId::Stereo1x72: kbit = 72; break;
-        case ProfileId::Narrow1x32: kbit = 32; break;
-        case ProfileId::Narrow1x16: kbit = 16; break;
+        case ProfileId::Strong2x32: kbit = 22; break;
+        case ProfileId::Stereo1x72: kbit = 54; break;
+        case ProfileId::Narrow1x32: kbit = 22; break;
+        case ProfileId::Narrow1x16: kbit = 11; break;
         default: break;
     }
     const double bw = p.numCarriers >= 800 ? 20 : p.numCarriers >= 400 ? 10 : p.numCarriers >= 200 ? 5 : 2.7;   // the nominal channel

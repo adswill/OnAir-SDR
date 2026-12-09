@@ -11,6 +11,22 @@ namespace kaalapp {
 using dect2::kaalm::ProfileId;
 
 namespace {
+// Measured thresholds (receiver-reported SNR, 8-bit tuner, 30 ppm, 1.2 kHz offset): lowest SNR at which the base layer / all layers decode.
+struct Need { const char* prefix; int baseDb, fullDb; };
+const Need kNeed[] = {{"2x24", 8, 18}, {"2x22", 10, 16}, {"1x54", 8, 18}, {"1x22", 11, 15}, {"1x11", 11, 15}};
+std::string qualityText(const KaalmRxView& k) {
+    int base = 0, full = 0;
+    for (const Need& n : kNeed) if (k.profileName.compare(0, 4, n.prefix) == 0) { base = n.baseDb; full = n.fullDb; }
+    char b[96];
+    if (k.audioLayersOk >= k.audioLayersTotal && k.audioLayersTotal > 0) return "Full quality";
+    if (k.audioLayersOk <= 0) {
+        if (base) std::snprintf(b, sizeof b, "Needs about %d dB, you have %.0f dB", base, (double)k.snrDb); else return "Signal too weak for this quality";
+        return b;
+    }
+    const char* head = k.audioLayersOk <= 1 ? "Mono" : "Stereo";
+    if (full) { std::snprintf(b, sizeof b, "%s, full quality needs %d dB", head, full); return b; }
+    return head;
+}
 constexpr double kHoldLost = 3.0;      // the shown receiver may be unlocked this long before the view says "Searching"
 constexpr double kNeedLocked = 1.0;    // a receiver must hold its lock this long before it is picked
 constexpr double kBetterFor = 3.0;     // another receiver must be clearly better for this long to take over
@@ -98,7 +114,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         const KaalmRxView k = m.music[m.active - 1]->view();
         v.kind = AutoKind::Music; v.profileText = k.profileText; v.stationName = k.stationName; v.callsign = k.callsign;
         v.nowPlaying = k.nowPlaying; v.bio = k.bio; v.country = k.country; v.language = k.language;
-        v.quality = k.audioLayersOk <= 0 ? "Signal too weak for this quality" : k.audioLayersOk <= 1 ? "Mono" : k.audioLayersOk >= k.audioLayersTotal ? "Full quality" : "Stereo";
+        v.quality = qualityText(k);
         v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.level = k.level;
         v.selected = k.selected;
         if (k.slots > 1) for (int i = 0; i < k.slots; i++) v.stations.push_back({k.slotInfo[(size_t)i].name});

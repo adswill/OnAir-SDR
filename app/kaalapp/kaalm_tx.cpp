@@ -31,10 +31,10 @@ const std::vector<KaalmProfileInfo>& kaalmProfileInfos() {
     using dect2::kaalm::profileById;
     static const std::vector<KaalmProfileInfo> v = {
         {ProfileId::Layered2x24, "2 x 24 kbit/s music, layered (default)", profileById(ProfileId::Layered2x24).channelHz(), 5, "two slots, three layers, pictures"},
-        {ProfileId::Strong2x32, "2 x 32 kbit/s music (strong signal)", profileById(ProfileId::Strong2x32).channelHz(), 7, "two slots, needs a clean channel"},
-        {ProfileId::Stereo1x72, "1 x 72 kbit/s stereo", profileById(ProfileId::Stereo1x72).channelHz(), 18.9, "one slot, single layer"},
-        {ProfileId::Narrow1x32, "1 x 32 kbit/s at 10 kHz", profileById(ProfileId::Narrow1x32).channelHz(), 7, "one slot, narrow channel"},
-        {ProfileId::Narrow1x16, "1 x 16 kbit/s at 5 kHz", profileById(ProfileId::Narrow1x16).channelHz(), 10, "one slot, very narrow channel"},
+        {ProfileId::Strong2x32, "2 x 22 kbit/s music (clearer signal)", profileById(ProfileId::Strong2x32).channelHz(), 7, "two slots, three layers, about 16 dB for full quality"},
+        {ProfileId::Stereo1x72, "1 x 54 kbit/s stereo", profileById(ProfileId::Stereo1x72).channelHz(), 18.9, "one slot, about 18 dB for full quality"},
+        {ProfileId::Narrow1x32, "1 x 22 kbit/s at 10 kHz", profileById(ProfileId::Narrow1x32).channelHz(), 7, "one slot, narrow channel"},
+        {ProfileId::Narrow1x16, "1 x 11 kbit/s at 5 kHz", profileById(ProfileId::Narrow1x16).channelHz(), 10, "one slot, very narrow channel"},
         {ProfileId::Ssb1x6, "1 x 8 kbit/s data in an SSB channel", profileById(ProfileId::Ssb1x6).channelHz(), 5, "one slot, 2.7 kHz voice channel"},
     };
     return v;

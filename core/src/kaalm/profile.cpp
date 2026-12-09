@@ -3,6 +3,7 @@
 
 #include "dect2/kaalm/multilevel.h"
 #include "dect2/kaalm/profile.h"
+#include <initializer_list>
 #include <stdexcept>
 
 namespace dect2::kaalm {
@@ -17,13 +18,19 @@ BroadcastProfile make(ProfileId id, const char* name, int K, int slots, int nl, 
     return p;
 }
 BroadcastProfile withBase28(BroadcastProfile p, int total) { p.baseTotalBytes = total; return p; }
+BroadcastProfile withLayers(BroadcastProfile p, std::initializer_list<int> bytes) {
+    p.layerCount = (int)bytes.size();
+    int i = 0;
+    for (int b : bytes) p.layerBytes[i++] = b;
+    return p;
+}
 const std::vector<BroadcastProfile>& table() {
     static const std::vector<BroadcastProfile> t = {
         withBase28(make(ProfileId::Layered2x24, "2x24 layered", 800, 2, 3, {1, 12}, {1, 11}, {1, 18}, 3, kaalm::Profile::Std, 32000), 96),
-        make(ProfileId::Strong2x32, "2x32 strong signal", 800, 2, 3, {1, 16}, {1, 19}, {1, 21}, 4, kaalm::Profile::Std, 32000),
-        make(ProfileId::Stereo1x72, "1x72 stereo", 800, 1, 1, {3, 21}, {0, 0}, {0, 0}, 6, kaalm::Profile::Hi, 32000),
-        make(ProfileId::Narrow1x32, "1x32 at 10 kHz", 400, 1, 3, {1, 16}, {1, 19}, {1, 21}, 4, kaalm::Profile::Std, 32000),
-        make(ProfileId::Narrow1x16, "1x16 at 5 kHz", 200, 1, 3, {1, 17}, {1, 19}, {1, 21}, 2, kaalm::Profile::Std, 24000),
+        withLayers(make(ProfileId::Strong2x32, "2x22 clearer signal", 800, 2, 3, {1, 14}, {1, 13}, {1, 10}, 3, kaalm::Profile::Std, 32000), {39, 38, 29}),
+        withLayers(make(ProfileId::Stereo1x72, "1x54 stereo", 800, 1, 2, {1, 12}, {2, 17}, {0, 0}, 6, kaalm::Profile::Hi, 32000), {40, 28, 36, 36, 66, 62}),
+        withLayers(make(ProfileId::Narrow1x32, "1x22 at 10 kHz", 400, 1, 3, {1, 14}, {1, 13}, {1, 10}, 3, kaalm::Profile::Std, 32000), {39, 38, 29}),
+        withLayers(make(ProfileId::Narrow1x16, "1x11 at 5 kHz", 200, 1, 3, {1, 14}, {1, 13}, {1, 10}, 3, kaalm::Profile::Std, 24000), {19, 19, 14}),
         make(ProfileId::Ssb1x6, "1x6.5 at 2.7 kHz", 96, 1, 3, {1, 12}, {1, 14}, {1, 19}, 0, kaalm::Profile::Std, 24000),
     };
     return t;
@@ -62,6 +69,10 @@ kaalm::Config codecConfigFor(const BroadcastProfile& p, int channels) {
     c.internalRate = p.internalRate;
     c.ioRate = 48000;
     if (p.baseTotalBytes > 0) applyLayeredBase28(c, p.baseTotalBytes);
+    if (p.layerCount > 0) {
+        c.numLayersOverride = p.layerCount;
+        for (int i = 0; i < p.layerCount; i++) { c.layerBytesOverride[i] = p.layerBytes[i]; c.layerHiBandOverride[i] = 0; }
+    }
     return c;
 }
 
