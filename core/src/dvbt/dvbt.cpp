@@ -162,29 +162,31 @@ bool tpsDecode(const uint8_t bits[68], Params& p, int& frameIdx, bool& odd, int 
 }
 
 // ============================================================================ constellation (4.3.5)
-// Figures 9a to 9c and table 6 of EN 300 744. The word of a cell is y0 .. y(v-1) with y0 the most significant bit; the even bits belong to the
-// real axis and the odd ones to the imaginary axis. The first bit of an axis is its sign (1: negative), the others are a Gray code of the
-// distance from the axis counted from the outside in. The hierarchical alpha moves every point alpha - 1 away from each axis.
-void constellation(int mod, int hier, std::vector<cf32>& pts) {
-    const int v = bitsPerCell(mod);
-    const int outer = (1 << (v / 2)) - 1;                    // largest uniform level: 1, 3 or 7
-    const int push = mod == kQpsk ? 0 : alphaOf(hier) - 1;   // QPSK has no hierarchy
-    auto level = [&](unsigned word, int axis) {
-        auto bit = [&](int u) { return (word >> (v - 1 - u)) & 1u; };
-        unsigned gray = 0;
-        for (int u = axis + 2; u < v; u += 2) gray = (gray << 1) | bit(u);
-        const int fromOutside = (int)(gray ^ (gray >> 1));    // Gray to binary, at most two bits here
-        const int magnitude = outer - 2 * fromOutside + push;
-        return (float)(bit(axis) ? -magnitude : magnitude);
+// EN 300 744 figures 9a to 9c, normalised as in table 6. A cell word is y0 .. y(v-1), y0 the most significant bit: y0, y2, y4 give the real
+// part and y1, y3, y5 the imaginary part. On each axis the first bit is the sign (1: negative) and the rest, read as a Gray code, count the
+// levels from the outermost inwards. alpha > 1 pushes every level alpha - 1 further from zero; QPSK has no hierarchy.
+void constellation(int mod, int hier, std::vector<cf32>& points) {
+    const int bits = bitsPerCell(mod), axisBits = bits / 2;
+    const int outermost = (1 << axisBits) - 1 + (mod == 0 ? 0 : alphaOf(hier) - 1);
+    // first: 0 for the real axis, 1 for the imaginary one
+    auto level = [&](unsigned word, int first) {
+        auto y = [&](int i) { return (word >> (bits - 1 - i)) & 1u; };
+        unsigned binary = 0, index = 0;
+        for (int i = first + 2; i < bits; i += 2) {
+            binary ^= y(i);                                  // Gray to binary, most significant first
+            index = (index << 1) | binary;
+        }
+        const int magnitude = outermost - 2 * (int)index;
+        return (float)(y(first) ? -magnitude : magnitude);
     };
-    pts.resize((size_t)1 << v);
-    float power = 0;
-    for (unsigned w = 0; w < pts.size(); w++) {
-        pts[w] = cf32(level(w, 0), level(w, 1));
-        power += std::norm(pts[w]);
+    points.resize(size_t(1) << bits);
+    float energy = 0.f;
+    for (unsigned w = 0; w < points.size(); ++w) {
+        points[w] = cf32(level(w, 0), level(w, 1));
+        energy += std::norm(points[w]);
     }
-    const float scale = 1.f / std::sqrt(power / (float)pts.size());   // unit mean power (the factors of table 6)
-    for (cf32& p : pts) p *= scale;
+    const float scale = 1.f / std::sqrt(energy / (float)points.size());
+    for (cf32& p : points) p *= scale;
 }
 
 // ============================================================================ transmit chain

@@ -366,7 +366,7 @@ SPDX-FileCopyrightText = [
 ]
 SPDX-License-Identifier = "GPL-2.0-or-later"
 
-# welle.io EBU Latin table (GPL-2.0-or-later), checked against ODR-PadEnc; glibc iso_6937 table (LGPL-2.1-or-later)
+# glibc iso_6937 table (LGPL-2.1-or-later)
 [[annotations]]
 path = [
   "core/src/common/text_charset.cpp",
@@ -375,7 +375,6 @@ path = [
 precedence = "closest"
 SPDX-FileCopyrightText = [
   "Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors",
-  "Albrecht Lohofener and welle.io contributors",
   "GNU C Library authors (iso_6937 table)",
 ]
 SPDX-License-Identifier = "GPL-3.0-or-later AND LGPL-2.1-or-later"
