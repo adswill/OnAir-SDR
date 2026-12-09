@@ -12760,58 +12760,13 @@ OnAir reaches only this computer and your local network; web links, other progra
 Recording and saving are off in incognito.	无痕模式下已关闭录制和保存。
 Opening other programs and web links is off in incognito.	无痕模式下已关闭打开其他程序和网页链接。
 Casting is off in incognito.	无痕模式下已关闭投屏。
-Skywave (simulated radio)	天波（模拟电台）
-SKYWAVE NOT CONNECTED	Skywave 未连接
-SKYWAVE: NOT ALLOWED TO TRANSMIT YET	Skywave：暂时不允许发射
-Sending into Skywave	正在发送到 Skywave
-The signal goes into the Skywave HF sky simulator: no radio is needed and nothing is sent on air.	信号进入 Skywave 短波天波模拟器：无需电台，也不会向空中发射任何信号。
-Connect in the Skywave view first.	请先在 Skywave 视图中连接。
-SEND INTO SKYWAVE	发送到 Skywave
-Bots	机器人
-Players	玩家
-%.0f km, bearing %.0f	%.0f 公里，方位 %.0f
-Geostationary, linear	静止轨道，线性
-Low orbit, FM	低轨道，FM
-Visible, %.0f deg	可见，%.0f 度
-Not visible	不可见
-No pass soon	近期无过境
-Pass ends in %.0f min	过境还剩 %.0f 分钟
-Pass in %.0f min	%.0f 分钟后过境
 DOWN	下行
 UP	上行
-Sky conditions	空间天气
-Solar flux	太阳通量
 K index	K 指数
-Highest usable	最高可用频率
-X-ray	X 射线
-Not allowed on this frequency	此频率不允许发射
-Sign in to transmit	登录后才能发射
-Hold to key	按住发报
-Type and press Enter	输入后按回车
-Other modes in TX	在发射页使用其他模式
-Grid square (or click the map)	网格坐标（或点击地图）
 Half-wave dipole	半波偶极天线
-3-element Yagi	三单元八木天线
-Long wire	长线天线
 City	城市
-Residential	居民区
-Rural	乡村
-Very quiet	非常安静
-Local noise	本地噪声
-Go on air	开始通联
-This installation has no Skywave engine.	此安装不包含 Skywave 引擎。
-Skywave is off in incognito.	无痕模式下 Skywave 已关闭。
-Online, %d players	在线，%d 位玩家
-Open in RX tab	在接收页打开
-Connect to Skywave?	连接到 Skywave？
-You need to connect to use Skywave.	需要连接才能使用 Skywave。
-Skywave	天波
 Broadcast	广播
 Utility	公用业务
-Vertical	垂直天线
-Connecting	正在连接
-Offline	离线
-The Skywave radio is not available.	Skywave 电台不可用。
 Font	字体
 Standard font	标准字体
 Search fonts	搜索字体
@@ -12826,7 +12781,6 @@ Date, UTC	日期和 UTC
 Reply with last picture	用上一张图片回复
 Outline	描边
 Save as preset	存为预设
-Talk and listen with other people over a simulated sky, without a radio	在模拟的天波上与他人通话和收听，无需电台
 Only what lies within %.0f Hz either side of the middle gets through.	只有中心两侧各 %.0f Hz 以内的部分能够通过。
 The same number as SimTX's Bandwidth. 0: automatic.	与 SimTX 的 Bandwidth 数值相同。0：自动。
 This mode needs about %.0f Hz: part of it is cut off and it may not decode.	此模式大约需要 %.0f Hz：部分信号会被切掉，可能无法解码。
