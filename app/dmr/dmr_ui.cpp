@@ -13,6 +13,7 @@
 #include "ui/kit/mode_panel.h"
 #include "ui/ui_common.h"
 #include "dmr_map.h"
+#include "dect2/engine/mode_tuning.h"
 #include <ctime>
 #include "dect2/trunkpool/tg_activity.h"
 #include "dect2/dmr/dmr_ambe.h"
@@ -32,7 +33,7 @@ namespace {
 struct State {
     bool wasRunning = false;
     int listenSlot = 0;              // 0 first heard, 1, 2
-    int view = 0;                    // 0 calls, 1 map, 2 table
+    int view = 0;                    // 0 live calls, 1 map, 2 table, 3 session items, 90 watch
     uint64_t lastSeq = 0;
     std::deque<float> snr, ber;      // a point per report (about four a second)
 };
@@ -328,7 +329,7 @@ void tgActivity(const DmrTelemetry& t) {
     }
 }
 
-void callsView(App& a) {
+static void callsView(App& a) {
     const DmrTelemetry& t = a.rx.dmr;
     const bool on = live(a);
     const float W = ImGui::GetContentRegionAvail().x;
@@ -414,7 +415,7 @@ void watchPosition(App& a, const dect2::voice::WatchEntry& e) {
     if (ImGui::SmallButton(tr("Show on map##wlmap"))) { dmrMapFocus(best->src, best->lat, best->lon); S.view = 1; }
 }
 
-void tab(App& a) {
+static void tab(App& a) {
     kit::modeHeader({9, "DMR", live(a) ? 1 : a.engine.running() ? 2 : 0, -1000.f, a.freqMhz * 1e6});
     kit::modeNav("dmrv", S.view, {{tr("Live"), 0}, {tr("Calls"), 3}, {tr("Map"), 1}, {tr("Table"), 2, true}, {tr("Watch"), 90, true}});
     if (S.view != 0) voiceui::silenceLine(a, "dmr", live(a), dect2::codec::pluginLoaded("ambe2") || dect2::dmrAmbeAvailable(nullptr));   // the Live view's strip has it already
@@ -554,10 +555,11 @@ void spectrumPlotDmr(const DmrTelemetry& t, bool on, ImVec2 sz) {
         plt::SetupAxes("kHz", "dB", 0, 0);
         plt::SetupAxisLimits(plt::X1, -12, 12, plt::Cond_Always);
         plt::SetupAxisLimits(plt::Y1, -70, 3, plt::Cond_Always);
-        if (const ModeTuning* mt = modeTuning(11)) {   // the 12.5 kHz channel, as on the main spectrum
-            const double h = mt->bandwidthMhz * 1e3 / 2, edges[2] = {-h, h};
+        if (const dect2::ModeTuning* mt = dect2::modeTuning(11)) {   // the 12.5 kHz DMR channel
+            const double h = mt->bandwidthMhz * 1000.0 / 2;
             plt::Spec band; band.FillColor = pal::accent(pal::dev() ? 0.14f : 0.16f);
             plt::PlotVBand("band", -h, h, band);
+            const double edges[2] = {-h, h};
             plt::Spec es; es.LineColor = pal::accent(0.40f); es.LineWeight = 1.f;
             plt::PlotInfLines("bandedges", edges, 2, es);
         }
