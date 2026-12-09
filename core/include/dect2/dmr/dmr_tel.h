@@ -44,19 +44,18 @@ struct DmrMessage {
     std::string text;
 };
 
-// One LRRP GPS fix (or NoFix status) received in a DMR data packet; parsed from the IPv4/UDP/LRRP
-// payload (see dmr_lrrp.h).
+// A GPS fix, or a NoFix status, received in a DMR data packet and read from its IPv4/UDP/LRRP payload (see dmr_lrrp.h).
 struct DmrLocation {
     int carrierId = 0; double carrierHz = 0;
-    double sec = 0;              // seconds of signal since the receiver started (or was reset)
+    double sec = 0;              // seconds of signal since the receiver started
     double unixSec = 0;          // wall clock, for "last heard" on the map
-    int slot = 0;
+    int slot = 0;                // 1 or 2
     uint32_t src = 0, dst = 0;   // radio and talkgroup
     bool hasFix = false;         // false: a NoFix / status report, no position
-    int resultCode = 0;          // LRRP result code when !hasFix (16 = no fix)
+    int resultCode = 0;          // LRRP result code when !hasFix (16 = the radio has no position)
     double lat = 0, lon = 0;
-    bool hasRadius = false; double radiusM = 0;   // reported accuracy
-    bool hasSpeed = false; double speedMs = 0;    // metres per second (LRRP); km/h = * 3.6
+    bool hasRadius = false; double radiusM = 0;       // reported accuracy
+    bool hasSpeed = false; double speedMs = 0;        // metres per second (km/h = *3.6)
     bool hasHeading = false; double headingDeg = 0;
 };
 
