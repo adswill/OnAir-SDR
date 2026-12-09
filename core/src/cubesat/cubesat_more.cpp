@@ -3,7 +3,6 @@
 
 // See cubesat_more.h.
 #include "dect2/cubesat/cubesat_more.h"
-#include <cstdio>
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -819,9 +818,7 @@ struct MoreHunter::Impl {
     void finishConcat(int offset, const Block& b) {
         MoreFrame m;
         const std::vector<uint8_t> block = packBits(b.bits.data(), b.bits.size());
-        const bool ok = ccsdsConcatDecode(block.data(), cfg.concatParams, m.data, m.rsErrors);
-        std::fprintf(stderr, "concat: path %d sync at %llu inverted %d: %s\n", offset, (unsigned long long)b.syncBit, (int)b.inverted, ok ? "ok" : "failed");
-        if (!ok) { self.failed++; return; }
+        if (!ccsdsConcatDecode(block.data(), cfg.concatParams, m.data, m.rsErrors)) { self.failed++; return; }
         m.framing = CcsdsConcat;
         m.name = "CCSDS concatenated";
         m.how = "Viterbi + Reed-Solomon";
@@ -854,7 +851,6 @@ struct MoreHunter::Impl {
         if (inverted) errs = 32 - errs;
         if (errs > cfg.syncErrConcat) return;
         self.syncs++;
-        std::fprintf(stderr, "concat: path %d marker at %llu, %d errors, %zu open\n", offset, (unsigned long long)index, errs, p.blocks.size());
         if (p.blocks.size() >= kMaxBlocks) p.blocks.erase(p.blocks.begin());
         p.blocks.push_back({index, inverted, {}});
     }

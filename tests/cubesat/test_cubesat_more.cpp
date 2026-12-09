@@ -256,7 +256,9 @@ static void testHunter(std::mt19937& rng) {
 
     // a sync marker with no frame behind it, as noise can give, must not hide the frame that follows inside its block
     {
-        const Bytes lone = {0x1A, 0xCF, 0xFC, 0x1D, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A};
+        // far enough ahead that the false start is beyond what Reed-Solomon corrects (a shift of a few bytes is not)
+        Bytes lone = {0x1A, 0xCF, 0xFC, 0x1D};
+        lone.resize(lone.size() + 64, 0x5A);
         std::vector<uint8_t> bits;
         for (uint8_t b : lone)
             for (int k = 7; k >= 0; k--) bits.push_back((b >> k) & 1);
