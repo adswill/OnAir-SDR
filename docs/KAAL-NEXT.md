@@ -253,3 +253,25 @@ What is actually verified, and what is not (corrected 2026-10-23; an earlier ver
 - v4, v4_live and v4_impair passed BEFORE the later equaliser and lock-time edits; they have not been re-run since.
 - NOT run since the v3 decoder change: test_kaal_file, lock_time, engine, live_fuzz. Their status on this branch is unknown.
 - FAILING: the data-throughput check measures 512 bytes/s where about 2,500 bytes/s is expected (section 6.5 table). The throughput numbers in 6.5 therefore do not match what the check currently measures; cause not found.
+
+## 8. Sweep start-position coding (design, not yet in the signal)
+
+The classic sweep ID (mode 0) carries 2 bits per 0.505 s period (about 4 bit/s, 6-character callsign + suffix) and stays bit-exact and the default.
+Two further selectable sweep-ID modes carry the bits in the cyclic start position of one up chirp per period instead of the chirp variant
+(measured in tests/kaal_sweep_exp/RESULT.txt, 1% raw BER, AWGN, sync known):
+
+| mode | positions | bits/period | bit/s | threshold | vs classic |
+|---|---|---|---|---|---|
+| 0 | 4 variants | 2 | 3.96 | -33.8 dB | - |
+| 1 | 16 | 4 | 7.92 | -33.3 dB | 0.5 dB |
+| 2 | 256 | 8 | 15.84 | -32.1 dB | 1.7 dB |
+
+Overlaying several sweeps in one period loses more and is not used.
+
+Planned framing (a receiver that only knows mode 0 ignores it): every cycle starts with the header (fast2, fast1), the reverse of the
+classic sync pair (fast1, fast2), so a classic decoder never sees a sync pair and reports no ID; the third period is a reference
+up chirp at position 0 (the receiver reads its carrier and timing offset from it), then the payload periods. Text is base 40 (the callsign
+alphabet) up to 16 characters: 4-bit length, the packed characters, CRC-16. The receiver tries both modes and reports the mode with the ID.
+
+The field `TxSettings::sweepMode` (0, 1, 2; default 0) and the generator option `kaal.sweepMode` carry the selection. Until the
+signal part lands the generator ignores the option, so every setting still sends the classic ID.

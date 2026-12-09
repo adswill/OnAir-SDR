@@ -70,6 +70,17 @@ int main() {
         s.tx.grid = "KO26ab"; s.link.port = 0;
         CHECK(!s.request(r, err) && err.find("port") != std::string::npos);
     }
+    {   // the sweep-ID mode: default 0 (classic), kept in the file, clamped to 0 .. 2, passed on as the generator option
+        Settings s;
+        CHECK(s.tx.sweepMode == 0);
+        s.tx.sweepMode = 2;
+        CHECK(Settings::parse(s.text()).tx.sweepMode == 2);
+        s.tx.sweepMode = 9; s.sanitize();
+        CHECK(s.tx.sweepMode == 2);
+        s.tx.sweepMode = 1; s.tx.callsign = "LY2ABC"; s.tx.grid = "KO26ab";
+        dect2::TxRequest r; std::string err;
+        CHECK(s.request(r, err) && r.opt["kaal.sweepMode"] == 1);
+    }
     {   // the settings folder can be moved away from the real one
 #ifdef _WIN32
         _putenv_s("ONAIR_KAAL_CONFIG_DIR", "/tmp/onair-kaal-test");

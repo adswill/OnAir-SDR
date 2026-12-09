@@ -49,6 +49,9 @@ public:
     // v3 only: the callsign carried in the sweep (6 characters of the sweep alphabet + suffix class, see kaal_sweepid.h). An empty or
     // unusable callsign turns the ID off (plain up sweeps). Resets the sweep cycle.
     bool setSweepCallsign(const std::string& callsign);
+    // v3 only: 0 = the classic 4-variant ID of setSweepCallsign (default, bit-exact unchanged), 1 / 2 = the text in the start position of one up chirp
+    // per period with 16 / 256 positions (kaal_sweeppos.h; up to 16 characters, a text that does not fit leaves the classic ID). Resets the sweep cycle.
+    bool setSweepMode(int mode);
     void setBeaconMix(bool on);                      // when on, adds the beacon slice to the output on the 2 s / 10 s schedule
     void setBeacon(const BeaconFields& f, const std::string& text);
 

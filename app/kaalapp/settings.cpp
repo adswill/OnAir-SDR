@@ -49,6 +49,7 @@ void Settings::sanitize() {
     if (t.bitrate != 12 && t.bitrate != 16 && t.bitrate != 24 && t.bitrate != 32) t.bitrate = 16;
     t.v4Profile = clampv(t.v4Profile, 1, 4);
     t.v4Voice = clampv(t.v4Voice, 0, 4);
+    t.sweepMode = clampv(t.sweepMode, 0, 2);
     t.audioSrc = clampv(t.audioSrc, 0, 3);
     t.toneHz = clampv(std::isfinite(t.toneHz) ? t.toneHz : 1000.0, 20.0, 8000.0);
     t.micGain = clampv(std::isfinite(t.micGain) ? t.micGain : 1.f, 0.f, 8.f);
@@ -75,7 +76,7 @@ std::string Settings::text() const {
     const TxSettings& t = tx;
     o << "callsign=" << flat(t.callsign) << "\ngrid=" << flat(t.grid) << "\ntext=" << flat(t.text) << "\nlat=" << t.lat << "\nlon=" << t.lon
       << "\npower=" << t.powerDbm << "\nbeacon=" << (int)t.beacon << "\nframe=" << t.frame << "\nbitrate=" << t.bitrate << "\nv4profile=" << t.v4Profile
-      << "\nv4voice=" << t.v4Voice << "\nv4robust=" << (int)t.v4Robust << "\naudiosrc=" << t.audioSrc << "\naudiodevice=" << flat(t.audioDevice)
+      << "\nv4voice=" << t.v4Voice << "\nv4robust=" << (int)t.v4Robust << "\nsweepmode=" << t.sweepMode << "\naudiosrc=" << t.audioSrc << "\naudiodevice=" << flat(t.audioDevice)
       << "\naudiofile=" << flat(t.audioFile) << "\ntone=" << t.toneHz << "\nmicgain=" << t.micGain << "\nlevel=" << t.level
       << "\nhost=" << flat(link.host) << "\nport=" << link.port << "\nrate=" << link.sampleRateHz << "\nuiscale=" << uiScalePercent
       << "\nrxds=" << rx.directSampling << "\nrxupconv=" << rx.upconverterMhz << "\n";
@@ -116,7 +117,7 @@ Settings Settings::parse(const std::string& src) {
     str("callsign", t.callsign); str("grid", t.grid); str("text", t.text);
     num("lat", t.lat); num("lon", t.lon); num("power", t.powerDbm);
     flag("beacon", t.beacon); whole("frame", t.frame); whole("bitrate", t.bitrate); whole("v4profile", t.v4Profile); whole("v4voice", t.v4Voice);
-    flag("v4robust", t.v4Robust); whole("audiosrc", t.audioSrc); str("audiodevice", t.audioDevice); str("audiofile", t.audioFile);
+    flag("v4robust", t.v4Robust); whole("sweepmode", t.sweepMode); whole("audiosrc", t.audioSrc); str("audiodevice", t.audioDevice); str("audiofile", t.audioFile);
     num("tone", t.toneHz);
     double d = t.micGain; num("micgain", d); t.micGain = (float)d;
     d = t.level; num("level", d); t.level = (float)d;
@@ -162,6 +163,7 @@ bool Settings::request(dect2::TxRequest& r, std::string& err) const {
     r.opt["kaal.v4profile"] = t.v4Profile;
     r.opt["kaal.v4voice"] = t.v4Voice;
     r.opt["kaal.v4robust"] = t.v4Robust ? 1 : 0;
+    r.opt["kaal.sweepMode"] = t.sweepMode;
     std::string cs, gr, tx;
     double pw = 0;
     return dect2::kaalBeaconFromRequest(r, cs, gr, pw, tx, err);

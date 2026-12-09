@@ -201,6 +201,7 @@ std::unique_ptr<TxGenerator> makeKaalTxGenerator(const TxRequest& r, double rate
         for (char c : r.callsign) cs += (char)std::toupper((unsigned char)c);
         while (!cs.empty() && cs.back() == ' ') cs.pop_back();
         if (cs.empty()) cs = "ONAIR";
+        g->tx_.setSweepMode((int)std::lround(r.o("kaal.sweepMode", 0.0)));
         g->tx_.setSweepCallsign(cs);
     }
     const bool beacon = r.o("kaal.beacon", 1) > 0.5;

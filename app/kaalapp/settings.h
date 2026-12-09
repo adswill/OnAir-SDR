@@ -32,6 +32,7 @@ struct TxSettings {
     int v4Profile = 2;    // 1 = 8.0, 2 = 6.0, 3 = 4.8, 4 = 3.2 kbit/s per slot
     int v4Voice = 1;      // slots that carry the voice, 0 .. 4
     bool v4Robust = false;
+    int sweepMode = 0;    // station ID in the sweep: 0 = classic 4-variant ID (default), 1 = 16 start positions, 2 = 256 start positions (docs/KAAL-NEXT.md)
     int audioSrc = 2;     // 0 microphone, 1 file (WAV / MP3), 2 tone, 3 silence (TxRequest::audioSrc)
     std::string audioDevice, audioFile;
     double toneHz = 1000;

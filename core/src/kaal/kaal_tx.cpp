@@ -8,6 +8,7 @@
 #include "dect2/kaal/kaal_fec.h"
 #include "dect2/kaal/kaal_phy.h"
 #include "dect2/kaal/kaal_sweepid.h"
+#include "dect2/kaal/kaal_sweeppos.h"
 #include "dect2/common/diag.h"
 #include <algorithm>
 #include <cmath>
@@ -91,6 +92,9 @@ struct VoiceTx::Impl {
     KaalCodec3 codec3;
     std::vector<std::vector<uint8_t>> words;   // v3: coded 480-bit words waiting for a 4-word block
     std::array<uint8_t, kIdCycle> idSyms{};    // v3: the sweep variant of every period of the ID cycle (all 0 = plain up sweep)
+    int sweepMode = 0;                         // 0 classic ID, 1 / 2 start positions
+    std::string sweepText;                     // the callsign as given
+    std::vector<int> posSyms;                  // sweep-position mode: period kinds of one cycle (empty = classic)
     double outRate = 48000;
     // 24 and 32 kbit/s go out at 16 ksym/s: the stream made here (48 kHz, 6 samples per symbol) is the same one played at twice the speed, so its
     // notional rate is 96 kHz and the output is about 20 kHz wide
@@ -234,7 +238,8 @@ struct VoiceTx::Impl {
             double sr, si;
             if (bitrate) {   // v3: one of four variants per period of 24240 samples, the phase restarts at every period
                 const uint64_t per = sampleIdx / (uint64_t)kSwL;
-                const std::complex<double> z = sweepSampleAt(idSyms[(size_t)(per % kIdCycle)], (int)(sampleIdx % (uint64_t)kSwL));
+                const std::complex<double> z = posSyms.empty() ? sweepSampleAt(idSyms[(size_t)(per % kIdCycle)], (int)(sampleIdx % (uint64_t)kSwL))
+                                                               : sweepPosSampleAt(posSyms[(size_t)(per % posSyms.size())], sweepMode, (int)(sampleIdx % (uint64_t)kSwL));
                 sr = ar + sweepAmp * z.real();
                 si = ai + sweepAmp * z.imag();
             } else {
@@ -325,9 +330,18 @@ bool VoiceTx::setBitrate(int kbit) {
     return true;
 }
 int VoiceTx::bitrate() const { return p_->bitrate; }
+bool VoiceTx::setSweepMode(int mode) {
+    p_->sweepMode = mode < 0 || mode > 2 ? 0 : mode;
+    p_->posSyms.clear();
+    if (p_->sweepMode && !sweepPosSymbols(p_->sweepText, p_->sweepMode, p_->posSyms)) { p_->posSyms.clear(); return false; }
+    return true;
+}
 bool VoiceTx::setSweepCallsign(const std::string& callsign) {
     std::string base;
     int sfx = 0;
+    p_->sweepText = callsign;
+    p_->posSyms.clear();
+    if (p_->sweepMode) sweepPosSymbols(callsign, p_->sweepMode, p_->posSyms);
     p_->idSyms.fill(0);
     if (!splitCallsign(callsign, base, sfx)) {
         DIAG_DEBUG(966826, "The KAAL callsign \"%s\" does not fit the sweep ID (6 characters and a suffix class), so the sweep goes out without a station ID.", callsign.c_str());
