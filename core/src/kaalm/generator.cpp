@@ -121,6 +121,7 @@ void Generator::prepare() {
 
 std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     prepare();
+    const uint64_t gsf = sfBase_ + (uint64_t)sf;   // carousel position over all renders
     SlotState& st = *st_.at(slot);
     const int gps = p_.groupsPerSuperframe();
     std::vector<uint8_t> payload(st.layout.total, 0xFF);
@@ -130,12 +131,12 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     cb.slots = (uint8_t)p_.slots;
     cb.audioLayers = (uint8_t)p_.audioLayers;
     cb.audioChannels = (uint8_t)st.channels;
-    cb.superframe = (uint32_t)sf;
-    cb.utcSeconds = utc_ + (uint32_t)(sf * p_.superframeSeconds());
+    cb.superframe = (uint32_t)gsf;
+    cb.utcSeconds = utc_ + (uint32_t)(gsf * p_.superframeSeconds());
     cb.slotName = in_[slot].name;
     cb.callsign = in_[slot].callsign;
     cb.pictureBytes = (uint16_t)st.layout.pictureBytes;
-    scheduleMetadata(metadataChunks(md_), (uint32_t)sf, cb);
+    scheduleMetadata(metadataChunks(md_), (uint32_t)gsf, cb);
     const auto ctl = cb.pack();
     std::copy(ctl.begin(), ctl.end(), payload.begin());
     if (p_.audioLayers > 0) {
@@ -151,7 +152,7 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
         const auto recs = pictureRecords(pics_);
         const size_t nrec = st.layout.pictureBytes / kPictureRecordBytes;
         for (size_t i = 0; i < nrec; i++) {
-            const auto& r = recs[((size_t)sf * nrec + i) % recs.size()];
+            const auto& r = recs[((size_t)gsf * nrec + i) % recs.size()];
             std::copy(r.begin(), r.end(), payload.begin() + st.layout.pictureRecOff[i]);
         }
         stats_.pictureRecordsSent += nrec;
@@ -162,9 +163,11 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
 std::vector<float> Generator::render() {
     const auto t0 = std::chrono::steady_clock::now();
     st_.clear();
+    sfBase_ += lastSf_;
     prepare();
     stats_ = RenderStats();
     const int SF = superframes();
+    lastSf_ = (uint64_t)SF;
     const OfdmConfig oc = ofdmConfigFor(p_);
     const OfdmModulator mod(oc);
     const size_t bpf = mod.layout().bitsPerFrame();

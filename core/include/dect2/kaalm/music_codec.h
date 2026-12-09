@@ -21,7 +21,15 @@ struct Config {
     int channels = 2;          // 1 or 2
     int internalRate = 24000;  // 24000 or 32000
     int ioRate = 48000;
+    // Optional layer table (default 0 = the Std / Hi table). With numLayersOverride > 0 these replace it: layer k is
+    // layerBytesOverride[k] bytes per 40 ms and codes bands below layerHiBandOverride[k] (0 = keep the profile's value).
+    int numLayersOverride = 0;
+    int layerBytesOverride[kMaxLayers] = {};
+    int layerHiBandOverride[kMaxLayers] = {};
 };
+// Layered table with a small base for a narrow first level: base 28 B (5.6 kbit/s) of totalBytes per 40 ms (default 120 =
+// 24 kbit/s), then the stereo / first refinement layer (~25 %), then the rest. Three layers.
+void applyLayeredBase28(Config& c, int totalBytes = 120);
 
 // Fixed per profile: a group is 40 ms (two blocks), each layer packet has an exact byte size.
 struct ProfileInfo {
@@ -173,7 +181,9 @@ public:
     void decodeGroup(const std::vector<Packet>& layers, std::vector<float>& out);
     void finish(std::vector<float>& out);
     const ProfileInfo& info() const { return pi_; }
-    double noiseGain = 0.6;  // high-band noise level relative to the coded band energy
+    double noiseGain = 0.6;  // noise level when a band has no lower spectrum to copy, relative to the coded band energy
+    double patchGain = 0.5;  // band replication: copied (envelope-adjusted) lower spectrum above the coded range
+    double patchNoise = 0.6; // ... plus noise, both relative to the coded band energy
 private:
     struct Impl;
     std::shared_ptr<Impl> p_;
