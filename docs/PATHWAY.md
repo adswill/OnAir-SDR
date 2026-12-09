@@ -2917,3 +2917,11 @@ A test rebuilds 27 pulse trains from 12 sensor families as IQ at two rates with 
 ## 2026-12-09: slow-scan TV leader search
 
 The slow-scan TV receiver finds its leader tone anywhere in the audio and moves to it while idle; the weather-picture receiver is checked across a plus-minus 2.5 kHz offset sweep.
+
+## 2026-12-09: hardware panel and captions screen
+
+The hardware panel logic, its screen and the captions option of the services screen were written anew with matching tests.
+
+## 2026-12-09: hardware panel and captions screen
+
+The hardware panel logic, its screen and the captions option of the services screen were written anew with matching tests.
