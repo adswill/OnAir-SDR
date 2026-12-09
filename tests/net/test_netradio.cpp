@@ -866,7 +866,15 @@ static void testPrefs() {
     NetRadio b; b.type = NetRadio::RtlTcp; b.host = "raspberrypi.local"; b.port = 1234;
     NetRadio c; c.type = NetRadio::SoapyRemote; c.host = "10.0.0.7"; c.port = 55132;
     NetRadio e; e.type = NetRadio::SpyServer; e.host = "spy.lan"; e.port = 5555;
+    NetRadio h; h.type = NetRadio::HermesLite2; h.host = "10.0.0.9"; h.port = 1024;
+    NetRadio r; r.type = NetRadio::RedPitaya; r.host = "rp.lan"; r.port = 1024;
+    const std::string s = netRadiosToString({a, b, c, e, h, r});
     const auto back = netRadiosFromString(s);
+    CHECK(back.size() == 6);
+    CHECK(back.size() == 6 && back[0].type == NetRadio::Pluto && back[0].host == a.host && back[1].type == NetRadio::RtlTcp && back[1].port == 1234);
+    CHECK(back.size() == 6 && back[2].type == NetRadio::SoapyRemote && back[3].type == NetRadio::SpyServer && back[3].port == 5555);
+    CHECK(back.size() == 6 && back[4].type == NetRadio::HermesLite2 && back[4].host == h.host && back[5].type == NetRadio::RedPitaya && back[5].host == r.host);
+    CHECK(netRadioDefaultPort(NetRadio::HermesLite2) == 1024 && netRadioDefaultPort(NetRadio::RedPitaya) == 1024);
     CHECK(netRadiosFromString("junk;rtltcp,,1;bogus,h,1").empty());
     CHECK(netRadioDefaultPort(NetRadio::RtlTcp) == 1234 && netRadioDefaultPort(NetRadio::SoapyRemote) == 55132 && netRadioDefaultPort(NetRadio::Pluto) == 0);
 #ifdef DECT2_HAVE_SOAPY
