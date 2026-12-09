@@ -48,6 +48,7 @@ constexpr double kAfcOn = 1500, kAfcOff = 700;   // Hz: the coarse AFC takes ove
 // The sync search samples the pattern at several symbol periods around the nominal one: a transmitter whose baud rate is off by 1.5 % drifts half a
 // symbol over the 32 symbols of the pattern, so no single period matches it. The best variant gives the period the timing loop starts from.
 constexpr int kVar = 5, kNomVar = 2;
+constexpr double kNomBonusTs = 0.10, kNomBonusScore = 0.08;   // the nominal period keeps the lock unless another one matches clearly better
 constexpr double kScale[kVar] = {0.98, 0.99, 1.0, 1.01, 1.02};
 constexpr int kSyncMism = 5;                 // POCSAG sync candidates: up to this many wrong bits of 32 (2 without tone detection), then the tone check decides
 constexpr double kToneSyncMin = 0.52, kToneSyncSlope = 0.025;   // tone correlation a candidate with more than 2 wrong bits needs: min + slope * wrong bits
@@ -206,6 +207,11 @@ struct PagerReceiver::Impl {
 
     // searchers
     struct Pat { double sps; int w; int off[32]; };
+    // the figure of merit a sync hit is ranked by (the tone correlation of a POCSAG hit when tone chips are on, else the soft score)
+    double hitKey(const Hit& c, int h) const {
+        const bool tone = toneChips && h != 3;
+        return (tone ? c.ts : c.score) + (c.var == kNomVar ? (tone ? kNomBonusTs : kNomBonusScore) : 0.0);
+    }
     Pat pat[3][kVar];                      // POCSAG, per symbol period variant
     Pat flexPat[kVar];                     // FLEX sync 1 (1600 baud)
     double lockScale = 1;                  // the symbol period variant of this lock
@@ -595,7 +601,7 @@ struct PagerReceiver::Impl {
         if (peakH >= 0) {
             for (int vr = 0; vr < kVar; vr++) {
                 const Hit h = peakH == 3 ? evalFlex(vr) : evalPocsag(peakH, vr);
-                if (h.ok && (toneChips && peakH != 3 ? h.ts > best.ts : h.score > best.score)) best = h;
+                if (h.ok && hitKey(h, peakH) > hitKey(best, peakH)) best = h;
             }
             if (--hold <= 0) { const int hh = peakH; peakH = -1; startLock(hh, best); }
             return;
@@ -609,7 +615,7 @@ struct PagerReceiver::Impl {
             Hit r;
             for (int vr = 0; vr < kVar; vr++) {
                 const Hit c = h == 3 ? evalFlex(vr) : evalPocsag(h, vr);
-                if (c.ok && (!r.ok || (toneChips && h != 3 ? c.ts > r.ts : c.score > r.score))) r = c;
+                if (c.ok && (!r.ok || hitKey(c, h) > hitKey(r, h))) r = c;
             }
             if (!r.ok) continue;
             peakH = h; best = r;
