@@ -18,7 +18,7 @@ BroadcastProfile make(ProfileId id, const char* name, int K, int slots, int nl, 
 }
 const std::vector<BroadcastProfile>& table() {
     static const std::vector<BroadcastProfile> t = {
-        make(ProfileId::Layered2x24, "2x24 layered", 800, 2, 3, {1, 10}, {1, 15}, {1, 19}, 3, kaalm::Profile::Std, 32000),
+        make(ProfileId::Layered2x24, "2x24 layered", 800, 2, 3, {1, 18}, {1, 11}, {1, 16}, 3, kaalm::Profile::Std, 32000),
         make(ProfileId::Strong2x32, "2x32 strong signal", 800, 2, 3, {1, 16}, {1, 19}, {1, 21}, 4, kaalm::Profile::Std, 32000),
         make(ProfileId::Stereo1x72, "1x72 stereo", 800, 1, 1, {3, 21}, {0, 0}, {0, 0}, 6, kaalm::Profile::Hi, 32000),
         make(ProfileId::Narrow1x32, "1x32 at 10 kHz", 400, 1, 3, {1, 16}, {1, 19}, {1, 21}, 4, kaalm::Profile::Std, 32000),

@@ -229,15 +229,52 @@ SlotPayloadLayout slotPayloadLayout(const BroadcastProfile& p, const SlotBudget&
     l.total = b.infoBytes;
     l.controlOff = 0;
     l.audioOff = kControlBytes;
+    ProfileInfo pi;
     if (p.audioLayers > 0) {
-        const ProfileInfo pi = profileInfo(codecConfigFor(p, 2));
-        size_t per = 0;
-        for (int i = 0; i < p.audioLayers; i++) per += (size_t)pi.layerBytes[i];
-        l.audioBytes = per * (size_t)p.groupsPerSuperframe();
+        pi = profileInfo(codecConfigFor(p, 2));
+        for (int i = 0; i < p.audioLayers; i++) {
+            l.layerLen[i] = (size_t)pi.layerBytes[i] * (size_t)p.groupsPerSuperframe();
+            l.audioBytes += l.layerLen[i];
+        }
+    }
+    // strict placement: control + layer 0 in level 0, each further layer at the start of the first level that holds it whole
+    // and lies at or above the level of the previous layer
+    {
+        std::vector<size_t> start, cap;
+        size_t o = 0;
+        for (const auto& lv : b.levels) { start.push_back(o); cap.push_back(lv.infoBytes); o += lv.infoBytes; }
+        std::vector<size_t> used(cap.size(), 0);
+        bool ok = !cap.empty() && cap[0] >= kControlBytes;
+        if (ok) used[0] = kControlBytes;
+        size_t lvl = 0;
+        for (int i = 0; ok && i < p.audioLayers; i++) {
+            if (i == 0 && used[0] + l.layerLen[0] > cap[0]) { ok = false; break; }
+            while (lvl < cap.size() && used[lvl] + l.layerLen[i] > cap[lvl]) lvl++;
+            if (lvl >= cap.size()) { ok = false; break; }
+            l.layerOff[i] = start[lvl] + used[lvl];
+            used[lvl] += l.layerLen[i];
+        }
+        if (ok) {
+            l.strict = true;
+            l.fits = true;
+            for (size_t v = 0; v < cap.size(); v++)
+                for (size_t r = 0; used[v] + kPictureRecordBytes <= cap[v]; r++) {
+                    l.pictureRecOff.push_back(start[v] + used[v]);
+                    used[v] += kPictureRecordBytes;
+                }
+            l.pictureBytes = l.pictureRecOff.size() * kPictureRecordBytes;
+            l.pictureOff = l.pictureRecOff.empty() ? l.total : l.pictureRecOff[0];
+            return l;
+        }
     }
     l.pictureOff = l.audioOff + l.audioBytes;
     l.fits = l.total >= l.pictureOff;
-    if (l.fits) l.pictureBytes = (l.total - l.pictureOff) / kPictureRecordBytes * kPictureRecordBytes;
+    size_t o = l.audioOff;
+    for (int i = 0; i < p.audioLayers; i++) { l.layerOff[i] = o; o += l.layerLen[i]; }
+    if (l.fits) {
+        l.pictureBytes = (l.total - l.pictureOff) / kPictureRecordBytes * kPictureRecordBytes;
+        for (size_t r = 0; r < l.pictureBytes; r += kPictureRecordBytes) l.pictureRecOff.push_back(l.pictureOff + r);
+    }
     return l;
 }
 

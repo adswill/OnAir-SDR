@@ -178,13 +178,24 @@ int main() {
         printf("%-10s %6.1f | %2llu/%d     %s      %s       %2llu/%d |  %7.1f     | %4llu             | %.1f\n", pt.name, pt.snr,
                (unsigned long long)s.superframesDecoded, SF, s.levelOk[1] ? "y" : "n", s.levelOk[2] ? "y" : "n",
                (unsigned long long)s.superframesFull, SF, q, (unsigned long long)s.groupsConcealed, r.st.snrDb);
-        const bool gate = (!pt.fading && pt.snr == 7) || (pt.fading && pt.snr == 13);
+        const bool gate = (!pt.fading && pt.snr == 14) || (pt.fading && pt.snr == 27);
         if (gate) {
             CHECK(s.superframesDecoded >= (uint64_t)SF - 1, "%s %.0f dB: base layer decoded in %llu of %d superframes", pt.name, pt.snr,
                   (unsigned long long)s.superframesDecoded, SF);
             CHECK(q > 3.0, "%s %.0f dB: audio SNR %.1f dB", pt.name, pt.snr, q);
             CHECK(r.md.stationName == md.stationName || s.superframesDecoded < 3, "metadata at threshold");
         }
+    }
+
+    // ---- base layer only: with just level 0 decodable every group's base layer is intact (no concealment) ----
+    {
+        const Result r = runRx(channel(tx, false, 14, 0, 1, 0, 614), 0);
+        const KaalmSlotStatus& s = r.st.slots[0];
+        printf("base only (AWGN 14 dB): level 0 in %llu of %d superframes, upper levels ok %d/%d, concealed groups %llu\n",
+               (unsigned long long)s.superframesDecoded, SF, s.levelOk[1], s.levelOk[2], (unsigned long long)s.groupsConcealed);
+        CHECK(s.superframesDecoded >= (uint64_t)SF - 1 && !s.levelOk[2], "base-only point reached");
+        CHECK(s.groupsConcealed == 0, "level 0 alone leaves no group concealed (%llu)", (unsigned long long)s.groupsConcealed);
+        CHECK(s.audioLayersOk >= 1 && r.audio.size() >= (size_t)(SF - 1) * 230400, "base layer audio of every group");
     }
 
     // ---- carrier offset and drift ----

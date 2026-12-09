@@ -40,7 +40,17 @@ static void budgets() {
             CHECK(bitsUsed == s.cells * (size_t)p.bitsPerCell(), "%s all label bits accounted", p.name);
             const SlotPayloadLayout lay2 = slotPayloadLayout(p, s);
             CHECK(lay2.fits, "%s control + audio fit (%zu of %zu bytes)", p.name, lay2.pictureOff, lay2.total);
-            CHECK(lay2.pictureOff + lay2.pictureBytes <= lay2.total, "%s picture bytes", p.name);
+            for (size_t o : lay2.pictureRecOff) CHECK(o + kPictureRecordBytes <= lay2.total, "%s picture record inside the payload", p.name);
+            if (p.id == ProfileId::Layered2x24) {
+                // every audio layer and the control block lie entirely inside one level: base layer + control in level 0
+                CHECK(lay2.strict, "2x24 layout is level-aligned");
+                auto levelOf = [&](size_t off) { size_t a = 0; for (size_t v = 0; v < s.levels.size(); v++) { if (off < a + s.levels[v].infoBytes) return (int)v; a += s.levels[v].infoBytes; } return -1; };
+                auto sameLevel = [&](size_t off, size_t len) { return levelOf(off) >= 0 && levelOf(off) == levelOf(off + len - 1); };
+                CHECK(sameLevel(0, kControlBytes + lay2.layerLen[0]) && levelOf(0) == 0, "control + base layer in level 0");
+                for (int l = 0; l < p.audioLayers; l++) CHECK(sameLevel(lay2.layerOff[l], lay2.layerLen[l]), "audio layer %d inside one level", l);
+                CHECK(levelOf(lay2.layerOff[1]) == 1 && levelOf(lay2.layerOff[2]) == 2, "enhancement layers in levels 1 and 2");
+                for (size_t o : lay2.pictureRecOff) CHECK(sameLevel(o, kPictureRecordBytes), "picture record inside one level");
+            }
             printf("  %-20s slot %d: %zu cells, net %.2f kbit/s, audio %zu B, pictures %zu records (%.2f kbit/s)\n", p.name, s.slot, s.cells,
                    s.netKbps, lay2.audioBytes, lay2.pictureBytes / kPictureRecordBytes, lay2.pictureBytes * 8 / 2.4 / 1000);
         }

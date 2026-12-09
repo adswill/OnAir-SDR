@@ -141,14 +141,18 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     if (p_.audioLayers > 0) {
         const std::vector<std::vector<Packet>> slice(st.groups.begin() + (size_t)sf * gps, st.groups.begin() + (size_t)(sf + 1) * gps);
         const std::vector<uint8_t> a = packAudio(slice, p_.audioLayers);
-        std::copy(a.begin(), a.end(), payload.begin() + st.layout.audioOff);
+        size_t src = 0;
+        for (int l = 0; l < p_.audioLayers; l++) {
+            std::copy(a.begin() + src, a.begin() + src + st.layout.layerLen[l], payload.begin() + st.layout.layerOff[l]);
+            src += st.layout.layerLen[l];
+        }
     }
     if (st.layout.pictureBytes && !pics_.empty()) {
         const auto recs = pictureRecords(pics_);
         const size_t nrec = st.layout.pictureBytes / kPictureRecordBytes;
         for (size_t i = 0; i < nrec; i++) {
             const auto& r = recs[((size_t)sf * nrec + i) % recs.size()];
-            std::copy(r.begin(), r.end(), payload.begin() + st.layout.pictureOff + i * kPictureRecordBytes);
+            std::copy(r.begin(), r.end(), payload.begin() + st.layout.pictureRecOff[i]);
         }
         stats_.pictureRecordsSent += nrec;
     }
