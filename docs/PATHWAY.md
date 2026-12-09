@@ -2933,3 +2933,6 @@ The sensor receiver no longer ships the old decoder library; a sweep test checks
 ## 2026-12-09: text ordering, prefs text, CJK fonts, mode actions, railway screen
 
 Written anew with tests: CJK sort order, preferences text, font loading, mode action logic and the railway screen.
+
+## 2026-12-09
+- Removed the online sky-wave tab and its sources, tests and strings.
