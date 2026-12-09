@@ -600,8 +600,10 @@ std::vector<StationView> MultiKaalDecoder::stations() const {
         s.callsign = t.callsign; s.grid = t.grid; s.text = t.text;
         if (const Impl::Channel* c = m.chan(t.id))
             if (auto* ar = dynamic_cast<AutoReceiver*>(c->dec.get())) {
-                const AutoKind k = ar->view().kind;
+                const AutoView av = ar->view();
+                const AutoKind k = av.kind;
                 s.kind = k == AutoKind::Music ? "Music" : k == AutoKind::VoiceData ? "Voice and data" : "";
+                if (k != AutoKind::Searching) { s.channels = channelTabs(av); s.slot = av.selected; }
             }
         const auto nm = m.names.find(t.id);
         if (nm != m.names.end()) s.name = nm->second;

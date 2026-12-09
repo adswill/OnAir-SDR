@@ -144,7 +144,14 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.quality = qualityText(k);
         v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.level = k.level;
         v.selected = k.selected;
-        if (k.slots > 1) for (int i = 0; i < k.slots; i++) v.stations.push_back({k.slotInfo[(size_t)i].name, k.slotInfo[(size_t)i].controlOk});
+        if (k.slots > 1) for (int i = 0; i < k.slots; i++) {
+            const KaalmSlotView& sv = k.slotInfo[(size_t)i];
+            AutoStationTab t;
+            t.name = sv.name; t.live = sv.controlOk;
+            t.callsign = sv.callsign; t.nowPlaying = sv.nowPlaying; t.bio = sv.bio; t.guide = sv.guide;
+            if (!sv.stationName.empty()) t.name = sv.stationName;
+            v.stations.push_back(std::move(t));
+        }
         v.guide = k.guide;
         v.pictures = k.pictures; v.pictureSeq = k.pictureSeq + (uint64_t)m.active * 1000000ull;
         v.recording = k.recording; v.recordPath = k.recordPath;
@@ -228,6 +235,15 @@ double AutoReceiver::firstAudibleSec() const {
     for (auto& k : p_->music) { const double t = k->firstAudibleSec(); if (t >= 0 && (r < 0 || t < r)) r = t; }
     return r;
 }
+std::vector<AutoStationTab> channelTabs(const AutoView& v) {
+    if (v.stations.size() > 1) return v.stations;
+    AutoStationTab t;
+    t.name = !v.stationName.empty() ? v.stationName : v.callsign;
+    t.live = v.kind != AutoKind::Searching;
+    t.callsign = v.callsign; t.nowPlaying = v.nowPlaying; t.bio = v.bio; t.guide = v.guide;
+    return {t};
+}
+
 AutoView AutoReceiver::view() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->last; }
 
 }  // namespace kaalapp

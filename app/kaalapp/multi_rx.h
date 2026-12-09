@@ -115,6 +115,8 @@ struct StationView {
     std::string kind;          // what the station carries: "Music", "Voice and data" or "" while unknown (only with the auto receiver per station)
     int logoSerial = 0;        // changes when setLogo is called
     bool warm = false;         // decoding with its audio ready: selecting it is heard at once
+    std::vector<AutoStationTab> channels;   // every channel (slot) of this station's signal: name, now playing, guide; filled for warm stations
+    int slot = 0;              // the channel of this station that is playing
 };
 struct Logo { int w = 0, h = 0; std::vector<unsigned char> rgba; };
 

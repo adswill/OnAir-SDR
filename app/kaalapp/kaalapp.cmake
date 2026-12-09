@@ -24,7 +24,7 @@ else()
   list(APPEND KL_CORE_SRC ${KL}/core/src/audio/audioout_native.cpp ${KL}/core/src/audio/audioout_miniaudio.cpp ${KL}/core/src/audio/audioin_miniaudio.cpp)
 endif()
 add_library(kaal_lean STATIC ${KL_KAAL_SRC} ${KL_KAALVOICE_SRC} ${KL_KAALM_SRC} ${KL}/app/kaalapp/kaalm_rx.cpp ${KL}/app/kaalapp/auto_rx.cpp ${KL}/app/kaalapp/kaalm_tx.cpp ${KL}/app/kaalapp/kaalm_tx_settings.cpp ${KL_CORE_SRC} ${KL}/app/kaalapp/settings.cpp ${KL}/app/kaalapp/multi_settings.cpp ${KL}/app/kaalapp/stations_logic.cpp ${KL}/app/kaalapp/multi_rx.cpp ${KL}/app/kaalapp/station_mixer.cpp ${KL}/app/kaalapp/shared_audio.cpp ${KL}/app/kaalapp/playlist.cpp ${KL}/app/kaalapp/playlist_source.cpp ${KL}/app/kaalapp/live_audio_source.cpp)
-target_sources(kaal_lean PRIVATE ${KL}/app/kaalapp/picture_prep.cpp ${KL}/app/kaalapp/picture_settings.cpp)
+target_sources(kaal_lean PRIVATE ${KL}/app/kaalapp/overview.cpp ${KL}/app/kaalapp/picture_prep.cpp ${KL}/app/kaalapp/picture_settings.cpp)
 target_include_directories(kaal_lean PUBLIC ${KL}/core/include ${KL}/core/src ${KL}/app/kaalapp)
 target_include_directories(kaal_lean PRIVATE ${KL}/third_party/miniaudio ${KL}/third_party/stb)
 if(APPLE)
@@ -48,7 +48,7 @@ if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings fo
 endif()
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t settings link rtl view playlist picture kaalm_tx multi_ui kaalm_rx live locktime rxchannel multi_warm)
+foreach(t settings link rtl view playlist picture kaalm_tx multi_ui kaalm_rx live locktime rxchannel multi_warm overview)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)
@@ -92,7 +92,7 @@ if(NOT ONAIR_KAAL_NO_GUI)
   else()
     target_link_libraries(kaal_imgui PUBLIC ${CMAKE_DL_LIBS})
   endif()
-  add_executable(onair-kaal ${KL}/app/kaalapp/main.cpp ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/slot_ui.cpp ${KL}/app/kaalapp/kaalm_tx_ui.cpp ${KL}/app/kaalapp/live_audio_ui.cpp ${KL}/app/kaalapp/rx_panel.cpp ${KL}/app/kaalapp/kaalm_rx_ui.cpp ${KL}/app/kaalapp/guide_ui.cpp ${KL}/app/kaalapp/stations_ui.cpp ${KL}/app/kaalapp/rx_view.cpp ${KL}/app/kaalapp/rx_view_logic.cpp ${KL}/app/kaalapp/kaal_style.cpp ${KL_GFX_SRC})
+  add_executable(onair-kaal ${KL}/app/kaalapp/main.cpp ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/slot_ui.cpp ${KL}/app/kaalapp/kaalm_tx_ui.cpp ${KL}/app/kaalapp/live_audio_ui.cpp ${KL}/app/kaalapp/rx_panel.cpp ${KL}/app/kaalapp/kaalm_rx_ui.cpp ${KL}/app/kaalapp/guide_ui.cpp ${KL}/app/kaalapp/overview_ui.cpp ${KL}/app/kaalapp/stations_ui.cpp ${KL}/app/kaalapp/rx_view.cpp ${KL}/app/kaalapp/rx_view_logic.cpp ${KL}/app/kaalapp/kaal_style.cpp ${KL_GFX_SRC})
   if(APPLE)
     target_sources(onair-kaal PRIVATE ${KL}/app/kaalapp/file_dialog_mac.mm)
   else()
@@ -112,7 +112,7 @@ if(NOT ONAIR_KAAL_NO_GUI)
   # draws every tab headless for a few frames and fails on a duplicate Dear ImGui ID (its own ImGui copy, built with the conflict tracking on)
   add_executable(test_kaalapp_ui_ids ${KL}/tests/kaalapp/test_kaalapp_ui_ids.cpp ${KL_IMGUI_SRC} ${KL_GFX_SRC}
     ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/slot_ui.cpp ${KL}/app/kaalapp/kaalm_tx_ui.cpp ${KL}/app/kaalapp/live_audio_ui.cpp ${KL}/app/kaalapp/rx_panel.cpp
-    ${KL}/app/kaalapp/stations_ui.cpp ${KL}/app/kaalapp/kaalm_rx_ui.cpp ${KL}/app/kaalapp/guide_ui.cpp ${KL}/app/kaalapp/rx_view.cpp ${KL}/app/kaalapp/rx_view_logic.cpp ${KL}/app/kaalapp/picture_ui.cpp
+    ${KL}/app/kaalapp/stations_ui.cpp ${KL}/app/kaalapp/kaalm_rx_ui.cpp ${KL}/app/kaalapp/guide_ui.cpp ${KL}/app/kaalapp/overview_ui.cpp ${KL}/app/kaalapp/rx_view.cpp ${KL}/app/kaalapp/rx_view_logic.cpp ${KL}/app/kaalapp/picture_ui.cpp
     ${KL}/app/kaalapp/kaal_style.cpp ${KL}/app/kaalapp/file_dialog_stub.cpp ${KL}/app/kaalapp/file_dialog_images_stub.cpp)
   target_compile_definitions(test_kaalapp_ui_ids PRIVATE IMGUI_DEBUG_HIGHLIGHT_ALL_ID_CONFLICTS)
   target_include_directories(test_kaalapp_ui_ids PRIVATE ${KL}/third_party/stb ${KL}/app ${KL}/app/kaalapp ${KL}/third_party/imgui ${KL}/third_party/imgui/backends)

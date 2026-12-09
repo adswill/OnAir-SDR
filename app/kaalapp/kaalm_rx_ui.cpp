@@ -7,6 +7,7 @@
 #include "auto_rx.h"
 #include "kaal_style.h"
 #include "kaalm_rx.h"
+#include "overview_ui.h"
 #include "settings.h"
 #include "../gfx/gfx.h"
 #include "../ui/theme.h"
@@ -40,7 +41,6 @@ struct Ui {
     int picW = 0, picH = 0;
     uint64_t picSeq = ~0ull;
     int picIndex = 0;
-    int want = -1, applied = -1;   // the tab the user asked for (until the receiver reports it as playing), the tab last forced open
     float volume = 0.8f;
     bool muted = false;
     std::string histKey;                                       // the station the played list belongs to
@@ -56,12 +56,17 @@ void uploadPicture(const KaalmPicture& k) {
     stbi_image_free(px);
 }
 
-// ---- the demo: a synthetic 2x24 broadcast with metadata and a picture, fed in a loop by a thread (screenshots, no radio) ----
-struct Demo {
+// ---- the demo: a synthetic two-station broadcast with metadata, a song guide and a picture, fed in a loop by a thread (screenshots, no radio) ----
+struct DemoTrack { const char* title; int sec; };
+struct DemoStation { const char* name; const char* callsign; const char* country; const char* lang; const char* bio; double hz; int doneSec; std::vector<DemoTrack> tracks; };
+struct DemoSignal {
     std::unique_ptr<AutoReceiver> rx;
     std::thread th;
     std::atomic<bool> run{true};
-    ~Demo() { run = false; if (th.joinable()) th.join(); }
+    ~DemoSignal() { run = false; if (th.joinable()) th.join(); }
+};
+struct Demo {
+    std::unique_ptr<DemoSignal> a, b;   // b: a second tuned signal, with ONAIR_KAALM_DEMO=4 (four channels in all)
 };
 
 void jpegBytes(void* ctx, void* data, int size) {
@@ -69,45 +74,40 @@ void jpegBytes(void* ctx, void* data, int size) {
     v->insert(v->end(), (uint8_t*)data, (uint8_t*)data + size);
 }
 
-}  // namespace
-
-void kaalmRxSetBackend(gfx::Backend* b) { U().backend = b; }
-
-AutoReceiver* kaalmRxDemo() {
-    static std::unique_ptr<Demo> d;
-    if (!std::getenv("ONAIR_KAALM_DEMO")) return nullptr;
-    if (d) return d->rx.get();
-    d = std::make_unique<Demo>();
+std::unique_ptr<DemoSignal> startDemoSignal(dect2::kaalm::ProfileId prof, const std::vector<DemoStation>& st, int playSlot) {
+    auto d = std::make_unique<DemoSignal>();
     d->rx = std::make_unique<AutoReceiver>();
     d->rx->setSilent(true);
     d->rx->configure(48000);
-    if (const char* sl = std::getenv("ONAIR_KAALM_DEMO_SLOT")) d->rx->setPlaySlot(std::atoi(sl));   // developer: open on slot N
-    Demo* dp = d.get();
-    d->th = std::thread([dp] {
+    if (playSlot >= 0) d->rx->setPlaySlot(playSlot);
+    DemoSignal* dp = d.get();
+    d->th = std::thread([dp, prof, st] {
         using namespace dect2::kaalm;
         const double sec = 6 * 2.4;
-        auto tone = [&](double hz) {
-            std::vector<float> x((size_t)(sec * 48000) * 2);
-            for (size_t i = 0; i < x.size() / 2; i++) {
-                const float v = (float)(0.3 * std::sin(2 * M_PI * hz * (double)i / 48000.0));
-                x[2 * i] = v; x[2 * i + 1] = v * 0.9f;
-            }
-            return x;
-        };
         Generator g;
-        g.setProfile(ProfileId::Layered2x24);
-        SlotInput a; a.pcm = tone(440); a.name = "Thunderstruck"; a.callsign = "ALPHA";
-        SlotInput b; b.pcm = tone(660); b.name = "Blue Monday"; b.callsign = "BETA";
-        g.setSlot(0, a); g.setSlot(1, b);
-        StationMetadata md;
-        md.stationName = "Adstation"; md.callsign = "KRIS"; md.nowPlaying = "AC/DC - Thunderstruck";
-        md.country = "LT"; md.language = "lt";
-        md.bio = "A synthetic station for checking the layout of the receive panel: the text is long enough to need the scroll bar, so a listener can read all of it.";
-        g.setMetadata(md);
-        StationMetadata mb = md;
-        mb.stationName = "Second Wave"; mb.callsign = "WAVE"; mb.nowPlaying = "Joy Division - Blue Monday"; mb.country = "GB"; mb.language = "en";
-        mb.bio = "The second station of the pair, with its own name, callsign, song and description.";
-        g.setSlotMetadata(1, mb);
+        g.setProfile(prof);
+        for (size_t i = 0; i < st.size(); i++) {
+            std::vector<float> x((size_t)(sec * 48000) * 2);
+            for (size_t k = 0; k < x.size() / 2; k++) {
+                const float v = (float)(0.3 * std::sin(2 * M_PI * st[i].hz * (double)k / 48000.0));
+                x[2 * k] = v; x[2 * k + 1] = v * 0.9f;
+            }
+            SlotInput in; in.pcm = std::move(x); in.name = st[i].name; in.callsign = st[i].callsign;
+            g.setSlot((int)i, in);
+            StationMetadata md;
+            md.stationName = st[i].name; md.callsign = st[i].callsign; md.nowPlaying = st[i].tracks.empty() ? "" : st[i].tracks[0].title;
+            md.country = st[i].country; md.language = st[i].lang; md.bio = st[i].bio;
+            g.setSlotMetadata((int)i, md);
+            GuideSchedule gs;
+            gs.trackCount = (uint16_t)st[i].tracks.size();
+            double start = -(double)st[i].doneSec;   // the first track is already this far along when the render starts
+            for (size_t k = 0; k < st[i].tracks.size(); k++) {
+                GuideTrack t; t.counter = (uint16_t)(k + 1); t.title = st[i].tracks[k].title; t.durationSec = (uint16_t)st[i].tracks[k].sec; t.startSec = start;
+                gs.tracks.push_back(t);
+                start += st[i].tracks[k].sec;
+            }
+            g.setSlotGuide((int)i, gs);
+        }
         Picture pic;
         pic.id = 1; pic.title = "Test card";
         {
@@ -126,7 +126,56 @@ AutoReceiver* kaalmRxDemo() {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
     });
-    return d->rx.get();
+    return d;
+}
+
+Demo* demo() {
+    static std::unique_ptr<Demo> d;
+    const char* e = std::getenv("ONAIR_KAALM_DEMO");
+    if (!e) return nullptr;
+    if (d) return d.get();
+    d = std::make_unique<Demo>();
+    const char* sl = std::getenv("ONAIR_KAALM_DEMO_SLOT");   // developer: open on slot N
+    d->a = startDemoSignal(dect2::kaalm::ProfileId::Layered2x24, {
+        {"Adstation", "KRIS", "LT", "lt", "A synthetic station for checking the layout of the receive panel: the text is long enough to need the scroll bar, so a listener can read all of it.", 440, 83,
+         {{"AC/DC - Thunderstruck", 292}, {"Queen - Don't Stop Me Now", 209}, {"Daft Punk - Digital Love", 301}, {"Pink Floyd - Time", 413}, {"Moby - Porcelain", 241}, {"Radiohead - Nude", 255}}},
+        {"Second Wave", "WAVE", "GB", "en", "The second station of the pair, with its own name, callsign, song and description.", 660, 31,
+         {{"Joy Division - Blue Monday", 447}, {"New Order - Age of Consent", 316}, {"The Cure - Lovesong", 209}, {"Depeche Mode - Enjoy the Silence", 372}}}},
+        sl ? std::atoi(sl) : -1);
+    if (std::string(e) == "4")
+        d->b = startDemoSignal(dect2::kaalm::ProfileId::Strong2x32, {
+            {"Harbour FM", "HRBR", "LT", "lt", "Local news every hour, talk shows in the evening and old records at night.", 523, 152,
+             {{"Morning News - Headlines", 330}, {"Kings of Leon - Use Somebody", 231}, {"Weather and Traffic", 120}}},
+            {"Night Owl", "OWL", "LV", "en", "", 784, 12,
+             {{"Massive Attack - Teardrop", 330}, {"Portishead - Roads", 302}}}},
+            -1);
+    return d.get();
+}
+
+}  // namespace
+
+void kaalmRxSetBackend(gfx::Backend* b) { U().backend = b; }
+
+AutoReceiver* kaalmRxDemo() {
+    Demo* d = demo();
+    return d ? d->a->rx.get() : nullptr;
+}
+
+std::vector<StationView> kaalmRxDemoStations() {
+    std::vector<StationView> v;
+    Demo* d = demo();
+    if (!d) return v;
+    auto add = [&](const DemoSignal& s, int id, double hz, bool selected) {
+        const AutoView av = s.rx->view();
+        StationView x;
+        x.id = id; x.freqHz = hz; x.bwHz = 20000; x.snrDb = av.snrDb; x.state = av.kind == AutoKind::Searching ? 1 : 2; x.selected = selected;
+        x.warm = av.kind != AutoKind::Searching; x.name = av.stationName; x.callsign = av.callsign; x.kind = "Music";
+        if (av.kind != AutoKind::Searching) { x.channels = channelTabs(av); x.slot = av.selected; }
+        v.push_back(std::move(x));
+    };
+    add(*d->a, 1, 144.8e6, true);
+    if (d->b) add(*d->b, 2, 145.2e6, false);
+    return v;
 }
 
 void setPicture(const unsigned char* rgba, int w, int h) {
@@ -162,22 +211,13 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
             if (u.played.size() > 10) u.played.erase(u.played.begin());
         }
     }
-    if (u.want >= 0 && u.want == v.selected) u.want = -1;
-    if (v.stations.size() > 1 && ImGui::BeginTabBar("##stn")) {
-        const int target = u.want >= 0 ? u.want : v.selected;   // one place: the receiver's playing slot, or what was just clicked
-        for (size_t i = 0; i < v.stations.size(); i++) {
-            const AutoStationTab& st = v.stations[i];
-            const std::string nm = st.name.empty() ? "Station " + std::to_string(i + 1) : st.name;
-            char t[200];
-            std::snprintf(t, sizeof t, "      %s%s###stn%d", nm.c_str(), (int)i == v.selected ? "   (Listening)" : "", (int)i);
-            const bool open = ImGui::BeginTabItem(t, nullptr, (int)i == target && u.applied != target ? ImGuiTabItemFlags_SetSelected : 0);
-            if (ImGui::IsItemClicked() && (int)i != target) { u.want = (int)i; out.pickStation = (int)i; }
-            if (open) ImGui::EndTabItem();
-            const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
-            dl->AddCircleFilled(ImVec2(r0.x + 14, (r0.y + r1.y) * 0.5f), 5.f, ImGui::GetColorU32(st.live ? ImGuiCol_PlotHistogram : ImGuiCol_TextDisabled));
-        }
-        u.applied = target;
-        ImGui::EndTabBar();
+    {   // every channel of the signal at once: what is playing, how far, what is next; a click picks the one to listen to
+        const std::vector<overview::Row> none;
+        const std::vector<overview::Row>& rows = io.rows ? *io.rows : none;
+        const ImVec2 av = ImGui::GetContentRegionAvail();
+        const float h = overview::overviewHeight(rows.size(), av.x - 16.f, std::max(120.f, av.y * 0.42f));
+        const overview::Pick pk = overview::drawOverview(rows, h);
+        if (pk.clicked) { out.pickStation = pk.slot; out.pickStationId = pk.stationId; }
     }
     // picture
     if (v.pictureSeq != u.picSeq) {
