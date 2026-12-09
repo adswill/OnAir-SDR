@@ -78,6 +78,34 @@ std::vector<double> parseNums(const char* s) {
     for (const char* p = s; *p;) { r.push_back(std::atof(p)); while (*p && *p != ',') p++; if (*p == ',') p++; }
     return r;
 }
+
+// A second KAAL-like signal (the 8x1 row) nbOff Hz from the tuned centre, nbDb stronger than the wanted input in total power, clean (its noise floor is its own
+// band's); then the sum goes through the tuner's 8-bit converter again with its gain set so the strong signal fills the range, as a real tuner's gain control does.
+void addNeighbour(std::vector<cf32>& q, int sf, double nbOff, double nbDb) {
+    ProfileId nid;
+    if (!findRow({8, 1, true}, nid)) return;
+    double nrate = 0;
+    std::string e2;
+    const std::vector<cf32> nb = cleanSignal(nid, sf, 0, nrate, e2);
+    RationalResampler rs;
+    rs.configure(nrate, kRtl * (1.0 - 10e-6));
+    std::vector<cf32> n2;
+    rs.process(nb.data(), nb.size(), n2);
+    double pq = 0, pn = 0;
+    const size_t m = std::min(q.size(), n2.size());
+    for (size_t i = 0; i < m; i++) { pq += std::norm(q[i]); pn += std::norm(n2[i]); }
+    const double g = std::sqrt(pq / (pn + 1e-20) * std::pow(10.0, nbDb / 10.0));
+    double ph = 0, mx = 0;
+    for (size_t i = 0; i < m; i++) {
+        q[i] += n2[i] * cf32((float)(g * std::cos(ph)), (float)(g * std::sin(ph)));
+        ph += 2 * M_PI * nbOff / kRtl;
+        mx = std::max(mx, (double)std::max(std::fabs(q[i].real()), std::fabs(q[i].imag())));
+    }
+    q.resize(m);
+    const double gain = mx > 0 ? 0.9 / mx : 1.0;
+    auto quant = [&](double v) { const double x = std::max(-1.0, std::min(1.0, v)); return (float)((std::lround(127.5 + 127.5 * x) - 127.5) / 127.5); };
+    for (auto& v : q) v = cf32(quant(gain * v.real()), quant(gain * v.imag()));
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -102,6 +130,9 @@ int main(int argc, char** argv) {
         else if (!std::strncmp(a, "margin=", 7)) margin = std::atof(a + 7);
         else if (!std::strncmp(a, "neighbour=", 10)) { nbOff = std::atof(a + 10); const char* c = std::strchr(a + 10, ':'); nbDb = c ? std::atof(c + 1) : 0; }
     }
+    // the ctest run has a second pass: a strong narrow neighbour 20 kHz away (10 dB stronger in total power) must not stop the narrower rows locking
+    for (int pass = 0; pass < (deflt ? 2 : 1); pass++) {
+    if (pass == 1) { mode = "kx"; from = -1500; to = 1500; step = 3000; nbOff = -20000; nbDb = 10; rows = parseRows("1x1,8x2,16x2", true); printf("with a neighbour 20 kHz below, 10 dB stronger:\n"); }
     for (const RowSpec& r : rows) {
         ProfileId id;
         if (!findRow(r, id)) { printf("row %dx%d %s: not in the table\n", r.kbps, r.n, r.strong ? "strong" : "weak"); CHECK(false, "row %dx%d missing", r.kbps, r.n); continue; }
@@ -115,23 +146,7 @@ int main(int argc, char** argv) {
             printf("%2dx%d %-6s %6.2f kHz ppm %+3.0f |", r.kbps, r.n, r.strong ? "strong" : "weak", p.widthHz() / 1e3, ppm);
             for (double cfo = from; cfo <= to + 1e-6; cfo += step) {
                 std::vector<cf32> q = toTuner(bb, rate, p, need + margin + 3.5, cfo, ppm, true);
-                if (nbDb > -999) {   // a second KAAL-like signal (the 8x1 row, same noise floor) nbOff Hz from the tuned centre, nbDb stronger in total power
-                    ProfileId nid;
-                    if (findRow({8, 1, true}, nid)) {
-                        double nrate = 0;
-                        std::string e2;
-                        const std::vector<cf32> nb = cleanSignal(nid, sf, 0, nrate, e2);
-                        const BroadcastProfile& np = profileById(nid);
-                        std::vector<cf32> n2 = toTuner(nb, nrate, np, 40.0, nbOff, -10, false);
-                        double pq = 0, pn = 0;
-                        for (size_t i = 0; i < q.size() && i < n2.size(); i++) { pq += std::norm(q[i]); pn += std::norm(n2[i]); }
-                        const double g = std::sqrt(pq / (pn + 1e-20) * std::pow(10.0, nbDb / 10.0));
-                        for (size_t i = 0; i < q.size() && i < n2.size(); i++) q[i] += n2[i] * (float)g;
-                        double mx = 0;
-                        for (auto& v : q) mx = std::max(mx, (double)std::max(std::fabs(v.real()), std::fabs(v.imag())));
-                        if (mx > 0.9) for (auto& v : q) v *= (float)(0.9 / mx);
-                    }
-                }
+                if (nbDb > -999) addNeighbour(q, sf, nbOff, nbDb);
                 const bool okKx = mode == "auto" ? true : lockKx(id, q);
                 const bool okAuto = mode == "kx" ? true : lockAuto(q);
                 printf(" %+.1f:%s%s", cfo / 1e3, mode == "auto" ? "" : okKx ? "K" : "-", mode == "kx" ? "" : okAuto ? "A" : "-");
@@ -143,6 +158,7 @@ int main(int argc, char** argv) {
             }
             printf("\n");
         }
+    }
     }
     if (g_fail) { printf("kaalapp_offsets: %d FAILED\n", g_fail); return 1; }
     printf("kaalapp_offsets: done\n");

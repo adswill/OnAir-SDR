@@ -156,6 +156,8 @@ int main(int argc, char** argv) {
         {"narrow>mid>wide", {{narrow, 1200}, {mid, 1200}, {wide, 1200}}, false},
         {"off-centre", {{mid, 1500}, {wide, 1500}, {narrow, 1500}}, false},
         {"off-centre, strong neighbour", {{mid, 1500}, {narrow, 1500}}, true},
+        {"negative offsets", {{mid, -1500}, {wide, -1500}, {narrow, -1500}}, false},
+        {"wide and mid, strong neighbour", {{wide, -1500}, {mid, 1500}}, true},
     };
     if (quick) cases.resize(1);
     sweepWidths();

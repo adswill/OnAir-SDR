@@ -4,6 +4,7 @@
 #include "kaalm_rx.h"
 #include "kaalm_tx.h"
 #include "dect2/audio/audioout.h"
+#include "dect2/common/window.h"
 #include "dect2/common/incognito.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/kaalm/receiver.h"
@@ -109,6 +110,57 @@ int needBaseDb(const dect2::kaalm::BroadcastProfile& p) {
 }
 }  // namespace
 
+namespace {
+// The channel filter at the profile rate: the receiver sees the whole profile band (+-24 / 48 / 96 kHz) although the signal fills only its own width, so a strong
+// neighbour inside that span (a narrow station 20..60 kHz away) filled the cyclic prefix correlation's energy and the AGC with something that is not ours. A linear
+// phase low-pass keeps the width plus the carrier offset range (kGuardHz, the search is +-5 kHz) and stops what lies beyond (65 dB). Off (taps empty) when the band
+// fills the profile span anyway: the resampler's own low-pass is the channel filter then.
+struct ChannelFilter {
+    static constexpr double kGuardHz = 5300;
+    std::vector<float> h, hr, hi;   // taps; the history of the last taps-1 samples (split I / Q)
+    std::vector<float> xr, xi, yr, yi;
+    bool active() const { return !h.empty(); }
+    void design(double rate, double widthHz) {
+        h.clear(); hr.clear(); hi.clear();
+        const double fp = 0.5 * widthHz + kGuardHz, trans = std::max(2500.0, 0.2 * 0.5 * widthHz), fs = fp + trans;
+        if (fs > 0.8 * 0.5 * rate) return;
+        const double fc = 0.5 * (fp + fs) / rate;   // cycles per sample
+        const double A = 65.0, beta = 0.1102 * (A - 8.7);
+        int T = (int)std::ceil((A - 7.95) / (2.285 * 2 * M_PI * trans / rate)) + 1;
+        if (T % 2 == 0) T++;
+        h.resize((size_t)T);
+        const double i0b = dect2::window::besselI0(beta);
+        double sum = 0;
+        for (int k = 0; k < T; k++) {
+            const double x = k - 0.5 * (T - 1), r = 2.0 * k / (T - 1) - 1.0;
+            const double sinc = std::fabs(x) < 1e-12 ? 2 * fc : std::sin(2 * M_PI * fc * x) / (M_PI * x);
+            h[(size_t)k] = (float)(sinc * dect2::window::besselI0(beta * std::sqrt(std::max(0.0, 1 - r * r))) / i0b);
+            sum += h[(size_t)k];
+        }
+        for (float& v : h) v = (float)(v / sum);
+        reset();
+    }
+    void reset() { hr.assign(h.size() > 0 ? h.size() - 1 : 0, 0.f); hi = hr; }
+    // in place; the output is delayed by (taps-1)/2 samples
+    void process(std::vector<dect2::cf32>& b) {
+        if (!active() || b.empty()) return;
+        const size_t T = h.size(), n = b.size(), hl = T - 1;
+        xr.resize(hl + n); xi.resize(hl + n);
+        std::copy(hr.begin(), hr.end(), xr.begin()); std::copy(hi.begin(), hi.end(), xi.begin());
+        for (size_t i = 0; i < n; i++) { xr[hl + i] = b[i].real(); xi[hl + i] = b[i].imag(); }
+        yr.assign(n, 0.f); yi.assign(n, 0.f);
+        for (size_t k = 0; k < T; k++) {
+            const float c = h[k];
+            const float* ar = xr.data() + k; const float* ai = xi.data() + k;
+            float* oy = yr.data(); float* oz = yi.data();
+            for (size_t i = 0; i < n; i++) { oy[i] += c * ar[i]; oz[i] += c * ai[i]; }
+        }
+        for (size_t i = 0; i < n; i++) b[i] = dect2::cf32(yr[i], yi[i]);
+        std::copy(xr.end() - (long)hl, xr.end(), hr.begin()); std::copy(xi.end() - (long)hl, xi.end(), hi.begin());
+    }
+};
+}  // namespace
+
 struct KaalmRx::Impl {
     mutable std::mutex mu;          // guards the snapshot and the pending commands
     KaalmRxView v;
@@ -119,6 +171,7 @@ struct KaalmRx::Impl {
     dect2::RationalResampler rs;
     double inRate = 250000;
     std::vector<dect2::cf32> bProf;   // the input at the profile rate
+    ChannelFilter chan;
     // commands from the UI thread
     int wantSlot = 0;
     std::atomic<float> volume{0.8f};
@@ -173,7 +226,7 @@ struct KaalmRx::Impl {
         if (wantSlot >= p.slots) wantSlot = 0;
     }
     // each profile receiver is fed at its own OFDM rate (48 / 96 / 192 kHz): the input is brought to that, not to 48 kHz
-    void rebuildResampler() { rs.configure(inRate, (double)eng->profile().sampleRate); rs.reset(); }
+    void rebuildResampler() { rs.configure(inRate, (double)eng->profile().sampleRate); rs.reset(); chan.design((double)eng->profile().sampleRate, eng->profile().widthHz()); }
 
     std::string newWavPath() const {
         const std::time_t t = std::time(nullptr);
@@ -354,7 +407,7 @@ void KaalmRx::Impl::feedNow(const dect2::cf32* iq, size_t n) {
             lk.unlock();
             m.eng->retuned(d);
             if (std::fabs(d) >= m.eng->channelHz()) {   // another station: nothing of the old one is kept or played
-                m.rs.reset(); m.held.clear(); m.goodSeen = false; m.loggedLock = m.loggedGood = false;
+                m.rs.reset(); m.chan.reset(); m.held.clear(); m.goodSeen = false; m.loggedLock = m.loggedGood = false;
                 if (m.out) m.out->flush();
                 lockLog(m.v.profileName.c_str(), m.fedSec.load(), "retuned by %.0f Hz: lock dropped", d);
             }
@@ -367,7 +420,7 @@ void KaalmRx::Impl::feedNow(const dect2::cf32* iq, size_t n) {
     const auto t0 = std::chrono::steady_clock::now();
     if (slot != m.appliedSlot) { m.eng->select(slot); m.appliedSlot = slot; }
     m.bProf.clear();
-    { dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Resample); m.rs.process(iq, n, m.bProf); }
+    { dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Resample); m.rs.process(iq, n, m.bProf); m.chan.process(m.bProf); }
     if (!m.bProf.empty()) m.eng->feedBaseband(m.bProf.data(), m.bProf.size());
     const std::vector<float> a = m.eng->audio();
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
