@@ -8251,3 +8251,7 @@ RadioReference...	RadioReference...
 Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.	Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.
 User name	User name
 ZIP code	ZIP code
+Transverter offset	Transzverter-eltolás
+The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	A rádió a kijelzett frekvenciánál ennyivel alacsonyabban ad, a rádió utáni transzverterhez vagy felkeverőhöz. 0: nincs változás.
+radio transmits at %.6f MHz	a rádió %.6f MHz-en ad
+The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	A rádiónak %.6f MHz-en kellene adnia, ami nem lehetséges. Ellenőrizze a frekvenciát és a transzverter-eltolást.

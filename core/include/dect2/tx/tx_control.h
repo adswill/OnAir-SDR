@@ -19,6 +19,10 @@ namespace dect2 {
 struct TxRequest;
 
 // ---- calibration (per radio, saved by the app under the radio's claim key) -------------------------------------------------------------------
+// A transverter or up-converter after the radio: TxTune::centerHz stays the on-air frequency and the radio is told that much less
+// (txRadioHz). Apply once per TxTune, and only for a radio. 0: no change.
+inline void txApplyTransverter(TxTune& t, double transverterHz) { t.offsetHz -= transverterHz; }
+
 struct TxPowerPoint {
     double gainDb = 0;   // the TX gain setting (DeviceInfo::txGainMinDb .. txGainMaxDb)
     bool amp = false;    // the radio's amplifier (HackRF +14 dB) was on

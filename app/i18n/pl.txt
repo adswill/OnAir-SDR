@@ -6090,3 +6090,7 @@ RadioReference...	RadioReference...
 Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.	Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.
 User name	User name
 ZIP code	ZIP code
+Transverter offset	Przesunięcie transwertera
+The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	Radio nadaje na wyświetlanej częstotliwości pomniejszonej o to przesunięcie, dla transwertera lub konwertera w górę za radiem. 0: bez zmian.
+radio transmits at %.6f MHz	radio nadaje na %.6f MHz
+The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	Radio musiałoby nadawać na %.6f MHz, co jest niemożliwe. Sprawdź częstotliwość i przesunięcie transwertera.

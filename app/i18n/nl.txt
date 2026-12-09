@@ -7388,3 +7388,7 @@ RadioReference...	RadioReference...
 Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.	Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.
 User name	User name
 ZIP code	ZIP code
+Transverter offset	Transverteroffset
+The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	De radio zendt op de getoonde frequentie min deze offset, voor een transverter of up-converter achter de radio. 0: geen wijziging.
+radio transmits at %.6f MHz	radio zendt op %.6f MHz
+The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	De radio zou op %.6f MHz moeten zenden, en dat kan niet. Controleer de frequentie en de transverteroffset.

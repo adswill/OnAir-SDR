@@ -7511,3 +7511,7 @@ RadioReference...	RadioReference...
 Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.	Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.
 User name	User name
 ZIP code	ZIP code
+Transverter offset	Смещение трансвертера
+The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	Радио передаёт на показанной частоте минус это смещение, для трансвертера или повышающего конвертера после радио. 0: без изменений.
+radio transmits at %.6f MHz	радио передаёт на %.6f МГц
+The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	Радио пришлось бы передавать на %.6f МГц, что невозможно. Проверьте частоту и смещение трансвертера.

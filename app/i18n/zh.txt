@@ -12844,3 +12844,7 @@ This mode needs about %.0f Hz: part of it is cut off and it may not decode.	此�
 Audio clips OnAir SDR makes by itself, one per transmission, are deleted when the transmission was shorter than this. A recording you start and stop yourself as one file is kept. 0: keep everything.	OnAir SDR 自动生成的音频片段（每次发射一个），若该次发射短于此时长，将被删除。您自己开始和停止的单个文件录音会保留。0：全部保留。
 Delete clips shorter than (s)	删除短于此时长的片段（秒）
 Delete short clips	删除过短片段
+Transverter offset	变频器偏移
+The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	电台在显示频率减去此偏移的频率上发射，用于接在电台后的变频器或上变频器。0：不变。
+radio transmits at %.6f MHz	电台发射频率 %.6f MHz
+The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	电台需要在 %.6f MHz 上发射，这无法实现。请检查频率和变频器偏移。

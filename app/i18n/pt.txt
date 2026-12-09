@@ -8914,3 +8914,7 @@ RadioReference...	RadioReference...
 Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.	Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.
 User name	User name
 ZIP code	ZIP code
+Transverter offset	Deslocamento do transverter
+The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	O rádio transmite na frequência mostrada menos este deslocamento, para um transverter ou conversor elevador depois do rádio. 0: sem alteração.
+radio transmits at %.6f MHz	o rádio transmite em %.6f MHz
+The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	O rádio teria de transmitir em %.6f MHz, o que não é possível. Verifique a frequência e o deslocamento do transverter.

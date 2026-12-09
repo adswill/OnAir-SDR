@@ -8390,3 +8390,7 @@ RadioReference...	RadioReference...
 Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.	Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.
 User name	User name
 ZIP code	ZIP code
+Transverter offset	Offset del transverter
+The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	La radio trasmette alla frequenza mostrata meno questo offset, per un transverter o un up-converter dopo la radio. 0: nessuna modifica.
+radio transmits at %.6f MHz	la radio trasmette a %.6f MHz
+The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	La radio dovrebbe trasmettere a %.6f MHz, cosa non possibile. Controlla la frequenza e l'offset del transverter.

@@ -40,6 +40,7 @@ struct TxUi {
     bool autoSampleRate = true;
     double sampleRateMsps = 4;
     double offsetMhz = 0;                    // added only to the frequency sent to the radio; the typed frequency stays freqMhz
+    double transverterMhz = 0;               // a transverter after the radio: the radio is told freqMhz minus this (txApplyTransverter)
     float gainDb = 0;
     bool gainSet = false, ampOn = false, loop = true;
     int txCh = 0;                            // 0 = TX1. Shown when the radio has, or may have, more than one output
@@ -76,7 +77,7 @@ struct TxUi {
     bool pendingStart = false, pendingCarrier = false;   // Start was pressed: the transmission starts on the next frame so "Preparing" is shown
     bool sessionDry = false;                 // the running session is a test
     double startedAt = 0;                    // ImGui time of the start (the elapsed time shown)
-    double appliedMhz = 0; float appliedGain = 0;   // what the running radio has now (a retune is offered when the fields differ)
+    double appliedMhz = 0, appliedTransverterMhz = 0; float appliedGain = 0;   // what the running radio has now (a retune is offered when the fields differ)
     char search[64] = {};                    // the signal list's search box
     std::string info;                        // an inline note under the header (not an error)
     struct Recent { std::string id; double mhz = 0; float gain = 0; };

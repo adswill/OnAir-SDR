@@ -5258,3 +5258,7 @@ Open Settings
 Bigger / smaller text
 Next window
 Accessibility
+Transverter offset
+The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.
+radio transmits at %.6f MHz
+The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.

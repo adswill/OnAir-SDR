@@ -8557,3 +8557,7 @@ Open Settings	Einstellungen öffnen
 Bigger / smaller text	Größerer / kleinerer Text
 Next window	Nächstes Fenster
 Accessibility	Barrierefreiheit
+Transverter offset	Transverter-Offset
+The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	Das Funkgerät sendet auf der angezeigten Frequenz minus diesem Offset, für einen Transverter oder Aufwärtsmischer hinter dem Gerät. 0: keine Änderung.
+radio transmits at %.6f MHz	Funkgerät sendet auf %.6f MHz
+The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	Das Funkgerät müsste auf %.6f MHz senden, was nicht möglich ist. Frequenz und Transverter-Offset prüfen.
