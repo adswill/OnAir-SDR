@@ -190,8 +190,7 @@ int main() {
     CHECK(drainIs(r1, 0));
     CHECK(radio.stops == stops);
     s1->stop();
-    nap(200);
-    CHECK(radio.stops == stops + 1);
+    CHECK(waitFor([&] { return radio.stops == stops + 1; }));
 
     FakeRadio pitaya(1);
     CHECK(native::redPitayaProbe("127.0.0.1", pitaya.port, 500, err));
