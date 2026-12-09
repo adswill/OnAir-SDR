@@ -45,7 +45,7 @@ bool splitUrl(const std::string& url, Address& a, std::string& err) {
     for (char& c : scheme)
         if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
     if (scheme != "rtmp://") {
-        DIAG_DEBUG(753354, "rtmp: refused a listen address that does not start with rtmp://");
+        DIAG_DEBUG(753354, "Refused a listen address that does not start with rtmp://.");
         err = "the address must start with rtmp:// (rtmps and other protocols are not served)";
         return false;
     }
@@ -73,7 +73,7 @@ bool splitUrl(const std::string& url, Address& a, std::string& err) {
         }
         a.port = std::stoi(digits);
         if (a.port < 1 || a.port > 65535) {
-            DIAG_DEBUG(902196, "rtmp: refused listen port %d", a.port);
+            DIAG_DEBUG(902196, "The RTMP listen port %d is outside the valid range.", a.port);
             err = "the port must be 1 to 65535";
             return false;
         }
