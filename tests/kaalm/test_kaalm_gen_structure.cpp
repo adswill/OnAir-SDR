@@ -56,9 +56,9 @@ static void budgets() {
         }
         CHECK(cells == b.dataCells, "%s slots partition the cells", p.name);
     }
-    // the default layered profile keeps pictures; the rate figures follow the design table within about 1.5 kbit/s
+    // the default layered profile keeps pictures; level 0 at rate 1/2 with the 28 B base layer, net about 24 kbit/s
     const ProfileBudget d = computeBudget(profileById(ProfileId::Layered2x24));
-    CHECK(d.slots[0].netKbps > 25.5 && d.slots[0].netKbps < 27.0, "2x24 net %.2f", d.slots[0].netKbps);
+    CHECK(d.slots[0].netKbps > 23.5 && d.slots[0].netKbps < 25.0, "2x24 net %.2f", d.slots[0].netKbps);
     const ProfileBudget s72 = computeBudget(profileById(ProfileId::Stereo1x72));
     CHECK(s72.slots[0].netKbps > 72.2 && s72.slots[0].netKbps < 75.0, "1x72 net %.2f", s72.slots[0].netKbps);
     CHECK(slotPayloadLayout(profileById(ProfileId::Layered2x24), d.slots[0]).pictureBytes >= kPictureRecordBytes, "2x24 has picture room");
