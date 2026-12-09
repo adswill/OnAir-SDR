@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// KAAL-M music codec, building blocks (original code): layer/profile table, band layout, mixed-radix FFT, MDCT with window
+// switching, a rational resampler, an adaptive range coder, and the layered encoder / decoder.
+#pragma once
+#include <memory>
+#include <complex>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace dect2 {
+namespace kaalm {
+
+constexpr int kMaxLayers = 6;
+enum class Profile : uint8_t { Std = 0, Hi = 1 };
+
+struct Config {
+    Profile profile = Profile::Std;
+    int channels = 2;          // 1 or 2
+    int internalRate = 24000;  // 24000 or 32000
+    int ioRate = 48000;
+};
+
+// Fixed per profile: a group is 40 ms (two blocks), each layer packet has an exact byte size.
+struct ProfileInfo {
+    int numLayers = 0;
+    int layerBytes[kMaxLayers] = {};
+    int layerHiBand[kMaxLayers] = {};
+    int numBands = 0;
+    int blockN = 0;      // long MDCT hop (20 ms)
+    int shortN = 0;      // blockN / 4
+    int groupBytes = 0;  // all layers
+    double kbitPerSecond(int layers) const;  // one byte per 40 ms = 0.2 kbit/s
+};
+bool configValid(const Config& c);
+ProfileInfo profileInfo(const Config& c);
+// band edges in MDCT bins (25 Hz per bin at both internal rates), all widths multiples of 4; 48 bands, 49 entries
+const std::vector<int>& bandEdges();
+
+// FFT of size 2^a 3^b 5^c (throws std::invalid_argument otherwise), out of place, forward (e^-i).
+class Fft {
+public:
+    explicit Fft(int n);
+    int size() const { return n_; }
+    void transform(const std::complex<double>* in, std::complex<double>* out) const;
+    mutable long long butterflies = 0;  // counted complex multiply-adds (for the Lua operation count)
+private:
+    void rec(const std::complex<double>* in, size_t is, std::complex<double>* out, int n, size_t fi) const;
+    int n_;
+    std::vector<int> factors_;
+    std::vector<std::complex<double>> w_;
+};
+
+// Orthonormal MDCT of hop n: 2n inputs -> n coefficients, via a DCT-IV on n/2 complex points.
+class Mdct {
+public:
+    explicit Mdct(int n);
+    int n() const { return n_; }
+    void forward(const double* x2n, double* spec) const;  // x2n already windowed
+    void inverse(const double* spec, double* y2n) const;  // output not yet windowed
+    void dct4(const double* v, double* out) const;        // orthonormal, its own inverse
+    Fft fft;
+private:
+    int n_;
+    std::vector<std::complex<double>> tw_;
+};
+
+// Long block of hop n, or four short blocks of hop n/4 (interleaved spectrum: coefficient k of short j at 4k+j).
+// A long block's left window half is a short slope when the previous block is short, the right half likewise.
+class LappedTransform {
+public:
+    explicit LappedTransform(int n);
+    int n() const { return n_; }
+    void forward(const double* in2n, bool isShort, bool leftShort, bool rightShort, double* spec) const;
+    void inverse(const double* spec, bool isShort, bool leftShort, bool rightShort, double* out2n) const;  // windowed, to overlap-add
+private:
+    int n_, ns_;
+    Mdct big_, small_;
+    std::vector<double> wl_, ws_;  // long sine (2n), short sine (2ns)
+};
+
+// Rational resampler (windowed sinc, centred: no delay), streaming.
+class Resampler {
+public:
+    Resampler(int inRate, int outRate);
+    void process(const double* in, size_t n, std::vector<double>& out);
+    void flush(std::vector<double>& out);
+private:
+    void run(std::vector<double>& out, bool final);
+    int in_, out_, half_;
+    double fc_;
+    std::vector<double> table_;
+    std::vector<double> hist_;
+    long long base_ = 0, total_ = 0, m_ = 0;
+};
+
+// ---- adaptive range coder (carry-propagating, 32-bit range, multi-symbol frequency tables) ----
+class RangeEncoder {
+public:
+    void encode(uint32_t cum, uint32_t freq, uint32_t total);  // total <= 65536
+    void encodeBits(uint32_t value, int nbits);                // equiprobable, nbits <= 16
+    std::vector<uint8_t> finish();                             // shortest tail; trailing zero bytes dropped (decoder reads zeros past the end)
+    long long symbols = 0;                                     // encode() calls (for the operation count)
+private:
+    void shiftLow();
+    uint64_t low_ = 0;
+    uint32_t range_ = 0xFFFFFFFFu;
+    uint8_t cache_ = 0;
+    uint64_t cacheSize_ = 1;
+    std::vector<uint8_t> out_;
+};
+
+class RangeDecoder {
+public:
+    RangeDecoder(const uint8_t* data, size_t n);
+    uint32_t target(uint32_t total);  // value in [0,total) to look up, then call consume()
+    void consume(uint32_t cum, uint32_t freq);
+    uint32_t decodeBits(int nbits);
+private:
+    uint8_t next() { return pos_ < n_ ? data_[pos_++] : 0; }
+    const uint8_t* data_;
+    size_t n_, pos_ = 0;
+    uint32_t code_ = 0, range_ = 0xFFFFFFFFu, r_ = 1;
+};
+
+// Adaptive frequency table over nsym symbols, geometric starting prior (ratio r), increment 24, halved at 2^13.
+class AdaptiveModel {
+public:
+    AdaptiveModel() = default;
+    AdaptiveModel(int nsym, double ratio, int centre = 0);  // prior ~ ratio^|s-centre|
+    void encode(RangeEncoder& e, int sym);
+    int decode(RangeDecoder& d);
+private:
+    void update(int sym);
+    std::vector<uint16_t> f_;
+    uint32_t total_ = 0;
+};
+
+// ---- layered codec ----
+// One group = 40 ms = two MDCT blocks. Layer k of a group is one range-coded packet of exactly layerBytes[k] bytes.
+// Layer 0: block types, all M band energies, coarse M coefficients (decodable alone, mono). Layer 1: S energies and
+// first refinement. Later layers refine the residual with a finer quantizer chosen to fill the byte budget.
+using Packet = std::vector<uint8_t>;
+struct EncodeStats {
+    long long groups = 0;
+    long long fftButterflies = 0;   // complex multiply-adds in all FFTs
+    long long rangeSymbols = 0;     // range coder symbols over all gain-search passes
+    long long searchPasses = 0;     // layer encodes tried by the gain search
+    long long quantised = 0;        // coefficient quantiser evaluations
+};
+
+class Encoder {
+public:
+    explicit Encoder(const Config& c);  // throws std::invalid_argument on a bad config
+    // pcm: interleaved ioRate samples in [-1,1]. Returns groups[g][layer] (each packet exactly layerBytes[layer] long).
+    std::vector<std::vector<Packet>> encode(const std::vector<float>& pcm);
+    const EncodeStats& stats() const { return stats_; }
+    const ProfileInfo& info() const { return pi_; }
+private:
+    Config cfg_;
+    ProfileInfo pi_;
+    EncodeStats stats_;
+};
+
+class Decoder {
+public:
+    // numSamples: frames per channel at ioRate to emit in total (-1 = everything decoded).
+    explicit Decoder(const Config& c, long long numSamples = -1);
+    // layers[k] empty = packet missing. Layers after the first missing one in a group are ignored (they refine it).
+    // A group with no layer 0 is concealed from the previous one. Appends interleaved ioRate samples.
+    void decodeGroup(const std::vector<Packet>& layers, std::vector<float>& out);
+    void finish(std::vector<float>& out);
+    const ProfileInfo& info() const { return pi_; }
+    double noiseGain = 0.6;  // high-band noise level relative to the coded band energy
+private:
+    struct Impl;
+    std::shared_ptr<Impl> p_;
+    Config cfg_;
+    ProfileInfo pi_;
+};
+
+}  // namespace kaalm
+}  // namespace dect2

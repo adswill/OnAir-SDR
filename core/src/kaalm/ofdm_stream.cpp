@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+#include "dect2/kaalm/ofdm_stream.h"
+#include <algorithm>
+#include <cmath>
+
+namespace dect2::kaalm {
+
+OfdmStream::OfdmStream(const OfdmConfig& c) : rx_(c) {}
+
+void OfdmStream::reset() {
+    buf_.clear(); base_ = 0; locked_ = false; nextStart_ = 0; cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; out_.clear();
+    st_ = OfdmStreamStatus();
+}
+
+void OfdmStream::feed(const float* x, size_t n) {
+    buf_.insert(buf_.end(), x, x + n);
+    process();
+}
+
+bool OfdmStream::pop(OfdmStreamFrame& o) {
+    if (out_.empty()) return false;
+    o = std::move(out_.front());
+    out_.pop_front();
+    return true;
+}
+
+OfdmFrame OfdmStream::refine(const OfdmStreamFrame& f, const OfdmAid& aid) const {
+    return rx_.demodulateFrameAided(*f.z, f.zStart, f.cfoHz, aid);
+}
+
+void OfdmStream::trim(size_t keep) {
+    if (buf_.size() <= keep) return;
+    const size_t cut = buf_.size() - keep;
+    buf_.erase(buf_.begin(), buf_.begin() + (long)cut);
+    base_ += cut;
+    searchedAt_ = searchedAt_ > cut ? searchedAt_ - cut : 0;
+}
+
+void OfdmStream::process() {
+    const OfdmLayout& L = rx_.layout();
+    const int F = L.frameSamples(), P = L.symbolLen();
+    const long long margin = 2LL * P;   // context around a frame for the analytic signal edges and the timing slack
+    for (;;) {
+        if (!locked_) {
+            const size_t win = (size_t)(2 * F + 3 * P);
+            if (buf_.size() < win || buf_.size() < searchedAt_ + (size_t)F / 2) break;
+            trim(win);
+            const std::vector<cf> z = analyticSignal(buf_.data(), buf_.size());
+            st_.searches++;
+            const OfdmAcq a = rx_.acquire(z);
+            if (!a.found) { searchedAt_ = buf_.size(); break; }
+            locked_ = true;
+            nextStart_ = (double)(base_ + (uint64_t)a.frameStart);
+            cfo_ = a.cfoHz;
+            drift_ = 0;
+            bad_ = 0;
+            st_.relocks++;
+        }
+        const long long start = (long long)std::llround(nextStart_);
+        const long long hi = start + F + margin;
+        if ((long long)(base_ + buf_.size()) < hi) break;           // wait for the whole frame plus the tail
+        const long long wlo = std::max<long long>(start - margin, (long long)base_);
+        auto zp = std::make_shared<const std::vector<cf>>(analyticSignal(buf_.data() + (wlo - (long long)base_), (size_t)(hi - wlo)));
+        OfdmStreamFrame of;
+        of.startSample = (uint64_t)start;
+        of.cfoHz = cfo_;
+        of.zStart = (int)(start - wlo);
+        of.z = zp;
+        of.frame = rx_.demodulateFrame(*zp, of.zStart, cfo_);
+        const OfdmFrame& fr = of.frame;
+        st_.frames++;
+        st_.snrDb = fr.snrDb;
+        of.good = std::isfinite(fr.snrDb) && fr.snrDb > minSnrDb;
+        if (of.good) {
+            // AFC and timing: the pilots saw a residual offset and a start error; the drift estimate integrates the timing error
+            cfo_ += 0.7 * fr.residualCfoHz;
+            const double terr = std::max(-24.0, std::min(24.0, fr.timingSamples));
+            nextStart_ += F + 0.8 * terr + drift_;
+            drift_ += 0.25 * terr;
+            drift_ = std::max(-0.01 * F, std::min(0.01 * F, drift_));
+            bad_ = 0;
+        } else {
+            nextStart_ += F + drift_;
+            std::fill(of.frame.llr.begin(), of.frame.llr.end(), 0.f);   // an unlocked frame carries no information
+            if (++bad_ >= maxBad) { locked_ = false; searchedAt_ = 0; }
+            st_.badFrames++;
+        }
+        st_.locked = locked_;
+        st_.cfoHz = cfo_;
+        st_.driftPpm = drift_ / (double)F * 1e6;
+        out_.push_back(std::move(of));
+        if (locked_) {
+            const long long keepFrom = (long long)std::llround(nextStart_) - margin;
+            if (keepFrom > (long long)base_) trim(buf_.size() - (size_t)std::min<long long>(keepFrom - (long long)base_, (long long)buf_.size()));
+        }
+    }
+    if (!locked_) trim((size_t)(2 * F + 3 * P) + (size_t)F);
+}
+
+}  // namespace dect2::kaalm

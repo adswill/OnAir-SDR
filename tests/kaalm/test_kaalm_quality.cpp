@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// KAAL-M codec objective quality: SNR, segmental SNR and per-band log-spectral distortion per profile and layer prefix on
+// synthetic music-like signals and a small wav from the repo; byte sizes, monotonic quality, dropped layers, stereo image.
+// Objective numbers only. No listening test was done.
+#include "dect2/kaalm/music_codec.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+
+using namespace dect2::kaalm;
+static int fails = 0;
+#define CHECK(c, ...) do { if (!(c)) { fails++; std::printf("FAIL line %d: ", __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
+static unsigned rs = 7;
+static double rnd() { rs = rs * 1664525u + 1013904223u; return (rs >> 8) / 8388608.0 - 1.0; }
+typedef std::vector<float> Pcm;  // interleaved
+
+static Pcm music(int rate, int ch, double sec) {  // decaying harmonic notes, a bass line, noise bursts, panned
+    const size_t N = (size_t)(rate * sec);
+    Pcm p(N * ch, 0.f);
+    const double notes[8] = {220, 277.2, 329.6, 440, 392, 523.3, 293.7, 349.2};
+    for (size_t i = 0; i < N; i++) {
+        const double t = (double)i / rate;
+        const int ni = (int)(t / 0.25);
+        const double nt = t - ni * 0.25, f = notes[ni % 8], env = std::exp(-nt * 6.0);
+        double v = 0;
+        for (int h = 1; h <= 6; h++) v += std::sin(2 * M_PI * f * h * t) / (h * h);
+        v *= 0.3 * env;
+        const double bass = 0.2 * std::sin(2 * M_PI * 55.0 * t) * (0.6 + 0.4 * std::sin(2 * M_PI * 2 * t));
+        const double hit = (std::fmod(t, 0.5) < 0.01) ? 0.4 * rnd() : 0.0;
+        const double pan = 0.5 + 0.4 * std::sin(2 * M_PI * 0.3 * t);
+        const double mono = v + bass + hit;
+        if (ch == 1) p[i] = (float)mono;
+        else { p[2 * i] = (float)(mono * (1 - pan) * 1.4 + 0.02 * rnd()); p[2 * i + 1] = (float)(mono * pan * 1.4 + 0.02 * rnd()); }
+    }
+    return p;
+}
+
+static void dec(const Config& c, const std::vector<std::vector<Packet>>& gr, int layers, size_t frames, Pcm& out, bool dropStereoOnly = false) {
+    Decoder d(c, (long long)frames);
+    out.clear();
+    for (auto& g : gr) {
+        std::vector<Packet> l(g.size());
+        for (int k = 0; k < (int)g.size(); k++)
+            if (k < layers && !(dropStereoOnly && k == 1 && c.channels == 2)) l[k] = g[k];
+        d.decodeGroup(l, out);
+    }
+    d.finish(out);
+}
+
+struct Metrics { double snr, seg, lsd[6]; };
+static Metrics measure(const Pcm& a, const Pcm& b, int ch, int rate) {
+    Metrics m{};
+    const size_t N = std::min(a.size(), b.size()) / ch;
+    double s = 0, e = 0;
+    for (size_t i = 0; i < N * ch; i++) { s += (double)a[i] * a[i]; e += ((double)a[i] - b[i]) * ((double)a[i] - b[i]); }
+    m.snr = 10 * std::log10((s + 1e-20) / (e + 1e-20));
+    const size_t seg = (size_t)rate / 50;
+    double acc = 0; int cnt = 0;
+    for (size_t o = 0; o + seg <= N; o += seg) {
+        double ss = 0, ee = 0;
+        for (size_t i = o; i < o + seg; i++) for (int c = 0; c < ch; c++) { const double x = a[i * ch + c], y = b[i * ch + c]; ss += x * x; ee += (x - y) * (x - y); }
+        if (ss < 1e-6 * seg) continue;
+        acc += std::max(-10.0, std::min(35.0, 10 * std::log10(ss / (ee + 1e-20)))); cnt++;
+    }
+    m.seg = cnt ? acc / cnt : 0;
+    Fft f(1000);  // 1000-point frames: 5 bands by decade-ish edges (Hz)
+    const double edges[7] = {0, 300, 800, 2000, 4000, 8000, 1e9};
+    double lsd[6] = {0}; long long lc[6] = {0};
+    std::vector<std::complex<double>> x(1000), X(1000), y(1000), Y(1000);
+    for (size_t o = 0; o + 1000 <= N; o += 500) {
+        for (int i = 0; i < 1000; i++) { const double w = 0.5 - 0.5 * std::cos(2 * M_PI * i / 1000); x[i] = a[(o + i) * ch] * w; y[i] = b[(o + i) * ch] * w; }
+        f.transform(x.data(), X.data()); f.transform(y.data(), Y.data());
+        for (int k = 1; k < 500; k++) {
+            const double hz = (double)k * rate / 1000; int bi = 0;
+            while (hz >= edges[bi + 1]) bi++;
+            if (bi > 5) continue;
+            const double pa = std::norm(X[k]) + 1e-9, pb = std::norm(Y[k]) + 1e-9;
+            lsd[bi] += std::fabs(10 * std::log10(pa / pb)); lc[bi]++;
+        }
+    }
+    for (int i = 0; i < 6; i++) m.lsd[i] = lc[i] ? lsd[i] / lc[i] : 0;
+    return m;
+}
+
+static bool loadWav(const char* path, Pcm& out, int& rate) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return false;
+    std::vector<char> d((std::istreambuf_iterator<char>(f)), {});
+    if (d.size() < 44 || std::memcmp(d.data(), "RIFF", 4)) return false;
+    rate = *(int*)&d[24];
+    if (*(short*)&d[22] != 1 || *(short*)&d[34] != 16) return false;
+    size_t o = 12;
+    while (o + 8 < d.size() && std::memcmp(&d[o], "data", 4)) o += 8 + *(unsigned*)&d[o + 4];
+    if (o + 8 >= d.size()) return false;
+    const size_t n = std::min<size_t>(*(unsigned*)&d[o + 4], d.size() - o - 8) / 2;
+    out.resize(n);
+    for (size_t i = 0; i < n; i++) out[i] = *(short*)&d[o + 8 + 2 * i] / 32768.f;
+    return true;
+}
+
+static void runCase(const char* name, const Config& c, const Pcm& in, bool strictMonotonic) {
+    Encoder enc(c);
+    auto gr = enc.encode(in);
+    const ProfileInfo& pi = enc.info();
+    const size_t frames = in.size() / c.channels;
+    for (auto& g : gr) for (int k = 0; k < pi.numLayers; k++) CHECK((int)g[k].size() == pi.layerBytes[k], "layer %d size %zu", k, g[k].size());
+    double prevSnr = -1e9;
+    for (int L = 1; L <= pi.numLayers; L++) {
+        Pcm out;
+        dec(c, gr, L, frames, out);
+        CHECK(out.size() == in.size(), "length %zu vs %zu", out.size(), in.size());
+        const Metrics m = measure(in, out, c.channels, c.ioRate);
+        std::printf("%-22s %s layers=%d %5.1f kbit/s  SNR %6.2f dB  segSNR %6.2f dB  LSD(dB) <300:%4.1f <800:%4.1f <2k:%4.1f <4k:%4.1f <8k:%4.1f\n", name,
+                    c.profile == Profile::Std ? "Std" : "Hi ", L, pi.kbitPerSecond(L), m.snr, m.seg, m.lsd[0], m.lsd[1], m.lsd[2], m.lsd[3], m.lsd[4]);
+        if (strictMonotonic && L > 1) CHECK(m.snr > prevSnr - 0.05, "SNR dropped with more layers: %.2f -> %.2f", prevSnr, m.snr);
+        prevSnr = m.snr;
+    }
+    std::printf("%-22s ops/group: fft butterflies %lld, range symbols %lld (%lld search passes, %lld quantiser evals)\n", name,
+                enc.stats().fftButterflies / enc.stats().groups, enc.stats().rangeSymbols / enc.stats().groups,
+                enc.stats().searchPasses / enc.stats().groups, enc.stats().quantised / enc.stats().groups);
+}
+
+// level of each channel (rms) of a decoded stereo signal
+static void levels(const Pcm& p, double& l, double& r) {
+    double a = 0, b = 0;
+    for (size_t i = 0; i + 1 < p.size(); i += 2) { a += (double)p[i] * p[i]; b += (double)p[i + 1] * p[i + 1]; }
+    l = std::sqrt(a / (p.size() / 2)); r = std::sqrt(b / (p.size() / 2));
+}
+
+int main() {
+    const double sec = 4.0;
+    for (Profile pr : {Profile::Std, Profile::Hi}) {
+        Config c; c.profile = pr; c.channels = 2; c.internalRate = 24000; c.ioRate = 48000;
+        runCase("music stereo 48k", c, music(48000, 2, sec), true);
+        c.channels = 1;
+        runCase("music mono 48k", c, music(48000, 1, sec), true);
+    }
+    {
+        Config c; c.profile = Profile::Std; c.channels = 1; c.internalRate = 32000; c.ioRate = 44100;
+        runCase("music mono 44.1k/32k", c, music(44100, 1, 2.0), true);
+    }
+    for (const char* path : {"voice_listen/00_original.wav", "../voice_listen/00_original.wav", "../../voice_listen/00_original.wav", "../../../voice_listen/00_original.wav"}) {
+        Pcm w; int rate = 0;
+        if (!loadWav(path, w, rate)) continue;
+        Config c; c.profile = Profile::Std; c.channels = 1; c.ioRate = rate;
+        runCase("repo wav (speech)", c, w, true);
+        break;
+    }
+    // stereo: image, dropped stereo layer, every prefix
+    {
+        const int rate = 48000; const size_t N = rate * 3;
+        struct Sig { const char* name; Pcm p; } sigs[4];
+        for (auto& s : sigs) s.p.assign(N * 2, 0.f);
+        sigs[0].name = "L/R different tones"; sigs[1].name = "panned tone (0.8/0.3)"; sigs[2].name = "correlated LF noise"; sigs[3].name = "uncorrelated noise";
+        double lp = 0;  // noise low-passed below ~2 kHz: the coded bands carry the stereo image (high bands are noise-filled)
+        for (size_t i = 0; i < N; i++) {
+            const double t = (double)i / rate, tone = std::sin(2 * M_PI * 440 * t) * 0.4, n1raw = rnd() * 0.2, n2 = rnd() * 0.2;
+            lp += 0.15 * (n1raw - lp);
+            const double n1 = sigs[3].p.empty() ? 0 : (sigs[2].name[0] == 'c' ? lp * 3 : n1raw);
+            sigs[0].p[2 * i] = (float)(0.4 * std::sin(2 * M_PI * 440 * t)); sigs[0].p[2 * i + 1] = (float)(0.4 * std::sin(2 * M_PI * 660 * t));
+            sigs[1].p[2 * i] = (float)(tone * 0.8); sigs[1].p[2 * i + 1] = (float)(tone * 0.3);
+            sigs[2].p[2 * i] = (float)n1; sigs[2].p[2 * i + 1] = (float)(n1 * 0.5);
+            sigs[3].p[2 * i] = (float)n1raw; sigs[3].p[2 * i + 1] = (float)n2;
+        }
+        Config c; c.profile = Profile::Std; c.channels = 2;
+        Encoder enc(c);
+        for (auto& s : sigs) {
+            auto gr = enc.encode(s.p);
+            double il, ir; levels(s.p, il, ir);
+            Pcm full, mono, pre;
+            dec(c, gr, enc.info().numLayers, N, full);
+            dec(c, gr, enc.info().numLayers, N, mono, true);
+            double fl, fr, ml, mr; levels(full, fl, fr); levels(mono, ml, mr);
+            const double ild_in = 20 * std::log10(il / ir), ild_full = 20 * std::log10(fl / fr), ild_mono = 20 * std::log10(ml / mr);
+            std::printf("stereo %-22s ILD in %5.2f dB, all layers %5.2f dB, stereo layer dropped %5.2f dB\n", s.name, ild_in, ild_full, ild_mono);
+            CHECK(std::fabs(ild_mono) < 0.3, "%s: dropped stereo layer must be mono (ILD %.2f)", s.name, ild_mono);
+            const bool noisy = s.name[0] == 'c';
+            CHECK(std::fabs(ild_full - ild_in) < (noisy ? 2.5 : 1.5), "%s: ILD not preserved (%.2f vs %.2f)", s.name, ild_full, ild_in);
+            for (int L = 0; L <= enc.info().numLayers; L++) {  // every prefix decodes, right length, finite
+                dec(c, gr, L, N, pre);
+                bool fin = pre.size() == s.p.size();
+                for (float v : pre) fin = fin && std::isfinite(v);
+                CHECK(fin, "%s: prefix %d bad output", s.name, L);
+            }
+        }
+        // loss: drop whole groups and single layers at random, must not crash
+        auto gr = enc.encode(sigs[1].p);
+        Decoder d(c, (long long)N); Pcm out;
+        for (auto& g : gr) { std::vector<Packet> l = g; for (auto& p : l) if (rnd() > 0.5) p.clear(); d.decodeGroup(l, out); }
+        d.finish(out);
+        CHECK(out.size() == sigs[1].p.size(), "lossy decode length");
+        // stereo layer must matter for the image of the panned tone: full ILD within 1.5 dB while mono differs
+    }
+    std::printf(fails ? "kaalm_quality FAILED\n" : "kaalm_quality OK\n");
+    return fails ? 1 : 0;
+}

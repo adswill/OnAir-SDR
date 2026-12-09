@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+#include "dect2/kaalm/multilevel.h"
+#include "dect2/kaalm/profile.h"
+#include <stdexcept>
+
+namespace dect2::kaalm {
+
+namespace {
+BroadcastProfile make(ProfileId id, const char* name, int K, int slots, int nl, LevelSpec a, LevelSpec b, LevelSpec c, int layers,
+                      kaalm::Profile codec, int rate) {
+    BroadcastProfile p;
+    p.id = id; p.name = name; p.numCarriers = K; p.slots = slots; p.numLevels = nl;
+    p.levels[0] = a; p.levels[1] = b; p.levels[2] = c;
+    p.audioLayers = layers; p.codec = codec; p.internalRate = rate;
+    return p;
+}
+const std::vector<BroadcastProfile>& table() {
+    static const std::vector<BroadcastProfile> t = {
+        make(ProfileId::Layered2x24, "2x24 layered", 800, 2, 3, {1, 10}, {1, 15}, {1, 19}, 3, kaalm::Profile::Std, 32000),
+        make(ProfileId::Strong2x32, "2x32 strong signal", 800, 2, 3, {1, 16}, {1, 19}, {1, 21}, 4, kaalm::Profile::Std, 32000),
+        make(ProfileId::Stereo1x72, "1x72 stereo", 800, 1, 1, {3, 21}, {0, 0}, {0, 0}, 6, kaalm::Profile::Hi, 32000),
+        make(ProfileId::Narrow1x32, "1x32 at 10 kHz", 400, 1, 3, {1, 16}, {1, 19}, {1, 21}, 4, kaalm::Profile::Std, 32000),
+        make(ProfileId::Narrow1x16, "1x16 at 5 kHz", 200, 1, 3, {1, 17}, {1, 19}, {1, 21}, 2, kaalm::Profile::Std, 24000),
+        make(ProfileId::Ssb1x6, "1x6.5 at 2.7 kHz", 96, 1, 3, {1, 12}, {1, 14}, {1, 19}, 0, kaalm::Profile::Std, 24000),
+    };
+    return t;
+}
+}  // namespace
+
+const BroadcastProfile& profileById(ProfileId id) {
+    for (const auto& p : table()) if (p.id == id) return p;
+    throw std::invalid_argument("kaalm: unknown profile");
+}
+const std::vector<ProfileId>& allProfiles() {
+    static const std::vector<ProfileId> v = [] { std::vector<ProfileId> r; for (const auto& p : table()) r.push_back(p.id); return r; }();
+    return v;
+}
+
+OfdmConfig ofdmConfigFor(const BroadcastProfile& p) {
+    OfdmConfig c;
+    c.fftSize = 2048;
+    c.cpLen = 256;
+    c.numCarriers = p.numCarriers;
+    const double df = c.fs / c.fftSize;
+    c.centerHz = (13 + 0.5 * p.numCarriers) * df;
+    c.bitsPerCell = p.bitsPerCell();
+    c.nSymbols = p.dataSymbols;
+    c.pilotDx = p.pilotDx;
+    c.pilotDy = p.pilotDy;
+    c.contSpacing = 0;
+    c.clipRatioDb = 6.5f;
+    return c;
+}
+
+kaalm::Config codecConfigFor(const BroadcastProfile& p, int channels) {
+    kaalm::Config c;
+    c.profile = p.codec;
+    c.channels = channels;
+    c.internalRate = p.internalRate;
+    c.ioRate = 48000;
+    return c;
+}
+
+ProfileBudget computeBudget(const BroadcastProfile& p) {
+    const OfdmLayout lay(ofdmConfigFor(p));
+    ProfileBudget b;
+    b.dataCells = lay.dataCellsPerFrame();
+    b.pilotCells = (size_t)p.dataSymbols * p.numCarriers - b.dataCells;
+    b.frameSamples = (size_t)lay.frameSamples();
+    const std::vector<uint8_t> so = slotOfCells(b.dataCells, p.slots);
+    for (int s = 0; s < p.slots; s++) {
+        SlotBudget sb;
+        sb.slot = s;
+        for (uint8_t v : so) sb.cells += (v == s);
+        int off = 0;
+        for (int l = 0; l < p.numLevels; l++) {
+            LevelPlan lp;
+            lp.level = l;
+            lp.axisBitOffset = off;
+            lp.axisBits = p.levels[l].axisBits;
+            lp.kb = p.levels[l].kb;
+            off += lp.axisBits;
+            lp.bitsAvail = sb.cells * 2 * (size_t)lp.axisBits;
+            lp.codewords = (int)((lp.bitsAvail + 3071) / 3072);
+            lp.Z = (int)(lp.bitsAvail / (24 * (size_t)lp.codewords));
+            lp.n = 24 * lp.Z;
+            lp.k = lp.kb * lp.Z;
+            lp.fillerBits = lp.bitsAvail - (size_t)lp.codewords * lp.n;
+            lp.infoBits = (size_t)lp.codewords * lp.k;
+            lp.infoBytes = lp.infoBits / 8;
+            sb.infoBytes += lp.infoBytes;
+            sb.levels.push_back(lp);
+        }
+        sb.netKbps = sb.infoBytes * 8.0 / p.superframeSeconds() / 1000.0;
+        b.slots.push_back(sb);
+    }
+    return b;
+}
+
+}  // namespace dect2::kaalm
