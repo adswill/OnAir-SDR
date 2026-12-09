@@ -2897,3 +2897,7 @@ The read-error fake in the Signal Hound tests now fires once, which removes a ti
 ## 2026-12-09: P25 phase 2 and trunking follow
 
 P25 phase 2 burst layer, receiver, generator and the wide trunk-following code written anew; P25 tests pass on Linux.
+
+## 2026-12-09: clean end of the network IQ stream
+
+Stopping a transmission to a network IQ listener now sends a short silent tail and shuts the connection down cleanly; tests check each mode starts a fresh stream after a stop.
