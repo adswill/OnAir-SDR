@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The pure helpers of the onair-kaal receive view: channel width of the profile, rounding a click to the step, snapping to the strongest carrier.
+// The pure helpers of the onair-kaal receive view: channel width of the profile, exact click tuning.
 #include "settings.h"
 #include "../../app/ui/freq_digits.h"
 #include <cmath>
@@ -10,13 +10,12 @@
 
 namespace rxview {
 double channelBandwidthHz(const kaalapp::Settings& s);
-double snapToPeak(const std::vector<float>& spec, double centreHz, double spanHz, double hz, double halfRangeHz);
-double roundToStep(double hz, double stepHz);
+double exactHz(double hz);
 double captureBoxHz(double signalBwHz);
 double signalPosHz(double centreHz, double cfoHz);
 bool signalInBox(double centreHz, double cfoHz, double boxHz, double signalBwHz);
 struct Box { double lo, hi, centre; };
-Box ghostBox(double hz, double stepHz, double boxHz);
+Box ghostBox(double hz, double boxHz);
 }
 
 static int fails = 0;
@@ -30,10 +29,9 @@ int main() {
     CHECK(rxview::channelBandwidthHz(s) == 20e3);
     s.tx.frame = 4;
     CHECK(rxview::channelBandwidthHz(s) == 20e3);
-    CHECK(std::fabs(rxview::roundToStep(144.80731e6, 12500) - 144.8125e6) < 1);
-    std::vector<float> sp(1001, -90.f);   // 1 MHz span, 1 kHz per bin, centre 100 MHz
-    sp[600] = -40.f;                       // 100.1 MHz
-    CHECK(std::fabs(rxview::snapToPeak(sp, 100e6, 1e6, 100.09e6, 30e3) - 100.1e6) < 1);
+    // exact tuning: a click lands on the frequency under the cursor, rounded only to 1 Hz (no step, no peak snap)
+    CHECK(rxview::exactHz(144.80731e6) == 144807310.0);
+    CHECK(rxview::exactHz(144807310.4) == 144807310.0);
     // the capture box is 1.5 times the signal; the signal may sit anywhere inside it
     CHECK(rxview::captureBoxHz(20e3) == 30e3);
     CHECK(rxview::captureBoxHz(10e3) == 15e3);
@@ -43,9 +41,9 @@ int main() {
     CHECK(!rxview::signalInBox(144.8e6, 5.1e3, 30e3, 20e3));
     CHECK(rxview::signalInBox(144.8e6, -2.5e3, 15e3, 10e3));
     CHECK(!rxview::signalInBox(144.8e6, 2.6e3, 15e3, 10e3));
-    {   // the ghost box: centred on the cursor frequency rounded to the step, same width as the tuned box
-        const rxview::Box g = rxview::ghostBox(144.8073e6, 12500, 30e3);
-        CHECK(std::fabs(g.centre - 144.8125e6) < 1);
+    {   // the ghost box: centred exactly on the cursor frequency, same width as the tuned box
+        const rxview::Box g = rxview::ghostBox(144.8073e6, 30e3);
+        CHECK(std::fabs(g.centre - 144.8073e6) < 1);
         CHECK(std::fabs((g.hi - g.lo) - 30e3) < 1e-6);
         CHECK(std::fabs((g.lo + g.hi) / 2 - g.centre) < 1e-6);
     }

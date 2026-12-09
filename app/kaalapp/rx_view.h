@@ -33,13 +33,11 @@ double captureBoxHz(double signalBwHz);
 double signalPosHz(double centreHz, double cfoHz);
 // Whether that position (the signal's own width included) lies inside the box centred on centreHz.
 bool signalInBox(double centreHz, double cfoHz, double boxHz, double signalBwHz);
-// The ghost box a click at hz would give: its centre (hz rounded to the step) and its edges.
+// The ghost box a click at hz would give: centred exactly on hz (to 1 Hz), no step rounding.
 struct Box { double lo, hi, centre; };
-Box ghostBox(double hz, double stepHz, double boxHz);
-// The frequency of the strongest bin within +-halfRangeHz of hz (the snap of a double-click).
-double snapToPeak(const std::vector<float>& spec, double centreHz, double spanHz, double hz, double halfRangeHz);
-// hz rounded to the step.
-double roundToStep(double hz, double stepHz);
+Box ghostBox(double hz, double boxHz);
+// hz rounded to 1 Hz: the only rounding a click or drag applies.
+double exactHz(double hz);
 Out draw(const In& in);
 
 }  // namespace rxview
