@@ -61,23 +61,31 @@ static void table() {
             rows++;
             if (p.available) avail++; else off++;
         }
-        CHECK(rows == (n == 1 ? 14 : 12), "%d stations: %d rows", n, rows);   // 72 kbit/s is for one station only
+        CHECK(rows == (n == 1 ? 16 : 14), "%d stations: %d rows", n, rows);   // 72 kbit/s is for one station only
     }
-    // owner width spec: single station 72 30/40, 32 15/25, 16 8/16, 8 4.5/9, 4 2.7/5, 2 1.5/3, 1 1/2 kHz; N stations N times as wide
-    const double strong[7] = {30, 15, 8, 4.5, 2.7, 1.5, 1}, weak[7] = {40, 25, 16, 9, 5, 3, 2};
-    for (int ri = 0; ri < 7; ri++)
-        for (int n = 1; n <= 4; n++) {
+    // width spec: a single station is as narrow as the planner needs for the target SNR (strong 18 dB, weak 10 dB), N stations are N times as wide
+    for (int ri = 0; ri < kNumWidthRates; ri++) {
+        const double sw = variantCarriers(ri, SignalVariant::Strong) * 23.4375, ww = variantCarriers(ri, SignalVariant::Weak) * 23.4375;
+        CHECK(sw < ww, "rate %d: strong %.0f Hz not narrower than weak %.0f Hz", kWidthRates[ri], sw, ww);
+        for (int n = 1; n <= kMaxVariantStations; n++) {
             if (n > 1 && ri == 0) continue;
             for (int v = 0; v < 2; v++) {
                 const BroadcastProfile& p = profileById(widthProfileId(n, ri, (SignalVariant)v));
-                const double want = n * (v ? weak[ri] : strong[ri]) * 1000;
-                CHECK(std::fabs(p.widthHz() - want) < 25, "%s width %.1f vs %.1f", p.name, p.widthHz(), want);
+                const double want = n * (v ? ww : sw);
+                CHECK(std::fabs(p.widthHz() - want) < 1, "%s width %.1f vs %.1f", p.name, p.widthHz(), want);
                 CHECK(p.available == (want <= kMaxVariantHz), "%s availability at %.0f Hz", p.name, want);
                 CHECK(p.available || p.unavailableReason[0], "%s reason", p.name);
+                if (p.available) {
+                    const double t = plannedThresholdDb(ri, (SignalVariant)v, 1, variantCarriers(ri, (SignalVariant)v));
+                    CHECK(t <= (v ? kWeakTargetDb : kStrongTargetDb) + 0.5 + 1e-9, "%s planned %.1f dB over the target", p.name, t);
+                }
             }
         }
-    BroadcastProfile bad = profileById(widthProfileId(4, 1, SignalVariant::Weak));   // 4 x 25 kHz: over the cap
-    CHECK(!bad.available, "4 x 32 weak is over the cap");
+    }
+    CHECK(widthProfileId(1, 0, SignalVariant::Strong) == (ProfileId)12 && widthProfileId(8, 7, SignalVariant::Weak) == (ProfileId)125, "id range");
+    CHECK(migrateProfileId(4) == widthProfileId(1, 3, SignalVariant::Weak) && migrateProfileId(1) == widthProfileId(2, 2, SignalVariant::Strong), "legacy ids migrate");
+    BroadcastProfile bad = profileById(widthProfileId(8, 1, SignalVariant::Weak));   // 8 x 32 kbit/s weak: over the cap
+    CHECK(!bad.available, "8 x 32 weak is over the cap");
     try { Generator g; g.setProfile(bad.id); CHECK(false, "unavailable profile accepted by the generator"); } catch (const std::invalid_argument&) {}
     try { KaalmReceiver rx(bad.id); CHECK(false, "unavailable profile accepted by the receiver"); } catch (const std::invalid_argument&) {}
     printf("variant table: %d available rows, %d over the cap\n", avail, off);
@@ -159,13 +167,13 @@ static void measure() {
     if (const char* e = std::getenv("KAALM_SF")) sf = std::max(6, std::atoi(e));
     const bool fadingToo = !(std::getenv("KAALM_W_FADING") && std::atoi(std::getenv("KAALM_W_FADING")) == 0);
     const std::vector<int> ns = envList("KAALM_W_N", {1, 2});
-    const std::vector<int> rates = envList("KAALM_W_RATE", {72, 32, 16, 8, 4, 2, 1});
+    const std::vector<int> rates = envList("KAALM_W_RATE", {72, 32, 24, 16, 8, 4, 2, 1});
     const std::vector<int> variants = envList("KAALM_W_VARIANT", {0, 1});
     printf("width variant thresholds (dB, receiver-reported SNR, >=95%% of %d superframes; one level: base == full)\n", sf);
     printf("%-30s %5s %7s %6s | %6s %6s %7s\n", "profile", "N", "kHz", "fs", "AWGN", "fading", "extra");
     std::string inc;
     for (int n : ns)
-        for (int ri = 0; ri < 7; ri++) {
+        for (int ri = 0; ri < kNumWidthRates; ri++) {
             if (std::find(rates.begin(), rates.end(), kWidthRates[ri]) == rates.end() || (n > 1 && ri == 0)) continue;
             for (int v : variants) {
                 const ProfileId id = widthProfileId(n, ri, (SignalVariant)v);
@@ -194,11 +202,25 @@ static void measure() {
     printf("\n--- profile_measured.inc rows ---\n%s", inc.c_str());
 }
 
+// KAALM_PLAN=1: planner table (derived widths and the planner's estimate); KAALM_PLAN=2 adds the estimate at the previous fixed widths.
+static void planDump(int mode) {
+    const double oldS[8] = {30, 15, 15, 8, 4.5, 2.7, 1.5, 1}, oldW[8] = {40, 25, 25, 16, 9, 5, 3, 2};
+    printf("%5s %7s %6s %8s %7s\n", "kbps", "variant", "K", "kHz", "est dB");
+    for (int ri = 0; ri < kNumWidthRates; ri++)
+        for (int v = 0; v < 2; v++) {
+            const int K = variantCarriers(ri, (SignalVariant)v);
+            LevelSpec pk; const double est = plannedThresholdDb(ri, (SignalVariant)v, 1, K, &pk); printf("%5d %7s %6d %8.2f %7.2f a=%d kb=%2d", kWidthRates[ri], v ? "weak" : "strong", K, K * 23.4375 / 1000, est, pk.axisBits, pk.kb);
+            if (mode == 2) { LevelSpec ls; const double e = plannedThresholdDb(ri, (SignalVariant)v, 1, (int)std::lround((v ? oldW[ri] : oldS[ri]) * 1000 / 23.4375), &ls); printf("   at old %.1f kHz: %.2f (a=%d kb=%d)", v ? oldW[ri] : oldS[ri], e, ls.axisBits, ls.kb); }
+            printf("\n");
+        }
+}
+
 int main() {
+    if (const char* e = std::getenv("KAALM_PLAN")) { planDump(std::atoi(e)); return 0; }
     table();
     loopback(widthProfileId(1, 2, SignalVariant::Strong), 48000);   // 16 kbit/s, 8 kHz
     loopback(widthProfileId(1, 0, SignalVariant::Strong), 96000);   // 72 kbit/s stereo, 30 kHz
-    loopback(widthProfileId(2, 1, SignalVariant::Weak), 192000);    // 2 x 32 kbit/s, 50 kHz
+    loopback(widthProfileId(5, 3, SignalVariant::Weak), 192000);    // 5 x 16 kbit/s, ~54 kHz
     if (std::getenv("KAALM_WIDTHS")) measure();
     printf(g_fail ? "FAILED (%d)\n" : "ok\n", g_fail);
     return g_fail ? 1 : 0;
