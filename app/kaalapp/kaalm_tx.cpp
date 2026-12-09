@@ -55,17 +55,14 @@ int variantStations(int id) {
 bool kaalmIsVariant(int id) { return variantStations(id) > 0; }
 int kaalmStationsOf(int id) { const int st = variantStations(id); return st > 0 ? st : 1; }
 
-double kaalmLinkCarriesHz(double linkRateHz) { return 0.48 * linkRateHz; }
-
 std::string kaalmLinkMessage(const dect2::kaalm::BroadcastProfile& p, double linkRateHz) {
     if (linkRateHz >= (double)p.sampleRate) return "";
-    char b[320];
-    snprintf(b, sizeof b, "This signal is %.0f kHz wide. The link to SimTX runs at %.0f kHz and can only carry about %.0f kHz. Raise the link rate to %d kHz on the SimTX link tab (SimTX must accept it).",
-             p.widthHz() / 1000, linkRateHz / 1000, kaalmLinkCarriesHz(linkRateHz) / 1000, p.sampleRate / 1000);
+    char b[200];
+    snprintf(b, sizeof b, "The link to SimTX runs at %.0f kHz; this signal needs at least %d kHz: raise the link rate on the SimTX link tab", linkRateHz / 1000, p.sampleRate / 1000);
     return b;
 }
 
-std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz) {
+std::vector<KaalmRow> kaalmRows(int stations, bool strong) {
     using namespace dect2::kaalm;
     std::vector<KaalmRow> rows;
     for (ProfileId id : profileList(stations)) {
@@ -77,11 +74,6 @@ std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz) {
         if (!p.available) r.reason = p.unavailableReason;
         r.widthHz = p.widthHz();
         r.needDb = p.baseThresholdDb;
-        if (linkRateHz > 0 && r.ok && linkRateHz < (double)p.sampleRate) {
-            char lb[96];
-            snprintf(lb, sizeof lb, "needs a link rate of %d kHz or more", p.sampleRate / 1000);
-            r.linkReason = lb;
-        }
         char b[160], need[40];
         if (r.needDb > 0) snprintf(need, sizeof need, "needs about %d dB", r.needDb); else snprintf(need, sizeof need, "needs: not measured yet");
         snprintf(b, sizeof b, "%d kbit/s x %d %s - %.*f kHz - %s", r.kbps, r.stations, r.stations == 1 ? "station" : "stations", r.widthHz >= 9950 ? 0 : 1, r.widthHz / 1000, need);

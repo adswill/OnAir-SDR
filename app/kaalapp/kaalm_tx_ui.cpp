@@ -165,43 +165,29 @@ void drawKaalmTx(AppState& s) {
         const bool changed = ImGui::RadioButton("Strong signal (narrower, needs about 18 dB or more)", &pick, 0);
         ImGui::SameLine();
         const bool changed2 = ImGui::RadioButton("Weak signal OK (wider, needs about 10 dB)", &pick, 1);
-        const std::vector<KaalmRow> rows = kaalmRows(k.stations, pick == 0, s.settings.link.sampleRateHz);
+        const std::vector<KaalmRow> rows = kaalmRows(k.stations, pick == 0);
         if (changed || changed2) {   // the same rate in the other variant
             const auto& cur = kaalmIsVariant(k.profile) ? dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile) : dect2::kaalm::profileById(dect2::kaalm::widthProfileId(1, 2, dect2::kaalm::SignalVariant::Strong));
             for (const KaalmRow& r : rows) if (r.kbps == cur.netKbps) k.profile = (int)r.id;
         }
         const float rowH = ImGui::GetTextLineHeightWithSpacing();
-        if (ImGui::BeginChild("##rates", ImVec2(0, rowH * 7.f + 12.f), true)) {
+        if (ImGui::BeginChild("##rates", ImVec2(0, rowH * 8.f + 12.f), true)) {
             for (const KaalmRow& r : rows) {
                 ImGui::PushID((int)r.id);
-                ImGui::BeginDisabled(!r.ok);
-                const bool grey = !r.linkReason.empty();   // the link is too slow for it: greyed, still selectable (warn only)
-                if (grey) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
                 if (ImGui::Selectable(r.text.c_str(), k.profile == (int)r.id)) k.profile = (int)r.id;
-                if (grey) ImGui::PopStyleColor();
-                ImGui::EndDisabled();
-                if (!r.ok) { ImGui::SameLine(); ImGui::TextColored(kWarn, "- %s", r.reason.c_str()); }
-                else if (grey) { ImGui::SameLine(); ImGui::TextColored(kWarn, "- %s", r.linkReason.c_str()); }
                 ImGui::PopID();
             }
         }
         ImGui::EndChild();
         ImGui::EndDisabled();
-        if (kaalmIsVariant(k.profile)) {
-            const auto& cur = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
-            if (!cur.available) ImGui::TextColored(kWarn, "%s is not possible: %s. Pick another rate or fewer stations.", cur.name, cur.unavailableReason);
-        }
     }
 
     // B. Occupied width, Start / Stop and the status
     if (kaalmIsVariant(k.profile)) {
         const auto& cur = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
-        const double carries = kaalmLinkCarriesHz(s.settings.link.sampleRateHz);
-        if (cur.available) {
-            ImGui::Text("Occupies %s kHz - link carries up to %s kHz", kHzText(cur.widthHz()).c_str(), kHzText(carries).c_str());
-            const std::string msg = k.toWav ? std::string() : kaalmLinkMessage(cur, s.settings.link.sampleRateHz);
-            if (!msg.empty()) ImGui::TextColored(kWarn, "%s", msg.c_str());
-        }
+        ImGui::Text("Occupies %s kHz", kHzText(cur.widthHz()).c_str());
+        const std::string msg = k.toWav ? std::string() : kaalmLinkMessage(cur, s.settings.link.sampleRateHz);
+        if (!msg.empty()) ImGui::TextDisabled("%s", msg.c_str());   // information only: Start stays available
     }
     if (!run) {
         ImGui::BeginDisabled(s.tx.running());

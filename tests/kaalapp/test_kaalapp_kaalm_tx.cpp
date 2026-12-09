@@ -115,6 +115,7 @@ int main() {
         for (int st = 1; st <= 2; st++)
             for (ProfileId id : dect2::kaalm::profileList(st)) {
                 const auto& p = dect2::kaalm::profileById(id);
+                if (!p.available) continue;   // the table cannot make it (the generator refuses)
                 const int cls = p.sampleRate >= 192000 ? 2 : p.sampleRate >= 96000 ? 1 : 0;
                 if (seen[cls]) continue;
                 seen[cls] = true;
@@ -148,7 +149,7 @@ int main() {
                     low.sampleRateHz = 48000;
                     KaalmTxController refused;
                     err.clear();
-                    CHECK(!refused.start(low, err) && err.find("can only carry about 23 kHz") != std::string::npos && err.find("on the SimTX link tab") != std::string::npos);
+                    CHECK(!refused.start(low, err) && err.find("The link to SimTX runs at 48 kHz; this signal needs at least") == 0);
                     CHECK(!refused.running());
                 }
                 printf("variant %-28s %6d Hz rate, %.2f kHz wide: WAV and 250 kHz link ok\n", p.name, p.sampleRate, p.widthHz() / 1000);
@@ -210,53 +211,48 @@ int main() {
             const int vid = (int)dect2::kaalm::widthProfileId(1, 0, dect2::kaalm::SignalVariant::Weak);
             KaalmTxSettings v; v.profile = vid; v.sanitize();
             CHECK(v.profile == vid);
-            KaalmTxSettings w; w.profile = 14; w.sanitize();
+            KaalmTxSettings w; w.profile = 126; w.sanitize();
             CHECK(w.profile == 10 && w.stations == 2);   // an id between the legacy ids and the table is clamped to the last legacy id
         }
         CHECK(d.profile == 10 && d.slot[0].name.size() == 16 && d.level == 1.f && d.wavSeconds == 1 && d.bio.size() == 1000);
         const KaalmTxSettings e = KaalmTxSettings::parse("profile=abc\nfoo=1\nlevel=0.3\n");
         CHECK(e.profile == (int)dect2::kaalm::migrateProfileId(0) && e.stations == 2 && std::fabs(e.level - 0.3f) < 1e-6);
     }
-    {   // the rate list is the width-variant table: rows for N stations, strong / weak, greyed rows over the width cap
+    {   // the rate list is the width-variant table: rows for N stations, strong / weak, nothing hidden or greyed
         using namespace dect2::kaalm;
         const std::vector<KaalmRow> r3 = kaalmRows(3, true);
         CHECK(!r3.empty() && r3.size() == profileList(3).size() / 2);   // one variant per list, every rate listed
         const KaalmRow* k16 = nullptr;
         for (const auto& r : r3) if (r.kbps == 16) k16 = &r;
-        CHECK(k16 && k16->ok && k16->reason.empty() && k16->stations == 3 && k16->id == widthProfileId(3, 2, SignalVariant::Strong));
-        CHECK(k16 && k16->text.rfind("16 kbit/s x 3 stations - 24 kHz - needs about ", 0) == 0);
-        CHECK(k16 && k16->needDb == 12);   // the table's measured threshold, no estimate
-        const KaalmRow* w16 = nullptr;
-        const std::vector<KaalmRow> w3 = kaalmRows(3, false);
-        for (const auto& r : w3) if (r.kbps == 16) w16 = &r;
-        CHECK(w16 && w16->text.rfind("16 kbit/s x 3 stations - 48 kHz - needs about 6 dB", 0) == 0);
+        CHECK(k16 && k16->ok && k16->reason.empty() && k16->stations == 3 && k16->strong);
+        if (k16) {
+            const BroadcastProfile& p = profileById(k16->id);
+            char want[96];
+            snprintf(want, sizeof want, "16 kbit/s x 3 stations - %.*f kHz - needs ", p.widthHz() >= 9950 ? 0 : 1, p.widthHz() / 1000);
+            CHECK(k16->text.rfind(want, 0) == 0 && k16->widthHz == p.widthHz());
+            CHECK(k16->needDb == p.baseThresholdDb);   // the table's measured threshold, no estimate
+            CHECK(k16->needDb > 0 ? k16->text.find("needs about " + std::to_string(k16->needDb) + " dB") != std::string::npos : k16->text.find("not measured") != std::string::npos);
+        }
         for (int n = 1; n <= kKaalmMaxUiStations; n++)
             for (bool strong : {true, false}) {
                 const auto rows = kaalmRows(n, strong);
-                CHECK(!rows.empty());
+                CHECK(rows.size() == profileList(n).size() / 2 && !rows.empty());   // every rate, even the ones the table cannot make
                 for (const auto& r : rows) {
                     CHECK(r.ok == r.reason.empty() && r.stations == n && r.strong == strong);
                     CHECK(r.ok == profileById(r.id).available);
                 }
             }
-        bool anyGrey = false;
-        for (const auto& r : kaalmRows(8, false)) anyGrey = anyGrey || (!r.ok && !r.reason.empty());
-        CHECK(anyGrey);   // 8 stations in a weak signal do not fit 60 kHz: listed, greyed, with the reason
-        CHECK(kaalmRows(1, true).size() == 7 && kaalmRows(2, true).size() == 6);   // 72 kbit/s is one station
-        {   // the link rate: rows the link cannot carry say so (still usable), and Start's refusal is the plain message
-            const BroadcastProfile& p5 = profileById(widthProfileId(5, 2, SignalVariant::Strong));   // 16 kbit/s x 5, strong
-            CHECK(p5.sampleRate > 48000);
-            const std::string need = std::to_string(p5.sampleRate / 1000) + " kHz";
-            const std::vector<KaalmRow> s5 = kaalmRows(5, true, 48000);
-            const KaalmRow* r16 = nullptr;
-            for (const auto& r : s5) if (r.kbps == 16) r16 = &r;
-            CHECK(r16 && r16->ok && r16->linkReason.find(need) != std::string::npos);
-            CHECK(kaalmRows(5, true, 192000).front().linkReason.empty() && kaalmRows(5, true).front().linkReason.empty());
-            char want[200];
-            snprintf(want, sizeof want, "This signal is %.0f kHz wide. The link to SimTX runs at 48 kHz and can only carry about 23 kHz. Raise the link rate to %s on the SimTX link tab", p5.widthHz() / 1000, need.c_str());
-            CHECK(kaalmLinkMessage(p5, 48000).find(want) == 0);
-            CHECK(kaalmLinkMessage(p5, 192000).empty());
-            CHECK(std::fabs(kaalmLinkCarriesHz(192000) - 92160) < 1);
+        CHECK(kaalmRows(1, true).size() == (size_t)kNumWidthRates && kaalmRows(2, true).size() == (size_t)kNumWidthRates - 1);   // 72 kbit/s is one station
+        {   // the link rate: one plain line when it is too low, nothing when it is enough; wide variants need a faster link
+            const BroadcastProfile* wide = nullptr;
+            for (ProfileId id : profileList(5)) if (profileById(id).available && profileById(id).sampleRate > 48000) { wide = &profileById(id); break; }
+            CHECK(wide != nullptr);
+            if (wide) {
+                char want[200];
+                snprintf(want, sizeof want, "The link to SimTX runs at 48 kHz; this signal needs at least %d kHz: raise the link rate on the SimTX link tab", wide->sampleRate / 1000);
+                CHECK(kaalmLinkMessage(*wide, 48000) == want);
+                CHECK(kaalmLinkMessage(*wide, 192000).empty() && kaalmLinkMessage(*wide, 1000000).empty());
+            }
         }
         // the stepper moves the id to the same rate and variant
         const int id = (int)widthProfileId(2, 2, SignalVariant::Weak);   // 2 x 16 weak

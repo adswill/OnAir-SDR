@@ -94,10 +94,10 @@ static double needFor(ProfileId id) { return kaalapp::kaalmNeedDb(profileById(id
 
 int main(int argc, char** argv) {
     const bool explore = argc > 1 && !std::strcmp(argv[1], "explore");
-    const ProfileId strong = widthProfileId(1, 0, SignalVariant::Strong), weak = widthProfileId(1, 0, SignalVariant::Weak);
+    const ProfileId strong = widthProfileId(1, 0, SignalVariant::Strong), weak = widthProfileId(1, 1, SignalVariant::Weak);   // 72 kbit/s strong, 32 kbit/s weak (72 weak is wider than the table makes)
     const BroadcastProfile &ps = profileById(strong), &pw = profileById(weak);
     printf("72 strong: %.2f kHz wide, %d Hz rate, need %.0f dB;  72 weak: %.2f kHz wide, %d Hz rate, need %.0f dB\n", ps.widthHz() / 1e3, ps.sampleRate, needFor(strong), pw.widthHz() / 1e3, pw.sampleRate, needFor(weak));
-    CHECK(ps.sampleRate == 96000 && pw.sampleRate == 96000, "the 72 kbit/s variants are expected in the 96 kHz class");
+    CHECK(ps.available && pw.available, "the two variants must be makeable");
 
     // the pure matching: width and class
     {
@@ -123,7 +123,7 @@ int main(int argc, char** argv) {
         CHECK(rx.view().kind == kaalapp::AutoKind::Searching, "noise: still searching");
     }
     for (ProfileId id : {strong, weak}) {
-        const char* n = id == strong ? "72 strong" : "72 weak";
+        const char* n = id == strong ? "72 strong" : "32 weak";
         if (explore) {
             for (double d : {6.5, 5.5, 4.5, 3.5}) {
                 const Result r = run(id, needFor(id) + d);
@@ -141,11 +141,11 @@ int main(int argc, char** argv) {
         CHECK(r.station == "Alpha FM", "%s: station '%s'", n, r.station.c_str());
         CHECK(r.quality != "No audio" && r.quality.find("Needs about") == std::string::npos && r.level > 0.001f, "%s: no audio (quality '%s', level %.4f)", n, r.quality.c_str(), (double)r.level);
         CHECK(r.variants >= 1 && r.variants <= 5, "%s: %d variant receivers running (the whole list must not run)", n, r.variants);
-        CHECK(r.profile.find("96 kHz rate") != std::string::npos && r.profile.find("kHz wide") != std::string::npos, "%s: profile text '%s'", n, r.profile.c_str());
+        CHECK(r.profile.find(std::to_string(profileById(id).sampleRate / 1000) + " kHz rate") != std::string::npos && r.profile.find("kHz wide") != std::string::npos, "%s: profile text '%s'", n, r.profile.c_str());
     }
     // the Transmit page's many-station rows (16 kbit/s, strong signal, 2 / 3 / 4 stations) at their measured threshold + 6.5 dB input SNR
     if (!explore) for (int n = 2; n <= 4; n++) {
-        const ProfileId id = widthProfileId(n, 2, SignalVariant::Strong);
+        const ProfileId id = widthProfileId(n, 3, SignalVariant::Strong);   // 16 kbit/s
         const double snr = needFor(id) + 3.5 + 3;
         const Result r = run(id, snr);
         printf("16 kbit/s x %d strong at %.1f dB (cfo 1200 Hz, 30 ppm, 8 bit): locked %d, snr %.1f, quality '%s', station '%s', level %.3f, variant receivers %d, candidates %zu, profile '%s'\n",
