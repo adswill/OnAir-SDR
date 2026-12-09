@@ -2913,3 +2913,7 @@ The fax receiver finds the carrier by the pair of black and white tones and move
 ## 2026-12-09: sensor decoder comparison
 
 A test rebuilds 27 pulse trains from 12 sensor families as IQ at two rates with offsets, clock error and noise, and checks the sensor receiver decodes at least as many as the previous path.
+
+## 2026-12-09: slow-scan TV leader search
+
+The slow-scan TV receiver finds its leader tone anywhere in the audio and moves to it while idle; the weather-picture receiver is checked across a plus-minus 2.5 kHz offset sweep.
