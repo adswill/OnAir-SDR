@@ -3,9 +3,7 @@
 #   gh workflow run kaalapp.yml -R adswill/OnAir-SDR --ref <branch>
 name: KAAL app
 on:
-  push:
-    branches: ['kaalapp*']
-  workflow_dispatch:
+  workflow_dispatch:   # manual only for now (untested on Linux and Windows)
 permissions:
   contents: read
 concurrency:

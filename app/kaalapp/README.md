@@ -13,6 +13,8 @@ Each script checks your tools (and prints the one command that installs what is 
     app/kaalapp/build-kaal.sh --package
     open "dist-kaal/OnAir KAAL.app"                       # bundle id com.onair.kaal
 
+Only the macOS path is tested. The Linux and Windows steps below are written but have not been run: expect to fix them.
+
 ### Linux
 
     sudo apt install -y build-essential git cmake ninja-build pkg-config libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libglfw3-dev libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev libasound2-dev
