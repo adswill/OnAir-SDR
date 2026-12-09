@@ -8,12 +8,14 @@
 #include <algorithm>
 #include <cstdint>
 #include <cmath>
+#include <deque>
 #include <cstdio>
 #include <initializer_list>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 
 namespace dect2::kaalm {
 
@@ -104,6 +106,11 @@ void planLevels(BroadcastProfile& p) {
     if (best > 1e8) throw std::runtime_error("kaalm: no code fits the width variant");
 }
 
+const Measured* findMeasured(int id) {
+    for (const Measured& m : kMeasured) if (m.id == id) return &m;
+    return nullptr;
+}
+
 BroadcastProfile makeVariant(int stations, int ri, SignalVariant v) {
     const RateSpec& r = kRates[ri];
     BroadcastProfile p;
@@ -112,8 +119,22 @@ BroadcastProfile makeVariant(int stations, int ri, SignalVariant v) {
     p.id = widthProfileId(stations, ri, v);
     p.variantProfile = true; p.variant = v; p.slots = stations; p.stereo = r.stereo;
     p.numCarriers = (int)std::lround(width / 23.4375);
-    p.sampleRate = (13 + p.numCarriers) * 23.4375 < 46000 ? ((13 + p.numCarriers) * 23.4375 < 20000 ? 48000 : 96000) : 192000;
     p.codec = r.codec; p.internalRate = r.sampleInternal; p.netKbps = r.kbps;
+    static std::deque<std::string> text;   // stable storage for the names and reasons (table() builds once)
+    char buf[96];
+    if (stations > 1) std::snprintf(buf, sizeof buf, "%d x %d kbit/s, %s signal", stations, r.kbps, v == SignalVariant::Strong ? "strong" : "weak");
+    else std::snprintf(buf, sizeof buf, "%d kbit/s, %s signal", r.kbps, v == SignalVariant::Strong ? "strong" : "weak");
+    text.emplace_back(buf);
+    p.name = text.back().c_str();
+    if (width > kMaxVariantHz) {
+        std::snprintf(buf, sizeof buf, "%d x %.1f kHz = %.1f kHz is wider than the %.0f kHz limit", stations, one / 1000.0, width / 1000.0, kMaxVariantHz / 1000.0);
+        text.emplace_back(buf);
+        p.available = false; p.unavailableReason = text.back().c_str();
+        p.numLevels = 1; p.levels[0] = {1, 12};
+        p.sampleRate = 192000;
+        return p;
+    }
+    p.sampleRate = (13 + p.numCarriers) * 23.4375 < 46000 ? ((13 + p.numCarriers) * 23.4375 < 20000 ? 48000 : 96000) : 192000;
     if (r.layers.size()) {
         p.layerCount = (int)r.layers.size();
         int i = 0;
@@ -123,13 +144,11 @@ BroadcastProfile makeVariant(int stations, int ri, SignalVariant v) {
         p.audioLayers = profileInfo(codecConfigFor(p, 2)).numLayers;
     }
     planLevels(p);
-    static char names[64][40];
-    static int nn = 0;
-    char* nm = names[nn++ % 64];
-    if (stations == 2) std::snprintf(nm, 40, "2 x %d kbit/s, %s signal", r.kbps, v == SignalVariant::Strong ? "strong" : "weak");
-    else std::snprintf(nm, 40, "%d kbit/s, %s signal", r.kbps, v == SignalVariant::Strong ? "strong" : "weak");
-    p.name = nm;
-    for (const Measured& m : kMeasured) if (m.id == (int)p.id) { p.baseThresholdDb = m.base; p.fullThresholdDb = m.full; p.fadingDb = m.fading; }
+    // A station of an N station channel has the same width and code rate as a single station, so the thresholds of N > 1 that are not
+    // measured themselves are taken from the single station row of the same rate and variant.
+    const Measured* m = findMeasured((int)p.id);
+    if (!m) m = findMeasured((int)widthProfileId(1, ri, v));
+    if (m) { p.baseThresholdDb = m->base; p.fullThresholdDb = m->full; p.fadingDb = m->fading; }
     return p;
 }
 
@@ -137,8 +156,8 @@ std::vector<BroadcastProfile> legacy();
 const std::vector<BroadcastProfile>& table() {
     static const std::vector<BroadcastProfile> t = [] {
         std::vector<BroadcastProfile> v = legacy();
-        for (int st = 1; st <= 2; st++)
-            for (int ri = st == 2 ? 1 : 0; ri < 7; ri++)
+        for (int st = 1; st <= kMaxVariantStations; st++)
+            for (int ri = st > 1 ? 1 : 0; ri < 7; ri++)   // 72 kbit/s: one station only
                 for (int vv = 0; vv < 2; vv++) v.push_back(makeVariant(st, ri, (SignalVariant)vv));
         return v;
     }();
@@ -266,9 +285,16 @@ const std::vector<ProfileId>& allProfiles() {
 }
 
 const std::vector<ProfileId>& profileList(int stations) {
-    static const std::vector<ProfileId> one = [] { std::vector<ProfileId> r; for (const auto& p : table()) if (p.variantProfile && p.slots == 1) r.push_back(p.id); return r; }();
-    static const std::vector<ProfileId> two = [] { std::vector<ProfileId> r; for (const auto& p : table()) if (p.variantProfile && p.slots == 2) r.push_back(p.id); return r; }();
-    return stations == 2 ? two : one;
+    static const std::vector<std::vector<ProfileId>> lists = [] {
+        std::vector<std::vector<ProfileId>> l((size_t)kMaxVariantStations + 1);
+        for (const auto& p : table()) if (p.variantProfile) l[(size_t)p.slots].push_back(p.id);
+        return l;
+    }();
+    return lists[(size_t)std::min(std::max(stations, 1), kMaxVariantStations)];
+}
+
+void requireAvailable(const BroadcastProfile& p) {
+    if (!p.available) throw std::invalid_argument(std::string("kaalm: profile not available: ") + p.unavailableReason);
 }
 
 ProfileId migrateProfileId(int oldId) {
