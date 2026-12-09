@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Sub-GHz sensors (433.92 MHz first, also 315, 868 and 915 MHz): pulse detector, slicers and device decoders of rtl_433 (third_party/rtl_433, GPL-2.0-or-later)
+// Sub-GHz sensors (433.92 MHz first, also 315, 868 and 915 MHz): the pulse detector and device decoders of dect2/sensors/subghz.h
 // behind the engine's receiver contract, a device table with history, an unknown signal analyser and flex-style custom decoders.
 //
-// Chain: the IQ stream (any rate; used as it is up to 1.1 Msps, faster inputs averaged down towards 1 Msps) -> 8-bit IQ as rtl_433 reads it -> AM envelope + FM discriminator -> rtl_433's pulse detector
-// (OOK and FSK packages) -> every enabled decoder through its slicer (PWM, PPM, Manchester, PCM, DMC, ...) -> decoded messages. A package that no
+// Chain: the IQ stream (any rate; used as it is up to 1.1 Msps, faster inputs averaged down towards 1 Msps) -> 8-bit IQ -> AM envelope + FM discriminator -> pulse packages
+// (OOK and FSK) -> every enabled decoder through its coding (PWM, PPM, Manchester, PCM, DMC, ...) -> decoded messages. A package that no
 // decoder takes goes to the unknown signal analyser (pulse and gap widths, modulation guess, bits, a flex decoder definition).
 //
 // Written to the engine's contract: configure() once the sample rate is known, feed() from the analysis thread (never blocks),
@@ -25,7 +25,7 @@ namespace dect2 {
 
 struct SensorsTelemetry;   // sensors_tel.h
 
-struct SensorProtocolInfo { unsigned num; std::string name; bool defaultEnabled; unsigned modulation; };
+struct SensorProtocolInfo { unsigned num; std::string name; bool defaultEnabled; bool fsk; };
 
 class SensorsReceiver {
 public:

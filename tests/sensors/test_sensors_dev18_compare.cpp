@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The batch18 frames through the receiver's offline entry and through the new engine: the records must be the same.
-#include "dect2/sensors/sensors_rx.h"
+// The batch18 frames through the previous library and through the engine: the records must be the same.
+#include "old_decode.h"
 #include "dev18_frames.h"
 #include "../common/test_util.h"
 using namespace dect2::subghz;
 
 int main() {
-    dect2::SensorsReceiver rx;
+    oldlib::Receiver rx;
     for (const dev18::Frame& f : dev18::frames()) {
         BitRows rows;
         BitRows::parse(f.code, rows);

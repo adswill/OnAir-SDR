@@ -2,12 +2,12 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Sub-GHz sensors receiver, see sensors_rx.h.
-// The pipeline in process() follows rtl_433's push_sdr_flow() (src/r_flow.c, GPL-2.0-or-later, (C) Benjamin Larsson, Tommy Vestermark,
-// Christian W. Zuckschwerdt and others) so that its own test recordings give the same pulse packages here.
 #include "dect2/sensors/sensors_rx.h"
 #include "dect2/sensors/sensors_health.h"
 #include "dect2/sensors/sensors_names.h"
 #include "dect2/sensors/sensors_tel.h"
+#include "dect2/sensors/subghz_flex.h"
+#include "dect2/sensors/subghz_pulse.h"
 #include "sensors_analyze.h"
 #include "dect2/automation/engine.h"
 #include "dect2/common/mathconst.h"
@@ -21,18 +21,6 @@
 #include <map>
 #include <mutex>
 #include <set>
-
-extern "C" {
-#include "baseband.h"
-#include "bitbuffer.h"
-#include "data.h"
-#include "list.h"
-#include "onair_rtl433.h"
-#include "pulse_data.h"
-#include "pulse_detect.h"
-#include "pulse_slicer.h"
-#include "r_device.h"
-}
 
 namespace dect2 {
 
@@ -67,58 +55,18 @@ std::string numText(double v) {
     return b;
 }
 
-// the value of a data_t as rtl_433's JSON output prints it
-void valueJson(std::string& o, data_type_t type, data_value_t v);
-void dataJson(std::string& o, const data_t* d) {
-    o += '{';
-    bool first = true;
-    for (; d; d = d->next) {
-        if (!first) o += ',';
-        first = false;
-        jsonEscape(o, d->key);
-        o += ':';
-        valueJson(o, d->type, d->value);
-    }
-    o += '}';
-}
-void valueJson(std::string& o, data_type_t type, data_value_t v) {
-    switch (type) {
-    case DATA_INT: o += std::to_string(v.v_int); break;
-    case DATA_DOUBLE: o += num3(v.v_dbl); break;
-    case DATA_STRING: jsonEscape(o, (const char*)v.v_ptr); break;
-    case DATA_DATA: dataJson(o, (const data_t*)v.v_ptr); break;
-    case DATA_ARRAY: {
-        const data_array_t* a = (const data_array_t*)v.v_ptr;
-        o += '[';
-        for (int i = 0; a && i < a->num_values; i++) {
-            if (i) o += ',';
-            if (a->type == DATA_INT) o += std::to_string(((const int*)a->values)[i]);
-            else if (a->type == DATA_DOUBLE) o += num3(((const double*)a->values)[i]);
-            else if (a->type == DATA_STRING) jsonEscape(o, ((const char* const*)a->values)[i]);
-            else if (a->type == DATA_ARRAY) {
-                data_value_t e; e.v_ptr = ((void* const*)a->values)[i];
-                valueJson(o, DATA_ARRAY, e);
-            } else o += "null";
-        }
-        o += ']';
-        break;
-    }
-    default: o += "null"; break;
-    }
-}
-
-void flatten(std::vector<SensorField>& out, const data_t* d, const std::string& prefix) {
-    for (; d; d = d->next) {
-        const std::string key = prefix + d->key;
+void flatten(std::vector<SensorField>& out, const subghz::Value& rec, const std::string& prefix) {
+    for (const auto& kv : rec.fields) {
+        const std::string key = prefix + kv.key;
+        const subghz::Value& v = kv.value;
         SensorField f;
         f.key = key;
-        switch (d->type) {
-        case DATA_INT: f.numeric = true; f.num = d->value.v_int; f.text = std::to_string(d->value.v_int); break;
-        case DATA_DOUBLE: f.numeric = true; f.num = d->value.v_dbl; f.text = numText(d->value.v_dbl); break;
-        case DATA_STRING: f.text = d->value.v_ptr ? (const char*)d->value.v_ptr : ""; break;
-        case DATA_DATA: flatten(out, (const data_t*)d->value.v_ptr, key + "."); continue;
-        case DATA_ARRAY: { std::string s; valueJson(s, DATA_ARRAY, d->value); f.text = s; break; }
-        default: continue;
+        switch (v.kind) {
+        case subghz::Value::Kind::Int: f.numeric = true; f.num = (double)v.i; f.text = std::to_string(v.i); break;
+        case subghz::Value::Kind::Real: f.numeric = true; f.num = v.d; f.text = numText(v.d); break;
+        case subghz::Value::Kind::Text: f.text = v.s; break;
+        case subghz::Value::Kind::Object: flatten(out, v, key + "."); continue;
+        case subghz::Value::Kind::Array: f.text = v.json(); break;
         }
         out.push_back(std::move(f));
     }
@@ -142,26 +90,6 @@ std::string kindOf(const std::vector<SensorField>& f, const std::string& model) 
     return "other";
 }
 
-// one slicer with the rtl_433 dispatch (r_api.c run_ook_demods / run_fsk_demods)
-int runSlicer(const pulse_data_t* pd, r_device* d, bool fsk) {
-    switch (d->modulation) {
-    case OOK_PULSE_PCM: return fsk ? 0 : pulse_slicer_pcm(pd, d);
-    case OOK_PULSE_PPM: return fsk ? 0 : pulse_slicer_ppm(pd, d);
-    case OOK_PULSE_PWM: return fsk ? 0 : pulse_slicer_pwm(pd, d);
-    case OOK_PULSE_MANCHESTER_ZEROBIT: return fsk ? 0 : pulse_slicer_manchester_zerobit(pd, d);
-    case OOK_PULSE_PIWM_RAW: return fsk ? 0 : pulse_slicer_piwm_raw(pd, d);
-    case OOK_PULSE_PIWM_DC: return fsk ? 0 : pulse_slicer_piwm_dc(pd, d);
-    case OOK_PULSE_DMC: return fsk ? 0 : pulse_slicer_dmc(pd, d);
-    case OOK_PULSE_PWM_OSV1: return fsk ? 0 : pulse_slicer_osv1(pd, d);
-    case OOK_PULSE_NRZS: return fsk ? 0 : pulse_slicer_nrzs(pd, d);
-    case OOK_PULSE_RZI: return fsk ? 0 : pulse_slicer_rzi(pd, d);
-    case FSK_PULSE_PCM: return fsk ? pulse_slicer_pcm(pd, d) : 0;
-    case FSK_PULSE_PWM: return fsk ? pulse_slicer_pwm(pd, d) : 0;
-    case FSK_PULSE_MANCHESTER_ZEROBIT: return fsk ? pulse_slicer_manchester_zerobit(pd, d) : 0;
-    default: return 0;
-    }
-}
-
 } // namespace
 
 struct SensorsReceiver::Impl {
@@ -173,7 +101,7 @@ struct SensorsReceiver::Impl {
     std::function<void(const std::string&)> logCb;
     std::function<void(const std::string&)> jsonCb;
     std::function<int64_t()> clock = wallNow;
-    int fskMode = FSK_PULSE_DETECT_OLD;   // classic: 2946 of 3031 rtl_433 test samples pass with it, 2147 with the auto mode of the vendored version
+    int fskMode = (int)subghz::FskMode::Classic;
     bool autoLevel = false;
     float fixedLevel = 0.0f, minLevel = -12.1442f, minSnr = 9.0f;
     float minLevelAuto = 0, noiseLevel = 0;
@@ -186,22 +114,16 @@ struct SensorsReceiver::Impl {
     // decoders
     std::vector<bool> on;              // by device index (protocol number - 1)
     std::vector<std::string> customSpecs;
-    std::vector<r_device*> devs, customDevs;
+    subghz::DeviceSet set;             // owned by the processing thread, refreshed by rebuild()
+    unsigned nProtocols = 0;
     std::mutex setMu;
     bool dirty = true;
     std::mutex viewMu;
     std::vector<std::string> viewPat;  // setView(): lower-case parts of the model names this view reports (empty: every sensor)
 
     // pulse pipeline
-    pulse_detect_t* pd = nullptr;
-    pulse_data_t* pulse = nullptr;     // heap: the arrays are large
-    pulse_data_t* fskPulse = nullptr;
-    filter_state_t lp;
-    demodfm_state_t fm;
-    std::vector<uint16_t> tmp;
-    std::vector<int16_t> am, fmb;
-    uint64_t inputPos = 0;
-    bool haveFsk = true;
+    subghz::Frontend front;
+    std::vector<int32_t> env;          // auto level: the block's power, measured before the detector runs
     std::vector<uint8_t> u8;           // live: the 8-bit IQ gathered for the next block
     double accI = 0, accQ = 0; int accN = 0;
     cf32 rot = cf32(1, 0), rotStep = cf32(1, 0);
@@ -218,70 +140,45 @@ struct SensorsReceiver::Impl {
     float lastSnr = 0, lastRssi = -200;
     uint64_t nIn = 0;
     int eventsInPackage = 0;
-    const pulse_data_t* curPd = nullptr;
+    bool havePackage = false;          // a package is being decoded: pkRssi and pkSnr are its levels
+    float pkRssi = 0, pkSnr = 0;
     int64_t lastPrune = 0;
     uint64_t lastUnknownHash = 0; int64_t lastUnknownUtc = 0;
 
     Impl() {
-        baseband_init();
-        pd = pulse_detect_create();
-        pulse = (pulse_data_t*)calloc(1, sizeof(pulse_data_t));
-        fskPulse = (pulse_data_t*)calloc(1, sizeof(pulse_data_t));
-        const unsigned n = onair_rtl433_device_count();
-        on.assign(n, false);
-        for (unsigned i = 0; i < n; i++) {
-            const r_device* d = onair_rtl433_device(i);
-            on[i] = d && d->decode_fn && d->disabled == 0;
+        on.assign(subghz::protocolCount(), false);
+        for (size_t i = 0; i < on.size(); i++) {
+            const subghz::Device& d = subghz::protocol(i);
+            on[i] = d.decode && d.state == subghz::DefaultState::On;
         }
-        std::memset(&lp, 0, sizeof lp);
-        std::memset(&fm, 0, sizeof fm);
-        baseband_low_pass_filter_reset(&lp);
-        baseband_demod_FM_reset(&fm);
-        pulse_detect_set_levels(pd, 0, fixedLevel, minLevel, minSnr, 0);
+        applyLevels(minLevel);
     }
-    ~Impl() {
-        freeDevs();
-        pulse_detect_free(pd);
-        free(pulse);
-        free(fskPulse);
-    }
-    void freeDevs() {
-        for (auto* d : devs) { free(d->decode_ctx); free(d); }
-        for (auto* d : customDevs) { free(d->decode_ctx); free(d); }
-        devs.clear(); customDevs.clear();
-    }
+    void applyLevels(float minDb) { front.setLevels(fixedLevel, minDb, minSnr); }
     void say(const std::string& s) { if (logCb) logCb(s); }
 
-    static void outFn(r_device* d, data_t* data) {
-        Impl* self = (Impl*)d->output_ctx;
-        if (self) self->onData(d, data);
-        data_free(data);
-    }
-
     void rebuild() {
-        freeDevs();
-        const unsigned n = onair_rtl433_device_count();
-        for (unsigned i = 0; i < n; i++) {
-            const r_device* src = onair_rtl433_device(i);
-            if (!src || !on[i] || !src->decode_fn || src->create_fn) continue;
-            r_device* d = (r_device*)malloc(sizeof(r_device));
-            *d = *src;
-            d->protocol_num = i + 1;
-            d->verbose = 0; d->verbose_bits = 0;
-            d->log_fn = nullptr;
-            d->output_fn = outFn;
-            d->output_ctx = this;
-            devs.push_back(d);
+        std::vector<unsigned> nums;
+        nProtocols = 0;
+        for (size_t i = 0; i < on.size(); i++) {
+            const subghz::Device& d = subghz::protocol(i);
+            if (!on[i] || !d.decode || d.state == subghz::DefaultState::Hidden) continue;
+            nums.push_back(d.num);
+            nProtocols++;
         }
+        set.select(nums);
+        set.clearCustom();
         for (const auto& s : customSpecs) {
-            r_device* d = onair_rtl433_flex_create(s.c_str());
-            if (!d) continue;
-            d->verbose = 0; d->verbose_bits = 0; d->log_fn = nullptr;
-            d->output_fn = outFn; d->output_ctx = this;
-            d->priority = 0;
-            customDevs.push_back(d);
+            subghz::Device d;
+            if (!subghz::makeFlex(s, d)) continue;
+            d.priority = 0;
+            set.addCustom(std::move(d));
         }
         dirty = false;
+    }
+    unsigned enabledCount() const {
+        unsigned n = 0;
+        for (size_t i = 0; i < on.size(); i++) n += on[i] && subghz::protocol(i).decode ? 1 : 0;
+        return n;
     }
 
     // ---- results ----
@@ -296,23 +193,22 @@ struct SensorsReceiver::Impl {
         }
         return false;
     }
-    void onData(r_device* d, data_t* data) {
+    void onData(const subghz::Record& data) {
         std::vector<SensorField> f;
         flatten(f, data, "");
         {   // a sensor-family entry (setView) reports its own family only; the package still counts as recognised
             const SensorField* vm = findField(f, "model");
-            const std::string vmodel = vm ? vm->text : std::string(d && d->name ? d->name : "?");
+            const std::string vmodel = vm ? vm->text : std::string("?");
             if (!viewAccepts(vmodel, kindOf(f, vmodel))) { eventsInPackage++; return; }
         }
-        std::string js;
-        dataJson(js, data);
+        const std::string js = data.json();
         if (jsonCb) jsonCb(js);
         eventsInPackage++;
         const int64_t now = clock();
         std::lock_guard<std::mutex> lk(telMu);
         okMsgs++;
         const SensorField* mf = findField(f, "model");
-        std::string model = mf ? mf->text : (d && d->name ? d->name : "?");
+        std::string model = mf ? mf->text : "?";
         std::string id, ch;
         if (auto* x = findField(f, "id")) id = x->text;
         if (auto* x = findField(f, "channel")) ch = x->text;
@@ -332,7 +228,7 @@ struct SensorsReceiver::Impl {
         dev->count++;
         dev->lastSeen = now;
         dev->json = js;
-        if (curPd) { dev->rssiDb = curPd->rssi_db; dev->snrDb = curPd->snr_db; }
+        if (havePackage) { dev->rssiDb = pkRssi; dev->snrDb = pkSnr; }
         for (const auto& nf : f) {
             bool done = false;
             for (auto& e : dev->latest) if (e.key == nf.key) { e = nf; done = true; break; }
@@ -354,7 +250,7 @@ struct SensorsReceiver::Impl {
         sensorHealthMessage(dev->health, *dev, dev->lastSeen);
         recent.insert(recent.begin(), js);
         if (recent.size() > kSensorsRecentMax) recent.pop_back();
-        lastSnr = curPd ? curPd->snr_db : lastSnr;
+        lastSnr = havePackage ? pkSnr : lastSnr;
         seq++;
         // sensor.reading for the automations and Integrations: once per transmission (the radio's repeats within 2 s are one reading)
         if (automation::wants(automation::FSensor)) {
@@ -370,90 +266,59 @@ struct SensorsReceiver::Impl {
         }
     }
 
-    void calcRssiSnr(pulse_data_t* p) {
-        const float hi = p->ook_high_estimate > 0 ? (float)p->ook_high_estimate : 1.f;
-        const float lo = p->ook_low_estimate > 0 ? (float)p->ook_low_estimate : 1.f;
-        const int maxHigh = DB_TO_AMP(0);
-        const float mx = hi < maxHigh ? hi : (float)maxHigh;
-        const float asnr = mx / lo;
-        const float f1 = (float)p->fsk_f1_est / INT16_MAX * (float)rate / 2.0f;
-        const float f2 = (float)p->fsk_f2_est / INT16_MAX * (float)rate / 2.0f;
-        p->freq1_hz = f1 + (float)centerHz;
-        p->freq2_hz = f2 + (float)centerHz;
-        p->centerfreq_hz = (float)centerHz;
-        p->depth_bits = 8;
-        p->range_db = 42.1442f;
-        p->rssi_db = 10.0f * log10f(hi) - 42.1442f;
-        p->noise_db = 10.0f * log10f(lo) - 42.1442f;
-        p->snr_db = 10.0f * log10f(asnr);
-    }
-
-    int runDemods(const pulse_data_t* p, bool fsk) {
-        unsigned nextPrio = 0;
-        int events = 0;
-        for (unsigned prio = 0; !events && prio < 0xffffffffu; prio = nextPrio) {
-            nextPrio = 0xffffffffu;
-            auto each = [&](r_device* d) {
-                if (d->priority > prio && d->priority < nextPrio) nextPrio = d->priority;
-                if (d->priority != prio) return;
-                events += runSlicer(p, d, fsk);
-            };
-            for (auto* d : devs) each(d);
-            for (auto* d : customDevs) each(d);
-        }
-        return events;
-    }
-
-    void packageDone(pulse_data_t* p, bool fsk) {
-        calcRssiSnr(p);
-#ifdef SENS_DEBUG
-        fprintf(stderr, "PACKAGE %s\n", fsk ? "FSK" : "OOK"); pulse_data_print(p);
-#endif
-        pk++; if (fsk) pkFsk++; else pkOok++;
-        curPd = p;
+    void packageDone(const subghz::Package& p) {
+        // levels: 16384 envelope power units are full scale (0 dB)
+        const float hi = p.carrier > 0 ? (float)p.carrier : 1.f;
+        const float lo = p.noise > 0 ? (float)p.noise : 1.f;
+        pkRssi = 10.0f * log10f(hi) - 42.1442f;
+        pkSnr = 10.0f * log10f(std::min(hi, 16384.f) / lo);
+        pk++; if (p.fsk) pkFsk++; else pkOok++;
+        havePackage = true;
         eventsInPackage = 0;
-        const int ev = runDemods(p, fsk);
-        curPd = nullptr;
+        const int ev = set.decode(p, [this](const subghz::Record& r) { onData(r); });
+        havePackage = false;
         {
             std::lock_guard<std::mutex> lk(telMu);
-            lastRssi = p->rssi_db; lastSnr = p->snr_db;
+            lastRssi = pkRssi; lastSnr = pkSnr;
         }
         if (ev <= 0 && eventsInPackage == 0) {
             // a package that nothing took: noise mostly; a clear one goes to the analyser
-            if (p->num_pulses >= 24 && p->snr_db >= 8.f) analyseUnknown(p, fsk);
+            if (p.pulse.size() >= 24 && pkSnr >= 8.f) analyseUnknown(p);
             std::lock_guard<std::mutex> lk(telMu);
             badPk++; seq++;
         }
     }
 
-    void analyseUnknown(const pulse_data_t* p, bool fsk) {
+    void analyseUnknown(const subghz::Package& p) {
         SensorUnknown u;
         uint64_t h = 1469598103934665603ull;
-        for (unsigned i = 0; i < p->num_pulses; i++) {
-            h = (h ^ (uint64_t)(p->pulse[i] / 4)) * 1099511628211ull;
-            h = (h ^ (uint64_t)(p->gap[i] / 4)) * 1099511628211ull;
+        for (size_t i = 0; i < p.pulse.size(); i++) {
+            h = (h ^ (uint64_t)(p.pulse[i] / 4)) * 1099511628211ull;
+            h = (h ^ (uint64_t)(p.gap[i] / 4)) * 1099511628211ull;
         }
         const int64_t now = clock();
         if (h == lastUnknownHash && now - lastUnknownUtc < 3) return;   // the repeat of a package that was just shown
         lastUnknownHash = h; lastUnknownUtc = now;
-        sensors::analyse(p, fsk, u);
+        sensors::analyse(p, u);
         u.utc = now;
-        u.fsk = fsk;
-        u.rssiDb = p->rssi_db; u.snrDb = p->snr_db;
-        u.freqMHz = (fsk ? p->freq1_hz : p->centerfreq_hz) / 1e6;
+        u.fsk = p.fsk;
+        u.rssiDb = pkRssi; u.snrDb = pkSnr;
+        const double tone = p.fsk ? (double)p.tone1 / INT16_MAX * rate / 2.0 : 0.0;   // FSK: the upper tone
+        u.freqMHz = (centerHz + tone) / 1e6;
         std::lock_guard<std::mutex> lk(telMu);
         unknown.insert(unknown.begin(), std::move(u));
         if (unknown.size() > kSensorsUnknownMax) unknown.pop_back();
     }
 
-    // rtl_433's push_sdr_flow() for one block of 8-bit IQ (n == 0: flush the package that is still open)
+    // one block of 8-bit IQ through the pulse detector (n == 0: deliver the package that is still open)
     void process(const uint8_t* iq, size_t n, uint32_t fs) {
         if (dirty) { std::lock_guard<std::mutex> lk(setMu); if (dirty) rebuild(); }
         rate = fs;
+        const auto sink = [this](const subghz::Package& p) { packageDone(p); };
         if (n) {
-            tmp.resize(n); am.resize(n); fmb.resize(n);
-            const float avg = envelope_detect_nolut(iq, tmp.data(), (uint32_t)n);
             if (autoLevel) {
+                env.resize(n);
+                const float avg = subghz::envelopePower(iq, n, env.data());
                 if (minLevelAuto == 0.0f) minLevelAuto = minLevel;
                 if (noiseLevel == 0.0f) noiseLevel = minLevelAuto - 3.0f;
                 const bool noiseOnly = avg < noiseLevel + 3.0f;
@@ -461,21 +326,12 @@ struct SensorsReceiver::Impl {
                     noiseLevel = (noiseLevel * 7 + avg) / 8;
                     if (noiseLevel < minLevel - 3.0f && std::fabs(minLevelAuto - noiseLevel - 3.0f) > 1.0f) {
                         minLevelAuto = noiseLevel + 3.0f;
-                        pulse_detect_set_levels(pd, 0, fixedLevel, minLevelAuto, minSnr, 0);
+                        applyLevels(minLevelAuto);
                     }
                 } else noiseLevel = (noiseLevel * 31 + avg) / 32;
             }
-            baseband_low_pass_filter(&lp, tmp.data(), am.data(), (uint32_t)n);
-            const float fmLow = fskMode ? 0.2f : 0.1f;
-            baseband_demod_FM(&fm, iq, fmb.data(), (uint32_t)n, fs, fmLow);
-        }
-        int type = PULSE_DATA_OOK;
-        while (type) {
-            type = pulse_detect_package(pd, am.data(), fmb.data(), (int)n, fs, inputPos, pulse, fskPulse, (unsigned)fskMode);
-            if (type == PULSE_DATA_OOK) packageDone(pulse, false);
-            else if (type == PULSE_DATA_FSK) packageDone(fskPulse, true);
-        }
-        inputPos += n;
+            front.process(iq, n, fs, sink);
+        } else front.flush(sink);
         nIn += n;
     }
 
@@ -502,8 +358,8 @@ struct SensorsReceiver::Impl {
         pub.packages = pk; pub.ookPackages = pkOok; pub.fskPackages = pkFsk;
         pub.inputRate = inRate; pub.workRate = rate;
         pub.timeSec = rate ? (double)nIn / rate : 0;
-        pub.protocols = (unsigned)devs.size();
-        pub.customProtocols = (unsigned)customDevs.size();
+        pub.protocols = nProtocols;
+        pub.customProtocols = (unsigned)set.customCount();
         pub.devices = devices;
         { std::lock_guard<std::mutex> vl(viewMu); if (viewPat.empty()) pub.unknown = unknown; else pub.unknown.clear(); }
         pub.recent = recent;
@@ -516,9 +372,12 @@ SensorsReceiver::~SensorsReceiver() = default;
 void SensorsReceiver::setLogCallback(std::function<void(const std::string&)> cb) { p_->logCb = std::move(cb); }
 void SensorsReceiver::setJsonCallback(std::function<void(const std::string&)> cb) { p_->jsonCb = std::move(cb); }
 void SensorsReceiver::setClock(std::function<int64_t()> clk) { p_->clock = std::move(clk); }
-void SensorsReceiver::setFskMode(int m) { p_->fskMode = m; }
-void SensorsReceiver::setFixedLevelDb(float db) { p_->fixedLevel = db; pulse_detect_set_levels(p_->pd, 0, db, p_->minLevel, p_->minSnr, 0); }
-void SensorsReceiver::setMinLevelDb(float db) { p_->minLevel = db; pulse_detect_set_levels(p_->pd, 0, p_->fixedLevel, db, p_->minSnr, 0); }
+void SensorsReceiver::setFskMode(int m) {
+    p_->fskMode = std::max(0, std::min(2, m));
+    p_->front.setFskMode((subghz::FskMode)p_->fskMode);
+}
+void SensorsReceiver::setFixedLevelDb(float db) { p_->fixedLevel = db; p_->applyLevels(p_->minLevel); }
+void SensorsReceiver::setMinLevelDb(float db) { p_->minLevel = db; p_->applyLevels(db); }
 void SensorsReceiver::setAutoLevel(bool on) { p_->autoLevel = on; }
 void SensorsReceiver::setRemoveAfterSec(int s) { p_->removeAfter = s; }
 void SensorsReceiver::setPinned(const std::vector<std::string>& keys) {
@@ -545,7 +404,7 @@ void SensorsReceiver::configure(double inputRateHz) {
     s.accI = s.accQ = 0; s.accN = 0;
     const double w = -2 * math::kPi * s.offsetHz / inputRateHz;
     s.rotStep = cf32((float)std::cos(w), (float)std::sin(w)); s.rot = cf32(1, 0);
-    s.say("Sensors: listening, " + std::to_string(s.devs.size()) + " decoders from rtl_433 (OOK and FSK, PWM / PPM / Manchester / PCM), pulse detector at " + std::to_string(s.rate / 1000) + " ksps");
+    s.say("Sensors: listening, " + std::to_string(s.enabledCount()) + " decoders (OOK and FSK, PWM / PPM / Manchester / PCM), pulse detector at " + std::to_string(s.rate / 1000) + " ksps");
 }
 
 void SensorsReceiver::setSignalOffset(double hz) {
@@ -559,13 +418,11 @@ void SensorsReceiver::setSignalOffset(double hz) {
 
 void SensorsReceiver::reset() {
     Impl& s = *p_;
-    baseband_low_pass_filter_reset(&s.lp);
-    baseband_demod_FM_reset(&s.fm);
-    pulse_detect_reset(s.pd);
-    s.u8.clear(); s.accI = s.accQ = 0; s.accN = 0; s.inputPos = 0; s.nIn = 0;
+    s.front.reset();
+    s.u8.clear(); s.accI = s.accQ = 0; s.accN = 0; s.nIn = 0;
     s.minLevelAuto = s.noiseLevel = 0;
     s.announced = false;   // the first block of the new run is reported at once
-    pulse_detect_set_levels(s.pd, 0, s.fixedLevel, s.minLevel, s.minSnr, 0);
+    s.applyLevels(s.minLevel);
 }
 
 void SensorsReceiver::setView(const std::string& patterns) {
@@ -644,21 +501,18 @@ int SensorsReceiver::setCustomDecoders(const std::vector<std::string>& specs) {
 
 std::string SensorsReceiver::checkFlexSpec(const std::string& spec) {
     if (spec.empty()) return "empty";
-    // the flex parser prints its complaint to stderr and gives nothing back: name the usual mistakes here
-    r_device* d = onair_rtl433_flex_create(spec.c_str());
-    if (!d) return "not a valid flex decoder definition (needs n=name,m=OOK_PWM|OOK_PPM|OOK_PCM|OOK_MC_ZEROBIT|OOK_DMC|FSK_PCM|FSK_PWM|FSK_MC_ZEROBIT, s=, l=, r= in microseconds)";
-    free(d->decode_ctx);
-    free(d);
+    subghz::Device d;
+    std::string why;
+    if (!subghz::makeFlex(spec, d, &why)) return "not a valid flex decoder definition: " + why;
     return "";
 }
 
 std::vector<SensorProtocolInfo> SensorsReceiver::protocols() {
     std::vector<SensorProtocolInfo> v;
-    const unsigned n = onair_rtl433_device_count();
-    for (unsigned i = 0; i < n; i++) {
-        const r_device* d = onair_rtl433_device(i);
-        if (!d || !d->decode_fn || d->create_fn || d->disabled > 2) continue;
-        v.push_back({i + 1, d->name ? d->name : "", d->disabled == 0, d->modulation});
+    for (size_t i = 0; i < subghz::protocolCount(); i++) {
+        const subghz::Device& d = subghz::protocol(i);
+        if (!d.decode || d.state == subghz::DefaultState::Hidden) continue;
+        v.push_back({d.num, d.name, d.state == subghz::DefaultState::On, subghz::isFsk(d.coding)});
     }
     return v;
 }
@@ -666,10 +520,9 @@ std::vector<SensorProtocolInfo> SensorsReceiver::protocols() {
 void SensorsReceiver::enableAll(bool includeDefaultOff) {
     Impl& s = *p_;
     std::lock_guard<std::mutex> lk(s.setMu);
-    const unsigned n = onair_rtl433_device_count();
-    for (unsigned i = 0; i < n; i++) {
-        const r_device* d = onair_rtl433_device(i);
-        s.on[i] = d && d->decode_fn && !d->create_fn && (d->disabled == 0 || (includeDefaultOff && d->disabled <= 2));
+    for (size_t i = 0; i < s.on.size(); i++) {
+        const subghz::Device& d = subghz::protocol(i);
+        s.on[i] = d.decode && (d.state == subghz::DefaultState::On || (includeDefaultOff && d.state != subghz::DefaultState::Hidden));
     }
     s.dirty = true;
 }
@@ -686,19 +539,9 @@ int SensorsReceiver::decodeCode(const std::string& code, std::vector<std::string
     auto prev = s.jsonCb;
     s.jsonCb = [&](const std::string& j) { if (json) json->push_back(j); };
     unsigned before = (unsigned)s.okMsgs;
-    s.curPd = nullptr;
-    unsigned nextPrio = 0;
-    int events = 0;
-    for (unsigned prio = 0; !events && prio < 0xffffffffu; prio = nextPrio) {
-        nextPrio = 0xffffffffu;
-        auto each = [&](r_device* d) {
-            if (d->priority > prio && d->priority < nextPrio) nextPrio = d->priority;
-            if (d->priority != prio) return;
-            events += pulse_slicer_string(code.c_str(), d);
-        };
-        for (auto* d : s.devs) each(d);
-        for (auto* d : s.customDevs) each(d);
-    }
+    s.havePackage = false;
+    subghz::BitRows rows;
+    if (subghz::BitRows::parse(code, rows)) s.set.decodeRows(rows, [&](const subghz::Record& r) { s.onData(r); });
     s.jsonCb = prev;
     s.publish();
     return (int)((unsigned)s.okMsgs - before);

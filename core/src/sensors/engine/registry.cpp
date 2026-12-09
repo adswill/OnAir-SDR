@@ -124,10 +124,13 @@ int DeviceSet::decode(const Package& p, const RecordSink& sink) {
 }
 
 int DeviceSet::decodeRows(const BitRows& rows, const RecordSink& sink) {
+    std::vector<Entry> list = active();
+    std::stable_sort(list.begin(), list.end(), [](const Entry& a, const Entry& b) { return a.dev->priority < b.dev->priority; });
     int total = 0;
-    for (const Entry& e : active()) {
+    for (size_t i = 0; i < list.size(); i++) {
+        if (total && list[i].dev->priority != list[i - 1].dev->priority) break;
         BitRows copy = rows;   // decoders may change the rows they are given
-        total += runOne(e, copy, sink);
+        total += runOne(list[i], copy, sink);
     }
     return total;
 }

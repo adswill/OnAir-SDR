@@ -223,7 +223,7 @@ public:
     // Runs the enabled decoders of the package's kind, tier by tier of ascending priority; a higher tier runs only when no lower one
     // produced a record. Returns the number of records.
     int decode(const Package& p, const RecordSink& sink);
-    // The same rows to every enabled decoder, whatever its coding.
+    // The same rows to the enabled decoders, whatever their coding, with the same priority tiers.
     int decodeRows(const BitRows& rows, const RecordSink& sink);
 
 private:
