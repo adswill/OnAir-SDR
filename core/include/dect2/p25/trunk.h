@@ -171,8 +171,8 @@ struct Action {
     uint64_t callId = 0;
     int slice = -1;              // OpenSlice / CloseSlice / Listen: the follower's own slice number
     double freqHz = 0;           // OpenSlice / Retune / OpenRemote (the voice radio's frequency)
-    bool tdma = false;           // OpenSlice / Retune: a P25 Phase 2 voice channel (needs the Phase 2 receiver, seeded with the site's WACN / system / NAC)
-    int slot = -1;               // ... its time slot, 0 or 1
+    bool tdma = false;           // OpenSlice / Retune / OpenRemote: a P25 Phase 2 voice channel (the Phase 2 receiver needs the site's WACN / system / NAC as its seed)
+    int slot = -1;               // the time slot (0 or 1) of such a channel
     std::string text;            // Notice; RecordStart: the file name stem
 };
 
@@ -187,11 +187,11 @@ struct FollowConfig {
     double returnTimeoutSec = 12.0;  // back on the control channel but nothing heard for this long: start looking
     double edgeGuardHz = 12500;  // a voice channel this close to the edge of the capture is not taken as inside
     double sliceBandwidthHz = 12500;
-    bool allowRetune = false;    // the single radio may leave the control channel for a call (and look for the control channel when it is lost); off: it stays
+    bool allowRetune = false;    // the single radio may leave the control channel for a call and look for the control channel when it is lost; off: it stays
     bool voiceRadio = false;     // a second radio (the host's voice radio) takes calls outside the capture while the first stays on the control channel: OpenRemote / CloseRemote
     double remoteStartSec = 4.0; // the voice radio must be heard on the call within this long of OpenRemote (retune, settle, sync), else the call is dropped
     double remoteBackoffSec = 3.0; // after a call the voice radio never heard, no new call is sent to it for this long
-    bool followPhase2 = true;    // follow P25 Phase 2 (TDMA) grants (inside the capture: one at a time, the engine runs one Phase 2 receiver)
+    bool followPhase2 = true;    // follow Phase 2 (TDMA) grants, inside the capture, one at a time (the engine runs one Phase 2 receiver)
     bool record = true;
 };
 
@@ -204,8 +204,8 @@ public:
     void setConfig(const FollowConfig& c) { cfg_ = c; }
     const FollowConfig& config() const { return cfg_; }
     // The capture: centre and span of what the radio delivers now. spanHz 0: only the tuned channel (every other frequency needs a retune).
-    // slices: Phase 1 calls inside it can be decoded there (whole-span decoding is on). A Phase 2 call inside it needs no such thing: the Phase 2
-    // receiver runs as the second mode anywhere in the capture.
+    // slices: Phase 1 calls inside the capture can be decoded there (whole-span decoding is on). A Phase 2 call inside the capture needs no slices:
+    // the Phase 2 receiver runs anywhere in the capture as a second mode.
     void setCapture(double centerHz, double spanHz, bool slices = true) { centerHz_ = centerHz; spanHz_ = spanHz; slices_ = slices; }
     void setControlChannel(double hz, const std::vector<double>& candidates);
     // Move the control radio to another control channel of the system (the health score says it is clearly better): only from ControlHold
@@ -218,8 +218,8 @@ public:
     // The slice (or the hopped radio) hears voice from the call, or its terminator
     void onVoice(uint64_t callId, double now);
     void onTerminator(uint64_t callId, double now);
-    // Stop following the call but keep it in the log as running (its grant repeats keep it there, not followed); it ends by silence on the
-    // control channel like any call nobody follows
+    // Stop following the call but keep it logged as running: its grant repeats keep it there without following it, and it ends by silence on the
+    // control channel like any call nobody follows.
     void leave(uint64_t callId, double now);
     // The voice radio could not take the call (it went away, the retune failed): the call ends here, is logged as missed with the reason, and the
     // control channel radio is not touched (it never left). A repeat of the grant tries again after remoteBackoffSec.
@@ -237,7 +237,8 @@ public:
     double currentControlHz() const { return ccHz_; }
     double radioHz() const { return radioHz_; }   // where the single radio was last told to be (0: not told)
     std::vector<double> heardControlChannels() const { return searchList(); }   // hunt order: heard on (most recent first), then the system's candidates
-    std::vector<double> sliceFreqs(bool tdma) const;   // the open slices (inside the capture) of Phase 1 (tdma false) or Phase 2 calls
+    // Frequencies of the open slices inside the capture: tdma false for Phase 1 calls, true for Phase 2 ones
+    std::vector<double> sliceFreqs(bool tdma) const;
     void reset();
 
 private:
@@ -246,7 +247,7 @@ private:
     FollowConfig cfg_;
     FollowState state_ = FollowState::NoControl;
     double centerHz_ = 0, spanHz_ = 0, ccHz_ = 0, radioHz_ = 0, homeHz_ = 0;
-    bool slices_ = true;
+    bool slices_ = true;               // setCapture: Phase 1 calls inside the capture can be decoded there
     std::vector<double> cands_;
     size_t candIdx_ = 0;
     double lastCcSec_ = -1e9, stateSince_ = 0, lastNow_ = 0, dwellStart_ = 0;
@@ -259,7 +260,8 @@ private:
     double remoteBlockUntil_ = -1e9;   // the voice radio heard nothing on its last call: not before this time
     std::vector<std::pair<double, double>> noticed_;   // out-of-span frequencies already announced
     void note(const std::string& s) { Action a; a.text = s; out_.push_back(a); }
-    void follow(const Grant& g, const TalkgroupList::Decision& d, double now, CallLog& log, uint64_t id);
+    // Hand a logged call a slice, the voice radio or the hopped radio, or record why not
+    void follow(const Grant&, const TalkgroupList::Decision&, double now, CallLog&, uint64_t id);
     void close(Slot& s, CallLog& log, double now, const char* why);
     void goHome(double now);
     double tunedHz() const;
@@ -322,10 +324,15 @@ public:
     void onVoice(uint64_t callId, double now) { follower.onVoice(callId, now); }
     void onTerminator(uint64_t callId, double now) { follower.onTerminator(callId, now); }
     void onRemoteFailed(uint64_t callId, const std::string& why, double now) { follower.remoteFailed(callId, why, now, log); }
-    // The voice channel says the call is encrypted (the Phase 2 ESS: grants do not always say so): logged as encrypted, and left
+    // The voice channel says the call is encrypted (the Phase 2 ESS; the grants do not always say so): the call is marked, left, and its grant
+    // repeats do not open it again.
     void onEncrypted(uint64_t callId, double now) {
-        if (CallRecord* r = log.byId(callId)) { r->encrypted = true; r->followed = false; if (r->note.empty()) r->note = "encrypted (voice channel): left"; }
-        follower.leave(callId, now);   // its grant repeats must not open it again
+        if (CallRecord* r = log.byId(callId)) {
+            r->encrypted = true;
+            r->followed = false;
+            if (r->note.empty()) r->note = "encrypted (voice channel): left";
+        }
+        follower.leave(callId, now);
     }
     // Rolling hour of decode quality per control channel, and the automatic move to a clearly better one (hysteresis, only when idle)
     tpool::ControlHealth health;
