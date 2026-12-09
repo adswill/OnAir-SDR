@@ -72,7 +72,7 @@ private:
     void process();
     void findSync();
     ComputeChoice* compute_ = nullptr;
-    bool gpuWindow_ = false, lastGpu_ = false;
+    bool gpuWindow_ = false, lastGpu_ = false, carryFast8_ = false;
     S1Hypothesis h_;
     bool started_ = false, syncLocked_ = false, inverted_ = false;
     std::vector<float> llr_;               // serial soft values waiting for the Viterbi decoder
