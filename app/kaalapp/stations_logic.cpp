@@ -43,14 +43,6 @@ int hitStation(const std::vector<kaalapp::StationView>& v, double hz) {
     return best;
 }
 
-int gridColumns(float availW, float cardW, float gap) { return std::max(1, (int)((availW + gap) / (cardW + gap))); }
-int gridRows(int n, int cols) { return cols < 1 ? 0 : (n + cols - 1) / cols; }
-
-float stripHeight(int n, float availW, float maxH) {
-    const int rows = std::max(1, gridRows(n, gridColumns(availW, kCardW, kGap)));
-    return std::min(maxH, rows * (kCardH + kGap) + kGap);
-}
-
 std::string freqText(double hz) {
     char b[32];
     snprintf(b, sizeof b, "%.3f MHz", hz / 1e6);

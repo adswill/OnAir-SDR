@@ -48,13 +48,7 @@ int main() {
         CHECK(hitStation({}, 144.8e6) == -1, "no stations");
         CHECK(boxWidthHz(10e3) >= 10e3 && boxWidthHz(20e3) > boxWidthHz(10e3), "box width");
     }
-    {   // the card grid
-        CHECK(gridColumns(100.f, kCardW, kGap) == 1, "narrow still one column");
-        CHECK(gridColumns(2 * kCardW + kGap, kCardW, kGap) == 2, "two fit exactly");
-        CHECK(gridColumns(2 * kCardW + kGap - 1, kCardW, kGap) == 1, "one pixel short");
-        CHECK(gridRows(0, 3) == 0 && gridRows(3, 3) == 1 && gridRows(4, 3) == 2, "rows");
-        CHECK(stripHeight(0, 1000.f, 500.f) == stripHeight(1, 1000.f, 500.f), "an empty strip keeps one row");
-        CHECK(stripHeight(8, 300.f, 200.f) == 200.f, "capped");
+    {
         CHECK(freqText(144.8e6) == "144.800 MHz", "freq text");
     }
     return testSummary("kaalapp_stations_ui");
