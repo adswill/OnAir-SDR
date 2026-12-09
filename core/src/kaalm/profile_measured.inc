@@ -1,5 +1,5 @@
 // Measured by tests/kaalm/test_kaalm_widths.cpp (KAALM_WIDTHS=1): {id, base, full, fading}. One level, so base == full.
-// Single station rows for every rate, N=2 for every rate, 16 and 24 kbit/s also N=3..6; other N take the single station row of the same
+// Single station rows for every rate, N=2 for every rate, 32, 24 and 16 kbit/s also N=3..6 (rows over the width cap are not measured); other N take the single station row of the same
 // rate and variant. Thresholds are the SNR the receiver reports (AWGN); fading is the extra dB moderate fading needs. 1 kbit/s strong at
 // its narrowest grid (0.45 kHz) shows no fading figure (no pass up to 44 dB).
 {12, 18, 18, 7},   // 72 kbit/s, strong signal, N=1
@@ -31,3 +31,21 @@
 {39, 10, 10, 7},   // 2 x 2 kbit/s, weak signal, N=2
 {40, 17, 17, 5},   // 2 x 1 kbit/s, strong signal, N=2
 {41, 10, 10, 4},   // 2 x 1 kbit/s, weak signal, N=2
+{42, 18, 18, 7},   // 3 x 32 kbit/s, strong signal, N=3
+{43, 10, 10, 5},   // 3 x 32 kbit/s, weak signal, N=3
+{44, 18, 18, 7},   // 3 x 24 kbit/s, strong signal, N=3
+{45, 10, 10, 5},   // 3 x 24 kbit/s, weak signal, N=3
+{46, 18, 18, 7},   // 3 x 16 kbit/s, strong signal, N=3
+{47, 9, 9, 5},   // 3 x 16 kbit/s, weak signal, N=3
+{56, 18, 18, 7},   // 4 x 32 kbit/s, strong signal, N=4
+{58, 18, 18, 7},   // 4 x 24 kbit/s, strong signal, N=4
+{59, 10, 10, 5},   // 4 x 24 kbit/s, weak signal, N=4
+{60, 18, 18, 7},   // 4 x 16 kbit/s, strong signal, N=4
+{61, 9, 9, 5},   // 4 x 16 kbit/s, weak signal, N=4
+{70, 18, 18, 7},   // 5 x 32 kbit/s, strong signal, N=5
+{72, 18, 18, 7},   // 5 x 24 kbit/s, strong signal, N=5
+{74, 18, 18, 7},   // 5 x 16 kbit/s, strong signal, N=5
+{75, 9, 9, 5},   // 5 x 16 kbit/s, weak signal, N=5
+{84, 18, 18, 7},   // 6 x 32 kbit/s, strong signal, N=6
+{86, 18, 18, 7},   // 6 x 24 kbit/s, strong signal, N=6
+{88, 18, 18, 7},   // 6 x 16 kbit/s, strong signal, N=6
