@@ -41,6 +41,11 @@ constexpr double kProbeLen = 4.0;      // this long (a superframe is 2.4 s: a be
 const ProfileId kLegacy[] = {ProfileId::Layered2x24, ProfileId::Strong2x32, ProfileId::Stereo1x72, ProfileId::Narrow1x32, ProfileId::Narrow1x16,
                              ProfileId::Audio1x12, ProfileId::Audio1x8, ProfileId::Audio1x6, ProfileId::Audio1x4, ProfileId::Audio1x2};
 constexpr double kDropAfter = 30.0;    // a width-variant receiver that is not a candidate any more and sees no lock is released after this long
+constexpr double kWideAfter = 6.0;     // no receiver picked this long: every variant within [0.5x, 2x] of the measured width gets a receiver (at most kWideMax)
+constexpr int kWideMax = 10;
+constexpr double kRotateAfter = 10.0;  // ... and after this long every variant is tried in turn, a few at a time
+constexpr int kRotateGroup = 3;
+constexpr double kRotateSlot = 5.0;
 constexpr double kFreezeAfter = 5.0;   // the shown receiver has held its lock this long: the variant receivers are not needed
 }  // namespace
 
@@ -84,12 +89,13 @@ struct AutoReceiver::Impl {
     VoiceWorker vw;
     bool async = false, asyncWanted = false;
     std::unique_ptr<dect2::KaalDecoder> voice;
-    struct Music { ProfileId id; bool variant = false; std::unique_ptr<KaalmRx> rx; double idleFor = 0; };
+    struct Music { ProfileId id; bool variant = false; std::unique_ptr<KaalmRx> rx; double idleFor = 0; bool hold = false; };
     std::vector<Music> music;               // legacy first, then every width variant (receiver null while not a candidate)
     std::vector<double> lockedFor;          // index 0 = voice, 1.. = music
     WidthDetector det;
     uint64_t seenSeq = 0;
     dect2::KaalDecoderStatus voiceSt;
+    double searchFor = 0;                   // stream seconds with no receiver picked
     double inRate = 250000, lostFor = 0, betterFor = 0, streamSec = 0;
     int active = -1, betterIdx = -1, slot = 0;    // 0 = voice, 1.. = music
     float volume = 0.8f;
@@ -147,6 +153,30 @@ struct AutoReceiver::Impl {
     // Starts the receivers the detector names, releases the ones nobody asks for any more.
     void updateVariants(double dt) {
         const bool frozen = active > 0 && lostFor <= 0 && lockedFor[(size_t)active] >= kFreezeAfter;
+        searchFor = active < 0 ? searchFor + dt : 0;
+        std::vector<char> want(music.size(), 0);   // receivers a long search asks for besides the detector's candidates
+        if (!frozen && searchFor > kWideAfter) {
+            const double w = det.result().widthHz;
+            if (w > 0) {
+                std::vector<std::pair<double, size_t>> near;
+                for (size_t i = 0; i < music.size(); i++) {
+                    if (!music[i].variant) continue;
+                    const double pw = dect2::kaalm::profileById(music[i].id).widthHz();
+                    if (pw >= 0.5 * w && pw <= 2.0 * w) near.push_back({std::fabs(pw - w), i});
+                }
+                std::sort(near.begin(), near.end());
+                for (size_t k = 0; k < near.size() && k < (size_t)kWideMax; k++) want[near[k].second] = 1;
+            }
+            if (searchFor > kRotateAfter) {
+                std::vector<size_t> all;
+                for (size_t i = 0; i < music.size(); i++) if (music[i].variant) all.push_back(i);
+                const size_t groups = (all.size() + kRotateGroup - 1) / kRotateGroup;
+                const size_t g = groups ? (size_t)((searchFor - kRotateAfter) / kRotateSlot) % groups : 0;
+                for (size_t k = g * kRotateGroup; k < all.size() && k < (g + 1) * kRotateGroup; k++) want[all[k]] = 1;
+            }
+            for (size_t i = 0; i < music.size(); i++)
+                if (want[i] && !music[i].rx) { start(i); music[i].hold = true; }
+        }
         const WidthResult& r = det.result();
         if (r.seq != seenSeq) {
             seenSeq = r.seq;
@@ -155,13 +185,14 @@ struct AutoReceiver::Impl {
                     const int i = variantIndex(id);
                     if (i < 0) continue;
                     if (!music[(size_t)i].rx) start((size_t)i);
-                    music[(size_t)i].idleFor = 0;
+                    music[(size_t)i].idleFor = 0; music[(size_t)i].hold = false;
                 }
         }
         for (size_t i = 0; i < music.size(); i++) {
             Music& m = music[i];
             if (!m.variant || !m.rx) continue;
-            if (active == (int)i + 1) { m.idleFor = 0; continue; }
+            if (active == (int)i + 1) { m.idleFor = 0; m.hold = false; continue; }
+            if (m.hold && !want[i]) { release(i); m.hold = false; continue; }   // a long-search receiver goes when its turn is over
             if (frozen) { release(i); continue; }
             float snr = 0;
             if (m.rx->lockInfo(snr)) m.idleFor = 0; else m.idleFor += dt;
@@ -204,7 +235,7 @@ void AutoReceiver::reset() {
         if (m.music[i].variant) m.release(i); else m.music[i].rx->reset();
     }
     m.det.reset();
-    m.active = -1; m.lostFor = 0; m.betterFor = 0; m.betterIdx = -1;
+    m.active = -1; m.lostFor = 0; m.betterFor = 0; m.betterIdx = -1; m.searchFor = 0;
     for (double& d : m.lockedFor) d = 0;
 }
 
@@ -347,7 +378,7 @@ void AutoReceiver::retuned(double d) {
     for (auto& k : m.music) if (k.rx) k.rx->retuned(d);
     if (std::fabs(d) < 20000.0) return;   // within the widest box: the shown receiver keeps its lock
     std::lock_guard<std::mutex> lk(m.mu);   // another station: pick again on its first good superframe
-    m.active = -1; m.lostFor = 0; m.betterFor = 0; m.betterIdx = -1;
+    m.active = -1; m.lostFor = 0; m.betterFor = 0; m.betterIdx = -1; m.searchFor = 0;
     for (double& l : m.lockedFor) l = 0;
     m.applyAudio();
 }
