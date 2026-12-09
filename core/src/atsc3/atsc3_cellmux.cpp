@@ -70,36 +70,39 @@ bool demodulateSubframe(const SubframeParams& s, const cf32* x, size_t n, std::v
         return false;
     }
     active.clear();
-    // the channel estimate of every symbol is averaged with those of its neighbours (a few symbols are far shorter than the channel changes)
+    if (noiseVar) noiseVar->clear();
     std::vector<SymbolRx> rx((size_t)s.numSymbols);
     DECT2_STAGE_VAR(stFft, "a3.ofdm.fft+est");
-    for (int l = 0; l < s.numSymbols; l++)
+    for (int l = 0; l < s.numSymbols; l++) {
         if (!receiveSymbol(s, l, x + symLen * l, rx[(size_t)l])) {
             DIAG_DEBUG_EVERY(253155, 10.0, "ATSC 3.0 OFDM symbol %d of a subframe could not be equalised, so the subframe is not demodulated.", l);
             return false;
         }
-    if (snrNoise) {   // the impulse-response measure where it was made, else the decoder's
-        double sum = 0, sumAll = 0;
-        int n = 0;
-        for (auto& r : rx) { sumAll += r.nv; if (r.nvCir > 0) { sum += r.nvCir; n++; } }
-        *snrNoise = (float)(n ? sum / n : sumAll / s.numSymbols);
     }
-    {   // a noisy symbol takes its channel response from the pilots of its neighbours too (timeCombChannel): its own pilots alone are too sparse
-        // to hold a long echo apart from the noise. Clean symbols keep their own estimate, which costs nothing more.
-        constexpr float kNoisyNv = 3e-3f;
-        std::vector<std::vector<cf32>> nh((size_t)s.numSymbols);
-        std::vector<std::vector<uint8_t>> kinds;
-        for (int l = 0; l < s.numSymbols; l++) if (rx[(size_t)l].nv > kNoisyNv) timeCombChannel(s, rx, l, kinds, nh[(size_t)l]);
-        for (int l = 0; l < s.numSymbols; l++) if (!nh[(size_t)l].empty()) rx[(size_t)l].hch.swap(nh[(size_t)l]);
+    if (snrNoise) {
+        double cir = 0, all = 0;
+        int nCir = 0;
+        for (const SymbolRx& r : rx) {
+            all += r.nv;
+            if (r.nvCir > 0) { cir += r.nvCir; nCir++; }
+        }
+        *snrNoise = nCir ? (float)(cir / nCir) : rx.empty() ? 0.f : (float)(all / rx.size());
     }
-    const int half = 0;   // averaging over 2 symbols on each side made no difference on a real capture (-33 dB error vector at the decoder), so it is off
+    // Noisy symbols take their channel from the neighbours' pilots too. All of those come from the original estimates, so they replace
+    // them only afterwards.
+    std::vector<std::vector<uint8_t>> kinds;
+    std::vector<std::vector<cf32>> combed((size_t)s.numSymbols);
+    for (int l = 0; l < s.numSymbols; l++)
+        if (rx[(size_t)l].nv > 3e-3f && !timeCombChannel(s, rx, l, kinds, combed[(size_t)l])) combed[(size_t)l].clear();
+    for (int l = 0; l < s.numSymbols; l++)
+        if (!combed[(size_t)l].empty()) rx[(size_t)l].hch = std::move(combed[(size_t)l]);
     stFft.stop();
     DECT2_STAGE("a3.ofdm.equalise");
-    std::vector<cf32> h, cells;
+    std::vector<cf32> cells, h;
     std::vector<float> w;
     if (weights) weights->clear();
     for (int l = 0; l < s.numSymbols; l++) {
-        smoothChannel(rx, l, half, h);
+        smoothChannel(rx, l, 0, h);   // no averaging over neighbours: it gained nothing on real captures
         symbolCells(s, l, rx[(size_t)l], h, cells, weights ? &w : nullptr);
         int nd = (int)cells.size();
         int nulls = isBoundarySymbol(s, l) ? s.sbsNullCells : 0;
