@@ -3,7 +3,7 @@
 
 // onair-kaal: a small program of its own that sends KAAL to SimTX and (with the receive panel) decodes it. One window, the graphics back end of the
 // main app (app/gfx: Metal on macOS, OpenGL elsewhere) and Dear ImGui.
-// Developer flags: --hidden (window not shown), --shot file.png (save the picture after a few frames and quit), --mute (never open the microphone).
+// Developer flags: --hidden (window not shown), --shot file.png (save the picture after a few frames and quit), --mute (never open the microphone), --tab N (open on tab N).
 // ONAIR_KAAL_CONFIG_DIR moves the settings folder (the main app's settings are never touched).
 #include "ui.h"
 #include "gfx/gfx.h"
@@ -25,6 +25,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--mute")) app.mute = true;
         else if (!strcmp(argv[i], "--quit-after") && i + 1 < argc) quitAfter = atof(argv[++i]);   // seconds
         else if (!strcmp(argv[i], "--send")) send = true;   // start transmitting at once with the saved settings
+        else if (!strcmp(argv[i], "--tab") && i + 1 < argc) app.startTab = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
     }
     if (!glfwInit()) { fprintf(stderr, "onair-kaal: cannot start the window system\n"); return 1; }

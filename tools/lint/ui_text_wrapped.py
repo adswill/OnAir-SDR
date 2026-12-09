@@ -23,7 +23,8 @@ PATTERN = re.compile(r"\bTextWrapped\s*\(")
 
 def counts():
     out = {}
-    files = sorted((ROOT / "app").rglob("*.cpp"))
+    # app/kaalapp is the small standalone KAAL program: plain English, no help-hint catalogue, so it is not counted
+    files = sorted(f for f in (ROOT / "app").rglob("*.cpp") if "kaalapp" not in f.relative_to(ROOT).parts)
     for f in files:
         if not f.exists():
             continue

@@ -6,6 +6,7 @@
 #include "ui.h"
 #include "rx_panel.h"
 #include "dect2/audio/audioin.h"
+#include "dect2/common/incognito.h"
 #include "imgui.h"
 #include <algorithm>
 #include <cstdio>
@@ -147,13 +148,16 @@ void drawUi(AppState& s) {
     ImGui::SetNextWindowPos(vp->Pos);
     ImGui::SetNextWindowSize(vp->Size);
     ImGui::Begin("onair-kaal", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
+    static bool first = true;
+    auto sel = [&](int i) { return first && s.startTab == i ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
     if (ImGui::BeginTabBar("tabs")) {
-        if (ImGui::BeginTabItem("Transmit")) { transmitTab(s); ImGui::EndTabItem(); }
-        if (ImGui::BeginTabItem("SimTX link")) { linkTab(s); ImGui::EndTabItem(); }
-        if (ImGui::BeginTabItem("Receive")) { drawRxPanel(s); ImGui::EndTabItem(); }
-        if (ImGui::BeginTabItem("Settings")) { settingsTab(s); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Transmit", nullptr, sel(0))) { transmitTab(s); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("SimTX link", nullptr, sel(1))) { linkTab(s); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Receive", nullptr, sel(2))) { drawRxPanel(s); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Settings", nullptr, sel(3))) { settingsTab(s); ImGui::EndTabItem(); }
         ImGui::EndTabBar();
     }
+    first = false;
     ImGui::End();
     s.settings.sanitize();
     static std::string saved;
@@ -162,7 +166,7 @@ void drawUi(AppState& s) {
         if (!saved.empty()) {
             std::error_code ec;
             std::filesystem::create_directories(configDir(), ec);
-            std::ofstream(settingsPath()) << now;
+            dect2::SaveStream(settingsPath()) << now;
         }
         saved = now;
     }

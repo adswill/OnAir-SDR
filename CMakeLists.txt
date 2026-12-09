@@ -4417,6 +4417,11 @@ endif()
 
 # ---------------------------------------------------------------- install and packages (cpack -G DEB / TGZ)
 include(GNUInstallDirs)
+# onair-kaal: the small KAAL transmit program (app/kaalapp, its own lean target set, only the KAAL core and ImGui); its two tests run in ctest
+if(DECT2_BUILD_APP AND NOT WIN32 AND NOT ANDROID AND NOT IOS AND NOT EMSCRIPTEN)
+  include(app/kaalapp/kaalapp.cmake)
+endif()
+
 if(DECT2_BUILD_APP AND NOT APPLE AND NOT EMSCRIPTEN)   # Linux and Windows packages; the browser build installs nothing
   install(PROGRAMS $<TARGET_FILE:dect2> DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME onair)
   install(FILES packaging/linux/onair.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
