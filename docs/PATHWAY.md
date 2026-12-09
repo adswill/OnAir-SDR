@@ -2929,3 +2929,7 @@ The hardware panel logic, its screen and the captions option of the services scr
 ## 2026-12-09: old sensor library removed
 
 The sensor receiver no longer ships the old decoder library; a sweep test checks every device family decodes with offsets, clock error and noise.
+
+## 2026-12-09: text ordering, prefs text, CJK fonts, mode actions, railway screen
+
+Written anew with tests: CJK sort order, preferences text, font loading, mode action logic and the railway screen.
