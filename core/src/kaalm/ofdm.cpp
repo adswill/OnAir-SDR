@@ -302,7 +302,7 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
         for (int k = 0; k + 1 < K; k++) ws[(size_t)k] = sg[(size_t)k] * sg[(size_t)k + 1];
     }
     const int nsh = 2 * Smax + 1, nb = K + 2 * Smax;
-    std::vector<double> ur((size_t)nb), ui((size_t)nb), pa((size_t)nb + 1), ar((size_t)nsh), ai((size_t)nsh);
+    std::vector<double> ur((size_t)nb), ui((size_t)nb), pa((size_t)nb + 1), pq((size_t)nb + 1), ar((size_t)nsh), ai((size_t)nsh);
     for (int j = 0; j <= c.nSymbols; j++) {
         const long d = best + (long)j * P;
         if (d + P > n) break;   // the preamble symbol must be there; the frame after it may still be arriving
@@ -310,10 +310,12 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
         std::vector<double> mag((size_t)nb);
         for (int m = 0; m < nb; m++) mag[(size_t)m] = std::abs(Y[(size_t)m]);
         pa[0] = 0;
+        pq[0] = 0;
         for (int m = 0; m + 1 < nb; m++) {
             const std::complex<double> u = std::complex<double>(Y[(size_t)m]) * std::conj(std::complex<double>(Y[(size_t)m + 1]));
             ur[(size_t)m] = u.real(); ui[(size_t)m] = u.imag();
             pa[(size_t)m + 1] = pa[(size_t)m] + mag[(size_t)m] * mag[(size_t)m + 1];
+            pq[(size_t)m + 1] = pq[(size_t)m] + std::norm(u);
         }
         std::fill(ar.begin(), ar.end(), 0.0);
         std::fill(ai.begin(), ai.end(), 0.0);
@@ -328,9 +330,13 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
         for (int sh = -Smax; sh <= Smax; sh++) {
             const int i = sh + Smax;
             const double nrm = (pa[(size_t)(i + K - 1)] - pa[(size_t)i]) + 1e-20;
-            const double mt = std::hypot(ar[(size_t)i], ai[(size_t)i]) / nrm;
-            // pairs is always K - 1 here, so the rank is the metric itself
-            if (mt > bestRank) { bestRank = mt; bestMetric = mt; bestStart = d; bestCfo = fFrac + sh * L_.spacingHz(); }
+            const double acc = std::hypot(ar[(size_t)i], ai[(size_t)i]);
+            const double mt = acc / nrm;
+            // The metric alone is 1 for a shift whose window holds a single strong pair (the edge of the band: one product has nothing to disagree with), which a wide
+            // search range reaches for a narrow band. The rank is the coherent sum in units of what random signs would give, acc / sqrt(sum |u|^2): about sqrt(K - 1) times the
+            // metric for the true shift, about 1 for an edge overlap or noise.
+            const double rk = acc / std::sqrt((pq[(size_t)(i + K - 1)] - pq[(size_t)i]) + 1e-30);
+            if (rk > bestRank) { bestRank = rk; bestMetric = mt; bestStart = d; bestCfo = fFrac + sh * L_.spacingHz(); }
         }
     }
     acq.metric = (float)bestMetric;
