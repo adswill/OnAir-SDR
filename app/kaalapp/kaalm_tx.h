@@ -49,6 +49,9 @@ struct KaalmTxConfig {
     dect2::kaalm::StationMetadata meta;
     std::function<std::string()> nowPlayingFn;   // when set, asked once per segment for the now-playing text; else meta.nowPlaying
     float level = 0.8f;                      // times the signal, 0 .. 1
+    bool imprint = true;                     // the KAAL mark on the waterfall (core imprint.h)
+    int imprintStrength = 1;                 // 0 Subtle, 1 Normal, 2 Bold
+    bool imprintFlip = false;                // letter tops towards the high frequency edge (waterfalls with the newest row at the bottom)
     // output: a WAV file (toWav) or the network sink
     bool toWav = false;
     std::string wavPath;

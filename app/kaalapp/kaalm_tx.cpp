@@ -162,6 +162,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         const size_t frames = sfFrames * (size_t)std::max(1, c.segmentSuperframes);
         const int ch = c.profile == ProfileId::Stereo1x72 ? 2 : 1;
         double elapsed = 0;
+        uint64_t sfSent = 0;   // superframes of the earlier segments: the counter and the waterfall mark's schedule run on across them
         const uint32_t utc0 = (uint32_t)std::time(nullptr);
         while (!stopReq_ && (c.seconds <= 0 || elapsed < c.seconds)) {
             {   // room for one more (the sender holds the one it plays)
@@ -171,6 +172,14 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             }
             dect2::kaalm::Generator g;
             g.setProfile(c.profile);
+            g.setCarouselPosition(sfSent);
+            {
+                dect2::kaalm::ImprintConfig ic;
+                ic.enabled = c.imprint;
+                ic.dipDb = dect2::kaalm::imprintStrengthDb(c.imprintStrength);
+                ic.flip = c.imprintFlip;
+                g.setImprint(ic);
+            }
             for (int i = 0; i < prof.slots; i++) {
                 dect2::kaalm::SlotInput in;
                 in.channels = ch;
@@ -189,6 +198,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             const auto t0 = std::chrono::steady_clock::now();
             if (c.toWav) seg.real = g.render();
             else seg.iq = g.renderBaseband();
+            sfSent += (uint64_t)g.superframes();
             const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             const size_t n = c.toWav ? seg.real.size() : seg.iq.size();
             const double sec = (double)n / 48000;

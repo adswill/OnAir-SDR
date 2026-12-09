@@ -23,6 +23,7 @@ namespace kaalapp {
 
 void drawKaalmTx(AppState& s);
 void drawVoiceData(AppState& s);   // ui.cpp
+void drawImprintOptions(KaalmTxSettings& k);   // imprint_ui.cpp
 LiveAudioSource& liveInput();      // live_audio_ui.cpp
 void drawLiveInput(AppState& s);
 std::string liveInputDevice();
@@ -109,6 +110,9 @@ void startMusic(AppState& s, Panel& P) {
     c.meta.country = k.country;
     c.meta.language = k.language;
     c.level = k.level;
+    c.imprint = k.imprint;
+    c.imprintStrength = k.imprintStrength;
+    c.imprintFlip = k.imprintFlip;
     c.toWav = k.toWav;
     c.wavPath = k.wavPath;
     c.seconds = k.toWav ? k.wavSeconds : 0;
@@ -231,6 +235,7 @@ void drawKaalmTx(AppState& s) {
         }
         ImGui::SetNextItemWidth(200);
         ImGui::SliderFloat("Level", &k.level, 0.05f, 1.f, "%.2f");
+        drawImprintOptions(k);
         ImGui::Checkbox("Save to a WAV file instead of sending", &k.toWav);
         if (k.toWav) {
             inputStr("WAV file", k.wavPath, 500, 420);

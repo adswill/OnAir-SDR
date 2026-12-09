@@ -28,6 +28,7 @@ void KaalmTxSettings::sanitize() {
     wavPath = oneLine(wavPath);
     wavSeconds = std::max(1, std::min(3600, wavSeconds));
     level = std::max(0.05f, std::min(1.f, level));
+    imprintStrength = std::max(0, std::min(2, imprintStrength));
 }
 
 std::string KaalmTxSettings::text() const {
@@ -40,7 +41,8 @@ std::string KaalmTxSettings::text() const {
         o << "file_" << p << "=" << slot[i].file << "\nname_" << p << "=" << slot[i].name << "\ncall_" << p << "=" << slot[i].callsign << "\n";
     }
     o << "nowPlaying=" << nowPlaying << "\nbio=" << bio << "\ncountry=" << country << "\nlanguage=" << language << "\n"
-      << "toWav=" << (toWav ? 1 : 0) << "\nwavPath=" << wavPath << "\nwavSeconds=" << wavSeconds << "\nlevel=" << level << "\n";
+      << "toWav=" << (toWav ? 1 : 0) << "\nwavPath=" << wavPath << "\nwavSeconds=" << wavSeconds << "\nlevel=" << level << "\n"
+      << "imprint=" << (imprint ? 1 : 0) << "\nimprintStrength=" << imprintStrength << "\nimprintFlip=" << (imprintFlip ? 1 : 0) << "\n";
     return o.str();
 }
 
@@ -72,6 +74,9 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "wavPath") s.wavPath = v;
         else if (k == "wavSeconds") { if (num(v, d)) s.wavSeconds = (int)d; }
         else if (k == "level") { if (num(v, d)) s.level = (float)d; }
+        else if (k == "imprint") { if (num(v, d)) s.imprint = d != 0; }
+        else if (k == "imprintStrength") { if (num(v, d)) s.imprintStrength = (int)d; }
+        else if (k == "imprintFlip") { if (num(v, d)) s.imprintFlip = d != 0; }
     }
     s.sanitize();
     return s;

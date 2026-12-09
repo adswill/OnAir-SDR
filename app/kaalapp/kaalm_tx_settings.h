@@ -30,6 +30,9 @@ struct KaalmTxSettings {
     std::string wavPath;
     int wavSeconds = 30;    // length of the WAV file, 1 .. 3600
     float level = 0.8f;     // 0.05 .. 1, times the signal (headroom against clipping)
+    bool imprint = true;    // draw the word KAAL on the waterfall of a receiver
+    int imprintStrength = 1;   // 0 Subtle, 1 Normal, 2 Bold
+    bool imprintFlip = false;  // for waterfalls that scroll with the newest row at the bottom
     void sanitize();
     std::string text() const;
     static KaalmTxSettings parse(const std::string& text);   // unknown keys ignored, bad values keep the default
