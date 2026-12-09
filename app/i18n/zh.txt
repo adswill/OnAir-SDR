@@ -9239,7 +9239,7 @@ The reference data OnAir SDR uses. Your own file layered over a dataset wins ove
 The round button at the top left starts and stops the receiver. Nothing is received while it is stopped.	左上角的圆形按钮启动和停止接收机。停止时不接收任何内容。
 The same key on every station: packets are signed with it and anything else is dropped. Nothing is sent anywhere but to the server you name.	每个台站使用同一密钥：数据包用它签名，其他一律丢弃。除发给你指定的服务器外，不向任何地方发送。
 The same position as in every other mode (ADS-B antenna position, Passes, Map). It is marked on the map below.	与所有其他模式（ADS-B 天线位置、过境、地图）中的位置相同。在下面地图上标出。
-The sample rate actually handed over by the radio, over the last seconds. A warning appears below 97% of the set rate.	电台最近几秒实际交付的采样率。低于 97% of 设定采样率时会显示警告。
+The sample rate actually handed over by the radio, over the last seconds. A warning appears below 97 percent of the set rate.	电台最近几秒实际交付的采样率。低于 设定值 97% 的采样率时会显示警告。
 The sample rate sets how wide the spectrum is. A wider view shows more signals at once.	采样率决定频谱宽度。视野越宽，同时看到的信号越多。
 The satellite or link. Picking one tunes to its frequency and sets its modulation and frame format.	卫星或链路。选择后调到其频率并设置调制和帧格式。
 The satellite retransmits the uplink carriers around 1679.85 MHz: one dish hears a hemisphere of platforms. Tested on simulated signals only.	卫星在 1679.85 MHz 附近转发上行载波：一面碟形天线可听到半个地球的平台。仅在模拟信号上测试过。
