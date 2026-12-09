@@ -84,7 +84,7 @@ void ambeUnflatten(const uint8_t bits72[kVoiceBits], char fr[4][24]);
 void hexbitsPut(const uint8_t* hex, int n, uint8_t* dibits);
 void hexbitsGet(const uint8_t* dibits, int n, uint8_t* hex);
 void essEncode(int algId, int keyId, const uint8_t mi[9], uint8_t essB[16], uint8_t essA[28]);
-bool essDecode(uint8_t essB[16], const uint8_t essA[28], int* algId, int* keyId, uint8_t mi[9], int* fixed = nullptr);   // essB comes back corrected
+bool essDecode(uint8_t essB[16], const uint8_t essA[28], int& algId, int& keyId, uint8_t mi[9], int* fixed = nullptr);   // essB comes back corrected
 
 // The kPayloadDibits dibits of a burst that are neither ISCH nor DUID
 void payloadPut(const uint8_t* dibits, int n, uint8_t* burst);

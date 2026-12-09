@@ -190,7 +190,7 @@ void essEncode(int algId, int keyId, const uint8_t mi[9], uint8_t essB[16], uint
     for (int i = 0; i < 28; i++) essA[i] = sym[16 + i];
 }
 
-bool essDecode(uint8_t essB[16], const uint8_t essA[28], int* algId, int* keyId, uint8_t mi[9], int* fixed) {
+bool essDecode(uint8_t essB[16], const uint8_t essA[28], int& algId, int& keyId, uint8_t mi[9], int* fixed) {
     uint8_t sym[63] = {};
     for (int i = 0; i < 16; i++) sym[i] = essB[i] & 63;
     for (int i = 0; i < 28; i++) sym[16 + i] = essA[i] & 63;
@@ -200,8 +200,8 @@ bool essDecode(uint8_t essB[16], const uint8_t essA[28], int* algId, int* keyId,
     for (int i = 0; i < 16; i++) essB[i] = sym[i];
     int alg = (essB[0] << 2) | (essB[1] >> 4);
     if (alg == 0) alg = kAlgClear;
-    *algId = alg;
-    *keyId = ((essB[1] & 0x0F) << 12) | (essB[2] << 6) | essB[3];
+    algId = alg;
+    keyId = ((essB[1] & 0x0F) << 12) | (essB[2] << 6) | essB[3];
     for (int g = 0; g < 3; g++) {
         const uint8_t* h = essB + 4 + g * 4;
         mi[g * 3] = (uint8_t)((h[0] << 2) | (h[1] >> 4));
