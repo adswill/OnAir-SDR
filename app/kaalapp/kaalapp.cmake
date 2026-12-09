@@ -16,7 +16,7 @@ set(KL_CORE_SRC
   ${KL}/core/src/audio/audioout.cpp ${KL}/core/src/audio/audioin.cpp ${KL}/core/src/audio/clip_ring.cpp ${KL}/core/src/audio/audio_mirror.cpp
   ${KL}/core/src/audio/audio_rec.cpp ${KL}/core/src/audio/bitstream_out.cpp ${KL}/core/src/audio/audio_cleanup.cpp ${KL}/core/src/audio/audio_control.cpp
   ${KL}/core/src/audio/voice_inversion.cpp ${KL}/core/src/codec/codec_paths.cpp ${KL}/core/src/transcribe/audio_tap.cpp ${KL}/core/src/tones/tones_proto.cpp ${KL}/core/src/audio/neural_nr.cpp
-  ${KL}/app/kaalapp/lean_stubs.cpp)
+  ${KL}/app/kaalapp/lean_stubs.cpp ${KL}/app/kaalapp/lean_source.cpp ${KL}/core/src/source/source_rtltcp.cpp)
 if(APPLE)
   list(APPEND KL_CORE_SRC ${KL}/core/src/audio/audioout_coreaudio.mm ${KL}/core/src/audio/audioin_coreaudio.mm ${KL}/core/src/audio/bitstream_out_coreaudio.mm)
 else()

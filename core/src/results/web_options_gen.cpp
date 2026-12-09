@@ -62,6 +62,7 @@
 #include "dect2/iono/iono_rx.h"
 #include "dect2/iridium/iridium_rx.h"
 #include "dect2/ism/ism_rx.h"
+#include "dect2/kaal/kaal_live.h"
 #include "dect2/lrfhss/lrfhss_rx.h"
 #include "dect2/m17/m17_rx.h"
 #include "dect2/marine/marine_rx.h"
@@ -684,6 +685,12 @@ static const char kOpt_117[] = R"JSON([{"n":"setSpeed","k":"int","l":"Speed","h"
 static bool set_117(Engine& e, const std::string& n, double v) {
     auto& r = e.ifkp();
     if (n == "setSpeed") { call(r, &Rx<decltype(r)>::setSpeed, v); return true; }
+    return false;
+}
+static const char kOpt_123[] = R"JSON([{"n":"setPlaySlot","k":"int","l":"Play Slot","h":"frame version 4: the slot to play (0 .. 3), -1 = the first voice slot","t":"s"}])JSON";
+static bool set_123(Engine& e, const std::string& n, double v) {
+    auto& r = e.kaal();
+    if (n == "setPlaySlot") { call(r, &Rx<decltype(r)>::setPlaySlot, v); return true; }
     return false;
 }
 static const char kOpt_128[] = R"JSON([{"n":"setFollow","k":"bool","l":"Follow","h":"follow calls inside the capture (on by default; needs the channel plan)","t":"s"},{"n":"setVoiceSlots","k":"int","l":"Voice Slots","h":"calls followed at once, 1 .. 16 (default 4)","t":"s"},{"n":"setListenTg","k":"int","l":"Listen Tg","h":"the call whose sound is played (PFIX << 13 | IDENT1); -1 the newest","t":"s"}])JSON";
@@ -1558,6 +1565,7 @@ const OptEntry kOpt[] = {
     {108, kOpt_108, set_108},
     {114, kOpt_114, set_114},
     {117, kOpt_117, set_117},
+    {123, kOpt_123, set_123},
     {128, kOpt_128, set_128},
     {129, kOpt_129, set_129},
     {131, kOpt_131, set_131},

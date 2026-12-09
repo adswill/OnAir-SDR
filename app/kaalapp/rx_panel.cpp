@@ -107,7 +107,7 @@ void rxPanelSetBackend(gfx::Backend* b) { R().backend = b; }
 
 void rxPanelShutdown() { R().in.disconnect(); }
 
-void drawRxPanel(AppState&) {
+void drawRxPanel(kaalapp::AppState&) {
     Rx& r = R();
     if (r.backend && !r.wfReady) { r.wf.init(r.backend); r.wfReady = true; }
     poll(r);
