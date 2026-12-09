@@ -52,12 +52,12 @@ int main() {
     for (int i = 0; i < 13; i++) many += ",get={4}:a";
     CHECK(!makeFlex(many, d), "13 getters");
 
-    r = run(base, "{8}ab/{0}0");
+    r = run(base, "{8}ab{0}0");
     CHECK(r == "{\"model\":\"x\",\"count\":2,\"num_rows\":2,\"rows\":[{\"len\":8,\"data\":\"ab\"},{\"len\":0,\"data\":\"\"}],\"codes\":[\"{8}ab\",\"{0}0\"]}", "default: %s", r.c_str());
-    r = run(base + ",match={8}0xab,repeats>=2,countonly", "{8}ab/{8}ab/{8}cd");
+    r = run(base + ",match={8}0xab,repeats>=2,countonly", "{8}ab{8}ab{8}cd");
     CHECK(r == "{\"model\":\"x\",\"count\":2}", "match: %s", r.c_str());
     CHECK(run(base + ",match={8}0xab", "{8}cd") == std::to_string(kRejectNotMine), "no match");
-    CHECK(run(base + ",repeats>=3", "{8}ab/{8}ab") == std::to_string(kRejectLength), "too few repeats");
+    CHECK(run(base + ",repeats>=3", "{8}ab{8}ab") == std::to_string(kRejectLength), "too few repeats");
     CHECK(run(base + ",bits>=9", "{8}ab") == std::to_string(kRejectLength) && run(base + ",bits<=7", "{8}ab") == std::to_string(kRejectLength), "bits");
     CHECK(run(base + ",rows=2", "{8}ab") == std::to_string(kRejectLength), "rows");
     r = run(base + ",unique,invert,preamble={4}5", "{16}a5c3");   // inverted 5a3c, cut after the first 0101

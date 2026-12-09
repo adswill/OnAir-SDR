@@ -6,6 +6,9 @@
 
 namespace dect2::subghz {
 
+// What a batch file lists (devices/README.md).
+struct DecoderEntry { unsigned num; int (*decode)(BitRows&, const RecordSink&); };
+
 // The decode routine of a protocol number, empty when there is none.
 DecodeFn builtinDecoder(unsigned num);
 

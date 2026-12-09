@@ -358,7 +358,7 @@ list(APPEND DECT2_MODES pactor)   # PACTOR-I monitor (family 203): core/src/pact
   list(APPEND DECT2_MODES cmmb)   # CMMB, the Chinese mobile multimedia broadcasting channel (family 901, GY/T 220.1-2006): core/src/cmmb, app/cmmb, tests/cmmb
   list(APPEND DECT2_MODES rpr)   # Robust Packet (RPR, family 899), physical layer only: core/src/rpr, app/rpr, tests/rpr (docs/rpr.md)
   list(APPEND DECT2_MODES pactorhf)   # PACTOR-II (family 237), -III (238) and -IV (239), physical layer only: core/src/pactorhf, app/pactorhf, tests/pactorhf (docs/pactorhf.md)
-  list(APPEND DECT2_MODES sensors)   # Sub-GHz sensors (family 241, docs/SENSORS-3.7.md): core/src/sensors, app/sensors, tests/sensors; decoders vendored from rtl_433 (third_party/rtl_433)
+  list(APPEND DECT2_MODES sensors)   # Sub-GHz sensors (family 241, docs/SENSORS-3.7.md): core/src/sensors, app/sensors, tests/sensors
   list(APPEND DECT2_MODES bgan)   # Inmarsat BGAN forward bearers, signalling plus opt-in user-data capture (family 245, docs/BGAN-3.7.md): core/src/bgan, app/bgan, tests/bgan
   list(APPEND DECT2_MODES hamsci)   # ham science (families 460 - 465 and 500 - 502, docs/HAM-SCIENCE-3.8.md): QRSS, DFCW, FSK441, ISCAT, PI4, Throb, SuperSID, riometer, pulsar: core/src/hamsci, app/hamsci, tests/hamsci
   list(APPEND DECT2_MODES sferics)   # Sferics / lightning (family 243): core/src/sferics, app/sferics, tests/sferics
@@ -413,7 +413,7 @@ if(NOT MSVC)
   set_source_files_properties(core/src/atsc3/atsc3_ldpc_q16.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")   # the correction's float arithmetic is not to be fused
 endif()
 set_source_files_properties(core/src/fygeo/fygeo_proto.cpp PROPERTIES COMPILE_DEFINITIONS "OPJ_STATIC")   # openjpeg.h without dllimport on Windows
-# rtl_433 (merbanan/rtl_433, GPL-2.0-or-later, third_party/rtl_433): pulse detector, slicers and the device decoders of the Sub-GHz sensors mode, see THIRD_PARTY.md
+# rtl_433 (merbanan/rtl_433, GPL-2.0-or-later, third_party/rtl_433): the previous library of the Sub-GHz sensors mode, run by the comparison tests only, see THIRD_PARTY.md
 file(GLOB ONAIR_R433_SRC CONFIGURE_DEPENDS third_party/rtl_433/src/*.c third_party/rtl_433/devices/*.c third_party/rtl_433/onair_glue.c)
 target_sources(dect2core PRIVATE ${ONAIR_R433_SRC})
 set_source_files_properties(${ONAIR_R433_SRC} PROPERTIES LANGUAGE C)
@@ -458,7 +458,7 @@ foreach(m ${DECT2_MODES})
   file(GLOB DECT2_MODE_SRC CONFIGURE_DEPENDS core/src/${m}/*.cpp)
   target_sources(dect2core PRIVATE ${DECT2_MODE_SRC})
 endforeach()
-file(GLOB DECT2_SUBGHZ_SRC CONFIGURE_DEPENDS core/src/sensors/engine/*.cpp)   # sub-GHz sensor decoding engine (dect2/sensors/subghz.h)
+file(GLOB DECT2_SUBGHZ_SRC CONFIGURE_DEPENDS core/src/sensors/engine/*.cpp core/src/sensors/engine/devices/*.cpp)   # sub-GHz sensor decoding engine (dect2/sensors/subghz.h)
 target_sources(dect2core PRIVATE ${DECT2_SUBGHZ_SRC})
 # KAAL voice codec 4 (docs/KAAL-CODEC.md): deterministic float, so no fused multiply-add contraction (same bits on every platform)
 file(GLOB DECT2_KAALVOICE_SRC CONFIGURE_DEPENDS core/src/kaalvoice/*.cpp)
@@ -4244,9 +4244,17 @@ if(DECT2_BUILD_TESTS)
   if(TEST hfdig_ft8)   # takes about 30 s; ends itself after 3 min (a HamDRM search loop once never returned at 384 ksps, #776)
     set_tests_properties(hfdig_ft8 PROPERTIES TIMEOUT 300)
   endif()
-  foreach(t test_sensors_families test_sensors_vectors test_sensors_views)   # read the repository's test tables
+  foreach(t test_sensors_families test_sensors_vectors test_sensors_views test_sensors_dev22 test_sensors_iq_compare)   # read the repository's test tables
     if(TARGET ${t})
       target_compile_definitions(${t} PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
+    endif()
+  endforeach()
+  if(TARGET test_sensors_iq_compare)   # runs the previous receive path too (tests/sensors/old_rx.h)
+    target_include_directories(test_sensors_iq_compare PRIVATE third_party/rtl_433/include)
+  endif()
+  foreach(n 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34)   # they run the previous library too (tests/sensors/old_decode.h)
+    if(TARGET test_sensors_dev${n}_compare)
+      target_include_directories(test_sensors_dev${n}_compare PRIVATE third_party/rtl_433/include)
     endif()
   endforeach()
   if(TARGET test_ham_sstveditor)   # reads a bundled font from the source tree

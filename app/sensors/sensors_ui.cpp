@@ -567,7 +567,7 @@ void decodersView(App& a) {
             if (n.find(flt) == std::string::npos) continue;
         }
         bool on = S.diff.count(p.num) ? !p.defaultEnabled : p.defaultEnabled;
-        const char* mod = p.modulation >= 16 ? "FSK" : "OOK";
+        const char* mod = p.fsk ? "FSK" : "OOK";
         if (ImGui::Checkbox((p.name + "  [" + std::to_string(p.num) + ", " + mod + "]##p" + std::to_string(p.num)).c_str(), &on)) {
             if (on == p.defaultEnabled) S.diff.erase(p.num); else S.diff.insert(p.num);
             saveDiff();

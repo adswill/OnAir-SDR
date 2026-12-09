@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Unknown signal analyser, see sensors_analyze.h. The width histogram idea and the guess names follow rtl_433's pulse analyser
-// (src/pulse_analyzer.c, GPL-2.0-or-later, (C) Benjamin Larsson, Christian W. Zuckschwerdt); the code is new.
+// Unknown signal analyser, see sensors_analyze.h.
 #include "sensors_analyze.h"
 #include <algorithm>
 #include <cmath>
@@ -10,12 +9,6 @@
 #include <cstring>
 #include <string>
 #include <vector>
-
-extern "C" {
-#include "bitbuffer.h"
-#include "pulse_slicer.h"
-#include "r_device.h"
-}
 
 namespace dect2 { namespace sensors {
 
@@ -53,49 +46,35 @@ struct Capture {
     int longest = 0, atLongest = 0;
 };
 
-int captureFn(r_device* d, bitbuffer_t* b) {
-    Capture* c = (Capture*)d->decode_ctx;
-    for (int r = 0; r < b->num_rows; r++) {
-        const int n = b->bits_per_row[r];
+void captureRows(Capture& c, const subghz::BitRows& b) {
+    for (unsigned r = 0; r < b.size(); r++) {
+        const int n = (int)b[r].size();
         if (n < 8) continue;
         std::string s;
         const int cap = std::min(n, 400);
         s.reserve(cap);
-        for (int i = 0; i < cap; i++) s += ((b->bb[r][i / 8] >> (7 - (i % 8))) & 1) ? '1' : '0';
-        c->rows.push_back(s);
-        if (n > c->longest) { c->longest = n; c->atLongest = 1; }
-        else if (n == c->longest) c->atLongest++;
+        for (int i = 0; i < cap; i++) s += b[r].bit((unsigned)i) ? '1' : '0';
+        c.rows.push_back(s);
+        if (n > c.longest) { c.longest = n; c.atLongest = 1; }
+        else if (n == c.longest) c.atLongest++;
     }
-    return 0;
 }
 
 struct Cand {
     std::string mod;          // flex name, e.g. OOK_PWM
     std::string label;        // for people
-    unsigned modulation = 0;
+    subghz::Coding coding = subghz::Coding::OokPcm;
     double s = 0, l = 0, g = 0, r = 0, t = 0;
     Capture cap;
     double score = 0;
 };
 
-void tryCand(const pulse_data_t* p, Cand& c) {
-    r_device d;
-    std::memset(&d, 0, sizeof d);
-    d.name = "analyse";
-    d.modulation = c.modulation;
-    d.short_width = (float)c.s; d.long_width = (float)c.l;
-    d.gap_limit = (float)c.g; d.reset_limit = (float)c.r;
-    d.tolerance = (float)c.t;
-    d.decode_fn = captureFn;
-    d.decode_ctx = &c.cap;
-    switch (c.modulation) {
-    case OOK_PULSE_PCM: case FSK_PULSE_PCM: pulse_slicer_pcm(p, &d); break;
-    case OOK_PULSE_PPM: pulse_slicer_ppm(p, &d); break;
-    case OOK_PULSE_PWM: case FSK_PULSE_PWM: pulse_slicer_pwm(p, &d); break;
-    case OOK_PULSE_MANCHESTER_ZEROBIT: case FSK_PULSE_MANCHESTER_ZEROBIT: pulse_slicer_manchester_zerobit(p, &d); break;
-    case OOK_PULSE_DMC: pulse_slicer_dmc(p, &d); break;
-    default: break;
-    }
+void tryCand(const subghz::Package& p, Cand& c) {
+    subghz::Timing t;
+    t.shortUs = (float)c.s; t.longUs = (float)c.l;
+    t.gapUs = (float)c.g; t.resetUs = (float)c.r;
+    t.toleranceUs = (float)c.t;
+    subghz::slice(p, c.coding, t, [&](subghz::BitRows& rows) { captureRows(c.cap, rows); });
     c.score = c.cap.longest >= 12 ? c.cap.longest + 0.3 * c.cap.atLongest : 0;
     if (c.cap.longest > 700) c.score = 0;   // one endless row: the slicer did not find a clock
 }
@@ -104,24 +83,26 @@ std::string fmtUs(double v) { char b[32]; std::snprintf(b, sizeof b, "%.0f", v);
 
 } // namespace
 
-void analyse(const pulse_data_t* p, bool fsk, SensorUnknown& out) {
-    const unsigned n = p->num_pulses;
-    const double us = 1e6 / (double)p->sample_rate;
+void analyse(const subghz::Package& p, SensorUnknown& out) {
+    using subghz::Coding;
+    const bool fsk = p.fsk;
+    const unsigned n = (unsigned)p.pulse.size();
+    const double us = 1e6 / (double)p.rate;
     std::vector<double> P, G;
     for (unsigned i = 0; i < n; i++) {
-        P.push_back(p->pulse[i] * us);
-        if (i + 1 < n) G.push_back(p->gap[i] * us);   // the last gap is only the end of the package
+        P.push_back(p.pulse[i] * us);
+        if (i + 1 < n) G.push_back(p.gap[i] * us);   // the last gap is only the end of the package
     }
     out.pulses = (int)n;
     double total = 0;
-    for (unsigned i = 0; i < n; i++) total += (p->pulse[i] + p->gap[i]) * us;
+    for (unsigned i = 0; i < n; i++) total += (p.pulse[i] + p.gap[i]) * us;
     out.durationMs = total / 1000.0;
-    for (unsigned i = 0; i < n && i < 80; i++) { out.pulseUs.push_back((float)(p->pulse[i] * us)); out.gapUs.push_back((float)(p->gap[i] * us)); }
+    for (unsigned i = 0; i < n && i < 80; i++) { out.pulseUs.push_back((float)(p.pulse[i] * us)); out.gapUs.push_back((float)(p.gap[i] * us)); }
     {
         std::string w;
         for (unsigned i = 0; i < n && i < 60; i++) {
             char b[48];
-            std::snprintf(b, sizeof b, "%s%u/%u", i ? "  " : "", (unsigned)std::lround(p->pulse[i] * us), (unsigned)std::lround(p->gap[i] * us));
+            std::snprintf(b, sizeof b, "%s%u/%u", i ? "  " : "", (unsigned)std::lround(p.pulse[i] * us), (unsigned)std::lround(p.gap[i] * us));
             w += b;
         }
         if (n > 60) w += "  ...";
@@ -144,9 +125,9 @@ void analyse(const pulse_data_t* p, bool fsk, SensorUnknown& out) {
     for (const auto& c : gc) maxIn = std::max(maxIn, c.mean);
 
     std::vector<Cand> cands;
-    const unsigned oPWM = fsk ? FSK_PULSE_PWM : OOK_PULSE_PWM;
-    const unsigned oPCM = fsk ? FSK_PULSE_PCM : OOK_PULSE_PCM;
-    const unsigned oMC = fsk ? FSK_PULSE_MANCHESTER_ZEROBIT : OOK_PULSE_MANCHESTER_ZEROBIT;
+    const Coding oPWM = fsk ? Coding::FskPwm : Coding::OokPwm;
+    const Coding oPCM = fsk ? Coding::FskPcm : Coding::OokPcm;
+    const Coding oMC = fsk ? Coding::FskMcZerobit : Coding::OokMcZerobit;
     const std::string pre = fsk ? "FSK_" : "OOK_";
     // gap limit between the symbols' gaps and the row separators
     auto gapLimit = [&](size_t symbols) {
@@ -154,7 +135,7 @@ void analyse(const pulse_data_t* p, bool fsk, SensorUnknown& out) {
         return gc[symbols - 1].hi * 1.5 + 10;
     };
     if (pc.size() >= 2) {
-        Cand c; c.mod = pre + "PWM"; c.label = "Pulse width modulation"; c.modulation = oPWM;
+        Cand c; c.mod = pre + "PWM"; c.label = "Pulse width modulation"; c.coding = oPWM;
         c.s = pc[0].mean; c.l = pc[1].mean;
         c.g = gapLimit(1); c.r = std::max(c.g * 2, c.g + 1000);
         c.t = std::max(8.0, (pc[1].mean - pc[0].mean) * 0.35);
@@ -163,24 +144,24 @@ void analyse(const pulse_data_t* p, bool fsk, SensorUnknown& out) {
         cands.push_back(c);
     }
     if (!fsk && gc.size() >= 2) {
-        Cand c; c.mod = "OOK_PPM"; c.label = "Pulse position modulation"; c.modulation = OOK_PULSE_PPM;
+        Cand c; c.mod = "OOK_PPM"; c.label = "Pulse position modulation"; c.coding = Coding::OokPpm;
         c.s = gc[0].mean; c.l = gc[1].mean;
         c.g = gapLimit(2); c.r = std::max(c.g * 2, c.g + 1000);
         c.t = std::max(8.0, (gc[1].mean - gc[0].mean) * 0.35);
         cands.push_back(c);
     }
     {
-        Cand c; c.mod = pre + "PCM"; c.label = "Pulse code (NRZ)"; c.modulation = oPCM;
+        Cand c; c.mod = pre + "PCM"; c.label = "Pulse code (NRZ)"; c.coding = oPCM;
         c.s = c.l = T; c.g = 0; c.r = maxIn * 2.5; c.t = T * 0.3;
         cands.push_back(c);
     }
     {
-        Cand c; c.mod = pre + "MC_ZEROBIT"; c.label = "Manchester"; c.modulation = oMC;
+        Cand c; c.mod = pre + "MC_ZEROBIT"; c.label = "Manchester"; c.coding = oMC;
         c.s = T; c.l = 0; c.g = 0; c.r = maxIn * 2.5; c.t = T * 0.3;
         cands.push_back(c);
     }
     if (!fsk) {
-        Cand c; c.mod = "OOK_DMC"; c.label = "Differential Manchester"; c.modulation = OOK_PULSE_DMC;
+        Cand c; c.mod = "OOK_DMC"; c.label = "Differential Manchester"; c.coding = Coding::OokDmc;
         c.s = T; c.l = 0; c.g = 0; c.r = maxIn * 2.5; c.t = T * 0.3;
         cands.push_back(c);
     }
@@ -188,7 +169,7 @@ void analyse(const pulse_data_t* p, bool fsk, SensorUnknown& out) {
     for (auto& c : cands) {
         tryCand(p, c);
         // PWM / PPM with two clean clusters explain the signal best; a clock-based slicer finds some pattern in anything
-        const bool lengthCode = c.modulation == oPWM || c.modulation == OOK_PULSE_PPM;
+        const bool lengthCode = c.coding == oPWM || c.coding == Coding::OokPpm;
         if (lengthCode && c.score > 0) c.score *= 4;
         if (c.score > 0 && (!best || c.score > best->score)) best = &c;
     }
@@ -199,7 +180,7 @@ void analyse(const pulse_data_t* p, bool fsk, SensorUnknown& out) {
     out.modName = best->label;
     out.shortUs = best->s; out.longUs = best->l; out.gapLimitUs = best->g; out.resetUs = best->r;
     char buf[320];
-    if (best->modulation == oPWM || best->modulation == OOK_PULSE_PPM)
+    if (best->coding == oPWM || best->coding == Coding::OokPpm)
         std::snprintf(buf, sizeof buf, "%s, short %s us, long %s us", best->label.c_str(), fmtUs(best->s).c_str(), fmtUs(best->l).c_str());
     else
         std::snprintf(buf, sizeof buf, "%s, clock %s us", best->label.c_str(), fmtUs(best->s).c_str());

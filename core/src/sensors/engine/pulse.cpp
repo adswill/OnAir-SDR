@@ -19,6 +19,13 @@ constexpr int kToneSpread = 3000;           // min/max: distance between the ext
 constexpr int kQuickSamples = 9, kSkipSamples = 40, kExtremeStep = 10;
 
 int fromDb(float db) { return (int)std::lround(std::pow(10.0, (db + 42.1442) / 10)); }
+
+// A tone read on the discriminator's first-order arctangent (see demod.cpp), back on the true scale of pi = 32768.
+int trueTone(int v) {
+    const double f = std::abs(v) / 16384.0;
+    const int t = (int)std::lround(std::atan2(1 - std::fabs(1 - f), 1 - f) * (32768 / 3.14159265358979));
+    return v < 0 ? -t : t;
+}
 }
 
 // ---------------------------------------------------------------- FSK
@@ -160,6 +167,7 @@ void PulseDetector::emit(const PackageSink& sink) {
     pkg_.fsk = false;
     pkg_.noise = noise_;
     pkg_.carrier = carrier_;
+    pkg_.tone1 = trueTone(pkg_.tone1);
     sink(pkg_);
 }
 
@@ -170,6 +178,8 @@ void PulseDetector::emitFsk(const PackageSink& sink) {
     p.noise = noise_;
     p.carrier = carrier_;
     fsk_.fill(p);
+    p.tone1 = trueTone(p.tone1);
+    p.tone2 = trueTone(p.tone2);
     sink(p);
 }
 

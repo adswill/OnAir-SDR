@@ -70,13 +70,20 @@ int main() {
     CHECK(row("011001" "11" "01").manchesterDecode(0, out) == 6 && str(out) == "101", "manchester");
     out.clear();
     CHECK(row("11" "01" "00" "00").diffManchesterDecode(0, out) == 6 && str(out) == "101", "diff manchester %s", str(out).c_str());
+    out.clear();
+    CHECK(row("01" "1").manchesterDecode(0, out) == 4 && str(out) == "10", "manchester pair past the end %s", str(out).c_str());
+    out.clear();
+    CHECK(row("1" "00" "11").diffManchesterDecode(0, out) == 5 && str(out) == "11", "diff manchester starting a bit early %s", str(out).c_str());
+    out.clear();
+    CHECK(row("10" "11").diffManchesterDecode(0, out, 2) == 4 && str(out) == "01", "diff manchester leading zero %s", str(out).c_str());
 
     BitRows rows;
     CHECK(BitRows::parse("{24}0xa9878c", rows) && rows.size() == 1 && rows[0].size() == 24, "parse");
-    CHECK(BitRows::parse("{36}6a80d6f2f/{36}6a80d6f2f {36}6a80d6f2f{5}ff", rows) && rows.size() == 4 && rows[3].size() == 5, "parse rows");
+    CHECK(BitRows::parse("{36}6a80d6f2f/{36}6a80d6f2f {36}6a80d6f2f{5}ff", rows) && rows.size() == 5 && rows[1].empty() && rows[4].size() == 5, "parse rows");
     CHECK(rows.countEqual(0) == 3 && rows.findRepeated(3, 36) == 0 && rows.findRepeated(4, 1) == -1, "repeats");
-    CHECK(rows.code() == "{36}6a80d6f2f/{36}6a80d6f2f/{36}6a80d6f2f/{5}f8", "print %s", rows.code().c_str());
+    CHECK(rows.code() == "{36}6a80d6f2f/{0}0/{36}6a80d6f2f/{36}6a80d6f2f/{5}f8", "print %s", rows.code().c_str());
     CHECK(BitRows::parse("ab/ac/a", rows) && rows.findRepeatedPrefix(3, 4) == 0 && rows.findRepeatedPrefix(2, 8) == -1, "prefix");
+    CHECK(BitRows::parse("/{8}ab/", rows) && rows.size() == 4 && rows[2].size() == 8 && rows[3].empty(), "slashes at the ends");
     CHECK(!BitRows::parse("{4", rows) && !BitRows::parse("zz", rows), "bad text");
 
     BitRows many;

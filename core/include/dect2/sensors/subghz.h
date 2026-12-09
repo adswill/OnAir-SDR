@@ -54,7 +54,7 @@ public:
 
     // pairs 01 -> 1, 10 -> 0, stops at an equal pair or after maxBits; appends to out and returns the input position reached
     unsigned manchesterDecode(unsigned from, Row& out, unsigned maxBits = kMaxRowBits) const;
-    // every period starts with a level change, no change inside it = 1, a change = 0; stops where the boundary change is missing
+    // no change inside a period = 1, a change = 0; `from` may be one bit early; after that, stops where the boundary change is missing
     unsigned diffManchesterDecode(unsigned from, Row& out, unsigned maxBits = kMaxRowBits) const;
 
     bool sameAs(const Row& other) const;                    // same length and content
@@ -90,7 +90,8 @@ public:
     int findRepeated(unsigned minRepeats, unsigned minBits) const;
     int findRepeatedPrefix(unsigned minRepeats, unsigned minBits) const;   // compares only the first minBits bits
 
-    // Code text: hex digits, spaces ignored, 0x skipped, {N} sets a row's length, '/' or the next '{' starts a new row.
+    // Code text: hex digits, spaces ignored, 0x skipped, {N} sets a row's length, '/' and a '{' after a row each
+    // start a new row, so "/{" leaves an empty row between the two.
     static bool parse(const std::string& text, BitRows& out);
     std::string code() const;                               // rows joined with '/'
 
@@ -113,6 +114,7 @@ struct Value {
     std::vector<Field> fields;      // Object, in the order they were added
     std::vector<Value> items;       // Array
 
+    // The constructors are defined below Field: std::vector<Field> needs the complete type where they are compiled.
     Value();
     Value(int v);
     Value(unsigned v);
@@ -134,7 +136,6 @@ struct Value {
 
 struct Field { std::string key; Value value; };
 
-// Defined here: they need Field to be complete.
 inline Value::Value() = default;
 inline Value::Value(int v) : kind(Kind::Int), i(v) {}
 inline Value::Value(unsigned v) : kind(Kind::Int), i(v) {}
@@ -191,6 +192,10 @@ struct Device {
 // Calls deliver once for each message the package holds, sliced by the device's coding and timings.
 void slice(const Package& p, Coding coding, const Timing& timing, const std::function<void(BitRows&)>& deliver);
 
+// Seeds that let the Vivint sensor decoder read the status byte: "0019-0507610=05c9,..." (id = 16-bit hex seed, up to 8).
+// Replaces the earlier list; shared by all receivers.
+void setVivintSeeds(const std::string& text);
+
 // The built-in protocols, numbered from 1 in a fixed order (number = index + 1). Read only.
 size_t protocolCount();
 const Device& protocol(size_t index);
@@ -218,7 +223,7 @@ public:
     // Runs the enabled decoders of the package's kind, tier by tier of ascending priority; a higher tier runs only when no lower one
     // produced a record. Returns the number of records.
     int decode(const Package& p, const RecordSink& sink);
-    // The same rows to every enabled decoder, whatever its coding.
+    // The same rows to the enabled decoders, whatever their coding, with the same priority tiers.
     int decodeRows(const BitRows& rows, const RecordSink& sink);
 
 private:

@@ -112,7 +112,8 @@ unsigned Row::find(const Row& pattern, unsigned from) const { return find(patter
 
 unsigned Row::manchesterDecode(unsigned from, Row& out, unsigned maxBits) const {
     unsigned pos = from, n = 0;
-    while (n < maxBits && pos + 1 < bits_ && bit(pos) != bit(pos + 1)) {
+    // the second half of the last pair may lie one bit past the row end, where it reads as 0
+    while (n < maxBits && pos < bits_ && bit(pos) != bit(pos + 1)) {
         out.push(bit(pos + 1));
         pos += 2;
         n++;
@@ -122,9 +123,19 @@ unsigned Row::manchesterDecode(unsigned from, Row& out, unsigned maxBits) const 
 
 unsigned Row::diffManchesterDecode(unsigned from, Row& out, unsigned maxBits) const {
     unsigned pos = from, n = 0;
-    // the boundary before the first period has nothing to be compared with
-    while (n < maxBits && pos + 1 < bits_ && (n == 0 || bit(pos) != bit(pos - 1))) {
+    bool aligning = true, checkBoundary = false;
+    // a period or the look-ahead may reach one bit past the row end, where it reads as 0
+    while (n < maxBits && pos < bits_) {
+        const int a = bit(pos), b = bit(pos + 1);
+        if (aligning) {
+            // `from` may lie one raw bit before the period grid
+            if (a == b) aligning = false;
+            else if (b == bit(pos + 2)) { aligning = false; pos++; continue; }
+        } else if (checkBoundary && a == bit(pos - 1)) {
+            break;
+        }
         out.push(bit(pos) == bit(pos + 1));
+        checkBoundary = !aligning;
         pos += 2;
         n++;
     }
@@ -213,19 +224,21 @@ bool BitRows::parse(const std::string& text, BitRows& out) {
     Row row;
     long length = -1;
     bool digits = false;
+    bool slash = false;   // a '/' opened the current row, so a '{' after it opens yet another one
     auto close = [&] {
         if (length >= 0) row.resize((unsigned)length);
         out.append(std::move(row));
         row = Row();
         length = -1;
         digits = false;
+        slash = false;
     };
     for (size_t i = 0; i < text.size(); i++) {
         const char c = text[i];
         if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
-        if (c == '/') { close(); continue; }
+        if (c == '/') { close(); slash = true; continue; }
         if (c == '{') {
-            if (digits || length >= 0) close();
+            if (digits || length >= 0 || slash) close();
             length = 0;
             size_t k = i + 1;
             for (; k < text.size() && text[k] >= '0' && text[k] <= '9'; k++) {
@@ -244,7 +257,7 @@ bool BitRows::parse(const std::string& text, BitRows& out) {
         row.appendNibble((unsigned)v);
         digits = true;
     }
-    if (digits || length >= 0) close();
+    if (digits || length >= 0 || slash) close();
     return true;
 }
 
