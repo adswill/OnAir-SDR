@@ -152,15 +152,25 @@ int main() {
     c.sampleRate = rate;
     c.gainDb = 29.7;
     c.ppm = 12;
+    c.directSampling = 2;
+    c.upconverterHz = 100e6;   // ignored while direct sampling is on
+    c.freqHz = 7.1e6;
     CHECK(!in.connected(), "not connected before connect()");
     CHECK(in.connect(c, err), "connect: %s", err.c_str());
     CHECK(in.connected(), "connected");
-    CHECK(srv.waitFor(0x01, 144800000), "frequency command");
+    CHECK(srv.waitFor(0x01, 7100000), "HF frequency command (direct sampling, no upconverter offset)");
+    CHECK(srv.waitFor(0x09, 2), "direct sampling command (Q branch)");
     CHECK(srv.waitFor(0x02, 240000), "sample rate command");
     CHECK(srv.waitFor(0x05, 12), "ppm command");
     for (int i = 0; i < 300 && !srv.hasCmd(0x04); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     CHECK(srv.hasCmd(0x04), "gain command");
 
+    CHECK(in.setDirectSampling(0, err), "direct sampling off: %s", err.c_str());
+    CHECK(srv.waitFor(0x09, 0), "direct sampling off command");
+    CHECK(srv.waitFor(0x01, 107100000), "upconverter: frequency + 100 MHz");
+    CHECK(in.setUpconverter(125e6, err), "setUpconverter: %s", err.c_str());
+    CHECK(srv.waitFor(0x01, 132100000), "live upconverter offset change");
+    CHECK(in.setUpconverter(0, err), "offset 0: %s", err.c_str());
     CHECK(in.setFrequency(145.5e6, err), "setFrequency: %s", err.c_str());
     CHECK(srv.waitFor(0x01, 145500000), "live frequency command");
     CHECK(in.setPpm(-7, err), "setPpm: %s", err.c_str());

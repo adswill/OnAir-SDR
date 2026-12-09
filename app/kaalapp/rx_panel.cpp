@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "rx_panel.h"
+#include "app_state.h"
 #include "../gfx/waterfall.h"
 #include "app_state.h"
 #include "kaal_style.h"
@@ -41,6 +42,7 @@ struct Rx {
     std::string text;       // the latest text the receiver decoded
     double stepKhz = 12.5;
     bool autoTried = false;
+    bool lowHint = false;   // the typed frequency was below the tuner range and neither direct sampling nor an upconverter is set
 };
 Rx& R() { static Rx r; return r; }
 
@@ -56,7 +58,7 @@ void spectrumAndWaterfall(Rx& r, const kaalapp::AppState& app, float height) {
     in.cfoHz = r.last.cfoHz; in.stepHz = r.stepKhz * 1e3; in.state = r.in.connected() ? r.last.state : 0;
     in.minDb = r.wf.minDb; in.maxDb = r.wf.maxDb; in.height = height;
     const rxview::Out o = rxview::draw(in);
-    if (o.tune) { r.mhz = std::min(1766.0, std::max(24.0, o.newHz / 1e6)); tune(r); }
+    if (o.tune) { r.mhz = std::min(2000.0, std::max(0.001, o.newHz / 1e6)); tune(r); }
     if (o.stepChanged) r.stepKhz = o.newStepHz / 1e3;
 }
 
@@ -91,8 +93,11 @@ void rxPanelSetBackend(gfx::Backend* b) { R().backend = b; }
 
 void rxPanelShutdown() { R().in.disconnect(); }
 
-void drawRxPanel(kaalapp::AppState& app) {
+void drawRxPanel(kaalapp::AppState& a) {
     Rx& r = R();
+    kaalapp::RxSettings& rs = a.settings.rx;
+    // No limit here: the server (a real radio or a simulator) decides what it can tune.
+    const double lo = 0.001, hi = 2000.0;
     if (r.backend && !r.wfReady) { r.wf.init(r.backend); r.wfReady = true; }
     if (const char* ac = std::getenv("ONAIR_KAAL_RX_CONNECT"); ac && !r.in.connected() && !r.autoTried) {   // developer: connect at once to host:port (screenshots)
         r.autoTried = true;
@@ -119,6 +124,7 @@ void drawRxPanel(kaalapp::AppState& app) {
     if (!on) {
         if (ImGui::Button("Connect")) {
             r.cfg.host = r.host; r.cfg.port = r.port; r.cfg.freqHz = r.mhz * 1e6; r.cfg.gainDb = r.gain; r.cfg.ppm = r.ppm;
+            r.cfg.directSampling = rs.directSampling; r.cfg.upconverterHz = rs.upconverterMhz * 1e6;
             std::string e;
             r.heard.clear(); r.text.clear();
             r.msg = r.in.connect(r.cfg, e) ? "" : e;
@@ -145,16 +151,40 @@ void drawRxPanel(kaalapp::AppState& app) {
         if (big) ImGui::PopFont();
         ImGui::SameLine(0, 8); ImGui::TextDisabled("MHz");
         ImGui::SameLine(0, 20);
-        if (ImGui::Button("-")) { r.mhz = fdigits::applyMhz(hz, -stepHz, 24.0, 1766.0); tune(r); }
+        if (ImGui::Button("-")) { r.mhz = fdigits::applyMhz(hz, -stepHz, lo, hi); tune(r); }
         ImGui::SameLine();
-        if (ImGui::Button("+")) { r.mhz = fdigits::applyMhz(hz, stepHz, 24.0, 1766.0); tune(r); }
+        if (ImGui::Button("+")) { r.mhz = fdigits::applyMhz(hz, stepHz, lo, hi); tune(r); }
         ImGui::SameLine(); ImGui::SetNextItemWidth(80);
         ImGui::InputDouble("kHz step", &r.stepKhz, 0, 0, "%.2f");
         if (r.stepKhz < 0.1) r.stepKhz = 0.1;
         ImGui::SameLine(); ImGui::SetNextItemWidth(120);
-        if (ImGui::InputDouble("##mhz", &r.mhz, 0, 0, "%.4f", ImGuiInputTextFlags_EnterReturnsTrue)) { r.mhz = std::min(1766.0, std::max(24.0, r.mhz)); tune(r); }
+        if (ImGui::InputDouble("##mhz", &r.mhz, 0, 0, "%.4f", ImGuiInputTextFlags_EnterReturnsTrue)) { r.mhz = std::min(hi, std::max(lo, r.mhz)); tune(r); }
     }
     ImGui::SetNextItemWidth(150);
+    {   // HF: direct sampling (rtl_tcp command 0x09) or an upconverter in front of the radio
+        const char* ds[] = {"Off", "I branch", "Q branch"};
+        bool changed = false;
+        ImGui::SetNextItemWidth(120);
+        if (ImGui::BeginCombo("Direct sampling", ds[rs.directSampling])) {
+            for (int i = 0; i < 3; i++) if (ImGui::Selectable(ds[i], rs.directSampling == i)) { rs.directSampling = i; changed = true; }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine(); ImGui::SetNextItemWidth(110);
+        ImGui::BeginDisabled(rs.directSampling != 0);
+        if (ImGui::InputDouble("Upconverter offset (MHz)", &rs.upconverterMhz, 0, 0, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) changed = true;
+        ImGui::EndDisabled();
+        if (changed) {
+            a.settings.sanitize();
+            r.mhz = std::min(hi, std::max(lo, r.mhz));
+            r.lowHint = false;
+            if (on) {
+                std::string e;
+                r.in.setDirectSampling(rs.directSampling, e);
+                r.in.setUpconverter(rs.upconverterMhz * 1e6, e);
+                tune(r);
+            }
+        }
+    }
     if (ImGui::SliderFloat("Gain dB", &r.gain, 0.f, 50.f, "%.1f") && on) { std::string e; r.in.setGain(r.gain, e); }
     ImGui::SameLine(); ImGui::SetNextItemWidth(80);
     if (ImGui::InputFloat("ppm", &r.ppm, 0, 0, "%.1f", ImGuiInputTextFlags_EnterReturnsTrue) && on) { std::string e; r.in.setPpm(r.ppm, e); }
@@ -164,7 +194,7 @@ void drawRxPanel(kaalapp::AppState& app) {
     if (ImGui::Checkbox("Mute", &r.muted) && on) r.in.decoder().setMuted(r.muted);
 
     // spectrum + waterfall: most of the height; the lower part keeps room for the status strip and the lists
-    spectrumAndWaterfall(r, app, std::max(200.f, ImGui::GetContentRegionAvail().y - 230.f));
+    spectrumAndWaterfall(r, a, std::max(200.f, ImGui::GetContentRegionAvail().y - 230.f));
 
     // status strip
     ImGui::Text("%s", states[stIdx]);

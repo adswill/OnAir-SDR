@@ -37,8 +37,16 @@ struct TxSettings {
     float level = 0.7f;   // output scale, 0 .. 1
 };
 
+struct RxSettings {
+    int directSampling = 0;     // rtl_tcp direct sampling: 0 off, 1 I branch, 2 Q branch
+    double upconverterMhz = 0;  // the radio is tuned to the shown frequency + this
+    // the shown frequency range, MHz: 0.1 .. 28.8 with direct sampling, 0.01 .. (1766 - offset) with an upconverter, else the tuner's 24 .. 1766
+    void range(double& loMhz, double& hiMhz) const;
+};
+
 struct Settings {
     TxSettings tx;
+    RxSettings rx;
     LinkConfig link;
     int uiScalePercent = 100;   // 75 .. 200
     void sanitize();
