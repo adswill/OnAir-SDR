@@ -60,6 +60,7 @@ struct KaalmTxConfig {
     double sampleRateHz = 48000;             // the sink's rate (SimTX's Bandwidth setting)
     std::function<std::unique_ptr<dect2::TxSink>()> sinkFactory;   // tests: a stand-in for the network sink
     int segmentSuperframes = 12;             // 2.4 s each
+    std::function<void(double)> beforeSegment;   // tests: runs in the producer thread before each segment is made (argument: seconds produced so far); a sleep here is a lag spike
 };
 
 // What the panel shows next to a profile
@@ -120,6 +121,7 @@ public:
     void setCarouselPosition(uint64_t n) { startSf_ = n; }
 
     double seconds() const { return sentSamples_.load() / (rate_.load() > 0 ? rate_.load() : 1.0); }   // signal sent / written so far
+    double maxWriteGapMs() const { return maxGapMs_.load(); }      // longest time between two sink writes while sending (test and KAAL_TX_DEBUG)
     uint64_t underruns() const { return underruns_.load(); }      // segments that were not ready in time (silence sent)
     double cpuLoad() const { return cpu_.load(); }                // generator time / signal time: 1.0 = exactly real time
     double renderSpeed() const { double c = cpu_.load(); return c > 0 ? 1.0 / c : 0; }   // times real time
@@ -132,18 +134,20 @@ public:
 private:
     void produce(KaalmTxConfig c);
     void consume(KaalmTxConfig c);
+    // iq: finished for the link (resampled to the link rate, level applied, clipped): the sender only copies it to the sink
     struct Segment { std::vector<float> real; std::vector<dect2::cf32> iq; };
     std::thread prod_, cons_;
     std::atomic<bool> running_{false}, stopReq_{false}, prodDone_{false};
     std::atomic<uint64_t> underruns_{0};
     std::atomic<double> sentSamples_{0}, rate_{0}, cpu_{0}, produced_{0}, occupiedHz_{0};
     std::atomic<float> peak_{0};
+    std::atomic<double> maxGapMs_{0};
     mutable std::mutex mu_;
     std::string status_ = "stopped", err_;
     std::vector<dect2::kaalm::Picture> pics_;
     dect2::kaalm::GuideSchedule guide_[8];   // one per station (kKaalmMaxUiStations)
     std::atomic<uint64_t> carouselSf_{0}, startSf_{0};
-    std::vector<Segment> queue_;   // at most 2
+    std::vector<Segment> queue_;   // at most 2 finished segments waiting, and the sender does not start before both are there
     std::condition_variable cv_;
     void setStatus(const std::string& t) { std::lock_guard<std::mutex> l(mu_); status_ = t; }
     void fail(const std::string& why);

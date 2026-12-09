@@ -130,3 +130,7 @@ target_link_libraries(kaal_fake_rtl PRIVATE kaal_lean)
 # developer tool: how heavy the receive path is while decoding (tests/kaalapp/kaal_perf_bench.cpp)
 add_executable(kaal_perf_bench ${KL}/tests/kaalapp/kaal_perf_bench.cpp)
 target_link_libraries(kaal_perf_bench PRIVATE kaal_lean)
+
+# developer tool: how fast the transmit side makes its signal (tests/kaalapp/kaal_tx_bench.cpp)
+add_executable(kaal_tx_bench ${KL}/tests/kaalapp/kaal_tx_bench.cpp)
+target_link_libraries(kaal_tx_bench PRIVATE kaal_lean)
