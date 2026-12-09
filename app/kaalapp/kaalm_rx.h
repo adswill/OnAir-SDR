@@ -31,6 +31,7 @@ struct KaalmRxView {
     std::string profileName;        // "2x24 layered"
     std::string profileText;        // "2 x 24 kbit/s, 20 kHz"
     double bandwidthHz = 0;
+    double needDb = 0;              // the signal-to-noise this profile needs (0: not known)
     float snrDb = 0;
     double cfoHz = 0;
     int slots = 0, selected = 0;

@@ -94,7 +94,7 @@ void tune(Rx& r) {
 void spectrumAndWaterfall(Rx& r, const kaalapp::AppState& app, float height) {
     rxview::In in;
     in.spec = &r.spec; in.wf = r.wfReady ? &r.wf : nullptr;
-    in.centreHz = r.mhz * 1e6; in.spanHz = r.in.config().sampleRate; in.bwHz = r.view.bandwidthHz > 0 ? (r.view.bandwidthHz >= 18000 ? 20000 : r.view.bandwidthHz >= 9000 ? 10000 : r.view.bandwidthHz >= 4500 ? 5000 : 2700) : rxview::channelBandwidthHz(app.settings); in.boxHz = rxview::captureBoxHz(in.bwHz);
+    in.centreHz = r.mhz * 1e6; in.spanHz = r.in.config().sampleRate; in.bwHz = r.view.bandwidthHz > 0 ? std::min(r.view.bandwidthHz, 30000.0) : rxview::channelBandwidthHz(app.settings); in.boxHz = rxview::captureBoxHz(in.bwHz);
     in.cfoHz = r.last.cfoHz; in.stepHz = r.stepKhz * 1e3; in.state = r.in.connected() ? r.last.state : 0;
     in.stations = r.multi ? &r.stations : nullptr;
     in.minDb = r.wf.minDb; in.maxDb = r.wf.maxDb; in.height = height;
