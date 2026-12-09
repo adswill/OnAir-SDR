@@ -51,6 +51,8 @@ struct Rx {
     kaalapp::AutoReceiver* autoRx = nullptr;   // the decoder inside `in` when the single receiver is on
     kaalapp::AutoView view;
     bool record = false;
+    double connectedAt = -1;   // ImGui time of the Connect; ONAIR_KAAL_LOG_LOCK=1 logs the lock time from it
+    bool lockLogged = false;
     bool lowHint = false;   // the typed frequency was below the tuner range and neither direct sampling nor an upconverter is set
     std::vector<kaalapp::StationView> stations;   // only the developer demo (ONAIR_KAALM_DEMO=4) fills it
 };
@@ -73,6 +75,7 @@ bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
     std::filesystem::create_directories(dir, ec);
     r.autoRx->setRecordDir(dir);
     r.record = false;
+    r.connectedAt = ImGui::GetTime(); r.lockLogged = false;
     r.in.decoder().setVolume(r.volume); r.in.decoder().setMuted(r.muted); r.in.decoder().setPlaySlot(r.slot);
     return true;
 }
@@ -105,6 +108,10 @@ void poll(Rx& r) {
     if (r.autoRx) r.view = r.autoRx->view();
     const dect2::KaalDecoderStatus& s = r.st.rx;
     r.last = s;
+    if (s.state == 2 && !r.lockLogged && std::getenv("ONAIR_KAAL_LOG_LOCK")) {   // developer: time to lock for the end-to-end checks
+        r.lockLogged = true;
+        fprintf(stderr, "onair-kaal: locked %.1f s after the app started, %.1f s after Connect, snr %.1f dB\n", ImGui::GetTime(), ImGui::GetTime() - r.connectedAt, (double)s.snrDb);
+    }
     uint64_t seq = r.specSeq;
     KAAL_PERF("rx poll: spectrum+wf");
     if (r.in.spectrum(r.spec, seq)) {   // straight into r.spec (it keeps its storage): a new frame only when the input made one
