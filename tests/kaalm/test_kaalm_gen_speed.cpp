@@ -22,7 +22,6 @@ int main() {
     const double sec = std::getenv("KAALM_SPEED_SECONDS") ? std::atof(std::getenv("KAALM_SPEED_SECONDS")) : 12.0;
     int fail = 0;
     for (ProfileId id : allProfiles()) {
-        if (!profileById(id).available) continue;   // width variants over the width cap are listed but cannot be generated
         Generator g;
         g.setProfile(id);
         for (int s = 0; s < g.profile().slots; s++) {
