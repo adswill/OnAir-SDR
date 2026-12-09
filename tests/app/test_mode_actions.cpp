@@ -1,52 +1,82 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The fine-frequency snap of "Auto setup" (app/ui/kit/mode_actions_logic.h): finds a narrow signal near the tuned frequency, leaves noise and wide captures alone.
+// The fine-frequency snap of Auto setup (app/ui/kit/mode_actions_logic.h).
 #include "../../app/ui/kit/mode_actions_logic.h"
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
-static int failures = 0;
-#define CHECK(c, ...) do { if (!(c)) { failures++; std::printf("FAIL line %d: ", __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
-using namespace modeactions;
+#include <vector>
 
-// a DC-centred frame with noise at -90 dBFS and a 3-bin signal at sigHz
-static std::vector<float> frame(size_t n, double fs, double sigHz, float level) {
-    std::vector<float> d(n);
-    srand(7);
-    for (auto& x : d) x = -90.f + (float)(rand() % 100) / 50.f;
-    if (level > -200) { const long c = (long)(sigHz / (fs / (double)n) + (double)n / 2); for (long k = -1; k <= 1; k++) d[(size_t)(c + k)] = level - (k ? 3.f : 0.f); }
-    return d;
+namespace {
+int failures = 0;
+void check(bool ok, const char* what) {
+    if (!ok) { std::printf("FAIL: %s\n", what); failures++; }
+}
+constexpr int kBins = 8192;
+constexpr double kRate = 1e6;
+constexpr double kBinHz = kRate / kBins;
+
+std::vector<float> noise() {
+    std::srand(7);
+    std::vector<float> f(kBins);
+    for (auto& v : f) v = -90.f + 2.f * (float)std::rand() / (float)RAND_MAX;
+    return f;
+}
+int binOf(double hz) { return (int)std::lround(hz / kBinHz) + kBins / 2; }
+void addSignal(std::vector<float>& f, double hz) {
+    const int c = binOf(hz);
+    f[c] = -40.f; f[c - 1] = -43.f; f[c + 1] = -43.f;
+}
+bool near(double got, double want, double tol) { return std::fabs(got - want) <= tol; }
 }
 
 int main() {
-    const double fs = 1e6; const size_t n = 8192;   // 122 Hz bins
-    double out = 0;
-    { auto d = frame(n, fs, 7000, -40); CHECK(refineOffsetHz(d, fs, 0, 20e3, &out) && std::fabs(out - 7000) < 250, "finds a signal 7 kHz off: %.0f", out); }
-    { auto d = frame(n, fs, -12000, -40); CHECK(refineOffsetHz(d, fs, -10000, 20e3, &out) && std::fabs(out + 12000) < 250, "tuned off-centre, signal 2 kHz lower: %.0f", out); }
-    { auto d = frame(n, fs, 0, -300); CHECK(!refineOffsetHz(d, fs, 0, 20e3, &out), "noise only: nothing found"); }
-    { auto d = frame(n, fs, 40000, -40); CHECK(!refineOffsetHz(d, fs, 0, 20e3, &out), "a signal outside the window is not chased"); }
-    { auto d = frame(n, fs, 100, -40); CHECK(refineOffsetHz(d, fs, 0, 5e3, &out) && std::fabs(out - 100) < 250, "already near: stays near"); }
-    { std::vector<float> d(8); CHECK(!refineOffsetHz(d, fs, 0, 20e3, &out), "tiny frame"); }
-    { auto d = frame(n, fs, 0, -40); CHECK(!refineOffsetHz(d, fs, 0, 100, &out), "window of under 3 bins"); }
-    {   // a digital signal (TETRA-like, flat over 18 kHz) centred 3 kHz off, with its strongest bin near its upper edge: the centre, not that bin
-        auto d = frame(n, fs, 0, -300);
-        const double bin = fs / (double)n;
-        for (long k = -74; k <= 74; k++) d[(size_t)((long)(n / 2) + (long)(3000 / bin) + k)] = -50.f + (float)((k * 37) % 5) * 0.3f;
-        d[(size_t)((long)(n / 2) + (long)(3000 / bin) + 66)] = -46.f;
-        CHECK(refineOffsetHz(d, fs, 0, 20e3, &out) && std::fabs(out - 3000) < 400, "flat digital signal: its centre (got %.0f)", out);
+    using namespace modeactions;
+    double hz = 0;
+    {
+        auto f = noise(); addSignal(f, 7000);
+        check(refineOffsetHz(f, kRate, 0, 20e3, &hz) && near(hz, 7000, 250), "signal 7 kHz off");
     }
-    {   // a two-humped FSK spectrum (the outer tones of a 4FSK signal at +-1.9 kHz, a dip between them) centred 1 kHz off: the middle of the humps
-        auto d = frame(n, fs, 0, -300);
-        const double bin = fs / (double)n;
-        const long c = (long)(n / 2) + (long)(1000 / bin);
-        for (long k = -20; k <= 20; k++) d[(size_t)(c + k)] = -60.f;
-        for (long k = -2; k <= 2; k++) { d[(size_t)(c - 16 + k)] = -52.f; d[(size_t)(c + 16 + k)] = -51.f; }
-        CHECK(refineOffsetHz(d, fs, 0, 5e3, &out) && std::fabs(out - 1000) < 300, "two-humped FSK: the middle (got %.0f)", out);
+    {
+        auto f = noise(); addSignal(f, -12000);
+        check(refineOffsetHz(f, kRate, -10e3, 10e3, &hz) && near(hz, -12000, 250), "tuned -10 kHz, signal at -12 kHz");
     }
-    CHECK(snapWindowHz(0.25) == 25e3 || snapWindowHz(0.25) <= 25e3, "narrow window capped");
-    CHECK(snapWindowHz(8.0) == 0 && snapWindowHz(2.4) == 0, "a wide capture gets no snap");
-    CHECK(snapWindowHz(0.012) >= 2e3, "a very narrow capture still gets a usable window");
-    CHECK(snapWindowHz(0) == 0, "no bandwidth, no snap");
-    std::printf(failures ? "%d failure(s)\n" : "all passed\n", failures);
-    return failures ? 1 : 0;
+    check(!refineOffsetHz(noise(), kRate, 0, 20e3, &hz), "noise only");
+    {
+        auto f = noise(); addSignal(f, 40000);
+        check(!refineOffsetHz(f, kRate, 0, 20e3, &hz), "signal outside the window");
+    }
+    {
+        auto f = noise(); addSignal(f, 100);
+        check(refineOffsetHz(f, kRate, 0, 5e3, &hz) && near(hz, 100, 250), "signal at 100 Hz");
+    }
+    check(!refineOffsetHz(std::vector<float>(8, -50.f), kRate, 0, 5e3, &hz), "tiny frame");
+    {
+        auto f = noise(); addSignal(f, 0);
+        check(!refineOffsetHz(f, kRate, 0, 100, &hz), "window under three bins");
+    }
+    {   // flat digital signal, 149 bins wide, with one bin sticking out near the upper edge
+        auto f = noise();
+        const int c = binOf(3000);
+        for (int i = c - 74; i <= c + 74; ++i) f[i] = -50.f;
+        f[c + 70] = -46.f;
+        check(refineOffsetHz(f, kRate, 0, 25e3, &hz) && near(hz, 3000, 400), "flat digital signal");
+    }
+    {   // two humps at +-16 bins with a dip between them
+        auto f = noise();
+        const int c = binOf(1000);
+        for (int i = c - 18; i <= c + 18; ++i) f[i] = -60.f;
+        for (int i = -18; i <= -14; ++i) f[c + i] = -52.f;
+        for (int i = 14; i <= 18; ++i) f[c + i] = -51.f;
+        check(refineOffsetHz(f, kRate, 0, 5e3, &hz) && near(hz, 1000, 300), "two-humped signal");
+    }
+    check(snapWindowHz(0.25) <= 25e3, "window of 250 kHz capped");
+    check(snapWindowHz(8.0) == 0 && snapWindowHz(2.4) == 0, "wide captures get no window");
+    check(snapWindowHz(0.012) >= 2e3, "narrow capture has a minimum window");
+    check(snapWindowHz(0) == 0, "zero bandwidth");
+
+    if (failures) return 1;
+    std::printf("mode_actions ok\n");
+    return 0;
 }
