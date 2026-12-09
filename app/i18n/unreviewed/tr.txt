@@ -5048,3 +5048,7 @@ Removed from the mode list (the entry goes at the next start); the definition fi
 The definition is valid.
 The definition is valid, with warnings:
 Decode a recording with this definition, or a test signal made from it (random frame contents, with the noise and errors you set).
+Transverter offset
+The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.
+radio transmits at %.6f MHz
+The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.

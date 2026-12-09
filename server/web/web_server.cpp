@@ -187,6 +187,7 @@ struct WebServer::Impl {
 
     struct Req {
         std::string method, path, query, version, body;
+        std::string early;   // bytes that arrived with the request, past its body (a WebSocket client's first frames)
         std::map<std::string, std::string> h;
         std::string peer;   // the listener's address (X-Forwarded-For when trusted)
         bool loopbackPeer = false;
@@ -276,7 +277,7 @@ struct WebServer::Impl {
             if (k <= 0) return false;
             r.body.append(b, (size_t)k);
         }
-        if (r.body.size() > len) r.body.resize(len);
+        if (r.body.size() > len) { r.early = r.body.substr(len); r.body.resize(len); }
         return true;
     }
 
@@ -320,7 +321,8 @@ struct WebServer::Impl {
         auto closeWith = [&](int code, const std::string& why) { io.sendAll(wsCloseFrame(code, why)); };
         auto errMsg = [](const std::string& code, const std::string& why) { return "{\"type\":\"error\",\"code\":\"" + jsonEsc(code) + "\",\"message\":\"" + jsonEsc(why) + "\"}"; };
 
-        std::string in;
+        std::string in = r.early;
+        bool buffered = !in.empty();   // parse these before waiting for the socket
         int id = 0;
         double tokens = cfg.msgBurst, lastRefill = wallSeconds(), lastRx = wallSeconds(), lastPing = wallSeconds();
         std::vector<double> violations;
@@ -344,11 +346,14 @@ struct WebServer::Impl {
                     break;
                 }
             }
-            if (!io.readable(id ? 15 : 50)) continue;
-            char b[4096];
-            const long long k = io.recv(b, sizeof b);
-            if (k <= 0) break;
-            in.append(b, (size_t)k);
+            if (!buffered) {
+                if (!io.readable(id ? 15 : 50)) continue;
+                char b[4096];
+                const long long k = io.recv(b, sizeof b);
+                if (k <= 0) break;
+                in.append(b, (size_t)k);
+            }
+            buffered = false;
             if (in.size() > 2 * kMaxClientMsg + 64) { closeWith(1009, "too much data"); break; }
             while (!closing) {
                 WsIn f = wsParse(in, kMaxClientMsg);

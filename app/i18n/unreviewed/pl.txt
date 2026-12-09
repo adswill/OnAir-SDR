@@ -1373,3 +1373,7 @@ step dB	krok dB
 Steps to the target power	Kroki do docelowej mocy
 Set the level for each step with "Set the level for this power" and watch the SWR.	Ustaw poziom dla każdego kroku przyciskiem „Ustaw poziom dla tej mocy” i obserwuj SWR.
 SWR you measured	Zmierzony SWR
+Transverter offset
+The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.
+radio transmits at %.6f MHz
+The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.

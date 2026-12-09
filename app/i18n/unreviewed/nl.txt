@@ -2729,3 +2729,7 @@ Moves every level up or down the colour scale (double click: 0)
 Spreads the levels apart (above 1) or together (below 1) around the middle (double click: 1)
 Gamma
 Colour intensity
+Transverter offset
+The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.
+radio transmits at %.6f MHz
+The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.

@@ -27,7 +27,8 @@ namespace atsc3 {
 
 namespace {
 
-constexpr float kLlrLimit = 20.f;
+constexpr int kMaxBlocks = 16;   // per decodeBatch call
+static_assert(Ldpc::kBatch == kMaxBlocks, "the batch decoder takes as many words as decodeBatch");
 
 // Table 6.8 and 6.9: block interleaver type (0 = A, 1 = B), rates 2/15 .. 13/15
 const char* kTypes64[6] = {"AAAAAAAAAAAA", "AAABAABBAAAA", "AAAAABABBAAB", "AAABBBBABBAB", "AAABABABBBAA", "AAAAABAAAAAA"};
@@ -81,75 +82,73 @@ std::vector<int> parityMap(const Ldpc& c) {   // u(K + 360 t + s) = lambda(K + Q
     return m;
 }
 
+// Max-log soft bits for constellations of up to 256 points. kLanes cells are measured side by side, so every inner loop is element by element
+// and the compiler vectorises it.
+constexpr int kLanes = 8;
 
-// Max-log LLRs of the cells of a block for constellations up to 256 points: the squared distance to every point, then the nearest point with
-// the bit at 0 and at 1 for each bit. Written so that the compiler vectorises the distance and the minimum loops.
+DECT2_SIMD_BODY void minInto(float* a, const float* b) {
+    for (int l = 0; l < kLanes; l++) a[l] = b[l] < a[l] ? b[l] : a[l];
+}
+
+// d[i] is the squared distance to the point (or group of points) with label i, 2^bits entries; destroyed. For each label bit, most significant
+// first: the best of either half gives the soft bit, then the two halves are merged, which removes that bit from the label.
+DECT2_SIMD_BODY void labelBits(float (*d)[kLanes], int bits, int firstBit, int eta, int cell, int count, float invNv, const int* perm, float* llr) {
+    for (int k = 0; k < bits; k++) {
+        const int h = 1 << (bits - 1 - k);
+        float zero[kLanes], one[kLanes];
+        for (int l = 0; l < kLanes; l++) { zero[l] = d[0][l]; one[l] = d[h][l]; }
+        for (int i = 1; i < h; i++) { minInto(zero, d[i]); minInto(one, d[h + i]); }
+        for (int l = 0; l < count; l++) llr[perm[(cell + l) * eta + firstBit + k]] = (one[l] - zero[l]) * invNv;
+        for (int i = 0; i < h; i++) minInto(d[i], d[h + i]);
+    }
+}
+
 DECT2_SIMD_BODY void llrCellsBody(const float* pr, const float* pi, int eta, const cf32* cells, int nc, float invNv, const int* perm, float* llr) {
     const int M = 1 << eta;
-    float d[256];
-    for (int s = 0; s < nc; s++) {
-        const float cr = cells[s].real(), ci = cells[s].imag();
-        for (int m = 0; m < M; m++) { const float a = cr - pr[m], b = ci - pi[m]; d[m] = a * a + b * b; }
-        for (int k = 0; k < eta; k++) {
-            const int blk = M >> (k + 1);   // labels with bit k at 0 and at 1 alternate in runs of this length
-            float m0 = 1e30f, m1 = 1e30f;
-            if (blk >= 8) {
-                float v0[8], v1[8];
-                for (int j = 0; j < 8; j++) v0[j] = v1[j] = 1e30f;
-                for (int base = 0; base < M; base += 2 * blk) {
-                    for (int i = 0; i < blk; i += 8)
-                        for (int j = 0; j < 8; j++) { v0[j] = std::min(v0[j], d[base + i + j]); v1[j] = std::min(v1[j], d[base + blk + i + j]); }
-                }
-                for (int j = 0; j < 8; j++) { m0 = std::min(m0, v0[j]); m1 = std::min(m1, v1[j]); }
-            } else {
-                for (int base = 0; base < M; base += 2 * blk)
-                    for (int i = 0; i < blk; i++) { m0 = std::min(m0, d[base + i]); m1 = std::min(m1, d[base + blk + i]); }
+    float d[256][kLanes];
+    for (int s = 0; s < nc; s += kLanes) {
+        const int count = nc - s < kLanes ? nc - s : kLanes;
+        float x[kLanes] = {}, y[kLanes] = {};
+        for (int l = 0; l < count; l++) { x[l] = cells[s + l].real(); y[l] = cells[s + l].imag(); }
+        for (int i = 0; i < M; i++)
+            for (int l = 0; l < kLanes; l++) {
+                const float u = x[l] - pr[i], v = y[l] - pi[i];
+                d[i][l] = u * u + v * v;
             }
-            llr[perm[s * eta + k]] = (m1 - m0) * invNv;
-        }
+        labelBits(d, eta, 0, eta, s, count, invNv, perm, llr);
     }
 }
 DECT2_AVX2_DISPATCH(void, llrCells, (const float* pr, const float* pi, int eta, const cf32* cells, int nc, float invNv, const int* perm, float* llr), (pr, pi, eta, cells, nc, invNv, perm, llr))
-
-// The same for constellations built from one quadrant (labels: the two top bits say which quadrant, the rest which point of it, w -> -conj(w) ->
-// conj(w) -> -w): the cell is folded into the first quadrant and only the 2^(eta-2) points of that quadrant are measured. The bits of the point
-// come from the nearest points of the bit's two classes inside the quadrant; the two quadrant bits (sign of the imaginary and of the real part)
-// from the nearest point of the quadrant and of its mirror image across the axis in question. Points of the quadrant across both axes are
-// ignored: they are never nearer than the mirror image across one axis.
+// The same when the points are a first quadrant w and its mirror images -conj(w), conj(w), -w: the cell is folded into the first quadrant and
+// only the 2^(eta-2) points there are measured. y0 says that the imaginary part is negative and y1 the real part, so each of those compares the
+// best point with the best one mirrored across the matching axis; the other bits do not depend on the quadrant.
 DECT2_SIMD_BODY void llrCellsQuadBody(const float* qa, const float* qb, int eta, const cf32* cells, int nc, float invNv, const int* perm, float* llr) {
     const int B = 1 << (eta - 2);
-    float d0[64], d1[64], d2[64];
-    for (int s = 0; s < nc; s++) {
-        const float cr = cells[s].real(), ci = cells[s].imag();
-        const float ar = cr < 0 ? -cr : cr, ai = ci < 0 ? -ci : ci;
+    float d[64][kLanes];
+    for (int s = 0; s < nc; s += kLanes) {
+        const int count = nc - s < kLanes ? nc - s : kLanes;
+        float x[kLanes] = {}, y[kLanes] = {};
+        for (int l = 0; l < count; l++) { x[l] = std::fabs(cells[s + l].real()); y[l] = std::fabs(cells[s + l].imag()); }
+        float best[kLanes], overReal[kLanes], overImag[kLanes];   // overReal: mirrored across the real axis (imaginary part negated)
+        for (int l = 0; l < kLanes; l++) best[l] = overReal[l] = overImag[l] = 1e30f;
         for (int i = 0; i < B; i++) {
-            const float dr = ar - qa[i], dR = ar + qa[i], di = ai - qb[i], dI = ai + qb[i];
-            d0[i] = dr * dr + di * di;
-            d1[i] = dR * dR + di * di;   // mirror image across the imaginary axis (real part flipped)
-            d2[i] = dr * dr + dI * dI;   // across the real axis
-        }
-        float own = 1e30f, flipRe = 1e30f, flipIm = 1e30f;
-        for (int i = 0; i < B; i++) { own = std::min(own, d0[i]); flipRe = std::min(flipRe, d1[i]); flipIm = std::min(flipIm, d2[i]); }
-        // y0: sign of the imaginary part (1 = negative), y1: of the real part
-        const float l0 = ci < 0 ? (own - flipIm) : (flipIm - own), l1 = cr < 0 ? (own - flipRe) : (flipRe - own);
-        llr[perm[s * eta + 0]] = l0 * invNv;
-        llr[perm[s * eta + 1]] = l1 * invNv;
-        for (int k = 2; k < eta; k++) {
-            const int blk = B >> (k - 1);   // points whose bit k is 0 and 1 alternate in runs of this length
-            float m0 = 1e30f, m1 = 1e30f;
-            if (blk >= 8) {
-                float v0[8], v1[8];
-                for (int j = 0; j < 8; j++) v0[j] = v1[j] = 1e30f;
-                for (int base = 0; base < B; base += 2 * blk)
-                    for (int i = 0; i < blk; i += 8)
-                        for (int j = 0; j < 8; j++) { v0[j] = std::min(v0[j], d0[base + i + j]); v1[j] = std::min(v1[j], d0[base + blk + i + j]); }
-                for (int j = 0; j < 8; j++) { m0 = std::min(m0, v0[j]); m1 = std::min(m1, v1[j]); }
-            } else {
-                for (int base = 0; base < B; base += 2 * blk)
-                    for (int i = 0; i < blk; i++) { m0 = std::min(m0, d0[base + i]); m1 = std::min(m1, d0[base + blk + i]); }
+            float mr[kLanes], mi[kLanes];
+            for (int l = 0; l < kLanes; l++) {
+                const float u = x[l] - qa[i], v = y[l] - qb[i], um = x[l] + qa[i], vm = y[l] + qb[i];
+                d[i][l] = u * u + v * v;
+                mr[l] = u * u + vm * vm;
+                mi[l] = um * um + v * v;
             }
-            llr[perm[s * eta + k]] = (m1 - m0) * invNv;
+            minInto(best, d[i]);
+            minInto(overReal, mr);
+            minInto(overImag, mi);
         }
+        for (int l = 0; l < count; l++) {
+            const float g0 = (overReal[l] - best[l]) * invNv, g1 = (overImag[l] - best[l]) * invNv;
+            llr[perm[(s + l) * eta]] = cells[s + l].imag() < 0 ? -g0 : g0;
+            llr[perm[(s + l) * eta + 1]] = cells[s + l].real() < 0 ? -g1 : g1;
+        }
+        labelBits(d, eta - 2, 2, eta, s, count, invNv, perm, llr);
     }
 }
 DECT2_AVX2_DISPATCH(void, llrCellsQuad, (const float* qa, const float* qb, int eta, const cf32* cells, int nc, float invNv, const int* perm, float* llr), (qa, qb, eta, cells, nc, invNv, perm, llr))
@@ -211,14 +210,16 @@ Bicm::Bicm(const BicmConfig& c) : cfg_(c) {
         DIAG_DEBUG_EVERY(709268, 10.0, "No ATSC 3.0 constellation exists for %d bits per cell at rate %d/15, so its PLP cannot be decoded.", eta, c.rate15);
         return;
     }
-    if (eta >= 2 && eta <= 8) {   // one quadrant and its reflections?
+    if (eta <= 8) {
         const int B = 1 << (eta - 2);
-        bool q = true;
-        for (int i = 0; i < B && q; i++) {
-            const cf32 w = points_[(size_t)i];
-            q = w.real() > 0 && w.imag() > 0 && std::abs(points_[(size_t)(B + i)] - (-std::conj(w))) < 1e-6f && std::abs(points_[(size_t)(2 * B + i)] - std::conj(w)) < 1e-6f && std::abs(points_[(size_t)(3 * B + i)] + w) < 1e-6f;
+        const auto same = [](cf32 a, cf32 b) { return std::abs(a - b) <= 1e-6f; };
+        quad_ = true;
+        for (int i = 0; i < B && quad_; i++) {
+            const cf32 w = points_[i];
+            quad_ = w.real() > 0 && w.imag() > 0 && same(points_[B + i], -std::conj(w)) && same(points_[2 * B + i], std::conj(w)) && same(points_[3 * B + i], -w);
         }
-        if (q) { quad_ = true; for (int i = 0; i < B; i++) { qa_.push_back(points_[(size_t)i].real()); qb_.push_back(points_[(size_t)i].imag()); } }
+        if (quad_)
+            for (int i = 0; i < B; i++) { qa_.push_back(points_[i].real()); qb_.push_back(points_[i].imag()); }
     }
     int type = blockInterleaverType(n, eta, c.rate15);
     const unsigned short* pi = groupPermutation(n, eta, c.rate15);
@@ -263,12 +264,14 @@ void Bicm::llrs(const cf32* cells, float noiseVar, std::vector<float>& llr, cons
     DECT2_STAGE("a3.demap");
     const int eta = cfg_.bitsPerCell, nc = this->cells(), M = 1 << eta;
     const float nv = std::max(noiseVar, 1e-5f);
-    llr.assign((size_t)cfg_.nInner, 0.f);
+    llr.resize((size_t)cfg_.nInner);
     if (eta <= 8) {
-        std::vector<float> pr((size_t)M), pi((size_t)M);
-        for (int m = 0; m < M; m++) { pr[(size_t)m] = points_[(size_t)m].real(); pi[(size_t)m] = points_[(size_t)m].imag(); }
         if (quad_) llrCellsQuad(qa_.data(), qb_.data(), eta, cells, nc, 1.f / nv, perm_.data(), llr.data());
-        else llrCells(pr.data(), pi.data(), eta, cells, nc, 1.f / nv, perm_.data(), llr.data());
+        else {
+            std::vector<float> pr((size_t)M), pi((size_t)M);
+            for (int i = 0; i < M; i++) { pr[(size_t)i] = points_[(size_t)i].real(); pi[(size_t)i] = points_[(size_t)i].imag(); }
+            llrCells(pr.data(), pi.data(), eta, cells, nc, 1.f / nv, perm_.data(), llr.data());
+        }
     } else {
         // separable: one dimension at a time over the 2^(eta/2) levels of that dimension
         const int half = eta / 2, L = 1 << half;
@@ -306,9 +309,8 @@ void Bicm::llrs(const cf32* cells, float noiseVar, std::vector<float>& llr, cons
     }
     // the channel state of each cell: a cell in a fade carries less, one on a strong carrier more (the soft bits of noise noiseVar / w)
     if (w) for (int s = 0; s < nc; s++) { const float g = w[s]; if (g == 1.f) continue; for (int k = 0; k < eta; k++) llr[(size_t)perm_[(size_t)(s * eta + k)]] *= g; }
-    // a few confidently wrong values (a cell the equaliser got wrong, noise the estimate left out) are as strong as many right ones for the min-sum
-    // decoder and keep it from converging although the rest is clean: no value counts for more than this
-    for (auto& v : llr) v = std::max(-kLlrLimit, std::min(kLlrLimit, v));
+    // a few soft bits that are very sure and wrong can stop min-sum from converging, so none is allowed to be that sure
+    for (float& v : llr) v = std::min(20.f, std::max(-20.f, v));
 }
 
 bool Bicm::finish(const std::vector<uint8_t>& hard, std::vector<uint8_t>& payload) const {
@@ -337,8 +339,8 @@ bool Bicm::finish(const std::vector<uint8_t>& hard, std::vector<uint8_t>& payloa
 bool Bicm::decode(const cf32* cells, float noiseVar, std::vector<uint8_t>& payload, int* iters) const {
     if (!ok_) return false;
     std::vector<float> llr;
-    llrs(cells, noiseVar, llr);
     std::vector<uint8_t> hard;
+    llrs(cells, noiseVar, llr);
     if (!decodeLlr(llr, hard, iters)) {
         DIAG_DEBUG_EVERY(929266, 5.0, "An ATSC 3.0 FEC block did not converge in LDPC decoding (rate %d/15), so the block is lost.", cfg_.rate15);
         return false;
@@ -366,9 +368,10 @@ void Bicm::decodeBatch(const std::vector<const cf32*>& cells, float noiseVar, st
                        const std::vector<const float*>* weights) const {
     const int nb = (int)cells.size();
     auto wOf = [&](int b) -> const float* { return weights && (size_t)b < weights->size() ? (*weights)[(size_t)b] : nullptr; };
-    payload.assign((size_t)nb, std::vector<uint8_t>());
+    payload.assign((size_t)nb, {});
     ok.assign((size_t)nb, 0);
-    if (!ok_ || nb == 0 || nb > Ldpc::kBatch) return;
+    if (!ok_ || nb == 0 || nb > kMaxBlocks) return;
+    const size_t n = (size_t)cfg_.nInner;
     if (const dect2::LdpcCode* qc = qcCode(cfg_.nInner, cfg_.rate15)) {
         // Type B: on the GPU in one batch when it is on and worth it (gpu_policy.h; the words it fails on go to the CPU decoder below), else word by word
         // on the quasi-cyclic decoder (decodeLlr)
@@ -388,125 +391,111 @@ void Bicm::decodeBatch(const std::vector<const cf32*>& cells, float noiseVar, st
             }
             std::vector<int> it((size_t)nb);
             gHard.resize((size_t)nb * (size_t)cfg_.nInner); gOk.resize((size_t)nb);
-            // A word that cannot decode (a weak signal, a damaged frame) holds its whole batch for all 50 iterations, and one GPU serves every
-            // PLP and frame: on a weak 256QAM 11/15 PLP those words were 70 % of the GPU's work and kept the receiver behind real time. Such a
-            // word is abandoned after iteration 8 with more than half of its checks failing, or after 20 with more than a quarter (a 40 s
-            // capture: 4 more failed words of 18800 that decoded, peak load 1.58 -> 0.51 of real time).
-            static const int kGiveUp[4] = {8, 2, 20, 4};
-            if (!all.empty() && GpuLdpc::instance().decode(*qc, all.data(), nb, 50, gHard.data(), gOk.data(), it.data(), qcAlpha(cfg_.nInner, cfg_.rate15), true, kGiveUp)) gpupol::reportGpu(gpupol::Atsc3, true);
+            // give up on a word with more than 1/2 of its checks failing after 8 iterations, or more than 1/4 after 20
+            static const int giveUp[4] = {8, 2, 20, 4};
+            bool ran = false;
+            if (!all.empty()) {
+                DECT2_STAGE("a3.ldpc");
+                ran = GpuLdpc::instance().decode(*qc, all.data(), nb, 50, gHard.data(), gOk.data(), it.data(), qcAlpha(cfg_.nInner, cfg_.rate15), true, giveUp);
+            }
+            if (ran) gpupol::reportGpu(gpupol::Atsc3, true);
             else {
                 gOk.clear();
                 gpupol::reportGpu(gpupol::Atsc3, false);
                 DIAG_DEBUG_EVERY(998925, 10.0, "The GPU LDPC decoder refused a batch of %d ATSC 3.0 FEC blocks, so the CPU decodes them instead.", nb);
             }
         } else gpupol::reportGpu(gpupol::Atsc3, false);
-        int decoded = 0;
-        if (!gOk.empty())
-            for (int b = 0; b < nb; b++) {
-                if (!gOk[(size_t)b]) continue;
+        const bool gpuRan = !gOk.empty();
+        for (int b = 0; gpuRan && b < nb; b++) {
+            if (gOk[(size_t)b]) {
                 hard.assign(gHard.begin() + (size_t)b * (size_t)cfg_.nInner, gHard.begin() + (size_t)(b + 1) * (size_t)cfg_.nInner);
-                if (finish(hard, payload[(size_t)b])) { ok[(size_t)b] = 1; decoded++; }
-            }
-        // A GPU kernel with the two-minimum correction runs the arithmetic of the CPU decoder (decodeFast, the same normalisation and 50 iterations):
-        // a word it failed on fails again on the CPU, after 25 to 75 ms that a 256QAM PLP on a weak signal cannot spare (the receiver falls behind
-        // the samples and loses the frames that would have decoded). Only a batch the GPU did not run goes to the CPU.
-        if (!gOk.empty() && GpuLdpc::instance().boxCorrKernels()) return;
-        // The CPU decoder where the machine has AVX2: the words still open (a batch the GPU did not take, or the words a GPU kernel without
-        // the correction left) at once, a word to each int16 lane of a vector (atsc3_ldpc_q16.c). A word with more than 36 % of its
-        // checks still failing after 8 sweeps is given up there: noise, or a damaged block. DECT2_ATSC3_NOQ16=1 turns the lanes off;
-        // without AVX2 the kernel returns an error; in both cases the words are decoded one by one below, as before.
-        static const bool noQ16 = getenv("DECT2_ATSC3_NOQ16") != nullptr;
-        if (!noQ16 && dect2_ldpc_q16_available()) {
-            DECT2_STAGE("a3.ldpc");
-            const std::vector<int>& cptr = qc->chkStart();
-            const std::vector<int>& cidx = qc->chkVar();
-            const int n = cfg_.nInner, nc = (int)cptr.size() - 1;
-            std::vector<int> open;
-            for (int b = 0; b < nb; b++) if (!ok[(size_t)b]) open.push_back(b);
-            const int no = (int)open.size();
-            std::vector<float> all((size_t)no * (size_t)n);
-            double sum = 0;
-            bool sized = nc > 0 && !cidx.empty() && no > 0;
-            for (int i = 0; i < no && sized; i++) {
-                llrs(cells[(size_t)open[(size_t)i]], noiseVar, llr, wOf(open[(size_t)i]));
-                if (llr.size() != (size_t)n) { sized = false; break; }
-                std::copy(llr.begin(), llr.end(), all.begin() + (size_t)i * (size_t)n);
-                for (float v : llr) sum += std::fabs(v);
-            }
-            const double mean = sized ? sum / ((double)no * n) : 0;
-            if (mean > 0) {
-                const int nedges = cptr[(size_t)nc];
-                std::vector<int16_t> work((size_t)n * 16 + (size_t)nc * 48 + (size_t)nedges);
-                std::vector<int32_t> its((size_t)no), bad((size_t)no);
-                std::vector<uint8_t> qHard((size_t)no * (size_t)n), qOk((size_t)no, 0);
-                const float scale = (float)(1024.0 / mean);
-                const int abortT = (int)std::lround(0.36 * nc);
-                const int rc = dect2_ldpc_layered_q16(all.data(), no, n, nc, nedges, cptr.data(), cidx.data(), 50, qcAlpha(n, cfg_.rate15), scale, 1,
-                                                8, abortT, 0, qHard.data(), qOk.data(), its.data(), bad.data(), work.data());
-                for (int i = 0; i < no && rc == 0; i++) {
-                    if (!qOk[(size_t)i]) continue;
-                    const int b = open[(size_t)i];
-                    hard.assign(qHard.begin() + (size_t)i * (size_t)n, qHard.begin() + (size_t)(i + 1) * (size_t)n);
-                    if (finish(hard, payload[(size_t)b])) { ok[(size_t)b] = 1; decoded++; }
-                }
-                // What the lanes leave open is not tried word by word: measured on 90 s of a multiplex with a 256QAM 11/15 PLP near its
-                // threshold, the word-by-word decoder took 1926 of those words, spent half of all the decoding time on them and brought
-                // home one (a second pass of the lanes with the normalisation at 0.9: one as well). On 60 s of it, CPU only, 4063 of
-                // 42401 blocks fail with the lanes and 4168 without them.
-                if (rc == 0) return;
+                ok[(size_t)b] = finish(hard, payload[(size_t)b]);
             }
         }
-        // A word the CPU decoder fails on costs it all 50 iterations (50 to 75 ms for a 64800 bit word). When it has failed on more than a quarter
-        // of a full batch and no word of the batch decoded, it is a damaged frame or a signal below the threshold: as on the Type A path below, the
-        // rest of the batch is not tried, or the whole receiver waits for seconds and falls behind the samples. Counted on the CPU decoder, not on
-        // the GPU: a GPU kernel without the two-minimum correction failed near the threshold of 256QAM 11/15 on almost every word that the CPU
-        // then decoded (that is the batch the GPU did not run now, above). A batch
-        // in which words decode (a weak signal, not a hopeless one) and a short batch (the end of a frame) are decoded in full. The words are tried
-        // spread over the batch (bit-reversed order), so a gap that damages the first few blocks does not decide for the clean ones after it.
-        static_assert(Ldpc::kBatch == 16, "the order below is for batches of 16");
-        static const int kOrder[16] = {0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15};
-        int failed = 0;
-        for (int i = 0; i < Ldpc::kBatch && (decoded > 0 || failed * 4 <= Ldpc::kBatch); i++) {
-            const int b = kOrder[i];
+        // a GPU with the same check rule has already done what the CPU would: its failures stay failed
+        if (gpuRan && GpuLdpc::instance().boxCorrKernels()) return;
+
+        // 16 words side by side in 16-bit integers, where the processor can
+        static const bool noQ16 = getenv("DECT2_ATSC3_NOQ16") != nullptr;
+        if (!noQ16 && dect2_ldpc_q16_available()) {
+            std::vector<int> open;
+            for (int b = 0; b < nb; b++)
+                if (!ok[(size_t)b]) open.push_back(b);
+            if (open.empty()) return;
+            std::vector<float> all(open.size() * n);
+            double sum = 0;
+            for (size_t j = 0; j < open.size(); j++) {
+                llrs(cells[(size_t)open[j]], noiseVar, llr, wOf(open[j]));
+                std::copy(llr.begin(), llr.end(), all.begin() + j * n);
+                for (float v : llr) sum += std::fabs(v);
+            }
+            const float mean = (float)(sum / (double)all.size());
+            if (mean > 0) {
+                const std::vector<int>& start = qc->chkStart();
+                const std::vector<int>& var = qc->chkVar();
+                const int nc = (int)start.size() - 1, edges = start.back();
+                std::vector<uint8_t> bits(all.size()), conv(open.size());
+                std::vector<int32_t> its(open.size()), bad(open.size());
+                std::vector<int16_t> work(n * 16 + (size_t)nc * 48 + (size_t)edges);
+                int32_t err;
+                {
+                    DECT2_STAGE("a3.ldpc");
+                    err = dect2_ldpc_layered_q16(all.data(), (int32_t)open.size(), cfg_.nInner, nc, edges, start.data(), var.data(), 50,
+                                                 qcAlpha(cfg_.nInner, cfg_.rate15), 1024.f / mean, 1, 8, (int32_t)std::lround(0.36 * nc), 0,
+                                                 bits.data(), conv.data(), its.data(), bad.data(), work.data());
+                }
+                if (err == 0) {
+                    for (size_t j = 0; j < open.size(); j++) {
+                        if (!conv[j]) continue;
+                        hard.assign(bits.begin() + j * n, bits.begin() + (j + 1) * n);
+                        ok[(size_t)open[j]] = finish(hard, payload[(size_t)open[j]]);
+                    }
+                    return;
+                }
+            }
+        }
+
+        // word by word, in an order that samples the whole batch early (0, 8, 4, 12, ...). When more than a quarter of 16 words have failed and
+        // not one has decoded, the batch is hopeless and the rest is not tried.
+        bool any = std::find(ok.begin(), ok.end(), (char)1) != ok.end();
+        int failures = 0;
+        for (int i = 0; i < kMaxBlocks && (any || failures * 4 <= kMaxBlocks); i++) {
+            const int b = ((i & 1) << 3) | ((i & 2) << 1) | ((i & 4) >> 1) | ((i & 8) >> 3);
             if (b >= nb || ok[(size_t)b]) continue;
             llrs(cells[(size_t)b], noiseVar, llr, wOf(b));   // the CPU decoder: no GPU, or the GPU did not converge on this word (it also has the 8-bit first pass)
             ok[(size_t)b] = decodeLlr(llr, hard) && finish(hard, payload[(size_t)b]);
-            decoded += ok[(size_t)b];
-            failed += !ok[(size_t)b];
+            if (ok[(size_t)b]) any = true;
+            else failures++;
         }
         return;
     }
-    std::vector<std::vector<int8_t>> q((size_t)nb);
-    std::vector<const int8_t*> ptr((size_t)nb);
+    // Type A: all words at once in 8 bits. Steps of 1/2 of an LLR: steps of 1 cost 1 to 1.5 dB.
     std::vector<float> llr;
+    std::vector<int8_t> q((size_t)nb * n);
+    std::vector<const int8_t*> in((size_t)nb);
     for (int b = 0; b < nb; b++) {
         llrs(cells[(size_t)b], noiseVar, llr, wOf(b));
-        q[(size_t)b].resize(llr.size());
-        for (size_t i = 0; i < llr.size(); i++) q[(size_t)b][i] = (int8_t)std::max(-31L, std::min(31L, std::lround(2.0f * llr[i])));
-        ptr[(size_t)b] = q[(size_t)b].data();
+        int8_t* out = q.data() + (size_t)b * n;
+        for (size_t i = 0; i < n; i++) out[i] = (int8_t)std::lround(std::min(31.f, std::max(-31.f, 2.f * llr[i])));
+        in[(size_t)b] = out;
     }
     std::vector<std::vector<uint8_t>> hard;
     std::vector<char> good;
-    const Ldpc& code = ldpcCode(cfg_.nInner, cfg_.rate15);
-    // The values are the LLRs in steps of 1/2, limited to +-31. In steps of 1 (the LLRs rounded to integers) the soft bits near the threshold of
-    // these low rates are mostly 0 and +-1 (QPSK 3/15 at -4 dB: a mean |LLR| of 0.75), the decoder's offset of 1 wiped out its messages and every
-    // block of the batch failed, so the float decoder below was not tried either: 1 to 1.5 dB lost on every Type A code (64800 rate 3/15 QPSK:
-    // the float decoder 16 of 16 blocks at -4 dB, this path 0 of 16 until -2.5 dB). In steps of 1/2 it decodes within 0.5 dB of the float decoder
-    // on every Type A code (and 16QAM), with no failures at 12 and 25 dB. 40 iterations: a batch stops as soon as all its words pass, so a clean
-    // one costs no more.
-    { DECT2_STAGE("a3.ldpc"); code.decodeBatch(ptr, 40, hard, good); }
-    // A block the 8-bit decoder gave up on may still decode with the float one (60 iterations). When most blocks of the batch fail it is a damaged
-    // frame (a gap in the samples): the float decoder would spend about 150 ms on each and keep the whole receiver waiting for many seconds.
-    int failed = 0;
-    for (int b = 0; b < nb; b++) failed += !good[(size_t)b];
-    const bool retry = failed * 4 <= nb;
-    for (int b = 0; b < nb; b++) {
-        if (!good[(size_t)b] && retry) {   // the 8-bit decoder gave up: the float one has the whole 60 iterations
-            llrs(cells[(size_t)b], noiseVar, llr, wOf(b));   // with the channel-state weights, as in the first pass
+    {
+        DECT2_STAGE("a3.ldpc");
+        ldpcCode(cfg_.nInner, cfg_.rate15).decodeBatch(in, 40, hard, good);
+    }
+    // a few failures get a second try in float; many of them mean a signal too weak for that to help
+    const int failed = (int)std::count(good.begin(), good.end(), (char)0);
+    if (failed * 4 <= nb) {
+        for (int b = 0; b < nb; b++) {
+            if (good[(size_t)b]) continue;
+            llrs(cells[(size_t)b], noiseVar, llr, wOf(b));
             good[(size_t)b] = decodeLlr(llr, hard[(size_t)b]);
         }
-        ok[(size_t)b] = good[(size_t)b] && finish(hard[(size_t)b], payload[(size_t)b]);
     }
+    for (int b = 0; b < nb; b++)
+        if (good[(size_t)b]) ok[(size_t)b] = finish(hard[(size_t)b], payload[(size_t)b]);
 }
 
 } // namespace atsc3

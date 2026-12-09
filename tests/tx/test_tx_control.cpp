@@ -164,6 +164,21 @@ static void plutoUsrpSoapyChecks() {
     }
 }
 
+// ---- transverter offset --------------------------------------------------------------------------------------------------------------------
+static void transverterChecks() {
+    const struct { double airMhz, offMhz, radioMhz; } c[] = {{2405.250, 1968.000, 437.250}, {10494.250, 10057.500, 436.750}, {437.250, 0, 437.250}, {144.0, 200.0, -56.0}};
+    for (const auto& v : c) {
+        TxTune t = tune(v.airMhz * 1e6, 2e6, 0);
+        txApplyTransverter(t, v.offMhz * 1e6);
+        CHECK(near(txRadioHz(t), v.radioMhz * 1e6, 0.5), "transverter %g - %g: radio %.1f", v.airMhz, v.offMhz, txRadioHz(t));
+        CHECK(t.centerHz == v.airMhz * 1e6, "the on-air frequency changed");
+    }
+    TxTune t = tune(2405.25e6, 2e6, 0);
+    t.offsetHz = 1000;   // the radio's own correction stays
+    txApplyTransverter(t, 1968e6);
+    CHECK(near(txRadioHz(t), 437.251e6, 0.5), "transverter with a frequency offset: %.1f", txRadioHz(t));
+}
+
 // ---- calibration ---------------------------------------------------------------------------------------------------------------------------
 static void calibrationChecks() {
     TxCalibration c;
@@ -386,6 +401,7 @@ int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     hackrfChecks();
     plutoUsrpSoapyChecks();
+    transverterChecks();
     calibrationChecks();
     iqChecks();
     timeoutChecks();

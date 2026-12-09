@@ -23,16 +23,15 @@ constexpr int kZcRoot = 137;             // major version 0
 constexpr int kSeeds[8] = {0x019D, 0x00ED, 0x01E8, 0x00E8, 0x00FB, 0x0021, 0x0054, 0x00EC};
 constexpr int kMaxSymbols = 8;
 
-// Pseudo-noise bits of A/321 5.2.2: 16-bit shift register, polynomial x^16 + x^15 + x^14 + x + 1, output taken before the first clock. The
-// taps (g0, g1, g14, g15) are summed into the input of the register as it shifts right (a Fibonacci register: checked against a recording of a
-// DekTec modulator, a Galois register with the same polynomial gives another sequence).
+// The PN sequence of A/321 5.2.2, x^16 + x^15 + x^14 + x + 1 as a Fibonacci register: the output is bit 0, the register moves towards bit 0 and
+// the sum of bits 0, 1, 14 and 15 enters at bit 15. This matches a hardware modulator; the Galois form of the polynomial gives another sequence.
 std::vector<uint8_t> pnBits(int seed, int count) {
     std::vector<uint8_t> p(count);
     unsigned r = (unsigned)seed & 0xFFFF;
     for (int i = 0; i < count; i++) {
         p[i] = r & 1;
-        const unsigned fb = (r ^ (r >> 1) ^ (r >> 14) ^ (r >> 15)) & 1;
-        r = (r >> 1) | (fb << 15);
+        const unsigned in = (r ^ (r >> 1) ^ (r >> 14) ^ (r >> 15)) & 1;
+        r = (r >> 1) | (in << 15);
     }
     return p;
 }
@@ -133,31 +132,35 @@ std::vector<cf32> generateBootstrap(const Bootstrap& b) {
 }
 
 namespace {
-// The spectrum of the first bootstrap symbol of a seed, conjugated, for the correlation in blocks of F samples. It depends on nothing but the seed and
-// the block size, and the search asks for it for every hypothesis of every candidate: it is made once.
-struct SeedTemplate {
+
+// What the search correlates with: the conjugate spectrum of the first bootstrap symbol of one seed at one block size, and the symbol's energy.
+struct SeedRef {
     std::once_flag once;
-    std::vector<cf32> tf;
+    std::vector<cf32> spectrum;
     double energy = 0;
 };
 
-const SeedTemplate& seedTemplate(int seed, int F) {
-    static SeedTemplate cache[2][8];
-    SeedTemplate& t = cache[F > 32768 ? 1 : 0][seed];
-    std::call_once(t.once, [&] {
-        Fft fft(kN), big(F);
-        std::vector<cf32> X, sym((size_t)kBootstrapSymbolLen);
+constexpr int kBlockSmall = 32768, kBlockLarge = 65536;
+
+// built on first use and kept: eight seeds, two block sizes
+const SeedRef& seedRef(int seed, int block) {
+    static SeedRef cache[8][2];
+    SeedRef& r = cache[seed][block == kBlockLarge ? 1 : 0];
+    std::call_once(r.once, [&] {
+        std::vector<cf32> X;
         freqSymbol(pnBits(kSeeds[seed], (kMaxSymbols + 1) * kNh), 0, X);
-        const float sc = 1.f / std::sqrt((float)(kNzc - 1));
-        for (auto& v : X) v *= sc;
-        timeSymbol(fft, X, 0, false, true, sym.data());
-        t.tf.assign((size_t)F, cf32(0, 0));
-        for (int i = 0; i < kBootstrapSymbolLen; i++) { t.tf[(size_t)i] = sym[(size_t)i]; t.energy += std::norm(sym[(size_t)i]); }
-        big.forward(t.tf.data());
-        for (auto& v : t.tf) v = std::conj(v);
+        const float scale = 1.f / std::sqrt((float)(kNzc - 1));
+        for (auto& v : X) v *= scale;
+        Fft small(kN), big(block);
+        r.spectrum.assign((size_t)block, cf32(0, 0));
+        timeSymbol(small, X, 0, false, true, r.spectrum.data());
+        for (int i = 0; i < kBootstrapSymbolLen; i++) r.energy += std::norm(r.spectrum[(size_t)i]);
+        big.forward(r.spectrum.data());
+        for (auto& v : r.spectrum) v = std::conj(v);
     });
-    return t;
+    return r;
 }
+
 } // namespace
 
 Detection detectBootstrap(const cf32* x, size_t n, int seedOnly) {
@@ -166,12 +169,11 @@ Detection detectBootstrap(const cf32* x, size_t n, int seedOnly) {
     if (n < (size_t)4 * L) return d;
     Fft fft(kN);
     const int s0 = seedOnly >= 0 && seedOnly < 8 ? seedOnly : 0, s1 = seedOnly >= 0 && seedOnly < 8 ? seedOnly + 1 : 8;
-    // normalised correlation of the first symbol against every position (blocks with overlap, FFT based); a block as short as the data when it fits
-    const int F = n <= 32768 ? 32768 : 65536;
+    // correlation by overlap and save, with a smaller block for a short input
+    const int F = n <= (size_t)kBlockSmall ? kBlockSmall : kBlockLarge;
     Fft big(F);
-    std::vector<const SeedTemplate*> tpl(8, nullptr);
-    for (int s = s0; s < s1; s++) tpl[(size_t)s] = &seedTemplate(s, F);
-    const double Et = tpl[(size_t)s0]->energy;
+    const SeedRef* refs[8] = {};
+    for (int s = s0; s < s1; s++) refs[s] = &seedRef(s, F);
     std::vector<double> csum(n + 1, 0.0);
     for (size_t i = 0; i < n; i++) csum[i + 1] = csum[i] + std::norm(x[i]);
 
@@ -192,7 +194,8 @@ Detection detectBootstrap(const cf32* x, size_t n, int seedOnly) {
         for (size_t i = 0; i < m; i++) blk[i] = x[p0 + i];
         big.forward(blk.data());
         for (int s = s0; s < s1; s++) {
-            const cf32* tf = tpl[(size_t)s]->tf.data();
+            const cf32* tf = refs[s]->spectrum.data();
+            const double Et = refs[s]->energy;
             if (kX86) {
                 const float* a = reinterpret_cast<const float*>(blk.data());
                 const float* b = reinterpret_cast<const float*>(tf);
@@ -227,7 +230,7 @@ Detection detectBootstrap(const cf32* x, size_t n, int seedOnly) {
     d.info.minorVersion = bestSeed;
 
     // read the symbols: the cyclic shift of each is found by correlating its spectrum with the known one
-    const std::vector<std::vector<uint8_t>> pns{pnBits(kSeeds[bestSeed], (kMaxSymbols + 1) * kNh)};
+    const auto pn = pnBits(kSeeds[bestSeed], (kMaxSymbols + 1) * kNh);
     std::vector<cf32> X, Y(kN), Z(kN);
     float sc = 1.f / std::sqrt((float)(kNzc - 1));
     cf32 prevPeak(1, 0);
@@ -241,7 +244,7 @@ Detection detectBootstrap(const cf32* x, size_t n, int seedOnly) {
         size_t aStart = base + (s == 0 ? kLenC : 1024);
         for (int i = 0; i < kN; i++) Y[i] = x[aStart + i];
         fft.forward(Y.data());
-        freqSymbol(pns[0], s, X);
+        freqSymbol(pn, s, X);
         for (auto& v : X) v *= sc;
         for (int i = 0; i < kN; i++) Z[i] = Y[i] * std::conj(X[i]);
         fft.forward(Z.data());

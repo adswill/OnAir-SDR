@@ -125,35 +125,35 @@ off	desligado
 now	agora
 Listen	Ouvir
 Mute	Silenciar
-Unmute	Ativar o som
+Unmute	Ativar som
 Volume (shared with the other modes)	Volume (compartilhado com os outros modos)
 Light (dark on white)	Claro (escuro sobre branco)
 Sidebar	Barra lateral
 Scope	Osciloscópio
-Tiles	Mosaico
+Tiles	Blocos
 Faceplate	Painel frontal
-Scope: Cinema	Osciloscópio: cinema
-Scope: Meters	Osciloscópio: medidores
-Scope: Dock	Osciloscópio: dock
+Scope: Cinema	Scope: Cinema
+Scope: Meters	Scope: Medidores
+Scope: Dock	Scope: Dock
 Panel	Painel
-Terminal palette	Paleta terminal
-Instrument palette	Paleta instrumento
-Mono palette	Paleta mono
+Terminal palette	Paleta Terminal
+Instrument palette	Paleta Instrumento
+Mono palette	Paleta Mono
 Show in Discord	Mostrar no Discord
 Show the frequency	Mostrar a frequência
 Shows on your Discord profile that you are using OnAir SDR, the mode and the frequency. Needs the Discord desktop app running.	Mostra no seu perfil do Discord que você está usando o OnAir SDR, o modo e a frequência. Requer o aplicativo do Discord para computador em execução.
-Discord application ID not set in this build	Esta versão não tem ID de aplicativo do Discord
+Discord application ID not set in this build	ID do aplicativo Discord não definido nesta compilação
 Passes	Passagens
 Data feeds...	Feeds de dados...
 Data feeds	Feeds de dados
-Scanner (highly experimental)	Scanner (muito experimental)
-HIGHLY EXPERIMENTAL	MUITO EXPERIMENTAL
+Scanner (highly experimental)	Scanner (altamente experimental)
+HIGHLY EXPERIMENTAL	ALTAMENTE EXPERIMENTAL
 Classic interface	Interface clássica
 New interface	Nova interface
-Try the new interface. You can switch back at any time.	Experimente a nova interface. Você pode voltar quando quiser.
+Try the new interface. You can switch back at any time.	Experimente a nova interface. Você pode voltar a qualquer momento.
 Guided tour	Tour guiado
 Tour	Tour
-by: Kristijonas Adomaitis, made with help from the community	por Kristijonas Adomaitis, feito com a ajuda da comunidade
+by: Kristijonas Adomaitis, made with help from the community	por: Kristijonas Adomaitis, feito com a ajuda da comunidade
 Thank you to everyone who reported bugs, sent recordings and opened pull requests.	Obrigado a todos que relataram bugs, enviaram gravações e abriram pull requests.
 Source	Fonte
 source	fonte
@@ -167,7 +167,7 @@ GAIN	GANHO
 Display	Tela
 Decoder	Decodificador
 decoder	decodificador
-Log	Registro
+Log	Log
 mode	modo
 MODE	MODO
 Peak hold	Retenção de picos
@@ -184,7 +184,7 @@ Analysis	Análise
 ANALYSIS	ANÁLISE
 Receiver	Receptor
 CONTROLS	CONTROLES
-LOG	REGISTRO
+LOG	LOG
 DISPLAY	TELA
 SPECTRUM	ESPECTRO
 SPECTRUM / WATERFALL	ESPECTRO / CASCATA
@@ -193,8 +193,8 @@ MODE / TUNER	MODO / SINTONIZADOR
 STATUS	ESTADO
 CONSTELLATIONS	CONSTELAÇÕES
 ADC level	Nível do ADC
-no stations yet: run the scan	nenhuma estação ainda: execute a busca
-no saved channels yet: run the scan	nenhum canal salvo ainda: execute a busca
+no stations yet: run the scan	nenhuma estação ainda: faça a varredura
+no saved channels yet: run the scan	nenhum canal salvo ainda: faça a varredura
 Hz	Hz
 Frequency in MHz (%.3f to %.3f)	Frequência em MHz (%.3f a %.3f)
 OnAir SDR crashed	O OnAir SDR fechou inesperadamente
@@ -207,7 +207,7 @@ MARITIME	MARÍTIMO
 TWO-WAY RADIO	RÁDIO BIDIRECIONAL
 CELLULAR & RAIL	CELULAR E FERROVIA
 PAGERS	PAGERS
-AMATEUR - VOICE & PACKET	RADIOAMADORISMO - VOZ E PACOTES
+AMATEUR - VOICE & PACKET	RADIOAMADOR - VOZ E PACOTES
 GENERAL & TOOLS	GERAL E FERRAMENTAS
 AIRCRAFT DATALINKS	DADOS DE AERONAVES
 NAVAIDS & RADAR	AUXÍLIOS À NAVEGAÇÃO E RADAR
@@ -247,7 +247,7 @@ Digital radio	Rádio digital
 Stereo and RDS	Estéreo e RDS
 SW, MW, VHF	OC, OM, VHF
 USA, FM and AM	EUA, FM e AM
-China digital radio	Rádio digital da China
+China digital radio	Rádio digital chinês
 Aircraft, 1090 MHz	Aeronaves, 1090 MHz
 Interrogations, 1030 MHz	Interrogações, 1030 MHz
 Aircraft messages, VHF	Mensagens de aeronaves, VHF
@@ -274,7 +274,7 @@ Digital voice, 6.25 kHz	Voz digital, 6.25 kHz
 Digital voice, 14.236 MHz	Voz digital, 14.236 MHz
 Digital voice, 433.475 MHz	Voz digital, 433.475 MHz
 Digital voice, 145.375 MHz	Voz digital, 145.375 MHz
-Network info, 380 - 470 MHz	Informações de rede, 380 - 470 MHz
+Network info, 380 - 470 MHz	Info da rede, 380 - 470 MHz
 Network info, UHF	Informação de rede, UHF
 LTE, band scan	LTE, varredura de banda
 5G NR, GSCN scan	5G NR, varredura GSCN
@@ -283,16 +283,16 @@ Pagers, 512-2400 bd	Pagers, 512-2400 bd
 Pagers, 1600-6400	Pagers, 1600-6400
 Sensors, 433 / 868 MHz	Sensores, 433 / 868 MHz
 IoT, 868.1 MHz	IoT, 868.1 MHz
-LoRa mesh, 869.525 MHz	Rede mesh LoRa, 869.525 MHz
-LoRa mesh, 869.618 MHz	Rede mesh LoRa, 869.618 MHz
+LoRa mesh, 869.525 MHz	Malha LoRa, 869.525 MHz
+LoRa mesh, 869.618 MHz	Malha LoRa, 869.618 MHz
 Advertising, 2.4 GHz	Anúncios, 2.4 GHz
 Beacons, 2.4 / 5 / 6 GHz	Balizas, 2.4 / 5 / 6 GHz
 Balloons, 403 MHz	Balões, 403 MHz
-LF and HF time codes	Sinais horários LF e HF
+LF and HF time codes	Códigos de tempo LF e HF
 Chirp sweeps, 0 - 30 MHz	Varreduras chirp, 0 - 30 MHz
 Hydrogen line, 1420 MHz	Linha do hidrogênio, 1420 MHz
 Beacons, 14.0956 MHz	Balizas, 14.0956 MHz
-Keyboard chat, 14.070 MHz	Bate-papo por teclado, 14.070 MHz
+Keyboard chat, 14.070 MHz	Chat por teclado, 14.070 MHz
 Messaging, 14.078 MHz	Mensagens, 14.078 MHz
 Teletype, 14.080 MHz	Teletipo, 14.080 MHz
 Morse, 14.020 MHz	Morse, 14.020 MHz
@@ -304,63 +304,63 @@ Spectrum, waterfall, sweep	Espectro, cascata, varredura
 Sweep, 1 - 6000 MHz	Varredura, 1 - 6000 MHz
 Aero, L-band	Aero, banda L
 EGC, L-band	EGC, banda L
-SRC	FONTE
+SRC	SRC
 FREQ	FREQ
 RATE	TAXA
-STD	PADRÃO
+STD	STD
 COMPUTE	CÁLCULO
 Centre frequency	Frequência central
 DAB channel	Canal DAB
 FM station	Estação FM
-Channel bandwidth	Largura do canal
+Channel bandwidth	Largura de banda do canal
 Rescan for devices	Procurar dispositivos novamente
 Add network radio…	Adicionar rádio de rede…
 Network radios	Rádios de rede
 Address	Endereço
 Port	Porta
 Cannot connect: %s	Não foi possível conectar: %s
-Added radios (listed with the others)	Rádios adicionados (listados com os demais)
-This build has no SoapySDR, which SoapyRemote needs.	Esta versão não inclui o SoapySDR, que o SoapyRemote requer.
+Added radios (listed with the others)	Rádios adicionados (listados com os outros)
+This build has no SoapySDR, which SoapyRemote needs.	Esta compilação não tem SoapySDR, necessário para o SoapyRemote.
 Antenna port%s%s	Porta de antena%s%s
 Sample rate of the radio for this mode	Taxa de amostragem do rádio para este modo
-Sample rate of the radio for this mode, remembered for this radio. Auto is the mode's own rate.	Taxa de amostragem do rádio para este modo, lembrada para este rádio. Auto é a taxa própria do modo.
+Sample rate of the radio for this mode, remembered for this radio. Auto is the mode's own rate.	Taxa de amostragem do rádio neste modo, lembrada para este rádio. Auto é a taxa própria do modo.
 Sample rate (Msps)	Taxa de amostragem (Msps)
 The test signal is made at the mode's own rate (%s).	O sinal de teste é gerado na taxa própria do modo (%s).
 This mode needs at least %s.	Este modo precisa de pelo menos %s.
 This radio: %s to %s.	Este rádio: %s a %s.
 The radio runs at %s.	O rádio funciona a %s.
-A higher rate shows more spectrum but needs more USB bandwidth and processor time: when the status bar reports samples lost on the radio side, choose a lower rate.	Uma taxa maior mostra mais espectro, mas exige mais largura de banda USB e tempo de processador: quando a barra de status indicar amostras perdidas no lado do rádio, escolha uma taxa menor.
-A recording plays at the rate it was made at: set it with the file.	Uma gravação é reproduzida na taxa em que foi feita: ajuste-a junto com o arquivo.
-A scan is using the radio and sets its own rate.	Uma busca está usando o rádio e define sua própria taxa.
-DVB-T2 and DVB-T channels sit on this raster; a running radio may be opened again at another sample rate.	Os canais DVB-T2 e DVB-T seguem esta grade; um rádio em funcionamento pode ser reaberto com outra taxa de amostragem.
-Automatic: the width of the signal is measured in the spectrum and the channel bandwidth (5, 6, 7 or 8 MHz) is set for you.	Automático: a largura do sinal é medida no espectro e a largura do canal (5, 6, 7 ou 8 MHz) é ajustada automaticamente.
-ISDB-T channel width: 6 MHz in Japan, Brazil and the rest of the Americas, 8 MHz in the Maldives (ISDB-T International).\nThe same signal, every time scaled by the width. Automatic measures it in the spectrum and tries each width\nwhile nothing locks; it opens the radio at 10 Msps.	Largura do canal ISDB-T: 6 MHz no Japão, no Brasil e no resto das Américas, 8 MHz nas Maldivas (ISDB-T International).\nO mesmo sinal, sempre escalado pela largura. O Automático mede no espectro e testa cada largura\nenquanto nada trava; abre o rádio a 10 Msps.
+A higher rate shows more spectrum but needs more USB bandwidth and processor time: when the status bar reports samples lost on the radio side, choose a lower rate.	Uma taxa maior mostra mais espectro, mas exige mais banda USB e processamento: se a barra de status indicar amostras perdidas no lado do rádio, escolha uma taxa menor.
+A recording plays at the rate it was made at: set it with the file.	Uma gravação é reproduzida na taxa em que foi feita: defina-a junto com o arquivo.
+A scan is using the radio and sets its own rate.	Uma varredura está usando o rádio e define sua própria taxa.
+DVB-T2 and DVB-T channels sit on this raster; a running radio may be opened again at another sample rate.	Os canais DVB-T2 e DVB-T ficam nesta grade; um rádio em uso pode ser reaberto com outra taxa de amostragem.
+Automatic: the width of the signal is measured in the spectrum and the channel bandwidth (5, 6, 7 or 8 MHz) is set for you.	Automático: a largura do sinal é medida no espectro e a largura de banda do canal (5, 6, 7 ou 8 MHz) é ajustada para você.
+ISDB-T channel width: 6 MHz in Japan, Brazil and the rest of the Americas, 8 MHz in the Maldives (ISDB-T International).\nThe same signal, every time scaled by the width. Automatic measures it in the spectrum and tries each width\nwhile nothing locks; it opens the radio at 10 Msps.	Largura do canal ISDB-T: 6 MHz no Japão, no Brasil e no resto das Américas, 8 MHz nas Maldivas (ISDB-T International).\nO mesmo sinal, com todos os tempos escalados pela largura. Automático a mede no espectro e tenta cada largura\nenquanto nada sincroniza; o rádio é aberto a 10 Msps.
 Amp	Amp
 LNA	LNA
 VGA	VGA
 gain helper %d/%d ...	assistente de ganho %d/%d ...
 ADC OVERLOAD - %s	SOBRECARGA DO ADC - %s
-AGC is lowering the gain	o AGC está reduzindo o ganho
+AGC is lowering the gain	O AGC está reduzindo o ganho
 reduce the gain (or enable AGC)	reduza o ganho (ou ative o AGC)
 ADC level high	Nível do ADC alto
 ADC level low - raise the gain	Nível do ADC baixo - aumente o ganho
 ADC sees almost nothing - antenna / gain?	O ADC quase não vê nada - antena / ganho?
-ADC level (rms). %s\npeak %.2f   clip %.3f%%   DC %+.3f / %+.3f	Nível do ADC (rms). %s\npico %.2f   clipping %.3f%%   DC %+.3f / %+.3f
+ADC level (rms). %s\npeak %.2f   clip %.3f%%   DC %+.3f / %+.3f	Nível do ADC (rms). %s\npico %.2f   clip %.3f%%   DC %+.3f / %+.3f
 Bias-tee (antenna power)	Bias-tee (alimentação da antena)
-Sends DC power up the antenna cable for an active antenna or LNA (e.g. a GNSS patch antenna). Leave it off with a passive antenna, and never with a DC short in the antenna path (some antennas, splitters or filters): it can damage the radio.	Envia alimentação CC pelo cabo da antena para uma antena ativa ou LNA (p. ex., uma antena patch GNSS). Deixe desligado com antena passiva, e nunca com um curto em CC no caminho da antena (algumas antenas, divisores ou filtros): pode danificar o rádio.
-Most GNSS antennas are active and need this on.	A maioria das antenas GNSS é ativa e precisa disso ligado.
+Sends DC power up the antenna cable for an active antenna or LNA (e.g. a GNSS patch antenna). Leave it off with a passive antenna, and never with a DC short in the antenna path (some antennas, splitters or filters): it can damage the radio.	Envia alimentação DC pelo cabo da antena para uma antena ativa ou LNA (ex.: antena patch GNSS). Deixe desligado com antena passiva e nunca ligue com um curto DC no caminho da antena (algumas antenas, divisores ou filtros): isso pode danificar o rádio.
+Most GNSS antennas are active and need this on.	A maioria das antenas GNSS é ativa e precisa disto ligado.
 IQ correction	Correção IQ
-Corrects I/Q gain and phase imbalance, which puts a faint mirror image of every signal on the other side of the centre.\nMeasured from the signal itself; now %.2f dB, %.1f degrees. Not applied in DTMB and analog TV (their signals fool the measurement).	Corrige o desbalanceamento de ganho e fase I/Q, que coloca uma imagem espelhada fraca de cada sinal do outro lado do centro.\nMedido a partir do próprio sinal; agora %.2f dB, %.1f graus. Não é aplicado em DTMB nem em TV analógica (seus sinais enganam a medição).
-The spike in the middle of the spectrum is the radio's own oscillator leaking in (strong on the HackRF and RTL-SDR).\nRemove: filtered out of the samples (not in FM: a station tuned to the centre has its carrier there).\nTune beside it: the radio is tuned just beside the channel, so the spike falls outside it, and the channel is moved\nback digitally. Needs a higher sample rate (DAB about 3.5 Msps); a radio too slow for it removes the spike instead.\nA line that stays at a round frequency (e.g. 650.000 MHz) when you retune is interference from the radio's clock, not the DC spike.	O pico no meio do espectro é o próprio oscilador do rádio vazando (forte no HackRF e no RTL-SDR).\nRemover: filtrado das amostras (não em FM: uma estação sintonizada no centro tem ali a sua portadora).\nSintonizar ao lado: o rádio é sintonizado logo ao lado do canal, assim o pico fica fora dele, e o canal é deslocado\nde volta digitalmente. Requer uma taxa de amostragem maior (DAB cerca de 3.5 Msps); um rádio lento demais para isso remove o pico em vez disso.\nUma linha que permanece em uma frequência redonda (p. ex., 650.000 MHz) ao ressintonizar é interferência do clock do rádio, não o pico de CC.
+Corrects I/Q gain and phase imbalance, which puts a faint mirror image of every signal on the other side of the centre.\nMeasured from the signal itself; now %.2f dB, %.1f degrees. Not applied in DTMB and analog TV (their signals fool the measurement).	Corrige o desbalanceamento de ganho e fase I/Q, que cria uma imagem espelhada fraca de cada sinal do outro lado do centro.\nMedido a partir do próprio sinal; agora %.2f dB, %.1f graus. Não aplicado em DTMB e TV analógica (seus sinais enganam a medição).
+The spike in the middle of the spectrum is the radio's own oscillator leaking in (strong on the HackRF and RTL-SDR).\nRemove: filtered out of the samples (not in FM: a station tuned to the centre has its carrier there).\nTune beside it: the radio is tuned just beside the channel, so the spike falls outside it, and the channel is moved\nback digitally. Needs a higher sample rate (DAB about 3.5 Msps); a radio too slow for it removes the spike instead.\nA line that stays at a round frequency (e.g. 650.000 MHz) when you retune is interference from the radio's clock, not the DC spike.	O pico no meio do espectro é o vazamento do oscilador do próprio rádio (forte no HackRF e no RTL-SDR).\nRemover: filtrado das amostras (não em FM: uma estação sintonizada no centro tem a portadora ali).\nSintonizar ao lado: o rádio é sintonizado logo ao lado do canal, de modo que o pico fica fora dele, e o canal é trazido\nde volta digitalmente. Exige uma taxa de amostragem maior (DAB cerca de 3.5 Msps); um rádio lento demais remove o pico em vez disso.\nUma linha que fica numa frequência redonda (ex.: 650.000 MHz) quando você ressintoniza é interferência do clock do rádio, não o pico DC.
 %+.2f MHz	%+.2f MHz
-Which broadcast standard to decode.\nAuto alternates between DVB-T2 and DVB-T until one locks.	Qual padrão de transmissão decodificar.\nAuto alterna entre DVB-T2 e DVB-T até um travar.
+Which broadcast standard to decode.\nAuto alternates between DVB-T2 and DVB-T until one locks.	Qual padrão de radiodifusão decodificar.\nAuto alterna entre DVB-T2 e DVB-T até um sincronizar.
 synthetic	sintético
-%s test signal	sinal de teste %s
+%s test signal	Sinal de teste %s
 echo	eco
 file	arquivo
 rate	taxa
-loop	repetir
-ext	ext.
+loop	loop
+ext	ext
 Level	Nível
 Quality	Qualidade
 signal quality: %s	qualidade do sinal: %s
@@ -369,57 +369,57 @@ data SNR %.1f dB, needed about %.1f dB (margin %+.1f dB)\nFEC blocks decoded %.1
 data SNR %.1f dB, needed for this modulation/code rate about %.1f dB	SNR dos dados %.1f dB, necessário para esta modulação/taxa de código cerca de %.1f dB
 data SNR %.1f dB, data decoded %.1f%% (last frames)	SNR dos dados %.1f dB, dados decodificados %.1f%% (últimos quadros)
 margin %+.1f dB, FEC blocks decoded %.1f%% (last frames)	margem %+.1f dB, blocos FEC decodificados %.1f%% (últimos quadros)
-FEC blocks decoded in the last frame: %.1f%%	Blocos FEC decodificados no último quadro: %.1f%%
+FEC blocks decoded in the last frame: %.1f%%	blocos FEC decodificados no último quadro: %.1f%%
 0 dB margin is the edge of reception (25%); +6 dB or more is comfortable.	Margem de 0 dB é o limite da recepção (25%); +6 dB ou mais é confortável.
 ATSC 3.0 does not report a signal-to-noise ratio yet; this bar shows how much of the data decodes.	O ATSC 3.0 ainda não informa a relação sinal-ruído; esta barra mostra quanto dos dados é decodificado.
 This bar shows how much of the recent data decodes.	Esta barra mostra quanto dos dados recentes é decodificado.
 multipath: %s	multipercurso: %s
 Files and the test signal never lose samples: they wait for the receiver.	Arquivos e o sinal de teste nunca perdem amostras: eles esperam o receptor.
 Receiver load: %.0f%% of real time	Carga do receptor: %.0f%% do tempo real
-Demod	Demod.
-How the signal becomes the audio the decoders hear.\nAuto: USB below 30 MHz, NFM at and above.\nNFM: 12.5 kHz channel, no de-emphasis, 300 - 3000 Hz audio.\nISS SSTV on 145.800 MHz is FM.	Como o sinal vira o áudio que os decodificadores ouvem.\nAuto: USB abaixo de 30 MHz, NFM a partir de 30 MHz.\nNFM: canal de 12.5 kHz, sem de-ênfase, áudio de 300 - 3000 Hz.\nA SSTV da ISS em 145.800 MHz é FM.
+Demod	Demod
+How the signal becomes the audio the decoders hear.\nAuto: USB below 30 MHz, NFM at and above.\nNFM: 12.5 kHz channel, no de-emphasis, 300 - 3000 Hz audio.\nISS SSTV on 145.800 MHz is FM.	Como o sinal vira o áudio que os decodificadores ouvem.\nAuto: USB abaixo de 30 MHz, NFM a partir daí.\nNFM: canal de 12.5 kHz, sem de-ênfase, áudio de 300 - 3000 Hz.\nO SSTV da ISS em 145.800 MHz é FM.
 Sample stream. Green: the ADC level is in a healthy range. Amber: too low or high. Red: clipping.	Fluxo de amostras. Verde: o nível do ADC está numa faixa saudável. Âmbar: baixo ou alto demais. Vermelho: clipping.
 DVB-T2: the P1 preamble symbol (frame start and mode) is being found.	DVB-T2: o símbolo de preâmbulo P1 (início do quadro e modo) está sendo encontrado.
-Guard interval and symbol timing are locked.	O intervalo de guarda e a temporização de símbolo estão travados.
-DVB-T2: the L1 pre-signalling block (frame structure) decodes with a good CRC.	DVB-T2: o bloco de pré-sinalização L1 (estrutura do quadro) é decodificado com CRC válido.
-DVB-T2: the L1 post-signalling block (PLP list, modulation) decodes with a good CRC.	DVB-T2: o bloco de pós-sinalização L1 (lista de PLP, modulação) é decodificado com CRC válido.
+Guard interval and symbol timing are locked.	O intervalo de guarda e a temporização de símbolo estão sincronizados.
+DVB-T2: the L1 pre-signalling block (frame structure) decodes with a good CRC.	DVB-T2: o bloco de pré-sinalização L1 (estrutura do quadro) decodifica com CRC correto.
+DVB-T2: the L1 post-signalling block (PLP list, modulation) decodes with a good CRC.	DVB-T2: o bloco de pós-sinalização L1 (lista de PLPs, modulação) decodifica com CRC correto.
 A full T2 frame is being received and equalised.	Um quadro T2 completo está sendo recebido e equalizado.
-Forward error correction, inner code: share of blocks that decode.	Correção de erros direta (FEC), código interno: proporção de blocos que são decodificados.
-Forward error correction, outer code: share of blocks that decode.	Correção de erros direta (FEC), código externo: proporção de blocos que são decodificados.
+Forward error correction, inner code: share of blocks that decode.	Correção de erros, código interno: proporção de blocos que decodificam.
+Forward error correction, outer code: share of blocks that decode.	Correção de erros, código externo: proporção de blocos que decodificam.
 Transport stream: services found, continuity errors counted.	Fluxo de transporte: serviços encontrados, erros de continuidade contados.
-The player is decoding and showing pictures.	O player está decodificando e exibindo imagens.
-The player has audio buffered and playing.	O player tem áudio em buffer e está reproduzindo.
-DVB-T: OFDM symbol sync from the cyclic prefix.	DVB-T: sincronização de símbolo OFDM pelo prefixo cíclico.
+The player is decoding and showing pictures.	O player está decodificando e mostrando imagens.
+The player has audio buffered and playing.	O player tem áudio no buffer e está reproduzindo.
+DVB-T: OFDM symbol sync from the cyclic prefix.	DVB-T: sincronismo de símbolo OFDM pelo prefixo cíclico.
 DVB-T: the transmission parameter signalling bits are decoded.	DVB-T: os bits de sinalização dos parâmetros de transmissão estão decodificados.
 Channel estimate from the pilots is valid.	A estimativa do canal a partir dos pilotos é válida.
-DVB-T: the convolutional decoder found the packet sync.	DVB-T: o decodificador convolucional encontrou o sincronismo de pacotes.
+DVB-T: the convolutional decoder found the packet sync.	DVB-T: o decodificador convolucional encontrou o sincronismo de pacote.
 Reed-Solomon outer code: share of packets that are clean.	Código externo Reed-Solomon: proporção de pacotes sem erros.
 ATSC: the 8-VSB pilot carrier is locked.	ATSC: a portadora piloto 8-VSB está travada.
 ATSC: data segment sync found.	ATSC: sincronismo de segmento de dados encontrado.
 ATSC: field sync found.	ATSC: sincronismo de campo encontrado.
 ATSC: the equaliser is trained.	ATSC: o equalizador está treinado.
-ATSC: the trellis decoder produces a valid transport stream.	ATSC: o decodificador trellis produz um fluxo de transporte válido.
+ATSC: the trellis decoder produces a valid transport stream.	ATSC: o decodificador de treliça produz um fluxo de transporte válido.
 click to tune to %.4f MHz	clique para sintonizar %.4f MHz
 Channel width: %s	Largura do canal: %s
 The width of the signal is measured in the spectrum and the receiver switches between 1.7, 5, 6, 7 and 8 MHz by itself.	A largura do sinal é medida no espectro e o receptor alterna sozinho entre 1.7, 5, 6, 7 e 8 MHz.
-The receiver's channel filter. Narrower keeps a strong neighbour out (150 kHz copes with one 10 dB stronger 150 kHz away); below about 180 kHz loud passages distort a little and RDS suffers first.	O filtro de canal do receptor. Mais estreito deixa de fora um vizinho forte (150 kHz aguenta um 10 dB mais forte a 150 kHz de distância); abaixo de cerca de 180 kHz os trechos altos distorcem um pouco e o RDS sofre primeiro.
-The width is measured in the spectrum, and 6, 8 and 7 MHz are tried in turn while nothing locks.	A largura é medida no espectro, e 6, 8 e 7 MHz são testados em sequência enquanto nada trava.
+The receiver's channel filter. Narrower keeps a strong neighbour out (150 kHz copes with one 10 dB stronger 150 kHz away); below about 180 kHz loud passages distort a little and RDS suffers first.	Filtro de canal do receptor. Mais estreito bloqueia um vizinho forte (150 kHz suporta um 10 dB mais forte a 150 kHz); abaixo de cerca de 180 kHz os trechos altos distorcem um pouco e o RDS sofre primeiro.
+The width is measured in the spectrum, and 6, 8 and 7 MHz are tried in turn while nothing locks.	A largura é medida no espectro, e 6, 8 e 7 MHz são tentadas em sequência enquanto nada sincroniza.
 6 MHz in Japan and the Americas, 8 MHz in the Maldives (ISDB-T International). The signal is the same, scaled in time by the width.	6 MHz no Japão e nas Américas, 8 MHz nas Maldivas (ISDB-T International). O sinal é o mesmo, escalado no tempo pela largura.
 Follows the symbol rate: symbol rate x (1 + roll-off).	Segue a taxa de símbolos: taxa de símbolos x (1 + roll-off).
-Choose automatic or a manual symbol rate in the tuner to change it.	Escolha uma taxa de símbolos automática ou manual no sintonizador para alterá-la.
+Choose automatic or a manual symbol rate in the tuner to change it.	Escolha taxa de símbolos automática ou manual no sintonizador para alterá-la.
 This mode	Este modo
 %s: fixed for this mode.	%s: fixo para este modo.
-The receiver's filters are made for the signal (or for the group of channels it watches), so a manual width would only make reception worse.	Os filtros do receptor são feitos para o sinal (ou para o grupo de canais que ele monitora), então uma largura manual só pioraria a recepção.
-Channel width: the band the receiver works with (the light band).\nClick to choose automatic or a manual width.	Largura do canal: a faixa com a qual o receptor trabalha (a faixa clara).\nClique para escolher largura automática ou manual.
-Channel width: the band the receiver works with (the light band), set by the standard.	Largura do canal: a faixa com a qual o receptor trabalha (a faixa clara), definida pelo padrão.
+The receiver's filters are made for the signal (or for the group of channels it watches), so a manual width would only make reception worse.	Os filtros do receptor são feitos para o sinal (ou para o grupo de canais que ele observa), então uma largura manual só pioraria a recepção.
+Channel width: the band the receiver works with (the light band).\nClick to choose automatic or a manual width.	Largura do canal: a faixa com que o receptor trabalha (a faixa clara).\nClique para escolher largura automática ou manual.
+Channel width: the band the receiver works with (the light band), set by the standard.	Largura do canal: a faixa com que o receptor trabalha (a faixa clara), definida pelo padrão.
 power (dBFS/bin)	potência (dBFS/bin)
 seconds ago	segundos atrás
 Identify this signal	Identificar este sinal
 Radio settings	Ajustes do rádio
 Radio settings*	Ajustes do rádio*
 Radio settings (%d changed)	Ajustes do rádio (%d alterados)
-%s: frequency correction and the other settings of this radio	%s: correção de frequência e demais ajustes deste rádio
-The driver's own settings show up here\nonce this radio has been started.	Os ajustes próprios do driver aparecem aqui\ndepois que este rádio for iniciado.
+%s: frequency correction and the other settings of this radio	%s: correção de frequência e os outros ajustes deste rádio
+The driver's own settings show up here\nonce this radio has been started.	Os ajustes do próprio driver aparecem aqui\ndepois que este rádio for iniciado.
 0 = libiio's default	0 = padrão da libiio
 Amateur	Radioamador
 Amateur satellites	Satélites de radioamador
@@ -431,35 +431,35 @@ Download TLEs from Celestrak	Baixar TLEs do Celestrak
 Downloads only when you click. Fetches:	Só baixa quando você clica. Obtém:
 Paste TLEs...	Colar TLEs...
 Hide paste box	Ocultar caixa de colagem
-Use pasted TLEs	Usar os TLEs colados
-Forget pasted TLEs	Esquecer os TLEs colados
+Use pasted TLEs	Usar TLEs colados
+Forget pasted TLEs	Esquecer TLEs colados
 No TLE for:	Sem TLE para:
 no valid TLE in the pasted text (two lines per satellite, checksums must match)	nenhum TLE válido no texto colado (duas linhas por satélite, os checksums devem conferir)
 pasted TLEs added:	TLEs colados adicionados:
 No TLEs yet: download them or paste some.	Ainda não há TLEs: baixe-os ou cole alguns.
 TLE data	Dados TLE
 %d TLEs, %d satellites listed	%d TLEs, %d satélites listados
-the oldest is %.0f days old: download again	o mais antigo tem %.0f dias: baixe novamente
+the oldest is %.0f days old: download again	o mais antigo tem %.0f dias: baixe de novo
 NORAD catalogue number	Número de catálogo NORAD
 Receiver position	Posição do receptor
 The same position as the ADS-B antenna position	A mesma posição da antena ADS-B
-not set: the times are for a placeholder position	não definida: os horários são para uma posição provisória
+not set: the times are for a placeholder position	não definida: os horários são para uma posição fictícia
 Satellite	Satélite
-Max el	Elev. máx
+Max el	El. máx
 Duration	Duração
 Frequency	Frequência
 %s - %s, max %.0f deg	%s - %s, máx %.0f graus
-Track	Acompanhar
-Auto start at AOS, stop at LOS	Início automático no AOS, parada no LOS
+Track	Rastrear
+Auto start at AOS, stop at LOS	Iniciar no AOS, parar no LOS
 Auto record IQ	Gravar IQ automaticamente
-tracking%s	acompanhando%s
+tracking%s	rastreando%s
 , recording	, gravando
-Sends decoded data to other programs while the mode runs. Every feed is off until you turn it on.	Envia os dados decodificados para outros programas enquanto o modo está em execução. Cada feed fica desligado até você ativá-lo.
-Let other computers connect to the TCP feeds (LAN)	Permitir que outros computadores se conectem aos feeds TCP (rede local)
+Sends decoded data to other programs while the mode runs. Every feed is off until you turn it on.	Envia dados decodificados para outros programas enquanto o modo roda. Todo feed fica desligado até você ligar.
+Let other computers connect to the TCP feeds (LAN)	Permitir que outros computadores se conectem aos feeds TCP (LAN)
 SBS-1 BaseStation (TCP server)	SBS-1 BaseStation (servidor TCP)
 Beast binary (TCP server)	Beast binário (servidor TCP)
 NMEA !AIVDM (UDP)	NMEA !AIVDM (UDP)
-APRS-IS (receive-only igate)	APRS-IS (igate somente de recepção)
+APRS-IS (receive-only igate)	APRS-IS (igate só de recepção)
 KISS (TCP server)	KISS (servidor TCP)
 ACARS, acarsdec format (UDP)	ACARS, formato acarsdec (UDP)
 VDL2, dumpvdl2 format (UDP)	VDL2, formato dumpvdl2 (UDP)
@@ -469,15 +469,15 @@ Passcode	Código de acesso
 Server	Servidor
 Station ID	ID da estação
 %s, %llu sent, %llu dropped	%s, %llu enviados, %llu descartados
-Steps through the list or a band, stops on activity. A mode change restarts the receiver.	Percorre a lista ou uma faixa e para ao detectar atividade. Uma troca de modo reinicia o receptor.
+Steps through the list or a band, stops on activity. A mode change restarts the receiver.	Percorre a lista ou uma banda e para na atividade. Mudar de modo reinicia o receptor.
 Start scan	Iniciar varredura
 Stop scan	Parar varredura
 List	Lista
-Band	Faixa
+Band	Banda
 Name	Nome
 name	nome
-Dwell s	Perman. s
-dwell s	perman. s
+Dwell s	Permanência s
+dwell s	permanência s
 Priority	Prioridade
 Lockout	Bloquear
 Add current	Adicionar atual
@@ -495,54 +495,54 @@ stop MHz	fim MHz
 step kHz	passo kHz
 %d steps, %d locked out	%d passos, %d bloqueados
 Time	Hora
-For	Duração
+For	Há
 Decoded	Decodificado
-Hits	Detecções
-Move on to the next channel now	Passar agora para o próximo canal
-Skip this channel from now on	Pular este canal daqui em diante
-Channel power over the noise (in the mode's bandwidth) that counts as activity.\nA mode that reports it decodes (sync, frames, data) stops the scan too.	Potência do canal acima do ruído (na largura de banda do modo) que conta como atividade.\nUm modo que indica que está decodificando (sincronismo, quadros, dados) também para a varredura.
-Checked every %.0f s, also while another channel holds (one priority entry)	Verificado a cada %.0f s, inclusive enquanto outro canal está retido (uma entrada prioritária)
+Hits	Acertos
+Move on to the next channel now	Ir para o próximo canal agora
+Skip this channel from now on	Pular este canal de agora em diante
+Channel power over the noise (in the mode's bandwidth) that counts as activity.\nA mode that reports it decodes (sync, frames, data) stops the scan too.	Potência do canal acima do ruído (na largura de banda do modo) que conta como atividade.\nUm modo que informa que decodifica (sincronismo, quadros, dados) também para a varredura.
+Checked every %.0f s, also while another channel holds (one priority entry)	Verificado a cada %.0f s, também enquanto outro canal está retido (uma entrada prioritária)
 squelch %.0f dB	squelch %.0f dB
-hang %.1f s	retenção %.1f s
+hang %.1f s	espera %.1f s
 priority every %.0f s	prioridade a cada %.0f s
 priority off	prioridade desligada
 idle	inativo
-listening	ouvindo
+listening	escutando
 ACTIVE	ATIVO
-hang	retenção
+hang	espera
   (priority)	  (prioridade)
-signal only	somente sinal
+signal only	só sinal
 nothing left to scan	nada mais para varrer
-the band has no steps (check start, stop and step)	a faixa não tem passos (verifique início, fim e passo)
+the band has no steps (check start, stop and step)	a banda não tem passos (verifique início, fim e passo)
 the list has nothing to scan (empty, or every entry locked out)	a lista não tem nada para varrer (vazia, ou todas as entradas bloqueadas)
 Identify signal	Identificar sinal
 Start the receiver to identify a signal.	Inicie o receptor para identificar um sinal.
-The strongest signal around %s	O sinal mais forte em torno de %s
+The strongest signal around %s	O sinal mais forte perto de %s
 Region %s, %s wide	Região %s, %s de largura
 collecting samples	coletando amostras
-Working it out...	Analisando...
+Working it out...	Calculando...
 Nothing to identify here.	Nada para identificar aqui.
 Switch to %s and tune to %s	Mudar para %s e sintonizar %s
 Candidates	Candidatos
-(sync %dx)	(sincronismo %dx)
-(no sync)	(sem sincronismo)
+(sync %dx)	(sync %dx)
+(no sync)	(sem sync)
 Centre	Centro
 On the air	No ar
 Modulation	Modulação
 Envelope	Envoltória
 Symbol rate	Taxa de símbolos
 Updates	Atualizações
-Check for updates automatically	Verificar atualizações automaticamente
+Check for updates automatically	Procurar atualizações automaticamente
 Include beta versions	Incluir versões beta
 Check now	Verificar agora
 Not checked yet.	Ainda não verificado.
-Asking GitHub for the newest version…	Consultando o GitHub sobre a versão mais recente…
+Asking GitHub for the newest version…	Consultando o GitHub sobre a versão mais nova…
 Yes, clear all	Sim, limpar tudo
-You have the newest version.	Você está com a versão mais recente.
+You have the newest version.	Você tem a versão mais nova.
 Version %s is available%s.	A versão %s está disponível%s.
  (beta)	 (beta)
 Download and install	Baixar e instalar
-Download and install them by themselves	Baixá-las e instalá-las automaticamente
+Download and install them by themselves	Baixar e instalar automaticamente
 Skip this version	Pular esta versão
 Release page	Página da versão
 Download page	Página de download
@@ -552,7 +552,7 @@ Restart now and update	Reiniciar agora e atualizar
 Windows asks for permission to run the installer.	O Windows pede permissão para executar o instalador.
 This copy of OnAir SDR cannot replace itself.	Esta cópia do OnAir SDR não consegue se substituir.
 The update to v%s did not install (setup exit code %d).	A atualização para a v%s não foi instalada (código de saída do instalador %d).
-Only github.com is contacted. Downloads are checked against the SHA-256 GitHub lists for the file.	Apenas o github.com é contatado. Os downloads são verificados com o SHA-256 que o GitHub informa para o arquivo.
+Only github.com is contacted. Downloads are checked against the SHA-256 GitHub lists for the file.	Apenas github.com é contatado. Os downloads são conferidos com o SHA-256 que o GitHub lista para o arquivo.
 checking…	verificando…
 update %s	atualização %s
 downloading %.0f%%	baixando %.0f%%
@@ -560,10 +560,10 @@ preparing…	preparando…
 restart to update	reinicie para atualizar
 6 MHz (Cuba)	6 MHz (Cuba)
 DAB ensemble, transmission mode I	Ensemble DAB, modo de transmissão I
-ATSC 8-VSB receiver: matched filter, pilot loop, symbol clock, field sync, per-field equaliser, trellis, Reed-Solomon	Receptor ATSC 8-VSB: filtro casado, malha de piloto, clock de símbolo, sincronismo de campo, equalizador por campo, trellis, Reed-Solomon
+ATSC 8-VSB receiver: matched filter, pilot loop, symbol clock, field sync, per-field equaliser, trellis, Reed-Solomon	Receptor ATSC 8-VSB: filtro casado, malha do piloto, relógio de símbolo, field sync, equalizador por campo, treliça, Reed-Solomon
 Overview	Visão geral
-Stream	Streaming
-Scan	Busca
+Stream	Fluxo
+Scan	Varredura
 Antenna	Antena
 History	Histórico
 Radio	Rádio
@@ -573,11 +573,11 @@ Analyzer	Analisador
 Record IQ	Gravar IQ
 Recordings of a file are not needed	Não é preciso gravar um arquivo
 Start the radio first	Inicie o rádio primeiro
-Saves the radio's raw samples to a file, for a bug report	Salva as amostras brutas do rádio em um arquivo, para um relatório de bug
+Saves the radio's raw samples to a file, for a bug report	Salva as amostras brutas do rádio num arquivo, para um relato de bug
 Copy diagnostics	Copiar diagnóstico
 Copied	Copiado
-Copies the version, system, radios, messages and radio log lines, for a bug report	Copia a versão, o sistema, os rádios, as mensagens e as linhas do registro do rádio, para um relatório de bug
-spectrum dB	espectro dB
+Copies the version, system, radios, messages and radio log lines, for a bug report	Copia a versão, o sistema, os rádios, as mensagens e as linhas de log do rádio, para um relato de bug
+spectrum dB	dB do espectro
 waterfall dB	cascata dB
   (mirrored: I/Q swapped)	  (espelhado: I/Q trocados)
 %s, %d client%s, %llu sent, %llu dropped	%s, %d cliente%s, %llu enviados, %llu descartados
@@ -2551,8 +2551,8 @@ no transmitter (noise only)	sem transmissor (só ruído)
 The test signal is a transmitter on the channel the radio is tuned to: FM video with a 1 kHz tone on the sound subcarrier.	O sinal de teste é um transmissor no canal em que o rádio está sintonizado: vídeo FM com um tom de 1 kHz na subportadora de som.
 5.8 / 1.2 GHz video	Vídeo 5,8 / 1,2 GHz
 TX sample rate	Taxa de amostragem TX
-Requested transmit IQ sample rate. For a shared RX/TX radio, set the same hardware rate on both sides. Stop transmitting before changing it.	Taxa de amostragem IQ de transmissão pedida. Num rádio partilhado entre RX e TX, defina a mesma taxa de hardware nos dois lados. Pare a transmissão antes de a alterar.
-Manual TX sample rate must be greater than zero.	A taxa de amostragem TX manual tem de ser maior que zero.
+Requested transmit IQ sample rate. For a shared RX/TX radio, set the same hardware rate on both sides. Stop transmitting before changing it.	Taxa de amostragem IQ solicitada para transmissão. Em um rádio compartilhado RX/TX, defina a mesma taxa de hardware nos dois lados. Pare de transmitir antes de alterá-la.
+Manual TX sample rate must be greater than zero.	A taxa de amostragem TX manual deve ser maior que zero.
 Data (off)	Dados (desligado)
 Generic	Geral
 AM / airband	AM / aeronáutica
@@ -3583,13 +3583,13 @@ Profile	Perfil
 FFT size	Tamanho da FFT
 Constellation	Constelação
 QPSK	QPSK
-Per system, set the parameters you want or leave them on Any. The list beside them shows the modes that carry the bitrate within the bandwidth at the C/N, the best first: the smallest bandwidth, then the most C/N margin. Satellite modes have a free symbol rate: their bandwidth is what the bitrate needs, their capacity what the whole bandwidth would carry. The thresholds are the ideal AWGN values of the standards (no implementation margin, phase noise or multipath): keep a few dB in hand. The DVB-T2 bitrate is the ideal cell capacity (P1/P2 symbols and signalling not deducted), so the real one is a few percent lower. DVB-T2 has a Profile: T2-Lite (EN 302 755 annex I, for simple mobile receivers) carries at most 4 Mbit/s a programme and adds the code rates 1/3 and 2/5, which have no C/N figure in the standards and are therefore never proposed.	Para cada sistema, defina os parâmetros que pretende ou deixe-os em Any. A lista ao lado mostra os modos que transportam a taxa de bits dentro da largura de banda com esta C/N, os melhores primeiro: a menor largura de banda e depois a maior margem de C/N. Os modos de satélite têm uma taxa de símbolos livre: a sua largura de banda é a que a taxa de bits precisa e a sua capacidade a que toda a largura de banda transportaria. Os limiares são os valores AWGN ideais das normas (sem margem de implementação, ruído de fase nem multipercurso): guarde alguns dB de reserva. A taxa de bits DVB-T2 é a capacidade ideal em células (símbolos P1/P2 e sinalização não descontados), por isso a real é alguns por cento inferior. O DVB-T2 tem um perfil: o T2-Lite (EN 302 755 anexo I, para receptores móveis simples) transporta no máximo 4 Mbit/s por programa e acrescenta as taxas de código 1/3 e 2/5, que não têm valor de C/N nas normas e por isso nunca são propostas.
-T2-Lite does not allow these parameters (EN 302 755 annex I): no 1K or 32K FFT, no PP8, 16 200-bit FEC frames only, no code rate 4/5 or 5/6, no 256-QAM with 2/3 or 3/4.	O T2-Lite não permite estes parâmetros (EN 302 755 anexo I): sem FFT 1K nem 32K, sem PP8, apenas tramas FEC de 16 200 bits, sem taxa de código 4/5 nem 5/6, sem 256-QAM com 2/3 ou 3/4.
-The modes that would carry it have no C/N figure in the standards (T2-Lite code rates 1/3 and 2/5: TS 102 831 tables 44 and 45 start at 1/2), so they are not proposed.	Os modos que a transportariam não têm valor de C/N nas normas (taxas de código 1/3 e 2/5 do T2-Lite: as tabelas 44 e 45 da TS 102 831 começam em 1/2), por isso não são propostos.
-T2-Lite carries at most 4 Mbit/s for a programme (EN 302 755 annex I.10): lower the bitrate, or choose T2-Base.	O T2-Lite transporta no máximo 4 Mbit/s por programa (EN 302 755 anexo I.10): baixe a taxa de bits ou escolha T2-Base.
-A code rate of T2-Lite only (EN 302 755 annex I, table I.1): set the profile to T2-Lite or Any.	Uma taxa de código só do T2-Lite (EN 302 755 anexo I, tabela I.1): defina o perfil como T2-Lite ou Any.
+Per system, set the parameters you want or leave them on Any. The list beside them shows the modes that carry the bitrate within the bandwidth at the C/N, the best first: the smallest bandwidth, then the most C/N margin. Satellite modes have a free symbol rate: their bandwidth is what the bitrate needs, their capacity what the whole bandwidth would carry. The thresholds are the ideal AWGN values of the standards (no implementation margin, phase noise or multipath): keep a few dB in hand. The DVB-T2 bitrate is the ideal cell capacity (P1/P2 symbols and signalling not deducted), so the real one is a few percent lower. DVB-T2 has a Profile: T2-Lite (EN 302 755 annex I, for simple mobile receivers) carries at most 4 Mbit/s a programme and adds the code rates 1/3 and 2/5, which have no C/N figure in the standards and are therefore never proposed.	Para cada sistema, defina os parâmetros desejados ou deixe-os em Qualquer. A lista ao lado mostra os modos que transportam a taxa de bits dentro da largura de banda com essa C/N, os melhores primeiro: a menor largura de banda e depois a maior margem de C/N. Os modos via satélite têm taxa de símbolos livre: sua largura de banda é a que a taxa de bits exige, e sua capacidade é a que toda a largura de banda transportaria. Os limiares são os valores AWGN ideais das normas (sem margem de implementação, ruído de fase ou multipercurso): deixe alguns dB de folga. A taxa de bits DVB-T2 é a capacidade ideal de células (símbolos P1/P2 e sinalização não descontados), portanto a real é alguns por cento menor. O DVB-T2 tem um Perfil: o T2-Lite (EN 302 755 anexo I, para receptores móveis simples) transporta no máximo 4 Mbit/s por programa e acrescenta as taxas de código 1/3 e 2/5, que não têm valor de C/N nas normas e por isso nunca são propostas.
+T2-Lite does not allow these parameters (EN 302 755 annex I): no 1K or 32K FFT, no PP8, 16 200-bit FEC frames only, no code rate 4/5 or 5/6, no 256-QAM with 2/3 or 3/4.	O T2-Lite não permite estes parâmetros (EN 302 755 anexo I): sem FFT 1K ou 32K, sem PP8, apenas quadros FEC de 16 200 bits, sem taxa de código 4/5 ou 5/6, sem 256-QAM com 2/3 ou 3/4.
+The modes that would carry it have no C/N figure in the standards (T2-Lite code rates 1/3 and 2/5: TS 102 831 tables 44 and 45 start at 1/2), so they are not proposed.	Os modos que o transportariam não têm valor de C/N nas normas (taxas de código T2-Lite 1/3 e 2/5: as tabelas 44 e 45 da TS 102 831 começam em 1/2), por isso não são propostos.
+T2-Lite carries at most 4 Mbit/s for a programme (EN 302 755 annex I.10): lower the bitrate, or choose T2-Base.	O T2-Lite transporta no máximo 4 Mbit/s por programa (EN 302 755 anexo I.10): reduza a taxa de bits ou escolha T2-Base.
+A code rate of T2-Lite only (EN 302 755 annex I, table I.1): set the profile to T2-Lite or Any.	Taxa de código exclusiva do T2-Lite (EN 302 755 anexo I, tabela I.1): defina o perfil como T2-Lite ou Qualquer.
 T2-Lite carries at most	O T2-Lite transporta no máximo
-The total rate of the transport stream: video, audio, tables and null packets that pad it to a constant rate. Keep it at or below the net bitrate of the DVB link, e.g. DVB-T 8 MHz, 64-QAM, code rate 2/3, guard interval 1/4 carries about 19.9 Mbit/s; QPSK 1/2 about 5 Mbit/s. For DVB-T2-Lite keep it at or below 4 Mbit/s, the most a T2-Lite programme may carry (the transmitter then says the exact rate). Auto uses the estimate on the right plus a small margin.	A taxa total do fluxo de transporte: vídeo, áudio, tabelas e pacotes nulos que o preenchem até uma taxa constante. Mantenha-a igual ou abaixo da taxa de bits líquida da ligação DVB, p. ex. DVB-T 8 MHz, 64-QAM, taxa de código 2/3, intervalo de guarda 1/4 transporta cerca de 19,9 Mbit/s; QPSK 1/2 cerca de 5 Mbit/s. Para DVB-T2-Lite mantenha-a em 4 Mbit/s ou menos, o máximo que um programa T2-Lite pode transportar (o transmissor indica então a taxa exata). Auto usa a estimativa à direita mais uma pequena margem.
+The total rate of the transport stream: video, audio, tables and null packets that pad it to a constant rate. Keep it at or below the net bitrate of the DVB link, e.g. DVB-T 8 MHz, 64-QAM, code rate 2/3, guard interval 1/4 carries about 19.9 Mbit/s; QPSK 1/2 about 5 Mbit/s. For DVB-T2-Lite keep it at or below 4 Mbit/s, the most a T2-Lite programme may carry (the transmitter then says the exact rate). Auto uses the estimate on the right plus a small margin.	A taxa total do fluxo de transporte: vídeo, áudio, tabelas e pacotes nulos que o completam até uma taxa constante. Mantenha-a igual ou abaixo da taxa líquida do enlace DVB; p. ex., DVB-T 8 MHz, 64-QAM, taxa de código 2/3, intervalo de guarda 1/4 transporta cerca de 19.9 Mbit/s; QPSK 1/2 cerca de 5 Mbit/s. Para DVB-T2-Lite, mantenha-a em no máximo 4 Mbit/s, o limite de um programa T2-Lite (o transmissor então informa a taxa exata). Auto usa a estimativa à direita mais uma pequena margem.
 Enjoying OnAir SDR? A star on GitHub helps others find it. Thank you!	Gostando do OnAir SDR? Uma estrela no GitHub ajuda outras pessoas a encontrá-lo. Obrigado!
 Star on GitHub	Dar estrela no GitHub
 Maybe later	Talvez depois
@@ -8914,3 +8914,7 @@ RadioReference...	RadioReference...
 Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.	Save the list from radioreferenceuk.co.uk as a CSV file, then load it here.
 User name	User name
 ZIP code	ZIP code
+Transverter offset	Deslocamento do transverter
+The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	O rádio transmite na frequência mostrada menos este deslocamento, para um transverter ou conversor elevador depois do rádio. 0: sem alteração.
+radio transmits at %.6f MHz	o rádio transmite em %.6f MHz
+The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	O rádio teria de transmitir em %.6f MHz, o que não é possível. Verifique a frequência e o deslocamento do transverter.

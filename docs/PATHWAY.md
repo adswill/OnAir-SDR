@@ -2825,3 +2825,15 @@ New opt-in `web_limited_port` (127.0.0.1 only) with the `remote` role: login nee
 
 ## 2026-12-09 optional module hooks for the limited local port
 Branch feat52-ext4: optional callbacks and a control frame in the relay client; a per-run secret header on the limited port (never more than the limited role, which may now start and stop reception); Extension::limitedWanted / limitedReady. Checked by CI only.
+
+## 2026-12-09: web test fix
+
+The web server keeps frames a listener sends together with the upgrade request; the web app test now matches the server (login refusal, limited controls, recording restart). Passed on Linux and Windows.
+
+## 2026-12-09: translations, video generator settings, ATSC 3.0 bit processing
+
+New Chinese, Turkish and other catalogue texts (machine translated, unreviewed); video generator encoder settings and picture overlay written anew; ATSC 3.0 LDPC, bit interleaving, bootstrap, baseband and L1 code written anew. Each branch passed its own CI on Linux.
+
+## 2026-12-09: transmit transverter offset
+
+The shared transmit section has a saved Transverter offset: the radio transmits at the shown frequency minus the offset. Passed CI on Linux.
