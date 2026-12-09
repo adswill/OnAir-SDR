@@ -109,7 +109,10 @@ public:
     ~KaalmTxController() { stop(); }
     bool start(const KaalmTxConfig& c, std::string& err);   // false: nothing started, err in plain words
     void stop();
-    bool running() const { return running_.load(); }
+    // true from start() until both threads are done: after stopAsync() it stays true while the producer finishes the segment it is making
+    bool running() const { return running_.load() || prodAlive_.load(); }
+    // Ends the run without waiting for anything (the window thread's Stop): the sender leaves a stalled link at once, the producer ends after its segment.
+    void stopAsync();
     std::string status() const;
     // Forwarded to the generator's picture carousel (JPEG bytes, one entry per picture); takes effect at the next segment.
     void setPictures(const std::vector<std::vector<uint8_t>>& jpegs);
@@ -137,7 +140,7 @@ private:
     // iq: finished for the link (resampled to the link rate, level applied, clipped): the sender only copies it to the sink
     struct Segment { std::vector<float> real; std::vector<dect2::cf32> iq; };
     std::thread prod_, cons_;
-    std::atomic<bool> running_{false}, stopReq_{false}, prodDone_{false};
+    std::atomic<bool> running_{false}, stopReq_{false}, prodDone_{false}, prodAlive_{false};
     std::atomic<uint64_t> underruns_{0};
     std::atomic<double> sentSamples_{0}, rate_{0}, cpu_{0}, produced_{0}, occupiedHz_{0};
     std::atomic<float> peak_{0};

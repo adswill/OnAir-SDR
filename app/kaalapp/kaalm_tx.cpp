@@ -217,6 +217,13 @@ void KaalmTxController::fail(const std::string& why) {
     cv_.notify_all();
 }
 
+void KaalmTxController::stopAsync() {
+    if (!running()) return;
+    stopReq_ = true;
+    setStatus("stopping");
+    cv_.notify_all();
+}
+
 void KaalmTxController::setSlotGuide(int slot, const dect2::kaalm::GuideSchedule& g) {
     if (slot < 0 || slot > 7) return;
     std::lock_guard<std::mutex> l(mu_);
@@ -225,6 +232,7 @@ void KaalmTxController::setSlotGuide(int slot, const dect2::kaalm::GuideSchedule
 
 bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     if (running_) { err = "already sending"; return false; }
+    if (prodAlive_) { err = "the last broadcast is still ending, try again in a moment"; return false; }
     stop();
     const auto& p = dect2::kaalm::profileById(c.profile);
     bool any = false;
@@ -239,7 +247,7 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
         err = kaalmLinkMessage(p, linkRate);
         return false;
     }
-    stopReq_ = false; prodDone_ = false; running_ = true; maxGapMs_ = 0;
+    stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
     occupiedHz_ = p.widthHz();
     rate_ = linkRate;
@@ -264,7 +272,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         const double linkRate = rate_.load();
         if (!c.toWav && linkRate != (double)dect2::kaalm::profileById(c.profile).sampleRate && !rs.configure((double)dect2::kaalm::profileById(c.profile).sampleRate, linkRate)) {
             fail("this sample rate cannot be made");
-            prodDone_ = true; cv_.notify_all();
+            prodDone_ = true; prodAlive_ = false; cv_.notify_all();
             return;
         }
         std::vector<dect2::cf32> resampled;
@@ -345,6 +353,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         fail(std::string("the music encoder stopped: ") + e.what());
     }
     prodDone_ = true;
+    prodAlive_ = false;
     cv_.notify_all();
 }
 
@@ -360,6 +369,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
         if (!wav.open(c.wavPath, (int)genRate, err)) { fail(err); running_ = false; return; }
         setStatus("writing " + c.wavPath);
     } else {
+        c.net.cancel = &stopReq_;   // a write that waits on a stalled link ends when Stop is pressed
         sink = c.sinkFactory ? c.sinkFactory() : dect2::makeNetTxSink(c.net);
         dect2::TxTune tune;
         tune.sampleRate = rate;
@@ -419,7 +429,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
                 if (dbg) fprintf(stderr, "[kaal-tx] %.3f s ZERO-FILLED block (queue empty) at %.2f s sent\n", wallNow(), (double)sent / rate);
                 block.assign(B, dect2::cf32(0, 0));
                 noteWrite();
-                if (!sink->write(block.data(), block.size(), err)) { fail(err); break; }
+                if (!sink->write(block.data(), block.size(), err)) { if (!stopReq_) fail(err); break; }
                 sentSamples_ = sentSamples_.load() + (double)B;
             }
             continue;
@@ -448,7 +458,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
             peak_ = pk;
             noteWrite();
             const auto tw = std::chrono::steady_clock::now();
-            if (!sink->write(b, n, err)) { fail(err); break; }
+            if (!sink->write(b, n, err)) { if (!stopReq_) fail(err); break; }
             if (dbg) {   // a write takes its own pace time (n / rate); report the excess
                 const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tw).count();
                 const double own = 1000.0 * (double)n / rate;

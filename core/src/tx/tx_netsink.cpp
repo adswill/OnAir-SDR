@@ -4,6 +4,7 @@
 #include "dect2/tx/tx_netsink.h"
 #include "dect2/source/offset_tune.h"
 #include "dect2/tx/tx.h"
+#include "dect2/tx/tx_activity.h"
 #include "dect2/tx/tx_iqstream.h"
 #include "dect2/audio/audioout.h"
 #include "../net/tcp_client.h"
@@ -23,20 +24,25 @@ namespace dect2 {
 
 namespace {
 
-// writes at the pace of the signal's own rate (nothing in a socket or a sound card ring does it for us)
+// Writes at the pace of the signal's own rate (nothing in a socket or a sound card ring does it for us), `lead` seconds ahead of the wall clock: the far end
+// holds that much signal in the socket, so a sender that wakes late, a loaded machine or a stall of the link takes the lead down instead of opening a
+// hole in the signal. `next` is the time at which everything written so far has been played by a far end that started with the first write.
 struct Pacer {
-    double rate = 1e6;
+    double rate = 1e6, lead = 0;
     std::chrono::steady_clock::time_point next;
-    void start(double r) { rate = r > 0 ? r : 1e6; next = std::chrono::steady_clock::now(); }
-    double lastSleepMs = 0, lastOvershootMs = 0, lastBehindMs = 0;   // KAAL_TX_DEBUG: what the last wait() did
+    void start(double r, double leadSec) { rate = r > 0 ? r : 1e6; lead = leadSec > 0 ? leadSec : 0; next = std::chrono::steady_clock::now(); }
+    double lastSleepMs = 0, lastOvershootMs = 0, lastBehindMs = 0, aheadMs = 0;   // KAAL_TX_DEBUG: what the last wait() did
     void wait(size_t n) {
         const auto now = std::chrono::steady_clock::now();
-        lastBehindMs = std::chrono::duration<double, std::milli>(now - next).count();   // > 0: the pacer is late (the write before it took longer than its own pace)
-        if (next < now - std::chrono::milliseconds(200)) next = now;   // no catching up after a stall
+        lastBehindMs = std::chrono::duration<double, std::milli>(now - next).count();   // > 0: all that was written has been played already: the far end ran dry
+        if (next < now) next = now;   // a hole already happened: no catching up on what the far end has lost
         next += std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>((double)n / rate));
-        lastSleepMs = std::chrono::duration<double, std::milli>(next - now).count();
-        std::this_thread::sleep_until(next);
-        lastOvershootMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - next).count();   // how late the wake-up was
+        const auto due = next - std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(lead));
+        lastSleepMs = std::chrono::duration<double, std::milli>(due - now).count();
+        if (due > now) std::this_thread::sleep_until(due);
+        const auto woke = std::chrono::steady_clock::now();
+        lastOvershootMs = lastSleepMs > 0 ? std::chrono::duration<double, std::milli>(woke - due).count() : 0;   // how late the wake-up was
+        aheadMs = std::chrono::duration<double, std::milli>(next - woke).count();   // signal the far end holds (not yet played)
     }
 };
 
@@ -47,7 +53,7 @@ public:
     bool open(const TxTune& t, std::string& err) override {
         rate_ = t.sampleRate > 0 ? t.sampleRate : 1e6;
         centre_ = txRadioHz(t);   // where the signal sits on the dial, as a radio would send it
-        pace_.start(rate_);
+        pace_.start(rate_, cfg_.toListener ? cfg_.leadSec : 0.0);
         seq_ = 0;
         if (cfg_.counters) { cfg_.counters->samples = 0; cfg_.counters->clients = 0; cfg_.counters->rateHz = rate_; }
         if (cfg_.port < 1 || cfg_.port > 65535) { err = "the port must be 1 to 65535"; return false; }
@@ -60,9 +66,14 @@ public:
                 return false;
             }
             sockSetNonBlocking(sock_, true);
+            if (cfg_.leadSec > 0) {   // the kernel's send ring holds the lead, so the sender thread never waits for the far end's read
+                const int want = (int)std::min(8.0 * 1048576, std::max(1048576.0, cfg_.leadSec * rate_ * sizeof(cf32) + 262144.0));
+                setsockopt(sock_, SOL_SOCKET, SO_SNDBUF, (const char*)&want, sizeof want);
+            }
             const TxModeSpec* m = txModeById(cfg_.modeId);
             mix_.set(m ? -txModeTuneOffsetHz(*m) : 0.0, rate_);   // the generator's signal sits tuneOffsetHz below the middle of the IQ
             if (cfg_.counters) cfg_.counters->clients = 1;
+            txActivityBegin(); active_ = true;
         } else if (cfg_.udp) {
             netInit();
             to_ = {};
@@ -105,8 +116,8 @@ public:
                 const double wallMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tIn).count();
                 const double ownMs = 1000.0 * (double)n / rate_;
                 if (wallMs > ownMs + 20 || sockMs > 20)
-                    fprintf(stderr, "[kaal-tx] sink write of %zu samples: %.1f ms in total (own pace %.1f ms): socket send %.1f ms (%d waits for a full buffer, %.0f ms waiting), pacer asked %.1f ms (late by %.1f ms before it), woke %.1f ms late\n",
-                            n, wallMs, ownMs, sockMs, sendWaits_, sendWaitMs_, pace_.lastSleepMs, pace_.lastBehindMs > 0 ? pace_.lastBehindMs : 0.0, pace_.lastOvershootMs);
+                    fprintf(stderr, "[kaal-tx] sink write of %zu samples: %.1f ms in total (own pace %.1f ms): socket send %.1f ms (%d waits for a full buffer, %.0f ms waiting), pacer asked %.1f ms (late by %.1f ms before it), woke %.1f ms late, far end holds %.0f ms\n",
+                            n, wallMs, ownMs, sockMs, sendWaits_, sendWaitMs_, pace_.lastSleepMs, pace_.lastBehindMs > 0 ? pace_.lastBehindMs : 0.0, pace_.lastOvershootMs, pace_.aheadMs);
                 paced_ = true;
             }
             if (!sentOk) {   // the host's float layout is little endian on every platform OnAir runs on
@@ -135,6 +146,7 @@ public:
         if (sock_ != kBadSock && cfg_.toListener) endStream();
         if (sock_ != kBadSock) { sockClose(sock_); sock_ = kBadSock; }
         tcp_.reset();
+        if (active_) { txActivityEnd(); active_ = false; }
     }
     double sampleRate() const override { return rate_; }
     std::string name() const override { return cfg_.toListener ? "network (SimTX / GNU Radio)" : cfg_.udp ? "network (UDP)" : "network (TCP)"; }
@@ -161,6 +173,7 @@ private:
     bool sendBare(const char* p, size_t n) {
         int waited = 0;
         while (n > 0) {
+            if (cfg_.cancel && cfg_.cancel->load()) return false;
             if (sockPeekClosed(sock_) == 0) return false;
             const long long r = sockSend(sock_, p, n);
             if (r > 0) { p += r; n -= (size_t)r; waited = 0; continue; }
@@ -180,7 +193,7 @@ private:
     }
     TxNetConfig cfg_;
     const bool dbg_ = getenv("KAAL_TX_DEBUG") && getenv("KAAL_TX_DEBUG")[0] == '1';
-    bool paced_ = false;
+    bool paced_ = false, active_ = false;
     int sendWaits_ = 0;
     double sendWaitMs_ = 0;
     OffsetMixer mix_;

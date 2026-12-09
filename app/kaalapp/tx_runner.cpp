@@ -46,10 +46,7 @@ bool TxRunner::start(const Settings& s0, std::string& err) {
     return true;
 }
 
-void TxRunner::stop() {
-    stopReq_ = true;
-    if (th_.joinable()) th_.join();
-}
+void TxRunner::stop() { stopReq_ = true; }
 
 void TxRunner::run(Settings s, double rate) {
     auto fail = [&](const std::string& why) { { std::lock_guard<std::mutex> l(mu_); pl_.reset(); } setStatus(why); running_ = false; };
@@ -78,7 +75,9 @@ void TxRunner::run(Settings s, double rate) {
     else req.pullAudio = [&in](float* st, int n) { return in.read(st, n); };
     auto gen = dect2::makeKaalTxGenerator(req, rate, err);
     if (!gen) return fail(err);
-    auto sink = dect2::makeNetTxSink(s.link.net());
+    dect2::TxNetConfig nc = s.link.net();
+    nc.cancel = &stopReq_;
+    auto sink = dect2::makeNetTxSink(nc);
     dect2::TxTune tune;
     tune.sampleRate = rate;
     if (!sink->open(tune, err)) return fail(err);
@@ -101,7 +100,7 @@ void TxRunner::run(Settings s, double rate) {
             pk = std::max(pk, std::max(std::fabs(x.real()), std::fabs(x.imag())));
         }
         peak_ = pk;
-        if (!sink->write(buf.data(), buf.size(), err)) { sink->close(); return fail(err); }
+        if (!sink->write(buf.data(), buf.size(), err)) { sink->close(); if (stopReq_) break; return fail(err); }
         samples_ = samples_.load() + (double)buf.size();
         if (gen->finished()) break;
     }

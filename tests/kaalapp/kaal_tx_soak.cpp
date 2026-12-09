@@ -4,7 +4,7 @@
 // Developer tool: the real transmit controller sending to a loopback stand-in for SimTX (127.0.0.1, the real network sink, real pacing), with song changes,
 // a picture update and optional CPU load, for as long as asked. Printed: the longest hole a radio at the other end would have had to send (starvation),
 // the longest gap between two arrivals, and the dips of the signal's envelope (a dropout at a segment join or a song change).
-//   kaal_tx_soak KBPS STATIONS STRONG [SECONDS=180] [LINK_RATE_HZ=0 (profile rate)] [paced=1] [LOAD_THREADS=0] [SEGMENT_SUPERFRAMES=12] [STALL_MS=0]
+//   kaal_tx_soak KBPS STATIONS STRONG [SECONDS=180] [LINK_RATE_HZ=0 (profile rate)] [paced=1] [LOAD_THREADS=0] [SEGMENT_SUPERFRAMES=12] [STALL_MS=0] [LEAD_SEC=0]
 // STALL_MS: once, 20 s into the run, the sender's write is held for that long (a late wake-up of the sender thread, as App Nap or a loaded machine gives).
 #include "kaalm_tx.h"
 #include "loopback_simtx.h"
@@ -55,7 +55,7 @@ private:
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 4) { fprintf(stderr, "usage: kaal_tx_soak KBPS STATIONS STRONG [SECONDS] [LINK_RATE_HZ] [paced] [LOAD_THREADS] [SEGMENT_SUPERFRAMES] [STALL_MS]\n"); return 2; }
+    if (argc < 4) { fprintf(stderr, "usage: kaal_tx_soak KBPS STATIONS STRONG [SECONDS] [LINK_RATE_HZ] [paced] [LOAD_THREADS] [SEGMENT_SUPERFRAMES] [STALL_MS] [LEAD_SEC]\n"); return 2; }
     const int kbps = atoi(argv[1]), stations = atoi(argv[2]);
     const bool strong = atoi(argv[3]) != 0;
     const double secs = argc > 4 ? atof(argv[4]) : 180;
@@ -64,6 +64,7 @@ int main(int argc, char** argv) {
     const int load = argc > 7 ? atoi(argv[7]) : 0;
     const int segSf = argc > 8 ? atoi(argv[8]) : 12;
     const int stallMs = argc > 9 ? atoi(argv[9]) : 0;
+    const double leadSec = argc > 10 ? atof(argv[10]) : 0;
     ProfileId id{};
     bool found = false;
     for (const auto& r : kaalmRows(stations, strong)) if (r.kbps == kbps && r.ok) { id = r.id; found = true; break; }
@@ -98,7 +99,7 @@ int main(int argc, char** argv) {
     c.seconds = secs;
     c.sampleRateHz = link;
     c.segmentSuperframes = segSf;
-    c.net.udp = false; c.net.toListener = true; c.net.host = "127.0.0.1"; c.net.port = port;
+    c.net.udp = false; c.net.toListener = true; c.net.host = "127.0.0.1"; c.net.port = port; c.net.leadSec = leadSec;
     if (stallMs > 0) { const TxNetConfig nc = c.net; c.sinkFactory = [nc, stallMs] { return std::unique_ptr<TxSink>(new StallSink(makeNetTxSink(nc), stallMs, 20.0)); }; }
 
     std::atomic<bool> spin{true};

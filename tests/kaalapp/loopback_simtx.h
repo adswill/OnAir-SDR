@@ -34,6 +34,8 @@ struct SimTxOptions {
     int rcvBuf = 65536;                // bytes
     int symbolSamples = 0;             // envelope window: one OFDM symbol at the link rate (0: no envelope check)
     double warmupSec = 2.0;            // the envelope is not judged before this
+    double readStallAtSec = 0;         // > 0: once, after this much signal arrived, the far end stops reading for readStallSec (a stalled server or link)
+    double readStallSec = 0;
 };
 
 struct SimTxResult {
@@ -97,7 +99,19 @@ private:
             if (starveRun > 0.0005) { std::lock_guard<std::mutex> l(mu_); r_.starveEvents++; if (starveRun * 1000 > r_.starveMaxMs) r_.starveMaxMs = starveRun * 1000; }
             starveRun = 0;
         };
+        bool stalledOnce = false;
         while (run_) {
+            if (!stalledOnce && o_.readStallAtSec > 0 && o_.readStallSec > 0) {
+                bool due;
+                { std::lock_guard<std::mutex> l(mu_); due = r_.seconds >= o_.readStallAtSec; }
+                if (due) {
+                    stalledOnce = true;
+                    const auto until = Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(o_.readStallSec));
+                    while (run_ && Clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                    last = Clock::now(); budget = 0;   // the radio's clock held still with its data: not a starvation, the link was down
+                    lastData = Clock::time_point{};
+                }
+            }
             const auto now = Clock::now();
             const double dt = std::chrono::duration<double>(now - last).count();
             last = now;

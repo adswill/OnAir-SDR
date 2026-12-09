@@ -30,6 +30,8 @@ struct TxNetConfig {
     std::string host = "127.0.0.1";   // UDP: where to send. TCP: the address to serve on
     int port = 7355;
     bool toListener = false;          // TCP only: connect to a program that listens on host:port and send it bare float32 IQ (udp is ignored)
+    const std::atomic<bool>* cancel = nullptr;   // toListener: set while the owner wants the send to end now (Stop): a write waiting on a stalled link returns at once
+    double leadSec = 0;               // toListener: write this far ahead of the clock (the socket holds it) so a stall of the link does not open a hole; 0 = exactly at the pace
     std::string modeId;               // for the log of the receiving side, and (toListener) the mode's tuning offset
     std::shared_ptr<TxSinkCounters> counters;
 };

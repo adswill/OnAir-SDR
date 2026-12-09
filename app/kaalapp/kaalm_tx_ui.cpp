@@ -210,7 +210,7 @@ void drawKaalmTx(AppState& s) {
         ImGui::BeginDisabled(s.tx.running());
         if (ImGui::Button("Start broadcasting", ImVec2(260, 46))) startMusic(s, P);
         ImGui::EndDisabled();
-    } else if (ImGui::Button("Stop", ImVec2(260, 46))) P.ctl.stop();
+    } else if (ImGui::Button("Stop", ImVec2(260, 46))) P.ctl.stopAsync();   // never waits: the window stays alive however the link to the transmitter program behaves
     ImGui::SameLine();
     ImGui::BeginGroup();
     if (P.msg.empty()) P.msg = P.ctl.lastError();

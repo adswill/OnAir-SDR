@@ -33,6 +33,7 @@ dect2::TxNetConfig LinkConfig::net() const {
     c.host = host;
     c.port = port;
     c.modeId = "kaal";
+    c.leadSec = 1.5;   // the socket holds 1.5 s of the signal: a stall of the link up to that long opens no hole in it
     return c;
 }
 
