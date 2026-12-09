@@ -204,6 +204,49 @@ std::vector<float> pull(IAudioSource& s, size_t frames48, int ch) {
 }
 }  // namespace
 
+// ---- the link throughput watch ----------------------------------------------------------------------------------------
+void LinkThroughputWatch::reset(double rateHz, double nowSec) {
+    std::lock_guard<std::mutex> l(mu_);
+    rate_ = rateHz; total_ = 0; winStart_ = nowSec; winTotal_ = 0; measured_ = rateHz; slowSince_ = okSince_ = -1; slow_ = false;
+}
+void LinkThroughputWatch::note(double nowSec, double totalSamples) {
+    std::lock_guard<std::mutex> l(mu_);
+    total_ = totalSamples;
+    evaluate(nowSec);
+}
+LinkThroughputWatch::State LinkThroughputWatch::state(double nowSec) {
+    std::lock_guard<std::mutex> l(mu_);
+    evaluate(nowSec);
+    return {slow_, measured_, rate_};
+}
+void LinkThroughputWatch::evaluate(double nowSec) {
+    if (rate_ <= 0 || nowSec - winStart_ < kWindowSec) return;
+    measured_ = (total_ - winTotal_) / (nowSec - winStart_);
+    const double from = winStart_;
+    winStart_ = nowSec; winTotal_ = total_;
+    if (measured_ < kShare * rate_) {
+        okSince_ = -1;
+        if (slowSince_ < 0) slowSince_ = from;
+        if (nowSec - slowSince_ >= kSlowSec - 0.05) slow_ = true;
+    } else {
+        slowSince_ = -1;
+        if (slow_) {
+            if (okSince_ < 0) okSince_ = from;
+            if (nowSec - okSince_ >= kClearSec - 0.05) { slow_ = false; okSince_ = -1; }
+        }
+    }
+}
+std::string kaalmSlowLinkMessage(double measuredHz, double rateHz) {
+    char b[256];
+    snprintf(b, sizeof b, "SimTX is taking the signal slower than it is sent (about %.0f of %.0f samples per second). Check the SimTX connection or lower the link rate.", measuredHz, rateHz);
+    return b;
+}
+
+namespace {
+double steadySec() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+}
+LinkThroughputWatch::State KaalmTxController::linkThroughput() { return watch_.state(steadySec()); }
+
 // ---- the controller ----------------------------------------------------------------------------------------------------
 std::string KaalmTxController::status() const { std::lock_guard<std::mutex> l(mu_); return status_; }
 std::string KaalmTxController::lastError() const { std::lock_guard<std::mutex> l(mu_); return err_; }
@@ -394,6 +437,8 @@ void KaalmTxController::consume(KaalmTxConfig c) {
         l.unlock();
         if (!stopReq_) setStatus("sending at " + std::to_string((long)rate) + " Hz");
     }
+    double written = 0;   // samples the sink has taken (silence blocks too): the link's throughput is this per wall second
+    watch_.reset(rate, steadySec());
     auto lastWrite = std::chrono::steady_clock::time_point{};
     auto noteWrite = [&] {   // the gap between two sink writes: the number that shows on the spectrum when it is long
         const auto now = std::chrono::steady_clock::now();
@@ -437,6 +482,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
                 noteWrite();
                 if (!sink->write(block.data(), block.size(), err)) { if (!stopReq_) fail(err); break; }
                 sentSamples_ = sentSamples_.load() + (double)B;
+                written += (double)B; watch_.note(steadySec(), written);
             }
             continue;
         }
@@ -472,6 +518,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
             }
             sent += n;
             sentSamples_ = (double)sent;
+            written += (double)n; watch_.note(steadySec(), written);
         }
     }
     if (dbg) fprintf(stderr, "[kaal-tx] %.1f s sent, %llu underruns, largest sample-to-sample step %.4f, longest gap between writes %.1f ms\n", (double)sent / rate, (unsigned long long)underruns_.load(), maxStep, maxGapMs_.load());
