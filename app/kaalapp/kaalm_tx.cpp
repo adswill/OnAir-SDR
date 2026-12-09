@@ -226,6 +226,13 @@ void KaalmTxController::fail(const std::string& why) {
     cv_.notify_all();
 }
 
+void KaalmTxController::stopAsync() {
+    if (!running()) return;
+    stopReq_ = true;
+    setStatus("stopping");
+    cv_.notify_all();
+}
+
 void KaalmTxController::setSlotGuide(int slot, const dect2::kaalm::GuideSchedule& g) {
     if (slot < 0 || slot > 7) return;
     std::lock_guard<std::mutex> l(mu_);
@@ -234,6 +241,7 @@ void KaalmTxController::setSlotGuide(int slot, const dect2::kaalm::GuideSchedule
 
 bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     if (running_) { err = "already sending"; return false; }
+    if (prodAlive_) { err = "the last broadcast is still ending, try again in a moment"; return false; }
     stop();
     const auto& p = dect2::kaalm::profileById(c.profile);
     bool any = false;
@@ -245,7 +253,7 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     // narrow cuts the signal's edges (the panel says so) but never stops Start
     const double genRate = (double)p.sampleRate;
     const double linkRate = c.toWav ? genRate : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, genRate));
-    stopReq_ = false; prodDone_ = false; running_ = true; maxGapMs_ = 0;
+    stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
     occupiedHz_ = p.widthHz();
     rate_ = linkRate;
@@ -270,7 +278,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         const double linkRate = rate_.load();
         if (!c.toWav && linkRate != (double)dect2::kaalm::profileById(c.profile).sampleRate && !rs.configure((double)dect2::kaalm::profileById(c.profile).sampleRate, linkRate)) {
             fail("this sample rate cannot be made");
-            prodDone_ = true; cv_.notify_all();
+            prodDone_ = true; prodAlive_ = false; cv_.notify_all();
             return;
         }
         std::vector<dect2::cf32> resampled;
@@ -351,6 +359,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         fail(std::string("the music encoder stopped: ") + e.what());
     }
     prodDone_ = true;
+    prodAlive_ = false;
     cv_.notify_all();
 }
 
@@ -366,6 +375,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
         if (!wav.open(c.wavPath, (int)genRate, err)) { fail(err); running_ = false; return; }
         setStatus("writing " + c.wavPath);
     } else {
+        c.net.cancel = &stopReq_;   // a write that waits on a stalled link ends when Stop is pressed
         sink = c.sinkFactory ? c.sinkFactory() : dect2::makeNetTxSink(c.net);
         dect2::TxTune tune;
         tune.sampleRate = rate;
@@ -393,6 +403,9 @@ void KaalmTxController::consume(KaalmTxConfig c) {
         }
         lastWrite = now;
     };
+    const auto dbgT0 = std::chrono::steady_clock::now();
+    auto wallNow = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - dbgT0).count(); };
+    size_t qLeft = 0;
     bool inUnderrun = true;   // the wait for the first segment is the start-up, not an underrun
     const bool dbg = getenv("KAAL_TX_DEBUG") && getenv("KAAL_TX_DEBUG")[0] == '1';
     dect2::cf32 prev(0, 0);   // last sample sent: the step to the next one is the click meter
@@ -412,15 +425,17 @@ void KaalmTxController::consume(KaalmTxConfig c) {
                 cv_.wait(l, [&] { return stopReq_.load() || !queue_.empty() || prodDone_.load(); });
             }
             if (!queue_.empty()) { seg = std::move(queue_.front()); queue_.erase(queue_.begin()); have = true; inUnderrun = false; }
+            qLeft = queue_.size();
         }
         cv_.notify_all();
         if (stopReq_) break;
         if (!have) {
             if (prodDone_) break;
             if (realtime) {   // silence for one block
+                if (dbg) fprintf(stderr, "[kaal-tx] %.3f s ZERO-FILLED block (queue empty) at %.2f s sent\n", wallNow(), (double)sent / rate);
                 block.assign(B, dect2::cf32(0, 0));
                 noteWrite();
-                if (!sink->write(block.data(), block.size(), err)) { fail(err); break; }
+                if (!sink->write(block.data(), block.size(), err)) { if (!stopReq_) fail(err); break; }
                 sentSamples_ = sentSamples_.load() + (double)B;
             }
             continue;
@@ -436,6 +451,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
             continue;
         }
         // the segment is finished (link rate, level, clip): copy it to the sink in blocks, nothing else
+        if (dbg) { size_t z = 0; for (const auto& v : seg.iq) { if (v.real() == 0.f && v.imag() == 0.f) z++; else break; } fprintf(stderr, "[kaal-tx] %.3f s segment join at %.2f s sent, %zu samples, queue left %zu, %zu leading zeros\n", wallNow(), (double)sent / rate, seg.iq.size(), qLeft, z); }
         const std::vector<dect2::cf32>& src = seg.iq;
         for (size_t o = 0; o < src.size() && !stopReq_ && sent < limit; o += B) {
             const size_t n = std::min({B, src.size() - o, limit - sent});
@@ -447,7 +463,13 @@ void KaalmTxController::consume(KaalmTxConfig c) {
             }
             peak_ = pk;
             noteWrite();
-            if (!sink->write(b, n, err)) { fail(err); break; }
+            const auto tw = std::chrono::steady_clock::now();
+            if (!sink->write(b, n, err)) { if (!stopReq_) fail(err); break; }
+            if (dbg) {   // a write takes its own pace time (n / rate); report the excess
+                const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tw).count();
+                const double own = 1000.0 * (double)n / rate;
+                if (took > own + 20) fprintf(stderr, "[kaal-tx] %.3f s slow write: %.1f ms (own pace %.1f ms) at %.2f s sent\n", wallNow(), took, own, (double)sent / rate);
+            }
             sent += n;
             sentSamples_ = (double)sent;
         }

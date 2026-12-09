@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cmath>
 #include <mutex>
 #include <thread>
@@ -35,10 +36,33 @@ struct KaalRtlInput::Impl {
     uint64_t specSeq = 0;
     int accN = 0;
 
-    bool retune(std::string& err) {
-        TuneSettings t;
-        { std::lock_guard<std::mutex> lk(mu); t = ts; }
-        return src->retune(t, err);
+    // The tuning commands go over the socket to the server: they are sent by this worker, never by the window thread that asked for them, so a server or a
+    // link that stalls cannot freeze the window. The newest settings win; a failure shows in the status line.
+    std::thread cmdTh;
+    std::mutex cmu;
+    std::condition_variable ccv;
+    bool cmdPending = false, cmdStop = false;
+    std::string retuneErr;
+    bool retune(std::string&) {
+        { std::lock_guard<std::mutex> lk(cmu); cmdPending = true; }
+        ccv.notify_one();
+        return true;
+    }
+    void commandLoop() {
+        for (;;) {
+            {
+                std::unique_lock<std::mutex> lk(cmu);
+                ccv.wait(lk, [&] { return cmdPending || cmdStop; });
+                if (cmdStop) return;
+                cmdPending = false;
+            }
+            TuneSettings t;
+            { std::lock_guard<std::mutex> lk(mu); t = ts; }
+            std::string e;
+            const bool ok = src && src->retune(t, e);
+            std::lock_guard<std::mutex> lk(mu);
+            retuneErr = ok ? std::string() : e;
+        }
     }
 
     void loop() {
@@ -118,6 +142,9 @@ bool KaalRtlInput::connect(const KaalRtlConfig& c, std::string& err) {
     m.dec->reset();
     m.dec->configure(m.src->sampleRate() > 0 ? m.src->sampleRate() : c.sampleRate);
     m.run = true;
+    { std::lock_guard<std::mutex> lk(m.cmu); m.cmdStop = false; m.cmdPending = false; }
+    { std::lock_guard<std::mutex> lk(m.mu); m.retuneErr.clear(); }
+    m.cmdTh = std::thread([&m] { m.commandLoop(); });
     m.th = std::thread([&m] { m.loop(); });
     return true;
 }
@@ -126,6 +153,9 @@ void KaalRtlInput::disconnect() {
     Impl& m = *p_;
     m.run = false;
     if (m.th.joinable()) m.th.join();
+    { std::lock_guard<std::mutex> lk(m.cmu); m.cmdStop = true; }
+    m.ccv.notify_all();
+    if (m.cmdTh.joinable()) m.cmdTh.join();
     if (m.src) m.src->stop();
     m.src.reset();
     m.ring.reset();
@@ -177,6 +207,7 @@ KaalRtlStatus KaalRtlInput::status() {
     }
     std::lock_guard<std::mutex> lk(m.mu);
     s.rx = m.last;
+    if (!m.retuneErr.empty()) s.message = m.retuneErr;
     if (s.message.empty()) s.message = m.note;
     return s;
 }

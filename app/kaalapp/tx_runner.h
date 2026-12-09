@@ -16,9 +16,10 @@ namespace kaalapp {
 
 class TxRunner {
 public:
-    ~TxRunner() { stop(); }
+    ~TxRunner() { stop(); join(); }
     bool start(const Settings& s, std::string& err);   // false: nothing started, err says why in plain words
-    void stop();
+    void stop();                                       // asks the send to end and returns at once (a write on a stalled link is cut short)
+    void join() { if (th_.joinable()) th_.join(); }   // quit only
     bool running() const { return running_.load(); }
     std::string status() const;                        // "stopped", "sending to 127.0.0.1:7355", or why it ended
     float peak() const { return peak_.load(); }        // peak of the last block of the transmit signal, 0 .. about 0.5 times the output level

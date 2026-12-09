@@ -12,6 +12,8 @@
 #include "net/tcp_client.h"
 #include "imgui.h"
 #include <algorithm>
+#include <atomic>
+#include <thread>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -151,12 +153,18 @@ void linkTab(AppState& s) {
     ImGui::SameLine(); if (ImGui::SmallButton("1000000")) l.sampleRateHz = 1e6;
     ImGui::Spacing();
     ImGui::BeginDisabled(s.tx.running());
-    if (ImGui::Button("Test connection")) {
-        std::string err;
-        const dect2::sock_t c = dect2::tcpConnect(l.host, l.port, 3000, err);
-        testOk = c != dect2::kBadSock;
-        if (testOk) dect2::sockClose(c);
-        testMsg = testOk ? "Connected" : "Not connected";
+    static std::atomic<int> testState{0};   // 0 idle, 1 connecting, 2 connected, 3 not connected: the connect (up to 3 s) never runs on the window thread
+    if (const int st = testState.load(); st >= 2) { testOk = st == 2; testMsg = testOk ? "Connected" : "Not connected"; testState = 0; }
+    if (testState.load() == 1) { testMsg = "Testing..."; testOk = false; }
+    if (ImGui::Button("Test connection") && testState.load() == 0) {
+        testState = 1;
+        std::thread([host = l.host, port = l.port] {
+            std::string err;
+            const dect2::sock_t c = dect2::tcpConnect(host, port, 3000, err);
+            const bool ok = c != dect2::kBadSock;
+            if (ok) dect2::sockClose(c);
+            testState = ok ? 2 : 3;
+        }).detach();
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Start the transmitter program first, then check that this program can reach it.");
