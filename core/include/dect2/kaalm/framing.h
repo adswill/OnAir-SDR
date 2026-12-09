@@ -66,11 +66,12 @@ struct ControlBlock {
     std::string slotName;         // up to 16 characters: service table entry of this slot
     std::string callsign;         // up to 12
     uint16_t pictureBytes = 0;    // bytes of the slot payload holding picture records
-    MetaChunk meta[2];            // two metadata chunks per superframe (len 0 = none)
+    MetaChunk meta;               // one metadata chunk per superframe (len 0 = none)
     std::array<uint8_t, kControlBytes> pack() const;                       // with sync word and CRC-16
     static bool unpack(const uint8_t* d, ControlBlock& out);               // false when the sync word or CRC fails
 };
-// Metadata schedule: chunks of superframe s. Name and callsign chunks alternate in meta[0]; the other items round-robin in meta[1].
+// Metadata schedule: the chunk of superframe s. Even superframes cycle the now-playing chunks (each at least every 9.6 s), odd ones
+// round-robin over all other chunks (the service table in every control block already repeats slot name and callsign).
 void scheduleMetadata(const std::vector<MetaChunk>& all, uint32_t superframe, ControlBlock& cb);
 
 // ---- pictures ----------------------------------------------------------------------------------------------------
