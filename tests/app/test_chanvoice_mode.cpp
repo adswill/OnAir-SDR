@@ -25,13 +25,14 @@ static std::string readFile(const std::string& rel) {
 
 int main() {
     {   // the dial and the selected channel: a click selects the channel there, a pick keeps its own label
+        namespace chv = dect2::chv;
         for (const auto sv : {chv::Service::Ham, chv::Service::Pmr, chv::Service::Cb}) {
             const auto& list = chv::channels(sv, 0);
             CHECK(!list.empty(), "no channels for %d", (int)sv);
             for (const auto& c : list) {
                 CHECK(chv::labelForDial(sv, 0, c.mhz, c.label) == c.label, "picked %s not kept", c.label.c_str());
-                const chv::Channel* near = chv::findLabel(sv, 0, chv::labelForDial(sv, 0, c.mhz + 0.002, ""));
-                CHECK(near && std::fabs(near->mhz - c.mhz) < 1e-6, "click by %s selects another frequency", c.label.c_str());
+                const chv::Channel* hit = chv::findLabel(sv, 0, chv::labelForDial(sv, 0, c.mhz + 0.002, ""));
+                CHECK(hit && std::fabs(hit->mhz - c.mhz) < 1e-6, "click by %s selects another frequency", c.label.c_str());
             }
             CHECK(chv::labelForDial(sv, 0, 1.0, list[0].label).empty(), "a dial far from the plan keeps a channel");
         }
