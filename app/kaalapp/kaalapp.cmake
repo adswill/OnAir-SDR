@@ -112,10 +112,10 @@ if(NOT ONAIR_KAAL_NO_GUI)
   # draws every tab headless for a few frames and fails on a duplicate Dear ImGui ID (its own ImGui copy, built with the conflict tracking on)
   add_executable(test_kaalapp_ui_ids ${KL}/tests/kaalapp/test_kaalapp_ui_ids.cpp ${KL_IMGUI_SRC} ${KL_GFX_SRC}
     ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/slot_ui.cpp ${KL}/app/kaalapp/kaalm_tx_ui.cpp ${KL}/app/kaalapp/live_audio_ui.cpp ${KL}/app/kaalapp/rx_panel.cpp
-    ${KL}/app/kaalapp/stations_ui.cpp ${KL}/app/kaalapp/rx_view.cpp ${KL}/app/kaalapp/rx_view_logic.cpp ${KL}/app/kaalapp/picture_ui.cpp
+    ${KL}/app/kaalapp/stations_ui.cpp ${KL}/app/kaalapp/kaalm_rx_ui.cpp ${KL}/app/kaalapp/rx_view.cpp ${KL}/app/kaalapp/rx_view_logic.cpp ${KL}/app/kaalapp/picture_ui.cpp
     ${KL}/app/kaalapp/kaal_style.cpp ${KL}/app/kaalapp/file_dialog_stub.cpp ${KL}/app/kaalapp/file_dialog_images_stub.cpp)
   target_compile_definitions(test_kaalapp_ui_ids PRIVATE IMGUI_DEBUG_HIGHLIGHT_ALL_ID_CONFLICTS)
-  target_include_directories(test_kaalapp_ui_ids PRIVATE ${KL}/app ${KL}/app/kaalapp ${KL}/third_party/imgui ${KL}/third_party/imgui/backends)
+  target_include_directories(test_kaalapp_ui_ids PRIVATE ${KL}/third_party/stb ${KL}/app ${KL}/app/kaalapp ${KL}/third_party/imgui ${KL}/third_party/imgui/backends)
   target_link_libraries(test_kaalapp_ui_ids PRIVATE kaal_lean PkgConfig::KL_GLFW)
   if(APPLE)
     target_link_libraries(test_kaalapp_ui_ids PRIVATE "-framework Cocoa" "-framework IOKit" "-framework CoreVideo" "-framework QuartzCore" "-framework Metal" "-framework MetalKit")

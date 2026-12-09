@@ -222,7 +222,10 @@ void drawKaalmTx(AppState& s) {
         {
             char b[1100];
             snprintf(b, sizeof b, "%s", k.bio.c_str());
-            if (ImGui::InputTextMultiline("About the station", b, 1001, ImVec2(420, 56))) k.bio = b;
+            ImGui::TextUnformatted("About the station");
+            ImGui::PushItemFlag(ImGuiItemFlags_AllowDuplicateId, true);   // the multiline box registers its id twice (frame and child)
+            if (ImGui::InputTextMultiline("##txbio", b, 1001, ImVec2(420, 56))) k.bio = b;
+            ImGui::PopItemFlag();
             if (k.bio.size() > kKaalmBioCarried)
                 ImGui::TextColored(kWarn, "Only the first %zu of %zu characters are sent.", kKaalmBioCarried, k.bio.size());
         }
