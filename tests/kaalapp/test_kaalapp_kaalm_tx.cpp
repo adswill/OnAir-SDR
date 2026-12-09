@@ -110,6 +110,28 @@ double bandPower(const std::vector<dect2::cf32>& x, double rate, double f0, doub
     return n ? sum / n : 0;
 }
 
+// What the sink path hands to a link of this rate for this profile (the generator, the resample to the link rate, the level), 3 s of noise-like music
+std::vector<dect2::cf32> captureLink(dect2::kaalm::ProfileId id, double linkRate);
+
+// Power per Hz of a captured stream in a 1 kHz slice centred on f (Welch, normalised by the rate so captures at different rates compare)
+double slicePsd(const std::vector<dect2::cf32>& x, double rate, double f) { return bandPower(x, rate, f - 500, f + 500) / rate; }
+
+// The cost of a link rate for a profile, measured against the same signal at 768 kHz (nothing cut there): the largest droop (dB) of a slice inside
+// the channel up to the slice that ends at its edge, and the largest excess (dB below the in-band level) of a slice wholly outside the channel
+struct LinkCost { double droopDb = 0, aliasDb = -300; };
+LinkCost linkCost(const std::vector<dect2::cf32>& ref, const std::vector<dect2::cf32>& out, double rate, double widthHz) {
+    LinkCost c;
+    double bandRef = 0, bandOut = 0; int n = 0;   // each capture is scaled to its own mean in-band level (the resamplers' gains differ)
+    for (double f = -0.8 * widthHz / 2 + 500; f < 0.8 * widthHz / 2; f += 1000, n++) { bandRef += slicePsd(ref, 768000, f); bandOut += slicePsd(out, rate, f); }
+    bandRef /= n; bandOut /= n;
+    for (double f = -rate / 2 + 500; f < rate / 2 - 500; f += 1000) {
+        const double a = slicePsd(ref, 768000, f) / bandRef, b = slicePsd(out, rate, f) / bandOut;
+        if (std::fabs(f) <= widthHz / 2 - 500) c.droopDb = std::max(c.droopDb, 10 * std::log10(a / std::max(b, 1e-30)));
+        else if (std::fabs(f) >= widthHz / 2 + 500) c.aliasDb = std::max(c.aliasDb, 10 * std::log10(std::max(b - a, 1e-30)));
+    }
+    return c;
+}
+
 // Noise-like music: low-passed noise plus two tones (a sine alone would let the codec send almost nothing)
 class NoiseSource : public IAudioSource {
 public:
@@ -131,6 +153,21 @@ private:
 bool wait(KaalmTxController& c) {
     for (int i = 0; i < 6000 && c.running(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     return !c.running();
+}
+
+std::vector<dect2::cf32> captureLink(dect2::kaalm::ProfileId id, double linkRate) {
+    std::vector<dect2::cf32> cap;
+    KaalmTxConfig c;
+    c.profile = id;
+    for (int i = 0; i < 8; i++) c.slot[i].source = std::make_shared<NoiseSource>();
+    c.slotB = true;
+    c.seconds = 3; c.segmentSuperframes = 2;
+    c.sampleRateHz = linkRate;
+    c.sinkFactory = [&] { return std::unique_ptr<dect2::TxSink>(new CaptureSink(&cap)); };
+    KaalmTxController ctl;
+    std::string err;
+    if (!ctl.start(c, err) || !wait(ctl)) cap.clear();
+    return cap;
 }
 
 bool readWav(const std::string& p, std::vector<float>& x, int& rate) {
@@ -252,17 +289,49 @@ int main() {
                 CHECK(net.start(n, err));
                 CHECK(wait(net));
                 CHECK(std::fabs(net.seconds() - 4.8) < 0.01 && net.lastError().empty());
-                if (p.sampleRate > 48000) {
+                if (!kaalmLinkFits(p.widthHz(), 48000)) {   // a link that is too narrow: Start still starts (warning only) and the run completes
                     KaalmTxConfig low = n;
                     low.sampleRateHz = 48000;
-                    KaalmTxController refused;
+                    low.sinkFactory = [] { return std::unique_ptr<dect2::TxSink>(new FakeSink()); };
+                    KaalmTxController narrow;
                     err.clear();
-                    CHECK(!refused.start(low, err) && err.find("can only carry about 23 kHz") != std::string::npos && err.find("on the SimTX link tab") != std::string::npos);
-                    CHECK(!refused.running());
+                    CHECK(narrow.start(low, err) && err.empty());
+                    CHECK(wait(narrow));
+                    CHECK(std::fabs(narrow.seconds() - 4.8) < 0.01 && narrow.lastError().empty());
                 }
                 printf("variant %-28s %6d Hz rate, %.2f kHz wide: WAV and 250 kHz link ok\n", p.name, p.sampleRate, p.widthHz() / 1000);
             }
         CHECK(seen[0] && seen[1]);
+    }
+    {   // the link fit: the IQ stream is centred on the signal, so the band needs |f| < rate / 2. The rule is checked against what the sink path
+        // really delivers (generator -> resample to the link rate): a rate the rule says fits costs under 1 dB in the channel and folds nothing back
+        // (under -50 dB); a rate it says is too narrow does cut or fold.
+        using dect2::kaalm::SignalVariant;
+        CHECK(kaalmLinkFits(1000, 48000) && kaalmLinkFits(40000, 48000) && !kaalmLinkFits(47000, 48000));
+        CHECK(kaalmLinkFits(47000, 100000) && kaalmLinkFits(47000, 96000) && kaalmLinkFits(86000, 192000) && kaalmLinkFits(146000, 384000));
+        CHECK(!kaalmLinkFits(86500, 96000) && !kaalmLinkFits(146000, 160000));
+        CHECK(kaalmMatchRateHz(1000) == 48000 && kaalmMatchRateHz(47000) == 96000 && kaalmMatchRateHz(86000) == 96000 && kaalmMatchRateHz(88000) == 192000 && kaalmMatchRateHz(146000) == 192000);
+        CHECK(kaalmMatchRateHz(1e9) == 1000000 && kaalmLinkRateFor(false, 100000, 47000) == 100000 && kaalmLinkRateFor(true, 100000, 47000) == 96000);
+        for (double w : {1000.0, 5000.0, 47000.0, 86000.0, 146000.0, 300000.0}) CHECK(kaalmLinkFits(w, kaalmLinkMinRateHz(w)) && !kaalmLinkFits(w, kaalmLinkMinRateHz(w) * 0.99));
+        const struct { double widthHz, rate; } cases[] = {{47000, 100000}, {86000, 192000}, {146000, 384000}, {47000, 48000}};
+        for (const auto& cs : cases) {
+            ProfileId bestId = ProfileId::Layered2x24;
+            double bestW = 0;
+            for (int st = 1; st <= kKaalmMaxUiStations; st++)
+                for (ProfileId id : dect2::kaalm::profileList(st)) {
+                    const double w = dect2::kaalm::profileById(id).widthHz();
+                    if (bestW == 0 || std::fabs(w - cs.widthHz) < std::fabs(bestW - cs.widthHz)) { bestW = w; bestId = id; }
+                }
+            CHECK(std::fabs(bestW - cs.widthHz) < 0.12 * cs.widthHz);
+            const std::vector<dect2::cf32> ref = captureLink(bestId, 768000), out = captureLink(bestId, cs.rate);
+            CHECK(!ref.empty() && !out.empty());
+            if (ref.empty() || out.empty()) continue;
+            const LinkCost lc = linkCost(ref, out, cs.rate, bestW);
+            const bool fits = kaalmLinkFits(bestW, cs.rate);
+            printf("link fit: %6.0f Hz wide at %7.0f Hz link: rule says %s; channel droop %.2f dB, fold-over %.1f dB below the channel\n", bestW, cs.rate, fits ? "fits" : "too narrow", lc.droopDb, -lc.aliasDb);
+            if (fits) CHECK(lc.droopDb < 1.0 && lc.aliasDb < -50.0);
+            else CHECK(lc.droopDb >= 1.0 || lc.aliasDb >= -50.0);
+        }
     }
     {   // the name and the now-playing text are asked once per segment (they follow the current track)
         std::atomic<int> names{0}, nows{0};
@@ -384,20 +453,23 @@ int main() {
             }
         for (const auto& r : kaalmRows(8, false)) CHECK(r.ok && r.reason.empty());   // no width cap: 8 stations in a weak signal (up to 146 kHz) are all usable
         CHECK(kaalmRows(1, true).size() == 8 && kaalmRows(2, true).size() == 7);   // 72 kbit/s is one station
-        {   // the link rate: rows the link cannot carry say so (still usable), and Start's refusal is the plain message
-            const BroadcastProfile& p5 = profileById(widthProfileId(5, 2, SignalVariant::Strong));   // 16 kbit/s x 5, strong
-            CHECK(p5.sampleRate > 48000);
-            const std::string need = std::to_string(p5.sampleRate / 1000) + " kHz";
-            const std::vector<KaalmRow> s5 = kaalmRows(5, true, 48000);
+        {   // the link rate: rows the link cannot carry say so (still usable); the one amber line says what is cut and the real minimum rate
+            ProfileId widest = ProfileId::Layered2x24;
+            for (const auto& r : kaalmRows(8, false)) if (r.widthHz > profileById(widest).widthHz()) widest = r.id;
+            const BroadcastProfile& p5 = profileById(widest);   // the widest row of 8 weak stations
+            CHECK(!kaalmLinkFits(p5.widthHz(), 48000));
+            char need[48];
+            snprintf(need, sizeof need, "%.0f kHz or more", std::ceil(kaalmLinkMinRateHz(p5.widthHz()) / 1000));
             const KaalmRow* r16 = nullptr;
-            for (const auto& r : s5) if (r.kbps == 16) r16 = &r;
+            const std::vector<KaalmRow> s5 = kaalmRows(8, false, 48000);
+            for (const auto& r : s5) if (r.id == widest) r16 = &r;
             CHECK(r16 && r16->ok && r16->linkReason.find(need) != std::string::npos);
-            CHECK(kaalmRows(5, true, 192000).front().linkReason.empty() && kaalmRows(5, true).front().linkReason.empty());
-            char want[200];
-            snprintf(want, sizeof want, "This signal is %.0f kHz wide. The link to SimTX runs at 48 kHz and can only carry about 23 kHz. Raise the link rate to %s on the SimTX link tab", p5.widthHz() / 1000, need.c_str());
-            CHECK(kaalmLinkMessage(p5, 48000).find(want) == 0);
-            CHECK(kaalmLinkMessage(p5, 192000).empty());
-            CHECK(std::fabs(kaalmLinkCarriesHz(192000) - 92160) < 1);
+            CHECK(kaalmRows(8, false, 1000000).front().linkReason.empty() && kaalmRows(8, false).front().linkReason.empty());
+            const std::string m = kaalmLinkMessage(p5, 48000);
+            CHECK(m.find("Part of this signal will be cut off at this link rate. Raise the link rate on the SimTX link tab to at least ") == 0);
+            CHECK(m.find(std::to_string((int)std::ceil(kaalmLinkMinRateHz(p5.widthHz()) / 1000)) + " kHz") != std::string::npos);
+            CHECK(kaalmLinkMessage(p5, kaalmMatchRateHz(p5.widthHz())).empty());
+            for (const auto& r : kaalmRows(1, true, 48000)) CHECK(r.widthHz > 43200 || r.linkReason.empty());   // the narrow rows (1 kHz and up) fit the smallest link
         }
         // the stepper moves the id to the same rate and variant
         const int id = (int)widthProfileId(2, 2, SignalVariant::Weak);   // 2 x 16 weak

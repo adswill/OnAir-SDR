@@ -82,6 +82,12 @@ void debugPrint(const KaalmTxConfig& c, int stations) {
         fprintf(stderr, "[kaal-tx]   slot %zu: %zu bytes per superframe (%.1f kbit/s), source=%s name='%s' callsign='%s'\n", i, b.slots[i].infoBytes, b.slots[i].netKbps, c.slot[i].source ? "yes" : "silent", c.slot[i].name.c_str(), c.slot[i].callsign.c_str());
 }
 
+// The link rate this page sends at: the usual rate that carries the chosen signal when 'Match to signal' is on, else the rate of the SimTX link tab.
+double linkRateNow(const AppState& s, const KaalmTxSettings& k) {
+    const LinkConfig& l = s.settings.link;
+    return kaalmLinkRateFor(l.matchSignal, l.sampleRateHz, dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).widthHz());
+}
+
 void startMusic(AppState& s, Panel& P) {
     KaalmTxSettings& k = P.set;
     P.msg.clear();
@@ -125,7 +131,7 @@ void startMusic(AppState& s, Panel& P) {
     c.wavPath = k.wavPath;
     c.seconds = k.toWav ? k.wavSeconds : 0;
     c.net = s.settings.link.net();
-    c.sampleRateHz = s.settings.link.sampleRateHz;
+    c.sampleRateHz = linkRateNow(s, k);
     debugPrint(c, stations);
     if (P.msg.empty()) P.ctl.setPictures(P.pics.jpegs());   // before the first segment is made
     if (!P.msg.empty() || !P.ctl.start(c, P.msg)) for (auto& p : P.pl) p.reset();
@@ -169,7 +175,7 @@ void drawKaalmTx(AppState& s) {
         const bool changed = ImGui::RadioButton("Strong signal (narrower, needs about 18 dB or more)", &pick, 0);
         ImGui::SameLine();
         const bool changed2 = ImGui::RadioButton("Weak signal OK (wider, needs about 10 dB)", &pick, 1);
-        const std::vector<KaalmRow> rows = kaalmRows(k.stations, pick == 0, s.settings.link.sampleRateHz);
+        const std::vector<KaalmRow> rows = kaalmRows(k.stations, pick == 0, s.settings.link.matchSignal ? 0.0 : s.settings.link.sampleRateHz);
         if (changed || changed2) {   // the same rate in the other variant
             const auto& cur = kaalmIsVariant(k.profile) ? dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile) : dect2::kaalm::profileById(dect2::kaalm::widthProfileId(1, 2, dect2::kaalm::SignalVariant::Strong));
             for (const KaalmRow& r : rows) if (r.kbps == cur.netKbps) k.profile = (int)r.id;
@@ -189,9 +195,10 @@ void drawKaalmTx(AppState& s) {
     // B. Occupied width, Start / Stop and the status
     if (kaalmIsVariant(k.profile)) {
         const auto& cur = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
-        const double carries = kaalmLinkCarriesHz(s.settings.link.sampleRateHz);
-        ImGui::Text("Occupies %s kHz - link carries up to %s kHz", kHzText(cur.widthHz()).c_str(), kHzText(carries).c_str());
-        const std::string msg = k.toWav ? std::string() : kaalmLinkMessage(cur, s.settings.link.sampleRateHz);
+        const double rateNow = linkRateNow(s, k);
+        if (s.settings.link.matchSignal) ImGui::Text("Occupies %s kHz - link rate follows the signal: %.0f Hz (set SimTX's Bandwidth to this)", kHzText(cur.widthHz()).c_str(), rateNow);
+        else ImGui::Text("Occupies %s kHz - link carries up to %s kHz", kHzText(cur.widthHz()).c_str(), kHzText(kaalmLinkCarriesHz(rateNow)).c_str());
+        const std::string msg = k.toWav ? std::string() : kaalmLinkMessage(cur, rateNow);   // the one warning of the page; Start is never refused
         if (!msg.empty()) ImGui::TextColored(kWarn, "%s", msg.c_str());
     }
     KAAL_PERF("tx C status");
@@ -199,7 +206,7 @@ void drawKaalmTx(AppState& s) {
         ImGui::BeginDisabled(s.tx.running());
         if (ImGui::Button("Start broadcasting", ImVec2(260, 46))) startMusic(s, P);
         ImGui::EndDisabled();
-    } else if (ImGui::Button("Stop", ImVec2(260, 46))) P.ctl.stop();
+    } else if (ImGui::Button("Stop", ImVec2(260, 46))) P.ctl.stopAsync();   // never waits: the window stays alive however the link to the transmitter program behaves
     ImGui::SameLine();
     ImGui::BeginGroup();
     if (P.msg.empty()) P.msg = P.ctl.lastError();
@@ -223,7 +230,7 @@ void drawKaalmTx(AppState& s) {
     if (k.toWav) ImGui::TextDisabled("Output: a WAV file (set under Options), nothing is sent to SimTX.");
     else {
         const LinkConfig& l = s.settings.link;
-        ImGui::TextDisabled("Sends to SimTX at %s port %d, %.0f Hz. The radio frequency is set in SimTX.", l.host.c_str(), l.port, l.sampleRateHz);
+        ImGui::TextDisabled("Sends to SimTX at %s port %d, %.0f Hz. The radio frequency is set in SimTX.", l.host.c_str(), l.port, linkRateNow(s, k));
         ImGui::SameLine();
         if (ImGui::SmallButton("SimTX link tab")) s.startTab = 1;
         if (!run && linkTestState() != 1) ImGui::TextColored(kWarn, "SimTX is not connected (start it, then press Test connection on the SimTX link tab). You can still press Start.");

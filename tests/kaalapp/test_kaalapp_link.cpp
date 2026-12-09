@@ -28,6 +28,14 @@ int main() {
     CHECK(dect2::txListenerRate(96000, 20000) == 96000);
     CHECK(dect2::txListenerRate(0, 20000) == 48000);
     CHECK(dect2::txListenerRate(0, 60000) == 96000);
+    // 'Match to signal': on for new settings; a file that names a rate keeps that rate until the box is ticked; the choice round-trips
+    CHECK(Settings().link.matchSignal && Settings::parse("").link.matchSignal);
+    CHECK(!Settings::parse("rate=100000\n").link.matchSignal && Settings::parse("rate=100000\n").link.sampleRateHz == 100000);
+    CHECK(Settings::parse("rate=100000\nmatchrate=1\n").link.matchSignal);
+    Settings ms; ms.link.matchSignal = false; ms.link.sampleRateHz = 96000;
+    CHECK(!Settings::parse(ms.text()).link.matchSignal);
+    ms.link.matchSignal = true;
+    CHECK(Settings::parse(ms.text()).link.matchSignal && Settings::parse(ms.text()).link.sampleRateHz == 96000);
     if (!fails) puts("test_kaalapp_link: ok");
     return fails ? 1 : 0;
 }

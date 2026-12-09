@@ -17,6 +17,7 @@ struct LinkConfig {
     std::string host = "127.0.0.1";
     int port = 7355;
     double sampleRateHz = 48000;   // must equal SimTX's Bandwidth setting
+    bool matchSignal = true;       // KAAL-M music page: use the smallest usual rate that carries the chosen signal (the page shows it); false: sampleRateHz
     // "" when usable, else plain words for the panel
     std::string problem() const;
     dect2::TxNetConfig net() const;   // toListener = true, mode "kaal"

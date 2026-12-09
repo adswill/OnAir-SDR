@@ -19,9 +19,11 @@ set(KL_CORE_SRC
   ${KL}/core/src/audio/voice_inversion.cpp ${KL}/core/src/codec/codec_paths.cpp ${KL}/core/src/transcribe/audio_tap.cpp ${KL}/core/src/tones/tones_proto.cpp ${KL}/core/src/audio/neural_nr.cpp
   ${KL}/app/kaalapp/lean_stubs.cpp ${KL}/app/kaalapp/lean_source.cpp ${KL}/core/src/source/source_rtltcp.cpp)
 if(APPLE)
+  list(APPEND KL_CORE_SRC ${KL}/core/src/tx/tx_activity_apple.mm)
+  set_source_files_properties(${KL}/core/src/tx/tx_activity_apple.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
   list(APPEND KL_CORE_SRC ${KL}/core/src/audio/audioout_coreaudio.mm ${KL}/core/src/audio/audioin_coreaudio.mm ${KL}/core/src/audio/bitstream_out_coreaudio.mm)
 else()
-  list(APPEND KL_CORE_SRC ${KL}/core/src/audio/audioout_native.cpp ${KL}/core/src/audio/audioout_miniaudio.cpp ${KL}/core/src/audio/audioin_miniaudio.cpp)
+  list(APPEND KL_CORE_SRC ${KL}/core/src/tx/tx_activity_other.cpp ${KL}/core/src/audio/audioout_native.cpp ${KL}/core/src/audio/audioout_miniaudio.cpp ${KL}/core/src/audio/audioin_miniaudio.cpp)
 endif()
 add_library(kaal_lean STATIC ${KL_KAAL_SRC} ${KL_KAALVOICE_SRC} ${KL_KAALM_SRC} ${KL}/app/kaalapp/kaalm_rx.cpp ${KL}/app/kaalapp/auto_rx.cpp ${KL}/app/kaalapp/kaalm_tx.cpp ${KL}/app/kaalapp/kaalm_tx_settings.cpp ${KL_CORE_SRC} ${KL}/app/kaalapp/settings.cpp ${KL}/app/kaalapp/stations_logic.cpp ${KL}/app/kaalapp/shared_audio.cpp ${KL}/app/kaalapp/playlist.cpp ${KL}/app/kaalapp/playlist_source.cpp ${KL}/app/kaalapp/live_audio_source.cpp)
 target_sources(kaal_lean PRIVATE ${KL}/app/kaalapp/width_detect.cpp ${KL}/app/kaalapp/overview.cpp ${KL}/app/kaalapp/picture_prep.cpp ${KL}/app/kaalapp/picture_settings.cpp)
@@ -48,7 +50,7 @@ if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings fo
 endif()
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t settings link rtl view playlist picture kaalm_tx stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain)
+foreach(t settings link rtl view playlist picture kaalm_tx stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)
@@ -142,3 +144,7 @@ target_link_libraries(kaal_perf_bench PRIVATE kaal_lean)
 # developer tool: how fast the transmit side makes its signal (tests/kaalapp/kaal_tx_bench.cpp)
 add_executable(kaal_tx_bench ${KL}/tests/kaalapp/kaal_tx_bench.cpp)
 target_link_libraries(kaal_tx_bench PRIVATE kaal_lean)
+
+# developer tool: the transmit controller against a loopback stand-in for SimTX: starvation, arrival gaps, envelope dips (tests/kaalapp/kaal_tx_soak.cpp)
+add_executable(kaal_tx_soak ${KL}/tests/kaalapp/kaal_tx_soak.cpp)
+target_link_libraries(kaal_tx_soak PRIVATE kaal_lean)
