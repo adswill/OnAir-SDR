@@ -28,15 +28,14 @@ const bp::Plan* activePlan(const App& a) {
 }
 }  // namespace
 
-// The active plan's id for the AI assistant (RemoteApiHost::bandPlanId): "none" when the user chose none, "" when nothing fits automatically.
+// the plan the AI assistant's band plan answers follow: "none", the active plan's id, or "" when nothing applies
 std::string bandPlanActiveId(const App& a) {
-    if (a.bandPlan == "none") return a.bandPlan;
+    if (a.bandPlan == "none") return "none";
     const bp::Plan* p = activePlan(a);
     return p ? p->id : std::string();
 }
 
-// Bounds of the band currently under the tuning cursor. Prefer the smallest
-// matching allocation when plans contain overlapping ranges.
+// the limits of the band under the tuning cursor: on overlap the narrowest allocation wins
 bool bandPlanBoundsAt(const App& a, double hz, double& loMhz, double& hiMhz) {
     const bp::Plan* p = activePlan(a);
     if (!p) return false;
@@ -46,8 +45,7 @@ bool bandPlanBoundsAt(const App& a, double hz, double& loMhz, double& hiMhz) {
         if (!best || b.endHz - b.startHz < best->endHz - best->startHz) best = &b;
     }
     if (!best) return false;
-    loMhz = best->startHz / 1e6;
-    hiMhz = best->endHz / 1e6;
+    loMhz = best->startHz / 1e6; hiMhz = best->endHz / 1e6;
     return true;
 }
 
@@ -116,11 +114,17 @@ std::vector<TvRange> tvBandRanges(App& a) {
     return o;
 }
 
+// the FM broadcast range: 87.5-108 MHz, wider where the active plan has FM bands (extended FM in Brazil, Japan's low band)
 void fmBandRange(const App& a, double& loMhz, double& hiMhz) {
     loMhz = 87.5; hiMhz = 108.0;
-    if (const bp::Plan* p = activePlan(a))
-        for (const bp::Band& b : p->bands)
-            if (b.service == "fm" && b.startHz >= 30e6 && b.endHz <= 200e6) { loMhz = std::min(loMhz, b.startHz / 1e6); hiMhz = std::max(hiMhz, b.endHz / 1e6); }
+    const bp::Plan* p = activePlan(a);
+    if (!p) return;
+    for (const bp::Band& b : p->bands) {
+        if (b.service != "fm") continue;
+        const double lo = b.startHz / 1e6, hi = b.endHz / 1e6;
+        if (lo < 30 || hi > 200) continue;
+        loMhz = std::min(loMhz, lo); hiMhz = std::max(hiMhz, hi);
+    }
 }
 
 // the active plan as labels on the spectrum: the numbered channels of the rasters (TV, DAB, FM ...) and the names of the plain ranges (ham, ISM ...)
@@ -143,7 +147,8 @@ void bandPlanLabelSource(const App& a, std::vector<autolabel::Label>& out) {
         if (n == 0) {
             if (b.endHz <= b.startHz || b.name.empty()) continue;
             autolabel::Label l;
-            l.mhz = (b.startHz + b.endHz) / 2e6; l.text = b.name; l.detail = b.note; l.src = autolabel::Band; l.prio = -0.5f; l.mode = modeKey(b); l.bwMhz = (b.endHz - b.startHz) / 1e6; l.allocation = true;
+            l.mhz = (b.startHz + b.endHz) / 2e6; l.text = b.name; l.detail = b.note; l.src = autolabel::Band; l.prio = -0.5f;
+            l.mode = modeKey(b); l.bwMhz = (b.endHz - b.startHz) / 1e6; l.allocation = true;
             out.push_back(l);
             continue;
         }
