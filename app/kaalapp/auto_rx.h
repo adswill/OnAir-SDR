@@ -71,7 +71,8 @@ public:
     // Async mode: every music receiver decodes its superframes on its own worker thread (see KaalmRx::setAsync); flush() waits for the queued ones.
     void setAsync(bool on);
     void flush();
-    AutoView view() const;
+    AutoView view() const;   // a copy of the newest snapshot; never waits for the receivers
+    std::shared_ptr<const AutoView> viewShared() const;   // the snapshot itself (no copy): replaced by the feeding thread at the end of every feed()
     // Stream time (seconds of IQ since the last reset) of the first audio / first audible audio the picked receiver delivered; -1 until then.
     double firstAudioSec() const;
     double firstAudibleSec() const;

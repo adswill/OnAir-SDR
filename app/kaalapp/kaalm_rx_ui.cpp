@@ -7,6 +7,7 @@
 #include "auto_rx.h"
 #include "kaal_style.h"
 #include "kaalm_rx.h"
+#include "perf_timers.h"
 #include "overview_ui.h"
 #include "settings.h"
 #include "../gfx/gfx.h"
@@ -220,6 +221,7 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
         if (pk.clicked) { out.pickStation = pk.slot; out.pickStationId = pk.stationId; }
     }
     // picture
+    KAAL_PERF("rx on-air picture+text");
     if (v.pictureSeq != u.picSeq) {
         u.picSeq = v.pictureSeq;
         u.picIndex = std::min(u.picIndex, std::max(0, (int)v.pictures.size() - 1));

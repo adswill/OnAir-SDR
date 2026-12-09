@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+// KAAL_FAKE_PROFILE=N (a kaalm ProfileId: 0 = 2x24, 2 = 1x72 ...) plays one music broadcast of that profile instead (use RATE_HZ 250000, the rate of the
+// app's single receiver): the load test of the window, KAAL_PERF=1 onair-kaal prints its frame times.
 // Developer tool: a fake rtl_tcp server that plays several synthetic KAAL v4 transmissions (different beacon texts, spread across the span) so the
 // multi-station receive view can be tried and photographed without a radio:
 //   kaal_fake_rtl PORT [N=3] [RATE_HZ=1024000]      then   ONAIR_KAAL_RX_CONNECT=127.0.0.1:PORT onair-kaal --hidden --mute --tab 2 --shot f.png
 #include "../../core/src/net/tcp_client.h"
 #include "dect2/kaal/kaal_txgen.h"
+#include "dect2/kaalm/generator.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -15,9 +18,48 @@
 #include <vector>
 using namespace dect2;
 
+// One music broadcast of a kaalm profile as 8-bit rtl_tcp samples at rate: metadata and a tone per slot (looped by the server).
+static std::vector<unsigned char> kaalmIq(int profile, double rate) {
+    using namespace dect2::kaalm;
+    Generator g;
+    g.setProfile((ProfileId)profile);
+    for (int s = 0; s < g.profile().slots; s++) {
+        SlotInput in;
+        in.pcm.resize((size_t)(12 * 48000) * 2);
+        for (size_t i = 0; i < in.pcm.size() / 2; i++) in.pcm[2 * i] = in.pcm[2 * i + 1] = (float)(0.3 * std::sin(2 * M_PI * (440.0 + 220 * s) * (double)i / 48000.0));
+        in.channels = 2; in.name = "Perf " + std::to_string(s + 1); in.callsign = "PERF";
+        g.setSlot(s, in);
+    }
+    StationMetadata md; md.stationName = "Perf station"; md.callsign = "PERF"; md.nowPlaying = "Test tone"; md.country = "LT"; md.language = "en";
+    md.bio = "A synthetic station for measuring the window: a long enough description to need the scroll bar.";
+    g.setMetadata(md);
+    const std::vector<cf32> bb = g.renderBaseband();
+    const size_t n = (size_t)((double)bb.size() * rate / 48000.0);
+    std::vector<cf32> x(n);
+    float peak = 0;
+    for (size_t i = 0; i < n; i++) {
+        const double p = (double)i * 48000.0 / rate;
+        const size_t k = (size_t)p;
+        const float u = (float)(p - (double)k);
+        x[i] = bb[std::min(k, bb.size() - 1)] * (1 - u) + bb[std::min(k + 1, bb.size() - 1)] * u;
+        peak = std::max(peak, std::max(std::fabs(x[i].real()), std::fabs(x[i].imag())));
+    }
+    std::mt19937 rng(7);
+    std::normal_distribution<float> nd(0.f, 0.01f);
+    std::vector<unsigned char> out(n * 2);
+    const float gain = peak > 0 ? 0.3f / peak : 1.f;
+    for (size_t i = 0; i < n; i++)
+        for (int c = 0; c < 2; c++) {
+            const float v = std::max(-1.f, std::min(1.f, 0.7f * (gain * (c ? x[i].imag() : x[i].real()) + nd(rng))));
+            out[2 * i + (size_t)c] = (unsigned char)std::lround(127.5f + 127.5f * v);
+        }
+    return out;
+}
+
 int main(int argc, char** argv) {
     const int port = argc > 1 ? atoi(argv[1]) : 1240;
-    const int n = argc > 2 ? std::max(1, std::min(6, atoi(argv[2]))) : 3;
+    const char* kp = getenv("KAAL_FAKE_PROFILE");
+    const int n = kp ? 0 : argc > 2 ? std::max(1, std::min(6, atoi(argv[2]))) : 3;
     const double rate = argc > 3 ? atof(argv[3]) : 1024000;
     const char* calls[] = {"ly2abc", "ly3xyz", "dl1kaa", "g4kal", "oh2uhf", "sm5kaa"};
     const char* names[] = {"Vilnius Beacon: now playing a test tone", "Kaunas relay, weather and traffic every hour", "Berlin Funkturm KAAL", "London repeater", "Helsinki net", "Stockholm"};
@@ -57,6 +99,7 @@ int main(int argc, char** argv) {
         const float v = std::max(-1.f, std::min(1.f, 0.7f * (acc[i] + nd(rng))));
         iq[i] = (unsigned char)std::lround(127.5f + 127.5f * v);
     }
+    if (kp) iq = kaalmIq(atoi(kp), rate);
     netInit();
     sock_t ls = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;

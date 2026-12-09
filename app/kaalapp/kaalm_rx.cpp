@@ -311,6 +311,7 @@ KaalmRxView KaalmRx::view() const {
     if (v.guide.valid) v.guide.advance(std::chrono::duration<double>(now - p_->guideAt).count());   // between control blocks the clock runs on
     for (size_t i = 0; i < v.slotInfo.size() && i < p_->slotGuideAt.size(); i++)
         if (v.slotInfo[i].guide.valid) v.slotInfo[i].guide.advance(std::chrono::duration<double>(now - p_->slotGuideAt[i]).count());
+    v.decodeDrops = p_->drops.load();
     return v;
 }
 bool KaalmRx::streamLocked() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.locked; }

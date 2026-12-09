@@ -257,6 +257,14 @@ struct MultiKaalDecoder::Impl {
     };
 
     mutable std::mutex mu;
+    // feed() holds mu for the whole block (channelizing, the detection pass, the audio setup). The window's reads (stations(), selectedView(), cpuLoad())
+    // only try the lock and, while the feeding thread has it, return the last answer: the window never waits (it did, 30 to 60 ms).
+    mutable std::mutex cacheMu;
+    mutable std::vector<StationView> cacheStations;
+    mutable AutoView cacheView;
+    mutable bool cacheHaveView = false;
+    mutable double cacheCpu = 0;
+    std::atomic<double> centreA{0};   // centre, readable without mu (setCentreHz is called every frame)
     MultiOptions opt;
     StationTable table;
     std::vector<std::unique_ptr<Channel>> chans;
@@ -553,6 +561,7 @@ void MultiKaalDecoder::retuned(double d) {
     std::lock_guard<std::mutex> lk(m.mu);
     if (m.rate <= 0 || m.centre == 0) return;
     m.centre += d;   // setCentreHz() with the same value is then a no-op
+    m.centreA = m.centre;
     for (auto& c : m.chans) {
         const double off = c->chz->offsetHz() - d;
         const Station* t = m.table.find(c->id);
@@ -573,9 +582,11 @@ void MultiKaalDecoder::retuned(double d) {
 }
 void MultiKaalDecoder::setCentreHz(double hz) {
     Impl& m = *p_;
+    if (std::fabs(hz - m.centreA.load()) < 1.0) return;   // the same centre as every frame: no lock
     std::lock_guard<std::mutex> lk(m.mu);
     if (std::fabs(hz - m.centre) < 1.0) return;
     m.centre = hz;
+    m.centreA = hz;
     m.stopAll();
     m.table.clear(); m.table.takeRemoved();
     m.selected = -1; m.firstLockAt = -1;
@@ -588,7 +599,16 @@ double MultiKaalDecoder::spanHz() const { std::lock_guard<std::mutex> lk(p_->mu)
 
 std::vector<StationView> MultiKaalDecoder::stations() const {
     Impl& m = *p_;
-    std::lock_guard<std::mutex> lk(m.mu);
+    std::unique_lock<std::mutex> lk(m.mu, std::try_to_lock);
+    if (!lk.owns_lock()) { std::lock_guard<std::mutex> cl(m.cacheMu); return m.cacheStations; }
+    std::vector<StationView> v = stationsLocked();
+    lk.unlock();
+    std::lock_guard<std::mutex> cl(m.cacheMu);
+    m.cacheStations = v;
+    return v;
+}
+std::vector<StationView> MultiKaalDecoder::stationsLocked() const {   // mu is held
+    Impl& m = *p_;
     std::vector<StationView> v;
     for (auto& t : m.table.all()) {
         if (!m.table.visible(t)) continue;
@@ -657,12 +677,28 @@ void MultiKaalDecoder::setDecoderFactory(std::function<std::unique_ptr<dect2::Ka
 void MultiKaalDecoder::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; p_->applyAudio(); }
 void MultiKaalDecoder::setRecording(bool on) { std::lock_guard<std::mutex> lk(p_->mu); p_->rec = on; p_->applyAudio(); }
 bool MultiKaalDecoder::selectedView(AutoView& out) const {
-    std::lock_guard<std::mutex> lk(p_->mu);
-    if (const Impl::Channel* c = p_->chan(p_->selected))
-        if (auto* ar = dynamic_cast<AutoReceiver*>(c->dec.get())) { out = ar->view(); return true; }
-    return false;
+    Impl& m = *p_;
+    std::unique_lock<std::mutex> lk(m.mu, std::try_to_lock);
+    if (!lk.owns_lock()) { std::lock_guard<std::mutex> cl(m.cacheMu); if (m.cacheHaveView) out = m.cacheView; return m.cacheHaveView; }
+    bool have = false;
+    if (const Impl::Channel* c = m.chan(m.selected))
+        if (auto* ar = dynamic_cast<AutoReceiver*>(c->dec.get())) { out = ar->view(); have = true; }
+    lk.unlock();
+    std::lock_guard<std::mutex> cl(m.cacheMu);
+    m.cacheHaveView = have;
+    if (have) m.cacheView = out;
+    return have;
 }
-double MultiKaalDecoder::cpuLoad() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->cpu; }
+double MultiKaalDecoder::cpuLoad() const {
+    Impl& m = *p_;
+    std::unique_lock<std::mutex> lk(m.mu, std::try_to_lock);
+    if (!lk.owns_lock()) { std::lock_guard<std::mutex> cl(m.cacheMu); return m.cacheCpu; }
+    const double c = m.cpu;
+    lk.unlock();
+    std::lock_guard<std::mutex> cl(m.cacheMu);
+    m.cacheCpu = c;
+    return c;
+}
 uint64_t MultiKaalDecoder::droppedBlocks() const { return p_->dropped.load(); }
 int MultiKaalDecoder::activeDecoders() const { std::lock_guard<std::mutex> lk(p_->mu); return (int)p_->chans.size(); }
 
