@@ -1306,8 +1306,10 @@ private:
     void stopSecondaryLocked();
     void refreshSecondary(bool force);        // after a retune: placed again (force: the radio moved), suspended or resumed
     bool placeSecondary(std::string& why);   // checks the pair with the current tuning and shifts the receiver there; false = refused
-    void placeReceiver(int a, double sigOffHz, double centreHz, double dialHz, double chanHz);
-    void placeReceiverAsPrimary(int a);      // back to what start() gave it
+    void placeReceiver(int a, double sigOffHz, double centreHz, double dialHz, double chanHz, bool setOffset = true);
+    void placeReceiverAsPrimary(int a, bool setOffset = true);   // back to what start() gave it
+    void followRetune(const TuneSettings& tune, bool moved);
+    std::atomic<int> placedAct_{-1};
     void configureReceiver(int a, double rateHz);
     void muteReceiver(int a, bool muted);
     std::atomic<bool> secSound_{false};

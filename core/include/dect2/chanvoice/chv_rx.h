@@ -15,7 +15,8 @@
 // A channel plays when it opens: the one the user picked (listen()), or the scan's (whole span: the first active channel in order, held until quiet;
 // single tuner, HF: the scan asks the app to retune, tuneRequest in the telemetry), or the strongest open channel. Every channel keeps a call log,
 // a CTCSS tone or DCS code reading (FM) and can be recorded (one WAV per transmission). In the MDC-1200 service the discriminator audio of every open
-// carrier also goes to an MDC-1200 decoder.
+// carrier also goes to an MDC-1200 decoder. In the amateur FM service every carrier is also given to the DMR receiver (dmr/dmr_rx.h): while DMR
+// decodes there, the FM sound of that channel is muted, the DMR voice is played instead (encrypted calls stay silent) and the row says who talks.
 //
 // Written to the engine's contract: configure() once the sample rate is known, feed() from the analysis thread (never blocks), telemetry() and the
 // setters from the interface thread.

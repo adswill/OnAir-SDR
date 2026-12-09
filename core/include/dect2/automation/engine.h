@@ -80,8 +80,10 @@ public:
     RuleStats stats(const std::string& id) const;        // of a rule or a script
     std::string scriptError(const std::string& id) const;
 
+    // One more such hook, for an extension module (dect2/ext/extension.h); same rules as a tap.
+    void setListener(std::function<void(const Event&)> f, FamilyMask familyMask);
     // true when some enabled rule or script wants events of this family (a lock-free read for the decoders)
-    bool wants(int family) const { return family >= 0 && family < kFamilies && ((mask_.load(std::memory_order_relaxed) | tapMask_.load(std::memory_order_relaxed) | observeMask_.load(std::memory_order_relaxed) | watchMask_.load(std::memory_order_relaxed) | streamMask_.load(std::memory_order_relaxed) | publishMask_.load(std::memory_order_relaxed) | analyseMask_.load(std::memory_order_relaxed) | triggerMask_.load(std::memory_order_relaxed)) >> family & 1); }
+    bool wants(int family) const { return family >= 0 && family < kFamilies && ((mask_.load(std::memory_order_relaxed) | tapMask_.load(std::memory_order_relaxed) | observeMask_.load(std::memory_order_relaxed) | watchMask_.load(std::memory_order_relaxed) | streamMask_.load(std::memory_order_relaxed) | publishMask_.load(std::memory_order_relaxed) | analyseMask_.load(std::memory_order_relaxed) | triggerMask_.load(std::memory_order_relaxed) | listenMask_.load(std::memory_order_relaxed)) >> family & 1); }
     // A tap sees every submitted event of the given families (bit = familyBit(Family)), on the decoder's thread, whether or not a rule wants it. It must not block
     // (the message database only queues). Pass an empty function to remove it.
     void setTap(std::function<void(const Event&)> f, FamilyMask familyMask);
@@ -122,6 +124,9 @@ private:
     std::atomic<FamilyMask> tapMask_{0};
     std::atomic<FamilyMask> observeMask_{0};
     std::atomic<FamilyMask> watchMask_{0};
+    std::atomic<FamilyMask> listenMask_{0};
+    std::mutex listenMu_;
+    std::function<void(const Event&)> listen_;
     std::atomic<FamilyMask> streamMask_{0};
     std::atomic<FamilyMask> publishMask_{0};
     std::mutex publishMu_;

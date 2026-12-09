@@ -202,6 +202,7 @@ struct DmrReceiver::Impl {
     // The voice monitor (voice_monitor.h) chooses which call is played: one at a time per mode, the user's mute / allow / priority lists,
     // hold, squelch. A silent receiver (a wide-capture carrier not listened to, a test) asks none unless one was set (setVoiceMonitor).
     voice::Monitor* monSet = nullptr;
+    std::function<bool(const voice::CallInfo&)> filter;
     voice::CallInfo playing;                 // the call whose voice is in aud8
     voice::Monitor* activeMonitor() { return monSet ? monSet : silent.load() ? nullptr : &voice::monitor("dmr"); }
 
@@ -211,7 +212,7 @@ struct DmrReceiver::Impl {
         if (want != 0 && want != slot) return;
         voice::Monitor* mon = activeMonitor();
         voice::CallInfo ci;
-        if (mon) {
+        if (mon || filter) {
             const Link::VoiceCtx v = link.slotContext(slot);
             ci.src = v.src; ci.dst = v.dst; ci.group = v.kind != 1; ci.slot = slot; ci.emergency = v.emergency; ci.errorRate = v.ber; ci.alias = v.alias;
             if (v.kind == 2) ci.dst = 0xFFFFFF;
@@ -219,6 +220,7 @@ struct DmrReceiver::Impl {
         }
         // an encrypted call is never decoded: no vocoder, no sound (the call log shows ENC)
         if (link.slotEncrypted(slot)) { encryptedSkipped++; if (mon) { ci.encrypted = true; mon->offer(ci); } return; }
+        if (filter && !filter(ci)) return;
         voiceTick++;
         if (mon) {
             if (!ambeOk) ambeOk = dmrAmbeAvailable(&ambePath);
@@ -701,6 +703,7 @@ void DmrReceiver::setVolume(float v) { p_->volume = std::max(0.f, std::min(1.f, 
 void DmrReceiver::setMuted(bool m) { p_->muted = m; }
 void DmrReceiver::setSilent(bool s) { p_->silent = s; }
 void DmrReceiver::setVoiceMonitor(voice::Monitor* m) { p_->monSet = m; }
+void DmrReceiver::setVoiceFilter(std::function<bool(const voice::CallInfo&)> cb) { p_->filter = std::move(cb); }
 void DmrReceiver::setListenSlot(int s) { p_->listenSlot = s == 1 || s == 2 ? s : 0; }
 uint64_t DmrReceiver::encryptedBurstsSkipped() const { return p_->encryptedSkipped; }
 void DmrReceiver::setAudioTap(std::function<void(const float*, const float*, size_t)> cb) { std::lock_guard<std::mutex> lk(p_->cbMu); p_->tap = std::move(cb); }

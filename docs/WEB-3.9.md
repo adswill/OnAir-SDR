@@ -110,6 +110,11 @@ How it is built (server/app/webapp_auth.cpp, checked by tests/server/test_webapp
 * **No secrets in the page**: the page has no token, key or password built in; it learns the CSRF token after the server has identified the
   session. The static files are served with `Content-Security-Policy: default-src 'self'` (no inline scripts, nothing from other hosts),
   `X-Frame-Options: DENY`, `nosniff`, no referrer. The page loads no map tiles, fonts or scripts from the internet.
+* **Limited port** (`web_limited_port`, off by default): a second plain HTTP listener, always on 127.0.0.1, for a relay client you trust.
+  It needs the password, or the `X-OnAir-Pass` header with a random secret that exists only inside the running program (for a module built
+  into it). Either gets the `remote` role: watch, listen, start and stop reception, tune, change the mode, gain, sample rate, bandwidth
+  and demodulator. Everything else is refused: transmit (whatever `web_allow_tx` says), settings, password, mode options, codec notices,
+  recording, choosing another radio, autostart, the listener page and the admin API.
 * **Transmit** stays the owner's: visitors get 403 whatever the host's `web_allow_tx` says (that setting is the 3.8 listener page's).
 * **Private modes for visitors**: while the owner runs a mode the policy keeps private, visitors see "this mode is private" instead of the
   panel and get no audio; a visitor with "Public may tune" cannot switch into one.

@@ -5,6 +5,7 @@
 // setting and per category, a marker for what differs from the default, and an Advanced foldout per category. The rows are in
 // settings_table.h; here each row is bound to the field that holds its value (the same fields the old menus use, saved by
 // app/state/prefs.cpp), so a row without a field is not shown. Docs: docs/SETTINGS.md.
+#include "dect2/audio/clip_min.h"
 #include "dect2/common/incognito.h"
 #include "a11y_options.h"
 #include "dect2/audio/dolby_audio.h"
@@ -40,6 +41,7 @@
 #include <sstream>
 #include <type_traits>
 #include <filesystem>
+#include "../ext/extension.h"
 
 using namespace settings;
 namespace adsbui { void unitsFromPrefs(); }   // adsb_ui.cpp: the aircraft units again from the preferences (Settings > Units)
@@ -146,6 +148,7 @@ const std::map<std::string, Bind>& binds() {
         SW_PTA("recNamePattern", dect2::setRecordingNamePattern(plat::prefs().getS("recNamePattern", ""))); SW_PI("recSplitMb", 0); SW_PI("recMinFreeMb", 200);
         SW_NBA("recSigmf", a.recSigmf, a.engine.setRecordSigmf(a.recSigmf));
         NB("audioRecFmt", a.audioRecFmt); NB("audioRecGate", a.audioRecGate); NB("audioRecSplit", a.audioRecSplit); NB("audioRecKeep", a.audioRecKeep);
+        m["clipMinSec"] = Bind{[](App&) -> double { return dect2::clipmin::seconds(); }, [](App&, double v) { dect2::clipmin::setSeconds(v); plat::prefs().setD("clipMinSec", dect2::clipmin::seconds()); }, nullptr, nullptr};
         SW_NBA("tvBufMb", a.tvBufMb, { a.engine.player().setBufferMB(a.tvBufMb); a.tvBufMb = a.engine.player().bufferMB(); });
         SW_PB("notifySystem", true); SW_PB("notifyBanner", true); SW_PI("notifyBannerSec", 10); SW_PB("notifySound", true); SW_PB("cueLock", false); SW_PB("cueLost", false); SW_PB("cueFound", false); SW_PB("cuePass", false); SW_PI("cueVol", 50); SW_PB("notifyQuiet", false); SW_PI("notifyQuietFrom", 1320); SW_PI("notifyQuietTo", 420);
         SW_PT("mapTileUrl"); SW_PI("mapCapMb", 500); SW_PB("mapKeepTiles", true); SW_PB("adsbMap", true);
@@ -252,6 +255,7 @@ int importAll(App& a, const std::string& text) {
 struct Ui {
     char query[64] = "";
     int cat = 0;
+    bool extPage = false;   // the extension module's own page is shown
     bool focusSearch = false;
     std::string status;
     std::map<std::string, double> pendNum;
@@ -655,7 +659,7 @@ void rows(App& a, const std::vector<size_t>& idx, bool showCat) {
 }   // namespace
 
 bool& settingsOpen() { static bool open = false; return open; }
-void settingsOpenPage(const char* name) { settingsOpen() = true; U.cat = catIndex(name); U.query[0] = 0; }
+void settingsOpenPage(const char* name) { settingsOpen() = true; U.extPage = false; U.cat = catIndex(name); U.query[0] = 0; }
 
 void settingsWindow(App& a) {
     ImGuiIO& io = ImGui::GetIO();
@@ -678,6 +682,7 @@ void settingsWindow(App& a) {
     ImGui::InputTextWithHint("##setsearch", tr("Search all settings"), U.query, sizeof U.query);
     const bool searching = U.query[0] != 0;
     const float footer = ImGui::GetTextLineHeightWithSpacing() * 2 + 8 * gUi;
+    if (searching) U.extPage = false;
     ImGui::BeginChild("##setcats", ImVec2(200 * gUi, -footer), ImGuiChildFlags_Borders);
     for (int c = 0; c < (int)cats.size(); c++) {
         // only categories that have a row we can show
@@ -688,11 +693,14 @@ void settingsWindow(App& a) {
         const int n = [&] { int x = 0; for (const Info& i : t) if (cats[(size_t)c] == i.cat && changedNow(a, i)) x++; return x; }();
         if (n) snprintf(l, sizeof l, "%s  (%d)##cat%d", tr(cats[(size_t)c].c_str()), n, c);
         else snprintf(l, sizeof l, "%s##cat%d", tr(cats[(size_t)c].c_str()), c);
-        if (ImGui::Selectable(l, !searching && U.cat == c, 0, ImVec2(0, a.touchUi ? 40 * gUi : 0))) { U.cat = c; U.query[0] = 0; }
+        if (ImGui::Selectable(l, !searching && !U.extPage && U.cat == c, 0, ImVec2(0, a.touchUi ? 40 * gUi : 0))) { U.cat = c; U.query[0] = 0; U.extPage = false; }
     }
+    if (const char* e = ext::settingsTitle()) if (ImGui::Selectable(e, U.extPage, 0, ImVec2(0, a.touchUi ? 40 * gUi : 0))) { U.extPage = true; U.query[0] = 0; }
     ImGui::EndChild();
     ImGui::SameLine();
     ImGui::BeginChild("##setbody", ImVec2(0, -footer));
+    if (U.extPage) ext::settingsPanel();
+    else {
     const std::string catName = cats[(size_t)std::max(0, std::min((int)cats.size() - 1, U.cat))];
     std::vector<size_t> all = filter(t, U.query, catName);
     std::vector<size_t> plain, adv;
@@ -725,6 +733,7 @@ void settingsWindow(App& a) {
     }
     rows(a, plain, searching);
     if (!adv.empty() && ImGui::CollapsingHeader(trw("Advanced##adv"))) rows(a, adv, false);
+    }
     ImGui::EndChild();
     ImGui::Separator();
     if (!U.status.empty()) ImGui::TextWrapped("%s", U.status.c_str());

@@ -11,6 +11,7 @@
 #include "../../server/web/web_relay.h"
 #include "dect2/mesh/mesh_crypto.h"
 #include "dect2/net/remote_api.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -127,6 +128,101 @@ bool verifyHello(const std::string& text, const std::string& nonce, std::string&
 template <class F> bool waitFor(F f, int ms) {
     for (int i = 0; i < ms / 20; i++) { if (f()) return true; std::this_thread::sleep_for(std::chrono::milliseconds(20)); }
     return f();
+}
+
+// The optional callbacks, against a second fake relay and a web server that echoes the request head
+void testHooks(const std::string& dir) {
+    gQuit = false;
+    int relayPort = 0, webPort = 0;
+    sock_t rl = listenLocal(relayPort), wl = listenLocal(webPort);
+    CHECK(rl != kBadSock && wl != kBadSock, "hooks: listen");
+    if (rl == kBadSock || wl == kBadSock) return;
+    std::thread web(fakeWeb, wl);
+    std::mutex m;
+    std::string hello, reply, controlled;
+    std::vector<uint32_t> closedIds;
+    std::atomic<int> helloCalls{0}, stage{0};
+    std::atomic<bool> drop{false};
+    std::thread relay([&] {
+        fd_set rd; FD_ZERO(&rd); FD_SET(rl, &rd);
+        timeval tv{15, 0};
+        if (select((int)rl + 1, &rd, nullptr, nullptr, &tv) <= 0) return;
+        Peer p;
+        p.s = accept(rl, nullptr, nullptr);
+        sockRecvTimeout(p.s, 5000);
+        const std::string nonce = "0123456789abcdef0123456789abcdef";
+        std::string msg, id;
+        if (!upgrade(p)) { stage = -1; return; }
+        p.send(1, "{\"type\":\"challenge\",\"v\":1,\"nonce\":\"" + nonce + "\"}");
+        if (p.recv(msg) != 1 || !verifyHello(msg, nonce, id)) { stage = -2; return; }
+        { std::lock_guard<std::mutex> lk(m); hello = msg; }
+        p.send(1, "{\"type\":\"ready\",\"url\":\"https://abc123.relay.example.org/\"}");
+        // 1 is refused by admit; 2 is admitted, gets a control frame and is dropped by keep
+        const std::string bad = "GET /refuse HTTP/1.1\r\nHost: a\r\n\r\n";
+        p.send(2, relayFrame(kRelayOpen, 1, "203.0.113.9", 11));
+        p.send(2, relayFrame(kRelayData, 1, bad.data(), bad.size()));
+        auto next = [&](uint32_t want, std::string* data) {   // reads until connection `want` is closed
+            while (p.recv(msg) == 2) {
+                uint8_t t; uint32_t cid; const unsigned char* pl; size_t n;
+                if (!relayParseFrame((const unsigned char*)msg.data(), msg.size(), t, cid, pl, n) || cid != want) continue;
+                if (t == kRelayClose) return true;
+                if (data) data->append((const char*)pl, n);
+            }
+            return false;
+        };
+        std::string none;
+        if (!next(1, &none) || !none.empty()) { stage = -3; return; }
+        p.send(2, relayFrame(kRelayOpen, 2, "203.0.113.9", 11));
+        p.send(2, relayFrame(kRelayControl, 2, "renew", 5));
+        const std::string good = "GET /ok HTTP/1.1\r\nHost: a\r\nx-onair-pass: forged\r\n\r\n";
+        p.send(2, relayFrame(kRelayData, 2, good.data(), good.size()));
+        std::string r;
+        if (!next(2, &r)) { stage = -4; return; }
+        { std::lock_guard<std::mutex> lk(m); reply = r; }
+        // 3 stays open (no head yet) until keep says no
+        p.send(2, relayFrame(kRelayOpen, 3, "203.0.113.9", 11));
+        p.send(2, relayFrame(kRelayControl, 3, "x", 1));
+        stage = 1;
+        drop = true;
+        if (!next(3, nullptr)) { stage = -5; return; }
+        stage = 2;
+        while (!gQuit && p.recv(msg) != 0) {}
+        sockClose(p.s);
+    });
+    RelayConfig c;
+    c.on = true;
+    c.url = "ws://127.0.0.1:" + std::to_string(relayPort) + "/relay/v1/host";
+    c.localPort = webPort;
+    c.keyFile = dir + "/hooks.key";
+    c.version = "test";
+    c.helloExtra = [&](std::string& f, std::string& e) {
+        if (++helloCalls == 1) { e = "not yet"; return false; }
+        f = "\"extra\":\"abc\"";
+        return true;
+    };
+    c.admit = [](uint32_t, std::string& head) {
+        if (head.compare(0, 11, "GET /refuse") == 0) return false;
+        head.insert(head.size() - 2, "X-OnAir-Pass: added\r\n");
+        return true;
+    };
+    c.control = [&](uint32_t id, const std::string& pl) { std::lock_guard<std::mutex> lk(m); controlled += std::to_string(id) + ":" + pl + ";"; };
+    c.keep = [&](uint32_t id) { return !(drop && id == 3); };
+    c.closed = [&](uint32_t id) { std::lock_guard<std::mutex> lk(m); closedIds.push_back(id); };
+    std::unique_ptr<RelayClient> cl(makeRelayClient());
+    std::string err;
+    CHECK(cl->start(c, err), "hooks: start: %s", err.c_str());
+    CHECK(waitFor([&] { return stage == 2 || stage < 0; }, 15000) && stage == 2, "hooks: stage %d", (int)stage);
+    cl->stop();
+    gQuit = true;
+    relay.join();
+    web.join();
+    sockClose(rl);
+    sockClose(wl);
+    CHECK(helloCalls == 2 && hello.find("\"extra\":\"abc\"") != std::string::npos, "hooks: hello %s", hello.c_str());
+    CHECK(reply.find("X-OnAir-Pass: added") != std::string::npos && reply.find("forged") == std::string::npos, "hooks: head %s", reply.c_str());
+    CHECK(controlled == "2:renew;3:x;", "hooks: control %s", controlled.c_str());
+    std::sort(closedIds.begin(), closedIds.end());
+    CHECK((closedIds == std::vector<uint32_t>{1, 2, 3}), "hooks: closed once each (%d)", (int)closedIds.size());
 }
 
 } // namespace
@@ -246,6 +342,7 @@ int main() {
     sockClose(rl);
     sockClose(wl);
     // no TLS build or a wss address with no library: start() says so instead of hanging (only when the build has no TLS)
+    testHooks(dir);
     std::filesystem::remove_all(dir);
     return testSummary("web_relay");
 }

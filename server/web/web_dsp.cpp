@@ -204,6 +204,16 @@ bool VirtualRx::configure(const SharedFft& f, const RxSettings& sIn, std::string
     }
     prev_ = cf32(1, 0);
     dcAcc_ = 0; deState_ = 0; agcEnv_ = 1e-3f; levelDb_ = -200; sqAbove_ = 0; sqClosed_ = s.squelchDb > -150;   // a set squelch starts closed
+    tone_ = dect2::GeneralTone{};
+    if (s.demod == Demod::Nfm && !s.tone.empty()) dect2::generalParseTone(s.tone, tone_);
+    toneShut_ = tone_.ctcssIdx >= 0 || tone_.dcsCode >= 0;
+    toneRd_.setMissLimit(3); toneRd_.clear(); toneBuf_.clear();
+    static const double q[4] = {0.50980, 0.60134, 0.89998, 2.56292};   // 8th order Butterworth high-pass, 320 Hz
+    for (int k = 0; k < 4; k++) {
+        const double w = 2 * M_PI * 320.0 / chRate_, al = std::sin(w) / (2 * q[k]), a0 = 1 + al;
+        cutC_[k][0] = (1 + std::cos(w)) / 2 / a0; cutC_[k][1] = -2 * std::cos(w) / a0; cutC_[k][2] = (1 - al) / a0;
+        cutZ_[k][0] = cutZ_[k][1] = 0;
+    }
     return true;
 }
 
@@ -255,7 +265,19 @@ void VirtualRx::process(const float* re, const float* im, uint64_t blockNo, std:
             if (d == Demod::Nfm) {
                 const cf32 p = y * std::conj(prev_);
                 prev_ = y;
-                v = std::atan2(p.imag(), p.real()) * (float)(chRate_ / (2 * M_PI * 5000.0)) * 0.5f * fixedGain;
+                const float raw = std::atan2(p.imag(), p.real()) * (float)(chRate_ / (2 * M_PI * 5000.0));   // 1.0 is 5 kHz of deviation
+                v = raw * 0.5f * fixedGain;
+                if (tone_.ctcssIdx >= 0 || tone_.dcsCode >= 0) {
+                    toneBuf_.push_back(raw); toneBuf_.push_back(raw);   // 24 kHz held to the 48 kHz the reader takes
+                    double a = v;
+                    for (int k = 0; k < 4; k++) {
+                        const double o = cutC_[k][0] * a + cutZ_[k][0];
+                        cutZ_[k][0] = -2 * cutC_[k][0] * a - cutC_[k][1] * o + cutZ_[k][1];
+                        cutZ_[k][1] = cutC_[k][0] * a - cutC_[k][2] * o;
+                        a = o;
+                    }
+                    v = (float)a;
+                }
             } else {
                 if (d == Demod::Am) v = std::abs(y);
                 else if (d == Demod::Cw) {
@@ -281,11 +303,17 @@ void VirtualRx::process(const float* re, const float* im, uint64_t blockNo, std:
     if (s_.squelchDb <= -150) sqClosed_ = false;
     else if (sqClosed_) { sqAbove_ = levelDb_ > s_.squelchDb + 1.5 ? sqAbove_ + 1 : 0; if (sqAbove_ >= 3) sqClosed_ = false; }   // 3 blocks above: not a start-up click
     else if (levelDb_ < s_.squelchDb - 1.5) { sqClosed_ = true; sqAbove_ = 0; }
+    if (!toneBuf_.empty()) {
+        toneRd_.feed48k(toneBuf_.data(), toneBuf_.size()); toneBuf_.clear();
+        const dect2::chv::SubTone& st = toneRd_.tone();
+        toneShut_ = !(tone_.ctcssIdx >= 0 ? st.ctcssIdx == tone_.ctcssIdx
+                      : (st.dcsCode == tone_.dcsCode && st.dcsInverted == tone_.dcsInverted) || (st.dcsAlias == tone_.dcsCode && st.dcsAliasInverted == tone_.dcsInverted));
+    }
     aout_.clear();
     audioRs_.process(demod_.data(), demod_.size(), aout_);
     const size_t base = audio.size();
     audio.resize(base + aout_.size());
-    for (size_t i = 0; i < aout_.size(); i++) audio[base + i] = sqClosed_ ? 0.f : std::clamp(aout_[i].real(), -1.f, 1.f);
+    for (size_t i = 0; i < aout_.size(); i++) audio[base + i] = squelched() ? 0.f : std::clamp(aout_[i].real(), -1.f, 1.f);
 }
 
 // ---------------------------------------------------------------- Waterfall

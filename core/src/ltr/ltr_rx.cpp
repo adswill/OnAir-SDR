@@ -164,7 +164,7 @@ void LtrReceiver::configure(double inputRateHz) {
     p_->clearState();
 }
 void LtrReceiver::setSignalOffset(double hz) { std::lock_guard<std::mutex> lk(p_->mu); p_->offHz = hz; p_->fm.setOffset(hz); }
-void LtrReceiver::setCenterHz(double hz) { std::lock_guard<std::mutex> lk(p_->mu); p_->centreHz = hz; p_->tel.centerHz = hz; }
+void LtrReceiver::setCenterHz(double hz) { std::lock_guard<std::mutex> lk(p_->mu); p_->centreHz = hz; p_->tel.centerHz = hz; p_->tel.seq++; }
 bool LtrReceiver::ready() const { return p_->rateSet; }
 void LtrReceiver::reset() { std::lock_guard<std::mutex> lk(p_->mu); p_->clearState(); }
 void LtrReceiver::clearMessages() {

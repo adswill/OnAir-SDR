@@ -1,5 +1,6 @@
 // See wxsat_gen.h. Formats from SatDump (GPL-3.0, Copyright Aang23 and contributors); code written for OnAir.
 #include "dect2/wxsat/wxsat_gen.h"
+#include "dect2/wxsat/wxsat_rx.h"
 #include "dect2/wxsat/wxsat_proto.h"
 #include "dect2/wxsat/filecast.h"
 #include "dect2/dvbs/dvbs_gen.h"
@@ -296,7 +297,9 @@ private:
 std::unique_ptr<ModeSynth> makeWxsatSynth(const SynthConfig& cfg, double sampleRate, int profile) {
     WxsatGenConfig c;
     c.profile = profile; c.rate = sampleRate;
-    c.snrDb = cfg.snrDb; c.cfoHz = cfg.cfoHz;
+    c.snrDb = cfg.snrDb;
+    // a narrow channel sits tuneOffsetHz below the radio's centre, where the engine's receiver looks for it
+    c.cfoHz = cfg.cfoHz - wxsatTuning(profile).tuneOffsetHz;
     return std::make_unique<Synth>(c);
 }
 

@@ -44,6 +44,7 @@
 #include "ui/ui_drive.h"
 #include "web/ui_web.h"
 #include "web/store_web.h"
+#include "ext/extension.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
@@ -304,6 +305,7 @@ static void shutdownApp(App& app, gfx::Backend* gfxBackend, GLFWwindow* window) 
     iptvShutdown();    // an Internet TV stream stops reading before the player and the engine go away
     txShutdown();      // the transmitter goes quiet before anything else is closed
     echolinkShutdown();   // the EchoLink connection says BYE and logs out
+    ext::shutdown();
     pluginShutdown();  // plugin threads and helper processes end, the crash marker goes
     receiversShutdown(app);
     tvRecShutdown(app);   // the recordings that run are finished and closed before the receiver stops
@@ -375,6 +377,7 @@ static void frame(void* p) {
     discordTick(app);
 #endif
     savePrefsTick();   // a deferred tuning save (savePrefsSoon), once the tuning has been still
+    ext::tick(app);
     {
         const PaceInfo pi = paceFrame(window, app, o, frameNext, lastInputT);
         glfwPollEvents();
@@ -561,6 +564,7 @@ static int appMain(int argc, char** argv) {
     ctx.baseStyle = baseStyle;
     ctx.fontLanguage = fontLanguage;
     ctx.last = glfwGetTime();
+    ext::start(app);
 #ifdef __EMSCRIPTEN__
     emscripten_set_main_loop_arg(frame, &ctx, 0, true);   // the browser calls frame(); this call does not return
 #else

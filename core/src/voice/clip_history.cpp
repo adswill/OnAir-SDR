@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/audio/clip_min.h"
 #include "dect2/common/incognito.h"
 #include "dect2/voice/clip_history.h"
 #include <algorithm>
@@ -117,6 +118,10 @@ size_t ClipHistory::scanFolder(const std::string& dir, const std::string& prefix
     size_t added = 0;
     std::error_code ec;
     if (!fs::is_directory(dir, ec)) return 0;
+    // with the short-clip rule on, a file listed while it was still being written may be gone: its entry goes too
+    if (dect2::clipmin::seconds() > 0)
+        for (size_t i = clips_.size(); i-- > 0;) if (!fs::exists(clips_[i].path, ec)) clips_.erase(clips_.begin() + long(i));
+    ec.clear();
     for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
         if (!it->is_regular_file(ec) || it->path().extension() != ".wav") continue;
         const std::string name = it->path().filename().string();

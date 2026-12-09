@@ -2818,3 +2818,10 @@ Merged own52-satdata, own52-dvbsx, own52-timing and own52-uat; credits reworded 
 ## 2026-12-08: integ-52 merges (atscmmt, railway, squelch)
 
 Merged own52-atscmmt, own52-railway and feat52-squelch: new ATSC 3.0 MMTP and service guide code, new LBJ / KLW / TDCS code, tone squelch (CTCSS / DCS) in the General receiver. Railway credits reworded as thanks. Checked by lint only; CI runs on the push.
+
+## 2026-12-08: web server limited port
+
+New opt-in `web_limited_port` (127.0.0.1 only) with the `remote` role: login needed; watch, listen, tune, mode, listening settings; all else refused. Other listeners keep their abilities, relay and proxy logins included. Branch feat52-remote; checked by CI only.
+
+## 2026-12-09 optional module hooks for the limited local port
+Branch feat52-ext4: optional callbacks and a control frame in the relay client; a per-run secret header on the limited port (never more than the limited role, which may now start and stop reception); Extension::limitedWanted / limitedReady. Checked by CI only.

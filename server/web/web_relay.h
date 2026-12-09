@@ -13,6 +13,7 @@
 #pragma once
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,14 @@ struct RelayConfig {
     int maxConns = 64;                // virtual connections at once (the server sets 2 * max users + 8)
     std::string statusFile;           // where the status JSON is kept (empty: not written)
     long long nowOverride = 0;        // tests: the clock
+
+    // Optional callbacks for a module that uses its own link; unset = no change. They run on the client's threads (closed: any of them, also
+    // during stop()), must be quick and must not call back into the client.
+    std::function<bool(std::string& jsonFields, std::string& err)> helloExtra;   // before each attempt; more hello fields ("\"k\":1,..."); false: no connect, retry later
+    std::function<bool(uint32_t id, std::string& head)> admit;                   // the rewritten first request head, may be edited; false closes the connection
+    std::function<void(uint32_t id, const std::string& payload)> control;        // a control frame for an open connection
+    std::function<bool(uint32_t id)> keep;                                       // asked about once a second per connection; false closes it
+    std::function<void(uint32_t id)> closed;                                     // once for every connection that was opened
 };
 
 struct RelayStatus {
@@ -44,13 +53,13 @@ struct RelayUrl { bool tls = true; std::string host, path; int port = 443; };
 bool relayParseUrl(const std::string& in, RelayUrl& out, std::string& err);   // wss://host[:port]/path ; ws:// only for 127.0.0.1 / localhost
 // The text that is signed: "OnAir-Relay-v1\nid=..\npub=..\nts=..\nnonce=..\n" (sig = Ed25519 over it, 128 hex characters)
 std::string relayCanonical(const std::string& id, const std::string& pub, long long ts, const std::string& nonce);
-std::string relayHelloJson(const RelayConfig& c, const std::string& id, const std::string& pub, long long ts, const std::string& nonce, const std::string& sigHex);
+std::string relayHelloJson(const RelayConfig& c, const std::string& id, const std::string& pub, long long ts, const std::string& nonce, const std::string& sigHex, const std::string& extraFields = std::string());
 // Binary frames inside the WebSocket: [type:1][connection id:4 big endian][payload]
-enum RelayFrame : uint8_t { kRelayOpen = 1, kRelayData = 2, kRelayClose = 3 };
+enum RelayFrame : uint8_t { kRelayOpen = 1, kRelayData = 2, kRelayClose = 3, kRelayControl = 4 };
 std::string relayFrame(uint8_t type, uint32_t id, const void* payload, size_t n);
 bool relayParseFrame(const unsigned char* p, size_t n, uint8_t& type, uint32_t& id, const unsigned char*& payload, size_t& plen);
 // The request header of a listener's first request as the web server should see it: any X-Forwarded-For / X-Real-IP / Forwarded the listener
-// sent is dropped, "X-Forwarded-For: <ip>" is added, and for a plain request (not an upgrade) "Connection: close" is forced so a later request on the
+// sent is dropped (and any X-OnAir-Pass), "X-Forwarded-For: <ip>" is added, and for a plain request (not an upgrade) "Connection: close" is forced so a later request on the
 // same connection can never carry a header this function did not look at. `head` ends with the empty line.
 std::string relayRewriteHead(const std::string& head, const std::string& ip);
 // What to tell the owner for a problem class ("dns", "unreachable", "tls", "no_tls", "clock", "rejected", "busy", "banned", ...)

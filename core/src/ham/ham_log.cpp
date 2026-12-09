@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The Ham logbook: see ham_log.h.
+#include "dect2/common/file_done.h"
 #include "dect2/common/incognito.h"
 #include "dect2/ham/ham_log.h"
 #include "dect2/ham/ham.h"
@@ -357,6 +358,7 @@ bool Logbook::save(const std::string& path, std::string& err) const {
     }
     dect2::saveRemoveC(path.c_str());   // Windows rename does not replace
     if (dect2::saveRenameC(tmp.c_str(), path.c_str()) != 0) { DIAG(505353, "The ham log file %s could not be replaced by the new copy, so the changes were not saved.", path.c_str()); err = "cannot replace " + path; return false; }
+    dect2::filedone::done(path, "logbook");
     return true;
 }
 

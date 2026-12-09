@@ -413,8 +413,19 @@ void Engine::setTrigger(std::function<void(const Event&)> f, FamilyMask familyMa
     triggerMask_.store(trigger_ ? familyMask : 0);
 }
 
+void Engine::setListener(std::function<void(const Event&)> f, FamilyMask familyMask) {
+    std::lock_guard<std::mutex> lk(listenMu_);
+    listen_ = std::move(f);
+    listenMask_.store(listen_ ? familyMask : 0);
+}
+
 void Engine::submit(Event&& ev) {
     const int fam = familyOf(ev.type);
+    if (fam >= 0 && (listenMask_.load(std::memory_order_relaxed) >> fam & 1)) {
+        std::function<void(const Event&)> t;
+        { std::lock_guard<std::mutex> lk(listenMu_); t = listen_; }
+        if (t) t(ev);
+    }
     if (fam >= 0 && (triggerMask_.load(std::memory_order_relaxed) >> fam & 1)) {
         std::function<void(const Event&)> t;
         { std::lock_guard<std::mutex> lk(triggerMu_); t = trigger_; }

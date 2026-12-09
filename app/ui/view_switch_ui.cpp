@@ -13,11 +13,16 @@
 #include <cstdlib>
 #include "dect2/skywave/skywave_client.h"
 
+bool skyViewOffered() {
+    static const bool yes = !dect2::skywave::Client::enginePath().empty() || std::getenv("DECT2_SKYVIEW") != nullptr;
+    return yes;
+}
+
 float drawViewSwitch(bool transmitting, float totalW) {
     struct Seg { const char* label; Ic icon; };
     const Seg segs[5] = {{tr("RX"), Ic::Antenna}, {tr("TX"), Ic::Radio}, {tr("Ham"), Ic::Wave}, {tr("Scan"), Ic::Scan}, {tr("Skywave"), Ic::Antenna}};
     // the Skywave engine is a helper program: no tab on touch screens (and the web build, which is one) unless it is installed
-    static const bool sky = !dect2::skywave::Client::enginePath().empty() || std::getenv("DECT2_SKYVIEW") != nullptr;
+    const bool sky = skyViewOffered();
     const int n = sky ? 5 : 4;
     const kit::Tokens& t = kit::tokens();
     // Settings > Appearance > "RX / TX / Ham / Scan buttons size": 1 = the default big bar, 0.5 - 1.5

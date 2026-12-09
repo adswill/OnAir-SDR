@@ -41,7 +41,7 @@ The code is adapted from DecSAT (`decsat-frame/superframe.rs`, `decsat-engine/su
 The packets of the transport stream that the receiver delivers are also searched for IP: **MPE** (EN 301 192: sections with table_id 0x3E on any PID that carries one; a PES start
 rules a PID out; the datagram is taken also from behind LLC/SNAP; sections whose payload is scrambled are skipped, never decoded) and **ULE** (RFC 4326: SNDUs in the TS payload, CRC-32
 checked, bridged Ethernet frames and IPv6 as well; a PID is accepted after three valid SNDUs that carry IP, so video and audio PIDs are never taken for it). Their packets go to the same
-statistics and PCAP file as GSE; the IP DATA source line says GSE, MPE, ULE or a mix. MPE is ported from DecSAT (`decsat-ts/mpe.rs`); ULE is written from the RFC.
+statistics and PCAP file as GSE; the IP DATA source line says GSE, MPE, ULE or a mix. MPE and ULE are written from EN 301 192 and RFC 4326.
 
 ## Tables, carousels and data broadcast (the TS tab)
 
@@ -85,8 +85,8 @@ Before these changes, QPSK 1/4 at the table 13 value and 8PSK 2/3 0.2 dB below i
 
 ## Credits
 
-The GSE, IP and MPE code is adapted from DecSAT by Arclamp (CasualArclamp, GPL-3.0-or-later; https://github.com/CasualArclamp/DecSAT), crates `decsat-gse` and `decsat-ip`, rewritten in
-C++; its notes on what was seen on real links are kept in the comments. DecSAT credits dontlookup (MIT) for the two GSE variants. See THIRD_PARTY.md.
+The first version of the GSE, IP and MPE code was ported from DecSAT by Arclamp (CasualArclamp; https://github.com/CasualArclamp/DecSAT), and DecSAT credits dontlookup for
+the two GSE variants. The current code is written from the specifications; thanks to both. See THIRD_PARTY.md.
 
 ## Tests
 

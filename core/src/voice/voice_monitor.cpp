@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The voice monitor of the digital voice modes (voice_monitor.h).
+#include "dect2/audio/clip_min.h"
 #include "dect2/common/incognito.h"
 #include "dect2/voice/voice_monitor.h"
 #include "dect2/common/diag.h"
@@ -291,12 +292,22 @@ std::string Monitor::targetToken(const CallInfo& c) {
 }
 
 void Monitor::finishLocked(Live& l) {
-    if (l.rec && l.rec->f) {
+    const bool wasOpen = l.rec && l.rec->f;
+    if (wasOpen) {
         Rec& r = *l.rec;
         fseek(r.f, 0, SEEK_SET);
         wavHeader(r.f, r.rate, r.bytes);
         fclose(r.f);
         r.f = nullptr;
+    }
+    // a short clip goes: the file (openRecLocked took a new name), no sidecar, no link from the call list
+    if (l.rec && !l.rec->path.empty() && l.rec->rate > 0 && dect2::clipmin::tooShort(l.rec->bytes / 2.0 / l.rec->rate)) {
+        std::error_code ec;
+        dect2::saveRemove(fs::path(l.rec->path), ec);
+        l.rec->path.clear();
+        l.e.file.clear();
+    } else if (wasOpen) {
+        const Rec& r = *l.rec;
         if (l.autoState > 0 && l.autoRule && !set_.record) sess::rules().addUsage(l.autoRule, (uint64_t)r.bytes + 44);   // counts against the rule's disk cap
     }
     l.e.active = false;
@@ -375,6 +386,13 @@ void Monitor::housekeepLocked(double t) {
 }
 
 void Monitor::housekeep() { std::lock_guard<std::mutex> lk(mu_); housekeepLocked(now()); }
+
+bool Monitor::allows(const CallInfo& c) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (c.encrypted || mute_.match(c) || (set_.allowOnly && !allow_.match(c))) return false;
+    if (!hold_.empty() && !hold_.matchTarget(c)) return false;
+    return !(set_.squelchPct > 0 && c.errorRate >= 0 && c.errorRate * 100.f > set_.squelchPct);
+}
 
 Verdict Monitor::offer(const CallInfo& c0) {
     CallInfo c = c0;   // callsigns come padded with spaces (D-STAR, Yaesu)

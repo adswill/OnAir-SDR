@@ -1,49 +1,47 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
-// Parts adapted from museld, GPL-3.0-or-later, Copyright 2023-2026 Staffan Ulfberg (sound row layout, symbol constellation, deinterleaver, BCH decoders, DPCM of the NHK book).
 
-// MUSE sound (DANCE): digital audio in the sound rows of the frame (rows 2-45 and 564-607), 3 bits per symbol (two ternary samples at 12.15 MHz),
-// a 25-stage convolutional interleaver, blocks of 1350 bits (16 sync, 22 control, 16 rows x 82 BCH columns) and near-instantaneous companded DPCM.
-// Mode A (museld naming): 4 channels at 32 kHz, 8-bit words; mode B: 2 channels at 48 kHz, 11-bit words. Each block carries a 3-bit range per channel.
-// The encoder is for tests and the test signal; it writes the same layout the decoder reads.
+// MUSE digital sound in the vertical blanking: ternary symbols, bit interleaver, 1 ms blocks, BCH rows,
+// range words and near-instantaneous companded DPCM. Mode A (1): 4 channels at 32 kHz. Mode B (2): 2 channels at 48 kHz.
 #pragma once
 #include "dect2/muse/muse_proto.h"
+#include <array>
 #include <cstdint>
-#include <deque>
 #include <vector>
 
 namespace dect2::muse {
 
-enum class AudioMode { Unknown = 0, A = 1, B = 2 };
-inline int audioChannels(AudioMode m) { return m == AudioMode::A ? 4 : m == AudioMode::B ? 2 : 0; }
-inline int audioRate(AudioMode m) { return m == AudioMode::A ? 32000 : m == AudioMode::B ? 48000 : 0; }
-constexpr int kSoundRows = 88;   // 44 per field
+constexpr int kSoundBitsPerFrame = 45000, kSoundBlockBits = 1350;
 
-struct MuseAudioStats {
-    AudioMode mode = AudioMode::Unknown;
-    bool synced = false;
-    uint64_t blocks = 0, blocksNoSync = 0, rowsCorrected = 0, rowsBad = 0, rangeBad = 0, samples = 0, erased = 0;
-};
+// Transmitted (interleaved) bits, one per byte, of an endless loop: pcm holds one vector per channel with a whole number of
+// blocks (32 samples per block in mode A, 48 in mode B). The loop is 1350 * blocks bits long; use a multiple of 100 blocks
+// so that it also holds a whole number of frames.
+std::vector<uint8_t> encodeSound(int mode, const std::vector<std::vector<int16_t>>& pcm);
 
-class MuseAudioDecoder {
+// Writes kSoundBitsPerFrame bits into the sound rows of a frame (other samples are left alone)
+void writeSound(const uint8_t* bits, float* frame);
+
+class SoundDecoder {
 public:
-    MuseAudioDecoder();
-    ~MuseAudioDecoder();
-    void feedFrame(const float* levels);      // kH * kW levelled samples of a frame (as MuseSyncFrame::levels)
-    std::vector<int16_t> take();              // decoded PCM since the last call, interleaved audioChannels(mode) per frame at audioRate(mode)
-    MuseAudioStats stats() const;
-    void reset();
-private:
-    struct Impl;
-    Impl* d_;
-};
+    SoundDecoder();
+    void reset();   // after a gap in the signal; the error count stays
+    // One frame after restoreLevels(). Decoded 16-bit samples are appended to out[channel].
+    void frame(const float* levels, std::array<std::vector<int16_t>, 4>& out);
+    int mode() const { return mode_; }
+    uint64_t errors() const { return errors_; }
 
-// Test / generator side. pcm[ch] = int16 samples of each channel (2 for B, 4 for A, at the rate of the mode); frames = number of MUSE frames to fill.
-// Returns frames * kSoundRows * kW levels (the sound rows of each frame, in row order field 0 then field 1). PCM sample n of a channel is carried by block
-// n / samplesPerBlock; the decoder's first output block is block 25 (the deinterleaver delay).
-constexpr int audioSamplesPerBlock(AudioMode m) { return m == AudioMode::A ? 32 : 48; }
-std::vector<float> museAudioEncode(AudioMode mode, const std::vector<std::vector<int16_t>>& pcm, int frames);
-// Copies one frame's sound rows (kSoundRows * kW) into a frame of kH * kW levels.
-void museAudioInsert(float* frame, const float* sound);
+private:
+    void bit(uint8_t b, std::array<std::vector<int16_t>, 4>& out);
+    void block(const uint8_t* bits, bool lost, std::array<std::vector<int16_t>, 4>& out);
+
+    std::vector<uint8_t> history_, stream_;
+    uint64_t count_ = 0;
+    bool synced_ = false;
+    int misses_ = 0, mode_ = 0;
+    std::array<int, 16> modes_{};
+    int modePos_ = 0;
+    int state_[4] = {};
+    uint64_t errors_ = 0;
+};
 
 } // namespace dect2::muse

@@ -11,5 +11,6 @@ bool& hamViewFlag();   // app/ham/ham_ui.cpp
 bool& scanViewFlag();  // app/scan/scan_view.cpp
 bool& skyViewFlag();   // app/skywave/skywave_view.cpp
 
+bool skyViewOffered();      // this installation has the Skywave engine (or DECT2_SKYVIEW is set): its tab and menu items are shown
 View currentView();         // also repairs flags set by another route (a menu item): TX wins, then Ham, Scan, Skywave
 void setView(View v);       // shows v and clears the other flags

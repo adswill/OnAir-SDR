@@ -622,7 +622,7 @@ void trunkTick(App& a) {
         case Action::RecordStart: {
             dect2::AudioRecorder& rec = dect2::AudioRecorder::instance();
             if (!dect2::p25ImbeAvailable() || rec.active()) break;   // no vocoder: there is no sound to save
-            dect2::AudioRecOptions o; o.gated = true;
+            dect2::AudioRecOptions o; o.gated = true; o.autoClip = true;
             char nm[96]; time_t tt = time(nullptr); struct tm g;
 #ifdef _WIN32
             localtime_s(&g, &tt);
@@ -636,7 +636,11 @@ void trunkTick(App& a) {
             break;
         }
         case Action::RecordStop:
-            if (T.recCall == ac.callId) { dect2::AudioRecorder::instance().stop(); T.recCall = 0; }
+            if (T.recCall == ac.callId) {
+                dect2::AudioRecorder& rec = dect2::AudioRecorder::instance();
+                rec.stop(); T.recCall = 0;
+                if (rec.stats().files == 0) if (auto* r = T.ctl.log.byId(ac.callId)) r->audioPath.clear();
+            }
             break;
         default: break;
         }

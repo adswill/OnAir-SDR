@@ -5,10 +5,12 @@
 // presets, squelch (auto or level), AGC or a fixed gain, de-emphasis, CW pitch, the shared volume, an S-meter and recording to WAV,
 // over the spectrum and the waterfall. On those plots the channel is a marker: a click puts it there (inside the band the radio
 // covers, without retuning; outside it the radio is retuned), its filter edges can be dragged.
+#include "dect2/audio/clip_min.h"
 #include "dect2/tones/tones_proto.h"
 #include "../ui/incognito_ui.h"
 #include "../ui/kit/kit.h"
 #include "app.h"
+#include "codec/speech_codec_ui.h"
 #include "dect2/general/sig_guess.h"
 #include "gfx/plot.h"
 #include "memory/memory_options.h"
@@ -651,6 +653,14 @@ void recordingUi(App& a) {
     }
     const std::string& err = S.recErr.empty() && live(a) ? T(a).recordError : S.recErr;
     if (!err.empty()) { nxt(8); ImGui::TextColored(pal::warnAmber(), "%s", err.c_str()); }
+    {
+        float sec = (float)dect2::clipmin::seconds();
+        wid(190);
+        if (ImGui::DragFloat("##gclipmin", &sec, 0.1f, 0.f, 600.f, sec > 0 ? "delete under %.1f s" : "delete short: off", ImGuiSliderFlags_AlwaysClamp)) dect2::clipmin::setSeconds(sec);
+        if (ImGui::IsItemDeactivatedAfterEdit()) plat::prefs().setD("clipMinSec", dect2::clipmin::seconds());
+        tip("Delete a transmission file when the squelch was open for less than this many seconds (drag, or double-click to type). 0 keeps all. A recording started with the Record button is kept.");
+        nxt(8);
+    }
     wid(155);
     ImGui::SliderFloat("##gpr", &S.preRoll, 0.f, 3.f, "pre-roll %.1f s");
     if (ImGui::IsItemDeactivatedAfterEdit()) plat::prefs().setD("genPreRoll", S.preRoll);
@@ -864,6 +874,9 @@ void tick(App& a) {
     r.setAgc(S.agc, S.gainDb);
     r.setDeemphUs(S.demod == dect2::GenNfm ? kDeemph[S.deNfm] : S.demod == dect2::GenWfm ? kDeemph[S.deWfm] : 0);
     r.setWfmMono(S.wfmMono);
+    const bool dmr = curSub(a) && !strcmp(curSub(a)->id, "simplexfm");
+    r.setDmr(dmr);
+    if (dmr && a.engine.running()) appcodec::voiceCodecTick("ambe2");   // DMR voice: the user's codec plug-in
     r.setCwPitchHz(S.pitch);
     r.setAmDetector(S.amDet);
     r.setAmAuto(S.amAuto, S.amNr, 0, S.amEnh);
@@ -913,6 +926,10 @@ void receiver(App& a) {
     if (t.noiseDb > -199) ImGui::Text("Noise in the channel %.1f dBFS", t.noiseDb); else ImGui::TextDisabled("Noise not measured yet");
     if (t.squelchDb > -199) ImGui::Text("Squelch threshold %.1f dBFS", t.squelchDb);
     if (t.demod <= dect2::GenWfm && t.squelchOpen) ImGui::Text("FM offset %+.0f Hz", t.cfoHz);
+    if (t.dmrHeard) {
+        ImGui::Text("DMR  CC %d  %s%u  <  %u  %s", t.dmrCc, t.dmrKind == 0 ? "TG " : "", t.dmrDst, t.dmrSrc, t.dmrEncrypted ? tr("encrypted (silent)") : "");
+        if (!t.dmrCodec) ImGui::TextDisabled("%s", tr("DMR voice needs the AMBE+2 codec that you install (docs/CODECS.md)."));
+    }
     ImGui::Text("Audio %.1f dBFS", t.audioDb);
 }
 

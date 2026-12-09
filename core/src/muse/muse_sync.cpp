@@ -1,169 +1,225 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
-#include "dect2/muse/muse_sync.h"
+
+// Line sync: the nine samples of the sync ramp are fitted with level + gain * shape. The gain gives presence and polarity,
+// the ramp's middle gives the timing, and the fit residual rejects noise and picture content.
+
+#include "dect2/muse/muse_dsp.h"
+#include "dect2/muse/muse_proto.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstring>
 
 namespace dect2::muse {
-
 namespace {
-constexpr int kChain = 8;                 // lines chained when acquiring
-constexpr double kAlpha = 0.3, kBeta = 0.02;
-constexpr int kMaxMiss = 64;
-constexpr float kMinD = 0.35f * kSyncAmp;     // weakest edge still accepted
-constexpr float kStrongD = 0.55f * kSyncAmp;  // edge strong enough to trust its polarity
-}
 
-struct MuseSync::Impl {
-    double fs, T, L;                      // samples per pixel, per line
-    std::vector<float> buf; int64_t base = 0;   // buf[0] is absolute sample `base`
-    std::vector<MuseSyncFrame> out;
-    MuseSyncStats st;
-    enum { Acquire, Track } mode = Acquire;
-    double searchStart = 0;
-    // tracker
-    double ph = 0, P = 0;
-    int misses = 0;
-    int prevSign = 0; bool prevStrong = false;
-    int row = -1;                          // row of the line just measured, -1 = unknown
-    struct Pending { bool has = false; double ph = 0; int row = -1; } pend;
-    bool active = false; int rowsDone = 0; std::vector<float> fr; double frStart = 0;
+constexpr int kTaps = 12, kPhases = 256, kAcquireLines = 8;
+constexpr float kMinGain = 0.35f, kClearGain = 0.55f, kMaxGain = 1.8f, kMaxResidual = 36.0f;
 
-    explicit Impl(double f) : fs(f), T(f / kPixelHz), L(480.0 * f / kPixelHz) { P = L; }
-    int64_t end() const { return base + (int64_t)buf.size(); }
-
-    float get(double p) const {   // cubic (Catmull-Rom); caller keeps p inside [base+1, end-3]
-        const int64_t i = (int64_t)std::floor(p); const float t = (float)(p - i);
-        const float* q = &buf[(size_t)(i - base)];
-        const float a = q[-1], b = q[0], c = q[1], d = q[2];
-        return b + 0.5f * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
-    }
-    float detector(double t) const {   // mean of columns 7..9 minus mean of columns 1..3 around a crossing at t
-        float s = 0;
-        for (int o = 2; o <= 4; o++) s += get(t + o * T) - get(t - o * T);
-        return s / 3.f;
-    }
-    void trim(double keepFrom) {
-        const int64_t cut = std::min<int64_t>((int64_t)std::floor(keepFrom) - 4, end() - 8);
-        if (cut > base + 65536) { buf.erase(buf.begin(), buf.begin() + (cut - base)); base = cut; }
-    }
-    // Refine a crossing near t with the zero crossing of the middle ramp (columns 4..6).
-    double refine(double t) const {
-        const float mid = 0.5f * ((get(t + 3 * T) + get(t + 2 * T) + get(t + 4 * T)) / 3.f + (get(t - 3 * T) + get(t - 2 * T) + get(t - 4 * T)) / 3.f);
-        double x = t;
-        for (int it = 0; it < 3; it++) {
-            const float v = get(x) - mid, sl = (get(x + 0.5 * T) - get(x - 0.5 * T)) / (float)T;
-            if (std::fabs(sl) < 1e-3f) break;
-            x -= v / sl;
-            if (std::fabs(x - t) > 1.5 * T) return t;
+struct Interp {
+    float t[kPhases + 1][kTaps];
+    Interp() {
+        auto bessel = [](double x) {
+            double sum = 1, term = 1;
+            for (int k = 1; k < 20; k++) { term *= (x / (2 * k)) * (x / (2 * k)); sum += term; }
+            return sum;
+        };
+        for (int p = 0; p <= kPhases; p++) {
+            double acc = 0;
+            for (int k = 0; k < kTaps; k++) {
+                const double u = k - (kTaps / 2 - 1) - (double)p / kPhases;
+                const double s = std::fabs(u) < 1e-9 ? 1.0 : std::sin(3.14159265358979323846 * u) / (3.14159265358979323846 * u);
+                const double r = u / (kTaps / 2);
+                t[p][k] = (float)(s * bessel(5 * std::sqrt(std::max(0.0, 1 - r * r))) / bessel(5));
+                acc += t[p][k];
+            }
+            for (int k = 0; k < kTaps; k++) t[p][k] = (float)(t[p][k] / acc);
         }
-        return x;
-    }
-    // Strongest edge within +-4 pixels of pred. Returns false when none is strong enough.
-    bool measure(double pred, double& t, float& d) const {
-        double bt = pred; float bd = 0;
-        for (double x = pred - 1.5 * T; x <= pred + 1.5 * T; x += 0.25 * T) { const float v = detector(x); if (std::fabs(v) > std::fabs(bd)) { bd = v; bt = x; } }
-        if (std::fabs(bd) < kMinD) return false;
-        // parabola on |D| for a sub-step estimate, then the ramp zero crossing
-        const float a = std::fabs(detector(bt - 0.5 * T)), b = std::fabs(bd), c = std::fabs(detector(bt + 0.5 * T));
-        const float den = a - 2 * b + c;
-        if (den < -1e-3f) bt += 0.5 * T * std::clamp(0.5f * (a - c) / den, -1.f, 1.f);
-        t = refine(bt); d = bd;
-        return true;
-    }
-
-    bool acquire() {
-        const double need = searchStart + (kChain + 1) * L + 12 * T;
-        if ((double)end() < need) return false;
-        if (searchStart < (double)base + 14 * T) searchStart = (double)base + 14 * T;
-        double best = 0; double bn = searchStart; float minD = 0;
-        for (double n = searchStart; n < searchStart + L; n += 1.0) {
-            float sum = 0, mn = 1e9f;
-            for (int k = 0; k < kChain; k++) { const float v = detector(n + k * L); sum += (k & 1) ? -v : v; mn = std::min(mn, std::fabs(v)); }
-            const double sc = std::fabs(sum) / kChain;
-            if (sc > best) { best = sc; bn = n; minD = mn; }
-        }
-        if (best < 0.6 * kSyncAmp || minD < kMinD) { searchStart += L; trim(searchStart); return true; }
-        const double t0 = refine(bn);
-        mode = Track; ph = t0 - L; P = L; misses = 0; row = -1; prevSign = 0; prevStrong = false;
-        pend.has = false; active = false;
-        st.locked = true; st.locks++;
-        if (st.lockSample < 0) st.lockSample = (int64_t)std::llround(t0);
-        return true;
-    }
-
-    void finishFrame() {
-        MuseSyncFrame f; f.levels = fr;
-        auto mean = [&](int r, int c0, int c1) { double s = 0; for (int c = c0; c <= c1; c++) s += f.levels[(size_t)r * kW + c]; return s / (c1 - c0 + 1); };
-        const double m0 = mean(0, 19, 258), m1 = mean(1, 19, 258), m2 = 0.5 * (mean(562, 127, 382) + mean(1124, 127, 382));
-        const double mx[3] = {m1, m2, m0}, ty[3] = {16, 128, 239};
-        double sx = 0, sy = 0, sxx = 0, sxy = 0;
-        for (int i = 0; i < 3; i++) { sx += mx[i]; sy += ty[i]; sxx += mx[i] * mx[i]; sxy += mx[i] * ty[i]; }
-        const double den = 3 * sxx - sx * sx;
-        if (m0 - m1 > 60 && den > 1.0) {
-            f.gain = (float)((3 * sxy - sx * sy) / den); f.offset = (float)((sy - f.gain * sx) / 3); f.levelsOk = true;
-            for (auto& v : f.levels) v = f.gain * v + f.offset;
-        }
-        auto mean2 = [&](int r) { double s = 0; for (int c = 312; c <= 477; c++) s += f.levels[(size_t)r * kW + c]; return s / 166; };
-        f.pulseOk = mean2(0) - mean2(1) > 100;
-        for (int fld = 0; fld < 2; fld++) {
-            const float* rows[5];
-            for (int i = 0; i < 5; i++) rows[i] = &f.levels[(size_t)(kCtrlRow0[fld] + i) * kW + kCtrlCol0];
-            f.ctrl[fld] = controlFromBits(controlDecodeBits(rows));
-        }
-        f.startSample = (uint64_t)std::max(0.0, frStart); f.endSample = (uint64_t)std::max(0.0, pend.ph);
-        out.push_back(std::move(f)); st.frames++;
-    }
-    void storeLine(double p0, double p1, int r) {   // resample [p0, p1] (crossing to next crossing) into row r
-        if (r < 0) return;
-        if (r == 0) { active = true; rowsDone = 0; frStart = p0; fr.assign((size_t)kH * kW, 128.f); }
-        if (!active || r != rowsDone) { active = false; return; }
-        const double step = (p1 - p0) / kW;
-        float* o = &fr[(size_t)r * kW];
-        for (int j = 0; j < kW; j++) o[j] = get(p0 + (j - 5) * step);
-        rowsDone++;
-        if (r == kH - 1) { finishFrame(); active = false; }
-    }
-
-    bool track() {
-        const double pred = ph + P;
-        if ((double)end() < pred + P + 12 * T) return false;
-        double t = pred; float d = 0;
-        const bool ok = measure(pred, t, d);
-        int sign;
-        if (ok) {
-            const double e = t - pred;
-            ph = pred + kAlpha * e; P = std::clamp(P + kBeta * e, L * 0.998, L * 1.002);
-            misses = 0; sign = d > 0 ? 1 : -1;
-        } else {
-            ph = pred; misses++; sign = -prevSign;
-        }
-        const bool strong = ok && std::fabs(d) > kStrongD;
-        // frame anchor: the only equal-polarity pair is rows 1 and 2
-        if (prevSign != 0 && sign == prevSign && strong && prevStrong) {
-            if (row >= 0 && (row + 1) % kH != 2) { st.reanchors++; if (st.anchorLog.size() < 8) st.anchorLog.push_back({st.lines, row}); active = false; pend.row = pend.has ? 1 : -1; }
-            row = 2;
-        } else if (row >= 0) row = (row + 1) % kH;
-        if (pend.has) storeLine(pend.ph, ph, pend.row);
-        pend.has = true; pend.ph = ph; pend.row = row;
-        prevSign = sign; prevStrong = strong;
-        st.lines++; if (!ok) st.missed++;
-        st.periodRatio = P / L;
-        trim(ph - 8 * T);
-        if (misses > kMaxMiss) { mode = Acquire; st.locked = false; searchStart = ph; active = false; pend.has = false; }
-        return true;
     }
 };
-
-MuseSync::MuseSync(double fs) : d_(std::make_unique<Impl>(fs)) {}
-MuseSync::~MuseSync() = default;
-void MuseSync::reset() { d_ = std::make_unique<Impl>(d_->fs); }
-void MuseSync::process(const float* x, size_t n) {
-    auto& d = *d_;
-    d.buf.insert(d.buf.end(), x, x + n);
-    for (;;) { if (!(d.mode == Impl::Acquire ? d.acquire() : d.track())) break; }
+const Interp& interp() {
+    static const Interp i;
+    return i;
 }
-std::vector<MuseSyncFrame> MuseSync::take() { std::vector<MuseSyncFrame> o; o.swap(d_->out); return o; }
-MuseSyncStats MuseSync::stats() const { return d_->st; }
+
+} // namespace
+
+void LineSync::configure(double sampleRate) {
+    sps_ = sampleRate / kSymRate;
+    nominal_ = sps_ * kCols;
+    reset();
+}
+
+void LineSync::reset() {
+    buf_.assign(16, 128.0f);
+    pos_ = 16;
+    period_ = nominal_;
+    locked_ = frameStarted_ = curClear_ = false;
+    row_ = -1;
+    consecutive_ = windowLines_ = windowMissed_ = 0;
+    lines_ = missed_ = locks_ = reanchors_ = 0;
+    frame_.assign(kFrameSamples, 128.0f);
+    line_.assign(kCols, 128.0f);
+    prev_[0] = prev_[1] = line_;
+}
+
+double LineSync::periodErrorPpm() const { return locked_ ? (period_ / nominal_ - 1) * 1e6 : 0; }
+
+float LineSync::at(double t) const {
+    long i = (long)t;
+    const int p = (int)((t - (double)i) * kPhases + 0.5);
+    const float* s = buf_.data() + i - (kTaps / 2 - 1);
+    const float* c = interp().t[p];
+    float acc = 0;
+    for (int k = 0; k < kTaps; k++) acc += c[k] * s[k];
+    return acc;
+}
+
+LineSync::Edge LineSync::measure(double t) const {
+    float x[9], mean = 0, dot = 0, norm = 0;
+    for (int k = 0; k < 9; k++) { x[k] = at(t + (k - 4) * sps_); mean += x[k]; }
+    mean /= 9;
+    for (int k = 0; k < 9; k++) { const float s = syncShape(k + 1); dot += (x[k] - mean) * s; norm += s * s; }
+    Edge e;
+    e.mid = mean;
+    e.gain = dot / norm;
+    float r = 0;
+    for (int k = 0; k < 9; k++) { const float d = x[k] - mean - e.gain * syncShape(k + 1); r += d * d; }
+    e.residual = std::sqrt(r / 9);
+    return e;
+}
+
+double LineSync::refine(double t, Edge& e) const {
+    for (int it = 0; it < 3; it++) {
+        e = measure(t);
+        if (std::fabs(e.gain) < 0.1f) break;
+        float err = 0;
+        for (int k = -1; k <= 1; k++) err += at(t + k * sps_) - e.mid - e.gain * 30.0f * (float)k;
+        const double d = err / 3 / (30.0f * e.gain);   // symbols late
+        t -= std::clamp(d, -1.0, 1.0) * sps_;
+    }
+    e = measure(t);
+    return t;
+}
+
+bool LineSync::acquire() {
+    const double need = pos_ + (kAcquireLines + 2) * nominal_ + 32;
+    if (need >= (double)buf_.size()) return false;
+    double best = 0, bestT = -1;
+    int bestSign = 1;
+    for (double t = pos_ + 8 * sps_; t < pos_ + 8 * sps_ + nominal_; t += sps_ * 0.5) {
+        float sum = 0, low = 1e9f;
+        int sign = 0, k = 0;
+        for (; k < kAcquireLines; k++) {
+            const Edge e = measure(t + k * nominal_);
+            if (k == 0) sign = e.gain >= 0 ? 1 : -1;
+            const float g = e.gain * (float)((k & 1) ? -sign : sign);
+            if (g < kMinGain || g > kMaxGain || e.residual > kMaxResidual) break;
+            sum += g - e.residual / (float)kSyncStep;
+            low = std::min(low, g);
+        }
+        if (k == kAcquireLines && sum / kAcquireLines > best) { best = sum / kAcquireLines; bestT = t; bestSign = sign; }
+    }
+    if (bestT < 0 || best < 0.5) { pos_ += kAcquireLines * nominal_; return true; }
+    double sk = 0, st = 0, skk = 0, skt = 0;
+    for (int k = 0; k < kAcquireLines; k++) {
+        Edge e;
+        const double t = refine(bestT + k * nominal_, e);
+        sk += k; st += t; skk += (double)k * k; skt += k * t;
+    }
+    const double n = kAcquireLines;
+    period_ = std::clamp((n * skt - sk * st) / (n * skk - sk * sk), nominal_ * 0.998, nominal_ * 1.002);
+    pos_ = (st - period_ * sk) / n;
+    locked_ = true;
+    curSign_ = bestSign;
+    curClear_ = false;
+    row_ = -1;
+    frameStarted_ = false;
+    consecutive_ = windowLines_ = windowMissed_ = 0;
+    locks_++;
+    return true;
+}
+
+void LineSync::putLine(double from, double to) {
+    const double step = (to - from) / kCols;
+    for (int c = 0; c < kCols; c++) line_[c] = at(from + (c - kSyncInstant) * step);
+    if (row_ >= 0) {
+        if (row_ == 0) frameStarted_ = true;
+        std::memcpy(frame_.data() + (size_t)row_ * kCols, line_.data(), kCols * sizeof(float));
+        if (row_ == kLines - 1 && frameStarted_) {
+            frameStarted_ = false;
+            if (onFrame) onFrame(frame_.data());
+        }
+    }
+    prev_[0].swap(prev_[1]);
+    prev_[1] = line_;
+}
+
+bool LineSync::track() {
+    const double predicted = pos_ + period_;
+    if (predicted + 16 * sps_ + 8 >= (double)buf_.size()) return false;
+    double start = predicted;
+    float top = -1;
+    for (int k = -2; k <= 2; k++) {
+        const double t = predicted + k * 0.75 * sps_;
+        const Edge e = measure(t);
+        const float score = std::fabs(e.gain) - e.residual / (float)kSyncStep;
+        if (score > top) { top = score; start = t; }
+    }
+    Edge e;
+    const double t = refine(start, e);
+    const float g = std::fabs(e.gain);
+    const bool found = g >= kMinGain && g <= kMaxGain && e.residual <= kMaxResidual && std::fabs(t - predicted) <= 2.5 * sps_;
+    const double err = found ? t - predicted : 0;
+    const double next = predicted + 0.5 * err;
+    period_ = std::clamp(period_ + 0.03 * err, nominal_ * 0.998, nominal_ * 1.002);
+
+    putLine(pos_, next);
+    pos_ = next;
+
+    const int sign = found ? (e.gain > 0 ? 1 : -1) : -curSign_;
+    const bool clear = found && g > kClearGain;
+    int row = row_ < 0 ? -1 : (row_ + 1) % kLines;
+    // the one pair of equal polarity: this line is row 2
+    if (clear && curClear_ && sign < 0 && curSign_ < 0 && row != 2) {
+        if (row >= 0) reanchors_++;
+        row = 2;
+        std::memcpy(frame_.data(), prev_[0].data(), kCols * sizeof(float));
+        std::memcpy(frame_.data() + kCols, prev_[1].data(), kCols * sizeof(float));
+        frameStarted_ = true;
+    }
+    row_ = row;
+    curSign_ = sign;
+    curClear_ = clear;
+
+    lines_++;
+    windowLines_++;
+    if (found) consecutive_ = 0;
+    else { missed_++; consecutive_++; windowMissed_++; }
+    if (consecutive_ > 64 || windowMissed_ > 96) {
+        locked_ = false;
+        row_ = -1;
+        frameStarted_ = false;
+        if (onLoss) onLoss();
+    }
+    if (windowLines_ >= 128) windowLines_ = windowMissed_ = 0;
+    return true;
+}
+
+void LineSync::feed(const float* x, size_t n) {
+    while (n) {
+        const size_t m = std::min(n, (size_t)65536);
+        buf_.insert(buf_.end(), x, x + m);
+        x += m;
+        n -= m;
+        while (locked_ ? track() : acquire()) {}
+        const long drop = (long)pos_ - (long)(16 * sps_) - 16;
+        if (drop > 0) {
+            buf_.erase(buf_.begin(), buf_.begin() + drop);
+            pos_ -= (double)drop;
+        }
+    }
+}
 
 } // namespace dect2::muse

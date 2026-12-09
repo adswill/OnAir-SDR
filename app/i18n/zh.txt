@@ -5226,7 +5226,10 @@ Automatic##vgpid	自动##vgpid
 Automatic: steps the radio across the band, a few seconds at each step, and lists every BGAN carrier it can identify.	自动：让电台步进扫过整个频段，每步停留数秒，列出它能识别的每个 BGAN 载波。
 Automatic: the downlink above 430 MHz, the uplink below (and for a file)	自动：430 MHz 以上为下行，以下为上行（文件同理）
 Automatic: the strongest open channel	自动：最强的空闲信道
-Automatic: the strongest open channel plays. Click a channel in the list to listen to it.	自动：播放最强的空闲信道。点击列表中的频道可收听它。
+Automatic: the tuned frequency plays when it is open, else the strongest open channel. Click a channel in the list to listen to it.	自动：当前调谐频率开启时播放它，否则播放最强的开启信道。点击列表中的信道即可收听。
+Automatic: the tuned frequency, else the strongest open channel	自动：当前调谐频率，否则最强的开启信道
+DMR voice needs the AMBE+2 codec that you install (docs/CODECS.md).	DMR 语音需要您自行安装 AMBE+2 编解码器（docs/CODECS.md）。
+encrypted (silent)	已加密（静音）
 Automatic: these run on what the receiver already measures. Findings also go to View > Insights.	自动：这些功能运行在接收机已有的测量上。发现也会送到「视图 > 洞察」。
 Automatic|4096|8192|16384|32768|65536|131072|262144	自动|4096|8192|16384|32768|65536|131072|262144
 Automation: band hopping	自动化：波段跳转
@@ -12244,7 +12247,7 @@ Analog FPV video (frequency modulated PAL / NTSC, 5.8 GHz bands A / B / E / F / 
 MAC television (D2-MAC, D-MAC): the 1980s-90s European satellite TV, FM, about 27 MHz wide (20 Msps sees most of it)	MAC 电视（D2-MAC、D-MAC）：20 世纪 80 至 90 年代的欧洲卫星电视制式，采用 FM 调制，带宽约 27 MHz（20 Msps 采样率可覆盖其中大部分信号）。
 MAC/packet satellite TV: picture, 4:3 / 16:9, channel name, digital sound, EuroCrypt detected	MAC / Packet 卫星电视：显示画面、4:3 / 16:9 画幅、频道名称和数字伴音，并检测 EuroCrypt 加密标识。
 Japanese Hi-Vision analogue HDTV (1990s satellite)	日本 Hi-Vision 模拟高清电视（20 世纪 90 年代卫星广播）。
-MUSE Hi-Vision: the 1125-line 16:9 analogue HDTV of the Japanese BS satellites, FM, about 27 MHz wide; picture only, the sound is not decoded	MUSE Hi-Vision：日本 BS 卫星使用的 1125 行、16:9 模拟高清电视制式，采用 FM 调制，带宽约 27 MHz；仅解码画面，不解码伴音。
+MUSE Hi-Vision: the 1125-line 16:9 analogue HDTV of the Japanese BS satellites, FM, about 27 MHz wide; picture and digital sound	MUSE Hi-Vision：日本 BS 卫星使用的 1125 行、16:9 模拟高清电视制式，采用 FM 调制，带宽约 27 MHz；解码画面和数字伴音。
 CMMB mobile multimedia broadcasting (China, GY/T 220.1-2006): the broadcast channel of the Chinese mobile TV standard, 8 MHz channel; the transport stream comes out of the receiver	CMMB（中国移动多媒体广播，GY/T 220.1-2006）是中国自主制定的移动电视广播标准，由原国家广电总局组织制定，主要面向手机、PDA 等便携终端提供电视、广播和数据信息服务。这里的“中国移动”是标准名称的一部分，指面向移动终端的多媒体广播，并非中国移动通信运营商的 4G / 5G 蜂窝通信网络。该系统采用卫星与地面无线广播相结合的覆盖方式；本模式针对其 8 MHz 射频广播信道进行接收，解调后输出传输流。
 CMMB, the Chinese mobile multimedia broadcasting channel (GY/T 220.1-2006): beacon, OFDM, RS and LDPC, transport stream out	CMMB：中国移动多媒体广播的物理层接收模式。可检测信标并处理 OFDM 信号，涉及 Reed-Solomon（RS）和 LDPC 信道纠错，最终输出解调得到的传输流；它不是手机蜂窝网络解码器，也不代表能够直接播放其中的电视节目，节目播放还取决于传输流后续的解复用、音视频解码及可能存在的加密授权。
 Application key	Application key
@@ -12838,3 +12841,6 @@ Talk and listen with other people over a simulated sky, without a radio	在模�
 Only what lies within %.0f Hz either side of the middle gets through.	只有中心两侧各 %.0f Hz 以内的部分能够通过。
 The same number as SimTX's Bandwidth. 0: automatic.	与 SimTX 的 Bandwidth 数值相同。0：自动。
 This mode needs about %.0f Hz: part of it is cut off and it may not decode.	此模式大约需要 %.0f Hz：部分信号会被切掉，可能无法解码。
+Audio clips OnAir SDR makes by itself, one per transmission, are deleted when the transmission was shorter than this. A recording you start and stop yourself as one file is kept. 0: keep everything.	OnAir SDR 自动生成的音频片段（每次发射一个），若该次发射短于此时长，将被删除。您自己开始和停止的单个文件录音会保留。0：全部保留。
+Delete clips shorter than (s)	删除短于此时长的片段（秒）
+Delete short clips	删除过短片段

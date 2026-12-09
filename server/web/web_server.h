@@ -26,6 +26,8 @@ namespace onair_web {
 struct AppRequest {
     std::string method, path, query, body, peer;
     bool loopback = false, tls = false, viaProxy = false;   // viaProxy: the relay or a reverse proxy (peer is what it reported; never a LAN peer)
+    bool limited = false;                                   // arrived on the limited listener (WebServerConfig::limitedPort)
+    bool passOk = false;                                    // ... and carried WebServerConfig::limitedPass
     std::map<std::string, std::string> headers;             // lower-case names
     std::string header(const std::string& k) const { auto it = headers.find(k); return it == headers.end() ? std::string() : it->second; }
 };
@@ -55,6 +57,10 @@ struct WebServerConfig {
     bool appHome = true;              // "/" redirects to /app/ while an application is mounted (the old listener page stays at /index.html)
     int port = 8073;                  // 0: any free port (tests)
     std::string bind = "127.0.0.1";   // "0.0.0.0": every interface
+    int limitedPort = -1;             // web_limited_port: a second, plain HTTP listener with the limited role, for a trusted relay client. Always
+                                      // on 127.0.0.1 (there is no bind setting). -1: off; 0: any free port (tests)
+    std::string limitedPass;          // set by the program, never from the settings file: a random secret for this run (memory only, 256 characters at
+                                      // most). On the limited listener a request with "X-OnAir-Pass: <it>" has the limited role without a login
     std::string tlsCert, tlsKey;      // PEM files (a build with OpenSSL); both or neither
     bool plainInternet = false;       // allow plain HTTP from non-private addresses (not recommended)
     bool trustProxy = false;          // a reverse proxy on this computer: the listener's address comes from X-Forwarded-For (loopback peers only)
@@ -67,7 +73,7 @@ struct WebServerConfig {
     int msgPerSec = 20, msgBurst = 40;
 };
 
-struct WebServerStatus { bool listening = false, tls = false; int port = 0; std::string lastError; int connections = 0; uint64_t refused = 0; };
+struct WebServerStatus { bool listening = false, tls = false; int port = 0; std::string lastError; int connections = 0; uint64_t refused = 0; int limitedPort = 0; std::string limitedAddr; };
 
 class WebServer {
 public:
@@ -89,6 +95,13 @@ private:
 // The file below `root` a request path names, or "" when it is not allowed (traversal, dot files, odd characters, outside the root)
 std::string staticPath(const std::string& root, const std::string& urlPath);
 const char* contentType(const std::string& path);
+// Who a connection is, from the socket's address and the X-Forwarded-For value (nullptr: no such header). The header is read only with
+// web_trust_proxy and only from a loopback socket, so a client that connects directly cannot change what it is.
+struct ProxyView {
+    std::string peer;
+    bool loopback = false, viaProxy = false;
+};
+ProxyView proxyView(bool trustProxy, const std::string& socketPeer, const std::string* forwardedFor);
 bool privateAddress(const std::string& ipv4);   // 10/8, 172.16/12, 192.168/16, 169.254/16, 127/8, 100.64/10 (CGNAT)
 std::string urlDecodeStrict(const std::string& s, bool& ok);   // %XX only ('+' stays), %00 and bad escapes: ok = false
 

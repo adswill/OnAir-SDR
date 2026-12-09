@@ -35,7 +35,7 @@
   // ---------- state ----------
   const S = {
     ws: null, info: null, welcome: null, ranges: null, cap: null, bounds: null, view: null, full: null,
-    freq: 0, mode: "nfm", low: -6250, high: 6250, sq: -150, agc: ST.agc,
+    freq: 0, mode: "nfm", low: -6250, high: 6250, sq: -150, tone: "", agc: ST.agc,
     audioOn: false, muted: false, volume: store.get("vol", 70), level: -150, peak: -150, peakAt: 0,
     spectrumOn: false, subs: [], step: ST.step, palette: ST.palette,
     range: ST.range, floorAdj: ST.floorAdj, adapt: null, trace: null, peakDb: null, mapMarks: [], mapSel: "",
@@ -192,11 +192,11 @@
     s.min = r[0]; s.max = r[1]; s.step = r[1] > 30000 ? 1000 : 50; s.value = bw;
     $("bwOut").textContent = bw >= 1000 ? (bw / 1000).toFixed(bw % 1000 ? 2 : 0) + " kHz" : bw + " Hz";
     S.bw = bw; $("freq").setAttribute("data-mode", S.mode);
-    { const dr = $("deRow"); if (dr) dr.hidden = S.mode !== "wfm"; const gr = $("gainRow"); if (gr) gr.classList.toggle("off", ST.agc !== "off" && S.mode !== "nfm" && S.mode !== "wfm"); }
+    { const tr = $("toneRow"); if (tr) tr.hidden = S.mode !== "nfm"; const dr = $("deRow"); if (dr) dr.hidden = S.mode !== "wfm"; const gr = $("gainRow"); if (gr) gr.classList.toggle("off", ST.agc !== "off" && S.mode !== "nfm" && S.mode !== "wfm"); }
   }
 
   // ---------- persistence of the last tuning ----------
-  const persist = schedule(() => store.set("last", { f: S.freq, m: S.mode, lo: S.low, hi: S.high, sq: S.sq }), 400);
+  const persist = schedule(() => store.set("last", { f: S.freq, m: S.mode, lo: S.low, hi: S.high, sq: S.sq, tone: S.tone }), 400);
 
   // ---------- view (zoom / pan) and the spectrum request ----------
   const requestSpan = schedule(() => {
@@ -684,7 +684,7 @@
     banner("");
     if (!S.bounds || S.freq < S.bounds.start || S.freq > S.bounds.stop) { S.freq = Math.round(S.cap.centre_hz); S.view = null; setCapture(); }
     renderFreq();
-    if (!S.control || S.control.can_tune) { send(L.msg.tune({ freq_hz: S.freq, mode: S.mode, low_hz: S.low, high_hz: S.high })); send(L.msg.rx(Object.assign({ squelch_db: S.sq }, Cfg.rxFields(ST, S.mode)))); }
+    if (!S.control || S.control.can_tune) { send(L.msg.tune({ freq_hz: S.freq, mode: S.mode, low_hz: S.low, high_hz: S.high })); send(L.msg.rx(Object.assign({ squelch_db: S.sq, tone: S.tone }, Cfg.rxFields(ST, S.mode)))); }
   }
   function setCapture() {
     S.bounds = L.captureBounds(S.cap); S.full = L.fullBounds(S.cap);
@@ -703,7 +703,7 @@
     buildModes(m.demods); buildDecoders(m.decoders);
     const last = store.get("last", null);
     if (last && last.f >= S.bounds.start && last.f <= S.bounds.stop && m.demods.includes(last.m)) {
-      S.freq = last.f; S.mode = last.m; S.low = last.lo; S.high = last.hi; S.sq = last.sq != null ? last.sq : -150;
+      S.freq = last.f; S.mode = last.m; S.low = last.lo; S.high = last.hi; S.sq = last.sq != null ? last.sq : -150; S.tone = L.TONES.includes(last.tone) ? last.tone : ""; $("tone").value = S.tone;
     } else { S.freq = Math.round(m.capture.centre_hz); S.mode = m.demods.includes("nfm") ? "nfm" : m.demods[0]; const d = L.MODE_DEFAULT[S.mode]; S.low = d[0]; S.high = d[1]; }
     if (L.rangeActive(S.ranges)) { const sn = L.rangeSnap(S.ranges, S.mode, S.freq, S.low, S.high, S.cap); if (sn !== null) S.freq = Math.round(sn); }
     if (last && last.f && S.view && (S.freq < S.view.start || S.freq > S.view.stop)) S.view = null;
@@ -711,7 +711,7 @@
     renderMode(); renderFreq(); renderSquelch();
     S.control = m.control || null; renderControl();
     if (!S.control || S.control.can_tune) send(L.msg.tune({ freq_hz: S.freq, mode: S.mode, low_hz: S.low, high_hz: S.high }));
-    send(L.msg.rx(Object.assign({ squelch_db: S.sq }, Cfg.rxFields(ST, S.mode))));
+    send(L.msg.rx(Object.assign({ squelch_db: S.sq, tone: S.tone }, Cfg.rxFields(ST, S.mode))));
     requestSpan();
     if (S.audioOn) { S.audioSeq = -1; sendAudio(); }
     S.pinger = setInterval(() => send(L.msg.ping(Date.now())), 20000);
@@ -748,6 +748,7 @@
       renderMode(); renderFreq();
     }
     if (typeof m.squelch_db === "number" && m.squelch_db !== S.sq) { S.sq = m.squelch_db; renderSquelch(); }
+    if (typeof m.tone === "string" && m.tone !== S.tone) { S.tone = m.tone; $("tone").value = S.tone; }
     if (Array.isArray(m.subscriptions)) { S.subKeys = m.subscriptions; renderDecoderButtons(); }
     const d = typeof m.degrade === "number" ? m.degrade : 0;
     if (d > 0) $("footInfo").textContent = "The server is sending fewer spectrum rows to keep your connection within its limits (level " + d + ").";
@@ -1039,6 +1040,9 @@
     pal = L.makePalette(S.palette);
     $("freqType").addEventListener("click", typeFreq);
     $("bw").addEventListener("input", (e) => setBandwidth(+e.target.value));
+    for (const n of L.TONES) $("tone").appendChild(new Option(n, n));
+    $("tone").value = S.tone;
+    $("tone").addEventListener("change", (e) => { S.tone = e.target.value; persist(); send(L.msg.rx({ tone: S.tone })); });
     $("sq").addEventListener("input", (e) => { S.sq = +e.target.value; renderSquelch(); persist(); send(L.msg.rx({ squelch_db: S.sq })); });
     $("vol").addEventListener("input", (e) => { S.volume = +e.target.value; store.set("vol", S.volume); renderVolume(); });
     $("audioBtn").addEventListener("click", toggleAudio);

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "web_proto.h"
+#include "dect2/general/general_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -143,6 +144,13 @@ bool parseClientMsg(const std::string& text, ClientMsg& m, std::string& code, st
     } else if (type == "rx") {
         m.type = ClientMsg::Rx;
         if (!v.num("squelch_db", -200, 0, m.squelchDb, m.hasSquelch)) return false;
+        std::string tone;
+        if (!v.str("tone", 8, tone, m.hasTone)) return false;
+        if (m.hasTone && !tone.empty()) {
+            dect2::GeneralTone t;
+            if (!dect2::generalParseTone(tone, t)) return v.bad(err::OutOfRange, "tone is a CTCSS tone such as 88.5 or a DCS code such as D023N");
+            m.tone = dect2::generalToneName(t);
+        }
         std::string agc;
         if (!v.str("agc", 8, agc, has)) return false;
         if (has) {

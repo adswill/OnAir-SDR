@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Airband clips per transmission: see airband_clips.h.
+#include "dect2/audio/clip_min.h"
 #include "dect2/common/incognito.h"
 #include "dect2/airband/airband_clips.h"
 #include <algorithm>
@@ -72,7 +73,7 @@ void AirbandClipWriter::finish(int chan, Ch& c) {
     if (c.zeros < c.clip.size()) c.clip.resize(c.clip.size() - c.zeros);   // the trailing silence out
     c.zeros = 0;
     const double sec = (double)c.clip.size() / rate_;
-    if (sec >= minSec_ && enabled_) {
+    if (sec >= minSec_ && enabled_ && !dect2::clipmin::tooShort(sec)) {
         const AirbandClipChannel& ch = (size_t)chan < chans_.size() ? chans_[(size_t)chan] : AirbandClipChannel();
         std::string path = folder_ + "/" + fileName(ch.name, ch.freqHz, c.startUtc);
         // two transmissions that start in the same second would share the name: the later one gets -2, -3 ... instead of overwriting

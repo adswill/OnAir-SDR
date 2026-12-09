@@ -46,7 +46,7 @@ static std::string readFor(sock_t s, int ms, size_t stopAt = 0) {
 struct Resp { int status = 0; std::string head, body; std::string header(const std::string& k) const { const size_t p = head.find("\r\n" + k + ": "); if (p == std::string::npos) return ""; const size_t s = p + k.size() + 4, e = head.find("\r\n", s); return head.substr(s, e - s); } };
 struct Client {
     int port;
-    std::string cookie, csrf, forwardedFor, origin;
+    std::string cookie, csrf, forwardedFor, origin, pass;
     int timeoutMs = 4000;
     Resp req(const std::string& method, const std::string& path, const std::string& body = "") {
         std::string e;
@@ -57,6 +57,7 @@ struct Client {
         if (!cookie.empty()) rq += "Cookie: onair_session=" + cookie + "\r\n";
         if (!forwardedFor.empty()) rq += "X-Forwarded-For: " + forwardedFor + "\r\n";
         if (!origin.empty()) rq += "Origin: " + origin + "\r\n";
+        if (!pass.empty()) rq += "X-OnAir-Pass: " + pass + "\r\n";
         if (method == "POST") rq += "Content-Type: application/json\r\nX-OnAir-CSRF: " + csrf + "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n";
         rq += "\r\n" + body;
         sockSendAll(s, rq.data(), rq.size());
@@ -106,6 +107,7 @@ struct Ws {
     sock_t s = kBadSock;
     std::string buf;
     int closeCode = 0;
+    std::string pass;
     bool open(int port, const std::string& csrf, const std::string& cookie, const std::string& fwd) {
         std::string e;
         s = tcpConnect("127.0.0.1", port, 2000, e);
@@ -113,6 +115,7 @@ struct Ws {
         std::string rq = "GET /app/v1/ws?csrf=" + csrf + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n";
         if (!cookie.empty()) rq += "Cookie: onair_session=" + cookie + "\r\n";
         if (!fwd.empty()) rq += "X-Forwarded-For: " + fwd + "\r\n";
+        if (!pass.empty()) rq += "X-OnAir-Pass: " + pass + "\r\n";
         rq += "\r\n";
         sockSendAll(s, rq.data(), rq.size());
         const std::string r = readFor(s, 3000, 1);
@@ -190,6 +193,13 @@ int main() {
         w = ss.identify("onair_session=" + tok, "203.0.113.5", false, true, t + 1);
         CHECK(w.role == Role::Owner && w.loggedIn && !w.implicit && w.csrf.size() == 32, "the cookie makes an owner through the proxy");
         CHECK(ss.csrfOk(w, w.csrf) && !ss.csrfOk(w, "") && !ss.csrfOk(w, "lan") && !ss.csrfOk(w, w.csrf + "x"), "csrf must match");
+        CHECK(ss.mayControl(w) && ss.maySettings(w) && ss.mayRecord(w) && ss.mayTransmit(w), "through the proxy: every ability");
+        w = ss.identify("onair_session=" + tok, "127.0.0.1", true, false, t + 1);
+        CHECK(w.role == Role::Owner && ss.mayTransmit(w), "direct: the owner transmits");
+        w = ss.identify("onair_session=" + tok, "127.0.0.1", false, true, t + 1, true);
+        CHECK(w.role == Role::Remote && ss.mayControl(w) && !ss.mayTransmit(w) && !ss.maySettings(w) && !ss.mayRecord(w), "limited listener: tune only");
+        w = ss.identify("", "127.0.0.1", true, false, t + 1, true);
+        CHECK(w.role == Role::None, "limited listener without a login: nobody, even from loopback");
         w = ss.identify("other=1; onair_session=" + tok + "; x=2", "203.0.113.5", false, true, t + 1);
         CHECK(w.loggedIn, "cookie parsing among other cookies");
         CHECK(cookieValue("a=1; onair_session=abc; b=2", "onair_session") == "abc" && cookieValue("a=1", "onair_session").empty(), "cookieValue");
@@ -231,11 +241,14 @@ int main() {
     setEnv("ONAIR_CODEC_DIR", (dir / "codecs").string());
     ConfigFile cfg;
     cfg.set("device", "test");
+    cfg.set("rec_dir", (dir / "rec").string());   // the parity checks record too
     cfg.set("mode", "fm");
     cfg.set("web", "1");
     cfg.set("web_port", "0");
     cfg.set("web_trust_proxy", "1");   // X-Forwarded-For from 127.0.0.1 is the visitor's address, as behind the relay
     cfg.set("web_admin_token", "0123456789abcdef0123456789abcdef");
+    cfg.set("web_allow_tx", "1");     // proxied transmit works as direct; the limited listener refuses it even so
+    cfg.set("web_admin_lan", "1");
     cfg.set("app_public_max", "2");
     cfg.set("web_name", "Test radio");
     std::string err;
@@ -257,9 +270,14 @@ int main() {
     onair_web::WebHub* h = &hub;
     app.setPublicModeAllowed([h](const std::string& id) { std::lock_guard<std::mutex> g(h->policyMutex()); return h->policy().decoderAllowed(id); });
     webCfg.server.app = &app;
+    CHECK(webCfg.server.limitedPort == -1, "the limited listener is off by default");
+    webCfg.server.limitedPort = 0;
+    webCfg.server.limitedPass = "0123456789abcdef0123456789abcdef";
     onair_web::WebServer web(hub);
     CHECK(web.start(webCfg.server), "web server starts: %s", web.status().lastError.c_str());
     const int port = web.status().port;
+    const int limPort = web.status().limitedPort;
+    CHECK(limPort > 0 && limPort != port && web.status().limitedAddr == "127.0.0.1", "the limited listener: %s:%d", web.status().limitedAddr.c_str(), limPort);
     // the app's supervisor loop, as onair-server's main runs it; joined before the teardown (detached, it outlived `app` and its
     // Sessions mutex at exit: "mutex lock failed" on macOS)
     std::atomic<bool> supStop{false};
@@ -526,7 +544,7 @@ int main() {
     }
     CHECK(net.session() && net.csrf.size() == 32, "the logged-in session has its own csrf");
     r = net.get("status");
-    CHECK(r.status == 200, "the owner from the internet reads status");
+    CHECK(r.status == 200, "a login from the internet reads status");
     r = net.post("frequency", "{\"hz\":99500000}");
     CHECK(r.status == 200, "... and tunes: %d %s", r.status, r.body.c_str());
     { Client stale = net; stale.csrf = "lan"; r = stale.post("frequency", "{\"hz\":99500000}"); CHECK(r.status == 403, "a logged-in owner cannot use the 'lan' csrf: %d", r.status); }
@@ -537,6 +555,184 @@ int main() {
         ws.collect(800, t, b);
         CHECK(countOf(t, "\"owner\":true") == 1, "hello says owner");
         ws.close();
+    }
+    // ---- parity: a login keeps every ability, direct, behind a reverse proxy (X-Forwarded-For) and through the share relay's head rewrite
+    CHECK(hub.allowTx(), "web_allow_tx=1 is on for these checks");
+    {
+        auto relayed = [&](const std::string& method, const std::string& p, const std::string& body) {
+            std::string rq = method + " /app/v1/" + p + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\nCookie: onair_session=" + net.cookie + "\r\n";
+            if (method == "POST") rq += "Content-Type: application/json\r\nX-OnAir-CSRF: " + net.csrf + "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n";
+            rq = onair_web::relayRewriteHead(rq + "\r\n", "203.0.113.6") + body;
+            std::string e;
+            sock_t s = tcpConnect("127.0.0.1", port, 2000, e);
+            if (s == kBadSock) return 0;
+            sockSendAll(s, rq.data(), rq.size());
+            const std::string got = readFor(s, 4000);
+            sockClose(s);
+            return got.size() > 12 ? atoi(got.c_str() + 9) : 0;
+        };
+        Client direct = net;
+        direct.forwardedFor.clear();
+        direct.origin.clear();
+        const std::pair<const char*, const char*> calls[] = {{"GET", "settings"}, {"GET", "codecs"}, {"GET", "viewers"}, {"POST", "settings"}, {"POST", "option"}, {"POST", "codecs/accept"},
+                                                             {"POST", "record/start"}, {"POST", "record/stop"}, {"POST", "autostart"}, {"POST", "stop"}, {"POST", "start"}, {"POST", "tx/stop"}};
+        std::vector<int> got[3];
+        for (int way = 0; way < 3; way++)   // the whole sequence for one, then the next: each meets the same states
+            for (const auto& c : calls) {
+                const std::string m = c.first, body = m == "POST" ? "{}" : "";
+                got[way].push_back(way == 2 ? relayed(m, c.second, body) : (way ? net : direct).req(m, std::string("/app/v1/") + c.second, body).status);
+            }
+        for (size_t i = 0; i < got[0].size(); i++) {
+            const int a = got[0][i], b = got[1][i], d = got[2][i];
+            CHECK(a != 0 && a != 401 && a != 403 && a == b && a == d, "%s %s: direct %d, proxy %d, relay %d", calls[i].first, calls[i].second, a, b, d);
+        }
+        const char* wrongOld = "{\"old\":\"not it at all\",\"password\":\"another long one\"}";
+        CHECK(direct.post("password", wrongOld).status == 401 && net.post("password", wrongOld).status == 401 && relayed("POST", "password", wrongOld) == 401, "the password change is reached on all three");
+        CHECK(direct.post("tx/start").status == 501, "direct: transmit reaches the host");
+        CHECK(net.post("tx/start").status == 501 && relayed("POST", "tx/start", "{}") == 501, "proxy and relay: transmit reaches the host");
+    }
+    auto adminStatus = [&](int to) {
+        std::string e;
+        sock_t s = tcpConnect("127.0.0.1", to, 2000, e);
+        if (s == kBadSock) return 0;
+        const std::string rq = "GET /web/v1/admin/bans HTTP/1.1\r\nHost: x\r\nX-Forwarded-For: 203.0.113.5\r\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\r\n\r\n";
+        sockSendAll(s, rq.data(), rq.size());
+        const std::string got = readFor(s, 2000);
+        sockClose(s);
+        return got.size() > 12 ? atoi(got.c_str() + 9) : 0;
+    };
+    CHECK(adminStatus(port) == 200, "admin_lan=1 with the token works through the proxy as before");
+    // ---- the limited listener
+    CHECK(adminStatus(limPort) == 403, "limited: no admin API, even with the token");
+    for (const std::string& fwd : {std::string(), std::string("127.0.0.1"), std::string("192.168.1.9"), std::string("198.51.100.77")}) {
+        Client lim{limPort};
+        lim.forwardedFor = fwd;
+        CHECK(has(lim.get("session").body, "\"role\":\"none\""), "limited: no login, no role (header '%s')", fwd.c_str());
+        CHECK(lim.get("status").status == 401 && lim.post("frequency", "{\"hz\":99500000}").status == 401 && lim.post("setup", "{\"password\":\"another long one\"}").status == 401, "limited: nothing without a login");
+    }
+    {
+        Client lim{limPort};
+        lim.origin = "https://127.0.0.1:" + std::to_string(limPort);
+        r = lim.post("login", "{\"password\":\"correct horse battery\"}");
+        CHECK(r.status == 200 && has(r.body, "\"role\":\"remote\""), "limited login: %d %s", r.status, r.body.c_str());
+        const std::string sc = r.header("Set-Cookie");
+        if (sc.size() > 14) lim.cookie = sc.substr(14, sc.find(';') - 14);
+        CHECK(lim.session() && has(lim.get("session").body, "\"role\":\"remote\""), "the session says remote");
+        for (const char* p : {"tx/start", "tx/stop", "settings", "codecs/accept", "option", "record/start", "record/stop", "autostart", "password", "setup", "nothing"}) {
+            r = lim.post(p, "{\"password\":\"another long one\",\"old\":\"correct horse battery\",\"id\":\"tetra\",\"on\":true,\"app_public\":true}");
+            CHECK(r.status == 403 && has(r.body, "not available on this port"), "limited: %s is refused: %d %s", p, r.status, r.body.c_str());
+        }
+        for (const char* p : {"settings", "codecs", "viewers", "nothing"}) CHECK(lim.get(p).status == 403, "limited: GET %s is refused", p);
+        for (const char* p : {"/web/v1/ws", "/web/v1/info", "/web/v1/admin/status", "/web/v1/nothing", "/index.html", "/anything"})
+            CHECK(lim.req("GET", p).status == 403, "limited: %s is refused", p);
+        CHECK(lim.get("status").status == 200, "limited: status");
+        r = lim.post("frequency", "{\"hz\":99500000}");
+        CHECK(r.status == 200, "limited: tunes: %d %s", r.status, r.body.c_str());
+        r = lim.post("demod", "{\"demod\":\"auto\"}");
+        CHECK(r.status == 200, "limited: the demodulator: %d %s", r.status, r.body.c_str());
+        Ws ws;
+        CHECK(ws.open(limPort, lim.csrf, lim.cookie, ""), "limited WebSocket");
+        for (const char* t : {"tx", "transmit", "ptt", "arm", "tx_arm", "carrier", "record", "settings", "start", "stop"}) ws.send(std::string("{\"type\":\"") + t + "\"}");
+        std::vector<std::string> t, b;
+        ws.collect(800, t, b);
+        CHECK(countOf(t, "\"owner\":false") == 1 && countOf(t, "\"control\":true") == 1, "limited hello: not the owner, may control");
+        CHECK(countOf(t, "unknown message type") == 10, "limited: the WebSocket takes none of these (%d)", countOf(t, "unknown message type"));
+        ws.close();
+    }
+    {   // the limited listener's secret header: the limited role without a login, and never more
+        const std::string pass = webCfg.server.limitedPass;
+        for (const std::string& bad : {std::string("x"), pass.substr(1), pass + "0", std::string(pass.size(), '0')}) {
+            Client c{limPort};
+            c.pass = bad;
+            CHECK(has(c.get("session").body, "\"role\":\"none\"") && c.get("status").status == 401 && c.post("stop").status == 401, "wrong secret: nothing");
+        }
+        Client other{port};
+        other.pass = pass;
+        other.forwardedFor = "198.51.100.77";
+        CHECK(!has(other.get("session").body, "\"role\":\"remote\""), "the secret means nothing on the other port");
+        for (const std::string& fwd : {std::string("198.51.100.77"), std::string("127.0.0.1"), std::string("192.168.1.9"), std::string()}) {
+            Client c{limPort};
+            c.pass = pass;
+            c.forwardedFor = fwd;
+            r = c.get("session");
+            CHECK(has(r.body, "\"role\":\"remote\"") && !has(r.body, pass.c_str()), "secret: remote, not owner (header '%s'): %s", fwd.c_str(), r.body.c_str());
+        }
+        Client c{limPort};
+        c.pass = pass;
+        c.forwardedFor = "198.51.100.77";
+        CHECK(c.post("stop").status == 403, "secret: a POST needs the CSRF token");
+        CHECK(c.session() && c.csrf.size() == 32, "secret: a random CSRF token: %s", c.csrf.c_str());
+        const std::pair<const char*, const char*> allowed[] = {{"mode", "{\"id\":\"fm\"}"}, {"frequency", "{\"hz\":99500000}"}, {"gain", "{\"db\":20}"},
+            {"samplerate", "{\"hz\":0}"}, {"bandwidth", "{\"hz\":0}"}, {"demod", "{\"demod\":\"auto\"}"}, {"start", "{}"}, {"stop", "{}"},
+            {"start", "{\"device\":-1}"}, {"stop", "{}"}};
+        for (const auto& a : allowed) {
+            r = c.post(a.first, a.second);
+            CHECK(r.status == 200, "limited may %s %s: %d %s", a.first, a.second, r.status, r.body.c_str());
+        }
+        for (const char* d : {"{\"device\":0}", "{\"device\":-0.5}", "{\"device\":\"0\"}"}) CHECK(c.post("start", d).status == 403, "limited: no device change %s", d);
+        for (const char* p : {"tx/start", "tx/stop", "settings", "option", "record/start", "record/stop", "autostart", "biastee", "amp", "device", "keys", "codecs/accept",
+                              "password", "setup", "files"})
+            CHECK(c.post(p, "{\"on\":true}").status == 403, "limited may not POST %s", p);
+        for (const char* p : {"settings", "codecs", "viewers", "keys", "files", "recordings"}) CHECK(c.get(p).status == 403, "limited may not GET %s", p);
+        Ws ws;
+        CHECK(!ws.open(limPort, c.csrf, "", ""), "WebSocket without the secret is refused");
+        ws.close();
+        Ws ws2;
+        ws2.pass = pass;
+        CHECK(ws2.open(limPort, c.csrf, "", "198.51.100.77"), "WebSocket with the secret");
+        std::vector<std::string> t, b;
+        ws2.collect(800, t, b);
+        CHECK(countOf(t, "\"owner\":false") == 1 && countOf(t, "\"control\":true") == 1, "its hello: not the owner, may control");
+        ws2.close();
+    }
+    {   // no setting opens the limited listener to the network
+        ConfigFile c;
+        c.set("web", "1");
+        c.set("web_lan", "1");
+        c.set("web_bind", "0.0.0.0");
+        c.set("web_limited_port", "8074");
+        c.set("web_limited_bind", "0.0.0.0");
+        bool madeToken = false;
+        onair_web::WebServerConfig s = onair_web::loadWebSettings(c, madeToken).server;
+        CHECK(s.limitedPort == 8074, "web_limited_port is read");
+        s.port = 0;
+        s.limitedPort = 0;
+        onair_web::WebHub h2;
+        onair_web::WebServer w2(h2);
+        CHECK(w2.start(s) && w2.status().limitedAddr == "127.0.0.1", "loopback even with web_bind=0.0.0.0: '%s' %s", w2.status().limitedAddr.c_str(), w2.status().lastError.c_str());
+        w2.stop();
+    }
+    // the listener page: with web_allow_tx=1 transmit messages reach the hub, forwarded or not
+    for (const bool forwarded : {true, false}) {
+        std::string e;
+        sock_t s = tcpConnect("127.0.0.1", port, 2000, e);
+        CHECK(s != kBadSock, "listener socket");
+        if (s == kBadSock) continue;
+        std::string rq = "GET /web/v1/ws HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n";
+        if (forwarded) rq += "X-Forwarded-For: 203.0.113.40\r\n";
+        rq += "\r\n" + cframe("{\"type\":\"hello\",\"proto\":" + std::to_string(onair_web::kProtoVersion) + "}");
+        for (const char* t : {"tx", "transmit", "ptt", "arm", "tx_arm", "carrier"}) rq += cframe(std::string("{\"type\":\"") + t + "\"}");
+        sockSendAll(s, rq.data(), rq.size());
+        const std::string got = readFor(s, 1500);
+        sockClose(s);
+        CHECK(has(got, "\"type\":\"welcome\""), "listener welcome (forwarded %d): %.200s", (int)forwarded, got.c_str());
+        CHECK(has(got, "no transmitter") && !has(got, "\"code\":\"forbidden\""), "transmit reaches the handler (forwarded %d): %.300s", (int)forwarded, got.c_str());
+    }
+    // the header counts only from a loopback socket with web_trust_proxy
+    {
+        const std::string fake = "127.0.0.1", outside = "203.0.113.5";
+        for (const std::string& h : {fake, outside}) {
+            onair_web::ProxyView v = onair_web::proxyView(true, "203.0.113.9", &h);
+            CHECK(!v.viaProxy && !v.loopback && v.peer == "203.0.113.9", "a direct internet client's header is ignored (%s)", h.c_str());
+            v = onair_web::proxyView(true, "192.168.1.20", &h);
+            CHECK(!v.viaProxy && v.peer == "192.168.1.20", "a direct LAN client cannot take or change a role (%s)", h.c_str());
+            v = onair_web::proxyView(false, "127.0.0.1", &h);
+            CHECK(!v.viaProxy && v.loopback, "without web_trust_proxy the header means nothing");
+        }
+        CHECK(onair_web::proxyView(true, "127.0.0.1", &fake).viaProxy && !onair_web::proxyView(true, "127.0.0.1", &fake).loopback, "forwarded stays forwarded even when the reported address is loopback");
+        CHECK(onair_web::proxyView(true, "127.0.0.1", nullptr).loopback, "this computer, not forwarded");
+        const std::string head = onair_web::relayRewriteHead("GET / HTTP/1.1\r\nX-Forwarded-For: \r\n\r\n", "203.0.113.5");
+        CHECK(has(head, "X-Forwarded-For: 203.0.113.5\r\n") && !has(head, "X-Forwarded-For: \r\n"), "the relay replaces a visitor's own header");
     }
     r = net.post("logout", "{}");
     CHECK(r.status == 200 && has(r.head, "Max-Age=0"), "logout clears the cookie");
@@ -551,6 +747,7 @@ int main() {
     vis.origin = net.origin;
     r = vis.get("info");
     CHECK(has(r.body, "\"role\":\"viewer\""), "a visitor: %s", r.body.c_str());
+    { Client anon{limPort}; CHECK(has(anon.get("session").body, "\"role\":\"none\""), "limited: no public viewers"); }
     CHECK(vis.session() && vis.csrf == "public", "visitor csrf");
     r = vis.get("status");
     CHECK(r.status == 200, "a visitor reads status");

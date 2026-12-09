@@ -174,6 +174,7 @@ private:
     std::string path_;
     uint64_t frames_ = 0;
     int rate_ = 0;
+    bool existed_ = false;   // the name was already taken: never dropped as a short clip
     CallMeta meta_;
     void header();
 };

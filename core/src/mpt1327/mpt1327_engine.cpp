@@ -220,6 +220,7 @@ void MptReceiver::setCenterHz(double hz) {
     p_->snap.centerHz = hz;
     p_->one.setCentreHz(hz);
     p_->one.setControlHz(p_->controlHz());
+    p_->snap.seq = ++p_->seq;
 }
 
 bool MptReceiver::ready() const {

@@ -3,6 +3,9 @@
 
 // TETRAPOL receiver (tetrapol_rx.h): GMSK 8 kbit/s discriminator, symbol timing, frame sync with automatic polarity, scrambling
 // constant and band detection, data blocks and signalling, and clear voice frames to the user's codec plug-in.
+#include "dect2/audio/clip_min.h"
+#include "dect2/common/incognito.h"
+#include <filesystem>
 #include "dect2/tetrapol/tetrapol_rx.h"
 #include "dect2/tetrapol/tetrapol_codec.h"
 #include "dect2/tetrapol/tetrapol_link.h"
@@ -311,6 +314,17 @@ struct TetrapolReceiver::Impl {
     }
 
     // ---- voice
+    bool wavExisted = false;
+    void closeClip() {
+        const bool drop = wav.isOpen() && !wavExisted && dect2::clipmin::tooShort(wav.seconds());
+        const std::string path = wav.isOpen() ? wav.path() : std::string();
+        wav.close();
+        tel.wavPath.clear();
+        if (!drop) return;
+        std::error_code ec;
+        dect2::saveRemove(path, ec);
+        for (auto& c : tel.calls) if (c.wavPath == path) c.wavPath.clear();
+    }
     void endCall() {
         if (!tel.calls.empty() && tel.calls.front().active) {
             TetrapolCall& c = tel.calls.front();
@@ -319,8 +333,7 @@ struct TetrapolReceiver::Impl {
             snprintf(line, sizeof line, "call ended after %.1f s (%s)", c.lastSec - c.startSec, tp::verdictText((tp::Verdict)c.verdict));
             event(line);
         }
-        wav.close();
-        tel.wavPath.clear();
+        closeClip();
         tel.callVerdict = -1;
     }
 
@@ -380,6 +393,8 @@ struct TetrapolReceiver::Impl {
             if (!wav.isOpen()) {
                 char nm[64];
                 snprintf(nm, sizeof nm, "/tetrapol_call_%s_%d.wav", wallStamp().c_str(), callCount);
+                std::error_code xe;
+                wavExisted = std::filesystem::exists(recFolder + nm, xe);
                 if (wav.open(recFolder + nm, rate)) { c.wavPath = wav.path(); tel.wavPath = wav.path(); }
             }
             wav.write(pcm.data(), pcm.size());
@@ -761,6 +776,7 @@ void TetrapolReceiver::setCenterHz(double hz) {
     std::lock_guard<std::mutex> lk(p_->mu);
     p_->centreHz = hz;
     p_->tel.centerHz = hz;
+    p_->tel.seq++;
 }
 void TetrapolReceiver::setSpacingHz(int hz) {
     std::lock_guard<std::mutex> lk(p_->mu);
@@ -803,7 +819,7 @@ void TetrapolReceiver::setListen(bool on) {
 void TetrapolReceiver::setRecordFolder(const std::string& folder) {
     std::lock_guard<std::mutex> lk(p_->mu);
     p_->recFolder = folder;
-    if (folder.empty()) { p_->wav.close(); p_->tel.wavPath.clear(); }
+    if (folder.empty()) p_->closeClip();
 }
 bool TetrapolReceiver::ready() const {
     std::lock_guard<std::mutex> lk(p_->mu);

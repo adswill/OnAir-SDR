@@ -96,7 +96,8 @@ int main() {
     need("core/src/engine/engine.cpp", engine, "case 134: rxKaws_.reset(); break;");
     const std::string place = readSource("core/src/engine/engine_place.cpp");
     need("core/src/engine/engine_place.cpp", place, "case 134: rxKaws_.configure(r); break;");
-    need("core/src/engine/engine_place.cpp", place, "case 134: rxKaws_.setSignalOffset(o); break;");
+    need("core/src/engine/engine_place.cpp", place, "case 134: off(rxKaws_); break;");
+    need("core/src/engine/engine_place.cpp", place, "rx.setSignalOffset(o)");   // off() is what places the channel
     const std::string start = readSource("core/src/engine/engine_start.cpp");
     need("core/src/engine/engine_start.cpp", start, "rxKaws_.configure(rate_);");
     need("core/src/engine/engine_start.cpp", start, "rxKaws_.setSignalOffset(o);");

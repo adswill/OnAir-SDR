@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/file_done.h"
 #include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/diag.h"
@@ -207,6 +208,7 @@ void TimeMachine::saveLoop(std::shared_ptr<Ring> r, std::string path, uint64_t s
             dect2::saveHardLink(p, b.string() + ".sigmf-data", ec);
         } catch (...) {}
     }
+    if (err.empty()) dect2::filedone::done(path, "iq");
     {
         std::lock_guard<std::mutex> lk(mu_);
         if (err.empty()) { saves_++; lastPath_ = path; lastSeconds_ = written / r->rate; lastMissing_ = missing; }

@@ -1,43 +1,74 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
-// Parts adapted from museld, GPL-3.0-or-later, Copyright 2024-2026 Staffan Ulfberg (frame geometry, control signal layout and Hamming code).
 
-// MUSE (Hi-Vision, 1125 lines, 30 frames a second): frame geometry and the control signal that rides on rows 558-562 and 1120-1124.
-// A frame is 1125 lines of 480 samples at 16.2 MHz (row r is MUSE line r + 1, column j is pixel j + 1; the HD sync edge crosses at pixel 6).
+// MUSE frame layout, line sync shape, control signal and transmission curves.
+// Levels run 0..255 with 16 black, 128 middle and 239 white. A frame is kLines rows of kCols samples at 16.2 MHz.
+// Rows and columns are counted from 0.
 #pragma once
-#include <array>
 #include <cstdint>
-#include <optional>
 
 namespace dect2::muse {
 
-constexpr int kW = 480, kH = 1125;           // samples per line, lines per frame
-constexpr double kPixelHz = 16.2e6;
-constexpr int kLumaCol0 = 106, kLumaW = 374; // luma columns of a line
-constexpr int kChromaCol0 = 11, kChromaW = 94;
-constexpr int kFieldRows = 516;              // picture rows of a field
-constexpr int kLumaRow0[2] = {46, 608};      // first luma row of field 0 / 1
-constexpr int kChromaRow0[2] = {42, 604};    // first chroma row of field 0 / 1
-constexpr int kCtrlRow0[2] = {558, 1120};    // first of the five control rows of field 0 / 1
-constexpr int kCtrlCol0 = 19;                // first control sample in those rows
-constexpr float kSyncAmp = 121.f;            // the two HD sync plateaus are about this far apart (0..255 scale)
+constexpr double kSymRate = 16.2e6;
+constexpr double kDeviationHz = 1.9e6;   // 112 levels either side of 128
+constexpr int kCols = 480, kLines = 1125, kFrameSamples = kCols * kLines;
+constexpr int kFieldRows = 516;          // picture rows per field
+constexpr int kPicW = 1122, kPicH = 2 * kFieldRows;
+constexpr int kLumaN = 374, kLumaCol = 106, kGridW = 2 * kLumaN;
+constexpr int kChromaN = 94, kChromaCol = 11;
+constexpr int kLumaRow[2] = {46, 608};
+constexpr int kChromaRow[2] = {42, 604};
+constexpr int kControlRow[2] = {558, 1120};
+constexpr int kControlRows = 5, kControlCol = 19, kControlCols = 80;
+constexpr int kClampRow[2] = {562, 1124};
+constexpr int kClampFrom = 127, kClampTo = 383;     // [from, to)
+constexpr int kRefFrom = 19, kRefTo = 259;          // white reference row 0, black reference row 1
+constexpr int kPulseFrom = 312, kPulseTo = 478;     // frame pulse, rows 0 and 1
+constexpr int kSyncCols = 11, kSyncInstant = 5;
+constexpr double kSyncStep = 121.0;
 
-// What the control signal of one field says (a value is empty when its Hamming-protected copies could not be recovered).
+// +1 rising, -1 falling. Rows 1 and 2 are the only neighbours with the same polarity.
+inline int syncPolarity(int row) {
+    if (row == 0) return 1;
+    if (row == 1) return -1;
+    return (row & 1) ? 1 : -1;
+}
+// Offset from 128 of a rising sync at column 0..10
+inline float syncShape(int col) {
+    static constexpr float k[kSyncCols] = {0, -60.5f, -60.5f, -60.5f, -30, 0, 30, 60.5f, 60.5f, 60.5f, 0};
+    return k[col];
+}
+
+// The control signal of one field. -1 = unknown (could not be recovered).
 struct Control {
-    std::optional<int> fieldPhaseY, framePhaseY, framePhaseC;
-    std::optional<int> hMotion, vMotion;            // 0..15, 0..7
-    std::optional<int> motionInfo;                  // 0 normal, 1 complete still, 2 slightly in motion, 3 scene change, 4..7 motion (extent = value - 4)
-    std::optional<int> still;
-    std::optional<int> motionSensitivity, edgeOff;
+    int yPhase = -1;        // luminance field subsampling phase
+    int hVector = -1;       // 0..15 as sent
+    int vVector = -1;       // 0..7 as sent
+    int yFramePhase = -1;
+    int cFramePhase = -1;
+    int sensitivity = -1;
+    int edgeOff = -1;
+    int motion = -1;        // 0 normal, 1 still, 2 slightly moving, 3 scene change, 4..7 moving
+    int still = -1;
 };
 
-// The 32 control bits (index = bit number - 1) to the 25 Hamming(8,4) groups (3 copies of 8 groups, one spare), 5 rows x 5 groups of 16 samples.
-// Each sample is 16 or 239; bit = 1 when the two samples of a bit add up to more than 256.
-std::array<uint8_t, 8> hammingEncode(const std::array<uint8_t, 4>& d);
-// bits[row * 5 + g] groups, rows[5] point to the first control sample of each row (kCtrlCol0 of a frame row). Returns the 32 values, -1 = not recovered.
-std::array<int, 32> controlDecodeBits(const float* const rows[5]);
-void controlEncodeRows(const std::array<uint8_t, 32>& bits, float rows[5][80]);   // 80 samples per row, starting at kCtrlCol0
-Control controlFromBits(const std::array<int, 32>& bits);
-std::array<uint8_t, 32> controlToBits(const Control& c);   // empty fields send 0
+// Writes the five control rows of a field into a frame (unknown values are sent as 0)
+void writeControl(float* frame, int field, const Control& c);
+Control readControl(const float* frame, int field);
+
+// Non-linear emphasis (transmitter) and de-emphasis (receiver), on levels
+float nlDeemphasis(float v);
+float nlEmphasis(float v);
+// Linear de-emphasis, a symmetric 7-tap filter along the line: tap 0 is the centre
+constexpr float kDeemph[4] = {0.5f, 5.0f / 32, 1.0f / 16, 1.0f / 32};
+// Transmission gamma: "remove" is the receiver direction, "apply" the transmitter's
+float removeGammaY(float v);
+float applyGammaY(float v);
+float removeGammaC(float v);
+float applyGammaC(float v);
+
+// Colour matrix: SMPTE 240M (the colorimetry of 1125-line analogue HDTV). Our choice; not verified against a MUSE signal.
+constexpr float kYr = 0.212f, kYg = 0.701f, kYb = 0.087f, kPrScale = 1.576f, kPbScale = 1.826f;
+constexpr float kLumaSpan = 223.0f, kChromaSpan = 222.0f;
 
 } // namespace dect2::muse

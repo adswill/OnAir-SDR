@@ -1,16 +1,294 @@
-// IP over DVB-S/S2 (see dvbs_ip.h). Adapted from DecSAT by Arclamp (CasualArclamp), GPL-3.0-or-later, https://github.com/CasualArclamp/DecSAT
-// (crates decsat-gse and decsat-ip), rewritten in C++.
-#include "dect2/common/u8file.h"
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
 #include "dect2/dvbs/dvbs_ip.h"
-#include "dect2/wirecap/wire.h"
-#include "dect2/wirecap/wire.h"
+#include "dect2/common/u8file.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <cstring>
+#include <tuple>
 
 namespace dect2 {
 namespace dvbsip {
+namespace {
+
+unsigned be16(const uint8_t* p) { return (unsigned)p[0] << 8 | p[1]; }
+void put16(Bytes& b, unsigned v) { b.push_back((uint8_t)(v >> 8)); b.push_back((uint8_t)v); }
+void set16(uint8_t* p, unsigned v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
+void put32(Bytes& b, uint32_t v) { put16(b, v >> 16); put16(b, v & 0xFFFF); }
+void append(Bytes& b, const uint8_t* p, size_t n) { b.insert(b.end(), p, p + n); }
+
+uint32_t sumWords(const uint8_t* p, size_t n, uint32_t sum) {
+    for (size_t i = 0; i + 1 < n; i += 2) sum += be16(p + i);
+    if (n & 1) sum += (uint32_t)p[n - 1] << 8;
+    return sum;
+}
+uint16_t foldSum(uint32_t sum) {
+    while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);
+    return (uint16_t)~sum;
+}
+// ones' complement sum over the UDP pseudo header and datagram
+uint16_t udpSum(const uint8_t* ipv4, const uint8_t* udp, size_t n) {
+    return foldSum(sumWords(udp, n, sumWords(ipv4 + 12, 8, kProtoUdp + (uint32_t)n)));
+}
+
+// where the transport header of a parsed packet begins
+size_t transportOffset(const uint8_t* ip, size_t len, uint8_t* protocol) {
+    if ((ip[0] >> 4) == 4) { if (protocol) *protocol = ip[9]; return (size_t)(ip[0] & 15) * 4; }
+    uint8_t next = ip[6];
+    size_t at = 40;
+    while ((next == 0 || next == 43 || next == 60) && at + 8 <= len) {
+        const size_t step = ((size_t)ip[at + 1] + 1) * 8;
+        if (at + step > len) break;
+        next = ip[at];
+        at += step;
+    }
+    if (protocol) *protocol = next;
+    return at;
+}
+
+// Follows a protocol type (RFC 4326 section 4.4) to the IP packet: optional extension headers are skipped, a bridged frame
+// is opened, any other mandatory header ends the search. bridged: the bytes may be longer than the IP packet.
+bool ipBehind(unsigned type, const uint8_t*& d, size_t& n, bool& v6, bool& bridged) {
+    bridged = false;
+    while (type >= 0x0100 && type < 0x0600) {                // H-LEN 1 to 5: 2 * H-LEN bytes ending in the next type
+        const size_t ext = 2 * (size_t)(type >> 8);
+        if (ext > n) return false;
+        type = be16(d + ext - 2);
+        d += ext;
+        n -= ext;
+    }
+    if (type == 0x0001) {                                    // two MAC addresses, then the EtherType
+        if (n < 14) return false;
+        bridged = true;
+        type = be16(d + 12);
+        d += 14;
+        n -= 14;
+        if (type == 0x8100 && n >= 4) { type = be16(d + 2); d += 4; n -= 4; }
+    }
+    v6 = type == 0x86DD;
+    return v6 || type == 0x0800;
+}
+
+// the payload of a transport packet that is usable here: sync byte, no error, not scrambled
+struct TsPayload { uint16_t pid; bool start; unsigned cc; const uint8_t* p; size_t n; };
+bool tsPayload(const uint8_t* t, TsPayload& o) {
+    if (t[0] != 0x47 || (t[1] & 0x80) || (t[3] & 0xC0) || !(t[3] & 0x10)) return false;
+    size_t at = 4;
+    if (t[3] & 0x20) at += 1 + (size_t)t[4];
+    if (at >= 188) return false;
+    o = {(uint16_t)(be16(t + 1) & 0x1FFF), (t[1] & 0x40) != 0, (unsigned)(t[3] & 15), t + at, 188 - at};
+    return o.pid != 0x1FFF;
+}
+
+// Feeds one payload into a PID's buffer, honouring the continuity counter and the payload unit pointer (sections and SNDUs
+// share this framing). drain() takes complete units off the front of s.buf.
+template <class Pid, class Drain>
+void collect(Pid& s, const TsPayload& t, Drain drain) {
+    if (s.cc >= 0) {
+        if ((unsigned)s.cc == t.cc) return;                               // repeated packet
+        if (t.cc != (((unsigned)s.cc + 1) & 15)) { s.buf.clear(); s.synced = false; }
+    }
+    s.cc = (int)t.cc;
+    if (!t.start) {
+        if (s.synced) { append(s.buf, t.p, t.n); drain(); }
+        return;
+    }
+    if (t.n >= 3 && t.p[0] == 0 && t.p[1] == 0 && t.p[2] == 1) s.pes = true;   // a PES start: audio or video
+    const size_t pointer = t.p[0];
+    if (s.pes || 1 + pointer > t.n) { s.buf.clear(); s.synced = false; return; }
+    if (s.synced) { append(s.buf, t.p + 1, pointer); drain(); }
+    s.buf.assign(t.p + 1 + pointer, t.p + t.n);
+    s.synced = true;
+    drain();
+}
+
+Bytes tsPacket(uint16_t pid, bool start, uint8_t& cc) {
+    Bytes t = {0x47, (uint8_t)((start ? 0x40 : 0) | (pid >> 8 & 0x1F)), (uint8_t)pid, (uint8_t)(0x10 | (cc & 15))};
+    cc = (uint8_t)((cc + 1) & 15);
+    return t;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------- checksums
+
+uint32_t crc32Msb(const uint8_t* p, size_t n, uint32_t seed) {
+    static const std::array<uint32_t, 256> table = [] {
+        std::array<uint32_t, 256> t{};
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t r = i << 24;
+            for (int k = 0; k < 8; k++) r = (r << 1) ^ ((r & 0x80000000u) ? 0x04C11DB7u : 0u);
+            t[i] = r;
+        }
+        return t;
+    }();
+    for (size_t i = 0; i < n; i++) seed = (seed << 8) ^ table[(seed >> 24) ^ p[i]];
+    return seed;
+}
+
+uint16_t inetChecksum(const uint8_t* p, size_t n) { return foldSum(sumWords(p, n, 0)); }
+
+// ---------------------------------------------------------------- IP
+
+bool parseIp(const uint8_t* d, size_t n, IpInfo& o) {
+    o = IpInfo();
+    if (n < 20) return false;
+    size_t at;
+    if ((d[0] >> 4) == 4) {
+        const size_t head = (size_t)(d[0] & 15) * 4;
+        o.len = be16(d + 2);
+        if (head < 20 || o.len < head || o.len > n || inetChecksum(d, head) != 0) return false;
+        memcpy(o.src.data(), d + 12, 4);
+        memcpy(o.dst.data(), d + 16, 4);
+        at = transportOffset(d, o.len, &o.protocol);
+        if (be16(d + 6) & 0x1FFF) return true;                           // a later fragment has no transport header
+    } else if ((d[0] >> 4) == 6) {
+        if (n < 40) return false;
+        o.v6 = true;
+        o.len = 40 + (size_t)be16(d + 4);
+        if (o.len > n) return false;
+        memcpy(o.src.data(), d + 8, 16);
+        memcpy(o.dst.data(), d + 24, 16);
+        at = transportOffset(d, o.len, &o.protocol);
+    } else return false;
+    if ((o.protocol == kProtoUdp || o.protocol == kProtoTcp) && at + 4 <= o.len) {
+        o.hasPorts = true;
+        o.sport = (uint16_t)be16(d + at);
+        o.dport = (uint16_t)be16(d + at + 2);
+    }
+    return true;
+}
+
+int udpChecksumOk(const uint8_t* ip, const IpInfo& info) {
+    if (info.v6 || info.protocol != kProtoUdp || (be16(ip + 6) & 0x3FFF)) return -1;
+    const size_t head = (size_t)(ip[0] & 15) * 4;
+    if (info.len < head + 8) return -1;
+    const uint8_t* udp = ip + head;
+    if (be16(udp + 4) != info.len - head || be16(udp + 6) == 0) return -1;
+    return udpSum(ip, udp, info.len - head) == 0 ? 1 : 0;
+}
+
+std::vector<std::pair<size_t, IpInfo>> blindIpv4Search(const uint8_t* data, size_t n) {
+    std::vector<std::pair<size_t, IpInfo>> found;
+    IpInfo info;
+    for (size_t at = 0; at + 20 <= n;) {
+        if ((data[at] >> 4) == 4 && parseIp(data + at, n - at, info)) { found.push_back({at, info}); at += info.len; }
+        else at++;
+    }
+    return found;
+}
+
+std::string addrString(const Address& a, bool v6) {
+    char text[48];
+    if (!v6) { snprintf(text, sizeof text, "%u.%u.%u.%u", a[0], a[1], a[2], a[3]); return text; }
+    // RFC 5952: lower case, the longest run of two or more zero groups written "::"
+    int run = -1, runLen = 1;
+    for (int i = 0; i < 8; i++) {
+        int j = i;
+        while (j < 8 && be16(&a[(size_t)j * 2]) == 0) j++;
+        if (j - i > runLen) { run = i; runLen = j - i; }
+    }
+    std::string s;
+    for (int i = 0; i < 8; i++) {
+        if (i == run) { s += "::"; i += runLen - 1; continue; }
+        if (!s.empty() && s.back() != ':') s += ':';
+        snprintf(text, sizeof text, "%x", be16(&a[(size_t)i * 2]));
+        s += text;
+    }
+    return s;
+}
+
+const char* protocolName(uint8_t p) {
+    switch (p) {
+    case kProtoIcmp: return "ICMP";
+    case 2: return "IGMP";
+    case kProtoTcp: return "TCP";
+    case kProtoUdp: return "UDP";
+    case 47: return "GRE";
+    case 50: return "ESP";
+    case kProtoIcmpV6: return "ICMPv6";
+    default: return "other";
+    }
+}
+
+Bytes buildUdpV4(const uint8_t src[4], const uint8_t dst[4], uint16_t sport, uint16_t dport, const Bytes& payload, bool withUdpChecksum) {
+    Bytes d = {0x45, 0};
+    put16(d, (unsigned)(28 + payload.size()));
+    put32(d, 0);                                    // identification, flags, offset
+    d.push_back(64);
+    d.push_back(kProtoUdp);
+    put16(d, 0);
+    append(d, src, 4);
+    append(d, dst, 4);
+    set16(&d[10], inetChecksum(d.data(), 20));
+    put16(d, sport);
+    put16(d, dport);
+    put16(d, (unsigned)(8 + payload.size()));
+    put16(d, 0);
+    d.insert(d.end(), payload.begin(), payload.end());
+    if (withUdpChecksum) {
+        const uint16_t c = udpSum(d.data(), d.data() + 20, d.size() - 20);
+        set16(&d[26], c ? c : 0xFFFF);
+    }
+    return d;
+}
+
+std::vector<Bytes> fragmentIpv4(const Bytes& d, size_t mtu) {
+    const size_t head = d.size() >= 20 ? (size_t)(d[0] & 15) * 4 : 0;
+    if (d.size() <= mtu || head < 20 || mtu < head + 8) return {d};
+    const size_t step = (mtu - head) & ~(size_t)7, body = d.size() - head;
+    std::vector<Bytes> out;
+    for (size_t at = 0; at < body; at += step) {
+        const size_t n = std::min(step, body - at);
+        Bytes f(d.begin(), d.begin() + (long)head);
+        append(f, d.data() + head + at, n);
+        set16(&f[2], (unsigned)f.size());
+        set16(&f[6], (unsigned)(at / 8) | (at + n < body ? 0x2000u : 0u));
+        set16(&f[10], 0);
+        set16(&f[10], inetChecksum(f.data(), head));
+        out.push_back(std::move(f));
+    }
+    return out;
+}
+
+bool Reassembler::push(const uint8_t* ip, const IpInfo& info, Bytes& out) {
+    const unsigned field = info.v6 ? 0 : be16(ip + 6);
+    if (!(field & 0x3FFF)) { out.assign(ip, ip + info.len); return true; }
+    fragments++;
+    const size_t head = (size_t)(ip[0] & 15) * 4, at = (size_t)(field & 0x1FFF) * 8, n = info.len - head;
+    const bool more = (field & 0x2000) != 0;
+    if (n == 0 || at + n > 65535 - head || (more && (n & 7))) { dropped++; return false; }
+    Bytes key(ip + 12, ip + 20);
+    append(key, ip + 4, 2);
+    key.push_back(ip[9]);
+    auto d = std::find_if(open_.begin(), open_.end(), [&](const Datagram& x) { return x.key == key; });
+    if (d == open_.end()) {
+        if (open_.size() >= 64) { open_.pop_front(); dropped++; }
+        open_.emplace_back();
+        d = open_.end() - 1;
+        d->key = std::move(key);
+    }
+    if (d->body.size() < at + n) { d->body.resize(at + n); d->have.resize(at + n, false); }
+    memcpy(d->body.data() + at, ip + head, n);
+    std::fill(d->have.begin() + (long)at, d->have.begin() + (long)(at + n), true);
+    if (at == 0) d->head.assign(ip, ip + head);
+    if (!more) d->length = at + n;
+    if (d->head.empty() || !d->length || d->body.size() < d->length ||
+        std::find(d->have.begin(), d->have.begin() + (long)d->length, false) != d->have.begin() + (long)d->length) return false;
+    out = d->head;
+    append(out, d->body.data(), d->length);
+    open_.erase(d);
+    if (out.size() > 65535) { dropped++; return false; }
+    set16(&out[2], (unsigned)out.size());
+    set16(&out[6], be16(&out[6]) & 0x4000);
+    set16(&out[10], 0);
+    set16(&out[10], inetChecksum(out.data(), (size_t)(out[0] & 15) * 4));
+    reassembled++;
+    return true;
+}
+
+// ---------------------------------------------------------------- GSE
 
 const Variant kVariants[4] = {
     {LengthMode::Standard, FragMode::Plain},
@@ -20,1021 +298,722 @@ const Variant kVariants[4] = {
 };
 
 const char* Variant::label() const {
-    if (length == LengthMode::Standard) return frag == FragMode::Plain ? "standard" : "split frag id";
-    return frag == FragMode::Plain ? "length incl. header" : "length incl. header, split frag id";
+    if (length == LengthMode::Standard) return frag == FragMode::Plain ? "standard" : "split fragment id";
+    return frag == FragMode::Plain ? "length includes header" : "length includes header, split fragment id";
 }
 
 std::string Label::text() const {
-    if (type == 2) return "broadcast";
-    char s[24];
-    std::string r;
-    for (size_t i = 0; i < size(); i++) { snprintf(s, sizeof s, i ? ":%02x" : "%02x", b[i]); r += s; }
-    return r;
+    if (!size()) return "broadcast";
+    std::string s;
+    char hex[4];
+    for (size_t i = 0; i < size(); i++) { snprintf(hex, sizeof hex, "%s%02x", i ? ":" : "", b[i]); s += hex; }
+    return s;
 }
 
-// ---------------------------------------------------------------- IP
-
-uint16_t inetChecksum(const uint8_t* p, size_t n) {
-    uint32_t sum = 0;
-    for (size_t i = 0; i < n; i += 2) sum += (uint32_t)p[i] << 8 | (i + 1 < n ? p[i + 1] : 0);
-    while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);
-    return (uint16_t)~sum;
-}
-
-static bool portsOf(uint8_t proto, const uint8_t* l4, size_t n, uint16_t& s, uint16_t& d) {
-    if ((proto != kProtoTcp && proto != kProtoUdp) || n < 4) return false;
-    s = (uint16_t)(l4[0] << 8 | l4[1]); d = (uint16_t)(l4[2] << 8 | l4[3]);
-    return true;
-}
-
-static bool parseV4(const uint8_t* d, size_t n, IpInfo& o) {
-    if (n < 20) return false;
-    const size_t ihl = (size_t)(d[0] & 0x0F) * 4, len = (size_t)(d[2] << 8 | d[3]);
-    if (ihl < 20 || len < ihl || len > n || inetChecksum(d, ihl) != 0) return false;
-    o = IpInfo();
-    memcpy(o.src.data(), d + 12, 4); memcpy(o.dst.data(), d + 16, 4);
-    o.protocol = d[9]; o.len = len;
-    const bool first = (((d[6] << 8) | d[7]) & 0x1FFF) == 0;   // ports only in the first fragment
-    if (first) o.hasPorts = portsOf(d[9], d + ihl, len - ihl, o.sport, o.dport);
-    return true;
-}
-
-static bool parseV6(const uint8_t* d, size_t n, IpInfo& o) {
-    if (n < 40) return false;
-    const size_t len = 40 + (size_t)(d[4] << 8 | d[5]);
-    if (len > n) return false;
-    o = IpInfo();
-    o.v6 = true;
-    memcpy(o.src.data(), d + 8, 16); memcpy(o.dst.data(), d + 24, 16);
-    o.protocol = d[6]; o.len = len;
-    o.hasPorts = portsOf(d[6], d + 40, len - 40, o.sport, o.dport);
-    return true;
-}
-
-bool parseIp(const uint8_t* d, size_t n, IpInfo& o) {
-    if (n == 0) return false;
-    switch (d[0] >> 4) { case 4: return parseV4(d, n, o); case 6: return parseV6(d, n, o); default: return false; }
-}
-
-int udpChecksumOk(const uint8_t* ip, const IpInfo& info) {
-    if (info.protocol != kProtoUdp || info.v6) return -1;
-    const size_t ihl = (size_t)(ip[0] & 0x0F) * 4;
-    if (((ip[6] << 8 | ip[7]) & 0x3FFF) != 0) return -1;   // more fragments, or an offset: not the whole datagram
-    if (info.len < ihl + 8) return -1;
-    const uint8_t* udp = ip + ihl;
-    const size_t avail = info.len - ihl;
-    if (udp[6] == 0 && udp[7] == 0) return -1;
-    const size_t ulen = (size_t)(udp[4] << 8 | udp[5]);
-    if (ulen < 8 || ulen > avail) return -1;
-    std::vector<uint8_t> s;
-    s.insert(s.end(), ip + 12, ip + 20);
-    s.push_back(0); s.push_back(kProtoUdp);
-    s.push_back((uint8_t)(ulen >> 8)); s.push_back((uint8_t)ulen);
-    s.insert(s.end(), udp, udp + ulen);
-    return inetChecksum(s.data(), s.size()) == 0 ? 1 : 0;
-}
-
-std::vector<std::pair<size_t, IpInfo>> blindIpv4Search(const uint8_t* d, size_t n) {
-    std::vector<std::pair<size_t, IpInfo>> out;
-    size_t i = 0;
-    while (i + 20 <= n) {
-        IpInfo info;
-        if ((d[i] >> 4) == 4 && (d[i] & 0x0F) >= 5 && parseV4(d + i, n - i, info)) { out.push_back({i, info}); i += info.len; continue; }
-        i++;
+void GseDecoder::dataField(const uint8_t* field, size_t n, bool trusted, std::vector<Pdu>& out) {
+    fields_++;
+    for (auto it = joining_.begin(); it != joining_.end();) {
+        if (fields_ - it->second.field > 255) { stats.timeouts++; it = joining_.erase(it); }
+        else ++it;
     }
-    return out;
-}
-
-std::string addrString(const std::array<uint8_t, 16>& a, bool v6) {
-    char s[64];
-    if (!v6) { snprintf(s, sizeof s, "%u.%u.%u.%u", a[0], a[1], a[2], a[3]); return s; }
-    std::string r;
-    for (int i = 0; i < 16; i += 2) { snprintf(s, sizeof s, i ? ":%x" : "%x", a[(size_t)i] << 8 | a[(size_t)i + 1]); r += s; }
-    return r;
-}
-
-const char* protocolName(uint8_t p) {
-    switch (p) { case kProtoTcp: return "TCP"; case kProtoUdp: return "UDP"; case kProtoIcmp: return "ICMP"; case kProtoIcmpV6: return "ICMPv6"; case 2: return "IGMP"; case 47: return "GRE"; case 50: return "ESP"; case 51: return "AH"; case 89: return "OSPF"; case 132: return "SCTP"; default: return "other"; }
-}
-
-std::vector<uint8_t> buildUdpV4(const uint8_t src[4], const uint8_t dst[4], uint16_t sport, uint16_t dport, const std::vector<uint8_t>& payload, bool withUdpChecksum) {
-    const size_t len = 28 + payload.size();
-    std::vector<uint8_t> p(len, 0);
-    p[0] = 0x45; p[2] = (uint8_t)(len >> 8); p[3] = (uint8_t)len; p[8] = 64; p[9] = kProtoUdp;
-    memcpy(&p[12], src, 4); memcpy(&p[16], dst, 4);
-    const uint16_t c = inetChecksum(p.data(), 20);
-    p[10] = (uint8_t)(c >> 8); p[11] = (uint8_t)c;
-    p[20] = (uint8_t)(sport >> 8); p[21] = (uint8_t)sport; p[22] = (uint8_t)(dport >> 8); p[23] = (uint8_t)dport;
-    const size_t ulen = 8 + payload.size();
-    p[24] = (uint8_t)(ulen >> 8); p[25] = (uint8_t)ulen;
-    memcpy(&p[28], payload.data(), payload.size());
-    if (withUdpChecksum) {
-        std::vector<uint8_t> s;
-        s.insert(s.end(), p.begin() + 12, p.begin() + 20);
-        s.push_back(0); s.push_back(kProtoUdp); s.push_back((uint8_t)(ulen >> 8)); s.push_back((uint8_t)ulen);
-        s.insert(s.end(), p.begin() + 20, p.end());
-        uint16_t u = inetChecksum(s.data(), s.size());
-        if (u == 0) u = 0xFFFF;   // a computed zero is sent as all ones (RFC 768)
-        p[26] = (uint8_t)(u >> 8); p[27] = (uint8_t)u;
-    }
-    return p;
-}
-
-std::vector<std::vector<uint8_t>> fragmentIpv4(const std::vector<uint8_t>& d, size_t mtu) {
-    std::vector<std::vector<uint8_t>> out;
-    const size_t body = d.size() - 20, step = (mtu - 20) / 8 * 8;
-    for (size_t k = 0; k * step < body; k++) {
-        const size_t off = k * step, take = std::min(step, body - off);
-        std::vector<uint8_t> h(d.begin(), d.begin() + 20);
-        const bool more = off + take < body;
-        const uint16_t fo = (uint16_t)((off / 8) | (more ? 0x2000 : 0));
-        h[2] = (uint8_t)((20 + take) >> 8); h[3] = (uint8_t)(20 + take);
-        h[6] = (uint8_t)(fo >> 8); h[7] = (uint8_t)fo; h[10] = h[11] = 0;
-        const uint16_t c = inetChecksum(h.data(), 20);
-        h[10] = (uint8_t)(c >> 8); h[11] = (uint8_t)c;
-        h.insert(h.end(), d.begin() + 20 + (long)off, d.begin() + 20 + (long)off + (long)take);
-        out.push_back(std::move(h));
-    }
-    return out;
-}
-
-uint32_t crc32Msb(const uint8_t* p, size_t n, uint32_t init) {
-    // built once, thread-safely (a plain flag raced when two receiver threads made their first CRC together)
-    static const std::array<uint32_t, 256> t = [] {
-        std::array<uint32_t, 256> a{};
-        for (uint32_t v = 0; v < 256; v++) { uint32_t c = v << 24; for (int i = 0; i < 8; i++) c = (c & 0x80000000u) ? (c << 1) ^ 0x04C11DB7u : c << 1; a[v] = c; }
-        return a;
-    }();
-    uint32_t c = init;
-    for (size_t i = 0; i < n; i++) c = (c << 8) ^ t[((c >> 24) ^ p[i]) & 255];
-    return c;
-}
-
-// ---------------------------------------------------------------- fragments
-
-static const uint64_t kMaxAge = 4096;
-static const size_t kMaxPending = 64;
-
-bool Reassembler::complete(Pending& p, std::vector<uint8_t>& payload) {
-    if (p.end < 0 || p.header.empty()) return false;
-    std::sort(p.pieces.begin(), p.pieces.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    size_t have = 0;
-    for (const auto& pc : p.pieces) { if (pc.first > have) return false; have = std::max(have, pc.first + pc.second.size()); }
-    if ((long)have < p.end) return false;
-    payload.assign((size_t)p.end, 0);
-    for (const auto& pc : p.pieces) {
-        const size_t n = std::min(pc.second.size(), (size_t)p.end > pc.first ? (size_t)p.end - pc.first : 0);   // a piece past the end is cut short
-        memcpy(&payload[pc.first], pc.second.data(), n);
-    }
-    return true;
-}
-
-bool Reassembler::push(const uint8_t* ip, const IpInfo& info, std::vector<uint8_t>& out) {
-    packets_++;
-    if ((ip[0] >> 4) != 4 || info.len < 20) { out.assign(ip, ip + info.len); return true; }
-    const uint16_t fo = (uint16_t)(ip[6] << 8 | ip[7]);
-    const bool more = (fo & 0x2000) != 0;
-    const size_t offset = (size_t)(fo & 0x1FFF) * 8;
-    if (!more && offset == 0) { out.assign(ip, ip + info.len); return true; }
-    fragments++;
-    const size_t ihl = (size_t)(ip[0] & 0x0F) * 4;
-    if (info.len < ihl) return false;
-    const uint8_t* data = ip + ihl;
-    const size_t dn = info.len - ihl;
-    uint32_t s, d;
-    memcpy(&s, ip + 12, 4); memcpy(&d, ip + 16, 4);
-    const uint16_t id = (uint16_t)(ip[4] << 8 | ip[5]);
-    // expire the old
-    const size_t before = pending_.size();
-    pending_.erase(std::remove_if(pending_.begin(), pending_.end(), [&](const Pending& p) { return packets_ - p.touched > kMaxAge; }), pending_.end());
-    dropped += before - pending_.size();
-    size_t i = pending_.size();
-    for (size_t k = 0; k < pending_.size(); k++) if (pending_[k].src == s && pending_[k].dst == d && pending_[k].proto == ip[9] && pending_[k].id == id) { i = k; break; }
-    if (i == pending_.size()) {
-        if (pending_.size() >= kMaxPending) {
-            size_t oldest = 0;
-            for (size_t k = 1; k < pending_.size(); k++) if (pending_[k].touched < pending_[oldest].touched) oldest = k;
-            pending_.erase(pending_.begin() + (long)oldest); dropped++;
-        }
-        Pending p; p.src = s; p.dst = d; p.proto = ip[9]; p.id = id; p.touched = packets_;
-        pending_.push_back(std::move(p));
-        i = pending_.size() - 1;
-    }
-    Pending& p = pending_[i];
-    p.touched = packets_;
-    if (offset + dn > 65535) return false;
-    if (offset == 0) p.header.assign(ip, ip + ihl);
-    if (!more) p.end = (long)(offset + dn);
-    p.pieces.push_back({offset, std::vector<uint8_t>(data, data + dn)});
-    std::vector<uint8_t> payload;
-    if (!complete(p, payload)) return false;
-    std::vector<uint8_t> h = std::move(p.header);
-    pending_.erase(pending_.begin() + (long)i);
-    const size_t total = h.size() + payload.size();
-    if (total > 65535) { dropped++; return false; }
-    h[2] = (uint8_t)(total >> 8); h[3] = (uint8_t)total; h[6] = h[7] = 0; h[10] = h[11] = 0;
-    const uint16_t c = inetChecksum(h.data(), h.size());
-    h[10] = (uint8_t)(c >> 8); h[11] = (uint8_t)c;
-    h.insert(h.end(), payload.begin(), payload.end());
-    reassembled++;
-    out = std::move(h);
-    return true;
-}
-
-// ---------------------------------------------------------------- GSE decoder
-
-static const size_t kMaxPdu = 65535;
-static size_t labelLen(int lt) { return lt == 0 ? 6 : (lt == 1 ? 3 : 0); }
-
-static bool readLabel(const uint8_t* b, size_t n, int lt, const Label& last, Label& out, size_t& used) {
-    const size_t k = labelLen(lt);
-    if (n < k) return false;
-    if (lt == 0 || lt == 1) { out.type = lt; out.b.fill(0); memcpy(out.b.data(), b, k); used = k; }
-    else if (lt == 2) { out = Label(); used = 0; }
-    else { out = last; used = 0; }   // type 3: the previous packet's label in this field
-    return true;
-}
-
-void GseDecoder::dataField(const uint8_t* field, size_t n, bool verified, std::vector<Pdu>& out) {
-    verified_ = verified;
-    size_t i = 0;
-    Label last;
-    while (i + 2 <= n) {
-        const unsigned h = (unsigned)(field[i] << 8 | field[i + 1]);
-        const bool s = (h >> 15) & 1, e = (h >> 14) & 1;
-        const int lt = (int)((h >> 12) & 3);
-        const size_t gseLength = h & 0x0FFF;
-        if (!s && !e && lt == 0 && gseLength == 0) { stats.padding++; break; }
-        size_t bodyLen;
-        if (variant.length == LengthMode::Standard) bodyLen = gseLength;
-        else { if (gseLength < 2) { stats.errors++; break; } bodyLen = gseLength - 2; }
-        const size_t bs = i + 2;
-        if (bs + bodyLen > n) { stats.errors++; break; }
-        const uint8_t* body = field + bs;
-        i = bs + bodyLen;
+    Label previous;                       // for label re-use, which does not cross data fields
+    size_t at = 0;
+    while (at + 2 <= n) {
+        const unsigned head = be16(field + at);
+        if ((head & 0xF000) == 0) return; // padding to the end of the field, whatever its bytes are
+        const size_t stated = head & 0x0FFF, counted = variant.length == LengthMode::Standard ? 0 : 2;
+        if (stated < counted || at + 2 + stated - counted > n) { stats.errors++; return; }
         stats.packets++;
-        bool ok;
-        if (s && e) ok = whole(body, bodyLen, lt, last, out);
-        else if (s) ok = start(body, bodyLen, lt, last);
-        else if (!e) ok = middle(body, bodyLen);
-        else ok = end(body, bodyLen, out);
-        if (!ok) { stats.errors++; break; }
+        packet(head, field + at + 2, stated - counted, trusted, previous, out);
+        at += 2 + stated - counted;
     }
+    for (; at < n; at++) if (field[at]) { stats.errors++; return; }
 }
 
-bool GseDecoder::whole(const uint8_t* b, size_t n, int lt, Label& last, std::vector<Pdu>& out) {
-    if (n < 2) return false;
-    Pdu p;
-    p.protocol = (uint16_t)(b[0] << 8 | b[1]);
-    size_t used;
-    if (!readLabel(b + 2, n - 2, lt, last, p.label, used)) return false;
-    last = p.label;
-    stats.whole++;
-    p.data.assign(b + 2 + used, b + n);
-    out.push_back(std::move(p));
-    return true;
+void GseDecoder::packet(unsigned head, const uint8_t* body, size_t n, bool trusted, Label& previous, std::vector<Pdu>& out) {
+    const bool first = (head & 0x8000) != 0, last = (head & 0x4000) != 0;
+    // protocol type and label, which open both a whole PDU and a first fragment
+    auto readStart = [&](const uint8_t* p, size_t len, Pdu& pdu) -> size_t {
+        const int type = (int)(head >> 12 & 3);
+        const size_t labelLen = type == 0 ? 6 : type == 1 ? 3 : 0;
+        if (len < 2 + labelLen) return 0;
+        pdu.protocol = (uint16_t)be16(p);
+        if (type == 3) {
+            if (!previous.size()) return 0;     // no label before it in this field to re-use
+            pdu.label = previous;
+        }
+        else {
+            pdu.label.type = type;
+            memcpy(pdu.label.b.data(), p + 2, labelLen);
+            previous = pdu.label;
+        }
+        return 2 + labelLen;
+    };
+    if (first && last) {
+        Pdu pdu;
+        const size_t used = readStart(body, n, pdu);
+        if (!used) { stats.errors++; return; }
+        pdu.data.assign(body + used, body + n);
+        out.push_back(std::move(pdu));
+        return;
+    }
+    if (n < 1) { stats.errors++; return; }
+    const bool split = variant.frag == FragMode::Split;
+    const unsigned id = split ? body[0] >> 2 : body[0], count = body[0] & 3;
+    if (first) {
+        if (joining_.erase(id)) stats.collisions++;    // the new start replaces what was held, even if it proves unusable
+        Joining j;
+        j.field = fields_;
+        const size_t used = n >= 3 ? readStart(body + 3, n - 3, j.pdu) : 0;
+        if (!used) { stats.errors++; return; }
+        j.covered.assign(body + 1, body + n);          // total length onwards: what the CRC-32 covers
+        j.headerLen = 2 + used;
+        j.count = count;
+        j.trusted = trusted;
+        joining_[id] = std::move(j);
+        return;
+    }
+    auto it = joining_.find(id);
+    if (it == joining_.end()) { stats.orphans++; return; }
+    Joining& j = it->second;
+    if (last && n < 5) { stats.errors++; joining_.erase(it); return; }   // the CRC-32 is whole in the end packet
+    j.trusted = j.trusted && trusted && (!split || count == ((j.count + 1) & 3));
+    j.count = count;
+    append(j.covered, body + 1, n - 1);
+    if (j.covered.size() > 65535 + 6) { stats.errors++; joining_.erase(it); return; }
+    if (!last) return;
+    if (j.covered.size() >= j.headerLen + 4) {
+        const size_t end = j.covered.size() - 4;
+        const uint32_t sent = (uint32_t)be16(&j.covered[end]) << 16 | be16(&j.covered[end + 2]);
+        const bool good = be16(j.covered.data()) == end - 2 && crc32Mpeg2(j.covered.data(), end) == sent;
+        if (good) stats.crcOk++;
+        if (good || j.trusted) {
+            j.pdu.data.assign(j.covered.begin() + (long)j.headerLen, j.covered.begin() + (long)end);
+            j.pdu.crcOk = good ? 1 : -1;
+            stats.reassembled++;
+            out.push_back(std::move(j.pdu));
+        } else stats.crcBad++;
+    } else stats.crcBad++;
+    joining_.erase(it);
 }
-
-bool GseDecoder::start(const uint8_t* b, size_t n, int lt, Label& last) {
-    if (n < 5) return false;
-    Partial p;
-    const uint8_t key = fragKey(b[0]);
-    p.totalLength = (size_t)(b[1] << 8 | b[2]);
-    p.protocol = (uint16_t)(b[3] << 8 | b[4]);
-    size_t used;
-    if (!readLabel(b + 5, n - 5, lt, last, p.label, used)) return false;
-    last = p.label;
-    stats.start++;
-    p.data.assign(b + 5 + used, b + n);
-    p.crcInput.assign(b + 1, b + n);
-    p.verified = verified_;
-    p.counter = b[0] & 3;
-    if (partial_.count(key)) stats.collisions++;
-    partial_[key] = std::move(p);
-    return true;
-}
-
-bool GseDecoder::middle(const uint8_t* b, size_t n) {
-    if (n == 0) return false;
-    stats.middle++;
-    const uint8_t key = fragKey(b[0]);
-    auto it = partial_.find(key);
-    if (it == partial_.end()) { stats.orphans++; return true; }
-    Partial& p = it->second;
-    if (p.data.size() + n <= kMaxPdu) {
-        p.data.insert(p.data.end(), b + 1, b + n);
-        p.crcInput.insert(p.crcInput.end(), b + 1, b + n);
-        p.fragments++;
-        p.follow(b[0], verified_, variant.frag == FragMode::Split);
-    } else partial_.erase(it);
-    return true;
-}
-
-bool GseDecoder::end(const uint8_t* b, size_t n, std::vector<Pdu>& out) {
-    if (n < 5) return false;
-    stats.end++;
-    const uint8_t key = fragKey(b[0]);
-    auto it = partial_.find(key);
-    if (it == partial_.end()) { stats.orphans++; return true; }
-    Partial p = std::move(it->second);
-    partial_.erase(it);
-    p.follow(b[0], verified_, variant.frag == FragMode::Split);
-    p.data.insert(p.data.end(), b + 1, b + n - 4);
-    p.crcInput.insert(p.crcInput.end(), b + 1, b + n - 4);
-    const uint32_t sent = (uint32_t)b[n - 4] << 24 | (uint32_t)b[n - 3] << 16 | (uint32_t)b[n - 2] << 8 | b[n - 1];
-    const bool crcOk = crc32Mpeg2(p.crcInput.data(), p.crcInput.size()) == sent;
-    const bool lengthOk = p.totalLength + 2 == p.crcInput.size();   // the total length covers everything after its own field
-    if (crcOk) stats.crcOk++;
-    else if (p.verified) stats.vouched++;   // seen live: a vendor whose total length reads 9 short and whose CRC-32 is none of the usual, every BBFRAME carrying a CRC of its own
-    else stats.crcBad++;
-    if (!crcOk && !lengthOk && !p.verified) return true;
-    stats.reassembled++;
-    Pdu d;
-    d.protocol = p.protocol; d.label = p.label; d.data = std::move(p.data); d.fragments = p.fragments + 1;
-    d.crcOk = (crcOk || !p.verified) ? (crcOk ? 1 : 0) : -1;
-    out.push_back(std::move(d));
-    return true;
-}
-
-// ---------------------------------------------------------------- GseIp
-
-static const double kDecay = 0.98;
-static const uint64_t kBlindAfter = 50;
-static const size_t kMaxLabels = 4096, kMaxAddrs = 4, kMaxKept = 4096;
-static const uint64_t kEntropyBytes = 32 * 1024;
-static const size_t kBbHeader = 10;
 
 GseIp::GseIp() {
-    for (const Variant& v : kVariants) dec_.emplace_back(v);
-    pdus_.resize(4); scores_.assign(4, 0.0); ipCounts_.assign(4, 0);
+    for (const Variant& v : kVariants) readers_.push_back({GseDecoder(v), 0, 0, {}});
 }
 
 bool GseIp::frameTrailer(const uint8_t* bb, size_t n) {
-    if (n < kBbHeader + 4) return false;
-    const uint32_t c = crc32Msb(bb, n - 4, 0);
-    return bb[n - 4] == (uint8_t)(c >> 24) && bb[n - 3] == (uint8_t)(c >> 16) && bb[n - 2] == (uint8_t)(c >> 8) && bb[n - 1] == (uint8_t)c;
-}
-
-bool GseIp::ipOf(const Pdu& p, const uint8_t*& ip, IpInfo& info) {
-    const uint8_t* d = p.data.data();
-    size_t n = p.data.size();
-    if (p.protocol == 0x0800 || p.protocol == 0x86DD) {}
-    else if (p.protocol == 0x0001 && n > 14) {   // ULE/GSE bridged frame (RFC 4326): the PDU is an Ethernet frame
-        const unsigned et = (unsigned)(d[12] << 8 | d[13]);
-        if (et != 0x0800 && et != 0x86DD) return false;
-        d += 14; n -= 14;
-    } else return false;
-    if (!parseIp(d, n, info)) return false;
-    ip = d;
-    return true;
+    if (n < 14) return false;
+    const uint32_t sent = (uint32_t)be16(bb + n - 4) << 16 | be16(bb + n - 2);
+    return sent != 0 && crc32Msb(bb, n - 4, 0) == sent;
 }
 
 void GseIp::bbframe(const uint8_t* bb, size_t n, std::vector<IpPacket>& out) {
-    if (n < kBbHeader) return;
-    if (frameTrailer(bb, n)) { trailers_++; field_(bb + kBbHeader, n - kBbHeader - 4, true, out); }
-    else field_(bb + kBbHeader, n - kBbHeader, false, out);
+    if (n < 10) return;
+    const bool trusted = frameTrailer(bb, n);
+    if (trusted) trailers_++;
+    read(bb + 10, n - 10 - (trusted ? 4 : 0), trusted, out);
 }
 
-int GseIp::chosen() const {
-    if (forced >= 0) return forced;
-    int k = 0;
-    for (int i = 1; i < 4; i++) if (scores_[(size_t)i] > scores_[(size_t)k]) k = i;   // the standard on a tie
-    return scores_[(size_t)k] > 0.0 ? k : -1;
+bool GseIp::ipOf(const Pdu& p, const uint8_t*& ip, IpInfo& info) {
+    ip = p.data.data();
+    size_t n = p.data.size();
+    bool v6 = false, bridged = false;
+    if (!ipBehind(p.protocol, ip, n, v6, bridged) || !parseIp(ip, n, info) || info.v6 != v6) return false;
+    return bridged || info.len == n;                       // only Ethernet pads
 }
 
-int GseIp::bestFit() const {
-    int best = 0;
-    uint64_t bm = ~0ull;
-    for (int k = 0; k < 4; k++) { const GseStats& s = dec_[(size_t)k].stats; const uint64_t m = s.errors + s.orphans + s.collisions; if (m < bm) { bm = m; best = k; } }
+size_t GseIp::preferred() const {
+    size_t best = 0;
+    for (size_t i = 1; i < readers_.size(); i++)
+        if (std::make_pair(readers_[i].ip, readers_[i].score) > std::make_pair(readers_[best].ip, readers_[best].score)) best = i;
     return best;
 }
 
+int GseIp::chosen() const {
+    const size_t best = preferred();
+    return readers_[best].ip ? (int)best : -1;
+}
+
+void GseIp::read(const uint8_t* field, size_t n, bool trusted, std::vector<IpPacket>& out) {
+    const uint8_t* ip = nullptr;
+    IpInfo info;
+    for (Reader& r : readers_) {
+        const GseStats before = r.decoder.stats;
+        r.pdus.clear();
+        r.decoder.dataField(field, n, trusted, r.pdus);
+        const GseStats& now = r.decoder.stats;
+        // how well this reading fits: PDUs out and a clean field count for it, anything broken against it
+        r.score += (long)r.pdus.size() + (now.packets > before.packets && now.errors == before.errors ? 1 : 0);
+        r.score -= (long)(3 * (now.errors - before.errors) + (now.orphans - before.orphans) + (now.crcBad - before.crcBad));
+        for (const Pdu& p : r.pdus) if (ipOf(p, ip, info)) r.ip++;
+    }
+    bool any = false;
+    for (const Pdu& p : readers_[preferred()].pdus) {
+        const bool isIp = ipOf(p, ip, info);
+        if (labels_.size() < 4096 || labels_.count(p.label)) {
+            LabelStats& l = labels_[p.label];
+            l.pdus++;
+            l.bytes += p.data.size();
+            l.modcods[modcod_] += p.data.size();
+            if (isIp) {
+                l.ip++;
+                if (l.addrs.size() < 4 && std::find(l.addrs.begin(), l.addrs.end(), info.dst) == l.addrs.end()) {
+                    l.addrs.push_back(info.dst);
+                    l.addrV6.push_back(info.v6);
+                }
+            }
+        }
+        if (isIp) {
+            out.push_back({Bytes(ip, ip + info.len), info});
+            any = true;
+        } else {
+            others_[p.protocol]++;
+            for (uint8_t b : p.data) histogram_[b]++;
+        }
+    }
+    if (any || chosen() >= 0) { fieldsWithoutIp_ = 0; return; }
+    if (++fieldsWithoutIp_ <= 40) return;
+    for (const auto& f : blindIpv4Search(field, n)) {
+        out.push_back({Bytes(field + f.first, field + f.first + f.second.len), f.second});
+        blind_++;
+    }
+}
+
 std::vector<VariantReport> GseIp::reports() const {
-    std::vector<VariantReport> r;
-    for (size_t k = 0; k < 4; k++) r.push_back({dec_[k].variant, dec_[k].stats, ipCounts_[k]});
-    return r;
+    std::vector<VariantReport> out;
+    for (const Reader& r : readers_) out.push_back({r.decoder.variant, r.decoder.stats, r.ip});
+    return out;
 }
 
 double GseIp::otherEntropy() const {
     uint64_t total = 0;
-    for (uint64_t v : otherBytes_) total += v;
-    if (total < kEntropyBytes) return -1;
+    for (uint64_t c : histogram_) total += c;
+    if (total < 16384) return -1;
     double h = 0;
-    for (uint64_t v : otherBytes_) if (v) { const double p = (double)v / (double)total; h -= p * std::log2(p); }
+    for (uint64_t c : histogram_) if (c) { const double q = (double)c / (double)total; h -= q * std::log2(q); }
     return h;
 }
 
-void GseIp::countLabel(const Pdu& p) {
-    if (labels_.size() >= kMaxLabels && !labels_.count(p.label)) return;
-    LabelStats& e = labels_[p.label];
-    e.pdus++; e.bytes += p.data.size(); e.modcods[modcod_] += p.data.size();
-    const uint8_t* ip; IpInfo info;
-    if (ipOf(p, ip, info)) {
-        e.ip++;
-        if (e.addrs.size() < kMaxAddrs) {
-            bool have = false;
-            for (size_t i = 0; i < e.addrs.size(); i++) if (e.addrs[i] == info.dst && e.addrV6[i] == info.v6) have = true;
-            if (!have) { e.addrs.push_back(info.dst); e.addrV6.push_back(info.v6); }
-        }
-    }
+void GseEncapsulator::push(uint16_t protocol, const Label& label, Bytes pdu) {
+    Item item{label, {}, 0, 0, nextId_++, 0, false};
+    put16(item.covered, (unsigned)(2 + label.size() + pdu.size()));
+    put16(item.covered, protocol);
+    append(item.covered, label.b.data(), label.size());
+    item.pduAt = item.covered.size();
+    item.covered.insert(item.covered.end(), pdu.begin(), pdu.end());
+    queue_.push_back(std::move(item));
 }
 
-void GseIp::other(const Pdu& p) {
-    otherProtocols_[p.protocol]++;
-    for (uint8_t b : p.data) otherBytes_[b]++;
-    if (keepOthers_) { if (others_.size() >= kMaxKept) others_.erase(others_.begin()); others_.push_back(p); }
-}
-
-void GseIp::field_(const uint8_t* field, size_t n, bool verified, std::vector<IpPacket>& out) {
-    fields_++;
-    bool anyIp = false;
-    for (size_t k = 0; k < 4; k++) {
-        pdus_[k].clear();
-        dec_[k].dataField(field, n, verified, pdus_[k]);
-        size_t valid = 0;
-        for (const Pdu& p : pdus_[k]) { const uint8_t* ip; IpInfo i; if (ipOf(p, ip, i)) valid++; }
-        scores_[k] = scores_[k] * kDecay + (double)valid;
-        ipCounts_[k] += valid;
-        anyIp = anyIp || valid > 0;
-    }
-    fieldsSinceIp_ = anyIp ? 0 : fieldsSinceIp_ + 1;
-    const int ch = chosen();
-    const size_t k = (size_t)(ch >= 0 ? ch : bestFit());
-    for (const Pdu& p : pdus_[k]) countLabel(p);
-    if (ch >= 0) {
-        for (const Pdu& p : pdus_[k]) {
-            const uint8_t* ip; IpInfo info;
-            if (ipOf(p, ip, info)) out.push_back({std::vector<uint8_t>(ip, ip + info.len), info});
-            else other(p);
-        }
-    } else for (const Pdu& p : pdus_[k]) other(p);   // no IP from any variant yet: say what the GSE carries instead
-    if (ch < 0 && fieldsSinceIp_ >= kBlindAfter) {
-        for (const auto& f : blindIpv4Search(field, n)) { blindPackets_++; out.push_back({std::vector<uint8_t>(field + f.first, field + f.first + f.second.len), f.second}); }
-    }
-}
-
-// ---------------------------------------------------------------- encapsulator
-
-std::vector<uint8_t> GseEncapsulator::header(bool s, bool e, int lt, size_t bodyLen) const {
-    const unsigned len = (unsigned)variant.gseLength(bodyLen);
-    const unsigned h = (s ? 0x8000u : 0) | (e ? 0x4000u : 0) | ((unsigned)lt << 12) | len;
-    return {(uint8_t)(h >> 8), (uint8_t)h};
-}
-
-std::vector<uint8_t> GseEncapsulator::fill(size_t len) {
-    std::vector<uint8_t> o = packets(len);
-    o.resize(len, 0);   // zeros read as the padding header
-    return o;
-}
-
-std::vector<uint8_t> GseEncapsulator::packets(size_t len) {
-    std::vector<uint8_t> out;
-    const size_t mb = maxBody();
-    auto put = [&](const std::vector<uint8_t>& v) { out.insert(out.end(), v.begin(), v.end()); };
-    while (!queue_.empty()) {
-        Pending& p = queue_.front();
-        const size_t room = len - out.size();
-        const size_t lab = p.label.size();
-        if (!p.frag) {
-            const size_t wholeBody = 2 + lab + p.pdu.size();
-            if (2 + wholeBody <= room && wholeBody <= mb) {
-                put(header(true, true, p.label.type, wholeBody));
-                out.push_back((uint8_t)(p.protocol >> 8)); out.push_back((uint8_t)p.protocol);
-                out.insert(out.end(), p.label.b.begin(), p.label.b.begin() + (long)lab);
-                out.insert(out.end(), p.pdu.begin(), p.pdu.end());
-                queue_.pop_front();
-                continue;
-            }
-            // a start fragment, with at least one PDU byte, and leaving at least one for the end
-            const size_t fixed = 2 + 1 + 2 + 2 + lab;
-            if (room < fixed + 1 || p.pdu.size() < 2) break;
-            const size_t take = std::min({room - fixed, mb - (fixed - 2), p.pdu.size() - 1});
-            const uint8_t id = nextId_;
-            nextId_ = (uint8_t)((nextId_ + 1) % 64);
-            const size_t total = 2 + lab + p.pdu.size();
-            std::vector<uint8_t> crcIn{(uint8_t)(total >> 8), (uint8_t)total, (uint8_t)(p.protocol >> 8), (uint8_t)p.protocol};
-            crcIn.insert(crcIn.end(), p.label.b.begin(), p.label.b.begin() + (long)lab);
-            crcIn.insert(crcIn.end(), p.pdu.begin(), p.pdu.end());
-            p.crc = crc32Mpeg2(crcIn.data(), crcIn.size());
-            put(header(true, false, p.label.type, 1 + 2 + 2 + lab + take));
-            out.push_back(fragByte(id, 0));
-            out.push_back((uint8_t)(total >> 8)); out.push_back((uint8_t)total);
-            out.push_back((uint8_t)(p.protocol >> 8)); out.push_back((uint8_t)p.protocol);
-            out.insert(out.end(), p.label.b.begin(), p.label.b.begin() + (long)lab);
-            out.insert(out.end(), p.pdu.begin(), p.pdu.begin() + (long)take);
-            p.sent = take; p.frag = true; p.id = id; p.counter = 1;
-        } else {
-            const size_t rest = p.pdu.size() - p.sent;
-            const size_t endBody = 1 + rest + 4;
-            if (2 + endBody <= room && endBody <= mb) {
-                put(header(false, true, 0, endBody));
-                out.push_back(fragByte(p.id, p.counter));
-                out.insert(out.end(), p.pdu.begin() + (long)p.sent, p.pdu.end());
-                for (int sh = 24; sh >= 0; sh -= 8) out.push_back((uint8_t)(p.crc >> sh));
-                queue_.pop_front();
-                continue;
-            }
-            // a middle fragment, leaving at least one byte for the end
-            if (room < 4 || rest < 2) break;
-            const size_t take = std::min({room - 3, mb - 1, rest - 1});
-            put(header(false, false, 0, 1 + take));
-            out.push_back(fragByte(p.id, p.counter));
-            out.insert(out.end(), p.pdu.begin() + (long)p.sent, p.pdu.begin() + (long)(p.sent + take));
-            p.sent += take; p.counter = (uint8_t)(p.counter + 1);
-        }
-    }
-    return out;
-}
-
-
-
-// ---------------------------------------------------------------- GSE-HEM
-
-static size_t hemPacketLen(const uint8_t* h) { return 2 + (size_t)(((h[0] << 8) | h[1]) & 0x0FFF); }
-static bool hemPadding(const uint8_t* h) { return (((h[0] << 8) | h[1]) & 0xF000) == 0 && hemPacketLen(h) == 2; }
-
-void HemDeframer::resyncAt(long start, size_t& p) {
-    stats.mismatches++;
-    partial_.clear();
-    if (start >= 0) { p = (size_t)start; stats.resyncs++; } else synced_ = false;
-}
-
-void HemDeframer::dataField(const uint8_t* field, size_t n, uint16_t syncd, std::vector<uint8_t>& out) {
-    stats.fields++;
-    long start = -1;
-    if (syncd != 0xFFFF && syncd % 8 == 0 && (size_t)(syncd / 8) <= n) start = syncd / 8;
-    size_t p = 0;
-    if (!synced_) {
-        if (start >= 0) { p = (size_t)start; synced_ = true; stats.resyncs++; }
-        else { stats.unsynced++; return; }
-    } else if (!partial_.empty()) {
-        // finish the packet left over: its header first, then the body the header announces
-        while (partial_.size() < 2 && p < n) partial_.push_back(field[p++]);
-        if (partial_.size() >= 2) {
-            const size_t need = hemPacketLen(partial_.data());
-            const size_t take = std::min(need - partial_.size(), n - p);
-            partial_.insert(partial_.end(), field + p, field + p + take);
-            p += take;
-            if (partial_.size() == need) {
-                if (start >= 0 && (size_t)start != p) resyncAt(start, p);   // the next packet does not start where SYNCD says
-                else { out.insert(out.end(), partial_.begin(), partial_.end()); stats.packets++; stats.joined++; partial_.clear(); }
-            }
-        }
-        if (!partial_.empty()) {
-            // the whole field went into the leftover packet: none can have started in it
-            if (start >= 0) resyncAt(start, p); else return;
-        }
-    } else if (start > 0) {
-        resyncAt(start, p);   // a packet should start right at the field's beginning
-    }
-    // whole packets from p; one running past the end is kept
-    while (p < n) {
-        if (n - p < 2) { partial_.assign(field + p, field + n); break; }
-        if (hemPadding(field + p)) break;
-        const size_t len = hemPacketLen(field + p);
-        if (p + len <= n) { out.insert(out.end(), field + p, field + p + len); stats.packets++; p += len; }
-        else { partial_.assign(field + p, field + n); break; }
-    }
-}
-
-// ---------------------------------------------------------------- sections, MPE, ULE
-
-static const size_t kMaxSection = 4096 + 3;
-static size_t sectionLength(const uint8_t* s) { return (size_t)((s[1] & 0x0F) << 8 | s[2]); }
-
-void SectionAssembler::feed(uint16_t pid, bool pusi, const uint8_t* payload, size_t n, std::vector<std::vector<uint8_t>>& out) {
-    auto whole = [](const std::vector<uint8_t>& s) { return s.size() >= 3 && 3 + sectionLength(s.data()) <= kMaxSection && s.size() >= 3 + sectionLength(s.data()); };
-    if (pusi) {
-        if (n == 0) return;
-        const size_t ptr = payload[0];
-        if (1 + ptr > n) { partial_.erase(pid); return; }
-        auto it = partial_.find(pid);
-        if (it != partial_.end()) {
-            std::vector<uint8_t> s = std::move(it->second);
-            partial_.erase(it);
-            s.insert(s.end(), payload + 1, payload + 1 + ptr);
-            if (whole(s)) out.emplace_back(s.begin(), s.begin() + (long)(3 + sectionLength(s.data())));
-        }
-        const uint8_t* rest = payload + 1 + ptr;
-        size_t rn = n - 1 - ptr;
-        while (rn > 0 && rest[0] != 0xFF) {
-            if (rn < 3) { partial_[pid].assign(rest, rest + rn); return; }
-            const size_t len = 3 + sectionLength(rest);
-            if (rn >= len) { out.emplace_back(rest, rest + len); rest += len; rn -= len; }
-            else { partial_[pid].assign(rest, rest + rn); return; }
-        }
-    } else {
-        auto it = partial_.find(pid);
-        if (it == partial_.end()) return;
-        std::vector<uint8_t> s = std::move(it->second);
-        partial_.erase(it);
-        s.insert(s.end(), payload, payload + n);
-        if (whole(s)) out.emplace_back(s.begin(), s.begin() + (long)(3 + sectionLength(s.data())));
-        else if (s.size() < kMaxSection) partial_[pid] = std::move(s);
-    }
-}
-
-void MpeExtractor::packet(const uint8_t* p, std::vector<std::vector<uint8_t>>& out) {
-    const uint16_t pid = (uint16_t)((p[1] & 0x1F) << 8 | p[2]);
-    if ((p[1] & 0x80) || pid < 0x20 || pid == 0x1FFF || notMpe_.count(pid)) return;   // errored, SI or null
-    const bool pusi = (p[1] & 0x40) != 0;
-    const int afc = (p[3] >> 4) & 3;
-    if ((p[3] >> 6) != 0 || !(afc & 1)) return;                                         // scrambled, or no payload: never decoded
-    size_t at = 4 + ((afc & 2) ? 1 + (size_t)p[4] : 0);
-    if (at >= 188) return;
-    const uint8_t* payload = p + at;
-    const size_t n = 188 - at;
-    if (!stats.pids.count(pid)) {
-        if (!pusi) return;
-        if (n >= 3 && payload[0] == 0 && payload[1] == 0 && payload[2] == 1) { notMpe_[pid] = true; return; }   // a PES start rules a PID out
-        const size_t ptr = payload[0];
-        if (1 + ptr >= n || payload[1 + ptr] != 0x3E) return;
-        stats.pids[pid] = 0;
-    }
-    std::vector<std::vector<uint8_t>> done;
-    sections_.feed(pid, pusi, payload, n, done);
-    for (const auto& s : done) section(pid, s, out);
-}
-
-void MpeExtractor::section(uint16_t pid, const std::vector<uint8_t>& s, std::vector<std::vector<uint8_t>>& out) {
-    if (s.size() < 16 || s[0] != 0x3E) return;
-    const bool syntax = (s[1] & 0x80) != 0;
-    if (syntax && crc32Mpeg2(s.data(), s.size()) != 0) { stats.badSections++; return; }
-    const bool payloadScrambled = ((s[5] >> 4) & 3) != 0, llcSnap = (s[5] & 0x02) != 0;
-    if (payloadScrambled || s[6] != 0 || s[7] != 0) { stats.skipped++; return; }
-    const uint8_t* d = s.data() + 12;
-    size_t dn = s.size() - 16;
-    if (llcSnap) {   // AA AA 03, OUI, then the EtherType
-        if (dn < 8 || d[0] != 0xAA || d[1] != 0xAA || d[2] != 3) return;
-        const unsigned et = (unsigned)(d[6] << 8 | d[7]);
-        if (et != 0x0800 && et != 0x86DD) return;
-        d += 8; dn -= 8;
-    }
-    IpInfo info;
-    if (parseIp(d, dn, info)) { stats.datagrams++; stats.pids[pid]++; out.emplace_back(d, d + info.len); }
-}
-
-std::vector<uint8_t> buildMpeSection(const uint8_t mac[6], const std::vector<uint8_t>& dg) {
-    const size_t len = 9 + dg.size() + 4;
-    std::vector<uint8_t> s = {0x3E, (uint8_t)(0xB0 | ((len >> 8) & 0x0F)), (uint8_t)len, mac[5], mac[4], 0xC1, 0, 0, mac[3], mac[2], mac[1], mac[0]};
-    s.insert(s.end(), dg.begin(), dg.end());
-    const uint32_t c = crc32Mpeg2(s.data(), s.size());
-    for (int sh = 24; sh >= 0; sh -= 8) s.push_back((uint8_t)(c >> sh));
-    return s;
-}
-
-std::vector<std::vector<uint8_t>> packetizeSection(uint16_t pid, uint8_t& cc, const std::vector<uint8_t>& sec) {
-    std::vector<std::vector<uint8_t>> out;
-    std::vector<uint8_t> data{0};
-    data.insert(data.end(), sec.begin(), sec.end());
-    for (size_t k = 0, off = 0; off < data.size(); k++, off += 184) {
-        std::vector<uint8_t> p(188, 0xFF);
-        const size_t take = std::min<size_t>(184, data.size() - off);
-        p[0] = 0x47; p[1] = (uint8_t)((k == 0 ? 0x40 : 0) | ((pid >> 8) & 0x1F)); p[2] = (uint8_t)pid; p[3] = (uint8_t)(0x10 | (cc & 0x0F));
-        cc = (uint8_t)((cc + 1) & 0x0F);
-        memcpy(&p[4], &data[off], take);
-        out.push_back(std::move(p));
-    }
-    return out;
-}
-
-// ULE: SNDU = D(1) length(15) type(16) [NPA 6] PDU CRC-32; length counts everything after the first two bytes (type, NPA, PDU, CRC)
-void UleExtractor::parse(uint16_t pid, Pid& st, bool pusi, const uint8_t* payload, size_t n, std::vector<std::vector<uint8_t>>& out) {
-    // take whole SNDUs off the front of the buffer
-    auto extract = [&]() {
-        size_t at = 0;
-        while (st.buf.size() - at >= 2) {
-            const uint8_t* b = st.buf.data() + at;
-            if (b[0] == 0xFF && b[1] == 0xFF) { st.buf.clear(); return; }   // end indicator: the rest of the payload is padding
-            const bool d = (b[0] & 0x80) != 0;
-            const size_t len = (size_t)((b[0] & 0x7F) << 8 | b[1]);
-            if (len < 6 || len > 32767) { st.buf.clear(); st.synced = false; st.miss++; return; }
-            if (st.buf.size() - at < 2 + len) break;   // not complete yet
-            if (!st.accepted) st.tries++;
-            const uint16_t type = (uint16_t)(b[2] << 8 | b[3]);
-            const size_t hdr = 4 + (d ? 0 : 6);
-            stats.sndus++;
-            if (crc32Mpeg2(b, 2 + len) != 0) { stats.badCrc++; st.buf.clear(); st.synced = false; return; }
-            if (2 + len >= hdr + 4) {
-                const uint8_t* pdu = b + hdr;
-                const size_t pn = 2 + len - hdr - 4;
-                IpInfo info;
-                bool isIp = false;
-                if (type == 0x0800 || type == 0x86DD) isIp = parseIp(pdu, pn, info);
-                else if (type == 0x0001 && pn > 14) { const unsigned et = (unsigned)(pdu[12] << 8 | pdu[13]); if ((et == 0x0800 || et == 0x86DD) && parseIp(pdu + 14, pn - 14, info)) { isIp = true; pdu += 14; } }
-                if (isIp) {
-                    st.good++;
-                    if (!st.accepted && st.good >= 3) { st.accepted = true; stats.pids[pid] = 0; }
-                    if (st.accepted) { stats.pids[pid]++; stats.ipDatagrams++; out.emplace_back(pdu, pdu + info.len); }
-                } else stats.other++;
-            }
-            at += 2 + len;
-        }
-        st.buf.erase(st.buf.begin(), st.buf.begin() + (long)at);
-        if (st.buf.size() > 40000) { st.buf.clear(); st.synced = false; }
+Bytes GseEncapsulator::packets(size_t room) {
+    const size_t counted = variant.length == LengthMode::Standard ? 0 : 2, most = 4095 - counted;
+    Bytes out;
+    auto head = [&](bool first, bool last, int type, size_t body) {
+        put16(out, (first ? 0x8000u : 0u) | (last ? 0x4000u : 0u) | (unsigned)type << 12 | (unsigned)(body + counted));
     };
-    if (pusi) {
-        if (n == 0) return;
-        const size_t pp = payload[0];
-        if (1 + pp > n) { st.buf.clear(); st.synced = false; return; }
-        if (st.synced && pp > 0) { st.buf.insert(st.buf.end(), payload + 1, payload + 1 + pp); extract(); }   // the end of the SNDU in progress
-        st.buf.assign(payload + 1 + pp, payload + n);
-        st.synced = true;
-        extract();
-    } else {
-        if (!st.synced) return;
-        st.buf.insert(st.buf.end(), payload, payload + n);
-        extract();
-    }
-}
-
-void UleExtractor::packet(const uint8_t* p, std::vector<std::vector<uint8_t>>& out) {
-    const uint16_t pid = (uint16_t)((p[1] & 0x1F) << 8 | p[2]);
-    if ((p[1] & 0x80) || pid < 0x20 || pid == 0x1FFF) return;
-    const int afc = (p[3] >> 4) & 3;
-    if ((p[3] >> 6) != 0 || !(afc & 1)) return;
-    size_t at = 4 + ((afc & 2) ? 1 + (size_t)p[4] : 0);
-    if (at >= 188) return;
-    if (pids_.size() > 64 && !pids_.count(pid)) return;
-    Pid& st = pids_[pid];
-    if (st.blocked) return;
-    const bool pusi = (p[1] & 0x40) != 0;
-    if (!st.accepted && pusi && 188 - at >= 4 && p[at + 1] == 0 && p[at + 2] == 0 && p[at + 3] == 1) { st.blocked = true; return; }   // a PES start: video or audio, not ULE
-    if (!st.accepted && st.miss + (int)st.tries > 40) { st.blocked = true; return; }
-    if (st.cc != 255 && ((p[3] & 0x0F) != ((st.cc + 1) & 0x0F)) && (p[3] & 0x0F) != st.cc) { st.buf.clear(); st.synced = false; }   // a lost packet: wait for the next payload start
-    st.cc = p[3] & 0x0F;
-    parse(pid, st, pusi, p + at, 188 - at, out);
-}
-
-std::vector<uint8_t> buildUleSndu(uint16_t type, const std::vector<uint8_t>& pdu, const uint8_t* npa) {
-    const bool d = npa == nullptr;
-    const size_t len = 2 + (d ? 0 : 6) + pdu.size() + 4;
-    std::vector<uint8_t> s = {(uint8_t)((d ? 0x80 : 0) | ((len >> 8) & 0x7F)), (uint8_t)len, (uint8_t)(type >> 8), (uint8_t)type};
-    if (!d) s.insert(s.end(), npa, npa + 6);
-    s.insert(s.end(), pdu.begin(), pdu.end());
-    const uint32_t c = crc32Mpeg2(s.data(), s.size());
-    for (int sh = 24; sh >= 0; sh -= 8) s.push_back((uint8_t)(c >> sh));
-    return s;
-}
-
-std::vector<std::vector<uint8_t>> packetizeUle(uint16_t pid, uint8_t& cc, const std::vector<std::vector<uint8_t>>& sndus) {
-    std::vector<uint8_t> stream;
-    std::vector<size_t> starts;
-    for (const auto& s : sndus) { starts.push_back(stream.size()); stream.insert(stream.end(), s.begin(), s.end()); }
-    std::vector<std::vector<uint8_t>> out;
-    size_t si = 0, off = 0;
-    while (off < stream.size()) {
-        std::vector<uint8_t> p(188, 0xFF);
-        while (si < starts.size() && starts[si] < off) si++;
-        // a payload unit start needs the pointer byte: 183 bytes of data, else 184
-        const bool start = si < starts.size() && starts[si] < off + 183;
-        const size_t cap = start ? 183 : 184, take = std::min(cap, stream.size() - off);
-        p[0] = 0x47; p[1] = (uint8_t)((start ? 0x40 : 0) | ((pid >> 8) & 0x1F)); p[2] = (uint8_t)pid; p[3] = (uint8_t)(0x10 | (cc & 0x0F));
-        cc = (uint8_t)((cc + 1) & 0x0F);
-        if (start) { p[4] = (uint8_t)(starts[si] - off); memcpy(&p[5], &stream[off], take); }
-        else memcpy(&p[4], &stream[off], take);
-        off += take;
-        out.push_back(std::move(p));
+    while (!queue_.empty() && out.size() + 3 <= room) {
+        Item& it = queue_.front();
+        const size_t space = std::min(room - out.size() - 2, most);   // body bytes of the next packet
+        const unsigned idByte = variant.frag == FragMode::Plain ? (it.id & 0xFF) : ((it.id & 0x3F) << 2 | (it.count & 3));
+        if (!it.started) {
+            const size_t whole = it.covered.size() - 2;              // no fragment id, no total length
+            if (whole <= space) {
+                head(true, true, it.label.type, whole);
+                append(out, it.covered.data() + 2, whole);
+                queue_.pop_front();
+                continue;
+            }
+            if (space < 1 + it.pduAt + 1) break;
+            const size_t n = std::min(space - 1, it.covered.size());
+            head(true, false, it.label.type, 1 + n);
+            out.push_back((uint8_t)idByte);
+            append(out, it.covered.data(), n);
+            it.sent = n;
+            it.started = true;
+        } else {
+            const size_t left = it.covered.size() - it.sent;
+            if (left + 5 <= space) {
+                head(false, true, 3, left + 5);
+                out.push_back((uint8_t)idByte);
+                append(out, it.covered.data() + it.sent, left);
+                put32(out, crc32Mpeg2(it.covered.data(), it.covered.size()));
+                queue_.pop_front();
+                continue;
+            }
+            const size_t n = std::min(space - 1, left);
+            if (space < 2 || n == 0) break;
+            head(false, false, 3, 1 + n);
+            out.push_back((uint8_t)idByte);
+            append(out, it.covered.data() + it.sent, n);
+            it.sent += n;
+        }
+        it.count++;
     }
     return out;
 }
 
+Bytes GseEncapsulator::fill(size_t len) {
+    Bytes f = packets(len);
+    f.resize(len, 0);
+    return f;
+}
+
+void HemDeframer::dataField(const uint8_t* field, size_t n, uint16_t syncdBits, Bytes& out) {
+    stats.fields++;
+    const bool noStart = syncdBits == 0xFFFF;
+    const size_t first = noStart ? n : (size_t)syncdBits / 8;
+    if (first > n) { stats.mismatches++; held_.clear(); synced_ = false; return; }
+    auto whole = [](const Bytes& b) { return b.size() >= 2 ? 2 + (size_t)(be16(b.data()) & 0x0FFF) : (size_t)0; };
+    if (synced_ && !held_.empty()) {
+        append(held_, field, first);
+        const size_t want = whole(held_);
+        if (want && held_.size() == want) { append(out, held_.data(), want); stats.packets++; stats.joined++; held_.clear(); }
+        else if (!noStart || (want && held_.size() > want)) {
+            if (held_[0] & 0xF0) stats.mismatches++;                // a lone padding byte is not a lost packet
+            held_.clear();
+            if (noStart) synced_ = false;
+        }
+    }
+    if (noStart) { if (!synced_) stats.unsynced++; return; }
+    if (!synced_) { stats.resyncs++; synced_ = true; }
+    held_.clear();
+    size_t at = first;
+    while (at < n) {
+        if (!(field[at] & 0xF0)) return;                            // padding
+        const size_t want = at + 2 <= n ? 2 + (size_t)(be16(field + at) & 0x0FFF) : 0;
+        if (!want || at + want > n) { held_.assign(field + at, field + n); return; }
+        append(out, field + at, want);
+        stats.packets++;
+        at += want;
+    }
+}
+
+// ---------------------------------------------------------------- MPE
+
+void MpeExtractor::packet(const uint8_t* ts188, std::vector<Bytes>& datagrams) {
+    TsPayload t;
+    if (!tsPayload(ts188, t)) return;
+    Pid& s = pids_[t.pid];
+    if (!s.pes) collect(s, t, [&] { drain(t.pid, s, datagrams); });
+}
+
+void MpeExtractor::drain(uint16_t pid, Pid& s, std::vector<Bytes>& out) {
+    size_t at = 0;
+    while (at + 3 <= s.buf.size()) {
+        const uint8_t* p = s.buf.data() + at;
+        if (p[0] == 0xFF) { s.synced = false; at = s.buf.size(); break; }      // stuffing
+        const size_t len = 3 + (size_t)(be16(p + 1) & 0x0FFF);
+        if (at + len > s.buf.size()) break;
+        at += len;
+        if (p[0] != 0x3E || len < 16) continue;
+        // a section without the syntax indicator ends in a checksum, which is not verified: left out
+        if (!(p[1] & 0x80) || crc32Mpeg2(p, len) != 0) { stats.badSections++; continue; }
+        if (p[5] & 0x30) { stats.skipped++; continue; }                         // scrambled payload
+        const uint8_t* d = p + 12;
+        size_t n = len - 16;
+        Bytes whole;
+        const unsigned number = p[6], lastNumber = p[7];
+        if (lastNumber) {                                                       // sections 0 to lastNumber, in order
+            if (number == 0) { s.parts.clear(); s.nextPart = 0; }
+            if (number != s.nextPart || number > lastNumber) { s.parts.clear(); s.nextPart = 0; stats.skipped++; continue; }
+            append(s.parts, d, n);
+            if (number < lastNumber) { s.nextPart = number + 1; continue; }
+            whole.swap(s.parts);
+            s.nextPart = 0;
+            d = whole.data();
+            n = whole.size();
+        }
+        if (p[5] & 0x02) {                                                      // behind LLC/SNAP
+            static const uint8_t snap[6] = {0xAA, 0xAA, 0x03, 0, 0, 0};
+            if (n < 8 || memcmp(d, snap, 6) != 0) { stats.skipped++; continue; }
+            d += 8;
+            n -= 8;
+        }
+        IpInfo info;
+        if (!parseIp(d, n, info)) { stats.skipped++; continue; }
+        out.emplace_back(d, d + info.len);
+        stats.datagrams++;
+        stats.pids[pid]++;
+    }
+    s.buf.erase(s.buf.begin(), s.buf.begin() + (long)std::min(at, s.buf.size()));
+}
+
+Bytes buildMpeSection(const uint8_t mac[6], const Bytes& datagram) {
+    Bytes s = {0x3E};
+    put16(s, 0xB000u | (unsigned)(9 + datagram.size() + 4));
+    s.insert(s.end(), {mac[5], mac[4], 0xC1, 0, 0, mac[3], mac[2], mac[1], mac[0]});
+    s.insert(s.end(), datagram.begin(), datagram.end());
+    put32(s, crc32Mpeg2(s.data(), s.size()));
+    return s;
+}
+
+std::vector<Bytes> packetizeSection(uint16_t pid, uint8_t& cc, const Bytes& section) {
+    std::vector<Bytes> out;
+    for (size_t at = 0; at < section.size();) {
+        Bytes t = tsPacket(pid, at == 0, cc);
+        if (at == 0) t.push_back(0);
+        const size_t n = std::min(188 - t.size(), section.size() - at);
+        append(t, section.data() + at, n);
+        t.resize(188, 0xFF);
+        at += n;
+        out.push_back(std::move(t));
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------- ULE
+
+// Reassembly as in RFC 4326 section 7: synced is its Reassembly State, in which buf holds the start of one SNDU.
+void UleExtractor::packet(const uint8_t* ts188, std::vector<Bytes>& datagrams) {
+    TsPayload t;
+    if (!tsPayload(ts188, t)) {
+        if (ts188[0] == 0x47 && (ts188[1] & 0x80)) {                            // transport error: drop what is held
+            const auto it = pids_.find((uint16_t)(be16(ts188 + 1) & 0x1FFF));
+            if (it != pids_.end()) { it->second.buf.clear(); it->second.synced = false; }
+        }
+        return;
+    }
+    Pid& s = pids_[t.pid];
+    if (s.cc >= 0) {
+        if ((unsigned)s.cc == t.cc) return;                                     // repeated packet
+        if (t.cc != (((unsigned)s.cc + 1) & 15)) { s.buf.clear(); s.synced = false; }
+    }
+    s.cc = (int)t.cc;
+    if (!t.start) {
+        if (s.synced) { append(s.buf, t.p, t.n); drain(t.pid, s, false, datagrams); }
+        return;
+    }
+    const size_t pointer = t.p[0];
+    if (pointer > 181 || 1 + pointer > t.n) { s.buf.clear(); s.synced = false; return; }
+    // the pointer must be exactly what the open SNDU still lacks
+    if (s.synced && s.buf.size() >= 2 && 4 + (size_t)(be16(s.buf.data()) & 0x7FFF) == s.buf.size() + pointer) {
+        append(s.buf, t.p + 1, pointer);
+        drain(t.pid, s, true, datagrams);
+    }
+    s.buf.assign(t.p + 1 + pointer, t.p + t.n);
+    s.synced = true;
+    drain(t.pid, s, true, datagrams);
+}
+
+void UleExtractor::drain(uint16_t pid, Pid& s, bool started, std::vector<Bytes>& out) {
+    size_t at = 0;
+    bool idle = false;
+    while (!idle && at + 2 <= s.buf.size()) {
+        const uint8_t* p = s.buf.data() + at;
+        const unsigned head = be16(p);
+        const size_t len = head & 0x7FFF, total = 4 + len;                      // D and Length, Type, then Length bytes
+        const bool noAddress = (head & 0x8000) != 0;
+        if (head == 0xFFFF || len <= 4 || (!noAddress && len < 10)) { idle = true; break; }   // end indicator, or no such length
+        if (at + total > s.buf.size()) break;
+        at += total;
+        idle = !started;                                                        // nothing may be packed behind it here
+        const uint32_t sent = (uint32_t)be16(p + total - 4) << 16 | be16(p + total - 2);
+        if (crc32Mpeg2(p, total - 4) != sent) { if (s.good >= 3) stats.badCrc++; idle = true; break; }
+        const uint8_t* d = p + (noAddress ? 4 : 10);
+        size_t n = total - 4 - (size_t)(d - p);
+        bool v6 = false, bridged = false;
+        IpInfo info;
+        if (!ipBehind(be16(p + 2), d, n, v6, bridged) || !parseIp(d, n, info) || info.v6 != v6) { if (s.good >= 3) stats.other++; continue; }
+        if (s.good < 3) s.good++;
+        if (s.good < 3) continue;
+        stats.sndus++;
+        stats.ipDatagrams++;
+        stats.pids[pid]++;
+        out.emplace_back(d, d + info.len);
+    }
+    // an SNDU that ends the payload, or leaves one byte of it, ends the reassembly
+    if (idle || s.buf.size() - at < 2) { s.buf.clear(); s.synced = false; return; }
+    s.buf.erase(s.buf.begin(), s.buf.begin() + (long)at);
+}
+
+Bytes buildUleSndu(uint16_t type, const Bytes& pdu, const uint8_t* npa6) {
+    Bytes s;
+    put16(s, (npa6 ? 0u : 0x8000u) | (unsigned)((npa6 ? 6 : 0) + pdu.size() + 4));
+    put16(s, type);
+    if (npa6) append(s, npa6, 6);
+    s.insert(s.end(), pdu.begin(), pdu.end());
+    put32(s, crc32Mpeg2(s.data(), s.size()));
+    return s;
+}
+
+std::vector<Bytes> packetizeUle(uint16_t pid, uint8_t& cc, const std::vector<Bytes>& sndus) {
+    std::vector<Bytes> out;
+    size_t i = 0, at = 0;                       // the SNDU being sent and how much of it has gone
+    while (i < sndus.size()) {
+        const size_t left = at ? sndus[i].size() - at : 0;
+        // a start fits when, after the pointer byte and the tail of the last SNDU, two bytes remain
+        const bool start = at == 0 || (left <= 181 && i + 1 < sndus.size());
+        Bytes t = tsPacket(pid, start, cc);
+        if (start) t.push_back((uint8_t)left);
+        if (at) {
+            const size_t n = std::min(188 - t.size(), left);
+            append(t, sndus[i].data() + at, n);
+            at += n;
+            if (at == sndus[i].size()) { i++; at = 0; }
+        }
+        while (start && at == 0 && i < sndus.size() && t.size() + 2 <= 188) {
+            const size_t n = std::min(188 - t.size(), sndus[i].size());
+            append(t, sndus[i].data(), n);
+            if (n == sndus[i].size()) i++;
+            else at = n;
+        }
+        t.resize(188, 0xFF);
+        out.push_back(std::move(t));
+    }
+    return out;
+}
 
 // ---------------------------------------------------------------- multicast media
 
-const char* rtpPayloadName(int pt) {
-    switch (pt) {
-    case 0: return "PCMU"; case 3: return "GSM"; case 8: return "PCMA"; case 9: return "G722"; case 10: return "L16 stereo"; case 11: return "L16 mono"; case 14: return "MPEG audio (MPA)";
-    case 26: return "JPEG"; case 31: return "H.261"; case 32: return "MPEG video (MPV)"; case 33: return "MPEG-TS (MP2T)"; case 34: return "H.263"; default: return pt >= 96 ? "dynamic" : "";
+bool parseSdp(const std::string& text, SdpSession& out) {
+    out = SdpSession();
+    bool version = false;
+    for (size_t at = 0; at < text.size();) {
+        size_t end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(at, end - at);
+        at = end + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\0')) line.pop_back();
+        if (line.size() < 2 || line[1] != '=') continue;
+        const std::string v = line.substr(2);
+        SdpMedia* m = out.media.empty() ? nullptr : &out.media.back();
+        switch (line[0]) {
+        case 'v': version = v == "0"; break;
+        case 'o': out.origin = v; break;
+        case 's': out.name = v; break;
+        case 'i': if (!m) out.info = v; break;
+        case 'c': {
+            const size_t sp = v.rfind(' ');
+            std::string a = v.substr(sp == std::string::npos ? 0 : sp + 1);
+            a = a.substr(0, a.find('/'));
+            (m ? m->address : out.address) = a;
+            break;
+        }
+        case 'm': {
+            if (out.media.size() >= 32) break;
+            SdpMedia n;
+            char type[32] = {}, proto[32] = {};
+            int port = 0, used = 0;
+            if (sscanf(v.c_str(), "%31s %d%*[/0-9] %31s%n", type, &port, proto, &used) < 3 &&
+                sscanf(v.c_str(), "%31s %d %31s%n", type, &port, proto, &used) < 3) break;
+            n.type = type;
+            n.proto = proto;
+            n.port = port;
+            const char* p = v.c_str() + used;
+            int pt = 0, step = 0;
+            while (n.payloadTypes.size() < 32 && sscanf(p, "%d%n", &pt, &step) == 1) { n.payloadTypes.push_back(pt); p += step; }
+            out.media.push_back(std::move(n));
+            break;
+        }
+        case 'a':
+            if (!m) break;
+            if (v.rfind("rtpmap:", 0) == 0) {
+                int pt = 0;
+                char name[96] = {};
+                if (sscanf(v.c_str() + 7, "%d %95s", &pt, name) == 2 && m->rtpmap.size() < 32) m->rtpmap[pt] = name;
+            } else if (v.rfind("control:", 0) == 0) m->control = v.substr(8);
+            break;
+        default: break;
+        }
+    }
+    if (out.address.empty() && !out.media.empty()) out.address = out.media[0].address;
+    return version && !out.origin.empty();
+}
+
+const char* rtpPayloadName(int type) {
+    switch (type) {
+    case 0: return "PCMU";
+    case 3: return "GSM";
+    case 4: return "G723";
+    case 8: return "PCMA";
+    case 9: return "G722";
+    case 10: case 11: return "L16";
+    case 14: return "MPA";
+    case 18: return "G729";
+    case 26: return "JPEG";
+    case 31: return "H261";
+    case 32: return "MPV";
+    case 33: return "MP2T";
+    case 34: return "H263";
+    default: return "";
     }
 }
 
-bool parseSdp(const std::string& text, SdpSession& o) {
-    o = SdpSession();
-    size_t pos = 0;
-    bool any = false;
-    SdpMedia* cur = nullptr;
-    while (pos < text.size()) {
-        size_t e = text.find('\n', pos);
-        if (e == std::string::npos) e = text.size();
-        std::string line = text.substr(pos, e - pos);
-        pos = e + 1;
-        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-        if (line.size() < 2 || line[1] != '=') continue;
-        const char k = line[0];
-        const std::string v = line.substr(2);
-        if (k == 'v') any = true;
-        else if (k == 's') o.name = v;
-        else if (k == 'i' && !cur) o.info = v;
-        else if (k == 'o') o.origin = v;
-        else if (k == 'c') {
-            const size_t a = v.find("IN IP");
-            if (a != std::string::npos) {
-                size_t b = v.find(' ', a + 3);
-                std::string addr = b == std::string::npos ? "" : v.substr(b + 1);
-                const size_t sl = addr.find('/');
-                if (sl != std::string::npos) addr.resize(sl);
-                if (cur) cur->address = addr; else o.address = addr;
-            }
-        } else if (k == 'm') {
-            SdpMedia m;
-            char type[32] = {}, proto[32] = {};
-            int port = 0, used = 0;
-            if (sscanf(v.c_str(), "%31s %d%n", type, &port, &used) >= 2) {
-                m.type = type; m.port = port;
-                size_t p2 = (size_t)used;
-                while (p2 < v.size() && v[p2] == ' ') p2++;
-                size_t q = v.find(' ', p2);
-                m.proto = v.substr(p2, q == std::string::npos ? std::string::npos : q - p2);
-                while (q != std::string::npos && q < v.size()) { while (q < v.size() && v[q] == ' ') q++; if (q >= v.size()) break; m.payloadTypes.push_back(atoi(v.c_str() + q)); q = v.find(' ', q); }
-                o.media.push_back(m);
-                cur = &o.media.back();
-            }
-        } else if (k == 'a' && cur) {
-            if (v.rfind("rtpmap:", 0) == 0) { const int pt = atoi(v.c_str() + 7); const size_t sp = v.find(' '); if (sp != std::string::npos) cur->rtpmap[pt] = v.substr(sp + 1); }
-            else if (v.rfind("control:", 0) == 0) cur->control = v.substr(8);
-        }
-    }
-    return any && !o.name.empty();
+static bool isTransport(const uint8_t* p, size_t n) {
+    if (n < 188 || n % 188) return false;
+    for (size_t i = 0; i < n; i += 188) if (p[i] != 0x47) return false;
+    return true;
 }
 
 bool IpMedia::udp(const IpInfo& info, const uint8_t* p, size_t n, double now, size_t& tsOffset) {
     tsOffset = 0;
-    if (n == 0) return false;
-    char key[96];
-    snprintf(key, sizeof key, "%s:%d", addrString(info.dst, false).c_str(), info.dport);
-    // SAP announcements: 224.2.127.254:9875 (and ff0e::2:7ffe)
-    if (info.dport == 9875 && n > 8) {
-        const uint8_t b0 = p[0];
-        const bool v6 = (b0 & 0x10) != 0, del = (b0 & 0x04) != 0, enc = (b0 & 0x02) != 0, comp = (b0 & 0x01) != 0;
-        size_t i = 4 + (v6 ? 16 : 4) + (size_t)p[1] * 4;
-        if (!del && !enc && !comp && i < n) {
-            std::string text((const char*)p + i, n - i);
-            if (text.rfind("v=", 0) != 0) { const size_t z = text.find('\0'); if (z != std::string::npos) text = text.substr(z + 1); }   // the payload type string
-            SdpSession s;
-            if (parseSdp(text, s)) {
-                const std::string id = s.origin + "|" + s.name;
-                SdpSession& e = sdp_[id];
-                const uint64_t seen = e.seen + 1;
-                e = s; e.seen = seen; e.source = addrString(info.src, false);
-                if (sdp_.size() > 512) sdp_.erase(sdp_.begin());
-            }
+    const std::string dst = addrString(info.dst, info.v6), key = dst + " " + std::to_string(info.dport);
+    std::string kind;
+    bool ts = false;
+    int type = -1, seq = -1;
+    uint32_t ssrc = 0;
+    if (info.dport == 9875 && n >= 8 && (p[0] >> 5) == 1 && !(p[0] & 3)) {          // SAP, neither encrypted nor compressed
+        size_t at = 4 + ((p[0] & 0x10) ? 16u : 4u) + 4u * p[1];
+        if (at >= n) return false;
+        if (n - at < 3 || memcmp(p + at, "v=0", 3) != 0) {                          // a payload type string comes first
+            while (at < n && p[at]) at++;
+            at++;
         }
-        F& f = flows_[key];
-        f.f.dst = addrString(info.dst, false); f.f.src = addrString(info.src, false); f.f.port = info.dport; f.f.kind = "SAP";
-        f.f.packets++; f.f.bytes += n;
-        return false;
+        SdpSession s;
+        if (at >= n || !parseSdp(std::string(p + at, p + n), s)) return false;
+        if (p[0] & 0x04) announced_.erase(s.origin);                                // deletion
+        else if (announced_.size() < 64 || announced_.count(s.origin)) {
+            s.source = addrString(info.src, info.v6);
+            s.seen = announced_[s.origin].seen + 1;
+            announced_[s.origin] = s;
+        }
+        kind = "SAP";
+    } else if (isTransport(p, n)) {
+        kind = "MPEG-TS";
+        ts = true;
+    } else if (n >= 12 && (p[0] >> 6) == 2 && ((p[1] & 0x7F) < 72 || (p[1] & 0x7F) > 76)) {
+        size_t at = 12 + 4u * (p[0] & 15);
+        if ((p[0] & 0x10) && at + 4 <= n) at += 4 + 4u * be16(p + at + 2);
+        if (at >= n) return false;
+        type = p[1] & 0x7F;
+        seq = (int)be16(p + 2);
+        ssrc = (uint32_t)be16(p + 8) << 16 | be16(p + 10);
+        ts = isTransport(p + at, n - at);
+        if (ts) tsOffset = at;
+        kind = ts ? "RTP MPEG-TS" : "RTP";
+    } else return false;
+    if (tracks_.size() >= 256 && !tracks_.count(key)) return ts;
+    Track& t = tracks_[key];
+    MediaFlow& f = t.flow;
+    if (f.kind != kind || f.ssrc != ssrc) {
+        t = Track();
+        t.first = now;
+        f.dst = dst;
+        f.port = info.dport;
+        f.kind = kind;
+        f.ssrc = ssrc;
     }
-    if (flows_.size() > 512 && !flows_.count(key)) return false;
-    F& f = flows_[key];
-    f.f.dst = addrString(info.dst, false); f.f.src = addrString(info.src, false); f.f.port = info.dport;
-    f.f.packets++; f.f.bytes += n;
-    if (f.t0 == 0) { f.t0 = now; f.winT = now; }
-    f.tLast = now;
-    f.bytesWin += n;
-    if (now - f.winT >= 2.0) { f.f.kbps = (double)f.bytesWin * 8 / 1000 / (now - f.winT); f.bytesWin = 0; f.winT = now; }
-    // MPEG-TS: whole transport packets, sync byte every 188 bytes
-    auto tsAt = [&](size_t off) {
-        if (n < off + 188 || (n - off) % 188 != 0) return false;
-        for (size_t k = off; k < n; k += 188) if (p[k] != 0x47) return false;
-        return true;
-    };
-    if (tsAt(0)) { f.f.kind = "MPEG-TS"; f.f.codec = "MPEG-TS"; tsOffset = 0; return true; }
-    if (n >= 12 && (p[0] >> 6) == 2) {   // RTP
-        const size_t cc = p[0] & 15;
-        size_t off = 12 + cc * 4;
-        if ((p[0] & 0x10) && n >= off + 4) off += 4 + (size_t)(p[off + 2] << 8 | p[off + 3]) * 4;   // header extension
-        const int pt = p[1] & 0x7F;
-        const uint16_t seq = (uint16_t)(p[2] << 8 | p[3]);
-        const uint32_t ssrc = (uint32_t)p[8] << 24 | (uint32_t)p[9] << 16 | (uint32_t)p[10] << 8 | p[11];
-        if (f.haveSeq) {
-            const uint16_t d = (uint16_t)(seq - f.lastSeq);
-            if (d == 1) f.goodSeq++;
-            else if (d > 1 && d < 1000) { f.f.lost += (uint64_t)d - 1; f.goodSeq++; }
-            else if (d != 0) f.goodSeq = 0;
-        }
-        f.lastSeq = seq; f.haveSeq = true;
-        if (f.goodSeq >= 4 && off <= n) {
-            f.f.kind = pt == 33 ? "RTP MPEG-TS" : "RTP";
-            f.f.payloadType = pt; f.f.ssrc = ssrc;
-            f.f.codec = rtpPayloadName(pt);
-            if (pt == 33 && tsAt(off)) { tsOffset = off; return true; }
-        }
+    f.src = addrString(info.src, info.v6);
+    f.payloadType = type;
+    f.packets++;
+    f.bytes += n;
+    t.last = now;
+    if (seq >= 0) {
+        const int gap = t.nextSeq < 0 ? -1 : (seq - t.nextSeq) & 0xFFFF;
+        if (gap == 0) t.inOrder++;
+        else if (gap > 0 && gap < 1000) f.lost += (uint64_t)gap;
+        t.nextSeq = (seq + 1) & 0xFFFF;
     }
-    return false;
+    return ts;
 }
 
 std::vector<MediaFlow> IpMedia::flows() const {
-    std::vector<MediaFlow> v;
-    for (const auto& kv : flows_) {
-        MediaFlow m = kv.second.f;
-        if (m.kind.empty()) continue;
-        // a dynamic payload type named by an announcement
-        if (m.payloadType >= 96) for (const auto& s : sdp_) for (const auto& md : s.second.media) {
-            auto it = md.rtpmap.find(m.payloadType);
-            if ((md.address.empty() ? s.second.address : md.address) == m.dst && md.port == m.port && it != md.rtpmap.end()) m.codec = it->second;
-        }
-        v.push_back(m);
+    std::vector<MediaFlow> out;
+    for (const auto& kv : tracks_) {
+        const Track& t = kv.second;
+        MediaFlow f = t.flow;
+        if (f.kind == "RTP" && t.inOrder < 2) continue;      // two header bits alone do not make a stream RTP
+        if (t.last > t.first) f.kbps = (double)f.bytes * 8.0 / (t.last - t.first) / 1000.0;
+        if (f.payloadType >= 0) f.codec = rtpPayloadName(f.payloadType);
+        for (const auto& a : announced_)
+            for (const SdpMedia& m : a.second.media) {
+                const auto name = m.rtpmap.find(f.payloadType);
+                if (m.port == f.port && (m.address.empty() ? a.second.address : m.address) == f.dst && name != m.rtpmap.end()) f.codec = name->second;
+            }
+        out.push_back(std::move(f));
     }
-    std::sort(v.begin(), v.end(), [](const MediaFlow& a, const MediaFlow& b) { return a.bytes > b.bytes; });
-    return v;
+    return out;
 }
 
 std::vector<SdpSession> IpMedia::sessions() const {
-    std::vector<SdpSession> v;
-    for (const auto& kv : sdp_) v.push_back(kv.second);
-    return v;
+    std::vector<SdpSession> out;
+    for (const auto& a : announced_) out.push_back(a.second);
+    return out;
 }
 
-// ---------------------------------------------------------------- statistics, PCAP, sink
+// ---------------------------------------------------------------- counts and capture
 
 bool FlowKey::operator<(const FlowKey& o) const {
-    if (v6 != o.v6) return v6 < o.v6;
-    if (src != o.src) return src < o.src;
-    if (dst != o.dst) return dst < o.dst;
-    if (protocol != o.protocol) return protocol < o.protocol;
-    if (sport != o.sport) return sport < o.sport;
-    return dport < o.dport;
+    return std::tie(v6, protocol, sport, dport, src, dst) < std::tie(o.v6, o.protocol, o.sport, o.dport, o.src, o.dst);
 }
 
-static const size_t kMaxFlows = 4096;
-
 void IpStats::add(const IpInfo& p, int udpOk) {
-    packets++; bytes += p.len;
-    if (p.v6) ipv6++; else ipv4++;
+    packets++;
+    bytes += p.len;
+    (p.v6 ? ipv6 : ipv4)++;
     protocols[p.protocol]++;
-    if (p.hasPorts) {
-        if (p.protocol == kProtoUdp && udpPorts.size() < 8192) udpPorts[p.dport]++;
-        else if (p.protocol == kProtoTcp && tcpPorts.size() < 8192) tcpPorts[p.dport]++;
-    }
-    FlowKey k;
-    k.v6 = p.v6; k.src = p.src; k.dst = p.dst; k.protocol = p.protocol; k.sport = p.hasPorts ? p.sport : 0; k.dport = p.hasPorts ? p.dport : 0;
-    if (flows_.size() >= kMaxFlows && !flows_.count(k)) {   // make room: drop the smallest quarter
-        std::vector<uint64_t> sz;
-        for (const auto& f : flows_) sz.push_back(f.second.bytes);
-        std::sort(sz.begin(), sz.end());
-        const uint64_t cut = sz[sz.size() / 4];
-        for (auto it = flows_.begin(); it != flows_.end();) { if (it->second.bytes <= cut) it = flows_.erase(it); else ++it; }
-    }
-    Flow& f = flows_[k];
-    f.key = k; f.packets++; f.bytes += p.len;
-    if (udpOk >= 0) { f.udpChecked++; if (!udpOk) f.udpBad++; }
+    if (p.hasPorts) (p.protocol == kProtoUdp ? udpPorts : tcpPorts)[p.dport]++;
+    const FlowKey key{p.v6, p.protocol, p.sport, p.dport, p.src, p.dst};
+    if (flows_.size() >= 4096 && !flows_.count(key)) return;
+    Flow& f = flows_[key];
+    f.key = key;
+    f.packets++;
+    f.bytes += p.len;
+    if (udpOk >= 0) { f.udpChecked++; if (udpOk == 0) f.udpBad++; }
 }
 
 std::vector<Flow> IpStats::topFlows(size_t n) const {
-    std::vector<Flow> v;
-    for (const auto& f : flows_) v.push_back(f.second);
-    std::sort(v.begin(), v.end(), [](const Flow& a, const Flow& b) { return a.bytes > b.bytes; });
-    if (v.size() > n) v.resize(n);
-    return v;
+    std::vector<Flow> out;
+    for (const auto& kv : flows_) out.push_back(kv.second);
+    std::stable_sort(out.begin(), out.end(), [](const Flow& a, const Flow& b) { return a.bytes > b.bytes; });
+    if (out.size() > n) out.resize(n);
+    return out;
 }
 
 size_t IpStats::encryptedFlows() const {
-    size_t n = 0;
-    for (const auto& f : flows_) if (f.second.encrypted()) n++;
-    return n;
+    return (size_t)std::count_if(flows_.begin(), flows_.end(), [](const auto& kv) { return kv.second.encrypted(); });
 }
 
-bool PcapWriter::open(const std::string& p) {
+// the file is written in little-endian order whatever the host is
+static void little(Bytes& b, uint32_t v) { for (int s = 0; s < 32; s += 8) b.push_back((uint8_t)(v >> s)); }
+
+bool PcapWriter::open(const std::string& file) {
     close();
-    f_ = u8fopen(p, "wb");
-    if (!f_) return false;
-    path = p; packets = bytes = 0;
-    const wire::Bytes hdr = wire::pcapFileHeader(wire::kLinkRaw, 65535);
-    fwrite(hdr.data(), 1, hdr.size(), f_);
+    out_ = u8fopen(file, "wb");
+    if (!out_) return false;
+    path = file;
+    packets = bytes = 0;
+    Bytes h;
+    little(h, 0xA1B2C3D4u);             // microsecond timestamps
+    little(h, 2u | 4u << 16);           // version 2.4
+    little(h, 0);
+    little(h, 0);
+    little(h, 65535);                   // snapshot length
+    little(h, 101);                     // LINKTYPE_RAW
+    if (fwrite(h.data(), 1, h.size(), out_) != h.size()) { close(); return false; }
     return true;
 }
 
-void PcapWriter::close() { if (f_) { fclose(f_); f_ = nullptr; } }
+void PcapWriter::close() {
+    if (out_) fclose(out_);
+    out_ = nullptr;
+}
 
-void PcapWriter::write(double t, const uint8_t* p, size_t n) {
-    if (!f_) return;
-    const size_t stored = std::min<size_t>(n, 65535);
-    wire::Bytes rec;
-    wire::appendPcapRecord(rec, (int64_t)(t * 1e6), p, stored);
-    rec[12] = (uint8_t)n; rec[13] = (uint8_t)(n >> 8); rec[14] = (uint8_t)(n >> 16); rec[15] = (uint8_t)(n >> 24);   // the original length, when cut
-    fwrite(rec.data(), 1, rec.size(), f_);
-    packets++; bytes += n;
+void PcapWriter::write(double unixSeconds, const uint8_t* p, size_t n) {
+    if (!out_) return;
+    const double t = std::max(0.0, unixSeconds), whole = std::floor(t);
+    const size_t kept = std::min<size_t>(n, 65535);
+    Bytes h;
+    little(h, (uint32_t)whole);
+    little(h, std::min<uint32_t>(999999, (uint32_t)((t - whole) * 1e6)));
+    little(h, (uint32_t)kept);
+    little(h, (uint32_t)n);
+    if (fwrite(h.data(), 1, h.size(), out_) != h.size() || fwrite(p, 1, kept, out_) != kept) { close(); return; }
+    packets++;
+    bytes += kept;
 }
 
 void IpSink::push(const uint8_t* ip, size_t n, double now) {
     IpInfo info;
-    if (!parseIp(ip, n, info)) return;
-    std::vector<uint8_t> whole;
-    if (!frag.push(ip, info, whole)) return;
-    IpInfo wi = info;
-    if (whole.size() != info.len || memcmp(whole.data(), ip, info.len) != 0) { if (!parseIp(whole.data(), whole.size(), wi)) return; }
-    stats.add(wi, udpChecksumOk(whole.data(), wi));
-    if (onUdp && wi.protocol == kProtoUdp && !wi.v6) {
-        const size_t ihl = (size_t)(whole[0] & 0x0F) * 4;
-        if (((whole[6] << 8 | whole[7]) & 0x3FFF) == 0 && wi.len >= ihl + 8) {
-            const size_t ulen = (size_t)(whole[ihl + 4] << 8 | whole[ihl + 5]);
-            const size_t avail = wi.len - ihl - 8;
-            onUdp(wi, whole.data(), whole.data() + ihl + 8, std::min(avail, ulen >= 8 ? ulen - 8 : avail), now);
-        }
-    }
-    if (pcap.isOpen()) pcap.write(now, whole.data(), wi.len);
-    if (wire::on(wire::DvbIp)) wire::Hub::get().publish(wire::DvbIp, whole.data(), wi.len);
+    Bytes whole;
+    if (!parseIp(ip, n, info) || !frag.push(ip, info, whole) || !parseIp(whole.data(), whole.size(), info)) return;
+    stats.add(info, udpChecksumOk(whole.data(), info));
+    pcap.write(now, whole.data(), info.len);
+    if (!onUdp || info.protocol != kProtoUdp) return;
+    const size_t at = transportOffset(whole.data(), info.len, nullptr);
+    if (at + 8 > info.len) return;
+    const size_t len = be16(&whole[at + 4]);
+    if (len < 8 || at + len > info.len) return;
+    onUdp(info, whole.data(), whole.data() + at + 8, len - 8, now);
 }
 
 } // namespace dvbsip

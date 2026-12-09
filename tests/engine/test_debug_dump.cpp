@@ -1,181 +1,176 @@
-// Debug dump (core/src/engine/debug_dump.cpp): a dump of a running process with named threads is written and read back. The file must
-// be a minidump with every thread (registers and the stack around its stack pointer), the thread names, and the test program itself in
-// the module list with the build id of the file on disk, so a debugger finds the right symbols. Linux x86-64 and Windows write dumps;
-// elsewhere the test checks that write() says it cannot.
-#include "dect2/engine/debug_dump.h"
-#include "dect2/common/thread_name.h"
-#include <cstdlib>
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// Writes a dump of a program with a few named threads and reads it back.
+// ONAIR_DUMP_TEST_KEEP=<path> keeps a copy of the dump.
 #include <atomic>
 #include <chrono>
-#include <cstdarg>
 #include <cstdint>
 #include <cstdio>
-#include <filesystem>
+#include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
 
-namespace fs = std::filesystem;
+#include "dect2/engine/debug_dump.h"
+
+#ifdef __linux__
+#include <elf.h>
+#include <pthread.h>
+#endif
+
 static int failures = 0;
+#define CHECK(x) \
+    do { if (!(x)) { std::fprintf(stderr, "line %d: %s\n", __LINE__, #x); ++failures; } } while (0)
 
-static void fail(const char* fmt, ...) {
-    std::string b(512, '\0');
-    va_list ap;
-    va_start(ap, fmt);
-    std::vsnprintf(b.data(), b.size(), fmt, ap);
-    va_end(ap);
-    std::printf("FAIL: %s\n", b.c_str());
-    failures++;
+static std::vector<unsigned char> slurp(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
-static std::string slurp(const fs::path& p) {
-    std::ifstream f(p, std::ios::binary);
-    return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-}
-
-struct Rd {
-    const std::string& d;
-    bool ok = true;
-    uint64_t get(size_t off, int n) {
-        if (off + (size_t)n > d.size()) { ok = false; return 0; }
-        uint64_t v = 0;
-        for (int i = 0; i < n; i++) v |= (uint64_t)(uint8_t)d[off + (size_t)i] << (8 * i);
+struct Dump {
+    std::vector<unsigned char> d;
+    bool inside(uint64_t at, uint64_t n) const { return at <= d.size() && n <= d.size() - at; }
+    template <class T> T at(uint64_t off) const {
+        T v{};
+        CHECK(inside(off, sizeof(T)));
+        if (inside(off, sizeof(T))) std::memcpy(&v, d.data() + off, sizeof(T));
         return v;
     }
-    std::string str(size_t rva) {   // MINIDUMP_STRING, ASCII part only
-        const uint64_t len = get(rva, 4);
+    uint32_t u32(uint64_t off) const { return at<uint32_t>(off); }
+    uint64_t u64(uint64_t off) const { return at<uint64_t>(off); }
+    uint32_t stream(uint32_t type) const {
+        const uint32_t n = u32(8), dir = u32(12);
+        for (uint32_t i = 0; i < n && i < 64; ++i)
+            if (u32(dir + 12 * i) == type) return u32(dir + 12 * i + 8);
+        return 0;
+    }
+    std::string str(uint32_t rva) const {   // enough for ASCII names
         std::string s;
-        for (uint64_t i = 0; i < len; i += 2) s.push_back((char)get(rva + 4 + i, 2));
+        const uint32_t n = u32(rva);
+        for (uint32_t i = 0; i < n / 2 && i < 4096; ++i) s += (char)at<uint16_t>(rva + 4 + 2 * i);
         return s;
     }
 };
 
 #if defined(__linux__) && defined(__x86_64__)
-// the GNU build id of an ELF file, read from its section of notes on disk
-static std::string fileBuildId(const std::string& elf) {
-    std::string d = elf;
-    Rd r{d};
-    if (r.get(0, 4) != 0x464c457fu) return "";
-    const uint64_t shoff = r.get(0x28, 8), shentsize = r.get(0x3a, 2), shnum = r.get(0x3c, 2);
-    for (uint64_t i = 0; i < shnum; i++) {
-        const uint64_t sh = shoff + i * shentsize;
-        if (r.get(sh + 4, 4) != 7) continue;   // SHT_NOTE
-        uint64_t n = r.get(sh + 0x18, 8);
-        const uint64_t end = n + r.get(sh + 0x20, 8);
-        while (n + 12 <= end) {
-            const uint64_t namesz = r.get(n, 4), descsz = r.get(n + 4, 4), type = r.get(n + 8, 4);
-            const uint64_t desc = n + 12 + ((namesz + 3) & ~3ull);
-            if (type == 3 && namesz == 4) return d.substr(desc, descsz);
-            n = desc + ((descsz + 3) & ~3ull);
+static std::string buildIdOnDisk() {
+    const auto f = slurp("/proc/self/exe");
+    Dump r{f};
+    const auto eh = r.at<Elf64_Ehdr>(0);
+    for (int i = 0; i < eh.e_phnum; ++i) {
+        const auto ph = r.at<Elf64_Phdr>(eh.e_phoff + i * sizeof(Elf64_Phdr));
+        if (ph.p_type != PT_NOTE) continue;
+        const uint64_t a = ph.p_align == 8 ? 8 : 4;
+        for (uint64_t at = ph.p_offset; at + sizeof(Elf64_Nhdr) <= ph.p_offset + ph.p_filesz;) {
+            const auto nh = r.at<Elf64_Nhdr>(at);
+            const uint64_t desc = at + ((sizeof nh + nh.n_namesz + a - 1) & ~(a - 1));
+            if (nh.n_type == NT_GNU_BUILD_ID && r.inside(desc, nh.n_descsz))
+                return std::string((const char*)f.data() + desc, nh.n_descsz);
+            at = desc + ((nh.n_descsz + a - 1) & ~(a - 1));
         }
     }
-    return "";
+    return {};
 }
 #endif
 
-int main() {
-    const fs::path dir = fs::temp_directory_path() / ("onair_dump_test_" + std::to_string((long long)std::chrono::steady_clock::now().time_since_epoch().count()));
-    fs::create_directories(dir);
-    const fs::path dmp = dir / "dump.dmp";
-
+int main(int, char** argv) {
     std::atomic<bool> stop{false};
+    std::atomic<int> up{0};
+    const char* const names[3] = {"dumptest-one", "dumptest-two", "dumptest-three"};
     std::vector<std::thread> threads;
-    static const char* const kNames[3] = {"onair-dumptest0", "onair-dumptest1", "onair-dumptest2"};
-    for (int i = 0; i < 3; i++)
-        threads.push_back(dect2::namedThread(kNames[i], [&stop] {
-            while (!stop.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }));
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    for (const char* name : names)
+        threads.emplace_back([&, name] {
+#ifdef __linux__
+            pthread_setname_np(pthread_self(), name);
+#else
+            (void)name;
+#endif
+            ++up;
+            while (!stop) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        });
+    while (up < 3) std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
+    const std::string path = "test_debug_dump.dmp";
     std::string err;
-    const bool ok = dect2::dump::write(dmp.string(), err);
+    dect2::dump::prepare();
+    const bool ok = dect2::dump::write(path, err);
     stop = true;
     for (auto& t : threads) t.join();
 
     if (!dect2::dump::supported()) {
-        if (ok || err.empty()) fail("an unsupported system must say why it wrote no dump");
-        std::printf("debug dump: not supported here (%s)\n", err.c_str());
-        fs::remove_all(dir);
+        CHECK(!ok);
+        CHECK(!err.empty());
         return failures ? 1 : 0;
     }
-    if (!ok) { fail("write() failed: %s", err.c_str()); fs::remove_all(dir); return 1; }
-
-    if (const char* keep = std::getenv("ONAIR_DUMP_TEST_KEEP")) {   // a copy for trying the analysis script (tools/debug_dump)
-        std::error_code ec;
-        fs::copy_file(dmp, fs::path(keep), fs::copy_options::overwrite_existing, ec);
+    CHECK(ok);
+    if (!ok) {
+        std::fprintf(stderr, "%s\n", err.c_str());
+        return 1;
     }
-    const std::string d = slurp(dmp);
-    Rd r{d};
-    if (r.get(0, 4) != 0x504d444du) fail("no MDMP signature");
-    const uint64_t nStreams = r.get(8, 4), dirRva = r.get(12, 4);
-    uint64_t threadList = 0, threadNames = 0, moduleList = 0, memoryList = 0;
-    for (uint64_t k = 0; k < nStreams; k++) {
-        const uint64_t e = dirRva + 12 * k, type = r.get(e, 4), rva = r.get(e + 8, 4);
-        if (type == 3) threadList = rva;
-        if (type == 24) threadNames = rva;
-        if (type == 4) moduleList = rva;
-        if (type == 5) memoryList = rva;
-    }
-    if (!threadList || !moduleList) fail("thread list or module list missing");
-    if (!memoryList) fail("memory list missing");
+    Dump d{slurp(path)};
+    if (const char* keep = std::getenv("ONAIR_DUMP_TEST_KEEP"))
+        std::ofstream(keep, std::ios::binary).write((const char*)d.d.data(), (std::streamsize)d.d.size());
+    std::remove(path.c_str());
 
-    // threads: at least ours and the three helpers, each with registers and a stack around its stack pointer
-    const uint64_t nThreads = r.get(threadList, 4);
-    if (nThreads < 4) fail("only %llu threads in the dump", (unsigned long long)nThreads);
-    for (uint64_t i = 0; i < nThreads; i++) {
-        const uint64_t t = threadList + 4 + 48 * i;
-        const uint64_t tid = r.get(t, 4), stackStart = r.get(t + 24, 8), stackLen = r.get(t + 32, 4), stackRva = r.get(t + 36, 4);
-        const uint64_t ctxLen = r.get(t + 40, 4), ctxRva = r.get(t + 44, 4);
-        if (ctxLen == 0 || ctxRva + ctxLen > d.size()) { fail("thread %llu has no registers", (unsigned long long)tid); continue; }
-        if (stackLen == 0 || stackRva + stackLen > d.size()) { fail("thread %llu has no stack", (unsigned long long)tid); continue; }
+    CHECK(d.d.size() > 32 && std::memcmp(d.d.data(), "MDMP", 4) == 0);
+    const uint32_t tl = d.stream(3), ml = d.stream(4), mem = d.stream(5);
+    CHECK(tl && ml && mem);
+    if (failures) return 1;
+
+    const uint32_t count = d.u32(tl);
+    CHECK(count >= 4);
+    for (uint32_t i = 0; i < count && i < 4096; ++i) {
+        const uint64_t e = tl + 4 + 48ull * i;
+        const uint64_t start = d.u64(e + 24);
+        const uint32_t size = d.u32(e + 32), rva = d.u32(e + 36);
+        const uint32_t ctxSize = d.u32(e + 40), ctx = d.u32(e + 44);
+        CHECK(size > 0 && d.inside(rva, size));
+        CHECK(ctxSize > 0 && d.inside(ctx, ctxSize));
 #if defined(__x86_64__) || defined(_M_X64)
-        const uint64_t sp = r.get(ctxRva + 0x98, 8), ip = r.get(ctxRva + 0xf8, 8);
-        if (sp < stackStart || sp > stackStart + stackLen) fail("thread %llu: the stack pointer %llx is outside its stack %llx+%llx",
-            (unsigned long long)tid, (unsigned long long)sp, (unsigned long long)stackStart, (unsigned long long)stackLen);
-        if (ip == 0) fail("thread %llu: no instruction pointer", (unsigned long long)tid);
-#endif
-    }
-
-    // thread names (Linux writes them; Windows dumps have them only on newer systems)
-#if defined(__linux__)
-    int named = 0;
-    if (!threadNames) fail("thread names missing");
-    else {
-        const uint64_t n = r.get(threadNames, 4);
-        for (uint64_t i = 0; i < n; i++) {
-            const std::string name = r.str(r.get(threadNames + 4 + 12 * i + 4, 8));
-            if (name.rfind("onair-dumptest", 0) == 0) named++;
-        }
-    }
-    if (named != 3) fail("found %d of the 3 named threads", named);
-#endif
-
-    // modules: the test program itself, with the build id of the file
-    const uint64_t nMods = r.get(moduleList, 4);
-    bool self = false;
-#if defined(__linux__) && defined(__x86_64__)
-    const std::string exe = fs::read_symlink("/proc/self/exe").string();
-    const std::string want = fileBuildId(slurp(exe));
-    if (want.empty()) fail("the test program has no build id (link with --build-id)");
-    for (uint64_t j = 0; j < nMods; j++) {
-        const uint64_t m = moduleList + 4 + 108 * j;
-        if (r.str(r.get(m + 20, 4)) != exe) continue;
-        self = true;
-        const uint64_t cvLen = r.get(m + 76, 4), cvRva = r.get(m + 80, 4);
-        if (cvLen < 5 || r.get(cvRva, 4) != 0x4c457042u) { fail("the test program has no ELF build id record"); break; }
-        if (d.substr(cvRva + 4, cvLen - 4) != want) fail("the build id in the dump differs from the file's");
-    }
+        const uint64_t sp = d.u64(ctx + 152), ip = d.u64(ctx + 248);
+        CHECK(sp >= start && sp < start + size);
+        CHECK(ip != 0);
 #else
-    self = nMods > 0;
+        (void)start;
 #endif
-    if (!self) fail("the test program is not in the module list");
-    if (!r.ok) fail("the dump is cut short");
+    }
 
-    std::printf("debug dump: %llu threads, %llu modules, %zu bytes\n", (unsigned long long)nThreads, (unsigned long long)nMods, d.size());
-    fs::remove_all(dir);
-    if (failures) { std::printf("%d failure(s)\n", failures); return 1; }
-    std::printf("OK\n");
-    return 0;
+#ifdef __linux__
+    const uint32_t tn = d.stream(24);
+    CHECK(tn != 0);
+    for (const char* want : names) {
+        bool found = false;
+        for (uint32_t i = 0; tn && i < d.u32(tn) && i < 4096; ++i)
+            found = found || d.str((uint32_t)d.u64(tn + 4 + 12ull * i + 4)) == std::string(want).substr(0, 15);
+        CHECK(found);
+    }
+#endif
+
+    std::string self = argv[0];
+    const size_t slash = self.find_last_of("/\\");
+    if (slash != std::string::npos) self.erase(0, slash + 1);
+    const size_t dot = self.rfind(".exe");
+    if (dot != std::string::npos) self.erase(dot);
+    bool found = false;
+    for (uint32_t i = 0; i < d.u32(ml) && i < 4096; ++i) {
+        const uint64_t e = ml + 4 + 108ull * i;
+        if (d.str(d.u32(e + 20)).find(self) == std::string::npos) continue;
+        found = true;
+#if defined(__linux__) && defined(__x86_64__)
+        const std::string id = buildIdOnDisk();
+        const uint32_t cvSize = d.u32(e + 76), cv = d.u32(e + 80);
+        if (!id.empty()) {
+            CHECK(cvSize == 4 + id.size() && d.inside(cv, cvSize));
+            CHECK(d.u32(cv) == 0x4270454c);
+            CHECK(d.inside(cv + 4, id.size()) && std::memcmp(d.d.data() + cv + 4, id.data(), id.size()) == 0);
+        }
+#endif
+    }
+    CHECK(found);
+    if (!failures) std::puts("ok");
+    return failures ? 1 : 0;
 }

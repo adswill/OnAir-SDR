@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // DAB / DAB+ audio: superframe assembly (Reed-Solomon, firecode, access units) and decoding with FFmpeg.
+#include "dect2/common/file_done.h"
 #include "dect2/common/u8file.h"
 #include "dect2/codec/codec_paths.h"
 #include "dect2/dab/dab.h"
@@ -268,8 +269,11 @@ struct DabAudio::Impl {
             avformat_free_context(rec.oc);
             rec.oc = nullptr;
         }
+        const bool audio = rec.active && !rec.path.empty(), log = rec.log != nullptr;
         if (rec.f) { std::fclose(rec.f); rec.f = nullptr; }
         if (rec.log) { std::fclose(rec.log); rec.log = nullptr; }
+        if (audio) dect2::filedone::done(rec.path, "audio");
+        if (log) dect2::filedone::done(rec.path.substr(0, rec.path.rfind('.')) + ".txt", "log");
         rec.active = false;
         rec.muxOpen = false;
     }

@@ -119,7 +119,7 @@ Shadowman	-	bug report	Found the squawk JSON bug	ADS-B	discord
 Jamiar	-	bug report	Squelch recording bug, with a test clip	area:Interface	discord
 Mikki / YRPÄ	-	bug report	LTE band 31	Cell towers	discord
 Arclamp (CasualArclamp)	https://github.com/CasualArclamp	idea	DecSAT, a satellite receiver: its published description of PCM/PSK/PM satellite beacons (bi-phase data on a subcarrier, IRIG 106 and CCSDS sync words, the minor frame counter) identified the format of the recorded beacon, and its table of published Ku-band beacons served the first satellite estimate; reference for the DVB-S work	TV sat beacon decoder	commit:cc7a56e1, commit:e235347b
-Arclamp (CasualArclamp)	https://github.com/CasualArclamp	pull request	DecSAT's GSE and IP crates and its MPE extractor (GSE variants and their automatic choice, vendor CRC trailer, IP validation, fragments, flow statistics, PCAP, MPE) ported to C++ for IP data over DVB-S/S2; allowed by the author	DVB-S/S2	commit:a38b6ecd
+Arclamp (CasualArclamp)	https://github.com/CasualArclamp	pull request	DecSAT's GSE and IP crates and its MPE extractor (GSE variants and their automatic choice, vendor CRC trailer, IP validation, fragments, flow statistics, PCAP, MPE) ported to C++ as the first version of IP data over DVB-S/S2, allowed by the author; since written anew from the specifications	DVB-S/S2	commit:a38b6ecd
 Topol (Pawel Topolski), in collaboration with AI	-	pull request	Icom IC-R8600 I/Q: a working macOS SoapySDR module and FX2 loader (MIT), the base of the native OnAir driver	area:Radios	email
 peterdewitte	https://github.com/peterdewitte	pull request	Digital video generator tool	area:Tools	#343
 peterdewitte	https://github.com/peterdewitte	pull request	Windows cameras opened by name and listed through DirectShow	area:Video input	#346
@@ -136,3 +136,28 @@ bellx2	https://github.com/bellx2	pull request	RTL-SDR on macOS: reading and conv
 DME-3	https://github.com/DME-3	pull request	Mode Builder: binary FSK acquisition stays centred for near-zero lead-ins	Mode Builder	#461, #460
 BI8SYN	https://github.com/BI8SYN	pull request	Chinese UI fonts cut to a small size and made consistent on all desktop platforms	area:Languages	#437
 Maciej Malinowski (webglobepl)	https://github.com/webglobepl	pull request	Separate frequency step arrows from digit editing	area:Interface	#706
+BG2GGF	https://github.com/BG2GGF	translation	Simplified Chinese localisation of the interface and its upkeep	area:Languages	#558, #731, #752, #849, #852
+BrunoKlu	https://github.com/BrunoKlu	pull request	Inmarsat: satellite naming, receivers on the shared thread pool, carrier width	Inmarsat-C; Inmarsat Aero	#413, #415, #416
+BrunoKlu	https://github.com/BrunoKlu	pull request	HydraSDR RFOne native driver	area:Radios	#417
+Curium-3391	https://github.com/Curium-3391	fix	Stable layout of the FM live status readout	FM	#366
+datosg	https://github.com/datosg	pull request	Tektronix RSA306, Signal Hound and IQ stream receivers; Spectran V6 ECO fixes	area:Radios	#538, #557, #728, #766
+drmpeg	https://github.com/drmpeg	fix	No lost samples on USRP B2xx radios	area:Radios	#208
+Felbs	https://github.com/Felbs	pull request	ATSC 3.0 reception: channel estimate, LDPC, service handling, MMTP, captions and programme guide	ATSC 3.0	#556, #573, #690, #695, #698
+Felbs	https://github.com/Felbs	pull request	GNSS carrier smoothing; hardware video decoding on Linux	GNSS; ATSC 3.0	#552
+gfdfdxc	https://github.com/gfdfdxc	fix	DTMB counter overflow and carrier mode; broadcast text encodings	DTMB	#509, #510, #511
+Giorgiofox	https://github.com/Giorgiofox	optimisation	TETRA carriers and slots decoded on the shared thread pool	TETRA	#680
+HamRVO	https://github.com/HamRVO	translation	Voice monitor translated into Chinese	area:Languages	#724
+jackdondy	https://github.com/jackdondy	fix	AVS+ decoder contexts reused only for matching formats	DTMB	#855
+m6c7l	https://github.com/m6c7l	pull request	Transcripts and Moonshine backend, mouse wheel actions, map grid, footer layout	area:Interface	#502, #535, #563, #580, #588
+maedula	https://github.com/maedula	pull request	SoapySDR: driver settings, text settings, CF32 samples, gain start	area:Radios	#686, #687, #688, #689
+ptmy53	https://github.com/ptmy53	translation	Turkish interface translation	area:Languages	#428
+quantum-x	https://github.com/quantum-x	fix	SDRplay RSPduo input handling and stream start	area:Radios	#193
+R0Y00	https://github.com/R0Y00	pull request	PlutoSDR native full duplex	area:Radios	#197
+rrayn	https://github.com/rrayn	pull request	Web app sound and waterfall; speech codec plug-ins in onair-server	area:Web	#653, #654, #655
+ruslanjan	https://github.com/ruslanjan	pull request	Auto gain, Auto setup, Hunt, signal identification, TETRA error rate, Windows build and packaging	TETRA; DMR	#814, #815, #818, #820, #825
+Streetblock	https://github.com/Streetblock	fix	The last LoRa block is decoded at the end of a file	LoRa (raw)	#483
+thalorex	https://github.com/thalorex	translation	Simplified Chinese catalogue completed and reviewed	area:Languages	#515, #531, #532
+vaizki	https://github.com/vaizki	pull request	Bandwidth on frequency labels; labels no longer hidden wrongly	area:Interface	#380, #388
+venglin	https://github.com/venglin	fix	MCP server and onair-server answers; HackRF sample rates	area:MCP server	#846, #847, #857, #858, #862
+vlig-alt	https://github.com/vlig-alt	pull request	DMR position decoding (LRRP, NMEA) and the radio map	DMR	#290, #305, #306, #307
+xeonliu	https://github.com/xeonliu	fix	DTMB GBK service names	DTMB	#276

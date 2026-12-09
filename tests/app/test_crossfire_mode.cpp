@@ -34,7 +34,7 @@ int main() {
     CHECK(has(modes, "crossfireTuning()") && has(modes, "case 907: return rcSummary"), "modes.cpp wiring");
     const std::string eng = readFile("core/src/engine/engine.cpp");
     CHECK(has(eng, "if (a == 907) { rxXf_.feed(x, n); return; }") && has(eng, "case 907: rxXf_.reset(); break;"), "engine feed and reset");
-    CHECK(has(readFile("core/src/engine/engine_place.cpp"), "case 907: rxXf_.configure(r); break;") && has(readFile("core/src/engine/engine_place.cpp"), "case 907: rxXf_.setSignalOffset(o);"), "engine configure and place");
+    CHECK(has(readFile("core/src/engine/engine_place.cpp"), "case 907: rxXf_.configure(r); break;") && has(readFile("core/src/engine/engine_place.cpp"), "case 907: off(rxXf_);"), "engine configure and place");
     CHECK(has(readFile("core/src/engine/engine_start.cpp"), "rxXf_.setProtocols(rclink::Crossfire);"), "only the Crossfire identifier on");
     CHECK(has(readFile("docs/MODE-NUMBERS.md"), "| TBS Crossfire | 906 | 908 | 907 | 906 |"), "numbers table");
     CHECK(has(readFile("MODES.md"), "TBS Crossfire"), "MODES.md entry");
