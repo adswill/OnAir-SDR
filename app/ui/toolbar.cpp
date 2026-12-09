@@ -626,8 +626,9 @@ void tuneListen(App& a, double mhz) {
     const bool file = !a.devices.empty() && a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && (a.devices[a.devIdx].kind == DeviceInfo::File || a.devices[a.devIdx].isAudio());
     if (a.engine.running() && !file && !a.fmMode && !a.second.drawing && !a.centreTuning) {
         const double fs = a.engine.sampleRate() > 0 ? a.engine.sampleRate() : a.tune.sampleRate;
-        const double bw = std::max(0.0, channelWidth(a).mhz) * 1e6;
-        const fmodel::ListenPlan p = fmodel::planListen(mhz * 1e6, a.engine.captureCentreHz(), fs, -bw / 2, bw / 2, a.tuningMode == 1);
+        const ChanWidth cw = channelWidth(a);
+        const double bw = std::max(0.0, cw.mhz) * 1e6, cc = cw.centreMhz * 1e6;   // a sideband box lies above / below the dial
+        const fmodel::ListenPlan p = fmodel::planListen(mhz * 1e6, a.engine.captureCentreHz(), fs, cc - bw / 2, cc + bw / 2, a.tuningMode == 1);
         if (!p.retune) { tuneDecode(a, p.vfoHz / 1e6); return; }
     }
     tuneFreq(a, mhz);

@@ -794,7 +794,8 @@ double fileCentreMhz(const App& a) {
 // file cannot retune anything); only the demodulator's offset moves, clamped so the passband stays inside the recorded span.
 void fileSetVfo(App& a, double absMhz) {
     if (!fileVfoActive(a)) { a.freqMhz = absMhz; return; }
-    const double bw = std::max(0.0, channelWidth(a).mhz) * 1e6;
+    const ChanWidth cw = channelWidth(a);
+    const double bw = std::max(0.0, cw.mhz + 2 * std::fabs(cw.centreMhz)) * 1e6;   // a sideband box is off the dial: keep its far edge inside the recording too
     const filevfo::Plan p = filevfo::plan(absMhz, fileCentreMhz(a), a.engine.sampleRate(), bw);
     a.freqMhz = p.vfoMhz;
     a.tune.centerHz = p.vfoMhz * 1e6;

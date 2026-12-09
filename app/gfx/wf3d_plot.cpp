@@ -105,9 +105,9 @@ void channelMarker(App& a, ImDrawList* dl, const w3d::State& s, const w3d::Proj&
     const float z0 = lk.depth * 0.5f, z1 = -lk.depth * 0.5f, top = lk.heightScale * 1.05f;
     auto pt = [&](float x, float y, float z, ImVec2& out) { float sx, sy, d; if (!w3d::project(p, w3d::v3(x, y, z), sx, sy, d)) return false; out = ImVec2(o.x + sx, o.y + sy); return true; };
     ImVec2 q[4];
-    const float x = u - 0.5f;
+    const float x = u - 0.5f, xBox = x + (fspan > 0 ? (float)(cw.centreMhz / fspan) : 0.f);   // the dial line; the box centre (a sideband box lies off the dial)
     if (hw > 0) {   // the band on the floor
-        const float xa = std::max(-0.5f, x - hw), xb = std::min(0.5f, x + hw);
+        const float xa = std::max(-0.5f, xBox - hw), xb = std::min(0.5f, xBox + hw);
         if (pt(xa, 0, z0, q[0]) && pt(xb, 0, z0, q[1]) && pt(xb, 0, z1, q[2]) && pt(xa, 0, z1, q[3])) dl->AddQuadFilled(q[0], q[1], q[2], q[3], IM_COL32(255, 80, 80, 40));
     }
     if (pt(x, 0, z0, q[0]) && pt(x, top, z0, q[1]) && pt(x, top, z1, q[2]) && pt(x, 0, z1, q[3])) {

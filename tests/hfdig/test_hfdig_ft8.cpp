@@ -185,6 +185,39 @@ int main() {
         if (c != 2) CHECK(ok == (int)ftxTestStations(M).size(), "receiver %+.0f Hz: %d", off, ok);
         else CHECK(ft.decodes.empty(), "I/Q swapped: %d decodes", (int)ft.decodes.size());
     }
+    // the blue box is dial .. dial + 3 kHz (upper sideband): stations anywhere across the whole box (audio 200 .. 2900 Hz) with a small dial
+    // error must decode through the receiver; the audio is real, so it feeds the receiver as I with Q = 0 (the lower image is rejected)
+    for (int c = 0; c < 2; c++) {
+        const double rate = 250000, err = c == 0 ? 40.0 : -35.0;
+        const double hzAt[] = {200, 700, 1250, 1900, 2550, 2900};
+        std::vector<std::string> msgs;
+        for (const auto& s : ftxTestStations(M)) msgs.push_back(s.msg);
+        const int n = (int)std::min<size_t>(msgs.size(), 6);
+        std::vector<float> au((size_t)(rate * 19), 0.f);
+        for (int k = 0; k < n; k++) ftxAddTransmission(M, msgs[(size_t)k], hzAt[k], ftxtest::ampFor(5), rate, 0.5, false, au);
+        std::vector<cf32> iq(au.size());
+        for (size_t i = 0; i < au.size(); i++) iq[i] = cf32((float)au[i], 0.f);
+        impair::shift(iq, -hfdigTuning().tuneOffsetHz + err, rate);
+        HfdigReceiver rx;
+        rx.configure(rate);
+        rx.setSignalOffset(-hfdigTuning().tuneOffsetHz);
+        rx.setSilent(true);
+        for (int m = 0; m < kFtxModes; m++) rx.ftx().setEnabled(m, m == M);
+        rx.ftx().setStartTime(kT0);
+        rx.reset();
+        for (size_t i = 0; i < iq.size(); i += 65536) rx.feed(&iq[i], std::min<size_t>(65536, iq.size() - i));
+        rx.ftx().waitIdle();
+        HfdigFtxTelemetry ft;
+        rx.ftx().telemetry(ft);
+        int ok = 0;
+        for (int k = 0; k < n; k++) {
+            const FtxDecode* x = find(ft.decodes, msgs[(size_t)k]);
+            if (x && std::fabs(x->hz - (hzAt[k] + err)) < 3.0) ok++;
+            else printf("  across the box: %s at %.0f Hz not decoded\n", msgs[(size_t)k].c_str(), hzAt[k]);
+        }
+        printf("stations across the box, dial %+.0f Hz: %d of %d\n", err, ok, n);
+        CHECK(n >= 5 && ok == n, "across the box %+.0f Hz: %d of %d", err, ok, n);
+    }
     printf("%.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     printf("%s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;
