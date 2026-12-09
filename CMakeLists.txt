@@ -383,8 +383,6 @@ if(ONAIR_RUST_RING)
   target_compile_definitions(dect2core PUBLIC DECT2_RUST_RING)   # ring.h is included by the app and the tests too: every user must see the same IqRing
 endif()
 onair_rust_use(dect2core)   # links the Rust library onair_rs
-file(GLOB DECT2_SKYWAVE_SRC CONFIGURE_DEPENDS core/src/skywave/*.cpp)
-target_sources(dect2core PRIVATE ${DECT2_SKYWAVE_SRC})
 target_sources(dect2core PRIVATE core/src/engine/modes.cpp core/src/engine/rate_choice.cpp core/src/geo/passes.cpp core/src/geo/sat_plan.cpp core/src/dsp/imgproc.cpp core/src/dsp/wxstudio.cpp core/src/dsp/wx_vectors.cpp core/src/engine/sig_ident.cpp core/src/geo/maidenhead.cpp core/src/geo/maplayers.cpp core/src/geo/tilecache.cpp core/src/mesh/mesh_report.cpp core/src/df/df.cpp core/src/df/source.cpp core/src/df/position.cpp core/src/df/rfcam.cpp core/src/df/group.cpp core/src/df/rtl_group.cpp core/src/geo/pass_sched.cpp core/src/geo/doppler_fit.cpp core/src/geo/wx_overlay.cpp core/src/engine/sig_known.cpp core/src/engine/sig_known_gen.cpp core/src/radar/passive.cpp core/src/rfi/rfi.cpp core/src/map/contact_graph.cpp)
 target_sources(dect2core PRIVATE core/src/engine/modes.cpp core/src/engine/rate_choice.cpp core/src/geo/passes.cpp core/src/geo/sat_plan.cpp core/src/dsp/imgproc.cpp core/src/dsp/wxstudio.cpp core/src/dsp/wx_vectors.cpp core/src/engine/sig_ident.cpp core/src/geo/maidenhead.cpp core/src/geo/maplayers.cpp core/src/geo/tilecache.cpp core/src/mesh/mesh_report.cpp core/src/df/df.cpp core/src/df/source.cpp core/src/df/position.cpp core/src/df/rfcam.cpp core/src/df/group.cpp core/src/df/rtl_group.cpp core/src/geo/pass_sched.cpp core/src/geo/doppler_fit.cpp core/src/geo/wx_overlay.cpp core/src/engine/sig_known.cpp core/src/radar/passive.cpp core/src/rfi/rfi.cpp core/src/map/contact_graph.cpp)
 target_sources(dect2core PRIVATE core/src/fm/fm_tmc_db.cpp core/src/rfi/display_emission.cpp)   # RDS-TMC user tables and log (tmc_db.h), display / HDMI emission (display_emission.h)
@@ -1249,34 +1247,6 @@ if(DECT2_BUILD_APP)
   target_link_libraries(test_text_select PRIVATE imgui)
   add_test(NAME text_select COMMAND test_text_select)
   add_executable(dect2 ${APP_SOURCES})
-  file(GLOB DECT2_SKYWAVE_APP_SRC CONFIGURE_DEPENDS app/skywave/*.cpp)
-  target_sources(dect2 PRIVATE ${DECT2_SKYWAVE_APP_SRC})
-  # The Skywave engine (a Rust program from its own project), built and put next to the app when its folder is given.
-  # SKYWAVE_DEFAULT_SERVER in the environment of the build reaches cargo as it is; no address is kept here.
-  set(ONAIR_SKYWAVE_DIR "$ENV{ONAIR_SKYWAVE_DIR}" CACHE PATH "Folder of the Skywave engine project (empty: no engine)")
-  if(ONAIR_SKYWAVE_DIR AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
-    set(_sky_target "")
-    set(_sky_sub release)
-    if(WIN32 AND CMAKE_CROSSCOMPILING)
-      set(_sky_target --target x86_64-pc-windows-gnu)
-      set(_sky_sub x86_64-pc-windows-gnu/release)
-    endif()
-    set(_sky_bin skywave-engine)
-    if(WIN32)
-      set(_sky_bin skywave-engine.exe)
-    endif()
-    add_custom_target(skywave-engine
-      COMMAND cargo build --release ${_sky_target} --manifest-path "${ONAIR_SKYWAVE_DIR}/engine-host/Cargo.toml" --target-dir "${CMAKE_BINARY_DIR}/skywave-cargo"
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/skywave-cargo/${_sky_sub}/${_sky_bin}" "${CMAKE_BINARY_DIR}/${_sky_bin}"
-      VERBATIM)
-    add_dependencies(dect2 skywave-engine)
-    add_custom_command(TARGET dect2 POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/${_sky_bin}" "$<TARGET_FILE_DIR:dect2>/${_sky_bin}" VERBATIM)
-    if(UNIX AND NOT APPLE)
-      include(GNUInstallDirs)
-      install(PROGRAMS "${CMAKE_BINARY_DIR}/${_sky_bin}" DESTINATION ${CMAKE_INSTALL_BINDIR})
-    endif()
-  endif()
   if(EMSCRIPTEN)
     set_target_properties(dect2 PROPERTIES SUFFIX ".html")   # dect2.html, dect2.js, dect2.wasm (Emscripten >= 3.1.58 emits no worker script)
   endif()
@@ -2212,9 +2182,6 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_openwebrx tests/source/test_openwebrx.cpp)
   target_link_libraries(test_openwebrx PRIVATE dect2core)
   add_test(NAME native_openwebrx COMMAND test_openwebrx)
-  add_executable(test_skywave_link tests/skywave/test_skywave_link.cpp)   # the Skywave engine link; the test is its own fake engine
-  target_link_libraries(test_skywave_link PRIVATE dect2core)
-  add_test(NAME skywave_link COMMAND test_skywave_link)
   add_executable(test_iqstream tests/source/test_iqstream.cpp)   # the IQ stream source against a fake sender on localhost
   target_link_libraries(test_iqstream PRIVATE dect2core)
   add_test(NAME native_iqstream COMMAND test_iqstream)

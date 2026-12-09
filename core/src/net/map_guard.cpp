@@ -16,8 +16,6 @@ namespace {
 std::mutex gMu;
 int gActive = 0;
 double gLastEnd = -1e18;
-int gSim = 0;
-double gSimEnd = -1e18;
 std::map<std::string, double> gSent;   // normalised identity -> last time it was transmitted
 
 double wall() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
@@ -72,15 +70,12 @@ void noteSent(const std::string& id, double now) {
 void noteSentAll(const std::vector<std::string>& ids, double now) { for (const auto& i : ids) noteSent(i, now); }
 
 bool transmitting() { std::lock_guard<std::mutex> l(gMu); return gActive > 0; }
-void simBegin(double) { std::lock_guard<std::mutex> l(gMu); gSim++; }
-void simEnd(double now) { std::lock_guard<std::mutex> l(gMu); if (gSim > 0 && --gSim == 0) gSimEnd = now; }
-bool simulated(double now) { std::lock_guard<std::mutex> l(gMu); return gSim > 0 || now - gSimEnd < kHoldAfterSec; }
 
-bool holding(double now) { std::lock_guard<std::mutex> l(gMu); return gActive > 0 || gSim > 0 || now - std::max(gLastEnd, gSimEnd) < kHoldAfterSec; }
+bool holding(double now) { std::lock_guard<std::mutex> l(gMu); return gActive > 0 || now - gLastEnd < kHoldAfterSec; }
 double holdLeftSec(double now) {
     std::lock_guard<std::mutex> l(gMu);
-    if (gActive > 0 || gSim > 0) return 1e9;
-    const double left = kHoldAfterSec - (now - std::max(gLastEnd, gSimEnd));
+    if (gActive > 0) return 1e9;
+    const double left = kHoldAfterSec - (now - gLastEnd);
     return left > 0 ? left : 0;
 }
 
@@ -95,14 +90,11 @@ bool idBlocked(const std::string& id, double now) {
     return b != n && b.size() >= 3 && hit(b);
 }
 
-void reset() { std::lock_guard<std::mutex> l(gMu); gActive = 0; gLastEnd = -1e18; gSim = 0; gSimEnd = -1e18; gSent.clear(); }
+void reset() { std::lock_guard<std::mutex> l(gMu); gActive = 0; gLastEnd = -1e18; gSent.clear(); }
 
 void txBegin() { txBegin(wall()); }
 void txEnd() { txEnd(wall()); }
 void noteSent(const std::string& id) { noteSent(id, wall()); }
-void simBegin() { simBegin(wall()); }
-void simEnd() { simEnd(wall()); }
-bool simulatedNow() { return simulated(wall()); }
 bool holdingNow() { return holding(wall()); }
 bool idBlockedNow(const std::string& id) { return idBlocked(id, wall()); }
 

@@ -76,7 +76,7 @@ void infoLine(double lat, double lon) {
 }
 
 void overlay(ImDrawList* dl, ImVec2 origin, ImVec2 size, bool hovered) {
-    if (!markerOn() || currentView() == View::Sky) return;   // Skywave marks the station given there, which need not be this computer's place
+    if (!markerOn()) return;
     const float stripH = 8 * gUi + ImGui::GetFrameHeight() + 6 * gUi;   // the maps keep their buttons in a strip at the top (zoom, tiles, full screen): the notes go below it
     const ImVec2 end(origin.x + size.x, origin.y + size.y);
     const ImU32 text = IM_COL32((adsbmap::overlayText() >> 16) & 255, (adsbmap::overlayText() >> 8) & 255, adsbmap::overlayText() & 255, 230);

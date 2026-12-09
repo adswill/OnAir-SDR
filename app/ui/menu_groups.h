@@ -19,7 +19,7 @@ namespace menugroups {
 enum class Tool {
     Transcripts, Passes, Scheduler, Recordings, SatNogs, Df, Rfi, PassiveRadar, Images, Feeds, EchoLink, Wireshark, Swarm, Messages,
     ProtoLab, Esp32, SignalLab, ModeBuilder, TxStudio, VideoGen, Integrations, Conversations, Watchlists, Automations, Plugins, Backup,
-    Memory, Datasets, Packs, Frequencies, FreqTab, Transmit, Skywave, Map, Sweep, Heard, Insights, MyStation,
+    Memory, Datasets, Packs, Frequencies, FreqTab, Transmit, Map, Sweep, Heard, Insights, MyStation,
     WideAll, Trunking, VoiceScout, Propagation, AntDesigner, Rotator, VoiceKeys, Calibrate,
     PluginStore,   // new in 4.0: opens the plugin window on its Store tab
     RecordOnDecode,   // new in 4.8: opens the Record on decode window (rules and triggered recordings)
@@ -85,7 +85,7 @@ inline const ToolItem* toolItems(int& n) {
         // Advanced
         {Tool::PluginStore, N_("Plugin store..."), M::Advanced, kTopLevel}, {Tool::Plugins, N_("Plugins..."), M::Advanced, kTopLevel},
         {Tool::Automations, N_("Automations..."), M::Advanced, kTopLevel}, {Tool::ModeBuilder, N_("Mode Builder..."), M::Advanced, kTopLevel},
-        {Tool::Transmit, N_("Transmit..."), M::Advanced, 6}, {Tool::Skywave, N_("Skywave"), M::Advanced, 6},
+        {Tool::Transmit, N_("Transmit..."), M::Advanced, 6},
         {Tool::TxStudio, N_("TX studio..."), M::Advanced, 6},
     };
     n = (int)(sizeof items / sizeof items[0]);
@@ -104,8 +104,6 @@ inline const MovedItem* movedItems(int& n) {
     n = (int)(sizeof items / sizeof items[0]);
     return items;
 }
-// false: the item is not drawn at all. Skywave needs its engine, which not every installation has.
-inline bool toolOffered(Tool t, bool skywave) { return t != Tool::Skywave || skywave; }
 
 // case-insensitive substring test for the menu's search entry (an empty query matches everything)
 inline bool matchesQuery(const char* label, const char* q) {

@@ -56,7 +56,6 @@ void modeSwitchRetune(App& a) {
 
 void selectMode(App& a, int fam, const char* subId) {
     if (txViewFlag()) { txSelectMode(a, fam, subId); return; }
-    if (skyViewFlag()) setView(View::Rx);   // a mode or a memory picked while in Skywave is shown in the receiver
     if (int k = 0; autodetRow(subId, &k)) { autodetSelect(a, k); return; }   // "TV (auto)", "Digital voice (auto)"
     autodetCancel(a);   // any other row: the automatic mode ends
     modeRecordRecent(a, fam, subId);   // the Mode Browser's Recent tab

@@ -6,7 +6,6 @@
 #include "dect2/common/incognito.h"
 #include "dect2/common/u8file.h"
 #include "dect2/net/netgate.h"
-#include "dect2/skywave/skywave_client.h"
 #include "dect2/source/bluefile.h"
 #include "dect2/source/iq_record.h"
 #include "dect2/tetrapol/tetrapol_voice.h"
@@ -64,11 +63,6 @@ int main() {
         { SaveStream s; s.open(p, std::ios::binary); CHECK(!s.is_open()); }
     }
     CHECK(files(base) == 0);
-
-    skywave::Setup setup;
-    std::string why;
-    CHECK(!skywave::Client::instance().start(setup, why));
-    CHECK(!why.empty());
 
     // settings and logs of the window itself still work
     { SaveStream s(inside / "own"); s << 1; CHECK(s.good()); }

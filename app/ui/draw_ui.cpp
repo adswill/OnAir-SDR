@@ -231,7 +231,6 @@ static void classicShell(App& a, ImVec2 disp) {
     txViewSwitch(a);   // RX / TX, top left
     if (hamViewFlag()) { ImGui::BeginChild("##hambody", ImVec2(0, 0)); hamPanel(a); ImGui::EndChild(); }
     else if (scanViewFlag()) { ImGui::BeginChild("##scanbody", ImVec2(0, 0)); scanPanel(a); ImGui::EndChild(); }
-    else if (skyViewFlag()) { ImGui::BeginChild("##skybody", ImVec2(0, 0)); skyPanel(a); ImGui::EndChild(); }
     else if (txViewFlag()) classicTx(a, disp);
     else classicRx(a, disp);
 }

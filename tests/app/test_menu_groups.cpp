@@ -47,7 +47,6 @@ static const char* const kOld[] = {
     "Frequencies...",
     "Show Frequencies as a tab",
     "Transmit...",
-    "Skywave",
     "Map",
     "Voice scout",
     "Sweep scanner",
@@ -100,13 +99,13 @@ int main() {
     CHECK(seen["Record on decode..."] == 1, "Record on decode entry missing");
     CHECK(seen["Shared channel list"] == 1, "Shared channel list entry missing");
     CHECK(seen["Signal check"] == 1, "Signal check entry missing (Analyse, top level)");
-    CHECK(n == (int)(sizeof kOld / sizeof kOld[0]) + 4, "table has %d items, the old menu %d (without the 4 removed) + Plugin store + Record on decode + Shared channel list + Signal check + Skywave", n, (int)(sizeof kOld / sizeof kOld[0]));
-    CHECK(n == 50, "50 entries (52 minus the 4 removed, plus Signal check and Skywave), got %d", n);
+    CHECK(n == (int)(sizeof kOld / sizeof kOld[0]) + 4, "table has %d items, the old menu %d (without the 4 removed) + Plugin store + Record on decode + Shared channel list + Signal check", n, (int)(sizeof kOld / sizeof kOld[0]));
+    CHECK(n == 49, "49 entries (52 minus the 4 removed, plus Signal check, minus the online sky-wave tab), got %d", n);
     // the Simple layout reaches items by id (toolById): the ones it uses must still exist
     for (Tool t : {Tool::Frequencies, Tool::Messages, Tool::Transcripts, Tool::Map, Tool::Heard, Tool::Recordings, Tool::Scheduler, Tool::Backup})
         CHECK(ids.count((int)t) == 1, "Simple layout tool id %d missing", (int)t);
     // entries per menu, and no menu over the limit
-    const int want[kNumMenus] = {9, 15, 14, 4, 8};   // Receive, Decode, Analyse (+ Signal check), Server (the new feeds), Advanced (+ Calibrate frequency, moved from Analyse)
+    const int want[kNumMenus] = {9, 15, 14, 4, 7};   // Receive, Decode, Analyse (+ Signal check), Server (the new feeds), Advanced (+ Calibrate frequency, moved from Analyse)
     for (int m = 0; m < kNumMenus; m++) {
         CHECK(perMenu[m] == want[m], "menu %s has %d entries, want %d", menuTitle((Menu)m), perMenu[m], want[m]);
         CHECK(perMenu[m] <= kMaxMenuEntries && kMaxMenuEntries == 16, "menu %s has %d entries: no menu over 16", menuTitle((Menu)m), perMenu[m]);
@@ -119,13 +118,7 @@ int main() {
         CHECK(*subMenu(s).title, "submenu %d has no title", s);
         CHECK(perSub[s] >= 2 && perSub[s] <= 9, "submenu %d (%s) has %d items", s, subMenu(s).title, perSub[s]);
     }
-    CHECK(perSub[0] == 3 && perSub[1] == 2 && perSub[2] == 3 && perSub[3] == 6 && perSub[4] == 3 && perSub[5] == 4 && perSub[6] == 3 && perSub[7] == 8, "submenu item counts");
-    // Skywave is listed only where its engine is installed; nothing else depends on it
-    for (int i = 0; i < n; i++) {
-        const Tool id = toolItems(n)[i].id;
-        CHECK(toolOffered(id, true), "tool %d hidden with the engine", i);
-        CHECK(toolOffered(id, false) == (id != Tool::Skywave), "tool %d without the engine", i);
-    }
+    CHECK(perSub[0] == 3 && perSub[1] == 2 && perSub[2] == 3 && perSub[3] == 6 && perSub[4] == 3 && perSub[5] == 4 && perSub[6] == 2 && perSub[7] == 8, "submenu item counts");
     CHECK(matchesQuery("Interference hunter", "HUNT") && matchesQuery("Map", "") && !matchesQuery("Map", "zzz"), "search");
     // Alt accelerators: one letter per top-level menu, no two the same, anything else opens nothing
     CHECK(menuForAccelerator('f') == TopMenu::File && menuForAccelerator('F') == TopMenu::File, "Alt+F opens File");

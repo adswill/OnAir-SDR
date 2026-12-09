@@ -659,7 +659,6 @@ bool nextStepLine(App& a, float maxW) {
     const bool run = a.engine.running();
     if (run && startedAt < 0) startedAt = now;
     if (!run) startedAt = -1;
-    if (a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[a.devIdx].isSimulated()) return false;   // no antenna or gain to advise on
     nextstep::In in;
     in.running = run;
     in.hasRadio = !a.devices.empty();

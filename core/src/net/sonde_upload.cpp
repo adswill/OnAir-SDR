@@ -345,7 +345,6 @@ void SondeUpload::setStation(double lat, double lon, bool set, double altM) {
 void SondeUpload::setTiming(const SondeUploadTiming& t) { std::lock_guard<std::mutex> lk(impl_->mu); impl_->tm = t; }
 
 void SondeUpload::frame(const SondeInfo& s, double wallUtc) {
-    if (mapguard::simulatedNow()) return;   // invented by a simulated radio (net/map_guard.h)
     sondeactivity::noteFrame();
     if (!wanted() || !s.hasPos) return;
     Impl& I = *impl_;

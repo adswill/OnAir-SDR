@@ -1404,13 +1404,13 @@ bool TxSession::start(std::unique_ptr<TxSink> sink, const TxRequest& r, const Tx
     maxQ_ = std::max<size_t>(8, (size_t)(rate_ * 0.25 / (double)block_));
     running_ = true;
     started_ = true;
-    if (!dry_ && sink_->name() != "IQ file" && sink_->name() != "Skywave") {   // a real transmission: the map guard holds the uploads and remembers what was sent (net/map_guard.h)
+    if (!dry_ && sink_->name() != "IQ file") {   // a real transmission: the map guard holds the uploads and remembers what was sent (net/map_guard.h)
         rfOn_ = true;
         dect2::mapguard::txBegin();
         for (const auto& id : dect2::mapguard::identitiesOf(req_.callsign, req_.dest, req_.name, req_.address, req_.text)) dect2::mapguard::noteSent(id);
     }
     char b[400];
-    snprintf(b, sizeof b, "%s %s on %s, %.3f Msps, gain %.1f dB%s, %s", dry_ ? "TEST (no RF)" : sink_->name() == "Skywave" ? "SKYWAVE (simulator)" : "TRANSMITTING", mode->name, mhzText(r.tune.centerHz).c_str(), rate_ / 1e6, r.tune.gainDb, r.tune.ampOn ? " + amplifier" : "",
+    snprintf(b, sizeof b, "%s %s on %s, %.3f Msps, gain %.1f dB%s, %s", dry_ ? "TEST (no RF)" : "TRANSMITTING", mode->name, mhzText(r.tune.centerHz).c_str(), rate_ / 1e6, r.tune.gainDb, r.tune.ampOn ? " + amplifier" : "",
              r.loop ? "until stopped" : (std::to_string(r.onceSeconds).substr(0, std::to_string(r.onceSeconds).find('.') + 2) + " s, one pass").c_str());
     note(b);
     if (req_.anyRate && rate_ < txMinRateHz(*mode, req_, true)) {

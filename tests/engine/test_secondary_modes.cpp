@@ -81,11 +81,11 @@ static bool run(const std::string& path, int sm, double rate, bool asSecond, dou
 int main() {
     std::vector<int> modes = {65, 67, 68, 71, 72, 73, 74, 76, 77, 78, 79, 80};
     if (const char* s = getenv("SEC_MODES")) { modes.clear(); std::istringstream is(s); int m; while (is >> m) modes.push_back(m); }
-    // a source that tunes at the dial (Skywave, an IQ stream) or a recording has no tuning offset; a tuner has the mode's own
+    // a source that tunes at the dial (an IQ stream) or a recording has no tuning offset; a tuner has the mode's own
     for (int sm : modes) {
         const ModeTuning* mt = modeTuning(sm);
         if (!mt || mt->tuneOffsetHz == 0) continue;
-        for (const char* board : {"skywave", "iqstream"}) {
+        for (const char* board : {"iqstream"}) {
             DeviceInfo d; d.kind = DeviceInfo::Native; d.board = board;
             CHECK(Engine::secondaryOffsetHz(d, sm) == 0, "mode %d on %s: offset %.0f Hz", sm, board, Engine::secondaryOffsetHz(d, sm));
         }
