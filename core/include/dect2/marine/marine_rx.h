@@ -57,6 +57,7 @@ public:
     // The fax picture: true and a copy when it changed since `seq` (updated to the new value).
     bool latestImage(FaxImage& out, uint64_t& seq) const;
     FaxStatus faxStatus() const;
+    double faxShiftHz() const;                           // how far the fax signal was moved to the 1900 Hz centre (diagnostics)
 
 private:
     struct Impl;

@@ -373,7 +373,7 @@ void FaxAudio::reset() {
     sfill_ = agree_ = evals_ = 0;
     std::fill(pavg_.begin(), pavg_.end(), 0.f);
     cand_ = shift_ = mixPh_ = 0;
-    hold_ = haveWide_ = false;
+    hold_ = false;
 }
 
 void FaxAudio::specPush(cf32 v) {
@@ -391,45 +391,40 @@ void FaxAudio::specPush(cf32 v) {
     specEval();
 }
 
-// Where is the fax signal in the channel? The 1100 Hz wide window with the most power above the noise floor; the middle of the
-// plateau of near-best windows is the carrier (FM centre) when both the black and the white side are present (width >= 500 Hz).
-// A lone line (an idle carrier) is taken as the centre until a wide signal says otherwise.
+// Where is the fax signal in the channel? The FM carrier is the middle of a black line and a white line 800 Hz apart. Both are present
+// in a picture and in the phasing (white with a short black pulse); a lone tone (start 300 Hz, stop 450 Hz, a steady carrier) has no
+// partner and says nothing about the centre. Of all pairs of spectral peaks 800 Hz apart the one whose weaker peak is strongest is taken.
 void FaxAudio::specEval() {
     const double df = kBaseRate / kSpecN;
     const int c0 = kSpecN / 2, half = static_cast<int>(9000.0 / df);
     const int lo = c0 - half, hi = c0 + half;                      // inclusive range of bins searched
-    const int W = static_cast<int>(1100.0 / df);
     if (++evals_ < 8) return;                                      // let the average settle
     std::vector<float> tmp(pavg_.begin() + lo, pavg_.begin() + hi + 1);
     std::nth_element(tmp.begin(), tmp.begin() + static_cast<std::ptrdiff_t>(tmp.size() / 2), tmp.end());
     const double floorP = 1.44 * static_cast<double>(tmp[tmp.size() / 2]);
     if (!(floorP > 0)) return;
-    const int nw = hi - lo + 1 - W;
-    std::vector<double> S((size_t)nw);
-    double run = 0, best = 0;
-    int bi = 0;
-    for (int k = 0; k < W; k++) run += std::max(0.0, pavg_[(size_t)(lo + k)] - 2.0 * floorP);
-    for (int w = 0; w < nw; w++) {
-        S[(size_t)w] = run;
-        if (run > best) { best = run; bi = w; }
-        run += std::max(0.0, pavg_[(size_t)(lo + w + W)] - 2.0 * floorP) - std::max(0.0, pavg_[(size_t)(lo + w)] - 2.0 * floorP);
+    const int sep = static_cast<int>(std::lround(800.0 / df)), tol = static_cast<int>(std::lround(60.0 / df));
+    std::vector<double> sm((size_t)kSpecN, 0.0);                   // power of 5 bins around each bin
+    for (int k = lo + 2; k <= hi - 2; k++) {
+        double v = 0;
+        for (int j = -2; j <= 2; j++) v += pavg_[(size_t)(k + j)];
+        sm[(size_t)k] = v;
     }
-    if (best < 15.0 * floorP) return;                              // nothing there (noise only)
-    int a = bi, b = bi;
-    while (a > 0 && S[(size_t)(a - 1)] >= 0.97 * best) a--;
-    while (b < nw - 1 && S[(size_t)(b + 1)] >= 0.97 * best) b++;
-    const double centre = ((lo + 0.5 * (a + b) + 0.5 * W) - c0) * df;   // Hz from the dial
-    // Extent of the signal around the plateau: bins well above the floor within the best window.
-    double peak = 0;
-    for (int k = 0; k < W; k++) peak = std::max(peak, static_cast<double>(pavg_[(size_t)(lo + bi + k)]));
-    int e0 = -1, e1 = -1;
-    for (int k = 0; k < W; k++) {
-        const double p = pavg_[(size_t)(lo + bi + k)];
-        if (p > 4.0 * floorP && p > 0.05 * peak) { if (e0 < 0) e0 = k; e1 = k; }
+    double best = 0;
+    int bl = 0, bh = 0;
+    for (int k = lo + 2; k + sep - tol <= hi - 2; k++) {
+        const double pl = sm[(size_t)k];
+        if (pl <= best) continue;
+        double ph = 0; int ih = 0;
+        for (int j = k + sep - tol; j <= k + sep + tol && j <= hi - 2; j++) if (sm[(size_t)j] > ph) { ph = sm[(size_t)j]; ih = j; }
+        const double m = std::min(pl, ph);
+        if (m > best) { best = m; bl = k; bh = ih; }
     }
-    const bool wide = e0 >= 0 && (e1 - e0) * df >= 500.0;
-    if (wide) haveWide_ = true;
-    if (!wide && haveWide_) return;                                // a lone line after a wide signal: black or white level, not the centre
+    if (best < 5.0 * 12.0 * floorP) return;                        // no black and white pair (noise only, or a lone tone)
+    // the low peak: the strongest bin around the chosen one, so that the plateau of equal values does not bias the middle
+    int il = bl;
+    for (int j = bl - 3; j <= bl + 3; j++) if (sm[(size_t)j] > sm[(size_t)il]) il = j;
+    const double centre = (0.5 * (il + bh) - c0) * df;             // Hz from the dial
     const double want = centre - 1900.0;                           // shift that brings the centre to 1900 Hz (0 when tuned)
     if (hold_) return;                                             // receiving: the levels the decoder uses are fixed; the content of the picture biases the estimate
     const double target = std::fabs(want) > 150.0 ? want : 0.0;

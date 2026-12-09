@@ -166,7 +166,7 @@ private:
     std::vector<float> pavg_, hann_;
     int sfill_ = 0, agree_ = 0, evals_ = 0;
     double cand_ = 0, shift_ = 0, mixPh_ = 0;
-    bool hold_ = false, haveWide_ = false;
+    bool hold_ = false;
     std::vector<cf32> taps_;
     std::vector<cf32> ring_;
     int pos_ = 0, phase_ = 0;
