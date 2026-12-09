@@ -112,8 +112,8 @@ void rxPanelShutdown() { R().in.disconnect(); }
 void drawRxPanel(kaalapp::AppState& a) {
     Rx& r = R();
     kaalapp::RxSettings& rs = a.settings.rx;
-    double lo = 24.0, hi = 1766.0;
-    rs.range(lo, hi);
+    // No limit here: the server (a real radio or a simulator) decides what it can tune.
+    const double lo = 0.001, hi = 2000.0;
     if (r.backend && !r.wfReady) { r.wf.init(r.backend); r.wfReady = true; }
     poll(r);
     const bool on = r.in.connected();
@@ -141,7 +141,6 @@ void drawRxPanel(kaalapp::AppState& a) {
     // frequency: type MHz, or step with the buttons (the step arithmetic of the main app's digit readout)
     ImGui::SetNextItemWidth(150);
     if (ImGui::InputDouble("MHz", &r.mhz, 0, 0, "%.4f", ImGuiInputTextFlags_EnterReturnsTrue)) {
-        r.lowHint = r.mhz < lo && !rs.directSampling && rs.upconverterMhz <= 0;
         r.mhz = std::min(hi, std::max(lo, r.mhz));
         tune(r);
     }
@@ -153,7 +152,6 @@ void drawRxPanel(kaalapp::AppState& a) {
     ImGui::SameLine(); ImGui::SetNextItemWidth(90);
     ImGui::InputDouble("step kHz", &r.stepKhz, 0, 0, "%.1f");
     if (r.stepKhz < 0.1) r.stepKhz = 0.1;
-    if (r.lowHint) ImGui::TextColored(ImVec4(1.f, 0.75f, 0.3f, 1.f), "Below 24 MHz needs Direct sampling or an upconverter");
     {   // HF: direct sampling (rtl_tcp command 0x09) or an upconverter in front of the radio
         const char* ds[] = {"Off", "I branch", "Q branch"};
         bool changed = false;
@@ -168,7 +166,6 @@ void drawRxPanel(kaalapp::AppState& a) {
         ImGui::EndDisabled();
         if (changed) {
             a.settings.sanitize();
-            rs.range(lo, hi);
             r.mhz = std::min(hi, std::max(lo, r.mhz));
             r.lowHint = false;
             if (on) {
