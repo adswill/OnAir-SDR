@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <complex>
 #include <cstdlib>
 #include <fstream>
 #include <thread>
@@ -43,6 +44,65 @@ public:
     bool realtime() const override { return false; }
     double rate = 0;
     size_t samples = 0;
+};
+
+// Records what the transmitter hands to the sink
+class CaptureSink : public dect2::TxSink {
+public:
+    explicit CaptureSink(std::vector<dect2::cf32>* v) : v_(v) {}
+    bool open(const dect2::TxTune& t, std::string&) override { rate = t.sampleRate; return true; }
+    bool write(const dect2::cf32* x, size_t n, std::string&) override { v_->insert(v_->end(), x, x + n); return true; }
+    void close() override {}
+    double sampleRate() const override { return rate; }
+    bool realtime() const override { return false; }
+    double rate = 0;
+private:
+    std::vector<dect2::cf32>* v_;
+};
+
+void fftInPlace(std::vector<std::complex<double>>& a) {
+    const size_t n = a.size();
+    for (size_t i = 1, j = 0; i < n; i++) { size_t b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) std::swap(a[i], a[j]); }
+    for (size_t len = 2; len <= n; len <<= 1) {
+        const std::complex<double> w = std::polar(1.0, -2 * M_PI / (double)len);
+        for (size_t i = 0; i < n; i += len) {
+            std::complex<double> t(1, 0);
+            for (size_t k = 0; k < len / 2; k++, t *= w) { const auto u = a[i + k], v = a[i + k + len / 2] * t; a[i + k] = u + v; a[i + k + len / 2] = u - v; }
+        }
+    }
+}
+
+// Mean power per bin of the signal between two baseband frequencies (Welch average, Hann window)
+double bandPower(const std::vector<dect2::cf32>& x, double rate, double f0, double f1) {
+    const size_t M = 4096;
+    std::vector<double> psd(M, 0.0);
+    std::vector<std::complex<double>> b(M);
+    for (size_t o = 0; o + M <= x.size(); o += M / 2) {
+        for (size_t i = 0; i < M; i++) b[i] = std::complex<double>(x[o + i].real(), x[o + i].imag()) * (0.5 - 0.5 * std::cos(2 * M_PI * ((double)i + 0.5) / (double)M));
+        fftInPlace(b);
+        for (size_t k = 0; k < M; k++) psd[k] += std::norm(b[k]);
+    }
+    double sum = 0; int n = 0;
+    for (double f = f0; f < f1; f += rate / (double)M, n++) sum += psd[(size_t)(((long)std::llround(f * (double)M / rate) + (long)M) % (long)M)];
+    return n ? sum / n : 0;
+}
+
+// Noise-like music: low-passed noise plus two tones (a sine alone would let the codec send almost nothing)
+class NoiseSource : public IAudioSource {
+public:
+    size_t read(float* x, size_t frames) override {
+        for (size_t i = 0; i < frames; i++, n_++)
+            for (int c = 0; c < 2; c++) {
+                s_ = s_ * 1664525u + 1013904223u;
+                lp_[c] = 0.9 * lp_[c] + 0.1 * ((double)(s_ >> 8) / 8388608.0 - 1.0);
+                x[i * 2 + c] = (float)(1.5 * lp_[c] + 0.2 * std::sin(2 * M_PI * 440.0 * (double)n_ / 48000.0) + 0.1 * std::sin(2 * M_PI * 3000.0 * (double)n_ / 48000.0));
+            }
+        return frames;
+    }
+    int sampleRate() const override { return 48000; }
+    int channels() const override { return 2; }
+private:
+    uint32_t s_ = 12345; double lp_[2] = {0, 0}; uint64_t n_ = 0;
 };
 
 bool wait(KaalmTxController& c) {
@@ -90,6 +150,32 @@ int main() {
             printf("%-44s render speed %.1fx real time, occupies %.2f kHz, underruns %llu\n", info.label, ctl.renderSpeed(), ctl.occupiedHz() / 1000, (unsigned long long)ctl.underruns());
             CHECK(ctl.renderSpeed() >= 3.0);
             CHECK(ctl.lastError().empty());
+        }
+    }
+    {   // no clicks: the symbol joins of the transmitted signal are smooth, so next to the channel (1 to 3.5 kHz above its edge, where the
+        // receiver sees the signal's skirt) the power stays far below the in-band level. Rectangular symbol joins gave about -34 dB there.
+        for (const auto& info : kaalmProfileInfos()) {
+            std::vector<dect2::cf32> cap;
+            KaalmTxConfig c;
+            c.profile = info.id;
+            c.slot[0].source = std::make_shared<NoiseSource>();
+            c.slot[1].source = std::make_shared<NoiseSource>();
+            c.seconds = 3; c.segmentSuperframes = 2;
+            c.sampleRateHz = 48000;
+            c.sinkFactory = [&] { return std::unique_ptr<dect2::TxSink>(new CaptureSink(&cap)); };
+            KaalmTxController ctl;
+            std::string err;
+            CHECK(ctl.start(c, err));
+            CHECK(wait(ctl));
+            const auto& p = dect2::kaalm::profileById(info.id);
+            const double edge = p.channelHz() / 2;
+            const double room = 24000.0 - (13 + 0.5 * p.numCarriers) * 48000.0 / 2048 - edge;   // up to Nyquist, above the channel
+            if (room < 2000) { printf("%-44s no room above the channel at 48 kHz, skipped\n", info.label); continue; }
+            const double ref = bandPower(cap, 48000, -0.8 * edge, 0.8 * edge);
+            const double off = bandPower(cap, 48000, edge + 1000, edge + std::min(3500.0, room - 500));
+            const double db = 10 * std::log10(off / ref);
+            printf("%-44s power 1 kHz and more above the channel edge: %.1f dB (in-band 0 dB)\n", info.label, db);
+            CHECK(db < -45.0);
         }
     }
     {   // the network path through a stand-in sink, at 48 kHz and at 96 kHz
