@@ -208,7 +208,7 @@ bool postJsonImpl(const std::string& url, const std::string& json, const std::st
     [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
     [req setValue:nsText(userAgent) forHTTPHeaderField:@"User-Agent"];
     Answer a;
-    if (!send(req, 13, 65536, a)) return false;
+    if (!sendRequest(req, 13, 65536, a)) return false;
     if (reply) *reply = a.body;
     return !a.hasError && a.hasResponse && a.status >= 200 && a.status < 300;
 }
@@ -529,7 +529,7 @@ bool postRequest(const std::string& url, const std::string& body, const std::str
     [req setValue:nsText(userAgent) forHTTPHeaderField:@"User-Agent"];
     addHeaders(req, headers, false);
     Answer a;
-    if (!send(req, 13, 0, a)) return false;
+    if (!sendRequest(req, 13, 0, a)) return false;
     return !a.hasError && a.hasResponse && a.status >= 200 && a.status < 300;
 }
 
@@ -545,7 +545,7 @@ HttpResult httpRequest(const std::string& method, const std::string& url, const 
         [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
     }
     Answer a;
-    if (!send(req, limit + 2, 65536, a)) {
+    if (!sendRequest(req, limit + 2, 65536, a)) {
         HttpResult r;
         r.net = 3;
         r.detail = "timed out";
@@ -574,7 +574,7 @@ HttpResult httpCall(const std::string& method, const std::string& url, const std
     }
     addHeaders(req, headers, true);
     Answer a;
-    if (!send(req, limit + 2, maxReply + 1, a)) {
+    if (!sendRequest(req, limit + 2, maxReply + 1, a)) {
         HttpResult r;
         r.net = 3;
         r.detail = "timed out";
