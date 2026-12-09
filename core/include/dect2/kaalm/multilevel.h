@@ -73,6 +73,7 @@ private:
     std::vector<uint32_t> cellIdx_;
     int bps_ = 2;
     std::vector<std::shared_ptr<LdpcLong>> codes_;
+    std::vector<std::vector<uint8_t>> white_;   // per level: whitening bits XORed onto the coded stream on its way to the cells
     uint32_t levelSeed(int level) const { return 0xC0FFEEu + (uint32_t)level; }
 };
 

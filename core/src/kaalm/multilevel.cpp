@@ -28,7 +28,15 @@ MultilevelMapper::MultilevelMapper(const BroadcastProfile& p, int slot) : p_(p),
     bps_ = p.bitsPerCell();
     const std::vector<uint8_t> so = slotOfCells(b.dataCells, p.slots);
     for (size_t j = 0; j < so.size(); j++) if (so[j] == slot) cellIdx_.push_back((uint32_t)j);
-    for (const auto& lp : plan_) codes_.push_back(std::make_shared<LdpcLong>(lp.kb, lp.Z, levelSeed(lp.level)));
+    for (const auto& lp : plan_) {
+        codes_.push_back(std::make_shared<LdpcLong>(lp.kb, lp.Z, levelSeed(lp.level)));
+        // whitening of the coded bits: an unused payload (0xFF filler, zero filler bits) would otherwise map every carrier to the same
+        // constellation point, which piles the carriers up into a pulse and the clipper then destroys the symbol
+        std::vector<uint8_t> w(lp.bitsAvail);
+        uint64_t x = 0x9E3779B97F4A7C15ull ^ ((uint64_t)(lp.level + 1) * 0xBF58476D1CE4E5B9ull);
+        for (auto& b : w) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; b = (uint8_t)((x >> 29) & 1); }
+        white_.push_back(std::move(w));
+    }
 }
 
 std::vector<uint8_t> MultilevelMapper::levelBits(int level, const std::vector<uint8_t>& infoBytes) const {
@@ -56,7 +64,7 @@ void MultilevelMapper::encode(const std::vector<std::vector<uint8_t>>& info, std
         for (size_t i = 0; i < cellIdx_.size(); i++) {
             const size_t base = (size_t)cellIdx_[i] * bps_;
             for (int axis = 0; axis < 2; axis++)
-                for (int b = 0; b < lp.axisBits; b++) frameBits[base + axis * h + lp.axisBitOffset + b] = bits[pos++];
+                for (int b = 0; b < lp.axisBits; b++) { frameBits[base + axis * h + lp.axisBitOffset + b] = bits[pos] ^ white_[l][pos]; pos++; }
         }
     }
 }
@@ -69,7 +77,7 @@ std::vector<float> MultilevelMapper::levelLlrFromFrame(int level, const std::vec
     for (size_t i = 0; i < cellIdx_.size(); i++) {
         const size_t base = (size_t)cellIdx_[i] * bps_;
         for (int axis = 0; axis < 2; axis++)
-            for (int b = 0; b < lp.axisBits; b++) out[pos++] = frameLlr[base + axis * h + lp.axisBitOffset + b];
+            for (int b = 0; b < lp.axisBits; b++) { const float v = frameLlr[base + axis * h + lp.axisBitOffset + b]; out[pos] = white_[level][pos] ? -v : v; pos++; }
     }
     return out;
 }
@@ -103,7 +111,7 @@ std::vector<float> MultilevelMapper::demapLevelSic(int level, const std::vector<
         unsigned prefix[2] = {0, 0};   // label bits of the lower levels per axis
         for (int l = 0; l < level; l++)
             for (int axis = 0; axis < 2; axis++)
-                for (int b = 0; b < plan_[l].axisBits; b++) prefix[axis] = (prefix[axis] << 1) | (lowerBits[l][pos[l]++] & 1);
+                for (int b = 0; b < plan_[l].axisBits; b++) { prefix[axis] = (prefix[axis] << 1) | ((lowerBits[l][pos[l]] ^ white_[l][pos[l]]) & 1); pos[l]++; }
         const int known = lp.axisBitOffset;
         const unsigned freeBits = (unsigned)(m - known);
         for (int axis = 0; axis < 2; axis++) {
@@ -116,7 +124,8 @@ std::vector<float> MultilevelMapper::demapLevelSic(int level, const std::vector<
                     const float d = (v - tab[lab]) * (v - tab[lab]);
                     if ((lab >> (m - 1 - bitIdx)) & 1) d1 = std::min(d1, d); else d0 = std::min(d0, d);
                 }
-                out[o++] = (d1 - d0) * inv;   // axis noise variance is noiseVar / 2; positive = bit 0
+                out[o] = (d1 - d0) * inv * (white_[level][o] ? -1.f : 1.f);   // axis noise variance is noiseVar / 2; positive = bit 0
+                o++;
             }
         }
     }
@@ -159,7 +168,7 @@ void MultilevelMapper::knownCells(int levelsDone, const std::vector<cf>& eqCells
         unsigned prefix[2] = {0, 0};
         for (int l = 0; l < levelsDone; l++)
             for (int axis = 0; axis < 2; axis++)
-                for (int b = 0; b < plan_[l].axisBits; b++) prefix[axis] = (prefix[axis] << 1) | (lowerBits[l][pos[l]++] & 1);
+                for (int b = 0; b < plan_[l].axisBits; b++) { prefix[axis] = (prefix[axis] << 1) | ((lowerBits[l][pos[l]] ^ white_[l][pos[l]]) & 1); pos[l]++; }
         const cf y = eqCells[cellIdx_[i]];
         float pt[2];
         bool sure = true;

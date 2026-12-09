@@ -94,12 +94,6 @@ int main(int argc, char** argv) {
         }
         const Result r = run(p.id, p.snr, 1200, 30, 8);
         printf("%s at %.0f dB (cfo 1200 Hz, 30 ppm, 8 bit): locked %d, snr %.1f, quality '%s', station '%s'\n", p.n, p.snr, (int)r.locked, (double)r.snr, r.quality.c_str(), r.station.c_str());
-        if (p.id == ProfileId::Stereo1x72) {
-            // KNOWN-OPEN: the 1x72 signal shows a pilot SNR of ~10 dB even with no channel noise, and its control block never decodes (not failing)
-            if (!r.locked) printf("KNOWN-OPEN: 1x72 does not lock\n");
-            continue;
-        }
-        if (p.id == ProfileId::Stereo1x72) { if (!r.locked) printf("KNOWN-OPEN: 1x72 does not decode even on a clean channel (estimated SNR stays near 10 dB)\n"); continue; }
         CHECK(r.locked, "%s: no lock at %.0f dB", p.n, p.snr);
         CHECK(r.profile.find(p.n[0] == '2' && p.n[2] == '3' ? "32" : "") != std::string::npos, "%s: wrong profile '%s'", p.n, r.profile.c_str());
         CHECK(r.station == "Alpha FM", "%s: station '%s'", p.n, r.station.c_str());
