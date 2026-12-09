@@ -35,6 +35,7 @@ public:
     void setLogCallback(std::function<void(const std::string&)> cb);
     void setVolume(float v);                     // 0 .. 1
     void setMuted(bool m);
+    void setPlaySlot(int slot);                  // frame version 4: the slot to play (0 .. 3), -1 = the first voice slot
     void setSilent(bool s);                      // decode without opening the sound device (tests)
     void setAudioTap(std::function<void(const int16_t*, size_t)> cb);   // tests: the 16 kHz speech
 
