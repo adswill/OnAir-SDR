@@ -37,6 +37,8 @@ bool inputStr(const char* label, std::string& v, size_t maxChars, float width, I
 void transmitTab(AppState& s) {
     TxSettings& t = s.settings.tx;
     const bool run = s.tx.running();
+    ImGui::SetNextItemOpen(s.startTab == 0, ImGuiCond_Once);   // closed unless the window was opened on this tab on purpose (--tab 0)
+    if (ImGui::CollapsingHeader("KAAL-M music (new)")) drawKaalmTx(s);
     ImGui::TextWrapped("KAAL digital voice, 10 kHz wide (20 kHz at 24 and 32 kbit/s). Empty callsign and grid send the demo identity ONAIR / AA00aa.");
     ImGui::Spacing();
     ImGui::BeginDisabled(run);
@@ -118,8 +120,6 @@ void transmitTab(AppState& s) {
     ImGui::ProgressBar(std::min(1.f, s.tx.peak() * 1.5f), ImVec2(320, 0), "level");
     ImGui::SameLine();
     ImGui::Text("%.1f s sent", s.tx.seconds());
-    ImGui::Spacing();
-    if (ImGui::CollapsingHeader("KAAL-M music (new)")) drawKaalmTx(s);
 }
 
 void linkTab(AppState& s) {
