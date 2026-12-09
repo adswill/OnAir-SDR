@@ -23,12 +23,21 @@ namespace dect2::kaalm {
 enum class ProfileId : uint8_t {
     Layered2x24 = 0,   // default: two slots, three levels, 24 kbit/s audio per slot + pictures
     Strong2x32 = 1,    // two slots, 32 kbit/s audio per slot, strong signal only
-    Stereo1x72 = 2,    // one slot, 64-QAM single level r0.833, 72 kbit/s stereo
+    Stereo1x72 = 2,    // one slot, two levels, 54 kbit/s stereo
     Narrow1x32 = 3,    // one slot at 10 kHz, 32 kbit/s
     Narrow1x16 = 4,    // one slot at 5 kHz, 16 kbit/s
     Ssb1x6 = 5,        // 2.7 kHz SSB channel, 6.5 kbit/s of data (no KM1 audio fits)
+    // Narrow mono audio ladder (speech-grade, low SNR friendly): three levels (QPSK, rates 1/2 .. 5/6 of the mother code), the
+    // audio layer sizes follow the level capacities (audioLayers 3, base layer next to the control block in level 0), band limited.
+    Audio1x12 = 6,     // 4 kHz channel
+    Audio1x8 = 7,      // 2.7 kHz SSB voice channel
+    Audio1x6 = 8,      // 2 kHz
+    Audio1x4 = 9,      // 1.5 kHz
+    Audio1x2 = 10,     // 1 kHz
 };
-constexpr int kNumProfiles = 6;    // the six legacy ids above; the width variants follow from id 16 (see widthProfileId)
+constexpr int kNumProfiles = 11;
+constexpr size_t kControlBytes = 86;          // control block of the music profiles
+constexpr size_t kCompactControlBytes = 18;   // control block of the narrow audio ladder (framing.h)
 constexpr int kMaxLevels = 3;
 
 // Width variants: every music rate in a STRONG signal (narrower channel, needs more signal) and a WEAK signal OK (wider channel, needs
@@ -56,7 +65,10 @@ struct BroadcastProfile {
     int baseTotalBytes = 0;     // > 0: layered table with a 28 B base layer and this many bytes per 40 ms in all layers (applyLayeredBase28)
     int layerCount = 0;         // > 0: the profile's own audio layer table (layerBytes per 40 ms each) instead of the codec's Std / Hi table
     int layerBytes[kMaxLayers] = {};
-    int internalRate = 32000;   // codec internal rate (32 kHz for 20 kHz channels, 24 kHz below)
+    bool autoLayers = false;    // layer sizes derive from the level capacities (narrow audio ladder, mono only)
+    int bandLimit = 0;          // codec band limit (bands of 24 kHz internal rate; 0 = all)
+    int layerHiBand[3] = {};    // with autoLayers: top band of each audio layer
+    int internalRate = 32000;   // codec internal rate (32 kHz for 30 kHz channels, 24 kHz below)
     // Measured receive thresholds (AWGN, 8-bit tuner, 30 ppm, 1.2 kHz offset) in the SNR the receiver reports (about 3.5 dB below the
     // input SNR): the lowest at which the base layer / every layer decodes. 0 = not measured. fadingDb: extra dB a fading channel needs (0 = not measured).
     int baseThresholdDb = 0;
@@ -71,14 +83,40 @@ struct BroadcastProfile {
     int dataSymbols = 49;       // per superframe (the preamble symbol comes on top)
     int pilotDx = 8, pilotDy = 4;
     int bitsPerCell() const { int m = 0; for (int i = 0; i < numLevels; i++) m += levels[i].axisBits; return 2 * m; }
+    size_t controlBytes() const { return autoLayers ? kCompactControlBytes : kControlBytes; }
     int groupsPerSuperframe() const { return (dataSymbols + 1) * 6 / 5; }   // 50 symbols x 48 ms / 40 ms = 60
     double channelHz() const { return numCarriers * 48000.0 / 2048; }
     double widthHz() const { return channelHz(); }
     double superframeSeconds() const { return (dataSymbols + 1) * 2304.0 / 48000; }
 };
 
+// Ids with bit 7 set are runtime many-station profiles (multiSlotId): built on demand, thrown for when the combination does not fit.
 const BroadcastProfile& profileById(ProfileId id);
 const std::vector<ProfileId>& allProfiles();
+
+// ---- adjustable many-station profiles --------------------------------------------------------------------------------
+// N stations (1..kMaxStations) share one channel, each at a net audio rate of 1, 2, 4, 8, 16, 32 or 54 kbit/s (the K72 entry, now 54 kbit/s: the stereo profile, N = 1 only).
+// Every station is one slot (compact control block, mono audio sized by the level capacities; K72 is the 1x54 stereo profile). The
+// occupied width is derived: the smallest numerology width in which every station's slot carries its rate plus the control block, at
+// most kMaxChannelHz, so it grows with N and the rate. The profile byte of the control block is 0x80 | rate << 4 | (N - 1), so a
+// receiver learns N and the rate from any slot's control block.
+enum class StationRate : uint8_t { K1 = 0, K2 = 1, K4 = 2, K8 = 3, K16 = 4, K32 = 5, K72 = 6 };
+constexpr int kMaxStations = 16;
+constexpr double kMaxChannelHz = 30000.0;
+constexpr int kNumStationRates = 7;
+inline int stationRateKbps(StationRate r) { static const int v[7] = {1, 2, 4, 8, 16, 32, 54}; return v[(int)r % 7]; }
+inline ProfileId multiSlotId(int stations, StationRate r) { return (ProfileId)(0x80 | ((int)r & 7) << 4 | ((stations - 1) & 15)); }
+inline bool isMultiSlotId(ProfileId id) { return ((int)id & 0x80) != 0; }
+inline int multiSlotStations(ProfileId id) { return ((int)id & 15) + 1; }
+inline StationRate multiSlotRate(ProfileId id) { return (StationRate)(((int)id >> 4) & 7); }
+// Audio engine of a rate. All of them are carried by the layered band-limited music codec today; KV4 (4 kbit/s) and the 1 / 2 kbit/s
+// vocoder drop in here (generator and receiver ask codecEngineForRate only).
+enum class CodecEngine : uint8_t { MusicTable, Kv4, Kv1 };
+inline CodecEngine codecEngineForRate(StationRate r) { return r == StationRate::K4 ? CodecEngine::Kv4 : (r == StationRate::K1 || r == StationRate::K2) ? CodecEngine::Kv1 : CodecEngine::MusicTable; }
+// Fills `out` and returns true; false (with the reason in *err) when N / the rate is out of range or the stations do not fit 30 kHz.
+bool multiSlotProfile(int stations, StationRate r, BroadcastProfile& out, std::string* err = nullptr);
+// Largest N that fits at a rate.
+int multiSlotMaxStations(StationRate r);
 // Profiles the user picks from (the width variants only), for one or two stations: ordered by rate, strong signal before weak.
 const std::vector<ProfileId>& profileList(int stations);
 // Map an old (legacy) profile id to the nearest width variant (for saved settings); other ids come back unchanged.

@@ -39,6 +39,7 @@ struct KaalmRxView {
     std::vector<KaalmSlotView> slotInfo;
     int audioLayersTotal = 0, audioLayersOk = 0;
     std::vector<bool> levelOk;
+    bool speech = false;            // narrow speech profile
     std::string quality;            // "No audio" / "Mono base only" / "Stereo" / "Full"
     int audioChannels = 0;
     // selected slot metadata

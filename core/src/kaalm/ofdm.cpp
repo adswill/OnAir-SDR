@@ -277,7 +277,7 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
 
     // frame start (which symbol slot is the preamble) and integer offset from the preamble
     const int Smax = (int)std::ceil(c.maxCfoHz / L_.spacingHz());
-    double bestMetric = -1, bestCfo = 0;
+    double bestMetric = -1, bestRank = -1, bestCfo = 0;
     long bestStart = 0;
     for (int j = 0; j <= c.nSymbols; j++) {
         const long d = best + (long)j * P;
@@ -287,14 +287,19 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
         for (int sh = -Smax; sh <= Smax; sh++) {
             std::complex<double> acc = 0;
             double nrm = 1e-20;
+            int pairs = 0;
             for (int k = std::max(0, -sh); k + 1 < K && k + 1 + sh < K; k++) {
+                pairs++;
                 const cf a = Y[k + sh] * std::conj(L_.preambleValue(k));
                 const cf b = Y[k + 1 + sh] * std::conj(L_.preambleValue(k + 1));
                 acc += std::complex<double>(a) * std::conj(std::complex<double>(b));
                 nrm += std::abs(a) * std::abs(b);
             }
             const double mt = std::abs(acc) / nrm;
-            if (mt > bestMetric) { bestMetric = mt; bestStart = d; bestCfo = fFrac + sh * L_.spacingHz(); }
+            // A shift that leaves only a few carriers to compare scores high by chance (one pair always gives 1), and in a narrow band
+            // the search range reaches past the band: rank by mt * sqrt(pairs), which is flat for noise and favours the full overlap.
+            const double rank = mt * std::sqrt((double)pairs / (double)std::max(1, K - 1));
+            if (rank > bestRank) { bestRank = rank; bestMetric = mt; bestStart = d; bestCfo = fFrac + sh * L_.spacingHz(); }
         }
     }
     acq.metric = (float)bestMetric;

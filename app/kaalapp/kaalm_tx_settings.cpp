@@ -19,7 +19,7 @@ std::string cut(const std::string& s, size_t n) { return s.size() > n ? s.substr
 std::string KaalmTxSettings::bioSent() const { return cut(bio, kKaalmBioCarried); }
 
 void KaalmTxSettings::sanitize() {
-    profile = std::max(0, std::min(5, profile));
+    profile = std::max(0, std::min(10, profile));
     for (auto& s : slot) { s.name = cut(oneLine(s.name), 16); s.callsign = cut(oneLine(s.callsign), 12); s.file = oneLine(s.file); }
     nowPlaying = cut(oneLine(nowPlaying), 64);
     bio = cut(oneLine(bio), 1000);

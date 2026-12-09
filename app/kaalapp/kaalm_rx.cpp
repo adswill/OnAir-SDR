@@ -82,6 +82,12 @@ std::string trimmed(double v) {
     return t;
 }
 std::string profileText(const dect2::kaalm::BroadcastProfile& p) {
+    if (p.autoLayers) {
+        const double a = dect2::kaalm::profileInfo(dect2::kaalm::codecConfigFor(p, 1)).groupBytes * 0.2;
+        char b[96];
+        std::snprintf(b, sizeof b, "%.1f kbit/s speech, ", a);
+        return std::string(b) + trimmed(p.widthHz() / 1000.0) + " kHz wide, " + trimmed(p.sampleRate / 1000.0) + " kHz rate";
+    }
     const std::string kbit = trimmed(p.netKbps > 0 ? p.netKbps : 6.5);
     const std::string tail = ", " + trimmed(p.widthHz() / 1000.0) + " kHz wide, " + trimmed(p.sampleRate / 1000.0) + " kHz rate";
     return (p.slots > 1 ? std::to_string(p.slots) + " x " : std::string()) + kbit + " kbit/s" + tail;
@@ -120,7 +126,7 @@ struct KaalmRx::Impl {
     void build() {
         eng.reset(new Engine(profile));
         const auto& p = eng->profile();
-        v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = needBaseDb(p); v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.widthHz(); v.sampleRateHz = p.sampleRate; v.slots = p.slots;
+        v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = needBaseDb(p); v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.widthHz(); v.sampleRateHz = p.sampleRate; v.slots = p.slots; v.speech = p.autoLayers;
         v.audioLayersTotal = p.audioLayers; v.slotInfo.assign((size_t)p.slots, KaalmSlotView());
         v.pictures.clear(); v.pictureSeq++; picCount = 0; appliedSlot = -1;
         if (wantSlot >= p.slots) wantSlot = 0;
@@ -192,7 +198,7 @@ struct KaalmRx::Impl {
         }
         v.audioChannels = eng->channels();
         const int tot = v.audioLayersTotal, ok = v.audioLayersOk;
-        v.quality = !st.locked || ok <= 0 ? "No audio" : ok <= 1 ? "Mono base only" : ok >= tot ? "Full" : "Stereo";
+        v.quality = st.locked && ok > 0 && v.speech ? "Speech" : !st.locked || ok <= 0 ? "No audio" : ok <= 1 ? "Mono base only" : ok >= tot ? "Full" : "Stereo";
         v.stationName = md.stationName; v.callsign = md.callsign; v.nowPlaying = md.nowPlaying; v.bio = md.bio; v.country = md.country; v.language = md.language;
         if (pics.size() != picCount) {
             picCount = pics.size();

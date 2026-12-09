@@ -15,6 +15,7 @@ namespace {
 // The thresholds come from the measured profile table (BroadcastProfile::baseThresholdDb / fullThresholdDb).
 std::string qualityText(const KaalmRxView& k) {
     const int base = k.baseNeedDb, full = k.fullNeedDb;
+    if (k.speech && k.audioLayersOk > 0) return "Speech";
     char b[96];
     if (k.audioLayersOk >= k.audioLayersTotal && k.audioLayersTotal > 0) return "Full quality";
     if (k.audioLayersOk <= 0) {
@@ -29,13 +30,13 @@ constexpr double kHoldLost = 3.0;      // the shown receiver may be unlocked thi
 constexpr double kNeedLocked = 1.0;    // a receiver must hold its lock this long before it is picked
 constexpr double kBetterFor = 3.0;     // another receiver must be clearly better for this long to take over
 constexpr float kBetterDb = 3.f;
-const ProfileId kLegacy[] = {ProfileId::Layered2x24, ProfileId::Strong2x32, ProfileId::Stereo1x72, ProfileId::Narrow1x32, ProfileId::Narrow1x16};
-constexpr int kLegacyCount = 5;
+const ProfileId kLegacy[] = {ProfileId::Layered2x24, ProfileId::Strong2x32, ProfileId::Stereo1x72, ProfileId::Narrow1x32, ProfileId::Narrow1x16,
+                             ProfileId::Audio1x12, ProfileId::Audio1x8, ProfileId::Audio1x6, ProfileId::Audio1x4, ProfileId::Audio1x2};
 constexpr double kDropAfter = 30.0;    // a width-variant receiver that is not a candidate any more and sees no lock is released after this long
 constexpr double kFreezeAfter = 5.0;   // the shown receiver has held its lock this long: the variant receivers are not needed
 }  // namespace
 
-// The music receivers: the five old profiles run all the time (unchanged); the width variants get a receiver only while the detector names them
+// The music receivers: the ten old profiles run all the time (unchanged); the width variants get a receiver only while the detector names them
 // as candidates (cyclic-prefix peak at their sample-rate class plus a matching occupied width), so 26 variants never run in parallel.
 struct AutoReceiver::Impl {
     mutable std::mutex mu;
