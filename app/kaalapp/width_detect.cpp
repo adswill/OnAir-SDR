@@ -60,7 +60,7 @@ struct CpStage {
 
     void init(int rate, double inRate) {
         fs = rate; N = (int)(2048LL * rate / 48000); L = (int)(256LL * rate / 48000); T = N + L;
-        on = inRate >= rate * 0.999 && rs.configure(inRate, (double)rate);
+        on = (inRate >= rate * 0.999 || rate <= 1.6 * inRate) && rs.configure(inRate, (double)rate);   // a class just above the input rate (384 kHz from a 250 kHz tuner) is tested on the up-sampled signal
         rs.reset();
         x.assign((size_t)(N + L), cf32(0, 0));
         pos = 0; S = {0, 0}; E = 0;
