@@ -21,6 +21,7 @@ constexpr float kCpThreshold = 0.08f;        // mean correlation at the symbol p
 constexpr double kEdgeDb = 3.5;              // an occupied bin stands this far above the noise floor
 constexpr double kMinPeakDb = 6.0;           // ... and the strongest part must stand this far above it, else there is no signal
 constexpr double kMinWidthHz = 400;
+constexpr double kWindowHalfHz = 40000;      // the detector looks this far either side of the tuned centre by default (an 80 kHz window)
 
 // radix-2 FFT, in place
 void fft(std::vector<cf32>& a) {
@@ -167,21 +168,43 @@ struct WidthDetector::Impl {
         std::sort(sorted.begin(), sorted.end());
         const double floorDb = sorted[(size_t)(0.15 * nf)];
         if (sorted.back() - floorDb < kMinPeakDb) return out;
-        // the edge is also taken a fixed step below the in-band level: on a strong signal the skirts stay above floor + kEdgeDb far outside the channel
-        const double thr = std::max(floorDb + kEdgeDb, sorted.back() - kBandEdgeDb);
+        // Only signals that reach into the default window around the tuned centre count (a neighbouring station further out is ignored); a signal that
+        // starts inside the window and runs past its edge is measured to its real end, up to the whole span.
+        const double winLo = -kWindowHalfHz, winHi = kWindowHalfHz;
         const int gap = std::max(1, (int)std::lround(1500.0 / bin));   // holes up to 1.5 kHz stay inside one signal
-        int k = 0;
-        while (k < nf) {
-            if (db[(size_t)k] <= thr) { k++; continue; }
-            int lo = k, hi = k, miss = 0, j = k;
-            double en = 0;
-            for (; j < nf && miss <= gap; j++) {
-                if (db[(size_t)j] > thr) { hi = j; miss = 0; en += lin[(size_t)j]; } else miss++;
-            }
-            Run r;
-            r.lo = ((double)lo - nf / 2) * bin; r.hi = ((double)hi + 1 - nf / 2) * bin; r.energy = en;
-            if (r.hi - r.lo >= kMinWidthHz) out.push_back(r);
+        // 1. coarse runs: everything a few dB above the noise floor
+        const double thr0 = floorDb + kEdgeDb;
+        struct Coarse { int lo, hi; };
+        std::vector<Coarse> coarse;
+        for (int k = 0; k < nf;) {
+            if (db[(size_t)k] <= thr0) { k++; continue; }
+            int hi = k, miss = 0;
+            for (int j = k; j < nf && miss <= gap; j++) { if (db[(size_t)j] > thr0) { hi = j; miss = 0; } else miss++; }
+            coarse.push_back({k, hi});
             k = hi + 1;
+        }
+        // 2. each coarse run is judged against its OWN level (a robust high percentile, so a single spike such as the tuner's centre spike does not count):
+        // a strong narrow neighbour must not hide a weaker wide signal, and the edge is a fixed step below the in-band level, not far down the skirts.
+        for (const Coarse& c : coarse) {
+            const double cLo = ((double)c.lo - nf / 2) * bin, cHi = ((double)c.hi + 1 - nf / 2) * bin;
+            if (cHi < winLo || cLo > winHi) continue;
+            std::vector<double> v(db.begin() + c.lo, db.begin() + c.hi + 1);
+            std::sort(v.begin(), v.end());
+            const double ref = v[(size_t)(0.8 * (double)(v.size() - 1))];
+            if (ref - floorDb < kMinPeakDb) continue;   // a weak bump in the noise is not a signal
+            const double thr = std::max(thr0, ref - kBandEdgeDb);
+            for (int k = c.lo; k <= c.hi;) {
+                if (db[(size_t)k] <= thr) { k++; continue; }
+                int lo = k, hi = k, miss = 0;
+                double en = 0;
+                for (int j = k; j <= c.hi && miss <= gap; j++) {
+                    if (db[(size_t)j] > thr) { hi = j; miss = 0; en += lin[(size_t)j]; } else miss++;
+                }
+                Run r;
+                r.lo = ((double)lo - nf / 2) * bin; r.hi = ((double)hi + 1 - nf / 2) * bin; r.energy = en;
+                if (r.hi - r.lo >= kMinWidthHz && r.hi >= winLo && r.lo <= winHi) out.push_back(r);
+                k = hi + 1;
+            }
         }
         std::sort(out.begin(), out.end(), [](const Run& a, const Run& b) { return a.energy > b.energy; });
         if (out.size() > 2) out.resize(2);
@@ -200,10 +223,9 @@ struct WidthDetector::Impl {
         const bool anyClass = std::any_of(r.classFound, r.classFound + kClasses, [](bool b) { return b; });
         // a signal that fills the span leaves no noise floor to measure its edges against: the cyclic prefix still shows it, and no band can be bounded
         if (anyClass && rs.empty()) r.fillsSpan = true;
-        if (anyClass) {
-            for (const Run& u : rs)
-                for (ProfileId id : WidthDetector::match(u.hi - u.lo, r.classFound, 8))
-                    if (std::find(r.candidates.begin(), r.candidates.end(), id) == r.candidates.end()) r.candidates.push_back(id);
+        if (anyClass && !rs.empty()) {
+            for (ProfileId id : WidthDetector::match(rs[0].hi - rs[0].lo, r.classFound, 8))   // the strongest signal in the window: other signals are not ours to lock
+                r.candidates.push_back(id);
         }
         std::fill(psd.begin(), psd.end(), 0.0); frames = 0;
         res = std::move(r);
