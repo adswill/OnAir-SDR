@@ -2925,3 +2925,7 @@ The hardware panel logic, its screen and the captions option of the services scr
 ## 2026-12-09: hardware panel and captions screen
 
 The hardware panel logic, its screen and the captions option of the services screen were written anew with matching tests.
+
+## 2026-12-09: old sensor library removed
+
+The sensor receiver no longer ships the old decoder library; a sweep test checks every device family decodes with offsets, clock error and noise.
