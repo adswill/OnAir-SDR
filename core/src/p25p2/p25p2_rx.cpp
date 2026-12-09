@@ -62,7 +62,7 @@ struct P25p2Receiver::Impl {
     double fd = 0, inv = 1;
     std::complex<double> lo{1, 0}, loStep{1, 0};
     int loCount = 0;
-    Cic3 cic;   // the decimator (dsp/cic3.h: exact for as long as it runs)
+    Cic3 cic;                        // the decimator of the front end
     int decCount = 0;
     std::vector<cf32> dbuf;
     int64_t dN = 0;
@@ -107,7 +107,7 @@ struct P25p2Receiver::Impl {
         cic.integrate(v);
         if (++decCount >= D) {
             decCount = 0;
-            const std::complex<double> c = cic.comb();
+            const std::complex<double> c = cic.comb();   // D^3 times the mean of the window; inv takes the gain out
             dbuf[(size_t)(dN & 8191)] = cf32((float)(c.real() * inv), (float)(c.imag() * inv));
             dN++;
             while (dN > (int64_t)std::floor(rp) + M) {
@@ -223,18 +223,21 @@ struct P25p2Receiver::Impl {
     bool win = false;
     int64_t winStart = 0;
     int winDist[kSps] = {};
-    // the lock: bursts of 180 dibits from the sync word on (as XMC_SDR P25_P2_Decode)
+    int64_t nextDibitN = 0;                                      // sample index at which the next dibit is taken
     bool locked = false;
-    int64_t nextDibitN = 0, syncEndPred = 0, pendingShift = 0;   // syncEndPred: a sample at which a sync word ends, modulo one burst
+    int64_t predEnd = 0;                                         // sample at which a sync word is expected to end, modulo one burst (1440 samples)
+    int pendingShift = 0;                                        // symbol clock correction taken at the end of the burst being received
     bool slotKnown = false;                                      // an I-ISCH has said where in the superframe the lock is; until then the descrambler's slot is a guess
-    int slotIdx = 0, slotPos = 0, dibSinceSync = 0;              // slotIdx: the slot of the superframe (0..11) the burst being received is taken to be
-    uint8_t buf[p25p2::kBurstDibits];
+    int slotIdx = 0;                                             // 0..11: the slot of the superframe the burst being received is taken to be
+    int slotPos = 0;                                             // dibit position inside the burst being collected
+    int dibSinceSync = 0;                                        // dibits since the last sync word
+    uint8_t buf[p25p2::kSlotDibits] = {};                        // the burst, as received
     double lastSync = -10, snrAvg = 0;
-    static constexpr int kLostDibits = 2 * p25p2::kSlotsPerSuperframe * p25p2::kSlotDibits;   // no sync word for two superframes: the lock is lost
+    static constexpr int kLostDibits = 2 * 12 * 180;             // two superframes without a sync word: the lock is dropped
 
     void initFilter() {
         double sum = 0;
-        for (int k = 0; k < kTaps; k++) { h[k] = (float)p25p2::rrcImpulse((double)(k - kTaps / 2) / kSps, p25p2::kRollOff); sum += h[k]; }
+        for (int k = 0; k < kTaps; k++) { h[k] = (float)p25p2::rrcImpulse((k - kTaps / 2) / (double)kSps, p25p2::kRollOff); sum += h[k]; }
         for (float& v : h) v = (float)(v / sum);
         for (auto& v : zr) v = cf32(0, 0);
         for (auto& v : yr) v = cf32(0, 0);
@@ -315,39 +318,42 @@ struct P25p2Receiver::Impl {
         coarseHz = 0;
         const double snr = 10 * std::log10(1.0 / std::max(1e-4, bestVar));
         snrAvg = snrAvg == 0 ? snr : snrAvg + 0.3 * (snr - snrAvg);
-        constexpr int64_t kB = (int64_t)p25p2::kBurstDibits * kSps;
+        const int kB = p25p2::kSlotDibits * kSps;   // samples in a burst
         if (locked) {
-            int64_t shift = ((bestN - syncEndPred) % kB + kB) % kB;
+            int shift = (int)(((bestN - predEnd) % kB + kB) % kB);
             if (shift > kB / 2) shift -= kB;
-            if (std::llabs((long long)shift) <= 3) {
-                pendingShift += shift;             // the symbol clock follows the sync, from the next burst on
-                syncEndPred += shift;
-                cfoStep += 0.5 * wrapPi((float)(bestMean - cfoStep));
+            if (std::abs(shift) <= 3) {   // the sync word is where it was expected, give or take a sample: the symbol clock follows from the next burst
+                pendingShift += shift;
+                predEnd += shift;
+                cfoStep += 0.5 * (double)wrapPi((float)(bestMean - cfoStep));
                 if (std::fabs(cfoStep) > 0.2 * kPi) recentre();   // more than 0.2 pi a symbol (about 600 Hz) drifted: back to the front end
                 dibSinceSync = 0;
                 return;
             }
-            // a sync word off the burst boundary: the demodulator slipped and every burst since is misframed. Only an exact one re-frames a running
-            // lock (a chance match in the payload is 2^-40 per position).
+            // off the burst boundary: the demodulator slipped; only an exact match is allowed to re-frame a running lock
             if (winDist[bestN - winStart] != 0) return;
             tel.realigns++;
             slotKnown = false;   // misframed: where in the superframe the bursts are is not known until the next I-ISCH
         } else { cfoStep = bestMean; recentre(); }
-        locked = true; dibSinceSync = 0;
-        slotPos = p25p2::kIschDibits;            // the slot counter runs on: the I-ISCH puts it right
+        locked = true;
+        dibSinceSync = 0;
+        slotPos = p25p2::kIschDibits;   // the ISCH counts as received; the slot counter runs on and the next I-ISCH puts it right
         p25p2::ischSync(buf);
-        syncEndPred = bestN; pendingShift = 0;
+        predEnd = bestN;
+        pendingShift = 0;
         nextDibitN = bestN + kSps;
     }
 
     void takeDibit(int dib) {
         buf[slotPos++] = (uint8_t)dib;
         dibSinceSync++;
-        if (slotPos < p25p2::kBurstDibits) return;
-        processBurst();
-        slotIdx = (slotIdx + 1) % p25p2::kSlotsPerSuperframe;
-        slotPos = 0;
-        nextDibitN += pendingShift; pendingShift = 0;
+        if (slotPos >= p25p2::kSlotDibits) {
+            processBurst();
+            slotIdx = (slotIdx + 1) % p25p2::kSlotsPerSuperframe;
+            slotPos = 0;
+            nextDibitN += pendingShift;
+            pendingShift = 0;
+        }
         if (dibSinceSync > kLostDibits) unlock();
     }
 
@@ -430,12 +436,11 @@ struct P25p2Receiver::Impl {
         snprintf(b, sizeof b, "slot %d: %s, %.1f s, %u voice frames", ci + 1, seen ? "call ended" : "signal lost", c.durSec, (unsigned)c.voiceFrames);
         event(b);
         if (tel.audioSlot == ci + 1) tel.audioSlot = 0;
-        held[ci].clear();
-        ess[ci].nb = 0;
+        held[ci].clear(); ess[ci].nb = 0;
         flushAudio();
     }
-    // fills in what a voice channel user message tells about the call on the slot (starting it when it is not known yet). Its service options can
-    // say encrypted, never clear: the NSW PSN sends AES calls without the bit (the PTT or the ESS decides).
+    // A voice channel user message: what it says about the call on the slot (the call starts if it was not known). Its service options may say
+    // encrypted but never clear: a real network sends AES calls without the bit, so the PTT or the ESS decides.
     void userMsg(int ci, int svc, int dst, int src, bool group) {
         lastAct[ci] = sigSec();
         P25p2Call& c = tel.now[ci];
@@ -451,12 +456,14 @@ struct P25p2Receiver::Impl {
     void grant(int tg, int src, int ch, bool group, int opts) {
         const double now = sigSec();
         for (auto& g : grants)
-            if (g.tg == tg && g.src == src && g.ch == ch && g.group == group && now - g.last < 4) {
-                g.last = now;
-                if (freqOf(ch) > 0)   // the identifier update came after the first grant: the log entry gets its frequency now
-                    for (auto& e : tel.log) if (e.kind == 1 && e.channel == ch && e.dst == tg && e.src == src && e.freqHz <= 0) { e.freqHz = freqOf(ch); break; }
-                return;
-            }
+        if (g.tg == tg && g.src == src && g.ch == ch && g.group == group && now - g.last < 4) {   // the same grant repeated: logged once
+            g.last = now;
+            const double f = freqOf(ch);
+            if (f > 0)   // an identifier update came after the first grant: the frequency of the logged one
+                for (auto& e : tel.log)
+                    if (e.kind == 1 && e.channel == ch && e.dst == tg && e.src == src && e.freqHz <= 0) { e.freqHz = f; break; }
+            return;
+        }
         grants.erase(std::remove_if(grants.begin(), grants.end(), [&](const Grant& g) { return now - g.last > 10; }), grants.end());
         grants.push_back({tg, src, ch, group, now});
         P25p2Call c;
@@ -602,30 +609,26 @@ struct P25p2Receiver::Impl {
     double lastGood = -10;
     std::unique_ptr<NxdnAmbe> ambe[2];
     std::vector<float> aud8, pcmOut;
-    Up6 up;   // 8 -> 48 kHz (dsp/up6.h)
+    Up6 up;                                 // 8 kHz voice to 48 kHz
     std::unique_ptr<AudioOut> audioOut;
 
     static constexpr int kEssWaitFrames = 54;   // three superframes of voice on one slot (18 frames each): an ESS comes every superframe
     struct Frame { char fr[4][24]; };
-    // voice of a call whose encryption is not known yet (joined late, no ESS yet): played once the ESS says clear. The grant on the control channel
-    // is no guide: the NSW PSN grants AES calls without the encryption bit in the service options.
-    std::vector<Frame> held[2];
-    bool vocUsed[2] = {false, false};  // the slot's vocoder has state from a call (a FACCH resets it)
+    std::vector<Frame> held[2];             // voice held back until the call's encryption is known
+    bool vocUsed[2] = {false, false};       // the slot's vocoder holds the state of a call (a FACCH starts it afresh)
 
     void voiceFrame(int ci, const char fr[4][24]) {
         uint8_t bits[72];
         p25p2::ambeFlatten(fr, bits);
         lastAct[ci] = sigSec();
         tel.voiceSec[ci] = sigSec();
-        if (!tel.now[ci].active) {
-            startCall(ci, -1, -1, true, false, p25p2::kAlgClear, -1, true);
-        }
+        if (!tel.now[ci].active) startCall(ci, -1, -1, true, false, p25p2::kAlgClear, -1, true);
         P25p2Call& c = tel.now[ci];
         c.voiceFrames++;
         tel.voiceFrames++;
         const bool clear = c.cryptoKnown && !c.encrypted;
         if (vtap) vtap(ci + 1, bits, clear);
-        if (c.encrypted) { tel.encryptedSkipped++; offer(ci, true); return; }   // reported (and listed in the voice monitor), never decoded
+        if (c.encrypted) { tel.encryptedSkipped++; offer(ci, true); return; }   // listed in the monitor, never decoded
         if (!c.cryptoKnown) {
             // B9: the newest frames are kept (a late ESS must not release stale audio); after kEssWaitFrames frames with no ESS the call is labelled
             // "encryption unknown" and its voice is skipped, never played (a wrong guess is noise at best, an encrypted call's bits at worst)
@@ -667,13 +670,13 @@ struct P25p2Receiver::Impl {
         else { for (const Frame& f : held[ci]) play(ci, f.fr); held[ci].clear(); }
     }
 
-    // the ESS of a slot has decoded: the call's encryption is known now
     void essKnown(int ci, int alg, int key, const uint8_t* mi) {
         lastAct[ci] = sigSec();
         if (!tel.now[ci].active) startCall(ci, -1, -1, true, true, alg, -1, true);
         keyed(ci, alg, key, mi);
     }
 
+    // The encryption sync of a call: four ESS-B parts (one per 4V burst) then an ESS-A (2V burst). A call that has lost a part keeps what it knew.
     struct Ess { uint8_t b[16] = {}, a[28] = {}; int nb = 0; };
     Ess ess[2];
     void essB(int ci, const uint8_t* d) {
@@ -686,7 +689,7 @@ struct P25p2Receiver::Impl {
         Ess& e = ess[ci];
         p25p2::hexbitsGet(d + p25p2::kEssA1Pos, 16, e.a);
         p25p2::hexbitsGet(d + p25p2::kEssA2Pos, 12, e.a + 16);
-        const bool full = e.nb == 4;      // the four ESS-B parts of the four 4V bursts before
+        const bool full = e.nb == 4;
         e.nb = 0;
         int alg = 0, key = 0;
         uint8_t mi[9];
@@ -702,10 +705,9 @@ struct P25p2Receiver::Impl {
         essKnown(ci, alg, key, mi);
     }
 
-    // The voice monitor (voice_monitor.h, the "p25" one: Phase 1 and Phase 2 calls are one list, one played at a time) lists the call and says
-    // whether it is played. Without a monitor (silent) the slot choice decides alone.
+    // The voice monitor is shared by Phase 1 and Phase 2 calls ("p25"): one list, one call played at a time.
     struct Hint { int src = -1, dst = -1; bool group = true; double carrierHz = 0; };
-    Hint hint[2], hintSet[2];
+    Hint hint[2], hintSet[2];               // what the control channel's grant said about the call on each slot
     bool hintReq = false;
     voice::CallInfo playing;
     voice::Monitor* activeMonitor() { return silent.load() ? nullptr : &voice::monitor("p25"); }
@@ -714,11 +716,15 @@ struct P25p2Receiver::Impl {
         if (!mon) return voice::Verdict::Play;
         const P25p2Call& c = tel.now[ci];
         voice::CallInfo info;
-        info.src = c.src > 0 ? (uint32_t)c.src : 0; info.dst = c.dst > 0 ? (uint32_t)c.dst : 0;
-        info.group = c.group; info.emergency = c.emergency; info.encrypted = encrypted;
-        info.slot = ci + 1; info.carrierHz = hint[ci].carrierHz;
+        info.src = c.src > 0 ? (uint32_t)c.src : 0;
+        info.dst = c.dst > 0 ? (uint32_t)c.dst : 0;
+        info.group = c.group;
+        info.emergency = c.emergency;
+        info.encrypted = encrypted;
+        info.slot = ci + 1;
+        info.carrierHz = hint[ci].carrierHz;
         info.codecMissing = !tel.codec;
-        if (tel.colorCode > 0) { char b[24]; snprintf(b, sizeof b, "NAC %03X", tel.colorCode); info.access = b; }
+        if (tel.colorCode > 0) { char a[24]; snprintf(a, sizeof a, "NAC %03X", (unsigned)tel.colorCode); info.access = a; }
         const voice::Verdict v = mon->offer(info);
         if (v == voice::Verdict::Play) playing = info;
         return v;
@@ -728,8 +734,8 @@ struct P25p2Receiver::Impl {
         P25p2Call& c = tel.now[ci];
         c.clearFrames++;
         const int l = listen.load();
-        if (l && l != ci + 1) return;   // the chosen slot only (the trunking follower's call)
-        if (!l && !activeMonitor()) {   // no monitor: the first slot heard plays
+        if (l != 0 && l != ci + 1) return;   // the other slot is the one chosen
+        if (l == 0 && !activeMonitor()) {    // no monitor: the first slot heard plays
             if (tel.audioSlot == 0 || !tel.now[tel.audioSlot - 1].active) tel.audioSlot = ci + 1;
             if (tel.audioSlot != ci + 1) return;
         }
@@ -752,36 +758,33 @@ struct P25p2Receiver::Impl {
         if (aud8.empty()) return;
         if (tap) tap(aud8.data(), aud8.size());
         voice::Monitor* mon = activeMonitor();
-        if (mon) mon->audio(playing, aud8.data(), aud8.size(), 1, 8000);   // the call's recording (when on)
-        if (!silent.load() && mon) {
+        if (mon) mon->audio(playing, aud8.data(), aud8.size(), 1, 8000);   // the recording of the call, when it is on
+        if (mon && !silent.load()) {
             pcmOut.clear();
             for (float s : aud8) {
-                up.push(s, [&](float v) { pcmOut.push_back(v); pcmOut.push_back(v); });
+                up.push(s, [&](float v) { pcmOut.push_back(v); pcmOut.push_back(v); });   // left and right
             }
-            voice::ensureOutput(audioOut, *mon);   // on the mode's output device
-            audioOut->setVolume(volume.load() * mon->volume()); audioOut->setMuted(muted.load());
+            voice::ensureOutput(audioOut, *mon);
+            audioOut->setVolume(volume.load() * mon->volume());
+            audioOut->setMuted(muted.load());
             if (audioOut->bufferedFrames() > 48000 * 3 / 2) audioOut->flush();
             audioOut->write(pcmOut.data(), (int)(pcmOut.size() / 2));
         }
         aud8.clear();
     }
 
-    // the descrambler (setSystem): dibit i of the burst in slot s is XORed with seq[s * 180 + i]
-    uint8_t seq[p25p2::kScrambleDibits] = {};
+    // One burst of 180 dibits, as received. The slot of the superframe is a guess until an I-ISCH has said where the lock is.
 
     void processBurst() {
         tel.slots++;
-        // the ISCH: the sync word (S-ISCH) or the I-ISCH with the logical channel and where in the superframe the burst is (as XMC_SDR)
         const uint64_t isch = p25p2::ischValue(buf);
         int ci = p25p2::slotChannel(slotIdx);
-        if (__builtin_popcountll(isch ^ p25p2::kSyncWord) > kSyncMax) {
+        if (p25p2::syncDistance(buf) > kSyncMax) {   // not a sync word: an I-ISCH
             int errs = 0;
             const int v = p25p2::ischDecode(isch, &errs);
             if (v < 0) tel.ischBad++;
             else {
                 (errs ? tel.ischCorrected : tel.ischExact)++;
-                // I-ISCH in slots 0, 1 (location 0), 4, 5 (1) and 8, 9 (2), the channel bit giving the slot of the pair; the sync word in the others.
-                // (XMC_SDR sets slot 4 from channel 0 location 1; the rest is read off a recording of the NSW PSN.)
                 const int ch = (v >> 5) & 3, loc = (v >> 3) & 3;
                 if (loc < 3) { slotIdx = 4 * loc + (ch & 1); slotKnown = true; }
                 ci = ch & 1;
@@ -791,21 +794,19 @@ struct P25p2Receiver::Impl {
         // channel depend on the slot, so a burst whose slot is a guess is dropped (at most two bursts, 60 ms) rather than read as garbage on a wrong slot.
         if (!slotKnown) { tel.slotsSkipped++; return; }
         tel.slotNow = slotIdx;
-        uint8_t d[p25p2::kBurstDibits];
-        const uint8_t* sq = seq + (size_t)slotIdx * p25p2::kSlotDibits;
-        for (int i = 0; i < p25p2::kBurstDibits; i++) d[i] = (uint8_t)(buf[i] ^ sq[i]);
-        const int duid = p25p2::duidGet(buf);
-        char fr[4][24];
+        uint8_t d[p25p2::kSlotDibits];
+        for (int i = 0; i < p25p2::kSlotDibits; i++) d[i] = (uint8_t)(buf[i] ^ seq[slotIdx * p25p2::kSlotDibits + i]);
+        const int duid = p25p2::duidGet(buf);   // the DUID is not scrambled
         switch (duid) {
         case p25p2::kDuid4V:
             tel.v4++;
             essB(ci, d);
-            for (int k = 0; k < 4; k++) { p25p2::ambeGet(d, p25p2::kVoiceOff[k], fr); voiceFrame(ci, fr); }
+            for (int k = 0; k < 4; k++) { char fr[4][24]; p25p2::ambeGet(d, p25p2::kVoiceOff[k], fr); voiceFrame(ci, fr); }
             break;
         case p25p2::kDuid2V:
             tel.v2++;
             essA(ci, d);
-            for (int k = 0; k < 2; k++) { p25p2::ambeGet(d, p25p2::kVoiceOff[k], fr); voiceFrame(ci, fr); }
+            for (int k = 0; k < 2; k++) { char fr[4][24]; p25p2::ambeGet(d, p25p2::kVoiceOff[k], fr); voiceFrame(ci, fr); }
             break;
         case p25p2::kDuidSacch: case p25p2::kDuidFacch: case p25p2::kDuidSacchClear: case p25p2::kDuidFacchClear: {
             const bool facch = duid == p25p2::kDuidFacch || duid == p25p2::kDuidFacchClear;
@@ -831,8 +832,9 @@ struct P25p2Receiver::Impl {
 
     // ------------------------------------------------------------ requests, report
     bool clearReq = false;
-    bool sysReq = false;
+    bool sysReq = false;                    // setSystem: applied on the analysis thread
     int sysWacn = 0, sysId = 0, sysNac = 0;
+    uint8_t seq[p25p2::kScrambleDibits] = {};
     void applySystem() {
         p25p2::scrambleSeq(sysWacn, sysId, sysNac, seq);
         tel.wacn = sysWacn; tel.sysId = sysId; tel.colorCode = sysNac;
@@ -848,7 +850,7 @@ struct P25p2Receiver::Impl {
         if (sysReq) { sysReq = false; applySystem(); }
         if (hintReq) { hintReq = false; hint[0] = hintSet[0]; hint[1] = hintSet[1]; }
     }
-    uint64_t followTag = 0, followTagSet = 0;
+    uint64_t followTag = 0, followTagSet = 0;   // the tag of the call being followed, and the one startFollow asked for
     void resetState() {
         { std::lock_guard<std::mutex> lk(mu); rate = rateSet; offset = offsetSet; followTag = followTagSet; }
         for (int i = 0; i < 2; i++) if (tel.now[i].active) endCall(i, false);
@@ -857,13 +859,17 @@ struct P25p2Receiver::Impl {
         power = 0; nPower = 0; nIn = 0; nextReport = 0.25 * rate;
         lastSync = lastGood = -10; snrAvg = 0; lastAct[0] = lastAct[1] = -10;
         grants.clear();
-        const uint64_t tseq = tel.seq;
+        macRawShown.clear();
         P25p2Telemetry keep;
         moveLists(keep, tel);
         for (auto& c : keep.log) c.startSec -= tel.timeSec;
-        tel = P25p2Telemetry(); tel.seq = tseq;
+        { const uint64_t oldSeq = tel.seq; tel = P25p2Telemetry(); tel.seq = oldSeq; }
         moveLists(tel, keep);
-        { std::lock_guard<std::mutex> lk(mu); sysReq = false; applySystem(); }
+        {   // the seed survives a reset
+            std::lock_guard<std::mutex> lk(mu);
+            sysReq = false;
+            applySystem();
+        }
         for (int i = 0; i < 2; i++) { held[i].clear(); ess[i].nb = 0; vocUsed[i] = false; }
         tel.inputRate = rate;
         tel.codec = nxdnAmbeAvailable(&tel.codecPath);
@@ -951,7 +957,7 @@ void P25p2Receiver::setCallHint(int slot, int src, int dst, bool group, double c
 }
 void P25p2Receiver::startFollow(uint64_t tag) {
     { std::lock_guard<std::mutex> lk(p_->mu); p_->followTagSet = tag; }
-    p_->resetReq = true;
+    p_->resetReq = true;   // the receiver starts afresh at the next feed(); active calls end as "signal lost"
 }
 void P25p2Receiver::setListenSlot(int s) { p_->listen = s < 0 || s > 2 ? 0 : s; }
 void P25p2Receiver::setAudioTap(std::function<void(const float*, size_t)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->tapSet = std::move(cb); p_->tapReq = true; }
