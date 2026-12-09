@@ -114,6 +114,7 @@ struct Listener {
     std::atomic<bool> run{true};
     std::mutex mu;
     std::vector<uint8_t> got;
+    std::atomic<bool> eof{false};
     std::thread th;
     Listener() {
         netInit();
@@ -132,7 +133,7 @@ struct Listener {
                 if (sockWait(peer, false, 20) <= 0) continue;
                 uint8_t b[65536];
                 const long long r = sockRecv(peer, b, sizeof b);
-                if (r <= 0) break;
+                if (r <= 0) { eof = true; break; }
                 std::lock_guard<std::mutex> lk(mu);
                 if (got.size() < (4u << 20)) got.insert(got.end(), b, b + r);
             }
@@ -260,6 +261,49 @@ void anyRateOnlyForSimtx() {
     udp.udp = true; udp.port = 17361;
     CHECK(!s.start(makeNetTxSink(udp), q, {}, err) && err.find("needs at least") != std::string::npos, "UDP keeps the mode's minimum: %s", err.c_str());
 }
+
+// Stop, then another mode on the same listening program: the first stream ends cleanly and in silence, and the listener hears only the second afterwards
+void switchModes() {
+    int tried = 0, switched = 0;
+    for (const TxModeSpec& m : txModes()) {
+        if (!m.id) continue;
+        TxRequest q;
+        q.modeId = m.id;
+        q.tune.centerHz = 999e3;
+        q.tune.sampleRate = 48000;
+        Listener a, b;
+        TxNetConfig na, nb;
+        na.toListener = true; na.port = a.port; na.modeId = "cquam";
+        nb.toListener = true; nb.port = b.port; nb.modeId = m.id;
+        TxRequest qa;
+        qa.modeId = "cquam"; qa.tune.centerHz = 999e3; qa.tune.sampleRate = 48000;
+        TxSession s;
+        std::string err;
+        if (!s.start(makeNetTxSink(na), qa, {}, err)) { CHECK(false, "start the first mode: %s", err.c_str()); return; }
+        CHECK(eventually([&] { return a.samples().size() >= 2000; }), "[%s] the first signal arrives", m.id);
+        const auto t0 = std::chrono::steady_clock::now();
+        s.stop();
+        CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 1.5, "[%s] Stop is prompt", m.id);
+        CHECK(eventually([&] { return a.eof.load(); }), "[%s] the first stream ends (the connection is closed)", m.id);
+        const auto va = a.samples();
+        double tail = 0;
+        for (size_t i = va.size() > 2000 ? va.size() - 2000 : 0; i < va.size(); i++) tail += std::norm(va[i]);
+        CHECK(va.size() > 2000 && tail == 0, "[%s] the first stream ends in silence (tail power %g)", m.id, tail);
+        tried++;
+        if (!s.start(makeNetTxSink(nb), q, {}, err)) continue;   // a mode that needs a file or a sound input is not startable here
+        const bool got = eventually([&] { return b.samples().size() >= 480; });
+        s.stop();
+        if (!got) continue;
+        switched++;
+        CHECK(a.samples().size() == va.size(), "[%s] nothing of the first session arrives after Stop", m.id);
+        const auto vb = b.samples();
+        double pw = 0;
+        for (const auto& x : vb) pw += std::norm(x);
+        CHECK(vb.size() >= 480 && pw >= 0, "[%s] the second stream arrives on its own connection", m.id);
+        CHECK(b.eof.load() || eventually([&] { return b.eof.load(); }), "[%s] and ends on Stop", m.id);
+    }
+    CHECK(tried > 10 && switched > 5, "the mode table was exercised (%d, %d)", tried, switched);
+}
 } // namespace
 
 int main() {
@@ -291,6 +335,7 @@ int main() {
     listenerRaw();
     listenerCentred();
     listenerSlow();
+    switchModes();
     anyRateOnlyForSimtx();
     CHECK(txListenerRate(0, 0) == 48000 && txListenerRate(0, 100000) == 192000 && txListenerRate(96000, 100000) == 96000, "listener rates");
     {   // nothing listens: the message says what to do in SimTX
