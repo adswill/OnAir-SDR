@@ -68,6 +68,13 @@ public:
     void setAudioTap(std::function<void(const int16_t*, size_t)> cb) override;
 
     void setProfile(dect2::kaalm::ProfileId id);   // takes effect at the next feed()
+    // Stream time (seconds of IQ fed since the last reset) at which the first audio / the first audible audio (peak above 2 %) reached the output;
+    // -1 until then. The output is the sound device, or nothing when silent (tests): the time is the same.
+    double firstAudioSec() const;
+    double firstAudibleSec() const;
+    double lastAudibleSec() const;
+    double streamSec() const;
+    void setActive(bool a);                        // an inactive receiver decodes but its audio is not delivered
     // Recording of the selected slot's decoded audio to <dir>/kaalm-YYYYMMDD-HHMMSS.wav (16-bit, 48 kHz); the file is closed by stop or the destructor.
     void setRecordDir(const std::string& dir);
     void setRecording(bool on);

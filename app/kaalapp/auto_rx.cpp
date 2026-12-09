@@ -38,7 +38,7 @@ struct AutoReceiver::Impl {
     void applyAudio() {
         voice->setSilent(silent || active != 0); voice->setVolume(volume); voice->setMuted(muted);
         for (int i = 0; i < kMusic; i++) {
-            music[i]->setSilent(silent || active != i + 1); music[i]->setVolume(volume); music[i]->setMuted(muted);
+            music[i]->setSilent(silent); music[i]->setActive(active == i + 1); music[i]->setVolume(volume); music[i]->setMuted(muted);
             music[i]->setRecordDir(recDir); music[i]->setRecording(rec && active == i + 1);
             music[i]->setPlaySlot(slot);
         }
@@ -139,6 +139,22 @@ void AutoReceiver::setAudioTap(std::function<void(const int16_t*, size_t)> cb) {
 }
 void AutoReceiver::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; p_->applyAudio(); }
 void AutoReceiver::setRecording(bool on) { std::lock_guard<std::mutex> lk(p_->mu); p_->rec = on; p_->applyAudio(); }
+double AutoReceiver::firstAudioSec() const {
+    double r = -1;
+    for (auto& k : p_->music) { const double t = k->firstAudioSec(); if (t >= 0 && (r < 0 || t < r)) r = t; }
+    return r;
+}
+double AutoReceiver::lastAudibleSec() const {
+    double r = -1;
+    for (auto& k : p_->music) r = std::max(r, k->lastAudibleSec());
+    return r;
+}
+void AutoReceiver::retuned(double) {}
+double AutoReceiver::firstAudibleSec() const {
+    double r = -1;
+    for (auto& k : p_->music) { const double t = k->firstAudibleSec(); if (t >= 0 && (r < 0 || t < r)) r = t; }
+    return r;
+}
 AutoView AutoReceiver::view() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->last; }
 
 }  // namespace kaalapp
