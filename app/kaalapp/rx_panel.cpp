@@ -53,12 +53,14 @@ struct Rx {
     bool record = false;
     double connectedAt = -1;   // ImGui time of the Connect; ONAIR_KAAL_LOG_LOCK=1 logs the lock time from it
     bool lockLogged = false;
+    bool postInit = false;   // the settings that need the live link (recording folder, volume) went to the decoder after the connect finished
     bool lowHint = false;   // the typed frequency was below the tuner range and neither direct sampling nor an upconverter is set
     std::vector<kaalapp::StationView> stations;   // only the developer demo (ONAIR_KAALM_DEMO=4) fills it
 };
 Rx& R() { static Rx r; return r; }
 
-// Connects with the one decoder that finds out by itself what is on air.
+// Connects with the one decoder that finds out by itself what is on air. The connect itself runs on a worker thread (KaalRtlInput::connectAsync): the window
+// never waits for the network, poll() sees the result.
 bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
     r.autoRx = nullptr; r.stations.clear(); r.view = kaalapp::AutoView();
     kaalapp::SharedAudio::instance().setSource(nullptr);
@@ -69,15 +71,22 @@ bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
     r.cfg.sampleRate = dect2::KaalRtlConfig().sampleRate;
     r.cfg.host = r.host; r.cfg.port = r.port; r.cfg.freqHz = r.mhz * 1e6; r.cfg.gainDb = r.gain; r.cfg.ppm = r.ppm;
     r.cfg.directSampling = a.settings.rx.directSampling; r.cfg.upconverterHz = a.settings.rx.upconverterMhz * 1e6;
-    if (!r.in.connect(r.cfg, e)) { r.autoRx = nullptr; return false; }
+    (void)e;
+    r.postInit = false;
+    r.connectedAt = ImGui::GetTime(); r.lockLogged = false;
+    r.in.connectAsync(r.cfg);
+    return true;
+}
+
+// Once per connect, on the first frame that sees it finished.
+void afterConnect(Rx& r) {
+    r.postInit = true;
     std::error_code ec;
     const std::string dir = kaalapp::configDir() + "/recordings";
     std::filesystem::create_directories(dir, ec);
-    r.autoRx->setRecordDir(dir);
+    if (r.autoRx) r.autoRx->setRecordDir(dir);
     r.record = false;
-    r.connectedAt = ImGui::GetTime(); r.lockLogged = false;
     r.in.decoder().setVolume(r.volume); r.in.decoder().setMuted(r.muted); r.in.decoder().setPlaySlot(r.slot);
-    return true;
 }
 
 void tune(Rx& r) {
@@ -98,6 +107,11 @@ void spectrumAndWaterfall(Rx& r, const kaalapp::AppState& app, float height) {
 }
 
 void poll(Rx& r) {
+    if (r.in.link() == dect2::KaalRtlInput::Link::Failed) {   // the worker could not connect: the reason in plain words
+        r.msg = r.in.linkMessage(); r.autoRx = nullptr; r.view = kaalapp::AutoView();
+        r.in.acknowledgeFailure();
+    }
+    if (r.in.connected() && !r.postInit) afterConnect(r);
     r.st = r.in.status();
     if (!r.in.connected()) {
         r.stations.clear();
@@ -145,6 +159,8 @@ void drawRxPanel(kaalapp::AppState& a) {
     { KAAL_PERF("rx poll"); poll(r); }
     KAAL_PERF("rx panel (all)");
     const bool on = r.in.connected();
+    const dect2::KaalRtlInput::Link lnk = r.in.link();
+    const bool busy = lnk == dect2::KaalRtlInput::Link::Connecting || lnk == dect2::KaalRtlInput::Link::Disconnecting;
     if (on || kaalapp::kaalmRxDemo()) a.live = true;   // the spectrum and the waterfall move by themselves
     const dect2::KaalDecoderStatus& s = r.last;
     const int stIdx = !on || s.state < 0 || s.state > 2 ? 0 : s.state;
@@ -161,19 +177,23 @@ void drawRxPanel(kaalapp::AppState& a) {
     const bool twoCols = pageW >= 1000.f;
     auto left = [&]() {
     // connection row: host, port, connect, status dot
-    ImGui::BeginDisabled(on);
+    ImGui::BeginDisabled(on || busy);
     ImGui::SetNextItemWidth(150);
     ImGui::InputText("##host", r.host, sizeof r.host);
     ImGui::SameLine(); ImGui::SetNextItemWidth(70);
     ImGui::InputInt("##port", &r.port, 0, 0);
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (!on) {
+    if (busy) {
+        ImGui::BeginDisabled();
+        ImGui::Button(lnk == dect2::KaalRtlInput::Link::Connecting ? "Connecting..." : "Disconnecting...");
+        ImGui::EndDisabled();
+    } else if (!on) {
         if (ImGui::Button("Connect")) {
             std::string e;
             r.msg = startRx(r, a, e) ? "" : e;
         }
-    } else if (ImGui::Button("Disconnect")) { r.in.disconnect(); r.autoRx = nullptr; r.view = kaalapp::AutoView(); }
+    } else if (ImGui::Button("Disconnect")) { r.in.disconnectAsync(); r.autoRx = nullptr; r.view = kaalapp::AutoView(); r.postInit = false; }
     {
         const ImU32 dot = !on ? IM_COL32(130, 130, 130, 255) : stIdx == 2 ? IM_COL32(70, 220, 120, 255) : IM_COL32(240, 190, 60, 255);
         ImGui::SameLine();
@@ -182,7 +202,7 @@ void drawRxPanel(kaalapp::AppState& a) {
         ImGui::Dummy(ImVec2(18, ImGui::GetFrameHeight()));
         ImGui::SameLine();
         if (!r.msg.empty()) ImGui::TextColored(ImVec4(1.f, 0.6f, 0.3f, 1.f), "%s", r.msg.c_str());
-        else ImGui::TextDisabled("%s", !r.st.message.empty() ? r.st.message.c_str() : on ? "Connected" : "Not connected");
+        else ImGui::TextDisabled("%s", busy ? (lnk == dect2::KaalRtlInput::Link::Connecting ? "Connecting..." : "Disconnecting...") : !r.st.message.empty() ? r.st.message.c_str() : on ? "Connected" : "Not connected");
     }
 
     // frequency readout: big digits (the main app's digit style), arrows over and under each digit, the wheel on a digit, click to type
