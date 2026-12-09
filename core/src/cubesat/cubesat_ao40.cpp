@@ -4,103 +4,142 @@
 // AO-40 FEC: see cubesat_ao40.h.
 #include "dect2/cubesat/cubesat_ao40.h"
 #include "dect2/cubesat/cubesat_proto.h"
-#include "cubesat_viterbi.h"
-#include <array>
+#include <algorithm>
+#include <cstring>
 
 namespace dect2 {
 namespace cubesat {
+
 namespace {
 
-constexpr int kRows = 65;
-constexpr int kBytes = 320;          // both Reed-Solomon words
-constexpr int kWordData = 128, kWord = 160;
-constexpr int kTail = 6;
-constexpr char kSync[] = "11111110000111011110010110010010000001000100110001011101011011000";
-static_assert(sizeof(kSync) == kAo40SyncBits + 1, "sync vector length");
+// '11111110000111011110010110010010000001000100110001011101011011000' (gr-satellites' ao40_fec_deframer syncword)
+const char kSync[] = "11111110000111011110010110010010000001000100110001011101011011000";
 
-// where logical symbol i is sent
-constexpr int airPos(int i) { return kAo40Step * (i % kRows) + i / kRows; }
+inline int par7(unsigned v) { v ^= v >> 4; v ^= v >> 2; v ^= v >> 1; return (int)(v & 1u); }
 
 } // namespace
 
 bool ao40Viterbi(const float* soft, size_t n, std::vector<uint8_t>& bits) {
-    if (n / 2 < 8) { bits.clear(); return false; }
-    return k7::decode(soft, n, 0, true, bits);
-}
-
-std::vector<float> ao40Encode(const std::vector<uint8_t>& frame) {
-    std::array<uint8_t, kBytes> block{};
-    for (int w = 0; w < 2; w++) {
-        uint8_t data[kWordData] = {}, par[kRsParity];
-        for (int i = 0; i < kWordData; i++) {
-            const size_t k = (size_t)(2 * i + w);
-            data[i] = k < frame.size() && k < (size_t)kAo40Frame ? frame[k] : 0;
+    const size_t nb = n / 2;
+    if (nb < 8) return false;
+    constexpr int kStates = 64;
+    // branch outputs for (previous state, input bit): the 7 bit register has the newest bit in the LSB
+    uint8_t out[kStates][2];
+    for (int s = 0; s < kStates; s++)
+        for (int b = 0; b < 2; b++) {
+            const unsigned reg = ((unsigned)s << 1 | (unsigned)b) & 0x7Fu;
+            out[s][b] = (uint8_t)(par7(reg & 79u) | ((par7(reg & 109u) ^ 1) << 1));
         }
-        rsParity(data, kWordData, par);
-        for (int i = 0; i < kWordData; i++) block[(size_t)(2 * i + w)] = data[i];
-        for (int i = 0; i < kRsParity; i++) block[(size_t)(2 * (kWordData + i) + w)] = par[i];
+    std::vector<float> pm(kStates, 1e30f), npm(kStates);
+    pm[0] = 0;
+    std::vector<uint8_t> from(nb * kStates);   // the previous state's top bit decides: (state >> 1 of the new state) is shared, so store the choice
+    std::vector<uint8_t> prevOf(nb * kStates);
+    for (size_t t = 0; t < nb; t++) {
+        const float s0 = soft[2 * t], s1 = soft[2 * t + 1];
+        // cost of an output pair: -s if the bit is 1, +s if 0 (low = the sign agrees)
+        const float c[4] = {s0 + s1, -s0 + s1, s0 - s1, -s0 - s1};
+        std::fill(npm.begin(), npm.end(), 1e30f);
+        for (int s = 0; s < kStates; s++) {
+            if (pm[s] >= 1e29f) continue;
+            for (int b = 0; b < 2; b++) {
+                const int ns = ((s << 1) | b) & 0x3F;
+                const float v = pm[s] + c[out[s][b]];
+                if (v < npm[ns]) { npm[ns] = v; prevOf[t * kStates + (size_t)ns] = (uint8_t)s; from[t * kStates + (size_t)ns] = (uint8_t)b; }
+            }
+        }
+        pm.swap(npm);
     }
-    ccsdsRandomize(block.data(), block.size());
-
-    std::vector<float> air(kAo40Window, 1.f);      // the three padding symbols stay 1
-    for (int i = 0; i < kAo40SyncBits; i++) air[(size_t)airPos(i)] = kSync[i] == '1' ? 1.f : -1.f;
-    unsigned reg = 0;
-    int pos = kAo40SyncBits;
-    for (int i = 0; i < kBytes * 8 + kTail; i++) {
-        const unsigned bit = i < kBytes * 8 ? (block[(size_t)(i / 8)] >> (7 - i % 8)) & 1u : 0u;
-        reg = ((reg << 1) | bit) & 0x7Fu;
-        const int s = k7::symbols(0, reg);
-        air[(size_t)airPos(pos++)] = s & 2 ? 1.f : -1.f;
-        air[(size_t)airPos(pos++)] = s & 1 ? 1.f : -1.f;
+    if (pm[0] >= 1e29f) return false;
+    bits.assign(nb, 0);
+    int st = 0;
+    for (size_t t = nb; t-- > 0;) {
+        bits[t] = from[t * kStates + (size_t)st];
+        st = prevOf[t * kStates + (size_t)st];
     }
-    return air;
-}
-
-bool ao40DecodeWindow(const float* soft5200, std::vector<uint8_t>& frame, int& rsErrors, std::vector<uint8_t>* postViterbi) {
-    rsErrors = 0;
-    std::vector<float> coded(kAo40Coded);
-    for (int i = 0; i < kAo40Coded; i++) coded[(size_t)i] = soft5200[airPos(kAo40SyncBits + i)];
-    std::vector<uint8_t> bits;
-    if (!ao40Viterbi(coded.data(), coded.size(), bits)) return false;
-    std::array<uint8_t, kBytes> block{};
-    for (int i = 0; i < kBytes * 8; i++) block[(size_t)(i / 8)] |= (uint8_t)(bits[(size_t)i] << (7 - i % 8));
-    if (postViterbi) postViterbi->assign(block.begin(), block.end());
-    ccsdsRandomize(block.data(), block.size());
-
-    std::vector<uint8_t> out(kAo40Frame);
-    for (int w = 0; w < 2; w++) {
-        uint8_t word[kWord];
-        for (int i = 0; i < kWord; i++) word[i] = block[(size_t)(2 * i + w)];
-        const int e = rsDecode(word, kWord);
-        if (e < 0) return false;
-        rsErrors += e;
-        for (int i = 0; i < kWordData; i++) out[(size_t)(2 * i + w)] = word[i];
-    }
-    frame = std::move(out);
     return true;
 }
 
-void Ao40Hunter::push(float soft) {
-    ring_[head_] = soft;
-    head_ = (head_ + 1) % kAo40Window;
-    if (wait_ > 0 && --wait_ > 0) return;
-    int wrong = 0;
-    for (int i = 0; i < kAo40SyncBits; i++)
-        wrong += (ring_[(head_ + (size_t)(i * kAo40Step)) % kAo40Window] > 0.f) != (kSync[i] == '1');
-    const bool inverted = kAo40SyncBits - wrong <= maxSyncErrors;
-    if (wrong > maxSyncErrors && !inverted) return;
-    syncs++;
-    std::vector<float> window(kAo40Window);
-    for (int i = 0; i < kAo40Window; i++) {
-        const float v = ring_[(head_ + (size_t)i) % kAo40Window];
-        window[(size_t)i] = inverted ? -v : v;
+bool ao40DecodeWindow(const float* w, std::vector<uint8_t>& frame, int& rsErrors, std::vector<uint8_t>* post) {
+    // deinterleave: d[i] = w[80 * (i % 65) + i / 65]; the coded symbols start at 65
+    std::vector<float> coded((size_t)kAo40Coded);
+    for (int m = 0; m < kAo40Coded; m++) {
+        const int i = kAo40SyncBits + m;
+        coded[(size_t)m] = w[kAo40Step * (i % kAo40SyncBits) + i / kAo40SyncBits];
     }
-    std::vector<uint8_t> frame;
-    int errs = 0;
-    if (!ao40DecodeWindow(window.data(), frame, errs)) { failed++; return; }
+    std::vector<uint8_t> bits;
+    if (!ao40Viterbi(coded.data(), coded.size(), bits)) return false;
+    std::vector<uint8_t> by(320, 0);
+    for (size_t i = 0; i < 2560; i++) by[i >> 3] = (uint8_t)(by[i >> 3] | (bits[i] << (7 - (i & 7))));
+    if (post) *post = by;
+    ccsdsRandomize(by.data(), by.size());
+    frame.assign((size_t)kAo40Frame, 0);
+    rsErrors = 0;
+    for (int j = 0; j < 2; j++) {
+        uint8_t cw[160];
+        for (int k = 0; k < 160; k++) cw[k] = by[(size_t)(j + 2 * k)];
+        const int e = rsDecode(cw, 160);
+        if (e < 0) return false;
+        rsErrors += e;
+        for (int k = 0; k < 128; k++) frame[(size_t)(j + 2 * k)] = cw[k];
+    }
+    return true;
+}
+
+std::vector<float> ao40Encode(const std::vector<uint8_t>& fr) {
+    std::vector<uint8_t> f = fr;
+    f.resize((size_t)kAo40Frame, 0);
+    std::vector<uint8_t> by(320, 0);
+    for (int j = 0; j < 2; j++) {
+        uint8_t d[128], p[32];
+        for (int k = 0; k < 128; k++) d[k] = f[(size_t)(j + 2 * k)];
+        rsParity(d, 128, p);
+        for (int k = 0; k < 128; k++) by[(size_t)(j + 2 * k)] = d[k];
+        for (int k = 0; k < 32; k++) by[(size_t)(j + 2 * (128 + k))] = p[k];
+    }
+    ccsdsRandomize(by.data(), by.size());
+    // rate 1/2 convolutional code, terminated with six zero bits
+    std::vector<uint8_t> sym;
+    unsigned reg = 0;
+    for (size_t i = 0; i < 2566; i++) {
+        const unsigned b = i < 2560 ? (unsigned)((by[i >> 3] >> (7 - (i & 7))) & 1) : 0u;
+        reg = ((reg << 1) | b) & 0x7Fu;
+        sym.push_back((uint8_t)par7(reg & 79u));
+        sym.push_back((uint8_t)(par7(reg & 109u) ^ 1));
+    }
+    std::vector<float> d((size_t)kAo40Window, 1.f);   // padding symbols
+    for (int i = 0; i < kAo40SyncBits; i++) d[(size_t)i] = kSync[i] == '1' ? 1.f : -1.f;
+    for (int m = 0; m < kAo40Coded; m++) d[(size_t)(kAo40SyncBits + m)] = sym[(size_t)m] ? 1.f : -1.f;
+    std::vector<float> w((size_t)kAo40Window);
+    for (int i = 0; i < kAo40Window; i++) w[(size_t)(kAo40Step * (i % kAo40SyncBits) + i / kAo40SyncBits)] = d[(size_t)i];
+    return w;
+}
+
+void Ao40Hunter::reset() { buf_.assign((size_t)kAo40Window, 0.f); pos_ = 0; filled_ = 0; skip_ = 0; }
+
+void Ao40Hunter::push(float soft) {
+    if (buf_.empty()) reset();
+    buf_[pos_] = soft;
+    pos_ = (pos_ + 1) % (size_t)kAo40Window;
+    if (filled_ < (size_t)kAo40Window) { filled_++; }
+    if (filled_ < (size_t)kAo40Window) return;
+    if (skip_ > 0) { skip_--; return; }
+    // the window starts at pos_ (the oldest symbol); the sync bit j sits at +80 j
+    int match = 0;
+    for (int j = 0; j < kAo40SyncBits; j++) {
+        const float v = buf_[(pos_ + (size_t)(j * kAo40Step)) % (size_t)kAo40Window];
+        match += ((v > 0) == (kSync[j] == '1')) ? 1 : 0;
+    }
+    const bool inv = match <= maxSyncErrors;
+    if (!(match >= kAo40SyncBits - maxSyncErrors || inv)) return;
+    syncs++;
+    std::vector<float> w((size_t)kAo40Window);
+    for (int i = 0; i < kAo40Window; i++) w[(size_t)i] = (inv ? -1.f : 1.f) * buf_[(pos_ + (size_t)i) % (size_t)kAo40Window];
+    std::vector<uint8_t> fr;
+    int e = 0;
+    if (!ao40DecodeWindow(w.data(), fr, e)) { failed++; return; }
     frames++;
-    wait_ = kAo40Window;
-    if (onFrame) onFrame(frame, errs);
+    skip_ = (size_t)kAo40Window - 1;   // the next frame starts after this one
+    if (onFrame) onFrame(fr, e);
 }
 
 } // namespace cubesat

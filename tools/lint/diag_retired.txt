@@ -40,5 +40,3 @@
 627515 retired: the MMTP reader reports through its counters
 314154 retired: the MMTP reader reports through its counters
 241141 retired: the MMTP reader reports through its counters
-678424 retired: the CubeSat framings were rewritten and this message is gone
-563601 retired: the CubeSat framings were rewritten and this message is gone

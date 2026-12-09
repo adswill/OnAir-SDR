@@ -1,90 +1,106 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// AO-40 FEC. All vectors are made here; what the encoder sends is checked against the code definitions with arithmetic written out
-// below (sync positions, the randomiser's published first bytes, the convolutional code, Reed-Solomon syndromes), then the decoder and
-// the stream hunter run on clean, noisy, inverted and damaged windows.
+// AO-40 FEC (FUNcube-1 / Nayif-1 BPSK 1200): the real recording test vector of gr-satellites (tests/data/ao40: 5450 soft symbols, the frame
+// window, the 256 byte frame), encode / decode round trip, noise, the distributed sync hunter (either polarity, offsets, sync errors).
 #include "dect2/cubesat/cubesat_ao40.h"
-#include <algorithm>
+#include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <random>
 #include <string>
 #include <vector>
 using namespace dect2::cubesat;
 #include "../common/test_util.h"
-#include "rs_check.h"
 
-static std::vector<uint8_t> randomFrame(std::mt19937& rng) {
-    std::vector<uint8_t> f(kAo40Frame);
-    for (auto& v : f) v = (uint8_t)rng();
-    return f;
+#ifndef DECT2_SOURCE_DIR
+#define DECT2_SOURCE_DIR "."
+#endif
+
+static std::vector<uint8_t> readBytes(const std::string& n) {
+    std::ifstream f(std::string(DECT2_SOURCE_DIR) + "/tests/data/ao40/" + n, std::ios::binary);
+    return std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
 }
-
-static void checkFormat(const std::vector<uint8_t>& frame, const std::vector<float>& air) {
-    CHECK((int)air.size() == kAo40Window, "length %zu", air.size());
-    const std::string sync = "11111110000111011110010110010010000001000100110001011101011011000";
-    for (int i = 0; i < kAo40SyncBits; i++) CHECK((air[(size_t)(i * 80)] > 0) == (sync[(size_t)i] == '1'), "sync %d", i);
-    // undo the interleaver, then the convolutional code by the generator that is not inverted (0x4F: taps 0,1,2,3,6)
-    std::vector<int> logical(kAo40Window);
-    for (int i = 0; i < kAo40Window; i++) logical[(size_t)i] = air[(size_t)(80 * (i % 65) + i / 65)] > 0;
-    std::vector<int> bits;
-    int h[7] = {};
-    for (int i = 0; i < 2566; i++) {
-        for (int k = 6; k > 0; k--) h[k] = h[k - 1];
-        h[0] = logical[(size_t)(65 + 2 * i)] ^ h[1] ^ h[2] ^ h[3] ^ h[6];
-        bits.push_back(h[0]);
-        const int second = h[0] ^ h[2] ^ h[3] ^ h[5] ^ h[6];      // 0x6D, sent inverted
-        CHECK(logical[(size_t)(66 + 2 * i)] == (second ^ 1), "second generator at bit %d", i);
-        if (fails) return;
-    }
-    for (int i = 2560; i < 2566; i++) CHECK(bits[(size_t)i] == 0, "tail bit %d", i);
-    std::vector<uint8_t> block(320);
-    for (int i = 0; i < 2560; i++) block[(size_t)(i / 8)] |= (uint8_t)(bits[(size_t)i] << (7 - i % 8));
-    const std::vector<uint8_t> pn = rscheck::pnSequence(320);
-    CHECK(pn[0] == 0xFF && pn[1] == 0x48 && pn[2] == 0x0E && pn[3] == 0xC0, "randomiser definition");
-    for (size_t i = 0; i < block.size(); i++) block[i] ^= pn[i];
-    for (int i = 0; i < kAo40Frame; i++) CHECK(block[(size_t)i] == frame[(size_t)i], "data byte %d", i);
-    for (int w = 0; w < 2; w++) {
-        std::vector<uint8_t> word(160);
-        for (int i = 0; i < 160; i++) word[(size_t)i] = block[(size_t)(2 * i + w)];
-        CHECK(rscheck::syndromesZero(word, 32), "word %d is not a Reed-Solomon word", w);
-    }
+static std::vector<float> readFloats(const std::string& n) {
+    const std::vector<uint8_t> b = readBytes(n);
+    std::vector<float> v(b.size() / 4);
+    if (!v.empty()) std::memcpy(v.data(), b.data(), v.size() * 4);
+    return v;
 }
 
 int main() {
-    std::mt19937 rng(40);
-    std::normal_distribution<float> noise(0.f, 0.7f);
-    for (int run = 0; run < 3; run++) {
-        const std::vector<uint8_t> frame = randomFrame(rng);
-        std::vector<float> air = ao40Encode(frame);
-        checkFormat(frame, air);
-        std::vector<uint8_t> out, post;
-        int errs = -1;
-        CHECK(ao40DecodeWindow(air.data(), out, errs, &post) && out == frame && errs == 0 && post.size() == 320, "clean");
-        for (float& v : air) v += noise(rng);
-        for (int i = 1000; i < 1060; i++) air[(size_t)i] = 0.f;      // a fade
-        CHECK(ao40DecodeWindow(air.data(), out, errs) && out == frame, "noise and fade");
+    const std::vector<float> sym = readFloats("symbols.f32"), win = readFloats("window.f32");
+    const std::vector<uint8_t> ref = readBytes("frame.bin");
+    CHECK(sym.size() == 5450 && win.size() == 5200 && ref.size() == 256, "test vectors present (%zu %zu %zu)", sym.size(), win.size(), ref.size());
+    if (ref.size() != 256) return testSummary("cubesat ao40");
+    // the real window
+    {
+        std::vector<uint8_t> fr; int e = -1;
+        CHECK(ao40DecodeWindow(win.data(), fr, e) && fr == ref, "real window decodes to the reference frame");
+        printf("real window: %d RS byte errors\n", e);
     }
-
-    std::vector<uint8_t> shortOut;
-    int e = 0;
-    CHECK(ao40DecodeWindow(ao40Encode({1, 2, 3}).data(), shortOut, e) && shortOut.size() == 256 && shortOut[2] == 3 && shortOut[3] == 0, "padding");
-
-    const std::vector<uint8_t> frame = randomFrame(rng);
-    const std::vector<float> air = ao40Encode(frame);
-    for (float sign : {1.f, -1.f}) {
-        Ao40Hunter h;
-        int got = 0;
-        h.onFrame = [&](const std::vector<uint8_t>& f, int) { got += f == frame; };
-        for (int i = 0; i < 137; i++) h.push(noise(rng));
-        for (float v : air) h.push(sign * v);
-        for (float v : air) h.push(sign * v);
-        CHECK(got == 2 && h.frames == 2 && h.syncs == 2 && h.failed == 0, "hunter sign %.0f: %d", sign, got);
+    // the real stream through the hunter
+    {
+        Ao40Hunter h; int n = 0; std::vector<uint8_t> got;
+        h.onFrame = [&](const std::vector<uint8_t>& f, int) { n++; got = f; };
         h.reset();
-        CHECK(h.frames == 2, "reset keeps the counters");
+        for (float s : sym) h.push(s);
+        CHECK(n == 1 && got == ref, "hunter on the real stream: %d frames", n);
+        Ao40Hunter hi; n = 0; got.clear();
+        hi.onFrame = [&](const std::vector<uint8_t>& f, int) { n++; got = f; };
+        hi.reset();
+        for (float s : sym) hi.push(-s);
+        CHECK(n == 1 && got == ref, "hunter, inverted polarity: %d frames", n);
     }
-    std::vector<uint8_t> bits;
-    const float few[10] = {};
-    CHECK(!ao40Viterbi(few, 10, bits), "fewer than 8 bits");
-    return testSummary("cubesat_ao40");
+    // encode / decode, with noise
+    std::mt19937 rng(7);
+    std::normal_distribution<float> g(0.f, 1.f);
+    std::vector<uint8_t> f(256);
+    for (auto& b : f) b = (uint8_t)rng();
+    const std::vector<float> w = ao40Encode(f);
+    {
+        std::vector<uint8_t> out; int e = -1;
+        CHECK(ao40DecodeWindow(w.data(), out, e) && out == f && e == 0, "clean round trip (rs %d)", e);
+    }
+    // noise: a rate 1/2 K=7 code with Reed-Solomon works at sigma 0.75 (Es/N0 about 2.5 dB) and fails far beyond
+    for (int k = 0; k < 6; k++) {
+        std::vector<float> x = w;
+        for (auto& v : x) v += 0.75f * g(rng);
+        std::vector<uint8_t> out; int e = -1;
+        CHECK(ao40DecodeWindow(x.data(), out, e) && out == f, "sigma 0.75 trial %d", k);
+    }
+    {
+        std::vector<float> x = w;
+        for (auto& v : x) v += 3.0f * g(rng);
+        std::vector<uint8_t> out; int e = -1;
+        CHECK(!ao40DecodeWindow(x.data(), out, e) || out != f, "sigma 3 must not give the frame");
+    }
+    // hunter: junk in front, two frames back to back, wrong polarity, bad sync bits, noise
+    for (int pol = 0; pol < 2; pol++) {
+        Ao40Hunter h; std::vector<std::vector<uint8_t>> got;
+        h.onFrame = [&](const std::vector<uint8_t>& fr, int) { got.push_back(fr); };
+        h.reset();
+        std::vector<float> s;
+        for (int i = 0; i < 1234; i++) s.push_back(g(rng));
+        std::vector<uint8_t> f2(256);
+        for (auto& b : f2) b = (uint8_t)rng();
+        std::vector<float> w2 = ao40Encode(f2);
+        for (int j = 0; j < 5; j++) w2[(size_t)(80 * (j * 11))] = -w2[(size_t)(80 * (j * 11))];   // five wrong sync bits
+        s.insert(s.end(), w.begin(), w.end());
+        s.insert(s.end(), w2.begin(), w2.end());
+        for (int i = 0; i < 300; i++) s.push_back(g(rng));
+        for (auto& v : s) v = (pol ? -1.f : 1.f) * (v + 0.5f * g(rng));
+        for (float v : s) h.push(v);
+        CHECK(got.size() == 2 && got[0] == f && got[1] == f2, "hunter pol %d: %zu frames", pol, got.size());
+    }
+    // pure noise: no frame
+    {
+        Ao40Hunter h; int n = 0;
+        h.onFrame = [&](const std::vector<uint8_t>&, int) { n++; };
+        h.reset();
+        for (int i = 0; i < 60000; i++) h.push(g(rng));
+        CHECK(n == 0, "no frame from noise (%d)", n);
+    }
+    return testSummary("cubesat ao40");
 }

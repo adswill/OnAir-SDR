@@ -3,267 +3,273 @@
 
 // Telemetry parsing: see cubesat_telem.h.
 #include "dect2/cubesat/cubesat_telem.h"
+#include "dect2/cubesat/cubesat_proto.h"
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 namespace dect2 {
 namespace cubesat {
+
 namespace {
 
-// reads big endian bit fields one after another and records them
-class Reader {
-public:
-    Reader(const std::vector<uint8_t>& d, size_t byteOffset, TelResult& out) : d_(d), pos_(byteOffset * 8), out_(out) {}
-    void group(const char* g) { group_ = g; }
-    uint32_t take(int bits) {
+struct BitReader {
+    const std::vector<uint8_t>& d;
+    size_t pos = 0;   // bit position
+    uint32_t u(int n) {
         uint32_t v = 0;
-        for (int i = 0; i < bits; i++, pos_++) {
-            const uint32_t b = pos_ / 8 < d_.size() ? (d_[pos_ / 8] >> (7 - pos_ % 8)) & 1u : 0u;
-            v = (v << 1) | b;
+        for (int i = 0; i < n; i++, pos++) {
+            const size_t by = pos >> 3;
+            const int bit = by < d.size() ? (d[by] >> (7 - (pos & 7))) & 1 : 0;
+            v = (v << 1) | (uint32_t)bit;
         }
         return v;
     }
-    int32_t signed16() { return (int16_t)take(16); }
-    void value(const std::string& name, double v, const char* unit = "", int decimals = 0) {
-        char buf[64];
-        std::snprintf(buf, sizeof buf, "%.*f%s%s", decimals, v, *unit ? " " : "", unit);
-        out_.fields.push_back({group_, name, v, true, buf});
-    }
-    void raw(const std::string& name, int bits, const char* unit = "") { value(name, take(bits), unit); }
-    void linear(const std::string& name, int bits, double gain, double offset, const char* unit, int decimals = 1) {
-        value(name, gain * take(bits) + offset, unit, decimals);
-    }
-    void flag(const std::string& name, const char* yes = "yes", const char* no = "no") {
-        const bool v = take(1) != 0;
-        out_.fields.push_back({group_, name, v ? 1.0 : 0.0, true, v ? yes : no});
-    }
-    // name 1 .. name n, all of the same form
-    void series(const char* name, int n, int bits, const char* unit = "") {
-        for (int i = 1; i <= n; i++) raw(name + (" " + std::to_string(i)), bits, unit);
-    }
-
-private:
-    const std::vector<uint8_t>& d_;
-    size_t pos_;
-    TelResult& out_;
-    std::string group_;
+    bool ok() const { return pos <= d.size() * 8; }
 };
 
-// ---------------------------------------------------------------- FUNcube blocks
+std::string fmt(const char* f, double v) { char b[64]; snprintf(b, sizeof b, f, v); return b; }
 
-void rfBlock(Reader& r) {
-    r.group("RF");
-    r.raw("RX Doppler", 8);
-    r.raw("RX RSSI", 8);
-    r.linear("RF temperature", 8, -0.857, 193.672, "degC");
-    r.linear("RX current", 8, 0.636, 0, "mA");
-    r.linear("TX 3.3 V current", 8, 0.636, 0, "mA");
-    r.linear("TX 5 V current", 8, 1.272, 0, "mA");
-}
-
-void paBlock(Reader& r) {
-    r.group("PA");
-    for (const char* name : {"Reverse power", "Forward power"}) r.value(name, 0.005 * std::pow((double)r.take(8), 2.0629), "mW", 1);
-    r.raw("Board temperature", 8);
-    r.linear("Board current", 8, 0.5496, 2.5435, "mA");
-}
-
-void antennaBlock(Reader& r) {
-    r.group("Antennas");
-    r.raw("Antenna temperature 0", 8);
-    r.raw("Antenna temperature 1", 8);
-    for (int i = 1; i <= 4; i++) r.flag("Antenna " + std::to_string(i) + " deployed");
-}
-
-void softwareBlock(Reader& r, bool longForm) {
-    r.group("Software");
-    r.raw("Sequence number", 24);
-    r.raw("DTMF command count", 6);
-    r.raw("DTMF last command", 5);
-    r.flag("DTMF command success");
-    if (!longForm) return;
-    for (int i = 1; i <= 7; i++) r.flag("Data valid " + std::to_string(i));
-    for (const char* name : {"Eclipse", "Safe mode", "Hardware ABF", "Software ABF", "Deployment wait"}) r.flag(name);
-}
-
-void funcube1(Reader& r) {
-    r.group("EPS");
-    r.series("Solar panel voltage", 3, 16, "mV");
-    r.raw("Photo current", 16, "mA");
-    r.raw("Battery voltage", 16, "mV");
-    r.raw("System current", 16, "mA");
-    r.raw("Reboot count", 16);
-    r.raw("Software errors", 16);
-    r.series("Boost converter temperature", 3, 8, "degC");
-    r.raw("Battery temperature", 8, "degC");
-    r.raw("Latch-up count 5 V", 8);
-    r.raw("Latch-up count 3.3 V", 8);
-    r.raw("Reset cause", 8);
-    r.raw("MPPT mode", 8);
-    r.group("BOB");
-    r.series("Sun sensor", 3, 10);
-    r.linear("Panel temperature X+", 10, -0.2073, 158.239, "degC");
-    r.linear("Panel temperature X-", 10, -0.2083, 159.227, "degC");
-    r.linear("Panel temperature Y+", 10, -0.2076, 158.656, "degC");
-    r.linear("Panel temperature Y-", 10, -0.2087, 159.045, "degC");
-    r.linear("3.3 V bus", 10, 4, 0, "mV", 0);
-    r.raw("3.3 V current", 10);
-    r.linear("5 V bus", 10, 6, 0, "mV", 0);
-    rfBlock(r);
-    paBlock(r);
-    antennaBlock(r);
-    softwareBlock(r, true);
-}
-
-void funcube2(Reader& r) {
-    r.group("EPS");
-    r.flag("Sunlight");
-    r.series("Solar current", 12, 10);
-    r.raw("Solar temperature", 8, "degC");
-    for (int n = 0; n < 3; n++) {
-        const std::string b = "Battery " + std::to_string(n);
-        r.flag(b + " direction", "charging", "discharging");
-        r.raw(b + " current", 8);
-        r.raw(b + " voltage", 8);
-        r.raw(b + " temperature", 8);
+struct Out {
+    TelResult& r;
+    std::string group;
+    void num(const std::string& name, double v, const char* unit = "", const char* f = "%.2f") {
+        TelField t; t.group = group; t.name = name; t.num = v; t.numeric = true;
+        t.text = fmt(f, v) + (unit[0] ? std::string(" ") + unit : std::string());
+        r.fields.push_back(t);
     }
-    r.flag("Battery heater", "on", "off");
-    r.group("Antennas");
-    r.raw("Deployment timeout", 8);
-    r.raw("Deployment status", 12);
-    r.raw("Antenna temperature", 8);
-    rfBlock(r);
-    paBlock(r);
-    r.group("Platform");
-    r.raw("AMAC mode", 3);
-    for (const char* name : {"Magnetometer X", "Magnetometer Y", "Magnetometer Z"}) r.raw(name, 12);
-    r.flag("FUNtrx enabled");
-    r.flag("FUNtrx sampling");
-    r.raw("Mode manager mode", 3);
-    r.flag("Comms nominal");
-    r.raw("Comms state", 2);
-    r.take(8);
-    r.raw("OBC soft reset count", 8);
-    r.raw("EPS hard reset count", 8);
-    r.take(20);
-    softwareBlock(r, false);
+    void raw(const std::string& name, uint32_t v, const char* unit = "") { num(name, (double)v, unit, "%.0f"); }
+    void flag(const std::string& name, bool v, const char* yes = "yes", const char* no = "no") {
+        TelField t; t.group = group; t.name = name; t.num = v ? 1 : 0; t.numeric = true; t.text = v ? yes : no;
+        r.fields.push_back(t);
+    }
+};
+
+double pwrMw(uint32_t x) { return 5e-3 * std::pow((double)x, 2.0629); }
+
+void rf(BitReader& b, Out& o) {
+    o.group = "RF";
+    o.raw("RX Doppler", b.u(8));
+    o.raw("RX RSSI", b.u(8));
+    o.num("RF temperature", -0.857 * b.u(8) + 193.672, "degC", "%.1f");
+    o.num("RX current", 0.636 * b.u(8), "mA", "%.1f");
+    o.num("TX 3.3 V current", 0.636 * b.u(8), "mA", "%.1f");
+    o.num("TX 5 V current", 1.272 * b.u(8), "mA", "%.1f");
 }
 
-void nayif1(Reader& r) {
-    r.group("EPS");
-    r.series("Solar panel voltage", 3, 14, "mV");
-    r.raw("Battery voltage", 14, "mV");
-    r.series("Photo current", 3, 10, "mA");
-    r.raw("Total photo current", 10, "mA");
-    r.raw("System current", 10, "mA");
-    r.raw("Reboot count", 8);
-    r.series("Boost converter temperature", 3, 8, "degC");
-    r.raw("Battery temperature", 8, "degC");
-    r.raw("Latch-up count 5 V", 8);
-    r.raw("5 V channel current", 8);
-    r.raw("Reset cause", 4);
-    r.raw("MPPT mode", 4);
-    r.group("iMTQ");
-    r.raw("Mode (0 idle, 1 self test, 2 detumble)", 2);
-    r.raw("Error code", 3);
-    r.raw("Configuration set", 1);
-    r.raw("MCU temperature", 8, "degC");
-    r.group("ASIB");
-    r.series("Sun sensor", 6, 10);
-    r.linear("3.3 V bus", 10, 4, 0, "mV", 0);
-    r.raw("iMTQ uptime", 20, "s");
-    r.linear("5 V bus", 10, 6, 0, "mV", 0);
-    rfBlock(r);
-    paBlock(r);
-    antennaBlock(r);
-    softwareBlock(r, true);
+void pa(BitReader& b, Out& o) {
+    o.group = "PA";
+    o.num("Reverse power", pwrMw(b.u(8)), "mW", "%.1f");
+    o.num("Forward power", pwrMw(b.u(8)), "mW", "%.1f");
+    o.raw("Board temperature", b.u(8));
+    o.num("Board current", 0.5496 * b.u(8) + 2.5435, "mA", "%.1f");
+}
+
+void sw(BitReader& b, Out& o, bool full) {
+    o.group = "Software";
+    o.raw("Sequence number", b.u(24));
+    o.raw("DTMF command count", b.u(6));
+    o.raw("DTMF last command", b.u(5));
+    o.flag("DTMF command success", b.u(1) != 0);
+    if (!full) return;
+    static const char* const kValid[7] = {"data valid 1", "data valid 2", "data valid 3", "data valid 4", "data valid 5", "data valid 6", "data valid 7"};
+    for (int i = 0; i < 7; i++) o.flag(kValid[i], b.u(1) != 0);
+    o.flag("Eclipse", b.u(1) != 0);
+    o.flag("Safe mode", b.u(1) != 0);
+    o.flag("Hardware ABF", b.u(1) != 0);
+    o.flag("Software ABF", b.u(1) != 0);
+    o.flag("Deployment wait", b.u(1) != 0);
+}
+
+double tXp(uint32_t x) { return -0.2073 * x + 158.239; }
+double tXm(uint32_t x) { return -0.2083 * x + 159.227; }
+double tYp(uint32_t x) { return -0.2076 * x + 158.656; }
+double tYm(uint32_t x) { return -0.2087 * x + 159.045; }
+
+void ants(BitReader& b, Out& o) {
+    o.group = "Antennas";
+    o.raw("Antenna temperature 0", b.u(8));
+    o.raw("Antenna temperature 1", b.u(8));
+    for (int i = 0; i < 4; i++) o.flag("Antenna " + std::to_string(i + 1) + " deployed", b.u(1) != 0, "yes", "no");
 }
 
 } // namespace
 
-bool parseFuncube(const std::vector<uint8_t>& frame, TelResult& out) {
-    if (frame.size() != 256) return false;
-    const int id = frame[0] >> 6, type = frame[0] & 0x3F;
-    if (type > 23 || (id == 3 && frame[1] != 0x08)) return false;
-    // frame type: whole orbit (WO), high resolution (HR) or fitter message (FM)
-    static const char* const kNames[24] = {"WO1", "WO2", "WO3", "WO4", "WO5", "WO6", "WO7", "WO8", "WO9", "WO10", "WO11", "WO12",
-                                           "HR1", "FM1", "FM2", "FM3", "HR2", "FM4", "FM5", "FM6", "HR3", "FM7", "FM8", "FM9"};
-    static const char* const kNayif[12] = {"HR1", "HR2", "HR3", "HR4", "HR5", "FM1", "FM2", "FM3", "FM4", "FM5", "FM6", "FM7"};
-    static const char* const kSats[4] = {"FUNcube-1 EM", "FUNcube-2", "FUNcube-1 (AO-73)", "extended"};
-    const std::string name = id == 3 && type >= 12 ? kNayif[type - 12] : kNames[type];
-    out = TelResult{};
-    out.kind = "FUNcube realtime, frame " + name;
-    out.satellite = kSats[id];
-    out.fields.push_back({"Frame", "Frame type", 1, false, name});
-    Reader r(frame, id == 3 ? 2 : 1, out);
-    if (id == 3) nayif1(r);
-    else if (id == 1) funcube2(r);
-    else funcube1(r);
-    return true;
+bool parseFuncube(const std::vector<uint8_t>& f, TelResult& r) {
+    if (f.size() != 256) return false;
+    BitReader b{f};
+    const uint32_t satid = b.u(2), type = b.u(6);
+    static const char* const kSat[4] = {"FUNcube-1 EM", "FUNcube-2", "FUNcube-1 (AO-73)", "extended"};
+    uint32_t ext = 0;
+    if (satid == 3) ext = b.u(8);
+    if (satid == 3 && ext != 0x08) return false;           // only Nayif-1 is known
+    if (type > 23) return false;
+    static const char* const kFt[3] = {"WO", "HR", "FM"};
+    // frame type names: FUNcube: WO1-12 (0-11), HR1 (12), FM1-3 (13-15), HR2 (16), FM4-6 (17-19), HR3 (20), FM7-9 (21-23); Nayif-1: WO 0-11, HR 12-16, FM 17-23
+    std::string ft;
+    if (satid != 3) {
+        static const int kIdx[24][2] = {{0,1},{0,2},{0,3},{0,4},{0,5},{0,6},{0,7},{0,8},{0,9},{0,10},{0,11},{0,12},{1,1},{2,1},{2,2},{2,3},{1,2},{2,4},{2,5},{2,6},{1,3},{2,7},{2,8},{2,9}};
+        ft = std::string(kFt[kIdx[type][0]]) + std::to_string(kIdx[type][1]);
+    } else {
+        if (type <= 11) ft = "WO" + std::to_string(type + 1);
+        else if (type <= 16) ft = "HR" + std::to_string(type - 11);
+        else ft = "FM" + std::to_string(type - 16);
+    }
+    r.satellite = kSat[satid];
+    r.kind = "FUNcube realtime, frame " + ft;
+    Out o{r, ""};
+    o.group = "Frame";
+    o.flag("Frame type", true, ft.c_str(), ft.c_str());
+    if (satid == 0 || satid == 2) {           // FC-1
+        o.group = "EPS";
+        for (int i = 0; i < 3; i++) o.raw("Solar panel voltage " + std::to_string(i + 1), b.u(16), "mV");
+        o.raw("Photo current", b.u(16), "mA");
+        o.raw("Battery voltage", b.u(16), "mV");
+        o.raw("System current", b.u(16), "mA");
+        o.raw("Reboot count", b.u(16));
+        o.raw("Software errors", b.u(16));
+        for (int i = 0; i < 3; i++) o.raw("Boost converter temperature " + std::to_string(i + 1), b.u(8), "degC");
+        o.raw("Battery temperature", b.u(8), "degC");
+        o.raw("Latch-up count 5 V", b.u(8));
+        o.raw("Latch-up count 3.3 V", b.u(8));
+        o.raw("Reset cause", b.u(8));
+        o.raw("MPPT mode", b.u(8));
+        o.group = "BOB";
+        for (int i = 0; i < 3; i++) o.raw("Sun sensor " + std::to_string(i + 1), b.u(10));
+        o.num("Panel temperature X+", tXp(b.u(10)), "degC", "%.1f");
+        o.num("Panel temperature X-", tXm(b.u(10)), "degC", "%.1f");
+        o.num("Panel temperature Y+", tYp(b.u(10)), "degC", "%.1f");
+        o.num("Panel temperature Y-", tYm(b.u(10)), "degC", "%.1f");
+        o.num("3.3 V bus", 4.0 * b.u(10), "mV", "%.0f");
+        o.raw("3.3 V current", b.u(10));
+        o.num("5 V bus", 6.0 * b.u(10), "mV", "%.0f");
+        rf(b, o); pa(b, o); ants(b, o); sw(b, o, true);
+    } else if (satid == 1) {                  // FC-2
+        o.group = "EPS";
+        o.flag("Sunlight", b.u(1) != 0);
+        for (int i = 0; i < 12; i++) o.raw("Solar current " + std::to_string(i + 1), b.u(10));
+        o.raw("Solar temperature", b.u(8), "degC");
+        for (int i = 0; i < 3; i++) {
+            const std::string n = "Battery " + std::to_string(i);
+            o.flag(n + " direction", b.u(1) != 0, "charging", "discharging");
+            o.raw(n + " current", b.u(8));
+            o.raw(n + " voltage", b.u(8));
+            o.raw(n + " temperature", b.u(8));
+        }
+        o.flag("Battery heater", b.u(1) != 0, "on", "off");
+        o.group = "Antennas";
+        o.raw("Deployment timeout", b.u(8));
+        o.raw("Deployment status", b.u(12));
+        o.raw("Antenna temperature", b.u(8));
+        rf(b, o); pa(b, o);
+        o.group = "Platform";
+        o.raw("AMAC mode", b.u(3));
+        for (int i = 0; i < 3; i++) o.raw(std::string("Magnetometer ") + "XYZ"[i], b.u(12));
+        o.flag("FUNtrx enabled", b.u(1) != 0);
+        o.flag("FUNtrx sampling", b.u(1) != 0);
+        o.raw("Mode manager mode", b.u(3));
+        o.flag("Comms nominal", b.u(1) != 0);
+        o.raw("Comms state", b.u(2));
+        b.u(1 + 1 + 3 + 3);
+        o.raw("OBC soft reset count", b.u(8));
+        o.raw("EPS hard reset count", b.u(8));
+        b.u(20);
+        sw(b, o, false);
+    } else {                                  // Nayif-1
+        o.group = "EPS";
+        for (int i = 0; i < 3; i++) o.raw("Solar panel voltage " + std::to_string(i + 1), b.u(14), "mV");
+        o.raw("Battery voltage", b.u(14), "mV");
+        for (int i = 0; i < 3; i++) o.raw("Photo current " + std::to_string(i + 1), b.u(10), "mA");
+        o.raw("Total photo current", b.u(10), "mA");
+        o.raw("System current", b.u(10), "mA");
+        o.raw("Reboot count", b.u(8));
+        for (int i = 0; i < 3; i++) o.raw("Boost converter temperature " + std::to_string(i + 1), b.u(8), "degC");
+        o.raw("Battery temperature", b.u(8), "degC");
+        o.raw("Latch-up count 5 V", b.u(8));
+        o.raw("5 V channel current", b.u(8));
+        o.raw("Reset cause", b.u(4));
+        o.raw("MPPT mode", b.u(4));
+        o.group = "iMTQ";
+        o.raw("Mode (0 idle, 1 self test, 2 detumble)", b.u(2));
+        o.raw("Error code", b.u(3));
+        o.flag("Configuration set", b.u(1) != 0);
+        o.raw("MCU temperature", b.u(8), "degC");
+        o.group = "ASIB";
+        for (int i = 0; i < 6; i++) o.raw("Sun sensor " + std::to_string(i + 1), b.u(10));
+        o.num("3.3 V bus", 4.0 * b.u(10), "mV", "%.0f");
+        o.raw("iMTQ uptime", b.u(20), "s");
+        o.num("5 V bus", 6.0 * b.u(10), "mV", "%.0f");
+        rf(b, o); pa(b, o); ants(b, o); sw(b, o, true);
+    }
+    return b.ok();
 }
 
-bool parseGomx1(const std::vector<uint8_t>& csp, TelResult& out) {
-    if (csp.size() < 216) return false;
-    out = TelResult{};
+std::string beaconText(const std::vector<uint8_t>& d) {
+    // the longest run of printable ASCII (space .. ~, tab, CR, LF) with at least 12 characters of which most are letters, digits or spaces
+    size_t bestS = 0, bestN = 0, s = 0;
+    for (size_t i = 0; i <= d.size(); i++) {
+        const bool pr = i < d.size() && ((d[i] >= 32 && d[i] < 127) || d[i] == '\r' || d[i] == '\n' || d[i] == '\t');
+        if (pr) continue;
+        if (i - s > bestN) { bestN = i - s; bestS = s; }
+        s = i + 1;
+    }
+    if (bestN < 12) return "";
+    size_t alnum = 0;
+    std::string t;
+    for (size_t i = 0; i < bestN; i++) {
+        const char c = (char)d[bestS + i];
+        if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == ' ') alnum++;
+        t += (c == '\r' || c == '\n' || c == '\t') ? ' ' : c;
+    }
+    return alnum * 10 >= bestN * 6 ? t : std::string();
+}
+
+// GOMX-1 beacon A after its CSP header and time: layout from gr-satellites python/telemetry/gomx_1.py (Daniel Estevez EA4GPZ, GPL-3.0-or-later)
+bool parseGomx1(const std::vector<uint8_t>& d, TelResult& out) {
+    if (d.size() < 9 + 18 + 22 + 63 + 40 + 9 + 55) return false;   // CSP, time and flags, then OBC, COM, EPS, GATOSS, Hub, ADCS
+    BitReader b{d};
     out.kind = "GOMX-1 beacon A";
     out.satellite = "GOMX 1";
-    Reader r(csp, 4, out);                 // after the CSP header
-    const auto words = [&r](const char* name, int n, double scale, const char* unit, int decimals, bool isSigned) {
-        for (int i = 1; i <= n; i++) {
-            const double v = isSigned ? (double)r.signed16() : (double)r.take(16);
-            r.value(n > 1 ? name + (" " + std::to_string(i)) : std::string(name), v / scale, unit, decimals);
-        }
-    };
-    r.group("Beacon");
-    r.raw("Time", 32, "s");
-    r.raw("Flags", 8);
-    r.group("OBC");
-    words("Boot count", 1, 1, "", 0, false);
-    words("Temperature", 2, 4, "degC", 2, true);
-    words("Panel temperature", 6, 4, "degC", 2, true);
-    r.group("COM");
-    for (const char* name : {"Bytes corrected", "RX packets", "RX errors", "TX packets"}) words(name, 1, 1, "", 0, false);
-    words("Temperature", 2, 1, "degC", 0, true);
-    words("RSSI", 1, 1, "dBm", 0, true);
-    words("RF error", 1, 1, "Hz", 0, true);
-    words("Battery", 1, 100, "V", 2, false);
-    words("TX current", 1, 1, "mA", 0, false);
-    words("Boot count", 1, 1, "", 0, false);
-    r.group("EPS");
-    words("Boost voltage", 3, 1000, "V", 3, false);
-    words("Battery voltage", 1, 1000, "V", 3, false);
-    words("Output current", 6, 1, "mA", 0, false);
-    words("Input current", 3, 1, "mA", 0, false);
-    words("Boost current", 1, 1, "mA", 0, false);
-    words("Battery current", 1, 1, "mA", 0, false);
-    words("Temperature", 6, 1, "degC", 0, true);
-    return true;
-}
-
-std::string beaconText(const std::vector<uint8_t>& info) {
-    std::string best, run;
-    for (size_t i = 0; i <= info.size(); i++) {
-        const uint8_t c = i < info.size() ? info[i] : 0;
-        if ((c >= 32 && c <= 126) || c == '\t' || c == '\r' || c == '\n') { run += (char)(c < 32 ? ' ' : c); continue; }
-        if (run.size() > best.size()) best = run;
-        run.clear();
-    }
-    if (best.size() < 12) return "";
-    size_t plain = 0;
-    for (char c : best) plain += (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ' ';
-    return plain * 10 >= best.size() * 6 ? best : "";
+    Out o{out, "Beacon"};
+    b.pos = 32;   // past the CSP header
+    o.raw("Time", b.u(32), "s");
+    o.raw("Flags", b.u(8));
+    const auto s16 = [](uint32_t v) { return (int)(int16_t)(uint16_t)v; };
+    o.group = "OBC";
+    o.raw("Boot count", b.u(16));
+    for (int i = 0; i < 2; i++) o.num("Temperature " + std::to_string(i + 1), s16(b.u(16)) / 4.0, "degC", "%.2f");
+    for (int i = 0; i < 6; i++) o.num("Panel temperature " + std::to_string(i + 1), s16(b.u(16)) / 4.0, "degC", "%.2f");
+    o.group = "COM";
+    o.raw("Bytes corrected", b.u(16)); o.raw("RX packets", b.u(16)); o.raw("RX errors", b.u(16)); o.raw("TX packets", b.u(16));
+    for (int i = 0; i < 2; i++) o.num("Temperature " + std::to_string(i + 1), (double)s16(b.u(16)), "degC", "%.0f");
+    o.num("RSSI", (double)s16(b.u(16)), "dBm", "%.0f");
+    o.num("RF error", (double)s16(b.u(16)), "Hz", "%.0f");
+    o.num("Battery", b.u(16) / 100.0, "V", "%.2f");
+    o.num("TX current", (double)b.u(16), "mA", "%.0f");
+    o.raw("Boot count", b.u(16));
+    o.group = "EPS";
+    for (int i = 0; i < 3; i++) o.num("Boost voltage " + std::to_string(i + 1), b.u(16) / 1000.0, "V", "%.3f");
+    o.num("Battery voltage", b.u(16) / 1000.0, "V", "%.3f");
+    for (int i = 0; i < 6; i++) o.num("Output current " + std::to_string(i + 1), (double)b.u(16), "mA", "%.0f");
+    for (int i = 0; i < 3; i++) o.num("Input current " + std::to_string(i + 1), (double)b.u(16), "mA", "%.0f");
+    o.num("Boost current", (double)b.u(16), "mA", "%.0f");
+    o.num("Battery current", (double)b.u(16), "mA", "%.0f");
+    for (int i = 0; i < 6; i++) o.num("Temperature " + std::to_string(i + 1), (double)s16(b.u(16)), "degC", "%.0f");
+    return b.ok();
 }
 
 bool parseTelemetry(int framing, const std::vector<uint8_t>& data, const std::vector<uint8_t>& payload, TelResult& out, int norad) {
-    out = TelResult{};
+    out = TelResult();
     if (framing == kFramingAo40 && parseFuncube(data, out)) return true;
-    const std::vector<uint8_t>& body = payload.empty() ? data : payload;
-    if (norad == 39430 && parseGomx1(body, out)) return true;
-    const std::string text = beaconText(body);
-    if (text.empty()) return false;
-    out.kind = "text beacon";
-    out.fields.push_back({"", "Text", 0, false, text});
-    return true;
+    if (norad == 39430 && parseGomx1(payload.empty() ? data : payload, out)) return true;
+    const std::string t = beaconText(payload.empty() ? data : payload);
+    if (!t.empty()) {
+        out.kind = "text beacon";
+        TelField f; f.name = "Text"; f.text = t;
+        out.fields.push_back(f);
+        return true;
+    }
+    return false;
 }
 
 } // namespace cubesat
