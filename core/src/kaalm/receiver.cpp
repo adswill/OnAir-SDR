@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/kaalm/receiver.h"
+#include "dect2/kaalm/rxprof.h"
 #include <algorithm>
 #include <cmath>
 
@@ -149,7 +150,7 @@ struct KaalmReceiver::Impl {
             while (have < p.audioLayers && !groups[g][have].empty()) have++;
             minLayers = std::min(minLayers, have);
             if (have == 0) ss.groupsConcealed++;
-            sr.dec->decodeGroup(groups[g], sr.audio);
+            { rxprof::RxStage st(rxprof::Codec); sr.dec->decodeGroup(groups[g], sr.audio); }
         }
         ss.audioLayersOk = minLayers;
     }

@@ -7,6 +7,7 @@
 #include "dect2/common/incognito.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/kaalm/receiver.h"
+#include "dect2/kaalm/rxprof.h"
 #include "lock_debug.h"
 #include <algorithm>
 #include <atomic>
@@ -366,7 +367,7 @@ void KaalmRx::Impl::feedNow(const dect2::cf32* iq, size_t n) {
     const auto t0 = std::chrono::steady_clock::now();
     if (slot != m.appliedSlot) { m.eng->select(slot); m.appliedSlot = slot; }
     m.bProf.clear();
-    m.rs.process(iq, n, m.bProf);
+    { dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Resample); m.rs.process(iq, n, m.bProf); }
     if (!m.bProf.empty()) m.eng->feedBaseband(m.bProf.data(), m.bProf.size());
     const std::vector<float> a = m.eng->audio();
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

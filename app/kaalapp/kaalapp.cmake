@@ -131,6 +131,10 @@ target_link_libraries(kaal_fake_rtl PRIVATE kaal_lean)
 add_executable(kaalm_fake_rtl ${KL}/tests/kaalapp/kaalm_fake_rtl.cpp)
 target_link_libraries(kaalm_fake_rtl PRIVATE kaal_lean)
 
+# developer tool: lock latency and real-time factor of the receive chain per rate-list row (tests/kaalapp/kaalm_rx_bench.cpp)
+add_executable(kaalm_rx_bench ${KL}/tests/kaalapp/kaalm_rx_bench.cpp)
+target_link_libraries(kaalm_rx_bench PRIVATE kaal_lean)
+
 # developer tool: how heavy the receive path is while decoding (tests/kaalapp/kaal_perf_bench.cpp)
 add_executable(kaal_perf_bench ${KL}/tests/kaalapp/kaal_perf_bench.cpp)
 target_link_libraries(kaal_perf_bench PRIVATE kaal_lean)
