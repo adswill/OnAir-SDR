@@ -19,8 +19,8 @@ struct Fifo { std::deque<uint8_t> bytes; };   // whole 188 byte packets, oldest 
 std::mutex gMu;
 std::map<int, Fifo> gFifo;
 std::map<int, FrameSink> gSink;
-std::map<int, AudioSink> gAudioSink;
-std::map<int, double> gRate;                   // bit/s of each running generator with Output::Transmitter
+std::map<int, AudioSink> gAudio;
+std::map<int, double> gRate;                   // only generators that feed the transmitter right now
 constexpr size_t kMaxQueued = 188u * 4000;     // about 6 MB: at 10 Mbit/s a little over 4 s; the oldest packets go first when the transmitter is slower
 }
 
@@ -53,34 +53,38 @@ bool generatorPop(int id, uint8_t* pk) {
     return true;
 }
 
-void generatorSetRate(int id, double bps) { std::lock_guard<std::mutex> lk(gMu); if (bps > 0) gRate[id] = bps; else gRate.erase(id); }
+void generatorSetRate(int id, double bps) {
+    std::lock_guard<std::mutex> lk(gMu);
+    if (bps > 0) gRate[id] = bps;
+    else gRate.erase(id);
+}
 
 double generatorRate(int id) {
     std::lock_guard<std::mutex> lk(gMu);
-    auto it = gRate.find(id);
-    return it == gRate.end() ? 0.0 : it->second;
+    const auto it = gRate.find(id);
+    return it != gRate.end() ? it->second : 0.0;
 }
 
 std::function<void(uint8_t*)> generatorMuxSource(const std::vector<int>& ids, const std::vector<std::string>& names, const std::string& provider,
                                                  int firstServiceId, double outBitrate) {
-    std::vector<TsRemuxInput> in;
+    if (ids.empty()) return {};
+    std::vector<TsRemuxInput> inputs;
     for (size_t k = 0; k < ids.size(); k++) {
         const int id = ids[k];
         if (id < 1 || id > kMaxInstances) return {};
-        TsRemuxInput x;
-        x.pop = [id](uint8_t* pk) { return generatorPop(id, pk); };
-        x.rate = [id] { return generatorRate(id); };
-        x.queued = [id] { return generatorQueued(id); };
-        x.flush = [id] { generatorClear(id); };
-        x.name = k < names.size() ? names[k] : std::string();
-        x.provider = provider;
-        in.push_back(std::move(x));
+        TsRemuxInput in;
+        in.pop = [id](uint8_t* pk) { return generatorPop(id, pk); };
+        in.rate = [id] { return generatorRate(id); };
+        in.queued = [id] { return generatorQueued(id); };
+        in.flush = [id] { generatorClear(id); };
+        if (k < names.size()) in.name = names[k];
+        in.provider = provider;
+        inputs.push_back(std::move(in));
     }
-    if (in.empty()) return {};
-    TsRemuxConfig c;
-    c.outBitrate = outBitrate;
-    c.firstServiceId = firstServiceId > 0 ? firstServiceId : 1;
-    auto mux = std::make_shared<TsRemux>(std::move(in), c);
+    TsRemuxConfig cfg;
+    cfg.outBitrate = outBitrate;
+    cfg.firstServiceId = firstServiceId > 0 ? firstServiceId : 1;
+    auto mux = std::make_shared<TsRemux>(std::move(inputs), cfg);
     return [mux](uint8_t* pk) { mux->next(pk); };
 }
 
@@ -118,12 +122,17 @@ void generatorPublishFrame(int id, int w, int h, const uint8_t* rgb24) {
     if (it != gSink.end()) it->second(w, h, rgb24);
 }
 
-void setGeneratorAudioSink(int id, AudioSink s) { std::lock_guard<std::mutex> lk(gMu); if (s) gAudioSink[id] = std::move(s); else gAudioSink.erase(id); }
-bool generatorHasAudioSink(int id) { std::lock_guard<std::mutex> lk(gMu); return gAudioSink.count(id) != 0; }
+void setGeneratorAudioSink(int id, AudioSink s) {
+    std::lock_guard<std::mutex> lk(gMu);
+    if (s) gAudio[id] = std::move(s);
+    else gAudio.erase(id);
+}
+bool generatorHasAudioSink(int id) { std::lock_guard<std::mutex> lk(gMu); return gAudio.count(id) != 0; }
 void generatorPublishAudio(int id, const float* stereo, int frames, int rate) {
-    std::lock_guard<std::mutex> lk(gMu);   // as the frame sink: short (into a ring), and never called after it was cleared
-    auto it = gAudioSink.find(id);
-    if (it != gAudioSink.end() && frames > 0 && rate > 0) it->second(stereo, frames, rate);
+    if (frames <= 0 || rate <= 0) return;
+    std::lock_guard<std::mutex> lk(gMu);   // held over the call, as for the picture
+    const auto it = gAudio.find(id);
+    if (it != gAudio.end()) it->second(stereo, frames, rate);
 }
 
 // ---- FFmpeg arguments ----------------------------------------------------------------------------------------------------------
