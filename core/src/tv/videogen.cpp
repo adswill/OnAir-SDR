@@ -885,7 +885,7 @@ void VideoGenerator::Impl::run(const GenConfig& c) {
             }
 
             const auto now = std::chrono::steady_clock::now();
-            if (c.previewOnly && now - lastShot >= std::chrono::milliseconds(120)) {
+            if (now - lastShot >= std::chrono::milliseconds(120)) {
                 lastShot = now;
                 const int pw = std::min(W, 640) & ~1, ph = std::max(2, (int)std::lround((double)pw * H / W) & ~1);
                 shotSws = sws_getCachedContext(shotSws, W, H, AV_PIX_FMT_YUV420P, pw, ph, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
