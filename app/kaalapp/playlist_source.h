@@ -50,6 +50,7 @@ public:
     void skip() { skipReq_ = true; }
     void previous() { prevReq_ = true; }
     PlaylistStatus status() const;
+    uint64_t changeCount() const { return changes_.load(); }   // cheap: has the track changed since I last looked
 private:
     bool openCurrent(int idx);
     void change(int idx);
@@ -64,6 +65,7 @@ private:
     mutable std::mutex mu_;
     PlaylistStatus st_;
     std::atomic<double> elapsedFrames_{0};
+    std::atomic<uint64_t> changes_{0};
 };
 
 }  // namespace kaalapp

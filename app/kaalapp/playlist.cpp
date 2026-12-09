@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "playlist.h"
+#include "dect2/common/incognito.h"
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -147,7 +148,7 @@ bool loadM3u8File(const std::string& file, std::vector<std::string>& tracks, std
 }
 
 bool saveM3u8File(const std::string& file, const std::vector<std::string>& tracks, std::string& err) {
-    std::ofstream f(file, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(file, std::ios::binary | std::ios::trunc);
     if (!f) { err = "cannot write " + file; return false; }
     f << saveM3u8Text(tracks);
     if (!f) { err = "writing " + file + " failed"; return false; }

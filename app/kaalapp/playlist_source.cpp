@@ -155,6 +155,7 @@ void PlaylistSource::change(int idx) {
     if (nx >= 0) { st_.next.index = nx; st_.next.path = cfg_.tracks[(size_t)nx]; st_.next.label = fileStem(st_.next.path); }
     st_.finished = idx < 0;
     st_.changes++;
+    changes_ = st_.changes;
     framesDone_ = 0;
     elapsedFrames_ = 0;
 }
