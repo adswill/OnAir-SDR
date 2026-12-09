@@ -169,7 +169,7 @@ static double gXLo = 0, gXHi = 0;   // the frequency view the spectrum and the w
 
 // ---- drag to tune (drag_tune.h): a left press tunes there and the held drag keeps tuning, snapped; Shift or Ctrl: fine steps
 static struct { int plot = -1; bool moved = false, centreDefer = false, touch = false; double lastMhz = NAN, pressMhz = NAN; ImVec2 p0; } gDT;
-static int gDTMenu = -1;
+static int gDTMenu = -1;   // a touch long press let go without a drag: 0 opens the spectrum's menu, -1 none
 static struct { ImVec2 mn, sz; int frame = -100; } gSpecRect, gWaterfallRect;   // plot positions for --drag-selftest
 bool specDragTunes(const App& a) { return a.specDrag == dragtune::Tune; }
 // the mode's own channel step in Hz (FM, DMR, the user's snap), 0 when the mode has none (the drag then follows the zoom)
@@ -189,16 +189,16 @@ static void dragTuneTo(App& a, double mhz) {
 }
 // Capture the scale at the grab so a hardware retune that moves the view does not feed back into the drag.
 static struct { int plot = -1; float startX = 0; double startMhz = 0, mhzPerPx = 0, lastMhz = 0, pressMhz = NAN; bool moved = false; } gBandDrag;
-
-static void setupMainBandDrag(const App& a) {
-    if (isGeneralFamily(a.family) || fileVfoActive(a) || a.second.drawing || touch::on() ||
-        a.fmScan.running || a.identifyTool || voiceScoutScanning() || ImGui::GetIO().KeyShift ||
-        !std::isfinite(clickTuneMhz(a, a.freqMhz, false))) return;
+// The tuned channel is a box on the spectrum: a press inside it and a drag moves the tuning, and the plot does not pan from that drag (plt::SetupDragBand).
+static void setupMainBandDrag(App& a) {
+    if (isGeneralFamily(a.family) || fileVfoActive(a) || a.second.drawing || a.touchUi || a.fmScan.running || a.identifyTool || voiceScoutScanning() ||
+        ImGui::GetIO().KeyShift || !std::isfinite(clickTuneMhz(a, a.freqMhz, false))) return;
     const ChanWidth cw = channelWidth(a);
-    if (cw.mhz > 0 && !cw.marker) plt::SetupDragBand(a.freqMhz, cw.mhz / 2, 7 * gUi);
+    if (cw.mhz > 0) plt::SetupDragBand(a.freqMhz, cw.mhz / 2, 7 * gUi);
 }
-
+// true when the drag took the mouse
 static bool mainBandDrag(App& a, int plotId) {
+    const plt::Rect limits = plt::GetPlotLimits();
     if (gBandDrag.plot == plotId) {
         if (!ImGui::IsMouseDown(0)) {   // let go: a press that never moved was a click (#750), so it tunes where it landed, as a click beside the box does
             const bool click = !gBandDrag.moved && std::isfinite(gBandDrag.pressMhz);
@@ -209,22 +209,18 @@ static bool mainBandDrag(App& a, int plotId) {
         }
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
         const double dx = ImGui::GetIO().MousePos.x - gBandDrag.startX;
-        if (std::fabs(dx) >= 4) gBandDrag.moved = true;
+        if (!gBandDrag.moved && std::fabs(dx) >= 4) gBandDrag.moved = true;
         if (std::fabs(dx) >= 1 || gBandDrag.lastMhz != gBandDrag.startMhz) {
             const double target = clickTuneMhz(a, gBandDrag.startMhz + dx * gBandDrag.mhzPerPx, false);
-            const double snap = modeChannelStepHz(a);
-            const double mhz = dragtune::snapHz(target * 1e6, snap > 0 ? snap : 1) / 1e6;
-            if (std::isfinite(mhz) && dragtune::changed(gBandDrag.lastMhz * 1e6, mhz * 1e6)) {
-                dragTuneTo(a, mhz);
-                gBandDrag.lastMhz = mhz;
-            }
+            const double stepHz = modeChannelStepHz(a);
+            const double snapped = dragtune::snapHz(target * 1e6, stepHz > 0 ? stepHz : 1.0) / 1e6;
+            if (std::isfinite(snapped) && dragtune::changed(gBandDrag.lastMhz * 1e6, snapped * 1e6)) { dragTuneTo(a, snapped); gBandDrag.lastMhz = snapped; }
         }
         return true;
     }
     if (gBandDrag.plot >= 0 || !plt::IsDragBandHovered()) return false;
     ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
     if (ImGui::IsMouseClicked(0)) {
-        const auto limits = plt::GetPlotLimits();
         gBandDrag = {plotId, ImGui::GetIO().MousePos.x, a.freqMhz,
                      (limits.X.Max - limits.X.Min) / plt::GetPlotSize().x, a.freqMhz,
                      clickTuneMhz(a, plt::GetPlotMousePos().x), false};
@@ -286,36 +282,27 @@ static bool dragTunePress(App& a, int plotId) {
     if (!centreStyle && !touchUi && tunedrag::targetClickActs(mhz, a.freqMhz, radioCenterMhz(a), false)) spectrumTune(a, mhz);   // the press tunes there (SDR++)
     return true;
 }
-
+// the Voice Scout label under the pointer is found where the markers are drawn; a click then selects it
 static double gScoutLabelHitMHz = NAN; // current hovered Voice Scout label (spectrum only)
 static void clickToTune(App& a, int plotId) {
-    if (voiceScoutScanning()) {
-        if (plt::IsPlotHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
-            !plt::PressOnScale() && std::fabs(ImGui::GetMouseDragDelta(0, 0).x) < 4 &&
-            std::fabs(ImGui::GetMouseDragDelta(0, 0).y) < 4) {
-            // Select the nearest visible Voice Scout line within a small
-            // screen-space hit area (on either side). Unlike a fixed MHz
-            // tolerance, this remains easy to click at any zoom level.
-            const plt::Rect lim = plt::GetPlotLimits();
-            const ImVec2 pos = plt::GetPlotPos(), size = plt::GetPlotSize();
-            const float mx = ImGui::GetIO().MousePos.x;
-            const float hitRadiusPx = 10.f * gUi;
-            float nearestPx = hitRadiusPx;
-            double selectedMhz = NAN;
-            if (size.x > 0 && lim.X.Max > lim.X.Min) {
-                for (const auto& marker : voiceScoutMarkers()) {
-                    if (marker.mhz < lim.X.Min || marker.mhz > lim.X.Max) continue;
-                    const float x = pos.x + (float)((marker.mhz - lim.X.Min) /
-                        (lim.X.Max - lim.X.Min)) * size.x;
-                    const float distPx = std::fabs(mx - x);
-                    if (distPx <= nearestPx) {
-                        nearestPx = distPx;
-                        selectedMhz = marker.mhz;
-                    }
+    if (voiceScoutScanning()) {   // the radio stays where it is while it detects: a click picks a marker
+        if (plt::IsPlotHovered() && ImGui::IsMouseReleased(0) && !plt::PressOnScale()) {
+            const ImVec2 d = ImGui::GetMouseDragDelta(0, 0);
+            if (std::fabs(d.x) < 4 && std::fabs(d.y) < 4) {
+                const plt::Rect lim = plt::GetPlotLimits();
+                const ImVec2 pp = plt::GetPlotPos(), ps = plt::GetPlotSize();
+                const float mx = ImGui::GetIO().MousePos.x;
+                double pick = NAN;
+                float best = 10 * gUi;   // the reach is in pixels, so it works at any zoom
+                for (const auto& m : voiceScoutMarkers()) {
+                    if (m.mhz < lim.X.Min || m.mhz > lim.X.Max) continue;
+                    const float x = pp.x + (float)((m.mhz - lim.X.Min) / (lim.X.Max - lim.X.Min)) * ps.x;
+                    const float dist = std::fabs(mx - x);
+                    if (dist <= best) { best = dist; pick = m.mhz; }
                 }
+                if (std::isfinite(gScoutLabelHitMHz)) pick = gScoutLabelHitMHz;   // a label under the pointer wins
+                if (std::isfinite(pick)) voiceScoutSelectFrequency(a, pick);
             }
-            if (std::isfinite(gScoutLabelHitMHz)) selectedMhz = gScoutLabelHitMHz;
-            if (std::isfinite(selectedMhz)) voiceScoutSelectFrequency(a, selectedMhz);
         }
         return;
     }
@@ -327,7 +314,7 @@ static void clickToTune(App& a, int plotId) {
     if (vfoPlotMouse(a, plotId)) return;   // multi-VFO: Add channel click, a channel's centre dragged
     if (fileBoxDrag(a, plotId)) return;
     if (isGeneralFamily(a.family)) { generalPlotMouse(a, plotId); return; }   // the general receiver: its channel marker, without retuning the radio
-    if (bandEdgeDrag(a, plotId)) return;
+    if (bandEdgeDrag(a, plotId)) return;   // the FM channel filter's edges
     if (mainBandDrag(a, plotId)) return;
     if (!plt::IsPlotHovered() || a.fmScan.running) return;
     if (a.identifyTool || ImGui::GetIO().KeyShift) return;   // the Identify tool and Shift+drag select a signal instead of tuning (identifyPlotInput)
@@ -388,21 +375,21 @@ static void clickToTune(App& a, int plotId) {
         ImGui::SetTooltip(tip.c_str(), mhz);
     }
 }
-
 ChanWidth channelWidth(const App& a) {
     ChanWidth w;
-    if (a.family == 0) {   // what the engine uses while it runs (Automatic may have just switched), else the choice
-        const double act = a.engine.running() ? a.engine.activeBandwidth() : 0;
-        w.mhz = act > 0 ? act : kBw[a.bwIdx].mhz;
+    if (a.family == 0) {   // DVB-T / T2: the width the receiver works with (the measured one on automatic), else the one set
+        w.mhz = a.engine.running() && a.engine.activeBandwidth() > 0 ? a.engine.activeBandwidth() : kBw[a.bwIdx].mhz;
         w.settable = w.hasAuto = true; w.manual = !a.bwAuto;
     } else if (a.isdbtMode) {   // ISDB-T: the width set, or on automatic the one the receiver works with
         w.settable = w.hasAuto = true; w.manual = a.isdbtBwMhz != 0;
         w.mhz = w.manual ? a.isdbtBwMhz : a.engine.running() && a.rx.standard == 5 ? a.rx.isdbt.bwMhz : 6;
-    } else if (a.atscMode) w.mhz = 6;   // ATSC 1.0 and 3.0
-    else if (a.dabMode) w.mhz = 1.536;
-    else if (a.fmMode) {
+    } else if (a.atscMode) {   // ATSC 1.0 and 3.0 (ISDB-T is above)
+        w.mhz = 6;
+    } else if (a.dabMode) {
+        w.mhz = 1.536;
+    } else if (a.fmMode) {
         w.settable = w.hasAuto = true; w.manual = a.fmChanKhz > 0;
-        w.mhz = (w.manual ? a.fmChanKhz * 1e3 : FmReceiver::kDefaultChannelWidthHz) / 1e6;
+        w.mhz = (a.fmChanKhz > 0 ? a.fmChanKhz * 1e3 : FmReceiver::kDefaultChannelWidthHz) / 1e6;
     } else if (a.family == 7) { w.mhz = a.dtmbBwMhz; w.settable = w.manual = true; }
     else if (a.family == 40 && a.engine.running() && a.rx.standard == 41 && a.rx.dvbc.symbolRate > 0) w.mhz = a.rx.dvbc.symbolRate * (1 + a.rx.dvbc.rollOff) / 1e6;
     else if (a.family == 6 && a.engine.running() && a.rx.standard == 7 && a.rx.dvbs.symbolRate > 0) w.mhz = a.rx.dvbs.symbolRate * (1 + a.rx.dvbs.rollOff) / 1e6;
@@ -411,44 +398,47 @@ ChanWidth channelWidth(const App& a) {
         const double det = a.engine.running() && a.rx.drm.occupancy >= 0 ? a.rx.drm.bandwidthKhz : 0;
         const int ch = std::max(0, std::min(2, (int)plat::prefs().getI("drmChanFilter", 0)));
         w.mhz = drmfilter::boxWidthMhz(ch, det);
+    } else if (const ModeTuning* mt = modeTuning(a.family + 2)) {
+        w.mhz = mt->bandwidthMhz;
     }
-    else if (dect2::chv::Service sv; dect2::chv::serviceOfFamily(a.family, sv)) { w.mhz = 0.0125; w.marker = true; }   // channelised voice: the mode's bandwidth is the span it searches, not a channel
-    else if (const ModeTuning* mt = modeTuning(a.family + 2)) w.mhz = mt->bandwidthMhz;
     return w;
 }
 
 std::string widthText(double mhz) {
-    char b[32];
-    if (mhz >= 1) snprintf(b, sizeof b, "%.4g MHz", mhz); else snprintf(b, sizeof b, "%.4g kHz", mhz * 1e3);
+    char b[48];
+    if (mhz >= 1) snprintf(b, sizeof b, "%.4g MHz", mhz);
+    else snprintf(b, sizeof b, "%.4g kHz", mhz * 1000);
     return b;
 }
 
 void channelWidthPopup(App& a) {
     const ChanWidth cw = channelWidth(a);
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 330 * gUi);
+    ImGui::PushTextWrapPos(330 * gUi);
     ImGui::TextDisabled(tr("Channel width: %s"), widthText(cw.mhz).c_str());
     ImGui::Separator();
     if (a.family == 0) {
         if (ImGui::RadioButton(tr("Automatic"), a.bwAuto) && !a.bwAuto) setDvbBandwidth(a, -1);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The width of the signal is measured in the spectrum and the receiver switches between 1.7, 5, 6, 7 and 8 MHz by itself."));
+        ImGui::SameLine();
         if (ImGui::RadioButton(tr("Manual"), !a.bwAuto) && a.bwAuto) setDvbBandwidth(a, a.bwIdx);
-        ImGui::BeginDisabled(a.bwAuto);
         ImGui::Indent(ImGui::GetFrameHeight());
-        for (int i = 0; i < (int)(sizeof kBw / sizeof *kBw); i++) {
+        ImGui::BeginDisabled(a.bwAuto);
+        for (int i = 0; i < 5; i++) {
             if (i) ImGui::SameLine();
-            if (ImGui::RadioButton(kBw[i].label, !a.bwAuto && i == a.bwIdx)) setDvbBandwidth(a, i);
+            if (ImGui::RadioButton(tr(kBw[i].label), a.bwIdx == i) && !a.bwAuto) setDvbBandwidth(a, i);
         }
-        ImGui::Unindent(ImGui::GetFrameHeight());
         ImGui::EndDisabled();
+        ImGui::Unindent(ImGui::GetFrameHeight());
+        ImGui::Spacing();
         ImGui::TextDisabled("%s", tr("DVB-T2 and DVB-T channels sit on this raster; a running radio may be opened again at another sample rate."));
     } else if (a.fmMode) {
         if (ImGui::RadioButton(tr("Automatic (220 kHz)"), a.fmChanKhz == 0) && a.fmChanKhz != 0) { a.fmChanKhz = 0; savePrefs(a); }
+        ImGui::SameLine();
         if (ImGui::RadioButton(tr("Manual"), a.fmChanKhz > 0) && a.fmChanKhz == 0) { a.fmChanKhz = 180; savePrefs(a); }
         ImGui::BeginDisabled(a.fmChanKhz == 0);
-        ImGui::SameLine();
         int k = a.fmChanKhz > 0 ? a.fmChanKhz : 220;
         ImGui::SetNextItemWidth(150 * gUi);
-        if (ImGui::SliderInt("##fmchw", &k, 100, (int)(FmReceiver::kMaxChannelWidthHz / 1e3), "%d kHz")) a.fmChanKhz = std::max(10, (k + 5) / 10 * 10);   // (Ctrl-click to type any width)
+        if (ImGui::SliderInt("##fmchw", &k, 100, (int)(FmReceiver::kMaxChannelWidthHz / 1e3), "%d kHz")) a.fmChanKhz = std::max(10, (k + 5) / 10 * 10);   // 10 kHz steps
         if (ImGui::IsItemDeactivatedAfterEdit()) savePrefs(a);
         ImGui::EndDisabled();
         ImGui::TextDisabled("%s", tr("The receiver's channel filter. Narrower keeps a strong neighbour out (150 kHz copes with one 10 dB stronger 150 kHz away); "
