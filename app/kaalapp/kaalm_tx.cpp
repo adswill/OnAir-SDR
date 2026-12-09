@@ -106,8 +106,21 @@ void kaalmMigrateProfile(int id, bool slotB, int& kbps, int& stations) {
     }
 }
 
+double kaalmNeedDb(const dect2::kaalm::BroadcastProfile& p) {
+    if (p.baseThresholdDb > 0) return p.baseThresholdDb;
+    return p.variantProfile ? (p.variant == dect2::kaalm::SignalVariant::Strong ? 14 : 10) : 15;   // the estimate until the table has a measurement
+}
 const KaalmProfileInfo& kaalmProfileInfo(ProfileId id) {
     for (const auto& i : kaalmProfileInfos()) if (i.id == id) return i;
+    const auto& p = dect2::kaalm::profileById(id);
+    if (p.variantProfile) {   // a width variant: the row comes from the profile table (width, rate, threshold), made once
+        static std::mutex mu;
+        static std::vector<std::unique_ptr<KaalmProfileInfo>> made;
+        std::lock_guard<std::mutex> l(mu);
+        for (const auto& i : made) if (i->id == id) return *i;
+        made.emplace_back(new KaalmProfileInfo{id, p.name, p.widthHz(), kaalmNeedDb(p), "width variant"});
+        return *made.back();
+    }
     return kaalmProfileInfos().front();
 }
 
@@ -205,10 +218,17 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     if (!any) { err = "choose an audio file for slot A"; return false; }
     if (c.toWav && c.wavPath.empty()) { err = "choose where to save the WAV file"; return false; }
     if (c.toWav && c.seconds <= 0) { err = "a WAV file needs a length in seconds"; return false; }
+    // the generator runs at the profile's own OFDM rate (48 / 96 / 192 kHz); the link has to carry at least that
+    const double genRate = (double)p.sampleRate;
+    const double linkRate = c.toWav ? genRate : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, genRate));
+    if (!c.toWav && linkRate < genRate) {
+        err = "this sample rate cannot be made: this signal needs a link rate of at least " + std::to_string((long)genRate) + " Hz";
+        return false;
+    }
     stopReq_ = false; prodDone_ = false; running_ = true;
     underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
-    occupiedHz_ = p.channelHz();
-    rate_ = c.toWav ? 48000.0 : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, 48000));
+    occupiedHz_ = p.widthHz();
+    rate_ = linkRate;
     { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; }
     prod_ = std::thread([this, c] { produce(c); });
     cons_ = std::thread([this, c] { consume(c); });
@@ -227,7 +247,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         const auto& prof = dect2::kaalm::profileById(c.profile);
         const size_t sfFrames = (size_t)std::llround(prof.superframeSeconds() * 48000);
         const size_t frames = sfFrames * (size_t)std::max(1, c.segmentSuperframes);
-        const int ch = c.profile == ProfileId::Stereo1x72 ? 2 : 1;
+        const int ch = prof.variantProfile ? (prof.stereo ? 2 : 1) : (c.profile == ProfileId::Stereo1x72 ? 2 : 1);   // the old ids keep their layout
         double elapsed = 0;
         const uint32_t utc0 = (uint32_t)std::time(nullptr);
         while (!stopReq_ && (c.seconds <= 0 || elapsed < c.seconds)) {
@@ -265,7 +285,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             else seg.iq = g.renderBaseband();
             const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             const size_t n = c.toWav ? seg.real.size() : seg.iq.size();
-            const double sec = (double)n / 48000;
+            const double sec = (double)n / (double)prof.sampleRate;
             const double load = sec > 0 ? wall / sec : 0;
             cpu_ = cpu_.load() > 0 ? 0.7 * cpu_.load() + 0.3 * load : load;
             elapsed += sec;
@@ -288,10 +308,11 @@ void KaalmTxController::consume(KaalmTxConfig c) {
     WavWriter wav;
     std::string err;
     const double rate = rate_.load();
+    const double genRate = (double)dect2::kaalm::profileById(c.profile).sampleRate;
     bool realtime = false;
     dect2::RationalResampler rs;
     if (c.toWav) {
-        if (!wav.open(c.wavPath, 48000, err)) { fail(err); running_ = false; return; }
+        if (!wav.open(c.wavPath, (int)genRate, err)) { fail(err); running_ = false; return; }
         setStatus("writing " + c.wavPath);
     } else {
         sink = c.sinkFactory ? c.sinkFactory() : dect2::makeNetTxSink(c.net);
@@ -299,7 +320,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
         tune.sampleRate = rate;
         if (!sink->open(tune, err)) { fail(err); running_ = false; return; }
         realtime = sink->realtime();
-        if (rate != 48000 && !rs.configure(48000, rate)) { fail("this sample rate cannot be made from 48 kHz"); sink->close(); running_ = false; return; }
+        if (rate != genRate && !rs.configure(genRate, rate)) { fail("this sample rate cannot be made"); sink->close(); running_ = false; return; }
         setStatus("sending at " + std::to_string((long)rate) + " Hz");
     }
     const size_t limit = c.seconds > 0 ? (size_t)std::llround(c.seconds * rate) : (size_t)-1;

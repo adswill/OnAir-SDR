@@ -110,6 +110,51 @@ int main() {
             CHECK(ctl.underruns() == 0 && ctl.lastError().empty());
         }
     }
+    {   // width variants: the generator runs at the profile's own rate (WAV at that rate, link rate at least that), one variant of every OFDM rate
+        bool seen[3] = {false, false, false};
+        for (int st = 1; st <= 2; st++)
+            for (ProfileId id : dect2::kaalm::profileList(st)) {
+                const auto& p = dect2::kaalm::profileById(id);
+                const int cls = p.sampleRate >= 192000 ? 2 : p.sampleRate >= 96000 ? 1 : 0;
+                if (seen[cls]) continue;
+                seen[cls] = true;
+                KaalmTxConfig c;
+                c.profile = id;
+                c.slot[0].source = std::make_shared<SineSource>(440, 48000, 2);
+                c.slot[1].source = std::make_shared<SineSource>(660, 48000, 2);
+                c.toWav = true; c.wavPath = dir + "/kaalm_tx_var.wav"; c.seconds = 4.8; c.segmentSuperframes = 2;
+                KaalmTxController ctl;
+                std::string err;
+                CHECK(ctl.start(c, err));
+                CHECK(wait(ctl));
+                std::vector<float> x; int rate = 0;
+                CHECK(readWav(c.wavPath, x, rate));
+                CHECK(rate == p.sampleRate && x.size() == (size_t)std::llround(4.8 * p.sampleRate));
+                float pk = 0;
+                for (float v : x) pk = std::max(pk, std::fabs(v));
+                CHECK(pk > 0.05f && pk <= 1.f);
+                CHECK(std::fabs(ctl.occupiedHz() - p.widthHz()) < 1 && ctl.lastError().empty());
+                // the link: below the profile's rate is refused in plain words, the 250 kHz SimTX link works and is resampled
+                FakeSink* fs = nullptr;
+                KaalmTxConfig n = c;
+                n.toWav = false; n.sampleRateHz = 250000; n.seconds = 4.8;
+                n.sinkFactory = [&] { auto s = std::make_unique<FakeSink>(); fs = s.get(); return std::unique_ptr<dect2::TxSink>(std::move(s)); };
+                KaalmTxController net;
+                CHECK(net.start(n, err));
+                CHECK(wait(net));
+                CHECK(std::fabs(net.seconds() - 4.8) < 0.01 && net.lastError().empty());
+                if (p.sampleRate > 48000) {
+                    KaalmTxConfig low = n;
+                    low.sampleRateHz = 48000;
+                    KaalmTxController refused;
+                    err.clear();
+                    CHECK(!refused.start(low, err) && err.find("cannot be made") != std::string::npos);
+                    CHECK(!refused.running());
+                }
+                printf("variant %-28s %6d Hz rate, %.2f kHz wide: WAV and 250 kHz link ok\n", p.name, p.sampleRate, p.widthHz() / 1000);
+            }
+        CHECK(seen[0] && seen[1]);
+    }
     {   // the name and the now-playing text are asked once per segment (they follow the current track)
         std::atomic<int> names{0}, nows{0};
         KaalmTxConfig c;
@@ -161,6 +206,13 @@ int main() {
         KaalmTxSettings d;
         d.profile = 99; d.slot[0].name = std::string(40, 'n'); d.level = 7; d.wavSeconds = 0; d.bio = std::string(2000, 'b');
         d.sanitize();
+        {   // a width-variant id survives, an unknown id above the table is clamped
+            const int vid = (int)dect2::kaalm::widthProfileId(1, 0, dect2::kaalm::SignalVariant::Weak);
+            KaalmTxSettings v; v.profile = vid; v.sanitize();
+            CHECK(v.profile == vid);
+            KaalmTxSettings w; w.profile = 14; w.sanitize();
+            CHECK(w.profile == 10);
+        }
         CHECK(d.profile == 10 && d.slot[0].name.size() == 16 && d.level == 1.f && d.wavSeconds == 1 && d.bio.size() == 1000);
         const KaalmTxSettings e = KaalmTxSettings::parse("profile=abc\nfoo=1\nlevel=0.3\n");
         CHECK(e.profile == 0 && std::fabs(e.level - 0.3f) < 1e-6);

@@ -3,6 +3,7 @@
 
 #include "kaalm_tx_settings.h"
 #include "kaalm_tx.h"
+#include "dect2/kaalm/profile.h"
 #include <algorithm>
 #include <cstdlib>
 #include <sstream>
@@ -20,7 +21,10 @@ std::string cut(const std::string& s, size_t n) { return s.size() > n ? s.substr
 std::string KaalmTxSettings::bioSent() const { return cut(bio, kKaalmBioCarried); }
 
 void KaalmTxSettings::sanitize() {
-    profile = std::max(0, std::min(10, profile));
+    bool variant = false;   // a width-variant id of the profile table stays as it is; the old ids 0..10 keep their meaning
+    for (int st = 1; st <= 2; st++)
+        for (dect2::kaalm::ProfileId id : dect2::kaalm::profileList(st)) variant = variant || (int)id == profile;
+    if (!variant) profile = std::max(0, std::min(10, profile));
     stations = std::max(1, std::min(kKaalmMaxUiStations, stations));
     { const auto& l = kaalmRateList(); if (std::find(l.begin(), l.end(), rateKbps) == l.end()) rateKbps = 24; }
     for (auto& s : slot) { s.name = cut(oneLine(s.name), 16); s.callsign = cut(oneLine(s.callsign), 12); s.file = oneLine(s.file); }
