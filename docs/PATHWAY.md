@@ -2841,3 +2841,7 @@ The shared transmit section has a saved Transverter offset: the radio transmits 
 ## 2026-12-09: DVB mode selector
 
 Mode catalogue, selector tab and their test written anew; passed CI on Linux (new tab not yet looked at on screen).
+
+## 2026-12-09: DVB-T2 tables
+
+Pilot, cell and FEC tables regenerated from EN 302 755 (one unsupported 32K PP3 list now follows Table G.1); T2 and FEC tests passed on Linux.
