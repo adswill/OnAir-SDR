@@ -211,6 +211,7 @@ void KaalmRx::setProfile(ProfileId id) { std::lock_guard<std::mutex> lk(p_->mu);
 void KaalmRx::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; }
 void KaalmRx::setRecording(bool on) { p_->recWanted = on; }
 KaalmRxView KaalmRx::view() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v; }
+bool KaalmRx::lockInfo(float& snr) const { std::lock_guard<std::mutex> lk(p_->mu); snr = p_->v.snrDb; return p_->v.locked; }
 int KaalmRx::slotCount() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.slots; }
 
 std::vector<dect2::KaalSlotInfo> KaalmRx::slots() const {

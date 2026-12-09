@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+#include "auto_rx.h"
+#include <algorithm>
+#include <mutex>
+
+namespace kaalapp {
+
+using dect2::kaalm::ProfileId;
+
+namespace {
+constexpr double kHoldLost = 3.0;      // the shown receiver may be unlocked this long before the view says "Searching"
+constexpr double kNeedLocked = 1.0;    // a receiver must hold its lock this long before it is picked
+constexpr double kBetterFor = 3.0;     // another receiver must be clearly better for this long to take over
+constexpr float kBetterDb = 3.f;
+const ProfileId kProfiles[] = {ProfileId::Layered2x24, ProfileId::Strong2x32, ProfileId::Stereo1x72, ProfileId::Narrow1x32, ProfileId::Narrow1x16};
+constexpr int kMusic = 5;
+}  // namespace
+
+struct AutoReceiver::Impl {
+    mutable std::mutex mu;
+    std::unique_ptr<dect2::KaalDecoder> voice;
+    std::unique_ptr<KaalmRx> music[kMusic];
+    dect2::KaalDecoderStatus voiceSt;
+    double inRate = 250000, lockedFor[kMusic + 1] = {}, lostFor = 0, betterFor = 0;
+    int active = -1, betterIdx = -1, slot = 0;    // 0 = voice, 1.. = music
+    float volume = 0.8f;
+    bool muted = false, silent = false, rec = false;
+    std::string recDir;
+    AutoView last;
+
+    Impl() {
+        voice = dect2::makeKaalVoiceDecoder();
+        for (int i = 0; i < kMusic; i++) music[i] = std::make_unique<KaalmRx>(kProfiles[i]);
+        applyAudio();
+    }
+    void applyAudio() {
+        voice->setSilent(silent || active != 0); voice->setVolume(volume); voice->setMuted(muted);
+        for (int i = 0; i < kMusic; i++) {
+            music[i]->setSilent(silent || active != i + 1); music[i]->setVolume(volume); music[i]->setMuted(muted);
+            music[i]->setRecordDir(recDir); music[i]->setRecording(rec && active == i + 1);
+            music[i]->setPlaySlot(slot);
+        }
+    }
+};
+
+AutoReceiver::AutoReceiver() : p_(new Impl) {}
+AutoReceiver::~AutoReceiver() = default;
+
+int AutoReceiver::choose(int active, const std::vector<Cand>& c, double lostFor, double& betterFor, int& betterIdx, double dt) {
+    int best = -1;
+    for (size_t i = 0; i < c.size(); i++)
+        if (c[i].locked && c[i].lockedFor >= kNeedLocked && (best < 0 || c[i].snr > c[(size_t)best].snr)) best = (int)i;
+    if (active < 0) { betterFor = 0; betterIdx = -1; return best; }
+    if (lostFor > kHoldLost) { betterFor = 0; betterIdx = -1; return best; }
+    if (best >= 0 && best != active && (!c[(size_t)active].locked || c[(size_t)best].snr > c[(size_t)active].snr + kBetterDb)) {
+        betterFor = betterIdx == best ? betterFor + dt : dt; betterIdx = best;
+        if (betterFor >= kBetterFor) { betterFor = 0; betterIdx = -1; return best; }
+    } else { betterFor = 0; betterIdx = -1; }
+    return active;
+}
+
+void AutoReceiver::configure(double r) {
+    Impl& m = *p_;
+    std::lock_guard<std::mutex> lk(m.mu);
+    m.inRate = r;
+    m.voice->reset(); m.voice->configure(r);
+    for (auto& k : m.music) k->configure(r);
+}
+void AutoReceiver::reset() {
+    Impl& m = *p_;
+    std::lock_guard<std::mutex> lk(m.mu);
+    m.voice->reset();
+    for (auto& k : m.music) k->reset();
+    m.active = -1; m.lostFor = 0; m.betterFor = 0; m.betterIdx = -1;
+    for (double& d : m.lockedFor) d = 0;
+}
+
+void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
+    Impl& m = *p_;
+    m.voice->feed(iq, n);
+    for (auto& k : m.music) k->feed(iq, n);
+    std::lock_guard<std::mutex> lk(m.mu);
+    const double dt = (double)n / m.inRate;
+    dect2::KaalDecoderStatus vs;
+    if (m.voice->status(vs)) m.voiceSt = vs;
+    std::vector<Cand> c((size_t)kMusic + 1);
+    c[0].locked = m.voiceSt.state == 2; c[0].snr = m.voiceSt.snrDb;
+    for (int i = 0; i < kMusic; i++) { float s = 0; c[(size_t)i + 1].locked = m.music[i]->lockInfo(s); c[(size_t)i + 1].snr = s; }
+    for (size_t i = 0; i < c.size(); i++) { m.lockedFor[i] = c[i].locked ? m.lockedFor[i] + dt : 0; c[i].lockedFor = m.lockedFor[i]; }
+    m.lostFor = m.active >= 0 && !c[(size_t)m.active].locked ? m.lostFor + dt : 0;
+    const int pick = choose(m.active, c, m.lostFor, m.betterFor, m.betterIdx, dt);
+    if (pick != m.active) { m.active = pick; m.lostFor = 0; m.applyAudio(); }
+    AutoView v;
+    if (m.active > 0 && m.lostFor <= kHoldLost) {
+        const KaalmRxView k = m.music[m.active - 1]->view();
+        v.kind = AutoKind::Music; v.profileText = k.profileText; v.stationName = k.stationName; v.callsign = k.callsign;
+        v.nowPlaying = k.nowPlaying; v.bio = k.bio; v.country = k.country; v.language = k.language;
+        v.quality = k.audioLayersOk <= 0 ? "" : k.audioLayersOk <= 1 ? "Mono" : k.audioLayersOk >= k.audioLayersTotal ? "Full quality" : "Stereo";
+        v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.level = k.level;
+        v.selected = k.selected;
+        if (k.slots > 1) for (int i = 0; i < k.slots; i++) v.stations.push_back({k.slotInfo[(size_t)i].name});
+        v.pictures = k.pictures; v.pictureSeq = k.pictureSeq + (uint64_t)m.active * 1000000ull;
+        v.recording = k.recording; v.recordPath = k.recordPath;
+    } else if (m.active == 0 && m.lostFor <= kHoldLost) {
+        v.kind = AutoKind::VoiceData; v.profileText = m.voiceSt.summary; v.callsign = m.voiceSt.callsign; v.stationName = m.voiceSt.callsign;
+        v.nowPlaying = m.voiceSt.text; v.quality = "Voice and data"; v.snrDb = m.voiceSt.snrDb; v.bandwidthHz = 10000;
+    }
+    v.signal = v.kind == AutoKind::Searching ? 0.f : std::max(0.f, std::min(1.f, v.snrDb / 30.f));
+    m.last = std::move(v);
+}
+
+bool AutoReceiver::status(dect2::KaalDecoderStatus& o) {
+    Impl& m = *p_;
+    std::lock_guard<std::mutex> lk(m.mu);
+    o = dect2::KaalDecoderStatus();
+    if (m.active == 0) { o = m.voiceSt; return true; }
+    if (m.active > 0) { m.music[m.active - 1]->status(o); return true; }
+    o.state = 1;
+    return true;
+}
+std::vector<dect2::KaalSlotInfo> AutoReceiver::slots() const {
+    Impl& m = *p_;
+    std::lock_guard<std::mutex> lk(m.mu);
+    if (m.active == 0) return m.voice->slots();
+    if (m.active > 0) return m.music[m.active - 1]->slots();
+    return {};
+}
+int AutoReceiver::slotCount() const { return (int)slots().size(); }
+void AutoReceiver::setPlaySlot(int s) { std::lock_guard<std::mutex> lk(p_->mu); p_->slot = std::max(0, s); p_->voice->setPlaySlot(s); p_->applyAudio(); }
+void AutoReceiver::setVolume(float v) { std::lock_guard<std::mutex> lk(p_->mu); p_->volume = v; p_->applyAudio(); }
+void AutoReceiver::setMuted(bool mu) { std::lock_guard<std::mutex> lk(p_->mu); p_->muted = mu; p_->applyAudio(); }
+void AutoReceiver::setSilent(bool s) { std::lock_guard<std::mutex> lk(p_->mu); p_->silent = s; p_->applyAudio(); }
+void AutoReceiver::setAudioTap(std::function<void(const int16_t*, size_t)> cb) {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    p_->voice->setAudioTap(cb);
+    for (auto& k : p_->music) k->setAudioTap(cb);
+}
+void AutoReceiver::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; p_->applyAudio(); }
+void AutoReceiver::setRecording(bool on) { std::lock_guard<std::mutex> lk(p_->mu); p_->rec = on; p_->applyAudio(); }
+AutoView AutoReceiver::view() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->last; }
+
+}  // namespace kaalapp

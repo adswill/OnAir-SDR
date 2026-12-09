@@ -273,6 +273,9 @@ struct MultiKaalDecoder::Impl {
     bool muted = false, silent = false;
     int playSlot = -1;
     std::function<void(const int16_t*, size_t)> tap;
+    std::function<std::unique_ptr<dect2::KaalDecoder>()> factory;
+    bool rec = false;
+    std::string recDir;
     std::map<int, std::string> names;
     std::map<int, Logo> logos;
     std::map<int, int> logoSerial;
@@ -335,6 +338,7 @@ struct MultiKaalDecoder::Impl {
             c->dec->setMuted(muted || !listen);
             c->dec->setPlaySlot(playSlot);
             c->dec->setAudioTap(sel ? tap : std::function<void(const int16_t*, size_t)>());
+            if (auto* ar = dynamic_cast<AutoReceiver*>(c->dec.get())) { ar->setRecordDir(recDir); ar->setRecording(rec && sel); }
         }
     }
 
@@ -343,7 +347,7 @@ struct MultiKaalDecoder::Impl {
         auto c = std::make_unique<Channel>();
         c->id = id;
         c->chz = std::make_unique<Channelizer>(rate, decim, freqHz - centre);
-        c->dec = dect2::makeKaalVoiceDecoder();
+        c->dec = factory ? factory() : dect2::makeKaalVoiceDecoder();
         c->dec->setSilent(true);
         c->dec->reset();
         c->dec->configure(c->chz->outRate());
@@ -544,6 +548,11 @@ std::vector<StationView> MultiKaalDecoder::stations() const {
         s.state = t.locked ? 2 : 1;
         s.selected = t.id == m.selected;
         s.callsign = t.callsign; s.grid = t.grid; s.text = t.text;
+        if (const Impl::Channel* c = m.chan(t.id))
+            if (auto* ar = dynamic_cast<AutoReceiver*>(c->dec.get())) {
+                const AutoKind k = ar->view().kind;
+                s.kind = k == AutoKind::Music ? "Music" : k == AutoKind::VoiceData ? "Voice and data" : "";
+            }
         const auto nm = m.names.find(t.id);
         if (nm != m.names.end()) s.name = nm->second;
         else if (!t.callsign.empty()) s.name = t.callsign;
@@ -577,6 +586,15 @@ bool MultiKaalDecoder::logo(int id, Logo& out) const {
     if (it == p_->logos.end()) return false;
     out = it->second;
     return true;
+}
+void MultiKaalDecoder::setDecoderFactory(std::function<std::unique_ptr<dect2::KaalDecoder>()> f) { std::lock_guard<std::mutex> lk(p_->mu); p_->factory = std::move(f); }
+void MultiKaalDecoder::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; p_->applyAudio(); }
+void MultiKaalDecoder::setRecording(bool on) { std::lock_guard<std::mutex> lk(p_->mu); p_->rec = on; p_->applyAudio(); }
+bool MultiKaalDecoder::selectedView(AutoView& out) const {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    if (const Impl::Channel* c = p_->chan(p_->selected))
+        if (auto* ar = dynamic_cast<AutoReceiver*>(c->dec.get())) { out = ar->view(); return true; }
+    return false;
 }
 double MultiKaalDecoder::cpuLoad() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->cpu; }
 uint64_t MultiKaalDecoder::droppedBlocks() const { return p_->dropped.load(); }

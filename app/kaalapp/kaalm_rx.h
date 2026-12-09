@@ -72,6 +72,7 @@ public:
     void setRecordDir(const std::string& dir);
     void setRecording(bool on);
     KaalmRxView view() const;
+    bool lockInfo(float& snrDb) const;   // cheap: locked now, and the SNR (no picture copies)
 
 private:
     struct Impl;

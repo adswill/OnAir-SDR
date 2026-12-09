@@ -8,6 +8,8 @@
 // Pure logic (no GUI): detectSignals, StationTable, Channelizer, MultiKaalDecoder.
 #pragma once
 #include "dect2/kaal/kaal_decoder.h"
+#include "auto_rx.h"
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -106,6 +108,7 @@ struct StationView {
     int state = 0;             // 1 searching, 2 locked
     bool selected = false;
     std::string name, callsign, grid, text;   // name: "KAAL 144.800 MHz" until the callsign is known, or what setName gave
+    std::string kind;          // what the station carries: "Music", "Voice and data" or "" while unknown (only with the auto receiver per station)
     int logoSerial = 0;        // changes when setLogo is called
 };
 struct Logo { int w = 0, h = 0; std::vector<unsigned char> rgba; };
@@ -141,6 +144,11 @@ public:
     void setName(int id, const std::string& name);
     void setLogo(int id, int w, int h, const unsigned char* rgba);   // RGBA8
     bool logo(int id, Logo& out) const;
+    // the receiver of every station (default: the voice decoder; the app sets the auto receiver)
+    void setDecoderFactory(std::function<std::unique_ptr<dect2::KaalDecoder>()> f);
+    void setRecordDir(const std::string& dir);
+    void setRecording(bool on);                    // the selected station
+    bool selectedView(AutoView& out) const;        // the auto receiver of the selected station
     double cpuLoad() const;                        // busy cores spent in the decoders (1.0 = one core)
     uint64_t droppedBlocks() const;
     int activeDecoders() const;

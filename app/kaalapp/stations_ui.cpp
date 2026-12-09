@@ -105,6 +105,7 @@ StripOut drawStrip(const std::vector<kaalapp::StationView>& v, kaalapp::MultiKaa
         const std::string& line = s.text;
         if (!line.empty()) dl->AddText(ImVec2(tx, c.y + 44), IM_COL32(200, 205, 215, 255), ellipsize(line, tw, textW).c_str());
         else dl->AddText(ImVec2(tx, c.y + 44), IM_COL32(100, 106, 125, 255), s.state == 2 ? "no text yet" : "searching...");
+        if (!s.kind.empty()) dl->AddText(ImVec2(tx, c.y + 64), IM_COL32(120, 190, 150, 255), s.kind.c_str());
         // SNR bar (0 .. 30 dB) and width / state
         const float bx = tx, by = c.y + 64, bw = 40.f;
         const float f = std::max(0.f, std::min(1.f, s.snrDb / 30.f));
