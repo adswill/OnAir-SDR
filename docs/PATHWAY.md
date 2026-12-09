@@ -2933,3 +2933,7 @@ The sensor receiver no longer ships the old decoder library; a sweep test checks
 ## 2026-12-09: text ordering, prefs text, CJK fonts, mode actions, railway screen
 
 Written anew with tests: CJK sort order, preferences text, font loading, mode action logic and the railway screen.
+
+## 2026-12-09: KAAL-M codec command line and document
+
+The music codec has a command line tool (encode, decode, drop layers, bytes per layer) and a document with the byte tables, operation counts, measured SNR per layer prefix and the layout for a plain Lua encoder.
