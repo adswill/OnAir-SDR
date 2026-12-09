@@ -89,22 +89,43 @@ void codePred(Io& io, int nb0, int* alpha) {
     }
 }
 
-void codeCoefs(Io& io, const Layout& L, int k, int* qv) {
+// Layer of the same channel that this layer refines (-1: none).
+int refinesLayer(const Layout& L, int k, int ch) {
+    if (L.C == 1) return k - 1;
+    if (ch == 0) return k <= 2 ? (k == 2 ? 0 : -1) : k - 1;
+    return k <= 1 ? -1 : k - 1;
+}
+
+const int kEnergyCtx = 8;
+void codeCoefs(Io& io, const Layout& L, int k, int ch, const GroupParams& g, int* qv) {
     const std::vector<int>& edge = *L.edge;
-    AdaptiveModel mag[6], nz[2];
-    for (int c = 0; c < 6; c++) mag[c] = AdaptiveModel(16, std::min(0.85, 0.3 + 0.1 * c));
-    nz[0] = AdaptiveModel(2, 0.5, 0);
-    nz[1] = AdaptiveModel(2, 0.5, 1);
+    AdaptiveModel mag[kEnergyCtx][6], nz[kEnergyCtx][2];
+    bool ready[kEnergyCtx] = {};
+    const double step = stepOf(g.q[k]);
+    const int pl = refinesLayer(L, k, ch);
+    const double prevStep = pl >= 0 ? stepOf(g.q[pl]) : 1e30;
     const int hi = L.pi.layerHiBand[k];
     for (int blk = 0; blk < 2; blk++) {
         int* v = qv + (size_t)blk * L.n;
         int a = 0, b = 0, prev = 0;
         for (int band = 0; band < hi; band++) {
             const int lo = edge[band], up = edge[band + 1];
+            // expected coefficient size in steps: the band rms, or the leftover of the layer this one refines
+            const double sigma = std::min(energyRms(g.energy[ch][band]), 0.35 * prevStep);
+            const int ec = std::max(0, std::min(kEnergyCtx - 1, (int)std::floor(2.0 * std::log2(sigma / step + 1e-9)) + 5));
+            if (!ready[ec]) {
+                ready[ec] = true;
+                const double r = std::max(0.04, std::min(0.9, std::exp(-1.0 / (0.9 * std::pow(2.0, (ec - 5) / 2.0 + 0.25)))));
+                for (int c = 0; c < 6; c++) mag[ec][c] = AdaptiveModel(16, std::max(0.04, std::min(0.9, r * (0.55 + 0.15 * c))));
+                const double pnz = std::min(0.97, 1.0 - std::pow(1.0 - 0.5 * r, up - lo));
+                const double p1 = std::min(0.98, pnz + 0.2);
+                nz[ec][0] = AdaptiveModel(2, pnz / (1.0 - pnz), 0);
+                nz[ec][1] = AdaptiveModel(2, (1.0 - p1) / p1, 1);
+            }
             int any = 0;
             if (io.e)
                 for (int i = lo; i < up; i++) any |= v[i] != 0;
-            any = io.sym(nz[prev], any);
+            any = io.sym(nz[ec][prev], any);
             prev = any;
             if (!any) {
                 for (int i = lo; i < up; i++) v[i] = 0;
@@ -114,7 +135,7 @@ void codeCoefs(Io& io, const Layout& L, int k, int* qv) {
             for (int i = lo; i < up; i++) {
                 const int ctx = std::min(5, (2 * a + b + 1) / 2);
                 int m = std::abs(v[i]);
-                const int s = io.sym(mag[ctx], std::min(m, 15));
+                const int s = io.sym(mag[ec][ctx], std::min(m, 15));
                 if (s == 15) {  // escape: Elias-gamma style, length in 4 raw bits then the low bits
                     int u = m - 15 + 1, len = 0;
                     if (io.e)
@@ -151,7 +172,7 @@ void codeLayer(Io& io, const Layout& L, int k, GroupParams& g) {
     }
     g.q[k] = io.bits(g.q[k], 6);
     const int chmin = (k == 1 && L.C == 2) ? 1 : 0, chmax = k == 0 ? 1 : L.C;
-    for (int ch = chmin; ch < chmax; ch++) codeCoefs(io, L, k, g.qv[k].data() + (size_t)ch * 2 * L.n);
+    for (int ch = chmin; ch < chmax; ch++) codeCoefs(io, L, k, ch, g, g.qv[k].data() + (size_t)ch * 2 * L.n);
 }
 
 }  // namespace
