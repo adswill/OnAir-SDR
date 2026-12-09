@@ -132,7 +132,16 @@ bool Settings::request(dect2::TxRequest& r, std::string& err) const {
 
 std::string configDir() {
     if (const char* e = getenv("ONAIR_KAAL_CONFIG_DIR")) if (*e) return e;
+#ifdef _WIN32
+    if (const char* a = getenv("APPDATA")) if (*a) return std::string(a) + "\\onair-kaal";
+    return ".\\onair-kaal";
+#endif
+#ifdef _WIN32
+    if (const char* a = getenv("APPDATA")) if (*a) return std::string(a) + "\\onair-kaal";
+    return ".\\onair-kaal";
+#else
     const char* home = getenv("HOME");
+#endif
 #ifdef __APPLE__
     return std::string(home ? home : ".") + "/Library/Application Support/onair-kaal";
 #else

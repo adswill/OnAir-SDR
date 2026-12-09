@@ -1,0 +1,51 @@
+# The standalone onair-kaal app on Linux, macOS and Windows: runs exactly the one-command scripts of app/kaalapp
+# (build-kaal.sh, build-kaal.bat), which build, run the unit tests and package, then uploads the three packages.
+#   gh workflow run kaalapp.yml -R adswill/OnAir-SDR --ref <branch>
+name: KAAL app
+on:
+  push:
+    branches: ['kaalapp*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kaalapp-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build tools (the packages the script lists)
+        run: sudo apt-get update && sudo apt-get install -y build-essential git cmake ninja-build pkg-config libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libglfw3-dev libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev libasound2-dev
+      - name: build-kaal.sh --package
+        run: app/kaalapp/build-kaal.sh --package
+      - uses: actions/upload-artifact@v4
+        with: { name: onair-kaal-linux, path: dist-kaal/onair-kaal-linux.tar.gz }
+  macos:
+    name: macOS
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build tools
+        run: brew install cmake ninja pkg-config ffmpeg glfw
+      - name: build-kaal.sh --package
+        run: app/kaalapp/build-kaal.sh --package
+      - name: Start the packaged app hidden
+        run: ONAIR_KAAL_CONFIG_DIR="$RUNNER_TEMP/kaal-cfg" "dist-kaal/OnAir KAAL.app/Contents/MacOS/onair-kaal" --hidden --mute --quit-after 2
+      - uses: actions/upload-artifact@v4
+        with: { name: onair-kaal-macos, path: dist-kaal/onair-kaal-macos.zip }
+  windows:
+    name: Windows
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: build-kaal.bat --package
+        shell: cmd
+        run: app\kaalapp\build-kaal.bat --package
+      - uses: actions/upload-artifact@v4
+        with: { name: onair-kaal-windows, path: dist-kaal/onair-kaal-windows.zip }

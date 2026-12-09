@@ -37,6 +37,20 @@ pkg_check_modules(KL_FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec liba
 target_link_libraries(kaal_lean PUBLIC PkgConfig::KL_FFMPEG)
 find_package(Threads REQUIRED)
 target_link_libraries(kaal_lean PUBLIC Threads::Threads)
+if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings folder; as in the main app
+  target_link_libraries(kaal_lean PUBLIC ws2_32 iphlpapi shell32 crypt32 winhttp advapi32 winmm ole32 oleaut32 bcrypt)
+  target_compile_definitions(kaal_lean PUBLIC _USE_MATH_DEFINES NOMINMAX)
+  if(MINGW)
+    target_link_options(kaal_lean PUBLIC -static-libgcc -static-libstdc++)   # fewer DLLs to ship
+  endif()
+endif()
+if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings folder; as in the main app
+  target_link_libraries(kaal_lean PUBLIC ws2_32 iphlpapi shell32 crypt32 winhttp advapi32 winmm ole32 oleaut32 bcrypt)
+  target_compile_definitions(kaal_lean PUBLIC _USE_MATH_DEFINES NOMINMAX)
+  if(MINGW)
+    target_link_options(kaal_lean PUBLIC -static-libgcc -static-libstdc++)   # fewer DLLs to ship
+  endif()
+endif()
 
 # the pure-logic tests: no GUI, no sound, no network
 foreach(t settings link rtl)
@@ -71,6 +85,12 @@ if(NOT ONAIR_KAAL_NO_GUI)
   if(APPLE)
     target_link_libraries(kaal_imgui PUBLIC "-framework Cocoa" "-framework IOKit" "-framework CoreVideo" "-framework QuartzCore" "-framework Metal" "-framework MetalKit")
     target_compile_options(kaal_imgui PRIVATE -fobjc-arc)
+  elseif(WIN32)
+    target_link_libraries(kaal_imgui PUBLIC opengl32 gdi32 imm32)
+    target_compile_definitions(kaal_imgui PUBLIC _USE_MATH_DEFINES NOMINMAX)
+  elseif(WIN32)
+    target_link_libraries(kaal_imgui PUBLIC opengl32 gdi32 imm32)
+    target_compile_definitions(kaal_imgui PUBLIC _USE_MATH_DEFINES NOMINMAX)
   else()
     target_link_libraries(kaal_imgui PUBLIC ${CMAKE_DL_LIBS})
   endif()

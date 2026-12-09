@@ -50,7 +50,15 @@ int main() {
         CHECK(!s.request(r, err) && err.find("port") != std::string::npos);
     }
     {   // the settings folder can be moved away from the real one
+#ifdef _WIN32
+        _putenv_s("ONAIR_KAAL_CONFIG_DIR", "/tmp/onair-kaal-test");
+#else
+#ifdef _WIN32
+        _putenv_s("ONAIR_KAAL_CONFIG_DIR", "/tmp/onair-kaal-test");
+#else
         setenv("ONAIR_KAAL_CONFIG_DIR", "/tmp/onair-kaal-test", 1);
+#endif
+#endif
         CHECK(configDir() == "/tmp/onair-kaal-test");
     }
     if (!fails) puts("test_kaalapp_settings: ok");
