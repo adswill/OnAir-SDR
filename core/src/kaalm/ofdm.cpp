@@ -236,11 +236,16 @@ std::vector<cf> OfdmReceiver::symbolBins(const std::vector<cf>& z, int symStart,
     const int w0 = symStart + c.cpLen / 4;   // FFT window: inside the cyclic prefix, a quarter in (the middle position cost AWGN base-layer margin at 14 dB)
     std::vector<cf> a(N, cf(0, 0));
     const double dphi = -2 * kPi * cfoHz / c.fs;
-    for (int i = 0; i < N; i++) {
-        const size_t idx = (size_t)(w0 + i);
-        if (idx >= z.size()) break;
-        const double ph = dphi * (double)idx;
-        a[i] = z[idx] * cf((float)std::cos(ph), (float)std::sin(ph));
+    {   // rotate by exp(j dphi idx) with a phasor recurrence (a sin and cos per sample cost more than the FFT)
+        const std::complex<double> step = std::polar(1.0, dphi);
+        std::complex<double> ph = std::polar(1.0, dphi * (double)w0);
+        for (int i = 0; i < N; i++) {
+            const size_t idx = (size_t)(w0 + i);
+            if (idx >= z.size()) break;
+            a[i] = z[idx] * cf((float)ph.real(), (float)ph.imag());
+            ph *= step;
+            if ((i & 255) == 255) ph /= std::abs(ph);
+        }
     }
     fft(a, false);
     std::vector<cf> y((size_t)(K + 2 * margin));
@@ -285,29 +290,47 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
     const int Smax = (int)std::ceil(c.maxCfoHz / L_.spacingHz());
     double bestMetric = -1, bestRank = -1, bestCfo = 0;
     long bestStart = 0;
+    // The integer carrier offset: the known preamble is compared with the bins shifted by sh, over ALL K carriers (the margin of the bins
+    // reaches past the band on both sides). A narrow band (a few dozen carriers) then still finds an offset of several kHz; with only the
+    // band's own bins the overlap shrank with the shift and a 1 kHz band could not be found 1.2 kHz off.
+    // The preamble is real +-1, so acc(sh) = sum_k s_k s_{k+1} u(k + sh) with u(m) = Y(m) conj(Y(m+1)) is a signed sum of the adjacent bin products, and
+    // nrm(sh) = sum_k |Y(k+sh)| |Y(k+1+sh)| a window sum of the same products' magnitudes (prefix sums). The signs come from one table, not a hash per pair.
+    std::vector<float> ws((size_t)std::max(0, K - 1));
+    {
+        std::vector<float> sg((size_t)K);
+        for (int k = 0; k < K; k++) sg[(size_t)k] = L_.preambleValue(k).real();
+        for (int k = 0; k + 1 < K; k++) ws[(size_t)k] = sg[(size_t)k] * sg[(size_t)k + 1];
+    }
+    const int nsh = 2 * Smax + 1, nb = K + 2 * Smax;
+    std::vector<double> ur((size_t)nb), ui((size_t)nb), pa((size_t)nb + 1), ar((size_t)nsh), ai((size_t)nsh);
     for (int j = 0; j <= c.nSymbols; j++) {
         const long d = best + (long)j * P;
         if (d + P > n) break;   // the preamble symbol must be there; the frame after it may still be arriving
-        // The integer carrier offset: the known preamble is compared with the bins shifted by sh, over ALL K carriers (the margin of the bins
-        // reaches past the band on both sides). A narrow band (a few dozen carriers) then still finds an offset of several kHz; with only the
-        // band's own bins the overlap shrank with the shift and a 1 kHz band could not be found 1.2 kHz off.
         const std::vector<cf> Y = symbolBins(z, (int)d, fFrac, Smax);
+        std::vector<double> mag((size_t)nb);
+        for (int m = 0; m < nb; m++) mag[(size_t)m] = std::abs(Y[(size_t)m]);
+        pa[0] = 0;
+        for (int m = 0; m + 1 < nb; m++) {
+            const std::complex<double> u = std::complex<double>(Y[(size_t)m]) * std::conj(std::complex<double>(Y[(size_t)m + 1]));
+            ur[(size_t)m] = u.real(); ui[(size_t)m] = u.imag();
+            pa[(size_t)m + 1] = pa[(size_t)m] + mag[(size_t)m] * mag[(size_t)m + 1];
+        }
+        std::fill(ar.begin(), ar.end(), 0.0);
+        std::fill(ai.begin(), ai.end(), 0.0);
+        for (int k = 0; k + 1 < K; k++) {
+            const double w = ws[(size_t)k];
+            const double* pr = ur.data() + k;
+            const double* pi = ui.data() + k;
+            double* xr = ar.data();
+            double* xi = ai.data();
+            for (int i = 0; i < nsh; i++) { xr[i] += w * pr[i]; xi[i] += w * pi[i]; }
+        }
         for (int sh = -Smax; sh <= Smax; sh++) {
-            std::complex<double> acc = 0;
-            double nrm = 1e-20;
-            int pairs = 0;
-            for (int k = 0; k + 1 < K; k++) {
-                pairs++;
-                const cf a = Y[(size_t)(k + sh + Smax)] * std::conj(L_.preambleValue(k));
-                const cf b = Y[(size_t)(k + 1 + sh + Smax)] * std::conj(L_.preambleValue(k + 1));
-                acc += std::complex<double>(a) * std::conj(std::complex<double>(b));
-                nrm += std::abs(a) * std::abs(b);
-            }
-            const double mt = std::abs(acc) / nrm;
-            // A shift that leaves only a few carriers to compare scores high by chance (one pair always gives 1), and in a narrow band
-            // the search range reaches past the band: rank by mt * sqrt(pairs), which is flat for noise and favours the full overlap.
-            const double rank = mt * std::sqrt((double)pairs / (double)std::max(1, K - 1));
-            if (rank > bestRank) { bestRank = rank; bestMetric = mt; bestStart = d; bestCfo = fFrac + sh * L_.spacingHz(); }
+            const int i = sh + Smax;
+            const double nrm = (pa[(size_t)(i + K - 1)] - pa[(size_t)i]) + 1e-20;
+            const double mt = std::hypot(ar[(size_t)i], ai[(size_t)i]) / nrm;
+            // pairs is always K - 1 here, so the rank is the metric itself
+            if (mt > bestRank) { bestRank = mt; bestMetric = mt; bestStart = d; bestCfo = fFrac + sh * L_.spacingHz(); }
         }
     }
     acq.metric = (float)bestMetric;
