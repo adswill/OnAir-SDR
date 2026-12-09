@@ -10,7 +10,7 @@ set(KL ${ONAIR_ROOT})
 file(GLOB KL_KAAL_SRC CONFIGURE_DEPENDS ${KL}/core/src/kaal/*.cpp)
 file(GLOB KL_KAALVOICE_SRC CONFIGURE_DEPENDS ${KL}/core/src/kaalvoice/*.cpp)
 set(KL_CORE_SRC
-  ${KL}/core/src/common/diag.cpp ${KL}/core/src/dsp/resampler.cpp ${KL}/core/src/dsp/dsp_compat.cpp
+  ${KL}/core/src/common/diag.cpp ${KL}/core/src/common/inflate.cpp ${KL}/core/src/dsp/resampler.cpp ${KL}/core/src/dsp/dsp_compat.cpp
   ${KL}/core/src/tx/tx_netsink.cpp ${KL}/core/src/tx/tx_iqstream.cpp
   ${KL}/core/src/net/netgate.cpp
   ${KL}/core/src/audio/audioout.cpp ${KL}/core/src/audio/audioin.cpp ${KL}/core/src/audio/clip_ring.cpp ${KL}/core/src/audio/audio_mirror.cpp
@@ -39,8 +39,11 @@ find_package(Threads REQUIRED)
 target_link_libraries(kaal_lean PUBLIC Threads::Threads)
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t settings link rtl)
+foreach(t settings link rtl view)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
+  if(t STREQUAL "view")
+    target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)
+  endif()
   target_link_libraries(test_kaalapp_${t} PRIVATE kaal_lean)
   add_test(NAME kaalapp_${t} COMMAND test_kaalapp_${t})
 endforeach()
@@ -74,7 +77,7 @@ if(NOT ONAIR_KAAL_NO_GUI)
   else()
     target_link_libraries(kaal_imgui PUBLIC ${CMAKE_DL_LIBS})
   endif()
-  add_executable(onair-kaal ${KL}/app/kaalapp/main.cpp ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/rx_panel.cpp ${KL_GFX_SRC})
+  add_executable(onair-kaal ${KL}/app/kaalapp/main.cpp ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/rx_panel.cpp ${KL}/app/kaalapp/rx_view.cpp ${KL}/app/kaalapp/rx_view_logic.cpp ${KL}/app/kaalapp/kaal_style.cpp ${KL_GFX_SRC})
   target_include_directories(onair-kaal PRIVATE ${KL}/app ${KL}/app/kaalapp)
   target_link_libraries(onair-kaal PRIVATE kaal_lean kaal_imgui)
   if(APPLE)

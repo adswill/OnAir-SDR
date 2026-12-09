@@ -7,6 +7,7 @@
 // ONAIR_KAAL_CONFIG_DIR moves the settings folder (the main app's settings are never touched).
 #include "ui.h"
 #include "rx_panel.h"
+#include "kaal_style.h"
 #include "gfx/gfx.h"
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
@@ -44,7 +45,7 @@ int main(int argc, char** argv) {
     if (!gfxb) { fprintf(stderr, "onair-kaal: cannot start the graphics (%s)\n", gfx::levelName()); return 1; }
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
-    ImGui::StyleColorsDark();
+    kaalapp::setupStyle(io);
     ImGui_ImplGlfw_InitForOther(window, true);
     rxPanelSetBackend(gfxb);
     kaalapp::loadSettings(app);
@@ -64,7 +65,7 @@ int main(int argc, char** argv) {
         ImGui::NewFrame();
         kaalapp::drawUi(app);
         ImGui::Render();
-        const bool last = shot && ++frame >= 5;
+        const bool last = shot && ++frame >= 5 && glfwGetTime() - t0 >= (getenv("ONAIR_KAAL_SHOT_DELAY") ? atof(getenv("ONAIR_KAAL_SHOT_DELAY")) : 0.0);   // the delay lets a live input fill the waterfall
         gfxb->endFrame(ImGui::GetDrawData(), last ? shot : nullptr);
         if (last) break;
     }

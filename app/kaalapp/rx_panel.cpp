@@ -3,12 +3,16 @@
 
 #include "rx_panel.h"
 #include "../gfx/waterfall.h"
+#include "app_state.h"
+#include "kaal_style.h"
+#include "rx_view.h"
 #include "../ui/freq_digits.h"
 #include "dect2/kaal/kaal_heard.h"
 #include "dect2/kaal/kaal_rtl_input.h"
 #include "imgui.h"
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <string>
 #include <vector>
@@ -27,8 +31,8 @@ struct Rx {
     Waterfall wf;
     bool wfReady = false;
     gfx::Backend* backend = nullptr;
-    char host[128] = "127.0.0.1";
-    int port = 1234;
+    char host[128] = "argon.simtx.net";
+    int port = 1240;
     double mhz = 144.8;
     float gain = 30.f, ppm = 0.f, volume = 0.8f;
     bool muted = false;
@@ -36,6 +40,7 @@ struct Rx {
     std::string msg;
     std::string text;       // the latest text the receiver decoded
     double stepKhz = 12.5;
+    bool autoTried = false;
 };
 Rx& R() { static Rx r; return r; }
 
@@ -44,36 +49,15 @@ void tune(Rx& r) {
     if (r.in.connected() && !r.in.setFrequency(r.mhz * 1e6, e)) r.msg = e;
 }
 
-void spectrumAndWaterfall(Rx& r) {
-    const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float specH = 110.f, wfH = std::max(80.f, avail.y * 0.45f);
-    const float w = std::max(100.f, avail.x);
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + specH), IM_COL32(12, 14, 20, 255));
-    if (r.spec.size() > 1) {
-        const float lo = r.wf.minDb, hi = r.wf.maxDb;
-        std::vector<ImVec2> pts(r.spec.size());
-        for (size_t i = 0; i < r.spec.size(); i++) {
-            const float v = std::min(1.f, std::max(0.f, (r.spec[i] - lo) / (hi - lo)));
-            pts[i] = ImVec2(p.x + w * (float)i / (float)(r.spec.size() - 1), p.y + specH * (1.f - v));
-        }
-        dl->AddPolyline(pts.data(), (int)pts.size(), IM_COL32(90, 220, 140, 255), 0, 1.f);
-    }
-    char lab[64];
-    snprintf(lab, sizeof lab, "%.4f MHz  span %.0f kHz", r.mhz, r.in.config().sampleRate / 1e3);
-    dl->AddText(ImVec2(p.x + 4, p.y + 2), IM_COL32(200, 200, 200, 255), lab);
-    ImGui::Dummy(ImVec2(w, specH));
-    p = ImGui::GetCursorScreenPos();
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + wfH), IM_COL32(0, 0, 0, 255));
-    if (r.wfReady && r.wf.img && r.wf.filled > 0) {
-        const float H = (float)Waterfall::H;
-        const int a = r.wf.writeRow;                      // the newest row is at writeRow, older ones follow and wrap
-        const float h1 = wfH * (float)(Waterfall::H - a) / H;
-        dl->AddImage(r.wf.img->texture(), p, ImVec2(p.x + w, p.y + h1), ImVec2(0, a / H), ImVec2(1, 1));
-        if (a > 0) dl->AddImage(r.wf.img->texture(), ImVec2(p.x, p.y + h1), ImVec2(p.x + w, p.y + wfH), ImVec2(0, 0), ImVec2(1, a / H));
-    }
-    ImGui::Dummy(ImVec2(w, wfH));
+void spectrumAndWaterfall(Rx& r, const kaalapp::AppState& app, float height) {
+    rxview::In in;
+    in.spec = &r.spec; in.wf = r.wfReady ? &r.wf : nullptr;
+    in.centreHz = r.mhz * 1e6; in.spanHz = r.in.config().sampleRate; in.bwHz = rxview::channelBandwidthHz(app.settings);
+    in.cfoHz = r.last.cfoHz; in.stepHz = r.stepKhz * 1e3; in.state = r.in.connected() ? r.last.state : 0;
+    in.minDb = r.wf.minDb; in.maxDb = r.wf.maxDb; in.height = height;
+    const rxview::Out o = rxview::draw(in);
+    if (o.tune) { r.mhz = std::min(1766.0, std::max(24.0, o.newHz / 1e6)); tune(r); }
+    if (o.stepChanged) r.stepKhz = o.newStepHz / 1e3;
 }
 
 void poll(Rx& r) {
@@ -107,17 +91,29 @@ void rxPanelSetBackend(gfx::Backend* b) { R().backend = b; }
 
 void rxPanelShutdown() { R().in.disconnect(); }
 
-void drawRxPanel(kaalapp::AppState&) {
+void drawRxPanel(kaalapp::AppState& app) {
     Rx& r = R();
     if (r.backend && !r.wfReady) { r.wf.init(r.backend); r.wfReady = true; }
+    if (const char* ac = std::getenv("ONAIR_KAAL_RX_CONNECT"); ac && !r.in.connected() && !r.autoTried) {   // developer: connect at once to host:port (screenshots)
+        r.autoTried = true;
+        std::string h = ac; const size_t c = h.find(':');
+        if (c != std::string::npos) { r.port = atoi(h.c_str() + c + 1); h.resize(c); }
+        snprintf(r.host, sizeof r.host, "%s", h.c_str());
+        r.cfg.host = r.host; r.cfg.port = r.port; r.cfg.freqHz = r.mhz * 1e6; r.cfg.gainDb = r.gain; r.cfg.ppm = r.ppm;
+        std::string e; r.msg = r.in.connect(r.cfg, e) ? "" : e;
+    }
     poll(r);
     const bool on = r.in.connected();
+    const char* states[] = {"no input", "searching", "locked"};
+    const dect2::KaalDecoderStatus& s = r.last;
+    const int stIdx = !on || s.state < 0 || s.state > 2 ? 0 : s.state;
 
+    // connection row: host, port, connect, status dot
     ImGui::BeginDisabled(on);
-    ImGui::SetNextItemWidth(160);
-    ImGui::InputText("Host", r.host, sizeof r.host);
-    ImGui::SameLine(); ImGui::SetNextItemWidth(80);
-    ImGui::InputInt("Port", &r.port, 0, 0);
+    ImGui::SetNextItemWidth(150);
+    ImGui::InputText("##host", r.host, sizeof r.host);
+    ImGui::SameLine(); ImGui::SetNextItemWidth(70);
+    ImGui::InputInt("##port", &r.port, 0, 0);
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (!on) {
@@ -129,66 +125,92 @@ void drawRxPanel(kaalapp::AppState&) {
             if (r.msg.empty()) { r.in.decoder().setVolume(r.volume); r.in.decoder().setMuted(r.muted); r.in.decoder().setPlaySlot(r.slot); }
         }
     } else if (ImGui::Button("Disconnect")) r.in.disconnect();
-    if (!r.msg.empty()) ImGui::TextColored(ImVec4(1.f, 0.6f, 0.3f, 1.f), "%s", r.msg.c_str());
-    else if (!r.st.message.empty()) ImGui::TextDisabled("%s", r.st.message.c_str());
+    {
+        const ImU32 dot = !on ? IM_COL32(130, 130, 130, 255) : stIdx == 2 ? IM_COL32(70, 220, 120, 255) : IM_COL32(240, 190, 60, 255);
+        ImGui::SameLine();
+        const ImVec2 q = ImGui::GetCursorScreenPos();
+        ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(q.x + 8, q.y + ImGui::GetFrameHeight() * 0.5f), 6.f, dot);
+        ImGui::Dummy(ImVec2(18, ImGui::GetFrameHeight()));
+        ImGui::SameLine();
+        if (!r.msg.empty()) ImGui::TextColored(ImVec4(1.f, 0.6f, 0.3f, 1.f), "%s", r.msg.c_str());
+        else ImGui::TextDisabled("%s", !r.st.message.empty() ? r.st.message.c_str() : on ? "connected" : "not connected");
+    }
 
-    // frequency: type MHz, or step with the buttons (the step arithmetic of the main app's digit readout)
+    // big frequency readout; the buttons use the main app's digit arithmetic
+    {
+        const long long hz = (long long)(r.mhz * 1e6 + 0.5), stepHz = (long long)(r.stepKhz * 1e3);
+        ImFont* big = kaalapp::bigFont();
+        if (big) ImGui::PushFont(big, 0.f);
+        ImGui::Text("%.4f", r.mhz);
+        if (big) ImGui::PopFont();
+        ImGui::SameLine(0, 8); ImGui::TextDisabled("MHz");
+        ImGui::SameLine(0, 20);
+        if (ImGui::Button("-")) { r.mhz = fdigits::applyMhz(hz, -stepHz, 24.0, 1766.0); tune(r); }
+        ImGui::SameLine();
+        if (ImGui::Button("+")) { r.mhz = fdigits::applyMhz(hz, stepHz, 24.0, 1766.0); tune(r); }
+        ImGui::SameLine(); ImGui::SetNextItemWidth(80);
+        ImGui::InputDouble("kHz step", &r.stepKhz, 0, 0, "%.2f");
+        if (r.stepKhz < 0.1) r.stepKhz = 0.1;
+        ImGui::SameLine(); ImGui::SetNextItemWidth(120);
+        if (ImGui::InputDouble("##mhz", &r.mhz, 0, 0, "%.4f", ImGuiInputTextFlags_EnterReturnsTrue)) { r.mhz = std::min(1766.0, std::max(24.0, r.mhz)); tune(r); }
+    }
     ImGui::SetNextItemWidth(150);
-    if (ImGui::InputDouble("MHz", &r.mhz, 0, 0, "%.4f", ImGuiInputTextFlags_EnterReturnsTrue)) { r.mhz = std::min(1766.0, std::max(24.0, r.mhz)); tune(r); }
-    ImGui::SameLine();
-    const long long hz = (long long)(r.mhz * 1e6 + 0.5), stepHz = (long long)(r.stepKhz * 1e3);
-    if (ImGui::Button("-")) { r.mhz = fdigits::applyMhz(hz, -stepHz, 24.0, 1766.0); tune(r); }
-    ImGui::SameLine();
-    if (ImGui::Button("+")) { r.mhz = fdigits::applyMhz(hz, stepHz, 24.0, 1766.0); tune(r); }
-    ImGui::SameLine(); ImGui::SetNextItemWidth(90);
-    ImGui::InputDouble("step kHz", &r.stepKhz, 0, 0, "%.1f");
-    if (r.stepKhz < 0.1) r.stepKhz = 0.1;
-    ImGui::SetNextItemWidth(160);
     if (ImGui::SliderFloat("Gain dB", &r.gain, 0.f, 50.f, "%.1f") && on) { std::string e; r.in.setGain(r.gain, e); }
-    ImGui::SameLine(); ImGui::SetNextItemWidth(110);
+    ImGui::SameLine(); ImGui::SetNextItemWidth(80);
     if (ImGui::InputFloat("ppm", &r.ppm, 0, 0, "%.1f", ImGuiInputTextFlags_EnterReturnsTrue) && on) { std::string e; r.in.setPpm(r.ppm, e); }
-
-    spectrumAndWaterfall(r);
-
-    const char* states[] = {"no input", "searching", "locked"};
-    const dect2::KaalDecoderStatus& s = r.last;
-    ImGui::Text("%s   carrier offset %+.0f Hz   SNR %.1f dB   frames ok %llu bad %llu", states[s.state < 0 || s.state > 2 ? 0 : s.state], s.cfoHz,
-                (double)s.snrDb, (unsigned long long)s.framesOk, (unsigned long long)s.framesBad);
-    if (!s.summary.empty()) ImGui::TextDisabled("%s", s.summary.c_str());
-
+    ImGui::SameLine(); ImGui::SetNextItemWidth(110);
     if (ImGui::SliderFloat("Volume", &r.volume, 0.f, 1.f, "%.2f") && on) r.in.decoder().setVolume(r.volume);
     ImGui::SameLine();
     if (ImGui::Checkbox("Mute", &r.muted) && on) r.in.decoder().setMuted(r.muted);
-    ImGui::SameLine(); ImGui::SetNextItemWidth(90);
+
+    // spectrum + waterfall: most of the height; the lower part keeps room for the status strip and the lists
+    spectrumAndWaterfall(r, app, std::max(200.f, ImGui::GetContentRegionAvail().y - 230.f));
+
+    // status strip
+    ImGui::Text("%s", states[stIdx]);
+    ImGui::SameLine(0, 16); ImGui::TextDisabled("SNR"); ImGui::SameLine(); ImGui::Text("%.1f dB", (double)s.snrDb);
+    ImGui::SameLine(0, 16); ImGui::TextDisabled("CFO"); ImGui::SameLine(); ImGui::Text("%+.0f Hz", s.cfoHz);
+    ImGui::SameLine(0, 16); ImGui::TextDisabled("frames"); ImGui::SameLine(); ImGui::Text("%llu ok, %llu bad", (unsigned long long)s.framesOk, (unsigned long long)s.framesBad);
+    if (!s.summary.empty()) { ImGui::SameLine(0, 16); ImGui::TextDisabled("%s", s.summary.c_str()); }
+    ImGui::SetNextItemWidth(130);
     if (ImGui::InputInt("Slot", &r.slot, 1, 1)) {
         const int n = std::max(1, r.in.decoder().slotCount());
         r.slot = std::max(-1, std::min(n - 1, r.slot));
         if (on) r.in.decoder().setPlaySlot(r.slot);
     }
     ImGui::SameLine(); ImGui::TextDisabled("(-1: the first voice slot)");
-    for (const auto& k : r.slots)
-        ImGui::BulletText("slot %d: %s %s%s%s", k.index, k.profile.c_str(), k.talker.c_str(), k.voice ? " (voice)" : "", k.playing ? " (playing)" : "");
+    for (const auto& k : r.slots) {
+        ImGui::SameLine(0, 14);
+        ImGui::Text("[%d] %s %s%s%s", k.index, k.profile.c_str(), k.talker.c_str(), k.voice ? " voice" : "", k.playing ? " playing" : "");
+    }
 
-    ImGui::SeparatorText("Heard");
-    if (ImGui::BeginTable("heard", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("Callsign"); ImGui::TableSetupColumn("Grid"); ImGui::TableSetupColumn("Frames");
-        ImGui::TableSetupColumn("Best SNR"); ImGui::TableSetupColumn("Last heard");
-        ImGui::TableHeadersRow();
-        for (const auto& h : r.heard.entries()) {
-            char t[16];
-            const std::time_t tt = (std::time_t)h.lastUtc;
-            std::strftime(t, sizeof t, "%H:%M:%S", std::gmtime(&tt));
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn(); ImGui::TextUnformatted(h.callsign.c_str());
-            ImGui::TableNextColumn(); ImGui::TextUnformatted(h.grid.c_str());
-            ImGui::TableNextColumn(); ImGui::Text("%llu", (unsigned long long)h.count);
-            ImGui::TableNextColumn(); ImGui::Text("%.1f dB", h.bestSnrDb);
-            ImGui::TableNextColumn(); ImGui::Text("%s UTC", t);
+    // heard callsigns | text, in two columns
+    if (ImGui::BeginTable("cols", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("Heard", ImGuiTableColumnFlags_WidthStretch, 1.4f);
+        ImGui::TableSetupColumn("Text", ImGuiTableColumnFlags_WidthStretch, 1.f);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::SeparatorText("Heard");
+        if (ImGui::BeginTable("heard", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+            ImGui::TableSetupColumn("Callsign"); ImGui::TableSetupColumn("Grid"); ImGui::TableSetupColumn("SNR"); ImGui::TableSetupColumn("Last heard");
+            ImGui::TableHeadersRow();
+            for (const auto& h : r.heard.entries()) {
+                char t[16];
+                const std::time_t tt = (std::time_t)h.lastUtc;
+                std::strftime(t, sizeof t, "%H:%M:%S", std::gmtime(&tt));
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn(); ImGui::TextUnformatted(h.callsign.c_str());
+                ImGui::TableNextColumn(); ImGui::TextUnformatted(h.grid.c_str());
+                ImGui::TableNextColumn(); ImGui::Text("%.1f dB", h.bestSnrDb);
+                ImGui::TableNextColumn(); ImGui::Text("%s UTC", t);
+            }
+            ImGui::EndTable();
         }
+        ImGui::TableNextColumn();
+        ImGui::SeparatorText("Text");
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextUnformatted(r.text.c_str());
+        ImGui::PopTextWrapPos();
         ImGui::EndTable();
     }
-    ImGui::SeparatorText("Text");
-    ImGui::PushTextWrapPos(0);
-    ImGui::TextUnformatted(r.text.c_str());
-    ImGui::PopTextWrapPos();
 }

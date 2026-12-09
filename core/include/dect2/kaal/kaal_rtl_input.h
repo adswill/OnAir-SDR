@@ -13,8 +13,8 @@
 namespace dect2 {
 
 struct KaalRtlConfig {
-    std::string host = "127.0.0.1";
-    int port = 1234;
+    std::string host = "argon.simtx.net";
+    int port = 1240;
     double freqHz = 144.8e6;
     double sampleRate = 250000;     // an RTL-SDR takes 0.225 to 0.3 Msps and 0.9 to 2.56 Msps; the decoder resamples
     double gainDb = 30;
