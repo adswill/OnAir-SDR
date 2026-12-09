@@ -87,7 +87,7 @@ static std::vector<int16_t> codec(Kv1Rate r, const std::vector<int16_t>& in, dou
 }
 
 int main() {
-    const struct { Kv1Rate r; const char* name; double lsdMax, pitchMax; } rates[3] = {{Kv1Rate::R2000, "2.0k", 5.5, 0.04}, {Kv1Rate::R1200, "1.2k", 6.5, 0.05}, {Kv1Rate::R1000, "1.0k", 7.5, 0.06}};
+    const struct { Kv1Rate r; const char* name; double lsdMax, pitchMax; } rates[3] = {{Kv1Rate::R2000, "2.0k", 3.5, 0.02}, {Kv1Rate::R1200, "1.2k", 3.5, 0.02}, {Kv1Rate::R1000, "1.0k", 3.8, 0.025}};
     CHECK(kv1FrameBytes(Kv1Rate::R1000) == 5 && kv1FrameBytes(Kv1Rate::R1200) == 6 && kv1FrameBytes(Kv1Rate::R2000) == 10, "frame sizes");
 
     // line spectral frequency round trip
