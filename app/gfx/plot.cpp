@@ -31,7 +31,7 @@ struct AxisSetup {
     Cond cond = Cond_Once;
     int flags = 0;
     std::string label, fmt;
-    double unit = 1;   // the labels show value * unit
+    double unit = 1;   // SetupAxisUnit: tick labels and the mouse readout show value * unit
     Scale scale = Scale_Linear;
     std::vector<double> tickPos;
     std::vector<std::string> tickLab;
@@ -50,7 +50,7 @@ struct State {
     double tgt[2][2] = {{0, 1}, {0, 1}}, last[2][2] = {{0, 1}, {0, 1}};   // an eased wheel zoom: where the limits are heading, and where this plot left them
     bool hasTgt[2] = {false, false};
     int panBtn = -1;      // drag to tune (SetNextDragTune): the button whose drag pans this plot, -1 none
-    bool bandPress = false;   // the current left press started on the tuning band
+    bool bandPress = false;   // the left press began inside the tuning band (SetupDragBand): it must not pan
     bool panX = false;    // that pan began on the frequency scale: x only
 };
 std::unordered_map<ImGuiID, State> gStates;
@@ -80,9 +80,9 @@ struct Ctx {
     bool noYTicks = false;   // too narrow for the y tick labels: left out
     Look look;               // SetNextPlotLook (off: the usual look)
     double zoomMarker = std::numeric_limits<double>::quiet_NaN(); float zoomMarkerPx = 0;   // the tuner marker the wheel zoom keeps still when the pointer is near it
-    double dragCentre = 0, dragHalfWidth = 0;
-    float dragRadius = 0;
-    bool dragBandHovered = false;
+    double bandCentre = 0, bandHalf = 0;   // SetupDragBand: the tuned channel, in x data units
+    float bandMinPx = 0;                   // its least half width on the screen (0: no band)
+    bool bandHov = false;                  // the pointer is on the band this frame
     int wheelAxes = -1;      // SetNextWheelAxes (-1: the usual rule)
     bool lookStrip = false;  // the x labels are on the look's strip
     bool dragTune = false;   // SetNextDragTune: a left drag on the body is the caller's (it tunes); the scale, right and middle pan
@@ -176,11 +176,16 @@ std::vector<Tick> makeTicks(int a, double pixels, double minPixelsPerTick) {
         }
         return out;
     }
-    // nice steps in the units of the labels
-    const double u = A.unit, lo = std::min(C.lo[a] * u, C.hi[a] * u), hi = std::max(C.lo[a] * u, C.hi[a] * u);
+    const double u = A.unit;
+    const double lo = std::min(C.lo[a] * u, C.hi[a] * u), hi = std::max(C.lo[a] * u, C.hi[a] * u);   // the visible range in label units
     const double step = niceStep(hi - lo, std::max(2.0, pixels / minPixelsPerTick));
     if (!(step > 0) || !std::isfinite(step)) return out;
-    for (double v = std::ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9 && out.size() < 200; v += step) out.push_back({v / u, formatTick(a, v, step)});
+    const double first = std::ceil(lo / step - 1e-9);
+    for (int i = 0; i < 200; i++) {
+        const double lv = (first + i) * step;
+        if (lv > hi + step * 1e-9) break;
+        out.push_back({lv / u, formatTick(a, lv, step)});   // stored where the data is, labelled in label units
+    }
     return out;
 }
 
@@ -274,21 +279,20 @@ void finishSetup() {
 
     // the mouse: panning (drag), zooming (wheel), back to the start (double click)
     const ImGuiID bid = ImGui::GetID("##plot");
-    if (C.flags & Flags_Overlay) ImGui::SetNextItemAllowOverlap();
+    if (C.flags & Flags_Overlay) ImGui::SetNextItemAllowOverlap();   // buttons drawn over the plot afterwards get the mouse
     ImGui::ItemAdd(C.plot, bid);
     bool hov = false, held = false;
     ImGui::ButtonBehavior(C.plot, bid, &hov, &held, ImGuiButtonFlags_MouseButtonLeft);
     C.hovered = hov; C.held = held;
     const bool movable[2] = {!(C.ax[0].haveLimits && C.ax[0].cond == Cond_Always), !(C.ax[1].haveLimits && C.ax[1].cond == Cond_Always)};
     ImGuiIO& io = ImGui::GetIO();
-    if (hov && C.dragRadius > 0) {
-        const float centre = px(C.dragCentre);
-        const float radius = std::max(C.dragRadius, px(C.dragCentre + C.dragHalfWidth) - centre);
-        const float scaleHeight = C.dragTune && !C.lookStrip ? C.scalePx : 0.f;
-        C.dragBandHovered = std::fabs(io.MousePos.x - centre) <= radius &&
-                            io.MousePos.y < C.plot.Max.y - scaleHeight;
+    if (hov && C.bandMinPx > 0) {   // the tuning band: a press inside it is the caller's, not a pan
+        const float bcx = px(C.bandCentre);
+        const float rad = std::max(C.bandMinPx, std::fabs(px(C.bandCentre + C.bandHalf) - bcx));
+        const float strip = C.dragTune && !C.lookStrip ? C.scalePx : 0.f;
+        C.bandHov = std::fabs(io.MousePos.x - bcx) <= rad && io.MousePos.y < C.plot.Max.y - strip;
     }
-    if (ImGui::IsMouseClicked(0)) C.st->bandPress = C.dragBandHovered;
+    if (ImGui::IsMouseClicked(0)) C.st->bandPress = C.bandHov;
     else if (!ImGui::IsMouseDown(0)) C.st->bandPress = false;
     if (!(C.flags & (Flags_Equal | Flags_NoPan)) && (movable[0] || movable[1])) {
         const bool smooth = (C.flags & Flags_SmoothZoom) != 0;
@@ -314,7 +318,7 @@ void finishSetup() {
             if (touch::on() && C.st->panBtn == 0 && !C.st->panX && touch::longPressHeld()) C.st->panBtn = -1;   // a long press: the finger tunes now
             if (onScale && C.st->panBtn < 0 && !ImGui::IsMouseDown(0)) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
         }
-        const bool panning = C.dragTune ? C.st->panBtn >= 0 : held && !C.st->bandPress;
+        const bool panning = C.dragTune ? (C.st->panBtn >= 0 && ImGui::IsMouseDown(C.st->panBtn)) : (C.held && !C.st->bandPress);
         if (panning && !(C.flags & Flags_NoDrag) && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) {
             if (C.dragTune) ImGui::SetMouseCursor(C.st->panX ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeAll);
             if (movable[0] && C.ax[0].scale == Scale_Linear) { const double d = -io.MouseDelta.x / C.plot.GetWidth() * (C.hi[0] - C.lo[0]); C.st->lim[0][0] += d; C.st->lim[0][1] += d; intendedLo = C.st->lim[0][0]; draggedX = true; }
@@ -551,15 +555,12 @@ template <class T> void PlotLine(const char*, const T* xs, const T* ys, int n, c
         if (!std::isfinite(x) || !std::isfinite(y)) { flush(); continue; }   // a gap in the data is a gap in the line
         const ImVec2 p(px(x), py(y));
         if (s.Marker != Marker_None) drawMarker(p, s.Marker, s.MarkerSize * gStyle.Scale, uf, ImGui::ColorConvertFloat4ToU32(pick(s.MarkerLineColor.w >= 0 ? s.MarkerLineColor : col)));
-        // ImGui joins two segments along the mean of their normals: where the line doubles back (the up-and-down of a decimated spectrum
-        // on a steep edge) the two normals nearly cancel and the stroke there collapses to nothing or juts out far. So a step of no length
-        // is left out, and at a turn of more than 90 degrees the line is ended and a new one started from the same point.
-        if (!pts.empty()) {
-            const ImVec2 d2(p.x - pts.back().x, p.y - pts.back().y);
-            if (d2.x * d2.x + d2.y * d2.y < 1e-4f) continue;
+        if (!pts.empty()) {   // a repeated point adds nothing; a sharp turn starts a new polyline (the joins would spike)
+            const float dx = p.x - pts.back().x, dy = p.y - pts.back().y;
+            if (dx * dx + dy * dy < 1e-4f) continue;
             if (pts.size() >= 2) {
-                const ImVec2 d1(pts.back().x - pts[pts.size() - 2].x, pts.back().y - pts[pts.size() - 2].y);
-                if (d1.x * d2.x + d1.y * d2.y < 0) { const ImVec2 q = pts.back(); flush(); pts.push_back(q); }
+                const float ex = pts.back().x - pts[pts.size() - 2].x, ey = pts.back().y - pts[pts.size() - 2].y;
+                if (ex * dx + ey * dy < 0) { const ImVec2 turn = pts.back(); flush(); pts.push_back(turn); }
             }
         }
         pts.push_back(p);
@@ -715,7 +716,7 @@ void PlotVBandGradient(double x0, double x1, ImVec4 top, ImVec4 bottom) {
 void PlotVBand(const char*, double x0, double x1, const Spec& s) {
     if (!C.active) return;
     finishSetup();
-    if (!std::isfinite(x0 + x1)) return;
+    if (!std::isfinite(x0) || !std::isfinite(x1)) return;
     float a = px(std::min(x0, x1)), b = px(std::max(x0, x1));
     if (b - a < 1) { const float m = 0.5f * (a + b); a = m - 0.5f; b = m + 0.5f; }
     C.dl->AddRectFilled(ImVec2(a, C.plot.Min.y), ImVec2(b, C.plot.Max.y), ImGui::ColorConvertFloat4ToU32(pick(s.FillColor)));
@@ -738,14 +739,12 @@ bool IsPlotHeld() { return C.active && C.held; }
 bool IsPlotPanning() { return C.active && (C.dragTune ? C.st->panBtn >= 0 : C.held && ImGui::IsMouseDragging(0, 4)); }
 void SetupDragBand(double centre, double halfWidth, float minRadiusPx) {
     if (!C.active || C.setupDone) return;
-    C.dragCentre = centre;
-    C.dragHalfWidth = halfWidth;
-    C.dragRadius = minRadiusPx;
+    C.bandCentre = centre; C.bandHalf = halfWidth; C.bandMinPx = minRadiusPx;
 }
-bool IsDragBandHovered() { return C.active && C.dragBandHovered; }
+bool IsDragBandHovered() { return C.active && C.bandHov; }
 bool PressOnScale() { return C.active && C.dragTune && C.st->panBtn == 0 && C.st->panX; }
-ImVec2 GetPlotPos() { if (C.active) finishSetup(); return C.plot.Min; }
-ImVec2 GetPlotSize() { if (C.active) finishSetup(); return C.plot.GetSize(); }
+ImVec2 GetPlotPos() { if (!C.active) return ImVec2(0, 0); finishSetup(); return C.plot.Min; }
+ImVec2 GetPlotSize() { if (!C.active) return ImVec2(0, 0); finishSetup(); return C.plot.GetSize(); }
 Rect GetPlotLimits() {
     Rect r;
     r.X.Min = C.lo[0]; r.X.Max = C.hi[0]; r.Y.Min = C.lo[1]; r.Y.Max = C.hi[1];
