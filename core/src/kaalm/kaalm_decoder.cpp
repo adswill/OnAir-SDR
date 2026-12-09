@@ -154,6 +154,7 @@ void KaalmDecoder::setSilent(bool s) { std::lock_guard<std::mutex> l(p_->mu); p_
 void KaalmDecoder::setAudioTap(std::function<void(const int16_t*, size_t)> cb) { std::lock_guard<std::mutex> l(p_->mu); p_->tap = std::move(cb); }
 
 kaalm::StationMetadata KaalmDecoder::metadata() const { std::lock_guard<std::mutex> l(p_->mu); return p_->rx.metadata(p_->play); }
+kaalm::GuideView KaalmDecoder::guide() const { std::lock_guard<std::mutex> l(p_->mu); return p_->rx.guide(p_->play); }
 std::vector<kaalm::Picture> KaalmDecoder::pictures() const { std::lock_guard<std::mutex> l(p_->mu); return p_->rx.pictures(p_->play); }
 std::vector<float> KaalmDecoder::takeAudio() {
     std::lock_guard<std::mutex> l(p_->mu);

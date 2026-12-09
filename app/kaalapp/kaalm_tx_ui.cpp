@@ -4,6 +4,7 @@
 // onair-kaal: the Transmit tab (drawKaalmTx): station, songs, one Start button, and everything else under More options. Plain English texts.
 #include "app_state.h"
 #include "file_dialog.h"
+#include "guide_ui.h"
 #include "kaalm_tx.h"
 #include "perf_timers.h"
 #include "picture_ui.h"
@@ -78,6 +79,24 @@ void debugPrint(const KaalmTxConfig& c, bool two, const KaalmTxSettings& k) {
         fprintf(stderr, "[kaal-tx]   slot %zu: %zu bytes per superframe (%.1f kbit/s), source=%s name='%s' callsign='%s'\n", i, b.slots[i].infoBytes, b.slots[i].netKbps, c.slot[i].source ? "yes" : "silent", c.slot[i].name.c_str(), c.slot[i].callsign.c_str());
 }
 
+// the plain-words name of each quality choice; the technical numbers go to the tooltip
+const char* qualityName(dect2::kaalm::ProfileId id) {
+    using dect2::kaalm::ProfileId;
+    switch (id) {
+        case ProfileId::Layered2x24: return "Two stations, 24 kbit/s each (recommended)";
+        case ProfileId::Strong2x32: return "Two stations, 22 kbit/s each (clearer signal)";
+        case ProfileId::Stereo1x72: return "One station, high quality stereo 54 kbit/s";
+        case ProfileId::Narrow1x32: return "One station, 22 kbit/s, 10 kHz";
+        case ProfileId::Narrow1x16: return "One station, 11 kbit/s, 5 kHz narrow";
+        case ProfileId::Audio1x12: return "One station, narrow: about 4 kHz";
+        case ProfileId::Audio1x8: return "One station, narrow: 2.7 kHz (SSB)";
+        case ProfileId::Audio1x6: return "One station, narrow: 2 kHz";
+        case ProfileId::Audio1x4: return "One station, narrow: 1.5 kHz";
+        case ProfileId::Audio1x2: return "One station, narrow: 1 kHz";
+        default: return "One station, data only, fits a voice channel";
+    }
+}
+
 void startMusic(AppState& s, Panel& P) {
     KaalmTxSettings& k = P.set;
     P.msg.clear();
@@ -104,6 +123,7 @@ void startMusic(AppState& s, Panel& P) {
         pl->pull(nullptr, 0);   // opens the first track now: the name and the now-playing text start right
         P.pl[i] = pl;
         c.slot[i].source = pl;
+        c.slot[i].guideFn = [pl] { return pl->guideSchedule(8); };
         c.slot[i].nameFn = [pl, sc] { const PlaylistStatus st = pl->status(); return serviceNameFor(sc, st.cur.path, st.cur.title); };   // follows the song when 'Use the song title as the station name' is ticked
         if (k.titlesAsNowPlaying) c.slot[i].nowPlayingFn = [pl] { const PlaylistStatus st = pl->status(); return nowPlayingFor(st.cur.path, st.cur.title); };
         if (i == 0) c.nowPlayingFn = c.slot[0].nowPlayingFn;
@@ -116,6 +136,7 @@ void startMusic(AppState& s, Panel& P) {
     c.meta.country = k.country;
     c.meta.language = k.language;
     c.level = k.level;
+    c.sendGuide = k.sendGuide;
     c.toWav = k.toWav;
     c.wavPath = k.wavPath;
     c.seconds = k.toWav ? k.wavSeconds : 0;
@@ -278,6 +299,7 @@ void drawKaalmTx(AppState& s) {
             ImGui::SetNextItemWidth(120);
             ImGui::InputInt("Seconds", &k.wavSeconds);
         }
+        drawGuideOptions(k.sendGuide);
         ImGui::Checkbox("Use song titles as the station's now-playing text", &k.titlesAsNowPlaying);
         if (!k.titlesAsNowPlaying) inputStr("Now-playing text", k.nowPlaying, 64, 420);
         inputStr("Country (2 letters)", k.country, 2, 40);

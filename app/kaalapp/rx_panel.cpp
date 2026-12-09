@@ -12,6 +12,8 @@
 #include "rx_view.h"
 #include "perf_timers.h"
 #include "multi_rx.h"
+#include "overview_ui.h"
+#include "shared_audio.h"
 #include "stations_ui.h"
 #include "../ui/freq_digits.h"
 #include "dect2/kaal/kaal_rtl_input.h"
@@ -66,10 +68,13 @@ bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
         auto m = std::make_unique<kaalapp::MultiKaalDecoder>();
         r.multi = m.get();
         m->setDecoderFactory([] { auto d = std::make_unique<kaalapp::AutoReceiver>(); d->setAsync(true); return d; });
+        std::shared_ptr<kaalapp::StationMixer> mx = m->mixer();
+        kaalapp::SharedAudio::instance().setSource([mx](float* o, int n) { mx->pull(o, n); });
         r.in.setDecoder(std::move(m));
         r.cfg.sampleRate = ms.multiRateMsps * 1e6;
         if (!ms.lastCallsign.empty()) r.multi->preferCallsign(ms.lastCallsign);
     } else {
+        kaalapp::SharedAudio::instance().setSource(nullptr);
         auto d = std::make_unique<kaalapp::AutoReceiver>();
         d->setAsync(true);
         r.autoRx = d.get();
@@ -101,7 +106,10 @@ void spectrumAndWaterfall(Rx& r, const kaalapp::AppState& app, float height) {
     in.stations = r.multi ? &r.stations : nullptr;
     in.minDb = r.wf.minDb; in.maxDb = r.wf.maxDb; in.height = height;
     const rxview::Out o = rxview::draw(in);
-    if (o.tune) { r.mhz = std::min(2000.0, std::max(0.001, o.newHz / 1e6)); tune(r); }
+    int under = -1;
+    if (o.tune && r.multi) under = r.multi->stationAt(o.newHz);   // the line moved onto a known station: hear it, keep the radio and every decoder as they are
+    if (under >= 0) r.multi->selectStation(under);
+    else if (o.tune) { r.mhz = std::min(2000.0, std::max(0.001, o.newHz / 1e6)); tune(r); }
     if (o.stepChanged) r.stepKhz = o.newStepHz / 1e3;
     if (o.pickId >= 0 && r.multi) r.multi->select(o.pickId);
 }
@@ -111,7 +119,7 @@ void poll(Rx& r, kaalapp::AppState& a) {
     if (!r.in.connected()) {
         r.stations.clear();
         r.view = kaalapp::AutoView();
-        if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) r.view = d->view();   // developer: synthetic broadcast, no radio
+        if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) { r.view = d->view(); r.stations = kaalapp::kaalmRxDemoStations(); }   // developer: synthetic broadcast, no radio
         return;
     }
     {
@@ -338,18 +346,23 @@ void drawRxPanel(kaalapp::AppState& a) {
             if (r.multi) {
                 ImGui::SameLine(0, 14);
                 ImGui::TextDisabled("Load %.0f%%", r.multi->cpuLoad() * 100.0);
+                const int ready = stationsui::warmCount(r.stations);
+                if (ready > 0) { ImGui::SameLine(0, 14); ImGui::TextColored(ImVec4(0.45f, 0.86f, 0.55f, 1.f), "%d station%s ready", ready, ready == 1 ? "" : "s"); }
             }
         }
     }
 
     // spectrum + waterfall: most of the height; the lower part keeps room for the stations strip, the status strip and the lists
+    const std::vector<kaalapp::overview::Row> rows = kaalapp::overview::buildRows(kaalapp::overview::groupsFor(r.view, r.stations));
+    const float ovW = ImGui::GetContentRegionAvail().x - 16.f;
+    const float ovH = rows.empty() ? 0.f : kaalapp::overview::overviewHeight(std::min<size_t>(rows.size(), 4), ovW, 1e9f);   // room kept under the spectrum for the channel list
     const bool strip = r.multi && r.stations.size() > 1;
     const float stripH = strip ? stationsui::stripHeight((int)r.stations.size(), ImGui::GetContentRegionAvail().x, stationsui::kCardH + 2.f * stationsui::kGap) : 0.f;
-    { KAAL_PERF("rx spectrum+waterfall"); spectrumAndWaterfall(r, a, std::max(130.f, ImGui::GetContentRegionAvail().y - 250.f - (strip ? stripH + 4.f : 0.f))); }
+    { KAAL_PERF("rx spectrum+waterfall"); spectrumAndWaterfall(r, a, std::max(rows.empty() ? 130.f : 100.f, ImGui::GetContentRegionAvail().y - 250.f - ovH - (strip ? stripH + 4.f : 0.f))); }
     if (strip) {
         KAAL_PERF("rx station strip");
         const stationsui::StripOut so = stationsui::drawStrip(r.stations, r.multi, r.backend, stripH);
-        if (so.listenId >= 0) r.multi->select(so.listenId);
+        if (so.listenId >= 0) r.multi->selectStation(so.listenId);
         if (so.tuneId >= 0) {   // centre the box on this station: the radio retunes to it (the others are searched again)
             for (const auto& s : r.stations) if (s.id == so.tuneId) {
                 if (!s.callsign.empty()) r.multi->preferCallsign(s.callsign);
@@ -360,16 +373,18 @@ void drawRxPanel(kaalapp::AppState& a) {
 
     {
         KAAL_PERF("rx on-air panel");
-        kaalapp::OnAirIO io; io.volume = r.volume; io.muted = r.muted; io.record = r.record;
+        kaalapp::OnAirIO io; io.volume = r.volume; io.muted = r.muted; io.record = r.record; io.rows = &rows;
         kaalapp::OnAirOut oo;
         kaalapp::drawOnAir(r.view, io, oo);
         r.volume = io.volume; r.muted = io.muted; r.record = io.record;
         if (on && oo.volumeChanged) r.in.decoder().setVolume(r.volume);
         if (on && oo.mutedChanged) r.in.decoder().setMuted(r.muted);
         if (on && oo.recordChanged) { if (r.multi) r.multi->setRecording(r.record); else if (r.autoRx) r.autoRx->setRecording(r.record); }
-        if (oo.pickStation >= 0 && oo.pickStation != r.view.selected) {
-            if (on) r.in.decoder().setPlaySlot(oo.pickStation);
-            else if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) d->setPlaySlot(oo.pickStation);
+        if (oo.pickStation >= 0) {   // a channel of the overview: its station first (multi receiver), then its slot
+            const bool otherStation = r.multi && oo.pickStationId >= 0 && oo.pickStationId != r.multi->selectedId();
+            if (otherStation) r.multi->selectStation(oo.pickStationId);
+            if (on && (otherStation || oo.pickStation != r.view.selected)) r.in.decoder().setPlaySlot(oo.pickStation);
+            else if (!on && (oo.pickStationId < 0 || oo.pickStationId == 1) && oo.pickStation != r.view.selected) { if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) d->setPlaySlot(oo.pickStation); }
         }
     }
     ImGui::EndChild();

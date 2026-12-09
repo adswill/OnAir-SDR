@@ -34,7 +34,8 @@ std::string KaalmTxSettings::text() const {
     std::ostringstream o;
     o << "profile=" << profile << "\n"
       << "slotB=" << (slotB ? 1 : 0) << "\n"
-      << "titlesNow=" << (titlesAsNowPlaying ? 1 : 0) << "\n";
+      << "titlesNow=" << (titlesAsNowPlaying ? 1 : 0) << "\n"
+      << "guide=" << (sendGuide ? 1 : 0) << "\n";
     for (int i = 0; i < 2; i++) {
         const char p = (char)('a' + i);
         o << "file_" << p << "=" << slot[i].file << "\nname_" << p << "=" << slot[i].name << "\ncall_" << p << "=" << slot[i].callsign << "\n";
@@ -58,6 +59,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         if (k == "profile") { if (num(v, d)) s.profile = (int)d; }
         else if (k == "slotB") { if (num(v, d)) s.slotB = d != 0; }
         else if (k == "titlesNow") { if (num(v, d)) s.titlesAsNowPlaying = d != 0; }
+        else if (k == "guide") { if (num(v, d)) s.sendGuide = d != 0; }
         else if (k == "file_a") s.slot[0].file = v;
         else if (k == "file_b") s.slot[1].file = v;
         else if (k == "name_a") s.slot[0].name = v;

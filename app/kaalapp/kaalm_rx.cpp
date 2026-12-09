@@ -74,21 +74,15 @@ struct Engine {
     int channels() const { return rx->audioChannels(); }
     const dect2::kaalm::KaalmStatus& status() const { return rx->status(); }
     dect2::kaalm::StationMetadata metadata() const { return rx->metadata(); }
+    dect2::kaalm::StationMetadata metadata(int slot) const { return rx->metadata(slot); }
     std::vector<dect2::kaalm::Picture> pictures() const { return rx->pictures(); }
+    dect2::kaalm::GuideView guide(int slot) const { return rx->guide(slot); }
     const dect2::kaalm::BroadcastProfile& profile() const { return rx->profile(); }
 };
 
 std::string profileText(const dect2::kaalm::BroadcastProfile& p) {
     char b[96];
-    double kbit = 6.5;
-    switch (p.id) {
-        case ProfileId::Layered2x24: kbit = 24; break;
-        case ProfileId::Strong2x32: kbit = 32; break;
-        case ProfileId::Stereo1x72: kbit = 72; break;
-        case ProfileId::Narrow1x32: kbit = 32; break;
-        case ProfileId::Narrow1x16: kbit = 16; break;
-        default: break;
-    }
+    const double kbit = p.netKbps > 0 ? p.netKbps : 6.5;
     if (p.autoLayers) {
         const double a = dect2::kaalm::profileInfo(dect2::kaalm::codecConfigFor(p, 1)).groupBytes * 0.2;
         std::snprintf(b, sizeof b, "%.1f kbit/s speech, %.1f kHz", a, p.channelHz() / 1000);
@@ -104,6 +98,8 @@ std::string profileText(const dect2::kaalm::BroadcastProfile& p) {
 struct KaalmRx::Impl {
     mutable std::mutex mu;          // guards the snapshot and the pending commands
     KaalmRxView v;
+    std::chrono::steady_clock::time_point guideAt;   // when v.guide was taken
+    std::vector<std::chrono::steady_clock::time_point> slotGuideAt;   // the same for every slot's own guide (v.slotInfo[i].guide)
     ProfileId profile;
     std::unique_ptr<Engine> eng;
     dect2::RationalResampler rs;
@@ -155,8 +151,8 @@ struct KaalmRx::Impl {
         eng.reset(new Engine(profile));
         const auto& p = eng->profile();
         chanHz = p.channelHz();
-        v.profileName = p.name; v.profileText = profileText(p); v.bandwidthHz = p.channelHz(); v.slots = p.slots; v.speech = p.autoLayers;
-        v.audioLayersTotal = p.audioLayers; v.slotInfo.assign((size_t)p.slots, KaalmSlotView());
+        v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = p.baseThresholdDb; v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.channelHz(); v.slots = p.slots; v.speech = p.autoLayers;
+        v.audioLayersTotal = p.audioLayers; v.slotInfo.assign((size_t)p.slots, KaalmSlotView()); slotGuideAt.assign((size_t)p.slots, std::chrono::steady_clock::now());
         v.pictures.clear(); v.pictureSeq++; picCount = 0; appliedSlot = -1;
         fedSec = 0; firstAudio = -1; firstAudible = -1; lastAudible = -1; loggedLock = loggedGood = loggedIq = false; goodSeen = false; held.clear();
         if (wantSlot >= p.slots) wantSlot = 0;
@@ -230,7 +226,13 @@ struct KaalmRx::Impl {
         v.snrDb = st.snrDb; v.cfoHz = st.cfoHz; v.selected = st.selectedSlot;
         v.superframes = st.superframes; v.lostSuperframes = st.lostSuperframes;
         for (size_t i = 0; i < st.slots.size() && i < v.slotInfo.size(); i++) {
-            v.slotInfo[i].name = st.slots[i].name; v.slotInfo[i].callsign = st.slots[i].callsign; v.slotInfo[i].controlOk = st.slots[i].controlOk;
+            KaalmSlotView& sv = v.slotInfo[i];
+            sv.name = st.slots[i].name; sv.callsign = st.slots[i].callsign; sv.controlOk = st.slots[i].controlOk;
+            const auto m = eng->metadata((int)i);   // every slot's control stream is decoded, so its name, song and guide are known without selecting it
+            sv.stationName = m.stationName; sv.nowPlaying = m.nowPlaying; sv.bio = m.bio; sv.country = m.country; sv.language = m.language;
+            dect2::kaalm::GuideView g = st.locked ? eng->guide((int)i) : dect2::kaalm::GuideView();
+            if (!g.valid) sv.guide = g;
+            else if (!sv.guide.valid || g.superframe != sv.guide.superframe || g.counter != sv.guide.counter) { sv.guide = g; slotGuideAt[i] = std::chrono::steady_clock::now(); }
         }
         if (sel >= 0) {
             const auto& s = st.slots[(size_t)sel];
@@ -241,6 +243,11 @@ struct KaalmRx::Impl {
         v.audioChannels = eng->channels();
         const int tot = v.audioLayersTotal, ok = v.audioLayersOk;
         v.quality = st.locked && ok > 0 && v.speech ? "Speech" : !st.locked || ok <= 0 ? "No audio" : ok <= 1 ? "Mono base only" : ok >= tot ? "Full" : "Stereo";
+        {
+            dect2::kaalm::GuideView g = sel >= 0 && st.locked ? eng->guide(sel) : dect2::kaalm::GuideView();
+            if (!g.valid) v.guide = g;
+            else if (!v.guide.valid || g.superframe != v.guide.superframe || g.counter != v.guide.counter) { v.guide = g; guideAt = std::chrono::steady_clock::now(); }
+        }
         v.stationName = md.stationName; v.callsign = md.callsign; v.nowPlaying = md.nowPlaying; v.bio = md.bio; v.country = md.country; v.language = md.language;
         if (pics.size() != picCount) {
             picCount = pics.size();
@@ -281,7 +288,16 @@ void KaalmRx::setAudioTap(std::function<void(const int16_t*, size_t)> cb) { std:
 void KaalmRx::setProfile(ProfileId id) { std::lock_guard<std::mutex> lk(p_->mu); if (id != p_->profile) { p_->profile = id; p_->profileChanged = true; } }
 void KaalmRx::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; }
 void KaalmRx::setRecording(bool on) { p_->recWanted = on; }
-KaalmRxView KaalmRx::view() const { std::lock_guard<std::mutex> lk(p_->mu); KaalmRxView r = p_->v; r.decodeDrops = p_->drops.load(); return r; }
+KaalmRxView KaalmRx::view() const {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    KaalmRxView v = p_->v;
+    const auto now = std::chrono::steady_clock::now();
+    if (v.guide.valid) v.guide.advance(std::chrono::duration<double>(now - p_->guideAt).count());   // between control blocks the clock runs on
+    for (size_t i = 0; i < v.slotInfo.size() && i < p_->slotGuideAt.size(); i++)
+        if (v.slotInfo[i].guide.valid) v.slotInfo[i].guide.advance(std::chrono::duration<double>(now - p_->slotGuideAt[i]).count());
+    v.decodeDrops = p_->drops.load();
+    return v;
+}
 bool KaalmRx::streamLocked() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.locked; }
 bool KaalmRx::lockInfo(float& snr) const { std::lock_guard<std::mutex> lk(p_->mu); snr = p_->v.snrDb; return p_->v.locked && p_->goodSeen; }   // locked and a CRC-good superframe seen: a false sync on noise never counts
 int KaalmRx::slotCount() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.slots; }

@@ -31,11 +31,11 @@ size_t FileAudioSource::read(float* x, size_t frames) { return (size_t)p_->in.re
 const std::vector<KaalmProfileInfo>& kaalmProfileInfos() {
     using dect2::kaalm::profileById;
     static const std::vector<KaalmProfileInfo> v = {
-        {ProfileId::Layered2x24, "2 x 24 kbit/s music, layered (default)", profileById(ProfileId::Layered2x24).channelHz(), 5, "two slots, three layers, pictures"},
-        {ProfileId::Strong2x32, "2 x 32 kbit/s music (strong signal)", profileById(ProfileId::Strong2x32).channelHz(), 7, "two slots, needs a clean channel"},
-        {ProfileId::Stereo1x72, "1 x 72 kbit/s stereo", profileById(ProfileId::Stereo1x72).channelHz(), 18.9, "one slot, single layer"},
-        {ProfileId::Narrow1x32, "1 x 32 kbit/s at 10 kHz", profileById(ProfileId::Narrow1x32).channelHz(), 7, "one slot, narrow channel"},
-        {ProfileId::Narrow1x16, "1 x 16 kbit/s at 5 kHz", profileById(ProfileId::Narrow1x16).channelHz(), 10, "one slot, very narrow channel"},
+        {ProfileId::Layered2x24, "2 x 24 kbit/s music, layered (default)", profileById(ProfileId::Layered2x24).channelHz(), (double)profileById(ProfileId::Layered2x24).baseThresholdDb, "two slots, three layers, pictures"},
+        {ProfileId::Strong2x32, "2 x 22 kbit/s music (clearer signal)", profileById(ProfileId::Strong2x32).channelHz(), (double)profileById(ProfileId::Strong2x32).baseThresholdDb, "two slots, three layers, about 16 dB for full quality"},
+        {ProfileId::Stereo1x72, "1 x 54 kbit/s stereo", profileById(ProfileId::Stereo1x72).channelHz(), (double)profileById(ProfileId::Stereo1x72).baseThresholdDb, "one slot, about 18 dB for full quality"},
+        {ProfileId::Narrow1x32, "1 x 22 kbit/s at 10 kHz", profileById(ProfileId::Narrow1x32).channelHz(), (double)profileById(ProfileId::Narrow1x32).baseThresholdDb, "one slot, narrow channel, about 15 dB for full quality"},
+        {ProfileId::Narrow1x16, "1 x 11 kbit/s at 5 kHz", profileById(ProfileId::Narrow1x16).channelHz(), (double)profileById(ProfileId::Narrow1x16).baseThresholdDb, "one slot, very narrow channel, about 15 dB for full quality"},
         {ProfileId::Ssb1x6, "1 x 8 kbit/s data in an SSB channel", profileById(ProfileId::Ssb1x6).channelHz(), 5, "one slot, 2.7 kHz voice channel"},
         {ProfileId::Audio1x12, "Narrow speech, about 4 kHz", profileById(ProfileId::Audio1x12).channelHz(), 4, "9.8 kbit/s, speech and light music"},
         {ProfileId::Audio1x8, "Narrow speech, 2.7 kHz (SSB)", profileById(ProfileId::Audio1x8).channelHz(), 6, "6.8 kbit/s, speech only"},
@@ -135,6 +135,12 @@ void KaalmTxController::fail(const std::string& why) {
     cv_.notify_all();
 }
 
+void KaalmTxController::setSlotGuide(int slot, const dect2::kaalm::GuideSchedule& g) {
+    if (slot < 0 || slot > 1) return;
+    std::lock_guard<std::mutex> l(mu_);
+    guide_[slot] = g;
+}
+
 bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     if (running_) { err = "already sending"; return false; }
     stop();
@@ -145,7 +151,7 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     if (c.toWav && c.wavPath.empty()) { err = "choose where to save the WAV file"; return false; }
     if (c.toWav && c.seconds <= 0) { err = "a WAV file needs a length in seconds"; return false; }
     stopReq_ = false; prodDone_ = false; running_ = true;
-    underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
+    carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
     occupiedHz_ = p.channelHz();
     rate_ = c.toWav ? 48000.0 : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, 48000));
     { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; }
@@ -196,7 +202,18 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 if (c.slot[i].nowPlayingFn) m.nowPlaying = c.slot[i].nowPlayingFn();
                 g.setSlotMetadata(i, m);
             }
-            g.setUtcStart(utc0 + (uint32_t)elapsed);
+            if (c.sendGuide) {
+                for (int i = 0; i < prof.slots; i++) {
+                    dect2::kaalm::GuideSchedule gs;
+                    if (c.slot[i].guideFn && c.slot[i].source && (i == 0 || c.slotB)) gs = c.slot[i].guideFn();
+                    else { std::lock_guard<std::mutex> l(mu_); gs = guide_[i]; }
+                    if (!gs.tracks.empty()) g.setSlotGuide(i, gs);
+                }
+            }
+            // the carousels and the UTC clock continue over the segments: every segment is a new generator that starts at the run's superframe count
+            g.setCarouselPosition(carouselSf_.load());
+            g.setUtcStart(utc0);
+            const uint64_t segSf = (uint64_t)g.superframes();
             { std::lock_guard<std::mutex> l(mu_); g.setPictures(pics_); }
             Segment seg;
             const auto t0 = std::chrono::steady_clock::now();
@@ -209,6 +226,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             cpu_ = cpu_.load() > 0 ? 0.7 * cpu_.load() + 0.3 * load : load;
             elapsed += sec;
             produced_ = elapsed;
+            carouselSf_ += segSf;
             {
                 std::lock_guard<std::mutex> l(mu_);
                 queue_.push_back(std::move(seg));

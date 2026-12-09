@@ -10,6 +10,7 @@
 // output has one 2.4 s superframe per 2.4 s of the longest slot input; shorter inputs continue with silence.
 #pragma once
 #include "dect2/kaalm/framing.h"
+#include "dect2/kaalm/guide.h"
 #include "dect2/kaalm/multilevel.h"
 #include <map>
 #include <memory>
@@ -45,6 +46,8 @@ public:
     void setMetadata(const StationMetadata& m) { md_ = m; }
     // The metadata of one slot, when it differs from the shared setMetadata (each slot has its own control stream, so its own name, callsign, now playing).
     void setSlotMetadata(int i, const StationMetadata& m) { slotMd_[i] = m; }
+    // The song guide of one slot (guide.h): the tracks of this render with their start times, then the ones that follow. Not set: no guide.
+    void setSlotGuide(int i, const GuideSchedule& g) { slotGuide_[i] = g; }
     void setPictures(const std::vector<Picture>& p) { pics_ = p; }
     void setUtcStart(uint32_t utcSeconds) { utc_ = utcSeconds; }
     int superframes();
@@ -53,6 +56,8 @@ public:
     // current render; resetCarousel() restarts from 0.
     uint64_t carouselPosition() const { return sfBase_; }
     void resetCarousel() { sfBase_ = 0; lastSf_ = 0; }
+    // A new Generator per segment continues the carousels where the last one stopped: pass the sum of the earlier renders' superframes.
+    void setCarouselPosition(uint64_t superframes) { sfBase_ = superframes; lastSf_ = 0; }
     // Real passband audio at 48 kHz (RMS 0.2).
     std::vector<float> render();
     // Complex baseband at 48 kHz: the passband signal's analytic form shifted to the channel centre.
@@ -67,6 +72,7 @@ private:
     std::vector<SlotInput> in_;
     StationMetadata md_;
     std::map<int, StationMetadata> slotMd_;
+    std::map<int, GuideSchedule> slotGuide_;
     std::vector<Picture> pics_;
     uint32_t utc_ = 0;
     uint64_t sfBase_ = 0;   // superframes sent by the renders before the current one

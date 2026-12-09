@@ -41,6 +41,7 @@ struct KaalmSlotConfig {
     std::string name, callsign;
     std::function<std::string()> nowPlayingFn;   // when set, asked once per segment for this slot's now-playing text (slot 0 falls back to KaalmTxConfig::nowPlayingFn)
     std::function<std::string()> nameFn;   // when set, asked once per segment for the service name (it follows the current track); else `name`
+    std::function<dect2::kaalm::GuideSchedule()> guideFn;   // when set, asked once per segment right after the pull for this slot's song guide (PlaylistSource::guideSchedule)
 };
 
 struct KaalmTxConfig {
@@ -50,6 +51,7 @@ struct KaalmTxConfig {
     dect2::kaalm::StationMetadata meta;
     std::function<std::string()> nowPlayingFn;   // when set, asked once per segment for the now-playing text; else meta.nowPlaying
     float level = 0.8f;                      // times the signal, 0 .. 1
+    bool sendGuide = true;                   // the song guide (now playing clock, upcoming titles) in the metadata cells; off: none is sent
     // output: a WAV file (toWav) or the network sink
     bool toWav = false;
     std::string wavPath;
@@ -80,6 +82,12 @@ public:
     std::string status() const;
     // Forwarded to the generator's picture carousel (JPEG bytes, one entry per picture); takes effect at the next segment.
     void setPictures(const std::vector<std::vector<uint8_t>>& jpegs);
+    // A fixed song guide for a slot (a single file, or tests); used while the slot has no guideFn. Takes effect at the next segment.
+    void setSlotGuide(int slot, const dect2::kaalm::GuideSchedule& g);
+    // Superframes of signal made since the run started: where the next segment continues the metadata and picture carousels.
+    uint64_t carouselPosition() const { return carouselSf_.load(); }
+    // Start the carousels at superframe n instead of 0 (call before start()).
+    void setCarouselPosition(uint64_t n) { startSf_ = n; }
 
     double seconds() const { return sentSamples_.load() / (rate_.load() > 0 ? rate_.load() : 1.0); }   // signal sent / written so far
     uint64_t underruns() const { return underruns_.load(); }      // segments that were not ready in time (silence sent)
@@ -103,6 +111,8 @@ private:
     mutable std::mutex mu_;
     std::string status_ = "stopped", err_;
     std::vector<dect2::kaalm::Picture> pics_;
+    dect2::kaalm::GuideSchedule guide_[2];
+    std::atomic<uint64_t> carouselSf_{0}, startSf_{0};
     std::vector<Segment> queue_;   // at most 2
     std::condition_variable cv_;
     void setStatus(const std::string& t) { std::lock_guard<std::mutex> l(mu_); status_ = t; }

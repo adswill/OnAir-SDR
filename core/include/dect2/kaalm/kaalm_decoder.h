@@ -36,6 +36,7 @@ public:
 
     // ---- KAAL-M extras ----
     kaalm::StationMetadata metadata() const;               // of the played slot
+    kaalm::GuideView guide() const;                        // song guide of the played slot (valid = false when the station sends none)
     std::vector<kaalm::Picture> pictures() const;          // completely received pictures of the played slot
     std::vector<float> takeAudio();                        // 48 kHz interleaved, volume applied, since the last call
     int audioChannels() const;

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "auto_rx.h"
+#include <atomic>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -15,6 +16,20 @@ namespace kaalapp {
 using dect2::kaalm::ProfileId;
 
 namespace {
+// The thresholds come from the measured profile table (BroadcastProfile::baseThresholdDb / fullThresholdDb).
+std::string qualityText(const KaalmRxView& k) {
+    const int base = k.baseNeedDb, full = k.fullNeedDb;
+    if (k.speech && k.audioLayersOk > 0) return "Speech";
+    char b[96];
+    if (k.audioLayersOk >= k.audioLayersTotal && k.audioLayersTotal > 0) return "Full quality";
+    if (k.audioLayersOk <= 0) {
+        if (base) std::snprintf(b, sizeof b, "Needs about %d dB, you have %.0f dB", base, (double)k.snrDb); else return "Signal too weak for this quality";
+        return b;
+    }
+    const char* head = k.audioLayersOk <= 1 ? "Mono" : "Stereo";
+    if (full) { std::snprintf(b, sizeof b, "%s, full quality needs %d dB", head, full); return b; }
+    return head;
+}
 constexpr double kHoldLost = 3.0;      // the shown receiver may be unlocked this long before the view says "Searching"
 constexpr double kNeedLocked = 0.0;    // picked on the first CRC-good superframe (the receiver reports locked only after one); the hysteresis is for switching away
 constexpr double kBetterFor = 3.0;     // another receiver must be clearly better for this long to take over
@@ -71,6 +86,7 @@ struct AutoReceiver::Impl {
     int active = -1, betterIdx = -1, slot = 0;    // 0 = voice, 1.. = music
     float volume = 0.8f;
     bool muted = false, silent = false, rec = false;
+    std::atomic<int> activeA{-1};   // active, readable from the voice decoder's thread
     std::string recDir;
     mutable std::mutex vmu;   // guards snap only, held for a pointer copy: the window thread never waits on mu (feed() holds it while it asks the receivers)
     std::shared_ptr<const AutoView> snap = std::make_shared<const AutoView>();
@@ -81,6 +97,7 @@ struct AutoReceiver::Impl {
         applyAudio();
     }
     void applyAudio() {
+        activeA = active;
         voice->setSilent(silent || active != 0); voice->setVolume(volume); voice->setMuted(muted);
         for (int i = 0; i < kMusic; i++) {
             music[i]->setSilent(silent); music[i]->setActive(active == i + 1); music[i]->setVolume(volume); music[i]->setMuted(muted);
@@ -165,10 +182,18 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         const KaalmRxView k = m.music[m.active - 1]->view();
         v.kind = AutoKind::Music; v.profileText = k.profileText; v.stationName = k.stationName; v.callsign = k.callsign;
         v.nowPlaying = k.nowPlaying; v.bio = k.bio; v.country = k.country; v.language = k.language;
-        v.quality = k.speech ? (k.audioLayersOk <= 0 ? "Signal too weak for this quality" : "Speech") : k.audioLayersOk <= 0 ? "Signal too weak for this quality" : k.audioLayersOk <= 1 ? "Mono" : k.audioLayersOk >= k.audioLayersTotal ? "Full quality" : "Stereo";
+        v.quality = qualityText(k);
         v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.level = k.level;
         v.selected = k.selected;
-        if (k.slots > 1) for (int i = 0; i < k.slots; i++) v.stations.push_back({k.slotInfo[(size_t)i].name, k.slotInfo[(size_t)i].controlOk});
+        if (k.slots > 1) for (int i = 0; i < k.slots; i++) {
+            const KaalmSlotView& sv = k.slotInfo[(size_t)i];
+            AutoStationTab t;
+            t.name = sv.name; t.live = sv.controlOk;
+            t.callsign = sv.callsign; t.nowPlaying = sv.nowPlaying; t.bio = sv.bio; t.guide = sv.guide;
+            if (!sv.stationName.empty()) t.name = sv.stationName;
+            v.stations.push_back(std::move(t));
+        }
+        v.guide = k.guide;
         v.pictures = k.pictures; v.pictureSeq = k.pictureSeq + (uint64_t)m.active * 1000000ull;
         v.recording = k.recording; v.recordPath = k.recordPath;
     } else if (m.active == 0 && m.lostFor <= kHoldLost) {
@@ -221,6 +246,12 @@ void AutoReceiver::setAudioTap(std::function<void(const int16_t*, size_t)> cb) {
     p_->voice->setAudioTap(cb);
     for (auto& k : p_->music) k->setAudioTap(cb);
 }
+void AutoReceiver::setRatedTap(std::function<void(const int16_t*, size_t, int)> cb) {
+    Impl* m = p_.get();
+    std::lock_guard<std::mutex> lk(m->mu);
+    m->voice->setAudioTap([m, cb](const int16_t* p, size_t n) { if (m->activeA.load() == 0) cb(p, n, 16000); });   // the voice decoder talks all the time
+    for (auto& k : m->music) k->setAudioTap([cb](const int16_t* p, size_t n) { cb(p, n, 48000); });
+}
 void AutoReceiver::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; p_->applyAudio(); }
 void AutoReceiver::setRecording(bool on) { std::lock_guard<std::mutex> lk(p_->mu); p_->rec = on; p_->applyAudio(); }
 double AutoReceiver::firstAudioSec() const {
@@ -255,6 +286,15 @@ void AutoReceiver::setAsync(bool on) {
 }
 void AutoReceiver::flush() { p_->vw.flush(); for (auto& k : p_->music) k->flush(); }
 std::shared_ptr<const AutoView> AutoReceiver::viewShared() const { std::lock_guard<std::mutex> lk(p_->vmu); return p_->snap; }
+std::vector<AutoStationTab> channelTabs(const AutoView& v) {
+    if (v.stations.size() > 1) return v.stations;
+    AutoStationTab t;
+    t.name = !v.stationName.empty() ? v.stationName : v.callsign;
+    t.live = v.kind != AutoKind::Searching;
+    t.callsign = v.callsign; t.nowPlaying = v.nowPlaying; t.bio = v.bio; t.guide = v.guide;
+    return {t};
+}
+
 AutoView AutoReceiver::view() const { return *viewShared(); }
 
 }  // namespace kaalapp

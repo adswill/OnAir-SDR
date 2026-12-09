@@ -139,7 +139,11 @@ bool ControlBlock::unpackCompact(const uint8_t* d, ControlBlock& o) {
     return true;
 }
 
-void scheduleMetadataCompact(const std::vector<MetaChunk>& all, uint32_t sf, ControlBlock& cb) {
+void scheduleMetadataCompact(const std::vector<MetaChunk>& all, uint32_t sf, ControlBlock& cb, const std::vector<MetaChunk>& guide) {
+    if (!guide.empty() && (sf % 8 == 3 || sf % 8 == 7)) {
+        cb.meta = guide[((size_t)(sf / 8) * 2 + (sf % 8 == 7)) % guide.size()];
+        return;
+    }
     std::vector<const MetaChunk*> pri, np, other;
     for (const auto& c : all)
         (c.item == MetaItem::NowPlaying ? np : (c.item == MetaItem::StationName || c.item == MetaItem::Callsign || c.item == MetaItem::CountryLanguage) ? pri : other).push_back(&c);
@@ -154,12 +158,16 @@ void scheduleMetadataCompact(const std::vector<MetaChunk>& all, uint32_t sf, Con
         if (!order[i]->empty()) { cb.meta = *(*order[i])[idx[i] % order[i]->size()]; return; }
 }
 
-void scheduleMetadata(const std::vector<MetaChunk>& all, uint32_t sf, ControlBlock& cb) {
+void scheduleMetadata(const std::vector<MetaChunk>& all, uint32_t sf, ControlBlock& cb, const std::vector<MetaChunk>& guide) {
+    if (!guide.empty() && sf % 4 >= 2) {
+        cb.meta = guide[((size_t)(sf / 4) * 2 + (sf % 4 - 2)) % guide.size()];
+        return;
+    }
     std::vector<const MetaChunk*> np, other;
     for (const auto& c : all) (c.item == MetaItem::NowPlaying ? np : other).push_back(&c);
     cb.meta = MetaChunk();
     cb.meta.len = 0;
-    const uint32_t k = sf / 2;
+    const uint32_t k = guide.empty() ? sf / 2 : sf / 4;   // with a guide the now-playing and other lanes are every 4th superframe
     if ((sf % 2 == 0 && !np.empty()) || other.empty()) {
         if (!np.empty()) cb.meta = *np[k % np.size()];
     } else {

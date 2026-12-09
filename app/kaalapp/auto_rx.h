@@ -14,7 +14,13 @@ namespace kaalapp {
 
 enum class AutoKind { Searching, VoiceData, Music };
 
-struct AutoStationTab { std::string name; bool live = false; };   // live: the slot's control block is decoded (it has audio)
+// One channel (slot) of the signal. Every slot of the locked signal is decoded for its metadata and guide, not only the one that is playing.
+struct AutoStationTab {
+    std::string name;                   // the tab title: the station's name (service table entry until the metadata arrives)
+    bool live = false;                  // the slot's control block is decoded (it has audio)
+    std::string callsign, nowPlaying, bio;
+    dect2::kaalm::GuideView guide;      // this slot's own song guide (valid = false: none is sent)
+};
 
 struct AutoView {
     AutoKind kind = AutoKind::Searching;
@@ -28,12 +34,16 @@ struct AutoView {
     float level = 0;
     std::vector<AutoStationTab> stations;   // two-station signals: Station 1 / Station 2
     int selected = 0;
+    dect2::kaalm::GuideView guide;      // the playing station's song guide (valid = false: none is sent)
     std::vector<KaalmPicture> pictures;
     uint64_t pictureSeq = 0;
     bool recording = false;
     std::string recordPath;
     std::string searchNote;             // while Searching: best SNR seen and how many receivers see a signal
 };
+
+// The channels of a view for the overview: one entry per slot, or a single entry built from the view's own fields for a one-station signal.
+std::vector<AutoStationTab> channelTabs(const AutoView& v);
 
 class AutoReceiver : public dect2::KaalDecoder {
 public:
@@ -52,6 +62,8 @@ public:
     void setMuted(bool m) override;
     void setSilent(bool s) override;
     void setAudioTap(std::function<void(const int16_t*, size_t)> cb) override;
+    // The audio of the picked receiver with its sample rate (16000 voice, 48000 music); the receivers that are not picked deliver nothing.
+    void setRatedTap(std::function<void(const int16_t*, size_t, int)> cb);
     void setRecordDir(const std::string& dir);
     void setRecording(bool on);
     // Async mode: every music receiver decodes its superframes on its own worker thread (see KaalmRx::setAsync); flush() waits for the queued ones.

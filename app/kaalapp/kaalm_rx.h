@@ -6,6 +6,7 @@
 // keeps a snapshot the panel reads without blocking the decode thread. The signal is expected at the tuned centre (the receiver tolerates a carrier offset).
 #pragma once
 #include "dect2/kaal/kaal_decoder.h"
+#include "dect2/kaalm/guide.h"
 #include "dect2/kaalm/profile.h"
 #include <cstdio>
 #include <memory>
@@ -17,6 +18,9 @@ namespace kaalapp {
 struct KaalmSlotView {
     std::string name, callsign;     // service table entry
     bool controlOk = false;
+    // What this slot's own metadata says: every slot of the signal is decoded for it, not only the one that is playing.
+    std::string stationName, nowPlaying, bio, country, language;
+    dect2::kaalm::GuideView guide;  // this slot's song guide (valid = false when none is sent); elapsed time runs on between updates
 };
 
 struct KaalmPicture {
@@ -30,6 +34,7 @@ struct KaalmRxView {
     bool syncing = false;           // synchronised only (a signal with the right frame shape, maybe another profile)
     std::string profileName;        // "2x24 layered"
     std::string profileText;        // "2 x 24 kbit/s, 20 kHz"
+    int baseNeedDb = 0, fullNeedDb = 0;   // measured thresholds of the profile (receiver-reported SNR), 0 = unknown
     double bandwidthHz = 0;
     float snrDb = 0;
     double cfoHz = 0;
@@ -46,6 +51,7 @@ struct KaalmRxView {
     uint64_t decodeDrops = 0;       // async mode: frames dropped because the decode thread lagged by more than the queue limit
     float cpu = 0;                  // share of real time spent decoding (1 = the whole core)
     float level = 0;                // peak of the last audio block, 0..1
+    dect2::kaalm::GuideView guide;  // song guide of the selected station (valid = false when none is sent); elapsed time runs on between updates
     std::vector<KaalmPicture> pictures;
     uint64_t pictureSeq = 0;        // grows when the picture list changed
     bool recording = false;

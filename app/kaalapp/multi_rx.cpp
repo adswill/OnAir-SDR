@@ -90,6 +90,9 @@ void StationTable::clear() {
     s_.clear();
     block_.clear();
 }
+void StationTable::touchAll(double now) {
+    for (auto& s : s_) { s.lastSeen = now; if (s.locked) s.lastLockedSeen = now; }
+}
 std::vector<int> StationTable::takeRemoved() {
     std::vector<int> r;
     r.swap(removed_);
@@ -232,6 +235,7 @@ void Channelizer::process(const cf32* x, size_t n, std::vector<cf32>& out) {
 namespace {
 constexpr int kFftN = 4096;
 constexpr double kChanRate = 240e3;   // target rate of a station channel
+constexpr double kRetuneBlindSec = 0.3;   // IQ already in flight when the radio retunes
 }
 
 struct MultiKaalDecoder::Impl {
@@ -283,7 +287,10 @@ struct MultiKaalDecoder::Impl {
     float volume = 0.8f;
     bool muted = false, silent = false;
     int playSlot = -1;
-    std::function<void(const int16_t*, size_t)> tap;
+    std::function<void(const int16_t*, size_t)> tap;   // the selected station's decoded audio (tests, level meters)
+    std::mutex tapMu;
+    std::atomic<int> selNow{-1};
+    std::shared_ptr<StationMixer> mixer = std::make_shared<StationMixer>();
     std::function<std::unique_ptr<dect2::KaalDecoder>()> factory;
     bool rec = false;
     std::string recDir;
@@ -304,7 +311,7 @@ struct MultiKaalDecoder::Impl {
         acc.assign(kFftN, 0.0);
     }
     ~Impl() { stopAll(); }
-    void stopAll() { for (auto& c : chans) stopChannel(*c); chans.clear(); }
+    void stopAll() { for (auto& c : chans) stopChannel(*c); chans.clear(); mixer->clear(); }
 
     static void stopChannel(Channel& c) {
         { std::lock_guard<std::mutex> lk(c.qm); c.stop = true; }
@@ -338,19 +345,31 @@ struct MultiKaalDecoder::Impl {
     Channel* chan(int id) { for (auto& c : chans) if (c->id == id) return c.get(); return nullptr; }
     const Channel* chan(int id) const { for (auto& c : chans) if (c->id == id) return c.get(); return nullptr; }
 
+    // Every decoder runs silent (no device of its own) and feeds its audio into the mixer; the mixer plays the selected one.
     void applyAudio() {
         for (auto& c : chans) {
             const bool sel = c->id == selected;
             const Station* s = nullptr;
             for (auto& t : table.all()) if (t.id == c->id) s = &t;
-            const bool listen = sel || (opt.monitorAll && s && s->locked);
-            c->dec->setSilent(silent || !listen);
-            c->dec->setVolume(sel ? volume : volume * 0.5f);
-            c->dec->setMuted(muted || !listen);
+            c->dec->setSilent(true);
             c->dec->setPlaySlot(playSlot);
-            c->dec->setAudioTap(sel ? tap : std::function<void(const int16_t*, size_t)>());
+            mixer->setStationGain(c->id, !sel && opt.monitorAll && s && s->locked ? 0.5f : 0.f);
             if (auto* ar = dynamic_cast<AutoReceiver*>(c->dec.get())) { ar->setRecordDir(recDir); ar->setRecording(rec && sel); }
         }
+        mixer->setVolume(volume); mixer->setMuted(muted); mixer->setSilent(silent);
+        mixer->select(selected);
+        selNow = selected;
+    }
+
+    void attachTap(Channel& c) {
+        const int id = c.id;
+        StationMixer* mx = mixer.get();
+        auto cb = [this, mx, id](const int16_t* p, size_t n, int rate) {
+            mx->push(id, p, n, rate);
+            if (selNow.load() == id) { std::lock_guard<std::mutex> lk(tapMu); if (tap) tap(p, n); }
+        };
+        if (auto* ar = dynamic_cast<AutoReceiver*>(c.dec.get())) ar->setRatedTap(cb);
+        else c.dec->setAudioTap([cb](const int16_t* p, size_t n) { cb(p, n, 16000); });   // the voice decoder: 16 kHz
     }
 
     void startChannel(int id, double freqHz) {
@@ -362,6 +381,7 @@ struct MultiKaalDecoder::Impl {
         c->dec->setSilent(true);
         c->dec->reset();
         c->dec->configure(c->chz->outRate());
+        attachTap(*c);
         Channel* raw = c.get();
         c->th = std::thread([this, raw] { worker(raw); });
         chans.push_back(std::move(c));
@@ -369,7 +389,7 @@ struct MultiKaalDecoder::Impl {
     }
 
     void dropChannel(int id) {
-        for (size_t i = 0; i < chans.size(); i++) if (chans[i]->id == id) { stopChannel(*chans[i]); chans.erase(chans.begin() + (long)i); return; }
+        for (size_t i = 0; i < chans.size(); i++) if (chans[i]->id == id) { stopChannel(*chans[i]); chans.erase(chans.begin() + (long)i); mixer->remove(id); return; }
     }
 
     // after every detection pass (stream time `now`): the decoders' states into the table, selection, drops
@@ -460,6 +480,7 @@ void MultiKaalDecoder::configure(double r) {
     m.fbuf.clear(); std::fill(m.acc.begin(), m.acc.end(), 0.0); m.accN = 0; m.haveAvg = false;
     m.samples = 0; m.now = 0; m.lastDetect = 0; m.lastCpuAt = 0; m.lastBusy = 0; m.busyNs = 0; m.selected = -1; m.firstLockAt = -1;
     TableParams tp = m.table.params(); tp.maxStations = m.opt.maxStations; m.table.setParams(tp);
+    m.applyAudio();
 }
 void MultiKaalDecoder::reset() { configure(p_->rate); }
 
@@ -483,7 +504,8 @@ void MultiKaalDecoder::feed(const cf32* iq, size_t n) {
         c->cv.notify_one();
     }
     // spectrum for the detection
-    for (size_t i = 0; i < n; i++) {
+    const bool blind = m.now < m.detectHold;   // the samples in flight after a retune are from the old tuning: not in the spectrum
+    for (size_t i = 0; i < n && !blind; i++) {
         m.fbuf.push_back(iq[i]);
         if ((int)m.fbuf.size() < kFftN) continue;
         for (int k = 0; k < kFftN; k++) m.fbuf[(size_t)k] *= m.win[(size_t)k];
@@ -524,12 +546,12 @@ void MultiKaalDecoder::setPlaySlot(int s) { std::lock_guard<std::mutex> lk(p_->m
 void MultiKaalDecoder::setVolume(float v) { std::lock_guard<std::mutex> lk(p_->mu); p_->volume = v; p_->applyAudio(); }
 void MultiKaalDecoder::setMuted(bool mu) { std::lock_guard<std::mutex> lk(p_->mu); p_->muted = mu; p_->applyAudio(); }
 void MultiKaalDecoder::setSilent(bool s) { std::lock_guard<std::mutex> lk(p_->mu); p_->silent = s; p_->applyAudio(); }
-void MultiKaalDecoder::setAudioTap(std::function<void(const int16_t*, size_t)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->tap = std::move(cb); p_->applyAudio(); }
+void MultiKaalDecoder::setAudioTap(std::function<void(const int16_t*, size_t)> cb) { std::lock_guard<std::mutex> lk(p_->tapMu); p_->tap = std::move(cb); }
 
 void MultiKaalDecoder::setOptions(const MultiOptions& o) {
     std::lock_guard<std::mutex> lk(p_->mu);
     p_->opt = o;
-    p_->opt.maxStations = std::max(1, std::min(16, o.maxStations));
+    p_->opt.maxStations = std::max(1, std::min(kMaxWarm, o.maxStations));
     TableParams tp = p_->table.params(); tp.maxStations = p_->opt.maxStations; p_->table.setParams(tp);
     p_->applyAudio();
 }
@@ -551,8 +573,12 @@ void MultiKaalDecoder::retuned(double d) {
         m.names.erase(id); m.logos.erase(id); m.logoSerial.erase(id);
         if (m.selected == id) m.selected = -1;
     }
-    m.detectHold = m.now + 0.8;   // samples already in flight are from the old tuning
+    m.table.touchAll(m.now);
+    m.fbuf.clear(); std::fill(m.acc.begin(), m.acc.end(), 0.0); m.accN = 0;
+    m.detectHold = m.now + kRetuneBlindSec;
+    m.lastDetect = m.detectHold - 0.25;   // the first detection on the new spectrum comes 0.25 s after the blind time
     m.haveAvg = false;
+    m.applyAudio();
 }
 void MultiKaalDecoder::setCentreHz(double hz) {
     Impl& m = *p_;
@@ -566,6 +592,7 @@ void MultiKaalDecoder::setCentreHz(double hz) {
     m.selected = -1; m.firstLockAt = -1;
     m.detectHold = m.now + 0.8;   // samples already in flight are from the old tuning
     m.haveAvg = false;
+    m.applyAudio();
 }
 double MultiKaalDecoder::centreHz() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->centre; }
 double MultiKaalDecoder::spanHz() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->rate; }
@@ -589,11 +616,14 @@ std::vector<StationView> MultiKaalDecoder::stationsLocked() const {   // mu is h
         s.id = t.id; s.freqHz = t.freqHz; s.bwHz = t.bwHz; s.snrDb = t.snrDb;
         s.state = t.locked ? 2 : 1;
         s.selected = t.id == m.selected;
+        s.warm = m.chan(t.id) && m.mixer->has(t.id);
         s.callsign = t.callsign; s.grid = t.grid; s.text = t.text;
         if (const Impl::Channel* c = m.chan(t.id))
             if (auto* ar = dynamic_cast<AutoReceiver*>(c->dec.get())) {
-                const AutoKind k = ar->view().kind;
+                const AutoView av = ar->view();
+                const AutoKind k = av.kind;
                 s.kind = k == AutoKind::Music ? "Music" : k == AutoKind::VoiceData ? "Voice and data" : "";
+                if (k != AutoKind::Searching) { s.channels = channelTabs(av); s.slot = av.selected; }
             }
         const auto nm = m.names.find(t.id);
         if (nm != m.names.end()) s.name = nm->second;
@@ -606,12 +636,26 @@ std::vector<StationView> MultiKaalDecoder::stationsLocked() const {   // mu is h
     std::sort(v.begin(), v.end(), [](const StationView& a, const StationView& b) { return a.freqHz < b.freqHz; });
     return v;
 }
-void MultiKaalDecoder::select(int id) {
+void MultiKaalDecoder::select(int id) { selectStation(id); }
+void MultiKaalDecoder::selectStation(int id) {
     std::lock_guard<std::mutex> lk(p_->mu);
     if (!p_->table.find(id)) return;
     p_->selected = id; p_->userPicked = true;
     p_->applyAudio();
 }
+int MultiKaalDecoder::stationAt(double hz) const {
+    Impl& m = *p_;
+    std::lock_guard<std::mutex> lk(m.mu);
+    int best = -1;
+    double bd = 1e30;
+    for (auto& t : m.table.all()) {
+        if (!m.table.visible(t)) continue;
+        const double d = std::fabs(hz - t.freqHz);
+        if (d <= t.bwHz / 2 && d < bd) { bd = d; best = t.id; }
+    }
+    return best;
+}
+std::shared_ptr<StationMixer> MultiKaalDecoder::mixer() const { return p_->mixer; }
 int MultiKaalDecoder::selectedId() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->selected; }
 void MultiKaalDecoder::preferCallsign(const std::string& cs) { std::lock_guard<std::mutex> lk(p_->mu); p_->prefer = cs; }
 void MultiKaalDecoder::setName(int id, const std::string& n) { std::lock_guard<std::mutex> lk(p_->mu); p_->names[id] = n; }
