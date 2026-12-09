@@ -9,6 +9,7 @@
 #include "dect2/specan/geo_look.h"
 #include "i18n/i18n.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>

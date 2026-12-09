@@ -265,7 +265,7 @@ bool permissionPrompt(const dp::Entry& e) {
     auto it = ticked.find(e.m.id);
     if (it == ticked.end()) it = ticked.emplace(e.m.id, e.m.permissions).first;
     uint32_t& mask = it->second;
-    ImGui::PushStyleColor(ImGuiCol_Text, theme::warnAmber());
+    ImGui::PushStyleColor(ImGuiCol_Text, pal::warnAmber());
     ImGui::TextWrapped(tr("%s asks for these permissions:"), e.m.name.c_str());
     ImGui::PopStyleColor();
     for (uint32_t bit = 1; bit <= dp::PermSpawn; bit <<= 1) {
@@ -474,7 +474,7 @@ void managerPanel(App& a) {
     if (!P.inited || !P.mgr) { ImGui::TextDisabled("%s", tr("Plugins are not available on this receiver.")); return; }
     dp::Manager& m = *P.mgr;
     if (m.safeMode()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, theme::warnAmber());
+        ImGui::PushStyleColor(ImGuiCol_Text, pal::warnAmber());
         ImGui::TextWrapped("%s %s", tr("Safe mode: all plugins are switched off."), m.safeModeReason().c_str());
         ImGui::PopStyleColor();
         if (ImGui::Button(tr("Try plugins again"))) {
@@ -521,8 +521,8 @@ void managerPanel(App& a) {
         std::string label = e.m.name + "  " + e.m.version;
         if (e.bundled) label += std::string("  ") + tr("(example)");
         if (ImGui::Selectable((label + "##sel" + e.m.id).c_str(), P.selected == e.m.id)) P.selected = e.m.id;
-        if (!e.valid) { ImGui::SameLine(); ImGui::TextColored(theme::badRed(), "!"); }
-        else if (e.enabled) { ImGui::SameLine(); ImGui::TextColored(theme::okGreen(), "*"); }
+        if (!e.valid) { ImGui::SameLine(); ImGui::TextColored(pal::badRed(), "!"); }
+        else if (e.enabled) { ImGui::SameLine(); ImGui::TextColored(pal::okGreen(), "*"); }
     }
     ImGui::EndChild();
     ImGui::SameLine();
@@ -536,7 +536,7 @@ void managerPanel(App& a) {
     if (!e.m.homepage.empty()) ImGui::TextUnformatted(e.m.homepage.c_str());
     if (!e.m.description.empty()) ImGui::TextWrapped("%s", e.m.description.c_str());
     if (!e.valid) {
-        ImGui::TextColored(theme::badRed(), "%s", e.error.c_str());
+        ImGui::TextColored(pal::badRed(), "%s", e.error.c_str());
         ImGui::EndChild();
         return;
     }
@@ -633,19 +633,19 @@ void pluginTab(App& a) {
     ImGui::TextDisabled("%s %s", tr("by"), e.m.author.c_str());
     if (a.rxId != 1) { ImGui::TextDisabled("%s", tr("Plugin modes run on receiver 1.")); return; }
     if (P.mgr->safeMode()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, theme::warnAmber());
+        ImGui::PushStyleColor(ImGuiCol_Text, pal::warnAmber());
         ImGui::TextWrapped("%s", tr("Safe mode is on: plugins are switched off. Open the Plugins mode to leave it."));
         ImGui::PopStyleColor();
         return;
     }
-    if (!e.valid) { ImGui::TextColored(theme::badRed(), "%s", e.error.c_str()); return; }
+    if (!e.valid) { ImGui::TextColored(pal::badRed(), "%s", e.error.c_str()); return; }
     if (permissionPrompt(e)) return;
     if (!e.enabled) {
         ImGui::TextDisabled("%s", tr("This plugin is off."));
         if (ImGui::Button(tr("Turn it on"))) { std::string err; P.mgr->setEnabled(pid, true, err); registerModes(); }
         return;
     }
-    if (!P.error.empty()) ImGui::TextColored(theme::badRed(), "%s", P.error.c_str());
+    if (!P.error.empty()) ImGui::TextColored(pal::badRed(), "%s", P.error.c_str());
     else if (dp::Runner* r = P.mgr->running(pid, mid))
         ImGui::Text("%s %s    %s %llu    %s %llu", tr("State:"), dp::runStateName(r->state()), tr("blocks:"), (unsigned long long)r->processedBlocks(), tr("dropped:"), (unsigned long long)r->droppedBlocks());
     settingsWidgets(e);
