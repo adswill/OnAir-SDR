@@ -157,28 +157,27 @@ std::vector<MapMarker> markersFromSonde(const SondeTelemetry& t) {
 std::vector<MapMarker> markersFromDmr(const DmrTelemetry& t) {
     std::vector<MapMarker> v;
     const double now = (double)std::time(nullptr);
-    // newest first, so the first fix of each radio in this backwards walk is its latest position
+    // Newest fix first: the first fix seen for a radio is its latest position.
     for (size_t i = t.locations.size(); i-- > 0;) {
-        const DmrLocation& loc = t.locations[i];
-        if (!loc.hasFix) continue;
-        const std::string id = std::to_string(loc.src);
-        bool have = false;
-        for (const MapMarker& m : v) if (m.id == id) { have = true; break; }
-        if (have) continue;
+        const DmrLocation& f = t.locations[i];
+        if (!f.hasFix) continue;
+        const std::string id = std::to_string(f.src);
+        bool known = false;
+        for (const MapMarker& m : v) if (m.id == id) { known = true; break; }
+        if (known) continue;
         MapMarker m; m.layer = LayerDmr; m.id = id; m.label = id;
-        m.lat = loc.lat; m.lon = loc.lon;
-        if (loc.hasSpeed) { m.hasSpeed = true; m.speedKt = loc.speedMs * 1.943844; }
-        m.headingDeg = loc.hasHeading ? loc.headingDeg : -1;
-        m.ageSec = std::max(0.0, now - loc.unixSec);
-        char b[64]; snprintf(b, sizeof b, "TG %u, slot %d", loc.dst, loc.slot);
-        m.detail = b;
+        m.lat = f.lat; m.lon = f.lon;
+        if (f.hasSpeed) { m.hasSpeed = true; m.speedKt = f.speedMs * 1.943844; }
+        m.headingDeg = f.hasHeading ? f.headingDeg : -1;
+        m.ageSec = std::max(0.0, now - f.unixSec);
+        m.detail = "TG " + std::to_string(f.dst) + ", slot " + std::to_string(f.slot);
         v.push_back(std::move(m));
     }
-    for (MapMarker& m : v) {   // the movement track of each radio, oldest first
-        const uint32_t src = (uint32_t)std::stoul(m.id);
-        for (const DmrLocation& loc : t.locations)
-            if (loc.src == src && loc.hasFix) m.track.push_back({(float)loc.lat, (float)loc.lon});
-    }
+    // The track of each radio: all its fixes with a position, oldest first.
+    for (MapMarker& m : v)
+        for (const DmrLocation& f : t.locations)
+            if (f.hasFix && std::to_string(f.src) == m.id)
+                m.track.push_back({(float)f.lat, (float)f.lon});
     return v;
 }
 
