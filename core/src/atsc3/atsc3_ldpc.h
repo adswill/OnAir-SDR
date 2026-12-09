@@ -30,8 +30,8 @@ public:
     // `boxCorr`: the two-minimum correction of the check rule (dect2/dsp/minsum_corr.h; the LLRs must be in their true scale).
     bool decode(const std::vector<float>& llr, int maxIter, std::vector<uint8_t>& hard, int* iters = nullptr, float alpha = 0.8f, bool boxCorr = false) const;
 
-    // Layered offset min-sum on saturating 8-bit values for up to kBatch blocks at once (the lanes of a vector). `llr[b]` are the blocks' LLRs
-    // (llr > 0 means bit 0), already scaled to the 8-bit range (+-31). Fills hard[b] and ok[b] (every check satisfied) for each block.
+    // 8-bit offset min-sum over up to kBatch code words at once. llr[b] points at n() values in -31..31 (positive means bit 0).
+    // hard and ok get one entry per word; ok[b] is set when every parity check of word b holds. hard[b] is filled either way.
     static constexpr int kBatch = 16;
     void decodeBatch(const std::vector<const int8_t*>& llr, int maxIter, std::vector<std::vector<uint8_t>>& hard, std::vector<char>& ok) const;
 
