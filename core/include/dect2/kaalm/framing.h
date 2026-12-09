@@ -76,10 +76,12 @@ struct ControlBlock {
 };
 // Metadata schedule: the chunk of superframe s. Even superframes cycle the now-playing chunks (each at least every 9.6 s), odd ones
 // round-robin over all other chunks (the service table in every control block already repeats slot name and callsign).
-void scheduleMetadata(const std::vector<MetaChunk>& all, uint32_t superframe, ControlBlock& cb);
+// guide (guide.h): when not empty, superframes 2 and 3 of every 4 carry its chunks (cycling) instead of the others; items 7 .. 15 are the guide's.
+void scheduleMetadata(const std::vector<MetaChunk>& all, uint32_t superframe, ControlBlock& cb, const std::vector<MetaChunk>& guide = {});
 // Narrow ladder schedule: name, callsign and country every other superframe (so the station is named within two superframes), the
 // rest cycling now-playing and the other items.
-void scheduleMetadataCompact(const std::vector<MetaChunk>& all, uint32_t superframe, ControlBlock& cb);
+// guide: when not empty, superframes 3 and 7 of every 8 carry its chunks (cycling).
+void scheduleMetadataCompact(const std::vector<MetaChunk>& all, uint32_t superframe, ControlBlock& cb, const std::vector<MetaChunk>& guide = {});
 
 // ---- pictures ----------------------------------------------------------------------------------------------------
 struct Picture {

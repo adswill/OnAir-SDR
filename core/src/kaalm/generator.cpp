@@ -143,15 +143,18 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     cb.pictureBytes = (uint16_t)st.layout.pictureBytes;
     const auto smd = slotMd_.find(slot);
     const StationMetadata& baseMd = smd != slotMd_.end() ? smd->second : md_;
+    std::vector<MetaChunk> guide;
+    const auto sg = slotGuide_.find(slot);
+    if (sg != slotGuide_.end()) guide = guideChunks(sg->second, (double)sf * p_.superframeSeconds(), guideSettingsFor(p_), p_.autoLayers ? 8 : kMetaChunkPayload);
     if (p_.autoLayers) {   // compact control block: the station name and callsign travel as metadata items
         StationMetadata md = baseMd;
         if (!in_[slot].name.empty()) md.stationName = in_[slot].name;
         if (!in_[slot].callsign.empty()) md.callsign = in_[slot].callsign;
-        scheduleMetadataCompact(metadataChunks(md, 8), (uint32_t)gsf, cb);
+        scheduleMetadataCompact(metadataChunks(md, 8), (uint32_t)gsf, cb, guide);
         const auto ctl = cb.packCompact();
         std::copy(ctl.begin(), ctl.end(), payload.begin());
     } else {
-        scheduleMetadata(metadataChunks(baseMd), (uint32_t)gsf, cb);
+        scheduleMetadata(metadataChunks(baseMd), (uint32_t)gsf, cb, guide);
         const auto ctl = cb.pack();
         std::copy(ctl.begin(), ctl.end(), payload.begin());
     }
