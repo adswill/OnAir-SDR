@@ -84,8 +84,11 @@ int main(int argc, char** argv) {
     struct P { ProfileId id; const char* n; double snr; };
     const P ps[] = {{ProfileId::Layered2x24, "2x24", 18}, {ProfileId::Strong2x32, "2x32", 18}, {ProfileId::Stereo1x72, "1x72", 24}, {ProfileId::Narrow1x32, "1x32", 18}, {ProfileId::Narrow1x16, "1x16", 18}};
     for (const P& p : ps) {
+        if (explore && getenv("ONLY") && std::strcmp(getenv("ONLY"), p.n)) continue;   // ONLY=1x72 explores one profile, SNRS=24,21,18 picks the SNR points
         if (explore) {
-            for (double snr : (getenv("HI") ? std::vector<double>{60.0, 45.0, 38.0, 34.0} : std::vector<double>{30.0, 25.0, 20.0, 17.0, 14.0, 11.0})) {
+            std::vector<double> snrs = getenv("HI") ? std::vector<double>{60.0, 45.0, 38.0, 34.0} : std::vector<double>{30.0, 25.0, 20.0, 17.0, 14.0, 11.0};
+            if (getenv("SNRS")) { snrs.clear(); for (char* t = std::strtok(getenv("SNRS") ? strdup(getenv("SNRS")) : nullptr, ","); t; t = std::strtok(nullptr, ",")) snrs.push_back(atof(t)); }
+            for (double snr : snrs) {
                 const Result r = run(p.id, snr, getenv("CFO") ? atof(getenv("CFO")) : 1200, getenv("PPM") ? atof(getenv("PPM")) : 30, 8);
                 printf("%s snr %.0f: locked %d snr %.1f quality '%s' station '%s' profile '%s'\n", p.n, snr, (int)r.locked, (double)r.snr, r.quality.c_str(), r.station.c_str(), r.profile.c_str());
                 fflush(stdout);
@@ -95,9 +98,9 @@ int main(int argc, char** argv) {
         const Result r = run(p.id, p.snr, 1200, 30, 8);
         printf("%s at %.0f dB (cfo 1200 Hz, 30 ppm, 8 bit): locked %d, snr %.1f, quality '%s', station '%s'\n", p.n, p.snr, (int)r.locked, (double)r.snr, r.quality.c_str(), r.station.c_str());
         CHECK(r.locked, "%s: no lock at %.0f dB", p.n, p.snr);
-        CHECK(r.profile.find(p.n[0] == '2' && p.n[2] == '3' ? "32" : "") != std::string::npos, "%s: wrong profile '%s'", p.n, r.profile.c_str());
+        CHECK(r.profile.find(p.n[0] == '2' && p.n[2] == '3' ? "22" : "") != std::string::npos, "%s: wrong profile '%s'", p.n, r.profile.c_str());
         CHECK(r.station == "Alpha FM", "%s: station '%s'", p.n, r.station.c_str());
-        CHECK(r.profile.find(p.n[0] == '2' && p.n[3] == '4' ? "2 x 24" : p.n[3] == '2' && p.n[0] == '2' ? "2 x 32" : "kbit") != std::string::npos, "%s: profile text '%s'", p.n, r.profile.c_str());
+        CHECK(r.profile.find(p.n[0] == '2' && p.n[3] == '4' ? "2 x 24" : p.n[3] == '2' && p.n[0] == '2' ? "2 x 22" : "kbit") != std::string::npos, "%s: profile text '%s'", p.n, r.profile.c_str());
     }
     if (g_fail) { printf("kaalapp_rxchannel: %d FAILED\n", g_fail); return 1; }
     printf("kaalapp_rxchannel: ok\n");

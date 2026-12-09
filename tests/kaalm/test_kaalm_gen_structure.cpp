@@ -21,6 +21,13 @@ static void budgets() {
         CHECK(b.dataCells + b.pilotCells == (size_t)p.dataSymbols * p.numCarriers, "%s cells + pilots", p.name);
         CHECK(b.frameSamples == (size_t)(p.dataSymbols + 1) * 2304, "%s frame samples", p.name);
         CHECK(std::fabs(p.superframeSeconds() - 2.4) < 1e-9 && p.groupsPerSuperframe() == 60, "%s superframe is 2.4 s = 60 groups", p.name);
+        // the named rate and the measured thresholds are part of the profile (the app shows them as they are)
+        if ((int)p.id <= (int)ProfileId::Narrow1x16) CHECK(p.netKbps > 0 && p.baseThresholdDb > 0 && p.baseThresholdDb < p.fullThresholdDb && p.fullThresholdDb <= 20, "%s thresholds %d / %d", p.name, p.baseThresholdDb, p.fullThresholdDb);
+        if (p.layerCount > 0) {   // the own audio layer table adds up to the rate in the name (per 40 ms group)
+            int bytes = 0;
+            for (int i = 0; i < p.layerCount; i++) bytes += p.layerBytes[i];
+            CHECK(std::fabs(bytes * 8 / 0.040 / 1000 - p.netKbps) < 1.5, "%s layer bytes %d vs %d kbit/s", p.name, bytes, p.netKbps);
+        }
         size_t cells = 0;
         for (const auto& s : b.slots) {
             cells += s.cells;
@@ -60,7 +67,7 @@ static void budgets() {
     const ProfileBudget d = computeBudget(profileById(ProfileId::Layered2x24));
     CHECK(d.slots[0].netKbps > 23.5 && d.slots[0].netKbps < 25.0, "2x24 net %.2f", d.slots[0].netKbps);
     const ProfileBudget s72 = computeBudget(profileById(ProfileId::Stereo1x72));
-    CHECK(s72.slots[0].netKbps > 72.2 && s72.slots[0].netKbps < 75.0, "1x72 net %.2f", s72.slots[0].netKbps);
+    CHECK(s72.slots[0].netKbps > 53.5 && s72.slots[0].netKbps < 55.0, "1x54 net %.2f", s72.slots[0].netKbps);
     CHECK(slotPayloadLayout(profileById(ProfileId::Layered2x24), d.slots[0]).pictureBytes >= kPictureRecordBytes, "2x24 has picture room");
 }
 

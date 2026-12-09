@@ -12,6 +12,20 @@ namespace kaalapp {
 using dect2::kaalm::ProfileId;
 
 namespace {
+// The thresholds come from the measured profile table (BroadcastProfile::baseThresholdDb / fullThresholdDb).
+std::string qualityText(const KaalmRxView& k) {
+    const int base = k.baseNeedDb, full = k.fullNeedDb;
+    if (k.speech && k.audioLayersOk > 0) return "Speech";
+    char b[96];
+    if (k.audioLayersOk >= k.audioLayersTotal && k.audioLayersTotal > 0) return "Full quality";
+    if (k.audioLayersOk <= 0) {
+        if (base) std::snprintf(b, sizeof b, "Needs about %d dB, you have %.0f dB", base, (double)k.snrDb); else return "Signal too weak for this quality";
+        return b;
+    }
+    const char* head = k.audioLayersOk <= 1 ? "Mono" : "Stereo";
+    if (full) { std::snprintf(b, sizeof b, "%s, full quality needs %d dB", head, full); return b; }
+    return head;
+}
 constexpr double kHoldLost = 3.0;      // the shown receiver may be unlocked this long before the view says "Searching"
 constexpr double kNeedLocked = 0.0;    // picked on the first CRC-good superframe (the receiver reports locked only after one); the hysteresis is for switching away
 constexpr double kBetterFor = 3.0;     // another receiver must be clearly better for this long to take over
@@ -100,7 +114,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         const KaalmRxView k = m.music[m.active - 1]->view();
         v.kind = AutoKind::Music; v.profileText = k.profileText; v.stationName = k.stationName; v.callsign = k.callsign;
         v.nowPlaying = k.nowPlaying; v.bio = k.bio; v.country = k.country; v.language = k.language;
-        v.quality = k.speech ? (k.audioLayersOk <= 0 ? "Signal too weak for this quality" : "Speech") : k.audioLayersOk <= 0 ? "Signal too weak for this quality" : k.audioLayersOk <= 1 ? "Mono" : k.audioLayersOk >= k.audioLayersTotal ? "Full quality" : "Stereo";
+        v.quality = qualityText(k);
         v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.level = k.level;
         v.selected = k.selected;
         if (k.slots > 1) for (int i = 0; i < k.slots; i++) v.stations.push_back({k.slotInfo[(size_t)i].name, k.slotInfo[(size_t)i].controlOk});

@@ -4,6 +4,13 @@
 #include "dect2/kaalm/framing.h"
 #include "dect2/kaalm/multilevel.h"
 #include "dect2/kaalm/profile.h"
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <initializer_list>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <stdexcept>
 
 namespace dect2::kaalm {
@@ -18,6 +25,16 @@ BroadcastProfile make(ProfileId id, const char* name, int K, int slots, int nl, 
     return p;
 }
 BroadcastProfile withBase28(BroadcastProfile p, int total) { p.baseTotalBytes = total; return p; }
+BroadcastProfile withLayers(BroadcastProfile p, std::initializer_list<int> bytes) {
+    p.layerCount = (int)bytes.size();
+    int i = 0;
+    for (int b : bytes) p.layerBytes[i++] = b;
+    return p;
+}
+BroadcastProfile withNeed(BroadcastProfile p, int kbps, int base, int full) {
+    p.netKbps = kbps; p.baseThresholdDb = base; p.fullThresholdDb = full;
+    return p;
+}
 // Narrow mono audio profile: one slot, three QPSK levels, layer sizes from the level capacities (see ProfileId::Audio1x12).
 BroadcastProfile narrowAudio(ProfileId id, const char* name, int K, LevelSpec a, LevelSpec b, LevelSpec c, int bandLimit, int h0, int h1, int h2) {
     BroadcastProfile p = make(id, name, K, 1, 3, a, b, c, 3, kaalm::Profile::Std, 24000);
@@ -27,11 +44,11 @@ BroadcastProfile narrowAudio(ProfileId id, const char* name, int K, LevelSpec a,
 }
 const std::vector<BroadcastProfile>& table() {
     static const std::vector<BroadcastProfile> t = {
-        withBase28(make(ProfileId::Layered2x24, "2x24 layered", 800, 2, 3, {1, 12}, {1, 11}, {1, 18}, 3, kaalm::Profile::Std, 32000), 96),
-        make(ProfileId::Strong2x32, "2x32 strong signal", 800, 2, 3, {1, 16}, {1, 19}, {1, 21}, 4, kaalm::Profile::Std, 32000),
-        make(ProfileId::Stereo1x72, "1x72 stereo", 800, 1, 1, {3, 21}, {0, 0}, {0, 0}, 6, kaalm::Profile::Hi, 32000),
-        make(ProfileId::Narrow1x32, "1x32 at 10 kHz", 400, 1, 3, {1, 16}, {1, 19}, {1, 21}, 4, kaalm::Profile::Std, 32000),
-        make(ProfileId::Narrow1x16, "1x16 at 5 kHz", 200, 1, 3, {1, 17}, {1, 19}, {1, 21}, 2, kaalm::Profile::Std, 24000),
+        withNeed(withBase28(make(ProfileId::Layered2x24, "2x24 layered", 800, 2, 3, {1, 12}, {1, 11}, {1, 18}, 3, kaalm::Profile::Std, 32000), 96), 24, 7, 18),
+        withNeed(withLayers(make(ProfileId::Strong2x32, "2x22 clearer signal", 800, 2, 3, {1, 14}, {1, 13}, {1, 10}, 3, kaalm::Profile::Std, 32000), {39, 38, 29}), 22, 10, 16),
+        withNeed(withLayers(make(ProfileId::Stereo1x72, "1x54 stereo", 800, 1, 2, {1, 12}, {2, 17}, {0, 0}, 6, kaalm::Profile::Hi, 32000), {40, 28, 36, 36, 66, 62}), 54, 8, 18),
+        withNeed(withLayers(make(ProfileId::Narrow1x32, "1x22 at 10 kHz", 400, 1, 3, {1, 14}, {1, 13}, {1, 10}, 3, kaalm::Profile::Std, 32000), {39, 38, 29}), 22, 11, 15),
+        withNeed(withLayers(make(ProfileId::Narrow1x16, "1x11 at 5 kHz", 200, 1, 3, {1, 14}, {1, 13}, {1, 10}, 3, kaalm::Profile::Std, 24000), {19, 19, 14}), 11, 11, 15),
         make(ProfileId::Ssb1x6, "1x6.5 at 2.7 kHz", 96, 1, 3, {1, 12}, {1, 14}, {1, 19}, 0, kaalm::Profile::Std, 24000),
         narrowAudio(ProfileId::Audio1x12, "1x12 audio at 4 kHz", 170, {1, 8}, {1, 14}, {1, 19}, 22, 14, 18, 22),
         narrowAudio(ProfileId::Audio1x8, "1x8 audio at 2.7 kHz", 115, {1, 10}, {1, 14}, {1, 19}, 20, 12, 16, 20),
@@ -43,7 +60,90 @@ const std::vector<BroadcastProfile>& table() {
 }
 }  // namespace
 
+namespace {
+struct RateDef {
+    LevelSpec lv[3];
+    int bandLimit, hi[3], internalRate;
+};
+RateDef rateDef(StationRate r) {
+    switch (r) {
+        case StationRate::K1: case StationRate::K2: return {{{1, 12}, {1, 17}, {1, 20}}, 12, {8, 10, 12}, 24000};
+        case StationRate::K4: return {{{1, 10}, {1, 17}, {1, 20}}, 14, {8, 11, 14}, 24000};
+        case StationRate::K8: return {{{1, 8}, {1, 14}, {1, 19}}, 22, {14, 18, 22}, 24000};
+        case StationRate::K16: return {{{1, 17}, {1, 19}, {1, 21}}, 0, {12, 24, 40}, 24000};
+        default: return {{{1, 16}, {1, 19}, {1, 21}}, 0, {12, 24, 40}, 32000};
+    }
+}
+const int kWidths[] = {32, 43, 64, 85, 115, 170, 200, 400, 800};   // 48 kHz passband audio holds at most K = 1010 (23.6 kHz): wider channels need a higher sample rate   // numerology widths (carriers at 23.4375 Hz)
+
+BroadcastProfile runtimeProfile(int stations, StationRate r, int K, const char* name) {
+    const RateDef d = rateDef(r);
+    BroadcastProfile p = make(multiSlotId(stations, r), name, K, stations, 3, d.lv[0], d.lv[1], d.lv[2], 3, kaalm::Profile::Std, d.internalRate);
+    p.autoLayers = true;
+    p.bandLimit = d.bandLimit;
+    for (int i = 0; i < 3; i++) p.layerHiBand[i] = d.hi[i];
+    return p;
+}
+size_t minSlotBytes(const BroadcastProfile& p) {
+    const ProfileBudget b = computeBudget(p);
+    size_t m = SIZE_MAX;
+    for (const auto& s : b.slots) m = std::min(m, s.infoBytes);
+    return m;
+}
+}  // namespace
+
+bool multiSlotProfile(int stations, StationRate r, BroadcastProfile& out, std::string* err) {
+    auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
+    if (stations < 1 || stations > kMaxStations) return fail("kaalm: stations must be 1.." + std::to_string(kMaxStations));
+    if ((int)r < 0 || (int)r >= kNumStationRates) return fail("kaalm: unknown station rate");
+    const int kbps = stationRateKbps(r);
+    if (r == StationRate::K72) {   // the stereo 64-QAM profile, one station
+        if (stations != 1) return fail("kaalm: 54 kbit/s stereo is for one station per channel");
+        out = profileById(ProfileId::Stereo1x72);
+        out.id = multiSlotId(1, r);
+        return true;
+    }
+    const size_t need = (size_t)kbps * 300 + kCompactControlBytes;   // net bytes per 2.4 s superframe plus the control block
+    for (int K : kWidths) {
+        if (K * 48000.0 / 2048 > kMaxChannelHz) break;
+        BroadcastProfile p = runtimeProfile(stations, r, K, "");
+        if (minSlotBytes(p) < need) continue;
+        const kaalm::Config cc = codecConfigFor(p, 1);
+        bool ok = true;
+        for (int l = 0; l < 3; l++) ok = ok && cc.layerBytesOverride[l] >= 3;
+        if (!ok) continue;
+        out = p;
+        return true;
+    }
+    return fail("too many stations for this rate: " + std::to_string(stations) + " x " + std::to_string(kbps) + " kbit/s does not fit " + std::to_string((int)kMaxChannelHz / 1000) + " kHz");
+}
+
+int multiSlotMaxStations(StationRate r) {
+    int n = 0;
+    BroadcastProfile p;
+    while (n < kMaxStations && multiSlotProfile(n + 1, r, p)) n++;
+    return n;
+}
+
 const BroadcastProfile& profileById(ProfileId id) {
+    if (isMultiSlotId(id)) {
+        static std::mutex mu;
+        static std::map<int, std::unique_ptr<std::pair<std::string, BroadcastProfile>>> cache;
+        std::lock_guard<std::mutex> lk(mu);
+        auto& e = cache[(int)id];
+        if (!e) {
+            BroadcastProfile p;
+            std::string err;
+            if (!multiSlotProfile(multiSlotStations(id), multiSlotRate(id), p, &err)) { cache.erase((int)id); throw std::invalid_argument(err); }
+            e.reset(new std::pair<std::string, BroadcastProfile>());
+            char nm[64];
+            std::snprintf(nm, sizeof nm, "%dx%d", multiSlotStations(id), stationRateKbps(multiSlotRate(id)));
+            e->first = nm;
+            e->second = p;
+            e->second.name = e->first.c_str();
+        }
+        return e->second;
+    }
     for (const auto& p : table()) if (p.id == id) return p;
     throw std::invalid_argument("kaalm: unknown profile");
 }
@@ -77,10 +177,16 @@ kaalm::Config codecConfigFor(const BroadcastProfile& p, int channels) {
     c.internalRate = p.internalRate;
     c.ioRate = 48000;
     if (p.baseTotalBytes > 0) applyLayeredBase28(c, p.baseTotalBytes);
+    if (p.layerCount > 0) {
+        c.numLayersOverride = p.layerCount;
+        for (int i = 0; i < p.layerCount; i++) { c.layerBytesOverride[i] = p.layerBytes[i]; c.layerHiBandOverride[i] = 0; }
+    }
     if (p.autoLayers) {
         // layer l sized to fill level l of the slot (layer 0 shares level 0 with the control block), whole bytes per 40 ms group
         const ProfileBudget b = computeBudget(p);
-        const SlotBudget& sb = b.slots[0];
+        const SlotBudget* sbp = &b.slots[0];   // many-station profiles: slots differ by a cell, the smallest sets the layer sizes
+        for (const auto& s : b.slots) if (s.infoBytes < sbp->infoBytes) sbp = &s;
+        const SlotBudget& sb = *sbp;
         c.channels = 1;
         c.bandLimit = p.bandLimit;
         c.numLayersOverride = p.audioLayers;

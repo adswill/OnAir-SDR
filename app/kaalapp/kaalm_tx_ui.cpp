@@ -77,6 +77,24 @@ void debugPrint(const KaalmTxConfig& c, bool two, const KaalmTxSettings& k) {
         fprintf(stderr, "[kaal-tx]   slot %zu: %zu bytes per superframe (%.1f kbit/s), source=%s name='%s' callsign='%s'\n", i, b.slots[i].infoBytes, b.slots[i].netKbps, c.slot[i].source ? "yes" : "silent", c.slot[i].name.c_str(), c.slot[i].callsign.c_str());
 }
 
+// the plain-words name of each quality choice; the technical numbers go to the tooltip
+const char* qualityName(dect2::kaalm::ProfileId id) {
+    using dect2::kaalm::ProfileId;
+    switch (id) {
+        case ProfileId::Layered2x24: return "Two stations, 24 kbit/s each (recommended)";
+        case ProfileId::Strong2x32: return "Two stations, 22 kbit/s each (clearer signal)";
+        case ProfileId::Stereo1x72: return "One station, high quality stereo 54 kbit/s";
+        case ProfileId::Narrow1x32: return "One station, 22 kbit/s, 10 kHz";
+        case ProfileId::Narrow1x16: return "One station, 11 kbit/s, 5 kHz narrow";
+        case ProfileId::Audio1x12: return "One station, narrow: about 4 kHz";
+        case ProfileId::Audio1x8: return "One station, narrow: 2.7 kHz (SSB)";
+        case ProfileId::Audio1x6: return "One station, narrow: 2 kHz";
+        case ProfileId::Audio1x4: return "One station, narrow: 1.5 kHz";
+        case ProfileId::Audio1x2: return "One station, narrow: 1 kHz";
+        default: return "One station, data only, fits a voice channel";
+    }
+}
+
 void startMusic(AppState& s, Panel& P) {
     KaalmTxSettings& k = P.set;
     P.msg.clear();

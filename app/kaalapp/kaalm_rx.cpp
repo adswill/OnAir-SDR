@@ -77,15 +77,7 @@ struct Engine {
 
 std::string profileText(const dect2::kaalm::BroadcastProfile& p) {
     char b[96];
-    double kbit = 6.5;
-    switch (p.id) {
-        case ProfileId::Layered2x24: kbit = 24; break;
-        case ProfileId::Strong2x32: kbit = 32; break;
-        case ProfileId::Stereo1x72: kbit = 72; break;
-        case ProfileId::Narrow1x32: kbit = 32; break;
-        case ProfileId::Narrow1x16: kbit = 16; break;
-        default: break;
-    }
+    const double kbit = p.netKbps > 0 ? p.netKbps : 6.5;
     if (p.autoLayers) {
         const double a = dect2::kaalm::profileInfo(dect2::kaalm::codecConfigFor(p, 1)).groupBytes * 0.2;
         std::snprintf(b, sizeof b, "%.1f kbit/s speech, %.1f kHz", a, p.channelHz() / 1000);
@@ -130,7 +122,7 @@ struct KaalmRx::Impl {
     void build() {
         eng.reset(new Engine(profile));
         const auto& p = eng->profile();
-        v.profileName = p.name; v.profileText = profileText(p); v.bandwidthHz = p.channelHz(); v.slots = p.slots; v.speech = p.autoLayers;
+        v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = p.baseThresholdDb; v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.channelHz(); v.slots = p.slots; v.speech = p.autoLayers;
         v.audioLayersTotal = p.audioLayers; v.slotInfo.assign((size_t)p.slots, KaalmSlotView());
         v.pictures.clear(); v.pictureSeq++; picCount = 0; appliedSlot = -1;
         fedSec = 0; firstAudio = -1; firstAudible = -1; lastAudible = -1; loggedLock = loggedGood = loggedIq = false; goodSeen = false; held.clear();
