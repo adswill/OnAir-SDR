@@ -492,6 +492,7 @@ struct WisunReceiver::Impl {
         cf zPrev{0, 0};
         bool havePrev = false;
         std::complex<double> lo{1, 0}, step{1, 0};
+        double shiftHz = 0;               // carrier offset already mixed out ahead of the filter
     };
 
     // Runs the chain over buf until there are `toOut` output samples (or buf ends)
@@ -556,7 +557,7 @@ struct WisunReceiver::Impl {
         }
     }
 
-    bool tryRate(Demod& d, const Job& b, const Chan& ch) {
+    bool tryRate(Demod& d, const Job& b, const Chan& ch, bool centred = false) {
         const int br = d.r->br;
         const double sps = outRate / d.r->decim / br;
         extend(d, b.buf, (size_t)((kSearchBits + 40) * sps) + d.r->lp.size() / (size_t)d.r->decim + 1);
@@ -597,7 +598,17 @@ struct WisunReceiver::Impl {
         }
         if (bestPh < 0) return false;
         if (coded) { std::lock_guard<std::mutex> lk(qm); wFec++; return true; }
-        return frameAt(d, b, ch, g, sps, L, bestT);
+        if (centred) return frameAt(d, b, ch, g, sps, L, bestT);
+        // The low-pass is only about as wide as the signal, so a carrier off the channel's centre loses one tone's skirt: take the offset from
+        // the preamble, mix it out and read the burst again through the centred filter
+        double off = 0;
+        for (int k = 16; k < 32; k++) off += at(g, bestT - k * sps);
+        off /= 16 * d.r->decim;           // radians per bin sample
+        Demod c;
+        c.r = d.r;
+        c.shiftHz = off * outRate / (2 * kPi);
+        c.step = d.step * std::polar(1.0, -off);
+        return tryRate(c, b, ch, true);
     }
 
     // Up to kChase of the least reliable bits flipped: the combination whose CRC syndrome cancels the frame's (the CRC is linear, so the
@@ -703,7 +714,7 @@ struct WisunReceiver::Impl {
         for (size_t i = (size_t)std::max(0.0, i0); i < (size_t)i1 && i < b.buf.size(); i++) { pw += std::norm(b.buf[i]); np++; }
         const float rssi = (float)(10 * std::log10(pw / std::max(1, np) + 1e-20));
         const double snr = nerr && err2 > 0 ? 10 * std::log10(dev * dev / (err2 / nerr)) : 40;
-        const double cfo = off * outRate / D / (2 * kPi);
+        const double cfo = off * outRate / D / (2 * kPi) + d.shiftHz;
         const double sec = (double)(b.start + (int64_t)i0) / outRate;
         const uint32_t crc = wisun::crc32(psdu.data(), psdu.size());
         for (const Recent& r : recent) if (r.crc == crc && std::fabs(r.sec - sec) < 0.003) return true;   // already decoded
