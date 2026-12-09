@@ -188,5 +188,37 @@ int main() {
         in.disconnectAsync();
         srv.stop();
     }
+    // stage 3: quitting while Connecting to a server that accepted and stays silent takes about a second, not the 10 to 40 s of the greeting wait
+    // and its retries; a click on Disconnect during the same wait ends it as Idle (no failure shown)
+    {
+        StallServer srv;
+        CHECK(srv.start(), "stand-in server");
+        {
+            auto in = std::make_unique<KaalRtlInput>();
+            in->connectAsync(cfgFor(srv.port));
+            const auto w0 = Clock::now();
+            while (srv.accepted.load() < 1 && msSince(w0) < 3000) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            CHECK(srv.accepted.load() >= 1, "the stand-in was reached");
+            CHECK(in->link() == KaalRtlInput::Link::Connecting, "Connecting while the greeting is missing");
+            const auto d0 = Clock::now();
+            in.reset();   // the exit path
+            const double ms = msSince(d0);
+            printf("stage 3: destructor of a Connecting input took %.0f ms\n", ms);
+            CHECK(ms < 1000.0, "the destructor of a Connecting input took %.0f ms", ms);
+        }
+        {
+            KaalRtlInput in;
+            in.connectAsync(cfgFor(srv.port));
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            const auto c0 = Clock::now();
+            in.disconnectAsync();
+            CHECK(msSince(c0) < 16.0, "disconnectAsync while Connecting waited %.1f ms", msSince(c0));
+            const auto w0 = Clock::now();
+            while (in.link() == KaalRtlInput::Link::Connecting && msSince(w0) < 3000) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            CHECK(in.link() == KaalRtlInput::Link::Idle, "a cancelled connect ends Idle (is %d)", (int)in.link());
+            CHECK(msSince(w0) < 1000.0, "the cancel took %.0f ms", msSince(w0));
+        }
+        srv.stop();
+    }
     return testSummary("kaalapp_rxfreeze");
 }

@@ -4,6 +4,8 @@
 // A TCP client connection with timeouts, for POSIX and Windows (Winsock): the network radios (source_rtltcp.cpp, netradio.cpp).
 #pragma once
 #include "netcompat.h"
+#include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -72,7 +74,8 @@ inline bool sockRecvAll(sock_t s, void* d, size_t n) {
 }
 
 // A connection to host:port within timeoutMs (name lookup included only as far as the system's resolver allows), or kBadSock with err set
-inline sock_t tcpConnect(const std::string& host, int port, int timeoutMs, std::string& err) {
+// `cancel` (optional): another thread sets it to end the wait at once (checked every 50 ms); the result is then kBadSock with "cannot connect"
+inline sock_t tcpConnect(const std::string& host, int port, int timeoutMs, std::string& err, const std::atomic<bool>* cancel = nullptr) {
 #ifdef __EMSCRIPTEN__
     (void)host; (void)port; (void)timeoutMs;
     err = "outgoing network connections are not available in the browser yet";   // no raw TCP in the browser: fail at once, never retry
@@ -106,8 +109,13 @@ inline sock_t tcpConnect(const std::string& host, int port, int timeoutMs, std::
             const bool pending = errno == EINPROGRESS;
 #endif
             if (pending) {
-                const int n = sockWait(s, true, timeoutMs);
-                if (n == 0) timedOut = true;
+                int n = 0, left = timeoutMs;
+                do {
+                    const int slice = cancel ? std::min(left, 50) : left;
+                    n = sockWait(s, true, slice);
+                    left -= slice;
+                } while (n == 0 && left > 0 && !(cancel && cancel->load()));
+                if (n == 0 && !(cancel && cancel->load())) timedOut = true;
                 else if (n > 0) {
                     int soErr = 0;
                     socklen_t len = sizeof soErr;

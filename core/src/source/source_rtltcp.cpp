@@ -136,8 +136,9 @@ protected:
         std::string e;
         // one retry when nothing answered in time: a local server that is still starting its radio can accept a moment later (#201)
         const int connectMs = isLoopbackHost(host) ? kLocalConnectMs : kConnectMs;
-        sock_t k = tcpConnect(host, port, connectMs, e);
-        if (k == kBadSock && e.find("no answer") != std::string::npos && !openCancelled()) k = tcpConnect(host, port, connectMs, e);
+        sock_t k = tcpConnect(host, port, connectMs, e, &startCancel_);
+        if (k == kBadSock && e.find("no answer") != std::string::npos && !openCancelled()) k = tcpConnect(host, port, connectMs, e, &startCancel_);
+        if (k == kBadSock && openCancelled()) { err = "rtl_tcp: stopped"; return false; }
         if (k == kBadSock) { DIAG_ERROR(141752, "Connecting to the rtl_tcp server %s failed (%s), so the source stays closed.", addr_.c_str(), e.c_str()); err = "rtl_tcp: " + e; openFailure_ = OpenFailure::Retry; return false; }
         {
             std::lock_guard<std::mutex> lk(sendMu_);   // against abortOpen() from stop()

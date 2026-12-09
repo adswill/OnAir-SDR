@@ -217,6 +217,9 @@ public:
     virtual ~IqSource() = default;
     virtual bool start(const TuneSettings& s, IqRing& ring, std::string& err) = 0;
     virtual void stop() = 0;
+    // Called from another thread while start() is still waiting (a network radio that does not answer): start() gives up within about 100 ms
+    // and returns false. The default does nothing, so such a start() runs to its own timeouts.
+    virtual void cancelStart() {}
     virtual bool retune(const TuneSettings& s, std::string& err) = 0; // live changes
     virtual double sampleRate() const = 0;
     virtual bool realtimeHardware() const { return false; }

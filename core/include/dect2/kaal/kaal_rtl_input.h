@@ -38,14 +38,14 @@ public:
     ~KaalRtlInput();
     void setDecoder(std::unique_ptr<KaalDecoder> d);          // before connect(); the default is makeKaalVoiceDecoder()
     KaalDecoder& decoder();
-    bool connect(const KaalRtlConfig& c, std::string& err);   // false and err (plain words) when the server cannot be reached; BLOCKS until the server answers (tests, exit)
+    bool connect(const KaalRtlConfig& c, std::string& err);   // false and err (plain words) when the server cannot be reached; BLOCKS until the server answers (tests)
     void disconnect();                                         // blocks until the socket is closed
     bool connected() const;
     // The window never waits for the network: these run connect and disconnect on a worker thread and return at once. link() is the state the UI reads
     // (an atomic: never blocks); linkMessage() the plain-words error after Failed; acknowledgeFailure() turns Failed back into Idle once the UI showed it.
     enum class Link { Idle, Connecting, Connected, Failed, Disconnecting };
     void connectAsync(const KaalRtlConfig& c);   // ignored while Connecting or Disconnecting
-    void disconnectAsync();                      // also cancels a Connecting that waits for the server's greeting
+    void disconnectAsync();                      // also cancels a Connecting that waits for the server (it then ends Idle, not Failed)
     Link link() const;
     std::string linkMessage() const;
     void acknowledgeFailure();
@@ -62,6 +62,7 @@ public:
     static double tunedHz(const KaalRtlConfig& c) { return c.freqHz + (c.directSampling ? 0.0 : c.upconverterHz); }   // what the server is told
 
 private:
+    void cancelConnecting();
     struct Impl;
     std::unique_ptr<Impl> p_;
 };

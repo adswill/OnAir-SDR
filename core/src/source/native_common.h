@@ -446,11 +446,13 @@ public:
         ring_ = &ring;
         { std::lock_guard<std::mutex> lk(cfg_); last_ = s; lastGen_++; }
         reconnectErr_.clear();
+        startCancel_ = false;
         for (int attempt = 0;; attempt++) {
             std::string e;
             openFailure_ = OpenFailure::Unknown;
             if (openDevice(s, e)) { err = e; break; }   // (e may carry a warning, such as a lower sample rate)
             closeDevice();
+            if (startCancel_) { err = e.empty() ? "stopped" : e; return false; }   // cancelStart(): no more tries
             if (attempt >= kOpenRetries || !openRetryable(e)) { err = e; return false; }
             fprintf(stderr, "radio did not open (%s): trying again (%d of %d)\n", e.c_str(), attempt + 1, kOpenRetries);
             fflush(stderr);
@@ -460,6 +462,7 @@ public:
         startStream();
         return waitForStreamStart(err);
     }
+    void cancelStart() override { startCancel_ = true; abortOpen(); }
     void stop() override {
         stopStream();
         std::lock_guard<std::mutex> lk(devMu_);
@@ -503,7 +506,7 @@ protected:
     // in there (a network server's greeting) return at once. Must be thread-safe against openDevice()/closeDevice(); see openCancelled().
     virtual void abortOpen() {}
     // true inside an openDevice() of the stream thread's reopen once stop() was asked for: the open should give up
-    bool openCancelled() const { return reopening_.load() && !run_.load(); }
+    bool openCancelled() const { return (reopening_.load() && !run_.load()) || startCancel_.load(); }
     virtual bool restartForRate() const { return true; }
     virtual bool waitForStreamStart(std::string&) { return true; }
     virtual bool canRetune(const TuneSettings&, std::string&) { return true; }
@@ -543,6 +546,7 @@ protected:
         }
     }
 
+    std::atomic<bool> startCancel_{false};   // cancelStart() was called during start()
     IqRing* ring_ = nullptr;
     std::atomic<bool> run_{false};
     std::thread th_;

@@ -32,6 +32,7 @@ struct KaalRtlInput::Impl {
     // connectAsync / disconnectAsync: one control thread at a time; the window only reads the atomic state
     std::thread ctl;
     std::atomic<int> link{(int)KaalRtlInput::Link::Idle};
+    std::atomic<bool> cancelReq{false};   // the user (or the exit) cancelled a Connecting: the end is Idle, not Failed
     std::string linkMsg;   // under mu
     std::mutex ctlMu;      // serialises the starting and joining of ctl
     double pendingRetuneHz = 0;   // under cmu: the decoder is told about the moves on the command worker, not on the window thread
@@ -118,8 +119,21 @@ struct KaalRtlInput::Impl {
 
 KaalRtlInput::KaalRtlInput() : p_(new Impl) {}
 KaalRtlInput::~KaalRtlInput() {
-    { std::lock_guard<std::mutex> cl(p_->ctlMu); if (p_->ctl.joinable()) p_->ctl.join(); }   // a Connecting that still waits for the server ends first
+    cancelConnecting();   // a Connecting that waits for a silent server is cut short: leaving the app never waits for the network
+    { std::lock_guard<std::mutex> cl(p_->ctlMu); if (p_->ctl.joinable()) p_->ctl.join(); }
     disconnect();
+}
+
+// Ends a Connecting at once. The worker may not have handed its source to the radio library yet (or may be inside a retry that resets the flag),
+// so the request is repeated every 20 ms until the worker is out of Connecting.
+void KaalRtlInput::cancelConnecting() {
+    Impl& m = *p_;
+    m.cancelReq = true;
+    while (m.link.load() == (int)Link::Connecting) {
+        const std::shared_ptr<IqSource> sp = m.getSrc();
+        if (sp) sp->cancelStart();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
 }
 
 void KaalRtlInput::setDecoder(std::unique_ptr<KaalDecoder> d) {
@@ -190,10 +204,12 @@ void KaalRtlInput::connectAsync(const KaalRtlConfig& c) {
     if (l == (int)Link::Connecting || l == (int)Link::Disconnecting) return;
     if (m.ctl.joinable()) m.ctl.join();   // a finished one
     m.link = (int)Link::Connecting;
+    m.cancelReq = false;
     { std::lock_guard<std::mutex> lk(m.mu); m.linkMsg.clear(); }
     m.ctl = std::thread([this, c] {
         std::string e;
         const bool ok = connect(c, e);
+        if (!ok && p_->cancelReq) { p_->link = (int)Link::Idle; return; }   // cancelled: nothing to show
         if (!ok) { std::lock_guard<std::mutex> lk(p_->mu); p_->linkMsg = e.empty() ? "could not connect" : e; }
         p_->link = (int)(ok ? Link::Connected : Link::Failed);
     });
@@ -203,7 +219,12 @@ void KaalRtlInput::disconnectAsync() {
     Impl& m = *p_;
     std::lock_guard<std::mutex> cl(m.ctlMu);
     const int l = m.link.load();
-    if (l == (int)Link::Connecting || l == (int)Link::Disconnecting) return;
+    if (l == (int)Link::Connecting) {   // a click on Disconnect while the server has not answered: the connect stops, the window never waits
+        m.cancelReq = true;
+        if (const std::shared_ptr<IqSource> sp = m.getSrc()) sp->cancelStart();
+        return;
+    }
+    if (l == (int)Link::Disconnecting) return;
     if (m.ctl.joinable()) m.ctl.join();
     m.link = (int)Link::Disconnecting;
     m.run = false;   // connected() is false at once; the socket closes on the worker
