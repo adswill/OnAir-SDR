@@ -2857,3 +2857,7 @@ Driver for the Signal Hound BB, SP, SM and VSG families written anew with its ow
 ## 2026-12-09: character tables and DVB-T mapping
 
 DAB/DVB character table regenerated from TS 101 756 and the DVB-T constellation function rewritten from EN 300 744; 1438 tests passed on Linux.
+
+## 2026-12-09: channelised voice dial
+
+Channelised-voice modes draw a thin dial line instead of a shaded box, a spectrum click selects the channel under it, and picking a channel updates the frequency display.
