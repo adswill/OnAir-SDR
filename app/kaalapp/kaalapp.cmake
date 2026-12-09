@@ -39,7 +39,7 @@ find_package(Threads REQUIRED)
 target_link_libraries(kaal_lean PUBLIC Threads::Threads)
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t settings link rtl view)
+foreach(t settings link rtl view multi)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)
