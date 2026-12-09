@@ -57,4 +57,10 @@ std::string freqText(double hz) {
     return b;
 }
 
+int warmCount(const std::vector<kaalapp::StationView>& v) {
+    int n = 0;
+    for (const auto& s : v) if (s.warm) n++;
+    return n;
+}
+
 }  // namespace stationsui

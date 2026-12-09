@@ -28,6 +28,8 @@ double boxWidthHz(double bwHz);
 int hitStation(const std::vector<kaalapp::StationView>& v, double hz);
 // Cards per row for a strip availW wide (at least 1), and rows for n cards.
 int gridColumns(float availW, float cardW, float gap);
+// How many stations are warm (decoding with audio ready): the "N stations ready" chip.
+int warmCount(const std::vector<kaalapp::StationView>& v);
 int gridRows(int n, int cols);
 // "144.800 MHz"
 std::string freqText(double hz);

@@ -52,6 +52,8 @@ public:
     void setMuted(bool m) override;
     void setSilent(bool s) override;
     void setAudioTap(std::function<void(const int16_t*, size_t)> cb) override;
+    // The audio of the picked receiver with its sample rate (16000 voice, 48000 music); the receivers that are not picked deliver nothing.
+    void setRatedTap(std::function<void(const int16_t*, size_t, int)> cb);
     void setRecordDir(const std::string& dir);
     void setRecording(bool on);
     AutoView view() const;

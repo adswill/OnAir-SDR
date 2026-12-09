@@ -5,6 +5,7 @@
 // main app (app/gfx: Metal on macOS, OpenGL elsewhere) and Dear ImGui.
 // Developer flags: --size W H (window, default 1100 x 700), --hidden (window not shown), --shot file.png (save the picture after a few frames and quit), --mute (never open the microphone), --tab N (open on tab N), --expand (open every collapsed section).
 // ONAIR_KAAL_CONFIG_DIR moves the settings folder (the main app's settings are never touched).
+#include "shared_audio.h"
 #include "ui.h"
 #include "rx_panel.h"
 #include "kaal_style.h"
@@ -51,6 +52,7 @@ int main(int argc, char** argv) {
     kaalapp::setupStyle(io);
     ImGui_ImplGlfw_InitForOther(window, true);
     rxPanelSetBackend(gfxb);
+    kaalapp::SharedAudio::instance().start();   // the one sound output: opened now, never again (a station or tab switch does not touch it)
     app.backend = gfxb;
     kaalapp::loadSettings(app);
     if (send && !(app.mute && app.settings.tx.audioSrc == 0)) app.tx.start(app.settings, app.message);
