@@ -61,6 +61,9 @@ public:
     void reset();
     // Slot whose audio, metadata and pictures are decoded in full (others: service table only). Clears nothing.
     void selectSlot(int slot);
+    // The radio's centre moved by deltaHz. A move smaller than the channel keeps the lock and shifts the carrier offset; a larger one drops the lock and
+    // the undelivered audio at once (the stream now holds another station, or none).
+    void retuned(double deltaHz);
     int selectedSlot() const;
     // Aided channel re-estimation passes between levels (default 1; 0 = off). For measurements.
     void setAidedPasses(int n);

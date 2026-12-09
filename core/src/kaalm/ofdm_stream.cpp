@@ -14,6 +14,12 @@ void OfdmStream::reset() {
     st_ = OfdmStreamStatus();
 }
 
+void OfdmStream::retuned(double deltaHz, bool hard) {
+    if (hard) { reset(); return; }
+    cfo_ -= deltaHz;
+    st_.cfoHz = cfo_;
+}
+
 void OfdmStream::feed(const float* x, size_t n) {
     buf_.insert(buf_.end(), x, x + n);
     process();

@@ -194,6 +194,16 @@ void KaalmReceiver::reset() {
     selectSlot(sel);
 }
 
+void KaalmReceiver::retuned(double deltaHz) {
+    Impl& m = *p_;
+    const bool hard = std::fabs(deltaHz) >= m.p.channelHz();
+    m.stream->retuned(deltaHz, hard);
+    if (!hard) { m.pump(); return; }
+    for (auto& s : m.slots) s->audio.clear();
+    m.haveLast = false;
+    m.pump();
+}
+
 void KaalmReceiver::selectSlot(int slot) {
     if (slot < 0 || slot >= p_->p.slots) return;
     p_->sel = slot;

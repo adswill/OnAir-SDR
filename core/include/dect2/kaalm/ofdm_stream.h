@@ -40,6 +40,9 @@ public:
     const OfdmReceiver& receiver() const { return rx_; }
     const OfdmLayout& layout() const { return rx_.layout(); }
     void reset();
+    // The radio's centre moved by deltaHz (the stream goes on): the signal moved by -deltaHz in the band. hard: forget the lock and the buffered samples (a new
+    // station); otherwise keep the lock and move the carrier offset with it.
+    void retuned(double deltaHz, bool hard);
     void feed(const float* x, size_t n);
     bool pop(OfdmStreamFrame& out);                // next demodulated frame, in order
     // The aided second pass on a popped frame.

@@ -133,8 +133,11 @@ void KaalRtlInput::disconnect() {
 
 bool KaalRtlInput::setFrequency(double hz, std::string& err) {
     if (!p_->run) { err = "not connected"; return false; }
-    { std::lock_guard<std::mutex> lk(p_->mu); p_->cfg.freqHz = hz; p_->ts.centerHz = tunedHz(p_->cfg); }
-    return p_->retune(err);
+    double was;
+    { std::lock_guard<std::mutex> lk(p_->mu); was = p_->cfg.freqHz; p_->cfg.freqHz = hz; p_->ts.centerHz = tunedHz(p_->cfg); }
+    const bool ok = p_->retune(err);
+    if (ok && hz != was) p_->dec->retuned(hz - was);   // the decoder drops or shifts its lock now instead of discovering the move after bad frames
+    return ok;
 }
 bool KaalRtlInput::setGain(double db, std::string& err) {
     if (!p_->run) { err = "not connected"; return false; }
