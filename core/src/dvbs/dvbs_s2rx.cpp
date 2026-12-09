@@ -6,6 +6,7 @@
 #include "dvbs_s2refine.h"
 #include "dvbs_symthread.h"
 #include "dvbs_compute.h"
+#include "dvbs_simd.h"
 #include "dect2/dsp/ldpc.h"
 #include <algorithm>
 #include <chrono>
@@ -89,7 +90,7 @@ inline float ftanhTab(float x) {
 struct Job {
     uint64_t seq = 0;
     int modcod = 0, mod = 0, rate = 0;
-    bool sh = false;
+    bool sh = false, pil = false;
     std::vector<cf32> syms;
     float sigma2 = 0.1f;
     uint32_t frameSyms = 0;
@@ -99,7 +100,7 @@ struct Job {
 struct Result {
     uint64_t seq = 0;
     uint32_t frameSyms = 0;
-    bool dummy = false, dropped = false, ok = false;
+    bool dummy = false, dropped = false, ok = false, ldpcOk = false, f32Saved = false;
     int vlIdx = -1, kbch = 0;
     int iters = 0, bchFixed = 0, mod = 0, rate = 0;
     bool sh = false, gpu = false;
@@ -169,6 +170,104 @@ struct S2Rx::Impl {
     uint64_t statSyms = 0;
     uint64_t seqNext = 0;
     int plN = 0, plNDetected = 0;
+
+    // Pilot-trained 9-tap MMSE residual equalizer estimator (uses PL-scrambled 36-symbol pilot blocks).
+    static constexpr int kEqTaps = 9;
+    static constexpr int kEqHalf = 4;
+    std::complex<double> pilRxx[kEqTaps][kEqTaps]{};
+    std::complex<double> pilRxy[kEqTaps]{};
+    int pilEqCount = 0;
+    int pilEqCooldown = 0;
+    int pilEqRounds = 0;
+    std::mutex pilEqMu;
+    bool pilEqReady = false;
+    float pilWPreR[kEqTaps]{};
+    float pilWPreI[kEqTaps]{};
+
+    void resetPilotEq() {
+        for (int i = 0; i < kEqTaps; i++) {
+            pilRxy[i] = {0.0, 0.0};
+            for (int j = 0; j < kEqTaps; j++) pilRxx[i][j] = {0.0, 0.0};
+        }
+        pilEqCount = 0;
+        pilEqCooldown = 0;
+        pilEqRounds = 0;
+        ldpcFailCnt = 0;
+        f32SavedCnt = 0;
+        std::lock_guard<std::mutex> lk(pilEqMu);
+        pilEqReady = false;
+    }
+
+    void solvePilotEq() {
+        const int need = pilEqRounds < 3 ? 1500 : 6000;
+        if (pilEqCount < need) return;
+        const double invN = 1.0 / (double)pilEqCount;
+        std::complex<double> A[kEqTaps][kEqTaps];
+        std::complex<double> b[kEqTaps];
+        for (int i = 0; i < kEqTaps; i++) {
+            b[i] = pilRxy[i] * invN;
+            for (int j = 0; j < kEqTaps; j++) A[i][j] = pilRxx[i][j] * invN;
+            A[i][i] += 1e-2;
+        }
+        // Gauss-Jordan with partial pivoting
+        for (int i = 0; i < kEqTaps; i++) {
+            int piv = i;
+            double best = std::norm(A[i][i]);
+            for (int r = i + 1; r < kEqTaps; r++) {
+                const double v = std::norm(A[r][i]);
+                if (v > best) { best = v; piv = r; }
+            }
+            if (best < 1e-12) { pilEqCount = 0; return; }
+            if (piv != i) {
+                for (int c = i; c < kEqTaps; c++) std::swap(A[i][c], A[piv][c]);
+                std::swap(b[i], b[piv]);
+            }
+            const std::complex<double> invDiag = 1.0 / A[i][i];
+            for (int c = i; c < kEqTaps; c++) A[i][c] *= invDiag;
+            b[i] *= invDiag;
+            for (int r = 0; r < kEqTaps; r++) {
+                if (r == i) continue;
+                const std::complex<double> f = A[r][i];
+                for (int c = i; c < kEqTaps; c++) A[r][c] -= f * A[i][c];
+                b[r] -= f * b[i];
+            }
+        }
+        const double cAbs = std::abs(b[kEqHalf]);
+        if (!(cAbs > 0.2 && cAbs < 5.0)) { pilEqCount = 0; return; }
+        const std::complex<double> phAlign = std::conj(b[kEqHalf]) / cAbs;
+        const bool inv = o.inverted_.load();
+        const bool damp = pilEqRounds >= 3;
+        float wr[kEqTaps], wi[kEqTaps];
+        double maxDiff = 0.0;
+        for (int i = 0; i < kEqTaps; i++) {
+            std::complex<double> w = b[i] * phAlign;
+            if (inv) w = std::conj(w);
+            const std::complex<double> ide = i == kEqHalf ? std::complex<double>(1.0, 0.0) : std::complex<double>(0.0, 0.0);
+            maxDiff = std::max(maxDiff, std::abs(w - ide));
+            if (damp) w = 0.5 * w + 0.5 * ide;
+            if (!std::isfinite(w.real()) || !std::isfinite(w.imag())) { pilEqCount = 0; return; }
+            wr[i] = (float)w.real();
+            wi[i] = (float)w.imag();
+        }
+        const bool bigChange = damp && maxDiff >= 0.02;
+        if (!damp || maxDiff >= 0.006) {
+            std::lock_guard<std::mutex> lk(pilEqMu);
+            for (int i = 0; i < kEqTaps; i++) { pilWPreR[i] = wr[i]; pilWPreI[i] = wi[i]; }
+            pilEqReady = true;
+        }
+        for (int i = 0; i < kEqTaps; i++) {
+            pilRxy[i] = {0.0, 0.0};
+            for (int j = 0; j < kEqTaps; j++) pilRxx[i][j] = {0.0, 0.0};
+        }
+        pilEqCount = 0;
+        if (bigChange) {
+            pilEqRounds = 1;
+            pilEqCooldown = 20;
+        } else {
+            pilEqCooldown = pilEqRounds < 3 ? 20 : 1200;
+            pilEqRounds++;
+        }
+    }
 
     // Loop noise bandwidths (times the symbol period). The data loop is narrow: with decisions on noisy symbols a wide loop slips cycles, which costs
     // more than the phase noise of an LNB. The frequency is found before the loop starts (acquire), so it only has to follow drift. Known symbols
@@ -245,6 +344,15 @@ struct S2Rx::Impl {
                 const float sr = xr > 0 ? a : -a, si = xi > 0 ? a : -a;
                 return xi * sr - xr * si;
             }
+            case k8psk: {
+                const float a = dect2::math::k1OverSqrt2f;
+                const float ax = std::fabs(xr), ay = std::fabs(xi);
+                const bool sw = ay > ax;
+                const float u = sw ? ay : ax, v = sw ? ax : ay;
+                const bool flip = ((xr < 0) ^ (xi < 0) ^ sw);
+                const float err = (v < 0.41421356f * u) ? v : a * (v - u);
+                return flip ? -err : err;
+            }
             default: {
                 const cf32 sp = constel[nearest->index(xr, xi)];
                 return (xi * sp.real() - xr * sp.imag()) / std::max(1e-3f, std::norm(sp));
@@ -264,6 +372,21 @@ struct S2Rx::Impl {
             kdEma += (xr * er + xi * ei - kdEma) * (1.f / 512.f);
             if ((++kdN & 15) == 0) kdGain = 1.f / std::max(0.3f, std::min(1.f, kdEma));
             return err;
+        } else if (mod == k8psk) {
+            // 8PSK lies on the unit circle: fold into the canonical octant 0 <= v <= u where the two nearest points are (1,0) and (a,a).
+            // Branchless soft expectation via w0 = (1 + tanh(delta/2))/2, w1 = (1 - tanh(delta/2))/2 using kTanh (no fexp, no division, no branches).
+            const float a = dect2::math::k1OverSqrt2f;
+            const float ax = std::fabs(xr), ay = std::fabs(xi);
+            const bool sw = ay > ax;
+            const float u = sw ? ay : ax, v = sw ? ax : ay;
+            const float d = ((1.f - a) * u - a * v) * (0.5f * invSg2);
+            const float t = ftanhTab(d);
+            const float er = (0.5f * (1.f + a)) + (0.5f * (1.f - a)) * t;
+            const float ei = (0.5f * a) * (1.f - t);
+            kdEma += (u * er + v * ei - kdEma) * (1.f / 512.f);
+            if ((++kdN & 15) == 0) kdGain = 1.f / std::max(0.3f, std::min(1.f, kdEma));
+            const float err = (v * er - u * ei) * kdGain;
+            return ((xr < 0) ^ (xi < 0) ^ sw) ? -err : err;
         } else {
             // the two nearest points carry the expectation (the third is more than e^-9 weaker at the noise levels where this detector is used)
             int i1, i2;
@@ -271,9 +394,10 @@ struct S2Rx::Impl {
             const cf32 c1 = constel[i1], c2 = constel[i2];
             const float d1 = (xr - c1.real()) * (xr - c1.real()) + (xi - c1.imag()) * (xi - c1.imag());
             const float d2 = (xr - c2.real()) * (xr - c2.real()) + (xi - c2.imag()) * (xi - c2.imag());
-            const float e = fexp(-(d2 - d1) * 0.5f * invSg2);       // weight of the second point against the first
-            const float iw = 1.f / (1.f + e);
-            er = (c1.real() + e * c2.real()) * iw; ei = (c1.imag() + e * c2.imag()) * iw;
+            const float t = ftanhTab((d2 - d1) * (0.25f * invSg2));
+            const float w1 = 0.5f * (1.f + t), w2 = 0.5f * (1.f - t);
+            er = w1 * c1.real() + w2 * c2.real();
+            ei = w1 * c1.imag() + w2 * c2.imag();
         }
         kdEma += (xr * er + xi * ei - kdEma) * (1.f / 512.f);
         if ((++kdN & 15) == 0) kdGain = 1.f / std::max(0.3f, std::min(1.f, kdEma));
@@ -586,9 +710,12 @@ struct S2Rx::Impl {
                 if (lastHeaderL > 0) omega += 0.6 * (double)psiFull / (double)lastHeaderL;
             }
         }
-        // a correction of the amplitude from what the header says (damped: the symbols are noisy)
+        // a correction of the amplitude from what the header says (damped in steady state: 90 symbols have ~2.4% RMS jitter)
         (void)rot;
-        if (g > 0.2f && g < 5.f) gain *= std::pow(g, 0.7f);
+        if (g > 0.2f && g < 5.f) {
+            const float alpha = (lastHeaderL > 0 && std::fabs(g - 1.f) < 0.15f) ? 0.15f : 0.7f;
+            gain *= std::pow(g, alpha);
+        }
         // the rest of the frame
         if (lastModcod >= 0 && mc != lastModcod) vcm = true;
         lastModcod = mc;
@@ -649,6 +776,10 @@ struct S2Rx::Impl {
             merEma = merEma == 0 ? mer : 0.7 * merEma + 0.3 * mer;
         }
         if (daN >= 90) { setNoise(0.5 * sg2 + 0.5 * sigma2); if (!dummy && !skip && !vl) soft = softWanted(); }
+        if (pil && !dummy && !skip && !vl && mod >= k8psk) {
+            if (pilEqCooldown > 0) pilEqCooldown--;
+            else if (pilEqCount >= (pilEqRounds < 3 ? 1500 : 6000)) solvePilotEq();
+        }
         {
             std::lock_guard<std::mutex> lk(statMu);
             st.framesSeen++;
@@ -668,7 +799,7 @@ struct S2Rx::Impl {
             deposit(std::move(r));
         } else {
             Job j;
-            j.seq = seqNext++; j.modcod = modcod; j.mod = mod; j.rate = rate; j.sh = sh;
+            j.seq = seqNext++; j.modcod = modcod; j.mod = mod; j.rate = rate; j.sh = sh; j.pil = pil;
             j.vlIdx = vl ? vlIdx : -1;
             j.syms = std::move(frameSyms); j.sigma2 = (float)sigma2; j.frameSyms = fs;
             frameSyms.clear();
@@ -952,9 +1083,105 @@ struct S2Rx::Impl {
         int dN = daN;
         uint64_t pN = phN;
         int pc = phCount, p = pos;
+        size_t fsLen = frameSyms.size();
+        if (frameSyms.capacity() < fsLen + cnt) frameSyms.reserve(fsLen + cnt);
+        frameSyms.resize(fsLen + cnt);
+        cf32* const fsPtr = frameSyms.data();
+        cf32* const crPtr = cellRing.data();
+        int cPos = cellPos;
+        uint64_t cCnt = cellCount;
         size_t k = 0;
-        for (; k < cnt; k++) {
+        const bool block8Ok = !dry && sg2 < 0.25f;
+        const bool apskPil = pilots && mod != kQpsk;
+#if defined(DVBS_AVX2_DOT)
+        const bool useAvx512 = dvbsCpuHasAvx512f();
+#endif
+        auto apply8 = [&](const cf32* zin8, const uint8_t* rp, cf32 phBase, cf32 r1, cf32 r2, cf32 r4, cf32* out8) {
+            const cf32 p0 = cf32(phBase.real() * ig, phBase.imag() * ig);
+            const cf32 p1 = cmul(p0, r1);
+            const cf32 p2 = cmul(p0, r2), p3 = cmul(p1, r2);
+            const cf32 p4 = cmul(p0, r4), p5 = cmul(p1, r4), p6 = cmul(p2, r4), p7 = cmul(p3, r4);
+            cf32 w[8];
+            w[0] = s2RotateByR(p0, (4 - (int)rp[0]) & 3);
+            w[1] = s2RotateByR(p1, (4 - (int)rp[1]) & 3);
+            w[2] = s2RotateByR(p2, (4 - (int)rp[2]) & 3);
+            w[3] = s2RotateByR(p3, (4 - (int)rp[3]) & 3);
+            w[4] = s2RotateByR(p4, (4 - (int)rp[4]) & 3);
+            w[5] = s2RotateByR(p5, (4 - (int)rp[5]) & 3);
+            w[6] = s2RotateByR(p6, (4 - (int)rp[6]) & 3);
+            w[7] = s2RotateByR(p7, (4 - (int)rp[7]) & 3);
+#if defined(DVBS_AVX2_DOT)
+            if (useAvx512) {
+                cmul8Avx512(reinterpret_cast<const float*>(zin8), reinterpret_cast<const float*>(w), reinterpret_cast<float*>(out8), inverted);
+                return;
+            }
+#endif
+            for (int m = 0; m < 8; m++) {
+                cf32 zv = zin8[m];
+                if (inverted) zv = cf32(zv.real(), -zv.imag());
+                out8[m] = cmul(zv, w[m]);
+            }
+        };
+        while (k < cnt) {
             if (pilots && per == 1475) break;
+            // Pipelined 8/16-symbol block for data symbols: breaks the per-symbol carrier-PLL serial chain
+            // and runs 8 complex multiplies in a single AVX-512 fmaddsub.
+            const size_t dataAvail = pilots ? (per < 1440 ? (size_t)(1440 - per) : 0) : (cnt - k);
+            if (block8Ok && apskPil && dataAvail >= 16 && (cnt - k) >= 16) {
+                const cf32 r1 = smallRot((float)om);
+                const cf32 r2 = cmul(r1, r1);
+                const cf32 r4 = cmul(r2, r2);
+                const cf32 r8 = cmul(r4, r4);
+                const uint8_t* rp = rnv + (p - 90);
+                cf32* const out16 = fsPtr + fsLen;
+                apply8(z + k, rp, phl, r1, r2, r4, out16);
+                apply8(z + k + 8, rp + 8, cmul(phl, r8), r1, r2, r4, out16 + 8);
+                fsLen += 16;
+                crPtr[cPos] = out16[0]; cPos = (cPos + 1) & 2047; cCnt++;
+                // Piloted 16APSK/32APSK: sample 2 of 16 symbols (8x fewer ddError calls) with 2x weight
+                // (1/4 data-loop gain so loop noise variance is lower than full-rate while 36-symbol pilots hold lock).
+                const float de0 = std::max(-0.5f, std::min(0.5f, ddError(out16[0])));
+                const float de8 = std::max(-0.5f, std::min(0.5f, ddError(out16[8])));
+                const float deSum = 2.0f * (de0 + de8);
+                const float kap = kpiD * deSum;
+                const float tot = 16.0f * (float)om + kap;
+                phl = cmul(phl, smallRot(tot));
+                th += (double)tot;
+                om += (double)(kiD * deSum);
+                pc += 16;
+                if ((pc & 31) < 16) phl /= std::abs(phl);
+                p += 16;
+                per += 16;
+                k += 16;
+                continue;
+            }
+            if (block8Ok && dataAvail >= 8 && (cnt - k) >= 8) {
+                const cf32 r1 = smallRot((float)om);
+                const cf32 r2 = cmul(r1, r1);
+                const cf32 r4 = cmul(r2, r2);
+                const uint8_t* rp = rnv + (p - 90);
+                cf32* const out8 = fsPtr + fsLen;
+                apply8(z + k, rp, phl, r1, r2, r4, out8);
+                fsLen += 8;
+                crPtr[cPos] = out8[0]; cPos = (cPos + 1) & 2047; cCnt++;
+                float deSum = 0.f;
+                if (apskPil) {
+                    deSum = 2.0f * std::max(-0.5f, std::min(0.5f, ddError(out8[0])));
+                } else {
+                    for (int m = 0; m < 8; m++) deSum += std::max(-0.5f, std::min(0.5f, ddError(out8[m])));
+                }
+                const float kap = kpiD * deSum;
+                const float tot = 8.0f * (float)om + kap;
+                phl = cmul(phl, smallRot(tot));
+                th += (double)tot;
+                om += (double)(kiD * deSum);
+                pc += 8;
+                if ((pc & 31) < 8) phl /= std::abs(phl);
+                p += 8;
+                if (pilots) per += 8;
+                k += 8;
+                continue;
+            }
             cf32 zin = z[k];
             if (inverted) zin = cf32(zin.real(), -zin.imag());
             const cf32 zs = s2RotateByR(cf32(zin.real() * ig, zin.imag() * ig), (4 - (int)rnv[p - 90]) & 3);
@@ -967,10 +1194,28 @@ struct S2Rx::Impl {
                 dErr += (double)(dr * dr + di * di); dN++;
                 pacc = cf32(pacc.real() + (x.real() * kPilot.real() + x.imag() * kPilot.imag()), pacc.imag() + (x.imag() * kPilot.real() - x.real() * kPilot.imag()));
                 pe2 += (double)err * err; pN++;
+                if (!dry && mod >= k8psk && pilEqCooldown == 0 && k >= (size_t)kEqHalf && k + (size_t)kEqHalf < cnt) {
+                    const cf32 d = s2RotateByR(kPilot, (int)rnv[p - 90] & 3);
+                    const cf32 gph(phl.real() * ig, phl.imag() * ig);
+                    std::complex<double> xv[kEqTaps];
+                    for (int m = 0; m < kEqTaps; m++) {
+                        cf32 zm = z[k + (size_t)m - (size_t)kEqHalf];
+                        if (inverted) zm = cf32(zm.real(), -zm.imag());
+                        const cf32 u = cmul(zm, gph);
+                        xv[m] = {(double)u.real(), (double)u.imag()};
+                    }
+                    const std::complex<double> dc((double)d.real(), (double)d.imag());
+                    for (int m = 0; m < kEqTaps; m++) {
+                        const std::complex<double> xc = std::conj(xv[m]);
+                        pilRxy[m] += xc * dc;
+                        for (int l = 0; l < kEqTaps; l++) pilRxx[m][l] += xc * xv[l];
+                    }
+                    pilEqCount++;
+                }
             } else {
                 err = ddError(x);
-                frameSyms.push_back(x);
-                if ((frameSyms.size() & 7) == 0) { cellRing[cellPos] = x; cellPos = (cellPos + 1) & 2047; cellCount++; }
+                fsPtr[fsLen++] = x;
+                if ((fsLen & 7) == 0) { crPtr[cPos] = x; cPos = (cPos + 1) & 2047; cCnt++; }
             }
             const float de = std::max(-0.5f, std::min(0.5f, err));
             const float kap = kpiD * de, k2 = kap * kap;
@@ -980,7 +1225,10 @@ struct S2Rx::Impl {
             if ((++pc & 31) == 0) phl /= std::abs(phl);
             p++;
             if (pilots) per++;
+            k++;
         }
+        frameSyms.resize(fsLen);
+        cellPos = cPos; cellCount = cCnt;
         ph = phl; pilotAcc = pacc; theta = th; omega = om; daErr = dErr; phErr2 = pe2;
         daN = dN; phN = pN; phCount = pc; pos = p;
         return k;
@@ -999,10 +1247,13 @@ struct S2Rx::Impl {
 
     // ------------------------------------------------------------------ decoder threads
     std::vector<std::thread> workers;
-    std::mutex qMu;
-    std::condition_variable qCv, spaceCv;
+    std::mutex qMu, gpuExecMu;
+    std::condition_variable qCv, collectCv, spaceCv;
     std::deque<Job> queue;
     bool stopFlag = false;
+    bool gpuCollecting = false;
+    bool gpuPreferHint = ComputeChoice::gpuPreferredAtStart();
+    int gpuActive = 0;
     size_t maxQueue = 6;
     std::mutex resMu;
     std::map<uint64_t, Result> results;
@@ -1011,14 +1262,17 @@ struct S2Rx::Impl {
     void startWorkers() {
         stopWorkers();
         stopFlag = false;
+        gpuCollecting = false;
+        gpuActive = 0;
+        gpuPreferHint = ComputeChoice::gpuPreferredAtStart();
         const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
-        const unsigned n = (unsigned)dect2::fecWorkers((int)std::max(1u, std::min(6u, hw > 2 ? hw - 2 : 1u)));
+        const unsigned n = (unsigned)dect2::fecWorkers((int)std::max(1u, std::min(12u, hw > 4 ? hw - 4 : (hw > 2 ? hw - 2 : 1u))));   // (PR: up to 12 for high-rate S2)
         for (unsigned i = 0; i < n; i++) workers.emplace_back(dect2::namedThread("onair-dvbs-w", [this] { workerLoop(); }));
-        maxQueue = 2 * n + 2;
+        maxQueue = std::max<size_t>(128, 4 * n);
     }
     void stopWorkers() {
         { std::lock_guard<std::mutex> lk(qMu); stopFlag = true; }
-        qCv.notify_all(); spaceCv.notify_all();
+        qCv.notify_all(); collectCv.notify_all(); spaceCv.notify_all();
         for (auto& t : workers) if (t.joinable()) t.join();
         workers.clear();
         queue.clear();
@@ -1036,15 +1290,29 @@ struct S2Rx::Impl {
             }
         }
         queue.push_back(std::move(j));
+        const bool collecting = gpuCollecting;
         lk.unlock();
-        qCv.notify_one();
+        if (collecting) collectCv.notify_one(); else qCv.notify_one();
     }
 
     ComputeChoice compute;
 
-    // The front half of a frame's work: phase refinement, demapper, bit deinterleaver. dl receives the LDPC input (nldpc values).
-    static bool prepareFrame(Job& j, const S2Dims& d, std::vector<float>& llr, float* dl) {
+    // The front half of a frame's work: per-frame RMS normalization (APSK), phase refinement, demapper, bit deinterleaver. dl receives the LDPC input (nldpc values).
+    bool prepareFrame(Job& j, const S2Dims& d, std::vector<float>& llr, float* dl) {
         if ((int)j.syms.size() != d.xfecSymbols) return false;
+        if (j.mod >= k16apsk) {
+            double psum = 0.0;
+            const cf32* sx = j.syms.data();
+            for (int k = 0; k < d.xfecSymbols; k++) psum += (double)sx[k].real() * sx[k].real() + (double)sx[k].imag() * sx[k].imag();
+            const double meanP = psum / (double)d.xfecSymbols;
+            const double targetP = 1.0 + 2.0 * (double)std::max(j.sigma2, 1e-4f);
+            if (meanP > 0.25 && meanP < 4.0) {
+                const float sc = std::max(0.5f, std::min(2.f, (float)std::sqrt(targetP / meanP)));
+                if (std::fabs(sc - 1.f) > 1e-4f) {
+                    for (int k = 0; k < d.xfecSymbols; k++) j.syms[(size_t)k] *= sc;
+                }
+            }
+        }
         llr.resize((size_t)d.xfecSymbols * (size_t)d.bitsPerSym);
         {
             // the phase error the carrier loop left, measured in blocks against decisions (block length from the noise level)
@@ -1058,8 +1326,8 @@ struct S2Rx::Impl {
     }
 
     // The back half: BCH, BBHEADER descrambling and the bit error estimate from a decoded code word
-    static void finishFrame(const Job& j, const S2Dims& d, const float* dl, const uint8_t* hard, bool ldpcOk, int iters, bool gpu, std::vector<uint8_t>& bb, Result& r) {
-        r.iters = iters; r.gpu = gpu;
+    void finishFrame(const Job& j, const S2Dims& d, const float* dl, const uint8_t* hard, bool ldpcOk, int iters, bool gpu, std::vector<uint8_t>& bb, Result& r) {
+        r.iters = iters; r.gpu = gpu; r.ldpcOk = ldpcOk;
         if (!ldpcOk) return;
         const int fixed = s2BchDecode(hard, j.rate, j.sh, bb);
         if (fixed < 0) return;
@@ -1095,22 +1363,58 @@ struct S2Rx::Impl {
         std::vector<float> llr, dlAll;
         std::vector<uint8_t> hard, bb, hardAll, okAll;
         std::vector<int> itAll;
-        constexpr size_t kBatch = 8;
+        constexpr size_t kBatch = 32;
         for (;;) {
             std::vector<Job> jobs;
-            bool gpu = false, probe = false;
+            bool gpu = false, probe = false, gpuOverflow = false, countedGpu = false;
+            size_t qDepth = 0;
             {
                 std::unique_lock<std::mutex> lk(qMu);
-                qCv.wait(lk, [&] { return !queue.empty() || stopFlag; });
+                qCv.wait(lk, [&] { return stopFlag || (!queue.empty() && !gpuCollecting && (!gpuPreferHint || gpuActive < 2)); });
                 if (stopFlag && queue.empty()) return;
+                if (queue.empty()) continue;
                 jobs.push_back(std::move(queue.front()));
                 queue.pop_front();
                 gpu = compute.pickGpu(&probe);
-                // frames of the same MODCOD that are already waiting go to the GPU together: one call decodes them all
-                while (gpu && jobs[0].vlIdx < 0 && jobs.size() < kBatch && !queue.empty() && queue.front().vlIdx < 0 && queue.front().mod == jobs[0].mod && queue.front().rate == jobs[0].rate && queue.front().sh == jobs[0].sh) {
-                    jobs.push_back(std::move(queue.front()));
-                    queue.pop_front();
+                if (!probe) {
+                    const bool prev = gpuPreferHint;
+                    gpuPreferHint = gpu;
+                    if (prev && !gpu) qCv.notify_all();
                 }
+                // Hybrid CPU+GPU overflow: when CPU workers fall behind on a live stream (queue >= 24) and the GPU is idle,
+                // peel off a ready 24..32-frame batch to the GPU in parallel without stalling CPU siblings.
+                if (!gpu && !o.blocking_.load() && jobs[0].vlIdx < 0 && gpuActive == 0 && queue.size() >= 23 &&
+                    compute.mode.load() == 2 && compute.autoAllowed.load() && ComputeChoice::gpuUsable()) {
+                    gpu = true;
+                    gpuOverflow = true;
+                }
+                // Only one worker collects a GPU batch at a time so siblings don't steal frames and starve the GPU.
+                // Never block CPU siblings during a rare GPU probe (probe == true) or a hybrid overflow batch.
+                if (gpu && jobs[0].vlIdx < 0) {
+                    gpuActive++;
+                    countedGpu = true;
+                    if (!probe && !gpuOverflow && !o.blocking_.load() && !stopFlag) {
+                        gpuCollecting = true;
+                        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(10);
+                        for (;;) {
+                            while (jobs.size() < kBatch && !queue.empty() && queue.front().vlIdx < 0 && queue.front().mod == jobs[0].mod && queue.front().rate == jobs[0].rate && queue.front().sh == jobs[0].sh) {
+                                jobs.push_back(std::move(queue.front()));
+                                queue.pop_front();
+                            }
+                            if (jobs.size() >= kBatch || !queue.empty()) break;
+                            bool stopNow = false;
+                            if (!collectCv.wait_until(lk, deadline, [&] { stopNow = stopFlag; return !queue.empty() || stopNow; }) || stopNow) break;
+                        }
+                        gpuCollecting = false;
+                        if (!queue.empty()) qCv.notify_one();
+                    } else {
+                        while (jobs.size() < kBatch && !queue.empty() && queue.front().vlIdx < 0 && queue.front().mod == jobs[0].mod && queue.front().rate == jobs[0].rate && queue.front().sh == jobs[0].sh) {
+                            jobs.push_back(std::move(queue.front()));
+                            queue.pop_front();
+                        }
+                    }
+                }
+                qDepth = queue.size();
             }
             spaceCv.notify_all();
             if (jobs[0].vlIdx >= 0) { processVl(jobs[0], llr, bb); continue; }
@@ -1130,9 +1434,17 @@ struct S2Rx::Impl {
             if (gpu) {
                 // unusable frames (wrong symbol count) are decoded as zeros and ignored
                 hardAll.resize(nb * (size_t)d.nldpc); okAll.assign(nb, 0); itAll.assign(nb, 0);
+                // Measure GPU decode inside gpuExecMu so mutex contention never inflates ComputeChoice's GPU latency estimate.
+                std::lock_guard<std::mutex> glk(gpuExecMu);
                 const auto t0 = std::chrono::steady_clock::now();
-                gpuDone = GpuLdpc::instance().decode(code, dlAll.data(), (int)nb, 50, hardAll.data(), okAll.data(), itAll.data(), alpha, true);
-                if (gpuDone) compute.report(true, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / (double)nb);
+                const int gpuMaxIt = gpuOverflow ? 30 : 50;
+                gpuDone = GpuLdpc::instance().decode(code, dlAll.data(), (int)nb, gpuMaxIt, hardAll.data(), okAll.data(), itAll.data(), alpha, true);
+                if (gpuDone && !gpuOverflow) compute.report(true, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / (double)nb);
+            }
+            if (countedGpu) {
+                std::lock_guard<std::mutex> lk(qMu);
+                gpuActive--;
+                qCv.notify_one();
             }
             for (size_t i = 0; i < nb; i++) {
                 if (!usable[i]) { deposit(std::move(res[i])); continue; }
@@ -1141,17 +1453,23 @@ struct S2Rx::Impl {
                 int iters = 0;
                 bool ok = false, onGpu = false;
                 const uint8_t* hp = nullptr;
-                if (gpuDone && okAll[i]) { ok = true; onGpu = true; iters = itAll[i]; hp = hardAll.data() + i * (size_t)d.nldpc; }
+                if (gpuDone) { ok = okAll[i] != 0; onGpu = true; iters = itAll[i]; hp = hardAll.data() + i * (size_t)d.nldpc; }
                 else {
-                    // the CPU decoder: the chosen path, or the answer for a frame the GPU could not decode (it uses the same code with the right scaling)
+                    // the CPU decoder: the chosen path (or fallback if the GPU call failed to run)
                     dlv.assign(dl, dl + d.nldpc);
                     const auto t0 = std::chrono::steady_clock::now();
-                    // the high code rates converge in a few iterations, where the 8-bit decoder is about twice as fast; the low rates need as many iterations
-                    // again with it, so they keep the float one. Both with the two-minimum correction (the LLRs are in their true scale: s2Demap with
-                    // the noise measured on the known symbols). 32APSK and up keep the float decoder: their bits differ so much in reliability
-                    // that the 8-bit range (scaled to the mean) clips the weak ones, which cost 0.1 dB at 32APSK 4/5
-                    ok = s2RateValue(j0.rate) >= 0.7 && j0.mod <= k16apsk ? code.decodeFast8(dlv, 50, hard, &iters, alpha, true) : code.decodeFast(dlv, 50, hard, &iters, alpha, true);
-                    if (!gpuDone) compute.report(false, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                    const bool blocking = o.blocking_.load();
+                    const int maxIt = blocking ? 50 : (qDepth >= 16 ? 25 : 50);
+                    // the medium/high code rates (2/3 and up) converge in a few iterations, where the 8-bit decoder is ~4x faster; fall back
+                    // to the float decoder on marginal frames whenever the live queue has headroom (qDepth < 16).
+                    if (s2RateValue(j0.rate) >= 0.65 && j0.mod <= k16apsk) {
+                        ok = code.decodeFast8(dlv, maxIt, hard, &iters, alpha, true);
+                        if (ok && iters > maxIt) res[i].f32Saved = true;
+                    } else {
+                        ok = code.decodeFast(dlv, maxIt, hard, &iters, alpha, true);
+                    }
+                    // Report effective parallel CPU time per frame (single-thread time / worker count) so Auto compares total throughput fairly against GPU.
+                    compute.report(false, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / (double)std::max<size_t>(1, workers.size()));
                     hp = hard.data();
                 }
                 finishFrame(jobs[i], d, dl, hp, ok, iters, onGpu, bb, res[i]);
@@ -1167,7 +1485,7 @@ struct S2Rx::Impl {
     uint8_t prevCrc = 0;
     bool havePrevCrc = false;
     double pendingSyms = 0;
-    int isiFirst = -1;
+    int isiFirst = -1, isiLastSel = -1;
     std::vector<uint8_t> outPk;
     bool roLow = false;
     static constexpr int kRelocks = 3;
@@ -1196,6 +1514,8 @@ struct S2Rx::Impl {
         outPk.clear();
     }
 
+    uint64_t ldpcFailCnt = 0, f32SavedCnt = 0;
+
     void processResult(const Result& r) {
         pendingSyms += r.frameSyms;
         statSyms += r.frameSyms;
@@ -1206,24 +1526,38 @@ struct S2Rx::Impl {
         }
         if (r.dummy) return;
         bool relock = false;
+        std::string fecLog;
         {
             std::lock_guard<std::mutex> lk(statMu);
             if (r.dropped) { st.fecBad++; st.dropped++; st.consecutiveBad++; }
             else if (r.ok) {
                 st.fecOk++; st.consecutiveBad = 0;
                 relockLeft = kRelocks;
+                if (r.f32Saved) f32SavedCnt++;
                 st.ldpcIterAvg = st.ldpcIterAvg == 0 ? r.iters : 0.9 * st.ldpcIterAvg + 0.1 * r.iters;
                 st.ldpcOnGpu = r.gpu; if (r.gpu) st.ldpcGpuFrames++;
                 if (r.berPre >= 0) st.berPre = st.berPre < 0 ? r.berPre : 0.9 * st.berPre + 0.1 * r.berPre;
             } else {
                 st.fecBad++; st.consecutiveBad++; st.bchBad++;
+                if (!r.ldpcOk) ldpcFailCnt++;
                 // The headers are read but not one frame has decoded since the lock: the carrier frequency the acquisition chose may be a whole
                 // number of cycles per frame off (the headers cannot tell), which no later frame would correct. Search again, a few times
                 // (a signal below the threshold of its MODCOD keeps its MER and constellation display between the tries).
                 // 16 frames: near the threshold the first few frames after a good lock fail while the loops settle, and a search then costs more
                 if (st.fecOk == 0 && st.consecutiveBad >= 16 && relockLeft > 0) { relockLeft--; relock = true; }
             }
+            const uint64_t tot = st.fecOk + st.fecBad;
+            if (tot > 0 && (tot % 10000) == 0) {
+                char buf[200];
+                std::snprintf(buf, sizeof(buf), "DVB-S2 FEC: ok=%llu bad=%llu (drop=%llu bch=%llu ldpc=%llu f32=%llu) gpu=%d iter=%.1f mer=%.1f",
+                              (unsigned long long)st.fecOk, (unsigned long long)st.fecBad,
+                              (unsigned long long)st.dropped, (unsigned long long)st.bchBad,
+                              (unsigned long long)ldpcFailCnt, (unsigned long long)f32SavedCnt,
+                              (int)st.ldpcOnGpu, st.ldpcIterAvg, st.merDb);
+                fecLog = buf;
+            }
         }
+        if (!fecLog.empty()) log(fecLog);
         if (relock && o.tracking_.load()) {
             log("DVB-S2: headers locked but no frame decoded: searching for the carrier again");
             o.lost_ = true; o.tracking_ = false;
@@ -1264,10 +1598,9 @@ struct S2Rx::Impl {
             return;
         }
         if (!h.sis) {
-            const int want = o.isiSel_.load() >= 0 ? o.isiSel_.load() : isiFirst;
             if (isiFirst < 0 && o.isiSel_.load() < 0) isiFirst = h.isi;
             const int sel = o.isiSel_.load() >= 0 ? o.isiSel_.load() : isiFirst;
-            (void)want;
+            if (sel != isiLastSel) { isiLastSel = sel; haveCarry = false; carry.clear(); havePrevCrc = false; }
             { std::lock_guard<std::mutex> lk(statMu); st.isi = sel; }
             if (h.isi != sel) { std::lock_guard<std::mutex> lk(statMu); st.otherIsi++; return; }
         } else { std::lock_guard<std::mutex> lk(statMu); st.isi = -1; }
@@ -1332,15 +1665,16 @@ void S2Rx::start(const S2HuntResult& h, const cf32* win, size_t n) {
     stop();
     I.startWorkers();
     I.roLow = false;
-    I.carry.clear(); I.haveCarry = false; I.havePrevCrc = false; I.pendingSyms = 0; I.isiFirst = -1;
+    I.carry.clear(); I.haveCarry = false; I.havePrevCrc = false; I.pendingSyms = 0; I.isiFirst = -1; I.isiLastSel = -1;
     I.seqNext = 0; I.nextOut = 0; I.results.clear();
+    I.resetPilotEq();
     inverted_ = h.inverted;
     lost_ = false;
     tracking_ = true;
     // up to four seconds of symbols may wait for the thread at 1 Msym/s, a few frames at the highest rates; a recording waits instead of dropping
     // blocking (a file): a short queue, so the front end cannot run seconds ahead; the symbols queued when sync is lost are thrown away,
     // and how many that were depended on the thread scheduling
-    I.th.start([&I](const cf32* z, size_t m) { I.feedBlock(z, m); }, blocking_.load() ? 1u << 16 : 1u << 22, blocking_.load());
+    I.th.start([&I](const cf32* z, size_t m) { I.feedBlock(z, m); }, blocking_.load() ? 1u << 16 : 1u << 23, blocking_.load());
     std::vector<cf32> copy(win, win + n);
     I.th.post([this, &I, h, copy = std::move(copy)]() {
         const size_t m = copy.size();
@@ -1369,10 +1703,16 @@ void S2Rx::stop() {
     tracking_ = false;                            // symbols still queued are skipped
     I.th.stop();
     if (!I.workers.empty()) {
-        // let the frames in the queue finish
-        for (int i = 0; i < 200; i++) {
-            { std::lock_guard<std::mutex> lk(I.qMu); if (I.queue.empty()) break; }
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        if (blocking_.load()) {
+            // let the frames in the queue finish for file playback and tests
+            for (int i = 0; i < 200; i++) {
+                { std::lock_guard<std::mutex> lk(I.qMu); if (I.queue.empty()) break; }
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+        } else {
+            // live stream: drop stale queued frames immediately so onair-receiver never stalls
+            std::lock_guard<std::mutex> lk(I.qMu);
+            I.queue.clear();
         }
         I.stopWorkers();
     }
@@ -1383,6 +1723,14 @@ void S2Rx::setComputeMode(int m) { p_->compute.mode = m; }
 
 S2Stats S2Rx::stats() const { std::lock_guard<std::mutex> lk(p_->statMu); return p_->st; }
 void S2Rx::cells(std::vector<cf32>& out) const { std::lock_guard<std::mutex> lk(p_->statMu); out = p_->cellSnap; }
+
+bool S2Rx::takePilotEqUpdate(float wr[9], float wi[9]) {
+    std::lock_guard<std::mutex> lk(p_->pilEqMu);
+    if (!p_->pilEqReady) return false;
+    for (int i = 0; i < 9; i++) { wr[i] = p_->pilWPreR[i]; wi[i] = p_->pilWPreI[i]; }
+    p_->pilEqReady = false;
+    return true;
+}
 double S2Rx::phaseRms() const { std::lock_guard<std::mutex> lk(p_->statMu); return p_->phaseSnap; }
 bool S2Rx::carrierLocked() const { std::lock_guard<std::mutex> lk(p_->statMu); return p_->lockSnap; }
 

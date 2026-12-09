@@ -33,6 +33,7 @@ public:
     float snrDb() const { return snrDb_; }                  // from the moments of the amplitude (works without a carrier lock)
 private:
     void processReference(const cf32* z, size_t n, cf32* out);   // the loop one symbol at a time with libm
+    void processAvx2(const cf32* z, size_t n, cf32* out);
     double theta_ = 0, omega_ = 0, kp_ = 0, ki_ = 0;
     float lock_ = 0, snrDb_ = 0;
     float sigma2_ = 0.1f, amp_ = dect2::math::k1OverSqrt2f;

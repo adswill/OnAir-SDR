@@ -379,7 +379,8 @@ struct DvbsReceiver::Impl {
                 rs = rc;
             }
         }
-        if (!carrier || rs < wideMinSymbolRate(fs) * (manual > 0 ? 0.0 : 1.0) || rs > dvbsMaxSymbolRate(fs, 0.35) * 1.02) {
+        const double maxRs = dvbsMaxSymbolRate(fs, rollHint.load() > 0 ? rollHint.load() : 0.05) * 1.02;
+        if (!carrier || rs < wideMinSymbolRate(fs) * (manual > 0 ? 0.0 : 1.0) || rs > maxRs) {
             if ((!carrier || manual <= 0 || manual < wideMinSymbolRate(fs)) && searchNarrow()) return;
             spec.reset();
             searchTries++;
@@ -404,7 +405,8 @@ struct DvbsReceiver::Impl {
                 rs = rc;
             }
         }
-        if ((manual <= 0 && rs < dvbsMinAutoSymbolRate(fs)) || rs > dvbsMaxSymbolRate(fs, 0.35) * 1.02) return false;
+        const double maxRs = dvbsMaxSymbolRate(fs, rollHint.load() > 0 ? rollHint.load() : 0.05) * 1.02;
+        if ((manual <= 0 && rs < dvbsMinAutoSymbolRate(fs)) || rs > maxRs) return false;
         specRes = r;
         startFront(r, rs);
         return true;
@@ -418,7 +420,9 @@ struct DvbsReceiver::Impl {
         DvbsFront::Config c;
         c.fs = fs; c.symbolRate = rs; c.centerHz = r.centerHz; c.rollOff = roll;
         front.configure(c);
-        front.timer().setLoop(0.02, 0.707);
+        front.setEqualizerEnabled(true);
+        front.setThreaded(!blocking.load() && rs >= 12e6);
+        front.setTimingLoop(0.02, 0.707);
         rsUsed = rs; rollUsed = roll;
         symTotal = 0; timingNarrow = false; recentred = false;
         huntBuf.clear(); huntSinceTry = 0;
@@ -442,7 +446,7 @@ struct DvbsReceiver::Impl {
     void runFront(const cf32* x, size_t n) {
         sym.clear();
         front.process(x, n, sym);
-        if (!sym.empty() && (mode == kHunt || mode == kS2 || mode == kS1) && stdHint.load() != 1) {   // DVB-S (kS1) keeps passing through it: the stream the hunt saw continues without a gap
+        if (!sym.empty() && !sfStrip.passthrough() && (mode == kHunt || mode == kS2 || mode == kS1) && stdHint.load() != 1) {   // DVB-S (kS1) keeps passing through it: the stream the hunt saw continues without a gap
             sfOut.clear(); sfStrip.push(sym.data(), sym.size(), sfOut); sym.swap(sfOut);
             // the super-frame grid was found (or its pilots) while the frames were being followed: their symbols were not taken out until now, so the receiver starts again
             const bool lk = sfStrip.view().carriesPlframes(), pl = sfPilotsNow();
@@ -456,7 +460,7 @@ struct DvbsReceiver::Impl {
         }
         symTotal += sym.size();
         rateNow = front.symbolRateNow();
-        if (!timingNarrow && symTotal > 40000) { front.timer().setLoop(0.004, 0.707); timingNarrow = true; }
+        if (!timingNarrow && symTotal > 40000) { front.setTimingLoop(0.004, 0.707); timingNarrow = true; }
         if (!recentred && symTotal > 200000) { front.recentre(); recentred = true; }
         switch (mode) {
         case kHunt: huntPush(); break;
@@ -504,7 +508,7 @@ struct DvbsReceiver::Impl {
                 DvbsFront::Config c = front.config();
                 c.symbolRate = rsNominal * (1.0 + f);
                 front.configure(c);
-                front.timer().setLoop(0.02, 0.707);
+                front.setTimingLoop(0.02, 0.707);
                 rsUsed = c.symbolRate;
                 symTotal = 0; timingNarrow = false; recentred = false;
                 huntBuf.clear(); huntSinceTry = 0;
@@ -550,22 +554,61 @@ struct DvbsReceiver::Impl {
         });
         s2.setLogCallback([this](const std::string& m) { log(m); });
         s2.start(h, w, n);
-        front.timer().setLoop(0.001, 0.707);       // the frames carry the timing now: a narrow loop wanders less
+        int mod = 0, rate = 0;
+        const bool haveMod = h.modcod != 0 && s2ModcodSplit(h.modcod, mod, rate);
+        front.setTimingLoop(0.001, 0.707, haveMod && mod != kQpsk);  // narrow locked loop; 1-in-2 TED for 8PSK/16APSK/32APSK
+        front.setEqualizerEnabled(true);
+        front.unfreezeEqualizer();
         s2Symbols = 0;
+        pilEqUpdates = 0;
         mode = kS2;
-        int mod, rate;
-        if (h.modcod != 0 && s2ModcodSplit(h.modcod, mod, rate))
+        if (haveMod)
             log(std::string(s2ModcodIsS2x(h.modcod) ? "DVB-S2X, " : "DVB-S2, ") + s2ModNameFor(mod, rate) + " " + s2RateName(rate) + (h.shortFrame ? " short" : "") +
                 (h.pilots ? " pilots" : "") + (h.inverted ? ", spectrum inverted" : ""));
         else log("DVB-S2, dummy frames");
         return true;
     }
 
+    int pilEqUpdates = 0;
+
     void s2Push() {
         s2Symbols += sym.size();
         s2.push(sym.data(), sym.size());
+        float wpr[CmaEqualizer::kTaps], wpi[CmaEqualizer::kTaps];
+        if (s2.takePilotEqUpdate(wpr, wpi)) {
+            constexpr int K = CmaEqualizer::kTaps;
+            constexpr int H = CmaEqualizer::kHalf;
+            float wcr[K], wci[K];
+            front.getEqualizerTaps(wcr, wci);
+            float wnr[K]{}, wni[K]{};
+            for (int a = 0; a < K; a++) {
+                for (int b = 0; b < K; b++) {
+                    const int c = a + b - H;
+                    if (c < 0 || c >= K) continue;
+                    wnr[c] += wcr[a] * wpr[b] - wci[a] * wpi[b];
+                    wni[c] += wcr[a] * wpi[b] + wci[a] * wpr[b];
+                }
+            }
+            float energy = 0.f;
+            for (int i = 0; i < K; i++) energy += wnr[i] * wnr[i] + wni[i] * wni[i];
+            if (energy > 1e-4f) {
+                const float invE = 1.f / std::sqrt(energy);
+                for (int i = 0; i < K; i++) { wnr[i] *= invE; wni[i] *= invE; }
+                front.setEqualizerTaps(wnr, wni, true);
+                pilEqUpdates++;
+                if (pilEqUpdates <= 3) {
+                    float cMag = std::hypot(wnr[H], wni[H]);
+                    float offMax = 0.f;
+                    for (int i = 0; i < K; i++) if (i != H) offMax = std::max(offMax, std::hypot(wnr[i], wni[i]));
+                    char buf[96];
+                    std::snprintf(buf, sizeof(buf), "DVB-S2: pilot-MMSE eq #%d (center=%.3f offMax=%.3f)", pilEqUpdates, (double)cMag, (double)offMax);
+                    log(buf);
+                }
+            }
+        }
         if (s2.lost()) {
             s2.stop();
+            front.unfreezeEqualizer();
             tsLockFlag = false;
             mode = kHunt; huntBuf.clear(); huntSinceTry = 0;
         }
@@ -775,7 +818,7 @@ struct DvbsReceiver::Impl {
         t.rollOff = (float)rollUsed;
         t.rollOffSource = rollSource;
         t.lockSpectrum = mode != kSearch;
-        t.lockTiming = mode != kSearch && timingNarrow && front.timer().errorRms() > 0 && front.timer().errorRms() < 0.6f;
+        t.lockTiming = mode != kSearch && timingNarrow && front.timingErrorRms() > 0 && front.timingErrorRms() < 0.6f;
         t.psdDb = psdDb;
         t.psdSpanHz = fs;
         t.carrierLoHz = specRes.valid ? specRes.edgeLoHz : 0;
@@ -940,7 +983,7 @@ void DvbsReceiver::selectCarrier(bool on, double offsetHz) {
 void DvbsReceiver::setSymbolRate(double hz) { if (hz != p_->manualRs.load()) { p_->manualRs = hz; p_->restartReq = true; } }
 void DvbsReceiver::setStandardHint(int s) { if (s != p_->stdHint.load()) { p_->stdHint = s; p_->restartReq = true; } }
 void DvbsReceiver::setRollOff(double r) { if (r != p_->rollHint.load()) { p_->rollHint = r; p_->restartReq = true; } }
-void DvbsReceiver::setIsi(int isi) { p_->isiSel = isi; }
+void DvbsReceiver::setIsi(int isi) { p_->isiSel = isi; p_->s2.setIsi(isi); }
 void DvbsReceiver::setIpPcap(const std::string& path) {
     std::lock_guard<std::mutex> lk(p_->ipMu);
     p_->ipSink.pcap.close();
@@ -1003,13 +1046,17 @@ void DvbsReceiver::feed(const cf32* x, size_t n) {
         I.seq = keep;
     }
     // a NaN or infinite sample (a broken file) would stay in the AGC power of the symbol timer, whose loop then runs away and reads outside its
-    // buffer: such samples count as silence
-    for (size_t i = 0; i < n; i++) {
-        if (std::isfinite(x[i].real() + x[i].imag())) continue;
-        I.clean.assign(x, x + n);
-        for (cf32& v : I.clean) if (!std::isfinite(v.real() + v.imag())) v = cf32(0, 0);
-        x = I.clean.data();
-        break;
+    // buffer: such samples count as silence. Check raw exponent bits in a branchless auto-vectorizable loop.
+    {
+        const uint32_t* raw = reinterpret_cast<const uint32_t*>(x);
+        const size_t nf = n * 2;
+        uint32_t bad = 0;
+        for (size_t i = 0; i < nf; i++) bad |= ((raw[i] & 0x7F800000u) == 0x7F800000u);
+        if (bad) {
+            I.clean.assign(x, x + n);
+            for (cf32& v : I.clean) if (!std::isfinite(v.real() + v.imag())) v = cf32(0, 0);
+            x = I.clean.data();
+        }
     }
     I.inputCount += n;
     I.spec.push(x, n);

@@ -1,5 +1,6 @@
 // DVB-S receive chain, see dvbs_s1.h.
 #include "dvbs_s1.h"
+#include "dect2/fec/fec_proto.h"
 #include <algorithm>
 #include <cmath>
 #include <chrono>
@@ -76,7 +77,10 @@ S1Hypothesis s1Search(const cf32* y, size_t n, int rateHint) {
     double mean = 0;
     for (size_t i = 0; i < n; i++) mean += std::fabs(y[i].real()) + std::fabs(y[i].imag());
     mean /= (2.0 * n);
-    const float scale = (float)std::min(40.0, 22.0 / std::max(1e-6, mean));
+    const bool fast8 = fecp::viterbi8x2Available();
+    const float scale = fast8 ? (float)std::min(40.0 * 14.0 / 22.0, 14.0 / std::max(1e-6, mean))
+                              : (float)std::min(40.0, 22.0 / std::max(1e-6, mean));
+    const int limit = fast8 ? fecp::kViterbi8Max : 127;
     for (int v = 0; v < 4; v++) {
         llr[v].resize(2 * n);
         for (size_t i = 0; i < n; i++) { const cf32 u = s1Variant(y[i], v); llr[v][2 * i] = u.real(); llr[v][2 * i + 1] = u.imag(); }
@@ -90,8 +94,8 @@ S1Hypothesis s1Search(const cf32* y, size_t n, int rateHint) {
             for (int o = 0; o < kSymPer[r]; o++) {
                 int drop, phase;
                 alignStart(r, (2 * o) % kBits[r], drop, phase);
-                dvbt::Viterbi::depuncture(llr[v].data() + drop, llr[v].size() - drop, r, phase, soft, scale);
-                dvbt::Viterbi::decode(soft, bits, 1, nullptr);
+                dvbt::Viterbi::depuncture(llr[v].data() + drop, llr[v].size() - drop, r, phase, soft, scale, limit);
+                dvbt::Viterbi::decode(soft, bits, 2, nullptr, fast8);
                 int off, pos, blocks;
                 bool inv;
                 const int hits = s1FindSync(bits, off, pos, inv, blocks);
@@ -110,7 +114,7 @@ S1Hypothesis s1Search(const cf32* y, size_t n, int rateHint) {
 
 // ============================================================================ streaming decoder
 void S1Decoder::reset() {
-    started_ = false; syncLocked_ = false; inverted_ = false;
+    started_ = false; syncLocked_ = false; inverted_ = false; carryFast8_ = false;
     llr_.clear(); carry_.clear(); bits_.clear(); aligned_.clear(); after_.clear(); out_.clear(); held_.clear();
     first_ = true; skip_ = 0; phase_ = 0;
     deint_ = dvbt::ConvInterleaver(true);
@@ -139,8 +143,10 @@ void S1Decoder::push(const cf32* y, size_t n) {
         llr_[base + 2 * i + 1] = u.imag();
     }
     symbols += n;
-    // the GPU decodes a window of 64 of the usual windows in one call (about a million steps, 64 chunks run side by side; the chunks inside are the same)
-    if (llr_.size() >= (gpuWindow_ ? 64u * 32768u : 32768u)) process();
+    // the GPU decodes a window of 64 of the usual windows in one call (about a million steps, 64 chunks run side by side; the chunks inside are the same).
+    // Once synced on the CPU, batch 8 windows (262144 LLRs, ~4.8 ms at 27.5 Msym/s) so the multi-threaded 8-bit Viterbi has several chunk pairs per call.
+    const size_t threshold = gpuWindow_ ? 64u * 32768u : (syncLocked_ ? 8u * 32768u : 32768u);
+    if (llr_.size() >= threshold) process();
 }
 
 void S1Decoder::process() {
@@ -165,16 +171,28 @@ void S1Decoder::process() {
         }
     }
     mean /= (double)m;
-    const float scale = (float)std::min(40.0, 22.0 / std::max(1e-6, mean));
-    std::vector<int8_t> soft;
-    dvbt::Viterbi::depuncture(llr_.data(), m, h_.rate, phase_, soft, scale);
-    llr_.erase(llr_.begin(), llr_.begin() + (std::ptrdiff_t)m);
+    const bool fast8 = !gpuWindow_ && fecp::viterbi8x2Available();
+    const float scale = fast8 ? (float)std::min(40.0 * 14.0 / 22.0, 14.0 / std::max(1e-6, mean))
+                              : (float)std::min(40.0, 22.0 / std::max(1e-6, mean));
+    const int limit = fast8 ? fecp::kViterbi8Max : 127;
+    if (!carry_.empty() && carryFast8_ != fast8) {
+        const float ratio = fast8 ? (14.f / 22.f) : (22.f / 14.f);
+        for (int8_t& v : carry_) {
+            const int q = (int)std::lrint((float)v * ratio);
+            v = (int8_t)std::max(-limit, std::min(limit, q));
+        }
+    }
+    carryFast8_ = fast8;
+    static thread_local std::vector<int8_t> soft, window;
+    static thread_local std::vector<uint8_t> dec;
+    dvbt::Viterbi::depuncture(llr_.data(), m, h_.rate, phase_, soft, scale, limit);
+    if (m == llr_.size()) llr_.clear();
+    else llr_.erase(llr_.begin(), llr_.begin() + (std::ptrdiff_t)m);
     // decode in windows with a history: the first and last L steps of a window are not reliable
     const size_t L = 192;
-    std::vector<int8_t> window = carry_;
+    window.assign(carry_.begin(), carry_.end());
     window.insert(window.end(), soft.begin(), soft.end());
     const size_t steps = window.size() / 2;
-    std::vector<uint8_t> dec;
     long metric = 0;
     bool done = false;
     const auto t0 = std::chrono::steady_clock::now();
@@ -183,7 +201,7 @@ void S1Decoder::process() {
         compute_->report(true, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / (double)std::max<size_t>(1, steps));
     }
     if (!done) {
-        dvbt::Viterbi::decode(window, dec, 1, &metric);
+        dvbt::Viterbi::decode(window, dec, 4, &metric, fast8);
         if (compute_) compute_->report(false, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / (double)std::max<size_t>(1, steps));
     }
     lastGpu_ = done;
@@ -205,7 +223,8 @@ void S1Decoder::process() {
     if (!syncLocked_) return;
     const size_t nb = bits_.size() / 8 / 12 * 12;
     if (!nb) return;
-    std::vector<uint8_t> by(nb), di(nb);
+    static thread_local std::vector<uint8_t> by, di;
+    by.resize(nb); di.resize(nb);
     for (size_t i = 0; i < nb; i++) { uint64_t x; memcpy(&x, &bits_[8 * i], 8); by[i] = (uint8_t)(((x & 0x0101010101010101ull) * 0x8040201008040201ull) >> 56); }   // little-endian host
     bits_.erase(bits_.begin(), bits_.begin() + (std::ptrdiff_t)(nb * 8));
     if (inverted_) for (auto& b : by) b = (uint8_t)~b;

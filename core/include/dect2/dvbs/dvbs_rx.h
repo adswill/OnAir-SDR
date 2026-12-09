@@ -38,7 +38,7 @@ public:
     void setCidSearch(bool on);                          // look for the DVB-CID signal under the carrier (costs processing; off by default)
     void selectCarrier(bool on, double offsetHz);        // wide inputs with several carriers: work on the one nearest this offset (off: the one nearest the centre)
     void setIsi(int isi);                                // DVB-S2 multiple input streams: the stream to decode, -1 the first one seen
-    void setPlScrambling(int n);                         // DVB-S2 physical layer scrambling code, -1 = 0 (the default for broadcast)
+    void setPlScrambling(int n);                         // DVB-S2 physical layer scrambling code, -1 = auto (detects from pilots, defaults to 0)
     void setComputeMode(int mode);                       // 0 CPU, 1 GPU, 2 auto: where LDPC (DVB-S2) and Viterbi (DVB-S) run; the output is the same
     void setBlocking(bool blocking);                     // recordings: wait for the decoder threads instead of dropping frames when behind
     // IP data (GSE here; MPE and ULE through feedTs): the PCAP file to write every IP packet to ("" off), and a restart of the statistics

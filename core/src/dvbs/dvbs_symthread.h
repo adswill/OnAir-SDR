@@ -2,6 +2,7 @@
 // engine's analysis thread and hands its symbols to one of these, so that the carrier loop and the frame logic (DVB-S2) or the Viterbi decoder (DVB-S)
 // do not have to fit into the same core as the front end. Internal.
 #pragma once
+#include "dect2/common/platform.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/ring.h"
 #include <atomic>
@@ -106,6 +107,7 @@ private:
         std::function<void()> cmd;
     };
     void loop() {
+        dect2::setThreadPriority(dect2::ThreadPriority::High);
         for (;;) {
             Item it;
             {
