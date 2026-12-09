@@ -24,22 +24,11 @@ bool signalInBox(double, double cfoHz, double boxHz, double signalBwHz) {
     return d <= boxHz / 2 + 1e-9;
 }
 
-Box ghostBox(double hz, double stepHz, double boxHz) {
-    const double c = roundToStep(hz, stepHz);
+Box ghostBox(double hz, double boxHz) {
+    const double c = exactHz(hz);
     return {c - boxHz / 2, c + boxHz / 2, c};
 }
 
-double roundToStep(double hz, double stepHz) { return stepHz > 0 ? std::round(hz / stepHz) * stepHz : hz; }
-
-double snapToPeak(const std::vector<float>& spec, double centreHz, double spanHz, double hz, double halfRangeHz) {
-    const size_t n = spec.size();
-    if (n < 2 || spanHz <= 0) return hz;
-    const double lo = centreHz - spanHz / 2, per = spanHz / (double)(n - 1);
-    const long a = std::max(0L, (long)std::floor((hz - halfRangeHz - lo) / per)), b = std::min((long)n - 1, (long)std::ceil((hz + halfRangeHz - lo) / per));
-    if (b < a) return hz;
-    long best = a;
-    for (long i = a; i <= b; i++) if (spec[(size_t)i] > spec[(size_t)best]) best = i;
-    return lo + per * (double)best;
-}
+double exactHz(double hz) { return std::round(hz); }
 
 }  // namespace rxview

@@ -70,7 +70,7 @@ Out draw(const In& in) {
     if (ImGui::IsItemHovered()) {
         const ImVec2 m = ImGui::GetIO().MousePos;
         const double hz = lo + in.spanHz * (double)((m.x - p.x) / w);
-        const Box gb = ghostBox(hz, in.stepHz, in.boxHz);   // what a click would tune: a semi-transparent copy of the box, centred on the cursor
+        const Box gb = ghostBox(hz, in.boxHz);   // what a click would tune: a semi-transparent copy of the box, centred on the cursor
         const float gx0 = std::max(p.x, xOf(gb.lo)), gx1 = std::min(p.x + w, xOf(gb.hi));
         if (gx1 > gx0) {
             dl->AddRectFilled(ImVec2(gx0, p.y), ImVec2(gx1, p.y + total), IM_COL32(255, 255, 255, 28));
@@ -83,11 +83,7 @@ Out draw(const In& in) {
         const float tx = std::min(m.x + 10.f, p.x + w - ts.x - 8.f);
         dl->AddRectFilled(ImVec2(tx - 3, p.y + specH - ts.y - 6), ImVec2(tx + ts.x + 3, p.y + specH - 2), IM_COL32(0, 0, 0, 170), 3.f);
         dl->AddText(ImVec2(tx, p.y + specH - ts.y - 4), IM_COL32(255, 255, 255, 255), t);
-        if (ImGui::IsMouseDoubleClicked(0) && sp) {
-            out.tune = true; out.newHz = snapToPeak(*sp, in.centreHz, in.spanHz, hz, std::max(in.bwHz * 1.5, in.stepHz * 2));
-        } else if (ImGui::IsMouseClicked(0)) {
-            out.tune = true; out.newHz = roundToStep(hz, in.stepHz);
-        }
+        if (ImGui::IsMouseClicked(0)) { out.tune = true; out.newHz = exactHz(hz); }
         const float wh = ImGui::GetIO().MouseWheel;
         if (wh != 0.f) {
             static const double kSteps[] = {0.1e3, 0.5e3, 1e3, 2.5e3, 5e3, 6.25e3, 10e3, 12.5e3, 25e3, 50e3, 100e3};
@@ -97,6 +93,10 @@ Out draw(const In& in) {
             cur = std::max(0, std::min(n - 1, cur + (wh > 0 ? 1 : -1)));
             out.stepChanged = true; out.newStepHz = kSteps[cur];
         }
+    }
+    if (ImGui::IsItemActive() && ImGui::IsMouseDown(0) && !ImGui::IsMouseClicked(0)) {   // dragging along the spectrum tunes continuously
+        const ImVec2 m = ImGui::GetIO().MousePos;
+        out.tune = true; out.newHz = exactHz(lo + in.spanHz * (double)((m.x - p.x) / w));
     }
     return out;
 }
