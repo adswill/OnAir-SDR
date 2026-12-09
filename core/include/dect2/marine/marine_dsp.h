@@ -5,6 +5,7 @@
 // centre finder, USB audio for the fax decoder. No decoding here.
 #pragma once
 #include "dect2/common/ring.h"
+#include "dect2/dsp/fftutil.h"
 #include <cstdint>
 #include <vector>
 
@@ -146,13 +147,26 @@ public:
     Spectrum& operator=(const Spectrum&) = delete;
 };
 
-// USB audio for the weather fax: 24 kHz complex -> real audio at 12 kHz, band 50 .. 3950 Hz of the upper sideband, with a slow AGC
+// USB audio for the weather fax: 24 kHz complex -> real audio at 12 kHz, band 50 .. 3950 Hz of the upper sideband, with a slow AGC.
+// The fax signal may sit anywhere in the channel: a spectrum search finds where it is and a mixer in front of the filter moves its
+// centre (1900 Hz above the dial) to the place the decoder expects. Within 80 Hz of the expected place nothing is moved.
 class FaxAudio {
 public:
     FaxAudio();
     void reset();
     void process(const cf32* x, size_t n, std::vector<float>& out);   // appends
+    void setHold(bool on) { hold_ = on; }       // a picture is being received: follow drift slowly, never jump
+    double shiftHz() const { return shift_; }   // how far the signal was moved (Hz)
 private:
+    static constexpr int kSpecN = 2048;
+    void specPush(cf32 v);
+    void specEval();
+    Fft fft_;
+    std::vector<cf32> sbuf_;
+    std::vector<float> pavg_, hann_;
+    int sfill_ = 0, agree_ = 0, evals_ = 0;
+    double cand_ = 0, shift_ = 0, mixPh_ = 0;
+    bool hold_ = false, haveWide_ = false;
     std::vector<cf32> taps_;
     std::vector<cf32> ring_;
     int pos_ = 0, phase_ = 0;

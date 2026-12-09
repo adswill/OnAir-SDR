@@ -351,7 +351,7 @@ void Spectrum::audioDb(std::vector<float>& out, double loHz, double hiHz, int bi
 // ---------------------------------------------------------------------------------------------------------------------------------
 namespace { constexpr int kFaxTaps = 301; }
 
-FaxAudio::FaxAudio() {
+FaxAudio::FaxAudio() : fft_(kSpecN) {
     const auto lp = lowpass(kFaxTaps, 1950.0 / kBaseRate, 6.0);
     taps_.resize(kFaxTaps);
     const double w0 = 2 * kPi * 2000.0 / kBaseRate;     // band 50 .. 3950 Hz: the 300 Hz start tone and the 450 Hz stop tone must pass
@@ -361,13 +361,98 @@ FaxAudio::FaxAudio() {
         taps_[(size_t)i] = cf32((float)(lp[(size_t)i] * std::cos(w0 * t)), (float)(-lp[(size_t)i] * std::sin(w0 * t)));
     }
     ring_.assign(kFaxTaps, cf32(0, 0));
+    sbuf_.assign((size_t)kSpecN, cf32(0, 0));
+    pavg_.assign((size_t)kSpecN, 0.f);
+    hann_.resize((size_t)kSpecN);
+    for (int i = 0; i < kSpecN; i++) hann_[(size_t)i] = static_cast<float>(0.5 - 0.5 * std::cos(2 * kPi * (i + 0.5) / kSpecN));
 }
 
-void FaxAudio::reset() { for (auto& v : ring_) v = cf32(0, 0); pos_ = 0; phase_ = 0; env_ = 0; }
+void FaxAudio::reset() {
+    for (auto& v : ring_) v = cf32(0, 0);
+    pos_ = 0; phase_ = 0; env_ = 0;
+    sfill_ = agree_ = evals_ = 0;
+    std::fill(pavg_.begin(), pavg_.end(), 0.f);
+    cand_ = shift_ = mixPh_ = 0;
+    hold_ = haveWide_ = false;
+}
+
+void FaxAudio::specPush(cf32 v) {
+    sbuf_[(size_t)sfill_++] = v;
+    if (sfill_ < kSpecN) return;
+    std::vector<cf32> t((size_t)kSpecN);
+    for (int i = 0; i < kSpecN; i++) t[(size_t)i] = sbuf_[(size_t)i] * hann_[(size_t)i];
+    fft_.forward(t.data());
+    for (int i = 0; i < kSpecN; i++) {
+        const int j = (i + kSpecN / 2) % kSpecN;                  // j: frequency order, bin kSpecN/2 is 0 Hz
+        pavg_[(size_t)j] += 0.1f * (std::norm(t[(size_t)i]) - pavg_[(size_t)j]);
+    }
+    std::copy(sbuf_.begin() + kSpecN / 2, sbuf_.end(), sbuf_.begin());   // 50 % overlap
+    sfill_ = kSpecN / 2;
+    specEval();
+}
+
+// Where is the fax signal in the channel? The 1100 Hz wide window with the most power above the noise floor; the middle of the
+// plateau of near-best windows is the carrier (FM centre) when both the black and the white side are present (width >= 500 Hz).
+// A lone line (an idle carrier) is taken as the centre until a wide signal says otherwise.
+void FaxAudio::specEval() {
+    const double df = kBaseRate / kSpecN;
+    const int c0 = kSpecN / 2, half = static_cast<int>(9000.0 / df);
+    const int lo = c0 - half, hi = c0 + half;                      // inclusive range of bins searched
+    const int W = static_cast<int>(1100.0 / df);
+    if (++evals_ < 8) return;                                      // let the average settle
+    std::vector<float> tmp(pavg_.begin() + lo, pavg_.begin() + hi + 1);
+    std::nth_element(tmp.begin(), tmp.begin() + static_cast<std::ptrdiff_t>(tmp.size() / 2), tmp.end());
+    const double floorP = 1.44 * static_cast<double>(tmp[tmp.size() / 2]);
+    if (!(floorP > 0)) return;
+    const int nw = hi - lo + 1 - W;
+    std::vector<double> S((size_t)nw);
+    double run = 0, best = 0;
+    int bi = 0;
+    for (int k = 0; k < W; k++) run += std::max(0.0, pavg_[(size_t)(lo + k)] - 2.0 * floorP);
+    for (int w = 0; w < nw; w++) {
+        S[(size_t)w] = run;
+        if (run > best) { best = run; bi = w; }
+        run += std::max(0.0, pavg_[(size_t)(lo + w + W)] - 2.0 * floorP) - std::max(0.0, pavg_[(size_t)(lo + w)] - 2.0 * floorP);
+    }
+    if (best < 15.0 * floorP) return;                              // nothing there (noise only)
+    int a = bi, b = bi;
+    while (a > 0 && S[(size_t)(a - 1)] >= 0.97 * best) a--;
+    while (b < nw - 1 && S[(size_t)(b + 1)] >= 0.97 * best) b++;
+    const double centre = ((lo + 0.5 * (a + b) + 0.5 * W) - c0) * df;   // Hz from the dial
+    // Extent of the signal around the plateau: bins well above the floor within the best window.
+    double peak = 0;
+    for (int k = 0; k < W; k++) peak = std::max(peak, static_cast<double>(pavg_[(size_t)(lo + bi + k)]));
+    int e0 = -1, e1 = -1;
+    for (int k = 0; k < W; k++) {
+        const double p = pavg_[(size_t)(lo + bi + k)];
+        if (p > 4.0 * floorP && p > 0.05 * peak) { if (e0 < 0) e0 = k; e1 = k; }
+    }
+    const bool wide = e0 >= 0 && (e1 - e0) * df >= 500.0;
+    if (wide) haveWide_ = true;
+    if (!wide && haveWide_) return;                                // a lone line after a wide signal: black or white level, not the centre
+    const double want = centre - 1900.0;                           // shift that brings the centre to 1900 Hz (0 when tuned)
+    if (hold_) {
+        // receiving: the levels the decoder uses are fixed, so follow only a real drift, slowly
+        const double d = want - shift_;
+        if (std::fabs(d) > 70.0) shift_ += d > 0 ? 0.25 : -0.25;
+        return;
+    }
+    const double target = std::fabs(want) > 80.0 ? want : 0.0;
+    if (std::fabs(target - shift_) < 25.0) { agree_ = 0; return; }
+    if (std::fabs(target - cand_) < 40.0) agree_++; else { cand_ = target; agree_ = 1; }
+    if (agree_ >= 8) { shift_ = cand_; agree_ = 0; }
+}
 
 void FaxAudio::process(const cf32* x, size_t n, std::vector<float>& out) {
     for (size_t i = 0; i < n; i++) {
-        ring_[(size_t)pos_] = x[i];
+        specPush(x[i]);
+        cf32 xi = x[i];
+        if (shift_ != 0.0) {
+            mixPh_ -= 2 * kPi * shift_ / kBaseRate;
+            if (mixPh_ > kPi) mixPh_ -= 2 * kPi; else if (mixPh_ < -kPi) mixPh_ += 2 * kPi;
+            xi *= cf32(static_cast<float>(std::cos(mixPh_)), static_cast<float>(std::sin(mixPh_)));
+        }
+        ring_[(size_t)pos_] = xi;
         if (++pos_ >= kFaxTaps) pos_ = 0;
         if (++phase_ < 2) continue;
         phase_ = 0;
