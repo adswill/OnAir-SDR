@@ -337,21 +337,21 @@ void sectionThisComputer(const State& s) {
     const auto row = [](const char* key, const std::string& val) {
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
-        ImGui::TextDisabled("%s", tr(key));
+        ImGui::TextDisabled("%s", key);
         ImGui::TableSetColumnIndex(1);
         wrapped(val);
     };
-    row("Operating system", f.osText);
-    row("Processor", f.cpuText + (f.arch.empty() ? "" : ", " + f.arch));
+    row(tr("Operating system"), f.osText);
+    row(tr("Processor"), f.cpuText + (f.arch.empty() ? "" : ", " + f.arch));
     std::string ins;
     if (f.x86) ins = std::string("SSE2") + (f.avx2 ? ", AVX2" : ", no AVX2") + (f.fma ? ", FMA" : ", no FMA");
     else if (f.neon) ins = "NEON";
-    if (!ins.empty()) row("Instructions", ins);
-    row("Memory (RAM)", f.ramBytes ? gbText(f.ramBytes) : std::string(tr("unknown")));
-    row("Graphics card", f.gpuText);
-    row("Graphics API", f.metal ? std::string("Metal") : (f.glVersionText.empty() ? std::string(tr("unknown")) : (f.gles ? "" : "OpenGL ") + f.glVersionText));
-    row("GPU computing", f.gpuComputeText);
-    row("FFmpeg", s.ffVersion);
+    if (!ins.empty()) row(tr("Instructions"), ins);
+    row(tr("Memory (RAM)"), f.ramBytes ? gbText(f.ramBytes) : std::string(tr("unknown")));
+    row(tr("Graphics card"), f.gpuText);
+    row(tr("Graphics API"), f.metal ? std::string("Metal") : (f.glVersionText.empty() ? std::string(tr("unknown")) : (f.gles ? "" : "OpenGL ") + f.glVersionText));
+    row(tr("GPU computing"), f.gpuComputeText);
+    row(tr("FFmpeg"), s.ffVersion);
     ImGui::EndTable();
 }
 
@@ -509,10 +509,10 @@ void hardwareWindow(App& a) {
     }
     ImGui::Separator();
     if (ImGui::BeginChild("##hwbody")) {
-        if (ImGui::CollapsingHeader(tr("This computer"), ImGuiTreeNodeFlags_DefaultOpen)) sectionThisComputer(s);
-        if (ImGui::CollapsingHeader(tr("Minimum requirements"), ImGuiTreeNodeFlags_DefaultOpen)) sectionRequirements(s);
-        if (ImGui::CollapsingHeader(tr("Media support"), ImGuiTreeNodeFlags_DefaultOpen)) sectionMedia(s);
-        if (ImGui::CollapsingHeader(tr("USB radio drivers"), ImGuiTreeNodeFlags_DefaultOpen)) sectionUsb(s);
+        if (ImGui::CollapsingHeader(trw("This computer"), ImGuiTreeNodeFlags_DefaultOpen)) sectionThisComputer(s);
+        if (ImGui::CollapsingHeader(trw("Minimum requirements"), ImGuiTreeNodeFlags_DefaultOpen)) sectionRequirements(s);
+        if (ImGui::CollapsingHeader(trw("Media support"), ImGuiTreeNodeFlags_DefaultOpen)) sectionMedia(s);
+        if (ImGui::CollapsingHeader(trw("USB radio drivers"), ImGuiTreeNodeFlags_DefaultOpen)) sectionUsb(s);
     }
     ImGui::EndChild();
     ImGui::End();
