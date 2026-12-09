@@ -6,6 +6,7 @@
 #include "file_dialog.h"
 #include "kaalm_tx.h"
 #include "kaalm_tx_settings.h"
+#include "dect2/common/incognito.h"
 #include "imgui.h"
 #include <algorithm>
 #include <cstdio>
@@ -92,7 +93,7 @@ void drawKaalmTx(AppState& s) {
         snprintf(b, sizeof b, "%s", k.bio.c_str());
         if (ImGui::InputTextMultiline("About the station", b, 1001, ImVec2(420, 56))) k.bio = b;
         if (k.bio.size() > kKaalmBioCarried)
-            ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f), "Only the first %zu of %zu characters are sent.", kKaalmBioCarried, k.bio.size());
+            ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Only the first %zu of %zu characters are sent.", kKaalmBioCarried, k.bio.size());
     }
     ImGui::Separator();
     ImGui::Checkbox("Save to a WAV file instead of SimTX", &k.toWav);
@@ -140,7 +141,7 @@ void drawKaalmTx(AppState& s) {
     ImGui::SameLine();
     ImGui::TextUnformatted(P.ctl.status().c_str());
     if (P.msg.empty()) P.msg = P.ctl.lastError();
-    if (!P.msg.empty()) ImGui::TextColored(ImVec4(1.f, 0.55f, 0.4f, 1.f), "%s", P.msg.c_str());
+    if (!P.msg.empty()) ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "%s", P.msg.c_str());
     ImGui::ProgressBar(std::min(1.f, P.ctl.peak()), ImVec2(240, 0), "level");
     ImGui::SameLine();
     ImGui::Text("%.1f s sent", P.ctl.seconds());
@@ -150,8 +151,7 @@ void drawKaalmTx(AppState& s) {
 
     const std::string now = k.text();
     if (now != P.saved) {
-        std::ofstream f(path());
-        if (f) f << now;
+        dect2::SaveStream(path()) << now;
         P.saved = now;
     }
 }

@@ -3,6 +3,7 @@
 
 #include "kaalm_tx.h"
 #include "dect2/audio/audioin.h"
+#include "dect2/common/incognito.h"
 #include "dect2/dsp/resampler.h"
 #include <algorithm>
 #include <chrono>
@@ -49,7 +50,7 @@ class WavWriter {
 public:
     ~WavWriter() { close(); }
     bool open(const std::string& path, int rate, std::string& err) {
-        f_ = fopen(path.c_str(), "wb");
+        f_ = dect2::saveFopen(path.c_str(), "wb");
         if (!f_) { err = "cannot write " + path; return false; }
         rate_ = rate;
         header();
