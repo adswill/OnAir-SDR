@@ -280,9 +280,9 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         std::snprintf(t, sizeof t, "Sync candidates: %d, best SNR seen: %.0f dB", cand, (double)best);
         v.searchNote = t;
         bool sync = false;
-        for (int i = 0; i < kMusic; i++) sync = sync || m.music[i]->streamLocked();
+        for (size_t i = 0; i < m.music.size(); i++) sync = sync || (m.music[i].rx && m.music[i].rx->streamLocked());
         v.status = sync ? "Found signal, syncing..." : "Searching...";
-    } else if (v.kind == AutoKind::Music && m.music[m.active - 1]->lastAudibleSec() < 0) v.status = "Locked, buffering...";
+    } else if (v.kind == AutoKind::Music && m.music[(size_t)m.active - 1].rx->lastAudibleSec() < 0) v.status = "Locked, buffering...";
     v.signal = v.kind == AutoKind::Searching ? 0.f : std::max(0.f, std::min(1.f, v.snrDb / 30.f));
     m.last = std::move(v);
 }
