@@ -9,6 +9,7 @@ build-release/
 build-shots
 build/
 build-prof/
+build-kaalapp-rx/
 recordings/
 build-windows*/
 /release/

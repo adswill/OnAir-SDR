@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// onair-kaal: everything the window shows and edits, in one place. The panels (ui.cpp, rx_panel_stub.cpp) get it by reference.
+// onair-kaal: everything the window shows and edits, in one place. The panels (ui.cpp, rx_panel.cpp) get it by reference.
 #pragma once
 #include "settings.h"
 #include "tx_runner.h"

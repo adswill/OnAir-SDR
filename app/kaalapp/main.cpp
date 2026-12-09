@@ -6,6 +6,7 @@
 // Developer flags: --hidden (window not shown), --shot file.png (save the picture after a few frames and quit), --mute (never open the microphone), --tab N (open on tab N).
 // ONAIR_KAAL_CONFIG_DIR moves the settings folder (the main app's settings are never touched).
 #include "ui.h"
+#include "rx_panel.h"
 #include "gfx/gfx.h"
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
@@ -45,6 +46,7 @@ int main(int argc, char** argv) {
     io.IniFilename = nullptr;
     ImGui::StyleColorsDark();
     ImGui_ImplGlfw_InitForOther(window, true);
+    rxPanelSetBackend(gfxb);
     kaalapp::loadSettings(app);
     if (send && !(app.mute && app.settings.tx.audioSrc == 0)) app.tx.start(app.settings, app.message);
     int frame = 0;
@@ -68,6 +70,7 @@ int main(int argc, char** argv) {
     }
     if (send) fprintf(stderr, "onair-kaal: %s, %.1f s sent\n", app.tx.status().c_str(), app.tx.seconds());
     app.tx.stop();
+    rxPanelShutdown();
     gfxb->shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();

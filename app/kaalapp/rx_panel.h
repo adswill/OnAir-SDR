@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// onair-kaal: the Receive panel hook. The receive worker (rtl_tcp, spectrum, waterfall, KAAL decode) replaces rx_panel_stub.cpp with its own
-// implementation of drawRxPanel() and adds what it needs to AppState::rxNote / new members of AppState (app_state.h).
+// The receive panel of the onair-kaal app: rtl_tcp connection, tuning, spectrum and waterfall, lock readout, heard stations, decoded text, audio.
+// English only (the app has no translations).
 #pragma once
-#include "app_state.h"
 
-namespace kaalapp {
+struct AppState;
+namespace gfx { struct Backend; }
 
-// Draws the contents of the Receive tab (inside ImGui::BeginTabItem). Called once per frame.
-void drawRxPanel(AppState& s);
-
-}  // namespace kaalapp
+// Gives the panel the drawing back end for the waterfall texture (once, after the window exists; without it the waterfall is not drawn).
+void rxPanelSetBackend(gfx::Backend* b);
+// Draws the panel into the current ImGui window.
+void drawRxPanel(AppState& a);
+// Disconnects the radio (at exit).
+void rxPanelShutdown();

@@ -84,6 +84,7 @@ struct KaalLiveReceiver::Impl {
     // sound
     std::atomic<float> volume{1.f};
     std::atomic<bool> muted{false}, silent{false};
+    std::atomic<int> wantSlot{-1};   // the v4 slot the listener chose, -1 = the first voice slot
     std::unique_ptr<AudioOut> audioOut;
     int prefillFrames = -1;                  // the start threshold last set on audioOut
     std::function<void(const std::string&)> log;
@@ -285,7 +286,9 @@ struct KaalLiveReceiver::Impl {
         v4locked = s4.locked && v4valid;   // a lock that decodes nothing must not stop the v3 receivers
         kaal::v4::RxSuperframe r;
         while (v4rx.popSuperframe(r)) {
-            if (v4play < 0 || !kaal::v4::profileVoice(r.slot[v4play].profile))
+            const int chosen = wantSlot.load();
+            if (chosen >= 0 && chosen < kaal::v4::kSlots && kaal::v4::profileVoice(r.slot[chosen].profile)) v4play = chosen;
+            else if (v4play < 0 || !kaal::v4::profileVoice(r.slot[v4play].profile))
                 for (int s = 0; s < kaal::v4::kSlots; s++) if (r.slot[s].ok && kaal::v4::profileVoice(r.slot[s].profile)) { v4play = s; break; }
             if (v4play < 0) continue;
             const kaal::v4::SlotPayload& p = r.slot[v4play];
@@ -488,6 +491,7 @@ void KaalLiveReceiver::setLogCallback(std::function<void(const std::string&)> cb
     p_->log = std::move(cb);
 }
 void KaalLiveReceiver::setVolume(float v) { p_->volume = std::max(0.f, std::min(1.f, v)); }
+void KaalLiveReceiver::setPlaySlot(int slot) { p_->wantSlot = slot; }
 void KaalLiveReceiver::setMuted(bool m) { p_->muted = m; }
 void KaalLiveReceiver::setSilent(bool s) { p_->silent = s; }
 void KaalLiveReceiver::setAudioTap(std::function<void(const int16_t*, size_t)> cb) { std::lock_guard<std::mutex> lk(p_->feedMu); p_->tap = std::move(cb); }
