@@ -9,6 +9,15 @@ namespace dect2::subghz {
 
 namespace {
 constexpr float kPi = 3.14159265358979f;
+
+// The first-order arctangent (up to 0.07 rad off), in units of pi = 32768. It reads small angles up to 57 % larger than they are,
+// and the tone jump of the classic FSK splitter is set for this scale: with an exact arctangent a narrow FSK at 1 Msps never reaches it.
+float fastPhase(float im, float re) {
+    const float y = std::fabs(im);
+    if (re == 0 && y == 0) return 0;
+    const float a = re >= 0 ? 8192 - 8192 * (re - y) / (re + y) : 24576 - 8192 * (re + y) / (y - re);
+    return im < 0 ? -a : a;
+}
 }
 
 float envelopePower(const uint8_t* iq, size_t samples, int32_t* out) {
@@ -44,7 +53,7 @@ void FmDemod::process(const uint8_t* iq, size_t samples, int16_t* out) {
         const int re = i * lastI_ + q * lastQ_, im = q * lastI_ - i * lastQ_;
         lastI_ = i;
         lastQ_ = q;
-        const float phase = re || im ? std::atan2((float)im, (float)re) * (32767 / kPi) : 0;
+        const float phase = fastPhase((float)im, (float)re);
         y_ = a_ * y_ + b_ * (phase + x_);
         x_ = phase;
         out[n] = (int16_t)std::clamp(y_, -32767.0f, 32767.0f);
