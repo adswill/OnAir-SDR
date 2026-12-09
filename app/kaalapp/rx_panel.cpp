@@ -160,6 +160,8 @@ void drawRxPanel(kaalapp::AppState& a) {
     const dect2::KaalDecoderStatus& s = r.last;
     const int stIdx = !on || s.state < 0 || s.state > 2 ? 0 : s.state;
 
+    // the whole panel scrolls when the window is too low for the spectrum, the stations strip and the lists
+    ImGui::BeginChild("##rxpanel", ImVec2(0, 0), false);
     // connection row: host, port, connect, status dot
     ImGui::BeginDisabled(on);
     ImGui::SetNextItemWidth(150);
@@ -337,7 +339,7 @@ void drawRxPanel(kaalapp::AppState& a) {
     // spectrum + waterfall: most of the height; the lower part keeps room for the stations strip, the status strip and the lists
     const bool strip = r.multi && !r.stations.empty();
     const float stripH = strip ? stationsui::stripHeight((int)r.stations.size(), ImGui::GetContentRegionAvail().x, 2.f * (stationsui::kCardH + stationsui::kGap) + stationsui::kGap) : 0.f;
-    spectrumAndWaterfall(r, a, std::max(strip ? 130.f : 200.f, ImGui::GetContentRegionAvail().y - 230.f - (strip ? stripH + 4.f : 0.f)));
+    spectrumAndWaterfall(r, a, std::max(strip ? 170.f : 200.f, ImGui::GetContentRegionAvail().y - 230.f - (strip ? stripH + 4.f : 0.f)));
     if (strip) {
         const stationsui::StripOut so = stationsui::drawStrip(r.stations, r.multi, r.backend, stripH);
         if (so.listenId >= 0) r.multi->select(so.listenId);
@@ -396,4 +398,5 @@ void drawRxPanel(kaalapp::AppState& a) {
         ImGui::PopTextWrapPos();
         ImGui::EndTable();
     }
+    ImGui::EndChild();
 }

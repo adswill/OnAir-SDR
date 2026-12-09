@@ -96,7 +96,7 @@ StripOut drawStrip(const std::vector<kaalapp::StationView>& v, kaalapp::MultiKaa
             }
             (void)cx;
         }
-        const float tx = c.x + 76, tw = kCardW - 76 - 10;
+        const float tx = c.x + 76, tw = kCardW - 76 - 8;
         const std::string name = ellipsize(s.name.empty() ? std::string("KAAL ") + freqText(s.freqHz) : s.name, tw, textW);
         dl->AddText(ImVec2(tx, c.y + 8), IM_COL32(240, 243, 250, 255), name.c_str());
         char fl[64];
@@ -106,7 +106,7 @@ StripOut drawStrip(const std::vector<kaalapp::StationView>& v, kaalapp::MultiKaa
         if (!line.empty()) dl->AddText(ImVec2(tx, c.y + 44), IM_COL32(200, 205, 215, 255), ellipsize(line, tw, textW).c_str());
         else dl->AddText(ImVec2(tx, c.y + 44), IM_COL32(100, 106, 125, 255), s.state == 2 ? "no text yet" : "searching...");
         // SNR bar (0 .. 30 dB) and width / state
-        const float bx = tx, by = c.y + 64, bw = 90.f;
+        const float bx = tx, by = c.y + 64, bw = 40.f;
         const float f = std::max(0.f, std::min(1.f, s.snrDb / 30.f));
         dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw, by + 6), IM_COL32(45, 50, 66, 255), 3.f);
         if (f > 0.f) dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw * f, by + 6), lockCol, 3.f);

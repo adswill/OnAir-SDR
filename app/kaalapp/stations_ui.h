@@ -15,7 +15,7 @@ namespace gfx { struct Backend; }
 
 namespace stationsui {
 
-constexpr float kCardW = 280.f, kCardH = 98.f, kGap = 8.f;
+constexpr float kCardW = 232.f, kCardH = 98.f, kGap = 8.f;
 
 // ---- pure logic ----
 // The order the cards are shown in: by frequency, lowest first (stable, so cards do not jump around when the SNR changes). Returns indices.
