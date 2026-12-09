@@ -2889,3 +2889,7 @@ Wi-SUN frame generator and receiver written anew; the receiver now removes the c
 ## 2026-12-09: plot axis and drag band
 
 Plot axis ticks, mouse readout and drag-band handling rewritten; tests pass on Linux.
+
+## 2026-12-09: Signal Hound test fake
+
+The read-error fake in the Signal Hound tests now fires once, which removes a timing dependence on slow machines.
