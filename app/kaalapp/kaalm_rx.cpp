@@ -75,6 +75,11 @@ struct Engine {
 std::string profileText(const dect2::kaalm::BroadcastProfile& p) {
     char b[96];
     const double kbit = p.netKbps > 0 ? p.netKbps : 6.5;
+    if (p.autoLayers) {
+        const double a = dect2::kaalm::profileInfo(dect2::kaalm::codecConfigFor(p, 1)).groupBytes * 0.2;
+        std::snprintf(b, sizeof b, "%.1f kbit/s speech, %.1f kHz", a, p.channelHz() / 1000);
+        return b;
+    }
     const double bw = p.numCarriers >= 800 ? 20 : p.numCarriers >= 400 ? 10 : p.numCarriers >= 200 ? 5 : 2.7;   // the nominal channel
     if (p.slots > 1) std::snprintf(b, sizeof b, "%d x %g kbit/s, %g kHz", p.slots, kbit, bw);
     else std::snprintf(b, sizeof b, "%g kbit/s, %g kHz", kbit, bw);
@@ -109,7 +114,7 @@ struct KaalmRx::Impl {
     void build() {
         eng.reset(new Engine(profile));
         const auto& p = eng->profile();
-        v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = p.baseThresholdDb; v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.channelHz(); v.slots = p.slots;
+        v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = p.baseThresholdDb; v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.channelHz(); v.slots = p.slots; v.speech = p.autoLayers;
         v.audioLayersTotal = p.audioLayers; v.slotInfo.assign((size_t)p.slots, KaalmSlotView());
         v.pictures.clear(); v.pictureSeq++; picCount = 0; appliedSlot = -1;
         if (wantSlot >= p.slots) wantSlot = 0;
@@ -180,7 +185,7 @@ struct KaalmRx::Impl {
         }
         v.audioChannels = eng->channels();
         const int tot = v.audioLayersTotal, ok = v.audioLayersOk;
-        v.quality = !st.locked || ok <= 0 ? "No audio" : ok <= 1 ? "Mono base only" : ok >= tot ? "Full" : "Stereo";
+        v.quality = st.locked && ok > 0 && v.speech ? "Speech" : !st.locked || ok <= 0 ? "No audio" : ok <= 1 ? "Mono base only" : ok >= tot ? "Full" : "Stereo";
         v.stationName = md.stationName; v.callsign = md.callsign; v.nowPlaying = md.nowPlaying; v.bio = md.bio; v.country = md.country; v.language = md.language;
         if (pics.size() != picCount) {
             picCount = pics.size();

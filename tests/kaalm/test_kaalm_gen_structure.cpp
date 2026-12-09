@@ -22,7 +22,7 @@ static void budgets() {
         CHECK(b.frameSamples == (size_t)(p.dataSymbols + 1) * 2304, "%s frame samples", p.name);
         CHECK(std::fabs(p.superframeSeconds() - 2.4) < 1e-9 && p.groupsPerSuperframe() == 60, "%s superframe is 2.4 s = 60 groups", p.name);
         // the named rate and the measured thresholds are part of the profile (the app shows them as they are)
-        if (p.id != ProfileId::Ssb1x6) CHECK(p.netKbps > 0 && p.baseThresholdDb > 0 && p.baseThresholdDb < p.fullThresholdDb && p.fullThresholdDb <= 20, "%s thresholds %d / %d", p.name, p.baseThresholdDb, p.fullThresholdDb);
+        if ((int)p.id <= (int)ProfileId::Narrow1x16) CHECK(p.netKbps > 0 && p.baseThresholdDb > 0 && p.baseThresholdDb < p.fullThresholdDb && p.fullThresholdDb <= 20, "%s thresholds %d / %d", p.name, p.baseThresholdDb, p.fullThresholdDb);
         if (p.layerCount > 0) {   // the own audio layer table adds up to the rate in the name (per 40 ms group)
             int bytes = 0;
             for (int i = 0; i < p.layerCount; i++) bytes += p.layerBytes[i];

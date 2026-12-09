@@ -21,7 +21,6 @@ namespace dect2::kaalm {
 
 uint16_t crc16(const uint8_t* d, size_t n, uint16_t init = 0xFFFF);   // CRC-16/CCITT-FALSE
 
-constexpr size_t kControlBytes = 86;
 constexpr size_t kMetaChunkPayload = 32;
 constexpr size_t kPictureChunkBytes = 256;
 constexpr size_t kPictureRecordBytes = 2 + 2 + 2 + kPictureChunkBytes + 2;   // id, index, count, data, crc16 = 264
@@ -44,7 +43,8 @@ struct MetaChunk {
     uint8_t data[kMetaChunkPayload] = {};
 };
 // Chunks of every item; name and callsign first.
-std::vector<MetaChunk> metadataChunks(const StationMetadata& m);
+// chunkBytes <= 32 (the narrow ladder sends 8).
+std::vector<MetaChunk> metadataChunks(const StationMetadata& m, size_t chunkBytes = kMetaChunkPayload);
 // Receiver-side accumulator: feed chunks, read back the assembled metadata.
 class MetadataAssembler {
 public:
@@ -69,10 +69,17 @@ struct ControlBlock {
     MetaChunk meta;               // one metadata chunk per superframe (len 0 = none)
     std::array<uint8_t, kControlBytes> pack() const;                       // with sync word and CRC-16
     static bool unpack(const uint8_t* d, ControlBlock& out);               // false when the sync word or CRC fails
+    // Compact form (kCompactControlBytes) of the narrow audio ladder: sync, profile, 24-bit superframe counter, one 8-byte metadata
+    // chunk, CRC-16. Slot name, callsign and the time travel as metadata items; slot 0 of 1, mono.
+    std::array<uint8_t, kCompactControlBytes> packCompact() const;
+    static bool unpackCompact(const uint8_t* d, ControlBlock& out);
 };
 // Metadata schedule: the chunk of superframe s. Even superframes cycle the now-playing chunks (each at least every 9.6 s), odd ones
 // round-robin over all other chunks (the service table in every control block already repeats slot name and callsign).
 void scheduleMetadata(const std::vector<MetaChunk>& all, uint32_t superframe, ControlBlock& cb);
+// Narrow ladder schedule: name, callsign and country every other superframe (so the station is named within two superframes), the
+// rest cycling now-playing and the other items.
+void scheduleMetadataCompact(const std::vector<MetaChunk>& all, uint32_t superframe, ControlBlock& cb);
 
 // ---- pictures ----------------------------------------------------------------------------------------------------
 struct Picture {

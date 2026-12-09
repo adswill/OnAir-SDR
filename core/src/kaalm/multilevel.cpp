@@ -12,11 +12,26 @@ std::vector<uint8_t> slotOfCells(size_t numCells, int slots) {
     std::vector<uint8_t> r(numCells, 0);
     if (slots <= 1) return r;
     uint64_t s = 0x4B41414D534C4F54ull;   // xorshift stream, fixed
-    for (size_t i = 0; i + 1 < numCells; i += 2) {
-        s ^= s << 13; s ^= s >> 7; s ^= s << 17;
-        const bool swap = (s >> 20) & 1;
-        r[i] = swap ? 1 : 0;
-        r[i + 1] = swap ? 0 : 1;
+    if (slots == 2) {
+        for (size_t i = 0; i + 1 < numCells; i += 2) {
+            s ^= s << 13; s ^= s >> 7; s ^= s << 17;
+            const bool swap = (s >> 20) & 1;
+            r[i] = swap ? 1 : 0;
+            r[i + 1] = swap ? 0 : 1;
+        }
+        return r;
+    }
+    // N slots: every run of N consecutive cells holds each slot once, in a pseudo-random order (the cells of one slot are spread
+    // evenly over the frame, which the time/frequency interleaving wants); the last partial run takes the first slots of a shuffle,
+    // so slots differ by at most one cell.
+    std::vector<uint8_t> perm((size_t)slots);
+    for (size_t i = 0; i < numCells; i += (size_t)slots) {
+        for (int k = 0; k < slots; k++) perm[k] = (uint8_t)k;
+        for (int k = slots - 1; k > 0; k--) {
+            s ^= s << 13; s ^= s >> 7; s ^= s << 17;
+            std::swap(perm[k], perm[(s >> 20) % (uint64_t)(k + 1)]);
+        }
+        for (int k = 0; k < slots && i + (size_t)k < numCells; k++) r[i + k] = perm[k];
     }
     return r;
 }

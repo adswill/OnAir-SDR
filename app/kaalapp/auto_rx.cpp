@@ -14,6 +14,7 @@ namespace {
 // The thresholds come from the measured profile table (BroadcastProfile::baseThresholdDb / fullThresholdDb).
 std::string qualityText(const KaalmRxView& k) {
     const int base = k.baseNeedDb, full = k.fullNeedDb;
+    if (k.speech && k.audioLayersOk > 0) return "Speech";
     char b[96];
     if (k.audioLayersOk >= k.audioLayersTotal && k.audioLayersTotal > 0) return "Full quality";
     if (k.audioLayersOk <= 0) {
@@ -28,8 +29,9 @@ constexpr double kHoldLost = 3.0;      // the shown receiver may be unlocked thi
 constexpr double kNeedLocked = 1.0;    // a receiver must hold its lock this long before it is picked
 constexpr double kBetterFor = 3.0;     // another receiver must be clearly better for this long to take over
 constexpr float kBetterDb = 3.f;
-const ProfileId kProfiles[] = {ProfileId::Layered2x24, ProfileId::Strong2x32, ProfileId::Stereo1x72, ProfileId::Narrow1x32, ProfileId::Narrow1x16};
-constexpr int kMusic = 5;
+const ProfileId kProfiles[] = {ProfileId::Layered2x24, ProfileId::Strong2x32, ProfileId::Stereo1x72, ProfileId::Narrow1x32, ProfileId::Narrow1x16,
+                           ProfileId::Audio1x12, ProfileId::Audio1x8, ProfileId::Audio1x6, ProfileId::Audio1x4, ProfileId::Audio1x2};
+constexpr int kMusic = 10;
 }  // namespace
 
 struct AutoReceiver::Impl {
