@@ -185,11 +185,11 @@ int main() {
         if (c != 2) CHECK(ok == (int)ftxTestStations(M).size(), "receiver %+.0f Hz: %d", off, ok);
         else CHECK(ft.decodes.empty(), "I/Q swapped: %d decodes", (int)ft.decodes.size());
     }
-    // the blue box is dial .. dial + 3 kHz (upper sideband): stations anywhere across the whole box (audio 200 .. 2900 Hz) with a small dial
+    // the blue box is dial .. dial + 3 kHz (upper sideband): stations anywhere across the whole box (audio 300 .. 2900 Hz: the receiver hears from 200 Hz up, so 300 keeps a -35 Hz dial error inside) with a small dial
     // error must decode through the receiver; the audio is real, so it feeds the receiver as I with Q = 0 (the lower image is rejected)
     for (int c = 0; c < 2; c++) {
         const double rate = 250000, err = c == 0 ? 40.0 : -35.0;
-        const double hzAt[] = {200, 700, 1250, 1900, 2550, 2900};
+        const double hzAt[] = {300, 700, 1250, 1900, 2550, 2900};
         std::vector<std::string> msgs;
         for (const auto& s : ftxTestStations(M)) msgs.push_back(s.msg);
         const int n = (int)std::min<size_t>(msgs.size(), 6);
