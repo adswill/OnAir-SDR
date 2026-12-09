@@ -1208,9 +1208,9 @@ static void fullMenus(App& a) {
     menuAccelOpen((int)TopMenu::Help, tr("Help"));
     if (ImGui::BeginMenu(tr("Help"))) {
         if (ImGui::BeginMenu(tr("Setup and lessons"))) {
-            if (ImGui::MenuItem("Run setup again")) setupWizardOpen(a);
+            if (ImGui::MenuItem(tr("Run setup again"))) setupWizardOpen(a);
             if (ImGui::MenuItem(tr("Lessons"))) a.lessonsOpen = true;
-            if (ImGui::MenuItem("Continue the lessons")) lessonsStart(a);
+            if (ImGui::MenuItem(tr("Continue the lessons"))) lessonsStart(a);
             ImGui::EndMenu();
         }
         ImGui::MenuItem(tr("Moved: use Signal check (was Checkup)"), nullptr, false, false);
@@ -1224,14 +1224,14 @@ static void fullMenus(App& a) {
                 if (ImGui::MenuItem(tr(ts[i].title))) tourStartTour(a, i);
             ImGui::EndMenu();
         }
-        if (ImGui::MenuItem("Get me listening")) listenWizardOpen(a);
+        if (ImGui::MenuItem(tr("Get me listening"))) listenWizardOpen(a);
         ImGui::Separator();
         if (ImGui::MenuItem(tr("Documentation"))) dect2::openUrl("https://on-air.dev/docs/");
         if (ImGui::MenuItem(tr("Troubleshooting"))) dect2::openUrl("https://on-air.dev/docs/troubleshooting/");
-        if (ImGui::MenuItem("Hardware")) a.hardwareOpen = true;
+        if (ImGui::MenuItem(tr("Hardware"))) a.hardwareOpen = true;
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("This computer, the minimum requirements and which video and audio formats work here"));
-        if (ImGui::MenuItem("Voice codecs")) a.voiceCodecsOpen = true;
-        if (ImGui::MenuItem("Voice monitor")) voiceui::open();
+        if (ImGui::MenuItem(tr("Voice codecs"))) a.voiceCodecsOpen = true;
+        if (ImGui::MenuItem(tr("Voice monitor"))) voiceui::open();
         if (ImGui::MenuItem(tr("Website"))) dect2::openUrl("https://on-air.dev/");
         if (ImGui::MenuItem(tr("Join the OnAir SDR Discord"))) dect2::openUrl(appcodec::discordInviteUrl());
         if (ImGui::MenuItem(tr("Credits and licences"))) { a.creditsOpen = true; a.creditsTab = 1; }
@@ -1260,7 +1260,7 @@ static void simpleMenuBar(App& a) {
     if (ImGui::BeginMenu(tr("Listen"))) {
         startStopItem(a, running);
         if (ImGui::MenuItem(tr("Choose a mode..."), "M")) modePickerOpen(a);
-        if (ImGui::MenuItem("Get me listening")) listenWizardOpen(a);
+        if (ImGui::MenuItem(tr("Get me listening"))) listenWizardOpen(a);
         ImGui::Separator();
         toolById(a, Tool::Frequencies);
         memoryMenu(a);
@@ -1293,7 +1293,7 @@ static void simpleMenuBar(App& a) {
         if (ImGui::MenuItem(tr("Guided tour"))) tourStart(a);
         ImGui::MenuItem(tr("Moved: use Signal check (was Checkup)"), nullptr, false, false);
         ImGui::MenuItem(tr("Moved: use the (?) tips (was Concepts glossary)"), nullptr, false, false);
-        if (ImGui::MenuItem("Run setup again")) setupWizardOpen(a);
+        if (ImGui::MenuItem(tr("Run setup again"))) setupWizardOpen(a);
         if (ImGui::MenuItem(tr("Documentation"))) dect2::openUrl("https://on-air.dev/docs/");
         if (ImGui::MenuItem(tr("Troubleshooting"))) dect2::openUrl("https://on-air.dev/docs/troubleshooting/");
         if (ImGui::MenuItem(tr("Report a problem"), "Ctrl+D")) debugReportRequest();
