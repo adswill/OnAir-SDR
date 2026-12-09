@@ -9,6 +9,7 @@
 #include "playlist_source.h"
 #include "slot_ui.h"
 #include "kaalm_tx_settings.h"
+#include "live_audio_source.h"
 #include "dect2/common/incognito.h"
 #include "imgui.h"
 #include <algorithm>
@@ -22,6 +23,9 @@ namespace kaalapp {
 
 void drawKaalmTx(AppState& s);
 void drawVoiceData(AppState& s);   // ui.cpp
+LiveAudioSource& liveInput();      // live_audio_ui.cpp
+void drawLiveInput(AppState& s);
+std::string liveInputDevice();
 
 namespace {
 
@@ -32,6 +36,7 @@ struct Panel {
     std::shared_ptr<PlaylistSource> pl[2];   // the song lists of the run in progress (kept for Previous / Skip and the track display)
     std::string msg, saved;
     bool loaded = false;
+    int src[2] = {0, 0};    // per slot: 0 File, 1 Live input
 };
 
 std::string path() { return configDir() + "/kaalm_tx.txt"; }
@@ -70,7 +75,7 @@ const char* qualityName(dect2::kaalm::ProfileId id) {
 void startMusic(AppState& s, Panel& P) {
     KaalmTxSettings& k = P.set;
     P.msg.clear();
-    if (s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs first."; return; }
+    if (P.src[0] == 0 && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs first."; return; }
     KaalmTxConfig c;
     c.profile = (dect2::kaalm::ProfileId)k.profile;
     const bool two = dect2::kaalm::profileById(c.profile).slots == 2 && k.slotB;
@@ -79,7 +84,15 @@ void startMusic(AppState& s, Panel& P) {
         const SlotConfig sc = s.settings.kaalmSlots[i];
         c.slot[i].name = sc.serviceName;
         c.slot[i].callsign = sc.callsign;
-        if (sc.tracks.empty() || (i == 1 && !two)) continue;
+        if (i == 1 && !two) continue;
+        if (i == 0 && P.src[0] == 1) {
+            LiveAudioSource& lv = liveInput();
+            std::string err;
+            if (!lv.capturing() && !s.mute && !lv.startCapture(liveInputDevice(), err)) { P.msg = "Live input: " + err; break; }
+            c.slot[0].source = std::shared_ptr<IAudioSource>(&lv, [](IAudioSource*) {});   // the shared input outlives the run
+            continue;
+        }
+        if (sc.tracks.empty()) continue;
         if (s.mute) { P.msg = "Sound is switched off (--mute)."; break; }
         auto pl = std::make_shared<PlaylistSource>(sc);
         pl->pull(nullptr, 0);   // opens the first track now: the name and the now-playing text start right
@@ -173,6 +186,7 @@ void drawKaalmTx(AppState& s) {
     if (s.expandAll) ImGui::SetNextItemOpen(true);
     if (ImGui::CollapsingHeader("More options")) {
         ImGui::BeginDisabled(run);
+        bool liveOn = P.src[0] == 1;
         ImGui::SetNextItemWidth(430);
         if (ImGui::BeginCombo("Quality", qualityName(cur.id))) {
             for (size_t i = 0; i < infos.size(); i++) {
@@ -185,6 +199,13 @@ void drawKaalmTx(AppState& s) {
         }
         ImGui::SameLine(); ImGui::TextDisabled("(%.0f kHz)", cur.bandwidthHz / 1000);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("The width of the signal. Needs about %.0f dB signal-to-noise.", cur.requiredSnrDb);
+        ImGui::Checkbox("Send live sound instead of songs", &liveOn);
+        P.src[0] = liveOn ? 1 : 0;
+        if (liveOn) {
+            ImGui::EndDisabled();   // the live input has its own Start and Stop and works while sending
+            drawLiveInput(s);
+            ImGui::BeginDisabled(run);
+        }
         ImGui::Checkbox("Use the song title as the station name", &s.settings.kaalmSlots[0].useFileName);
         if (twoProfile) {
             ImGui::Checkbox("Add a second station", &k.slotB);
