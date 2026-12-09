@@ -76,18 +76,30 @@ struct Engine {
     const dect2::kaalm::BroadcastProfile& profile() const { return rx->profile(); }
 };
 
+// "2 x 24 kbit/s, 18.75 kHz wide, 48 kHz rate": the width and the rate come from the profile table
+std::string trimmed(double v) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.2f", v);
+    std::string t = b;
+    while (!t.empty() && t.back() == '0') t.pop_back();
+    if (!t.empty() && t.back() == '.') t.pop_back();
+    return t;
+}
 std::string profileText(const dect2::kaalm::BroadcastProfile& p) {
-    char b[96];
-    const double kbit = p.netKbps > 0 ? p.netKbps : 6.5;
     if (p.autoLayers) {
         const double a = dect2::kaalm::profileInfo(dect2::kaalm::codecConfigFor(p, 1)).groupBytes * 0.2;
-        std::snprintf(b, sizeof b, "%.1f kbit/s speech, %.1f kHz", a, p.channelHz() / 1000);
-        return b;
+        char b[96];
+        std::snprintf(b, sizeof b, "%.1f kbit/s speech, ", a);
+        return std::string(b) + trimmed(p.widthHz() / 1000.0) + " kHz wide, " + trimmed(p.sampleRate / 1000.0) + " kHz rate";
     }
-    const double bw = p.numCarriers >= 800 ? 20 : p.numCarriers >= 400 ? 10 : p.numCarriers >= 200 ? 5 : 2.7;   // the nominal channel
-    if (p.slots > 1) std::snprintf(b, sizeof b, "%d x %g kbit/s, %g kHz", p.slots, kbit, bw);
-    else std::snprintf(b, sizeof b, "%g kbit/s, %g kHz", kbit, bw);
-    return b;
+    const std::string kbit = trimmed(p.netKbps > 0 ? p.netKbps : 6.5);
+    const std::string tail = ", " + trimmed(p.widthHz() / 1000.0) + " kHz wide, " + trimmed(p.sampleRate / 1000.0) + " kHz rate";
+    return (p.slots > 1 ? std::to_string(p.slots) + " x " : std::string()) + kbit + " kbit/s" + tail;
+}
+// The base threshold the view quotes: measured, else the estimate for a width variant (strong 14 dB, weak 10 dB).
+int needBaseDb(const dect2::kaalm::BroadcastProfile& p) {
+    if (p.baseThresholdDb > 0) return p.baseThresholdDb;
+    return p.variantProfile ? (p.variant == dect2::kaalm::SignalVariant::Strong ? 14 : 10) : 0;
 }
 }  // namespace
 
@@ -99,7 +111,7 @@ struct KaalmRx::Impl {
     std::unique_ptr<Engine> eng;
     dect2::RationalResampler rs;
     double inRate = 250000;
-    std::vector<dect2::cf32> b48;
+    std::vector<dect2::cf32> bProf;   // the input at the profile rate
     // commands from the UI thread
     int wantSlot = 0;
     std::atomic<float> volume{0.8f};
@@ -124,13 +136,14 @@ struct KaalmRx::Impl {
     void build() {
         eng.reset(new Engine(profile));
         const auto& p = eng->profile();
-        v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = p.baseThresholdDb; v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.channelHz(); v.slots = p.slots; v.speech = p.autoLayers;
+        v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = needBaseDb(p); v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.widthHz(); v.sampleRateHz = p.sampleRate; v.slots = p.slots; v.speech = p.autoLayers;
         v.audioLayersTotal = p.audioLayers; v.slotInfo.assign((size_t)p.slots, KaalmSlotView());
         v.pictures.clear(); v.pictureSeq++; picCount = 0; appliedSlot = -1;
         fedSec = 0; firstAudio = -1; firstAudible = -1; lastAudible = -1; loggedLock = loggedGood = loggedIq = false; goodSeen = false; held.clear();
         if (wantSlot >= p.slots) wantSlot = 0;
     }
-    void rebuildResampler() { rs.configure(inRate, 48000.0); rs.reset(); }
+    // each profile receiver is fed at its own OFDM rate (48 / 96 / 192 kHz): the input is brought to that, not to 48 kHz
+    void rebuildResampler() { rs.configure(inRate, (double)eng->profile().sampleRate); rs.reset(); }
 
     std::string newWavPath() const {
         const std::time_t t = std::time(nullptr);
@@ -280,7 +293,7 @@ void KaalmRx::feed(const dect2::cf32* iq, size_t n) {
     int slot;
     {
         std::unique_lock<std::mutex> lk(m.mu);
-        if (m.profileChanged || m.resetWanted) { m.profileChanged = false; m.resetWanted = false; m.build(); m.rs.reset(); }
+        if (m.profileChanged || m.resetWanted) { m.profileChanged = false; m.resetWanted = false; m.build(); m.rebuildResampler(); }
         slot = m.wantSlot;
         if (m.retunePending) {
             m.retunePending = false;
@@ -301,9 +314,9 @@ void KaalmRx::feed(const dect2::cf32* iq, size_t n) {
     m.fedSec = m.fedSec.load() + (double)n / m.inRate;
     const auto t0 = std::chrono::steady_clock::now();
     if (slot != m.appliedSlot) { m.eng->select(slot); m.appliedSlot = slot; }
-    m.b48.clear();
-    m.rs.process(iq, n, m.b48);
-    if (!m.b48.empty()) m.eng->feedBaseband(m.b48.data(), m.b48.size());
+    m.bProf.clear();
+    m.rs.process(iq, n, m.bProf);
+    if (!m.bProf.empty()) m.eng->feedBaseband(m.bProf.data(), m.bProf.size());
     const std::vector<float> a = m.eng->audio();
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     const double dur = (double)n / m.inRate;

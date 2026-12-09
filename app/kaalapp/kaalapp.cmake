@@ -24,7 +24,7 @@ else()
   list(APPEND KL_CORE_SRC ${KL}/core/src/audio/audioout_native.cpp ${KL}/core/src/audio/audioout_miniaudio.cpp ${KL}/core/src/audio/audioin_miniaudio.cpp)
 endif()
 add_library(kaal_lean STATIC ${KL_KAAL_SRC} ${KL_KAALVOICE_SRC} ${KL_KAALM_SRC} ${KL}/app/kaalapp/kaalm_rx.cpp ${KL}/app/kaalapp/auto_rx.cpp ${KL}/app/kaalapp/kaalm_tx.cpp ${KL}/app/kaalapp/kaalm_tx_settings.cpp ${KL_CORE_SRC} ${KL}/app/kaalapp/settings.cpp ${KL}/app/kaalapp/multi_settings.cpp ${KL}/app/kaalapp/stations_logic.cpp ${KL}/app/kaalapp/multi_rx.cpp ${KL}/app/kaalapp/station_mixer.cpp ${KL}/app/kaalapp/shared_audio.cpp ${KL}/app/kaalapp/playlist.cpp ${KL}/app/kaalapp/playlist_source.cpp ${KL}/app/kaalapp/live_audio_source.cpp)
-target_sources(kaal_lean PRIVATE ${KL}/app/kaalapp/picture_prep.cpp ${KL}/app/kaalapp/picture_settings.cpp)
+target_sources(kaal_lean PRIVATE ${KL}/app/kaalapp/width_detect.cpp ${KL}/app/kaalapp/picture_prep.cpp ${KL}/app/kaalapp/picture_settings.cpp)
 target_include_directories(kaal_lean PUBLIC ${KL}/core/include ${KL}/core/src ${KL}/app/kaalapp)
 target_include_directories(kaal_lean PRIVATE ${KL}/third_party/miniaudio ${KL}/third_party/stb)
 if(APPLE)
@@ -48,7 +48,7 @@ if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings fo
 endif()
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t settings link rtl view playlist picture kaalm_tx multi_ui kaalm_rx live locktime rxchannel multi_warm)
+foreach(t settings link rtl view playlist picture kaalm_tx multi_ui kaalm_rx live locktime rxchannel multi_warm autorx_wide)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)

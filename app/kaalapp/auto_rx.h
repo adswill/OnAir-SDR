@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The one receiver of the onair-kaal app: the same IQ goes to the voice and data decoder and to a music receiver for every music profile, all in
-// parallel. The best lock drives the view; it switches only when another receiver is clearly better for a few seconds (no flip-flopping).
+// The one receiver of the onair-kaal app: the same IQ goes to the voice and data decoder and to a music receiver for each of the five old profiles, all in
+// parallel; the width variants get a receiver only when the cheap detector (width_detect.h) names them. The best lock drives the view; it switches only when another receiver is clearly better for a few seconds (no flip-flopping).
 #pragma once
 #include "dect2/kaal/kaal_decoder.h"
 #include "kaalm_rx.h"
@@ -62,6 +62,9 @@ public:
     double firstAudioSec() const;
     double firstAudibleSec() const;
     double lastAudibleSec() const;
+    // Width variants that have a full receiver right now, and the profiles the detector named last (tests, status line).
+    int variantReceivers() const;
+    std::vector<dect2::kaalm::ProfileId> detectorCandidates() const;
 
     // The switching rule (pure). Index 0 is the voice decoder, 1.. the music receivers; active -1 is none. Returns the index to use now.
     struct Cand { bool locked = false; float snr = 0; double lockedFor = 0; };

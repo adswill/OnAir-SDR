@@ -71,7 +71,8 @@ struct KaalmProfileInfo {
     const char* note;
 };
 const std::vector<KaalmProfileInfo>& kaalmProfileInfos();
-const KaalmProfileInfo& kaalmProfileInfo(dect2::kaalm::ProfileId id);
+const KaalmProfileInfo& kaalmProfileInfo(dect2::kaalm::ProfileId id);   // also for the width variants (made from the profile table)
+double kaalmNeedDb(const dect2::kaalm::BroadcastProfile& p);   // the measured base threshold, or the estimate (strong 14, weak 10 dB) when not measured
 
 class KaalmTxController {
 public:
