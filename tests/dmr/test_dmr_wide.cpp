@@ -146,38 +146,49 @@ static void testDmrBank() {
     CHECK(t.dmr.callLog.empty(), "clearResults left %zu calls", t.dmr.callLog.size());
 }
 
-// dmrTalking (the whole-span sound rule's voice hook): true while a voice call is on the air, false in the idle time between calls. A base
-// station: its idle bursts keep the carrier locked between calls, as a control channel's CSBKs do.
+// dmrTalking is the voice hook of the whole-span sound rule: a base station whose idle bursts keep the carrier locked between calls
+// must read as talking only while a voice call is going on
 static void testDmrTalking() {
-    DmrGenConfig g; g.rate = kFs; g.cc = 3; g.seed = 7; g.snrDb = 35; g.traffic = 1;
-    DmrSignal sig(g);
+    DmrTelemetry hand;
+    hand.slot[0].state = 1;
+    CHECK(dmrTalking(hand), "slot 1 voice not read as talking");
+    hand.slot[0].state = 3; hand.slot[1].state = 1;
+    CHECK(dmrTalking(hand), "slot 2 voice not read as talking");
+    hand.slot[1].state = 3;
+    CHECK(!dmrTalking(hand), "both slots idle read as talking");
+
+    DmrGenConfig cfg;
+    cfg.rate = 2.4e6; cfg.cc = 3; cfg.seed = 7; cfg.snrDb = 35; cfg.traffic = 1;
+    DmrSignal gen(cfg);
     DmrReceiver rx;
-    rx.configure(kFs);
-    std::vector<cf32> buf((size_t)(kFs * 0.05));
-    DmrTelemetry t; uint64_t seq = 0;
-    int inCallTrue = 0, inCall = 0, idleFalse = 0, idle = 0;
-    for (int i = 0; i < 600; i++) {   // 30 s in 50 ms steps
-        const double s = i * 0.05;
-        sig.generate(buf.data(), buf.size());
-        rx.feed(buf.data(), buf.size());
+    rx.setSilent(true);
+    rx.configure(2.4e6);
+    const size_t blk = (size_t)(2.4e6 * 0.05);
+    std::vector<cf32> buf(blk);
+    uint64_t seq = 0;
+    int inCall = 0, talkIn = 0, idle = 0, talkIdle = 0;
+    for (int step = 0; step < 600; step++) {
+        gen.generate(buf.data(), blk);
+        rx.feed(buf.data(), blk);
+        DmrTelemetry t;
         if (rx.telemetry(t, seq)) seq = t.seq;
-        if (s < 2.0 || t.state != 2) continue;   // locked first
-        const double now = sig.seconds();
-        bool voice = false, closeBy = false;
-        for (const auto& tr : sig.truth()) {
-            if (tr.kind > 2) continue;
-            const double end = tr.finished ? tr.endSec : 1e9;   // a call still going on
-            if (now > tr.startSec + 0.6 && now < end - 0.2) voice = true;   // well inside a call (the receiver needs a few bursts)
-            if (now > tr.startSec - 0.3 && now < end + 1.5) closeBy = true;     // the start, the call or its hang time
+        else rx.telemetry(t, 0);
+        const double now = gen.seconds();
+        if (now < 2.0 || t.state != 2) continue;
+        bool voice = false, close = false;
+        for (const DmrTruth& e : gen.truth()) {
+            if (e.kind > 2) continue;
+            const double end = e.finished ? e.endSec : 1e9;
+            if (now > e.startSec + 0.6 && now < end - 0.2) voice = true;
+            if (now > e.startSec - 0.3 && now < end + 1.5) close = true;
         }
-        const bool talk = dmrTalking(t);
-        if (voice) { inCall++; inCallTrue += talk; }
-        else if (!closeBy) { idle++; idleFalse += !talk; }
+        if (voice) { inCall++; if (dmrTalking(t)) talkIn++; }
+        else if (!close) { idle++; if (!dmrTalking(t)) talkIdle++; }
     }
-    printf("dmrTalking: true in %d of %d moments inside calls, false in %d of %d idle moments\n", inCallTrue, inCall, idleFalse, idle);
+    printf("dmrTalking: true in %d of %d moments inside calls, false in %d of %d idle moments\n", talkIn, inCall, talkIdle, idle);
     CHECK(inCall >= 20 && idle >= 20, "the signal held too little call (%d) or idle (%d) time to judge", inCall, idle);
-    CHECK(inCallTrue >= inCall * 9 / 10, "talking during calls only %d of %d", inCallTrue, inCall);
-    CHECK(idleFalse >= idle * 9 / 10, "talking between calls %d of %d", idle - idleFalse, idle);
+    CHECK(talkIn * 10 >= inCall * 9, "talking during calls only %d of %d", talkIn, inCall);
+    CHECK(talkIdle * 10 >= idle * 9, "talking between calls %d of %d", talkIdle, idle);
 }
 
 // snapping to the raster: nearest channel centre, with the raster through the tuned channel (origin) and any step
