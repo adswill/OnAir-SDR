@@ -50,26 +50,24 @@ const std::vector<BroadcastProfile>& table() {
 }  // namespace
 
 namespace {
-struct ClassDef {
-    const char* name;
-    int refCarriers;   // width of the single-station reference
+struct RateDef {
     LevelSpec lv[3];
-    int bandLimit, hi[3];
+    int bandLimit, hi[3], internalRate;
 };
-const ClassDef& classDef(AudioClass c) {
-    static const ClassDef d[4] = {
-        {"speech", 43, {{1, 12}, {1, 17}, {1, 20}}, 12, {8, 10, 12}},   // Audio1x2
-        {"narrow", 64, {{1, 10}, {1, 17}, {1, 20}}, 14, {8, 11, 14}},   // Audio1x4
-        {"music", 170, {{1, 8}, {1, 14}, {1, 19}}, 22, {14, 18, 22}},   // Audio1x12
-        {"good", 340, {{1, 8}, {1, 14}, {1, 19}}, 0, {12, 24, 40}},     // full 40-band codec
-    };
-    return d[(int)c & 3];
+RateDef rateDef(StationRate r) {
+    switch (r) {
+        case StationRate::K1: case StationRate::K2: return {{{1, 12}, {1, 17}, {1, 20}}, 12, {8, 10, 12}, 24000};
+        case StationRate::K4: return {{{1, 10}, {1, 17}, {1, 20}}, 14, {8, 11, 14}, 24000};
+        case StationRate::K8: return {{{1, 8}, {1, 14}, {1, 19}}, 22, {14, 18, 22}, 24000};
+        case StationRate::K16: return {{{1, 17}, {1, 19}, {1, 21}}, 0, {12, 24, 40}, 24000};
+        default: return {{{1, 16}, {1, 19}, {1, 21}}, 0, {12, 24, 40}, 32000};
+    }
 }
-const int kWidths[] = {43, 64, 85, 115, 170, 200, 400, 800};   // the numerologies the receiver's sync is tuned for
+const int kWidths[] = {32, 43, 64, 85, 115, 170, 200, 400, 800};   // 48 kHz passband audio holds at most K = 1010 (23.6 kHz): wider channels need a higher sample rate   // numerology widths (carriers at 23.4375 Hz)
 
-BroadcastProfile runtimeProfile(int stations, AudioClass c, int K, const char* name) {
-    const ClassDef& d = classDef(c);
-    BroadcastProfile p = make(multiSlotId(stations, c), name, K, stations, 3, d.lv[0], d.lv[1], d.lv[2], 3, kaalm::Profile::Std, 24000);
+BroadcastProfile runtimeProfile(int stations, StationRate r, int K, const char* name) {
+    const RateDef d = rateDef(r);
+    BroadcastProfile p = make(multiSlotId(stations, r), name, K, stations, 3, d.lv[0], d.lv[1], d.lv[2], 3, kaalm::Profile::Std, d.internalRate);
     p.autoLayers = true;
     p.bandLimit = d.bandLimit;
     for (int i = 0; i < 3; i++) p.layerHiBand[i] = d.hi[i];
@@ -83,29 +81,36 @@ size_t minSlotBytes(const BroadcastProfile& p) {
 }
 }  // namespace
 
-const char* audioClassName(AudioClass c) { return classDef(c).name; }
-
-bool multiSlotProfile(int stations, AudioClass c, BroadcastProfile& out, std::string* err) {
+bool multiSlotProfile(int stations, StationRate r, BroadcastProfile& out, std::string* err) {
     auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
     if (stations < 1 || stations > kMaxStations) return fail("kaalm: stations must be 1.." + std::to_string(kMaxStations));
-    if ((int)c < 0 || (int)c > 3) return fail("kaalm: unknown audio class");
-    const ClassDef& d = classDef(c);
-    const size_t need = minSlotBytes(runtimeProfile(1, c, d.refCarriers, "")) * 97 / 100;   // payload of one station at this class
+    if ((int)r < 0 || (int)r >= kNumStationRates) return fail("kaalm: unknown station rate");
+    const int kbps = stationRateKbps(r);
+    if (r == StationRate::K72) {   // the stereo 64-QAM profile, one station
+        if (stations != 1) return fail("kaalm: 72 kbit/s is for one station per channel");
+        out = profileById(ProfileId::Stereo1x72);
+        out.id = multiSlotId(1, r);
+        return true;
+    }
+    const size_t need = (size_t)kbps * 300 + kCompactControlBytes;   // net bytes per 2.4 s superframe plus the control block
     for (int K : kWidths) {
         if (K * 48000.0 / 2048 > kMaxChannelHz) break;
-        if (K < d.refCarriers) continue;
-        BroadcastProfile p = runtimeProfile(stations, c, K, "");
+        BroadcastProfile p = runtimeProfile(stations, r, K, "");
         if (minSlotBytes(p) < need) continue;
+        const kaalm::Config cc = codecConfigFor(p, 1);
+        bool ok = true;
+        for (int l = 0; l < 3; l++) ok = ok && cc.layerBytesOverride[l] >= 3;
+        if (!ok) continue;
         out = p;
         return true;
     }
-    return fail("too many stations for this quality: " + std::to_string(stations) + " x " + d.name + " does not fit " + std::to_string((int)kMaxChannelHz / 1000) + " kHz");
+    return fail("too many stations for this rate: " + std::to_string(stations) + " x " + std::to_string(kbps) + " kbit/s does not fit " + std::to_string((int)kMaxChannelHz / 1000) + " kHz");
 }
 
-int multiSlotMaxStations(AudioClass c) {
+int multiSlotMaxStations(StationRate r) {
     int n = 0;
     BroadcastProfile p;
-    while (n < kMaxStations && multiSlotProfile(n + 1, c, p)) n++;
+    while (n < kMaxStations && multiSlotProfile(n + 1, r, p)) n++;
     return n;
 }
 
@@ -118,10 +123,10 @@ const BroadcastProfile& profileById(ProfileId id) {
         if (!e) {
             BroadcastProfile p;
             std::string err;
-            if (!multiSlotProfile(multiSlotStations(id), multiSlotClass(id), p, &err)) { cache.erase((int)id); throw std::invalid_argument(err); }
+            if (!multiSlotProfile(multiSlotStations(id), multiSlotRate(id), p, &err)) { cache.erase((int)id); throw std::invalid_argument(err); }
             e.reset(new std::pair<std::string, BroadcastProfile>());
             char nm[64];
-            std::snprintf(nm, sizeof nm, "%dx %s", multiSlotStations(id), audioClassName(multiSlotClass(id)));
+            std::snprintf(nm, sizeof nm, "%dx%d", multiSlotStations(id), stationRateKbps(multiSlotRate(id)));
             e->first = nm;
             e->second = p;
             e->second.name = e->first.c_str();

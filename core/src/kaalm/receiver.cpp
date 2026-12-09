@@ -245,10 +245,10 @@ KaalmAutoReceiver::KaalmAutoReceiver() { nextTry_ = 4 * 115200; }
 bool KaalmAutoReceiver::discover() {
     struct H { ProfileId id; int K; };
     std::vector<H> hyp;
-    for (int c = 0; c < 4; c++)
+    for (int c = 0; c < kNumStationRates; c++)
         for (int n = 1; n <= kMaxStations; n++) {
             BroadcastProfile p;
-            if (multiSlotProfile(n, (AudioClass)c, p)) hyp.push_back({p.id, p.numCarriers});
+            if (multiSlotProfile(n, (StationRate)c, p)) hyp.push_back({p.id, p.numCarriers});
         }
     std::stable_sort(hyp.begin(), hyp.end(), [](const H& a, const H& b) { return a.K < b.K; });
     int lockedK = -1, deadK = -1;
@@ -258,7 +258,7 @@ bool KaalmAutoReceiver::discover() {
         for (size_t i = 0; i < buf_.size(); i += 9600) rx->feed(buf_.data() + i, std::min<size_t>(9600, buf_.size() - i));
         ControlBlock cb;
         if (rx->lastControl(cb, 0) && cb.profile == (uint8_t)h.id) {
-            cls_ = multiSlotClass(h.id);
+            rate_ = multiSlotRate(h.id);
             rx_ = std::move(rx);
             rx_->selectSlot(std::min(sel_, rx_->profile().slots - 1));
             return true;
