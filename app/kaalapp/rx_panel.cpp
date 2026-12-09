@@ -150,7 +150,7 @@ void drawRxPanel(kaalapp::AppState& a) {
         static bool typing = false, typeFocus = false;
         static float wheelAcc = 0.f;
         ImGui::TextDisabled("Frequency");
-        if (big) ImGui::PushFont(big, 0.f);
+        if (big) ImGui::PushFont(big, 34.f);
         const float cw = ImGui::CalcTextSize("0").x + 6.f, dotW = ImGui::CalcTextSize(".").x + 4.f, th = ImGui::GetTextLineHeight();
         if (big) ImGui::PopFont();
         const int first = 3, last = 10;   // places 10^9 (1000 MHz) down to 10^2 (100 Hz): 0.0001 MHz
@@ -193,13 +193,13 @@ void drawRxPanel(kaalapp::AppState& a) {
                     if (k) { r.mhz = fdigits::applyMhz(hz, (long long)k * place, lo, hi); tune(r); hz = (long long)(r.mhz * 1e6 + 0.5); }
                 }
                 char d[2] = {(char)('0' + fdigits::digitAt(hz, i)), 0};
-                if (big) ImGui::PushFont(big, 0.f);
+                if (big) ImGui::PushFont(big, 34.f);
                 dl->AddText(ImVec2(x + (cw - ImGui::CalcTextSize(d).x) * 0.5f, ty), leading ? IM_COL32(110, 115, 130, 255) : IM_COL32(235, 240, 250, 255), d);
                 if (big) ImGui::PopFont();
                 ImGui::PopID();
                 x += cw;
             }
-            if (big) ImGui::PushFont(big, 0.f);
+            if (big) ImGui::PushFont(big, 34.f);
             dl->AddText(ImVec2(o.x + pad + 4.f * cw + 2.f, ty), IM_COL32(235, 240, 250, 255), ".");
             if (big) ImGui::PopFont();
             dl->AddText(ImVec2(x + 6.f, ty + th * 0.5f - ImGui::GetTextLineHeight() * 0.5f), IM_COL32(170, 180, 200, 255), "MHz");
