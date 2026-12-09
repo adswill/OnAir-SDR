@@ -25,6 +25,7 @@ namespace {
 std::mutex mu;
 std::string callLog;
 std::map<std::string, int> chosen;
+std::map<std::string, int> chosenOnce;   // answered once, then the chosen status (or 0) again
 std::map<int, bool> opened;
 double base = 40e6, vsgRate = 0;
 int decim = 1;
@@ -32,6 +33,8 @@ long long submitted = 0;
 
 int answer(const char* name) {
     std::lock_guard<std::mutex> lk(mu);
+    const auto once = chosenOnce.find(name);
+    if (once != chosenOnce.end()) { const int st = once->second; chosenOnce.erase(once); return st; }
     const auto it = chosen.find(name);
     return it == chosen.end() ? 0 : it->second;
 }
@@ -81,6 +84,7 @@ void samples(void* iq, int count) {
 
 // ---- controls of the test
 FAKE void fake_status(const char* name, int st) { std::lock_guard<std::mutex> lk(mu); chosen[name] = st; }
+FAKE void fake_status_once(const char* name, int st) { std::lock_guard<std::mutex> lk(mu); chosenOnce[name] = st; }
 FAKE void fake_clear() { std::lock_guard<std::mutex> lk(mu); callLog.clear(); submitted = 0; }
 FAKE void fake_log(char* out, int size) { std::lock_guard<std::mutex> lk(mu); snprintf(out, (size_t)size, "%s", callLog.c_str()); }
 FAKE long long fake_submitted() { std::lock_guard<std::mutex> lk(mu); return submitted; }

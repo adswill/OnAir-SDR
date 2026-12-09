@@ -22,6 +22,7 @@ namespace {
 
 struct Fake {
     void (*status)(const char*, int) = nullptr;
+    void (*statusOnce)(const char*, int) = nullptr;   // one answer, then back to normal: a read error must not repeat on the reopened stream
     void (*clear)() = nullptr;
     void (*getLog)(char*, int) = nullptr;
     long long (*submitted)() = nullptr;
@@ -52,6 +53,7 @@ Fake install(const std::filesystem::path& dir, const char* fakePath, const char*
 #endif
     if (!h) { printf("cannot load %s\n", to.string().c_str()); exit(1); }
     f.status = reinterpret_cast<void (*)(const char*, int)>(sym("fake_status"));
+    f.statusOnce = reinterpret_cast<void (*)(const char*, int)>(sym("fake_status_once"));
     f.clear = reinterpret_cast<void (*)()>(sym("fake_clear"));
     f.getLog = reinterpret_cast<void (*)(char*, int)>(sym("fake_log"));
     f.submitted = reinterpret_cast<long long (*)()>(sym("fake_submitted"));
@@ -133,6 +135,24 @@ void testRates() {
     }
 }
 
+// A read error and a stop right after the reopen, many times: the error happens once, so the stop only aborts the new handle
+void testReadErrorThenStop(Fake& bb) {
+    for (int i = 0; i < 40; i++) {
+        IqRing ring(1 << 22);
+        auto src = native::makeSignalHound(device("bb|BB60D|1001"));
+        std::string err;
+        CHECK(src->start(tune(5e6, 33), ring, err), "start %d: %s", i, err.c_str());
+        bb.clear();
+        bb.statusOnce("bbGetIQUnpacked", -14);
+        CHECK(waitFor([&] { return has(bb.log(), "bbCloseDevice") && has(bb.log(), "bbInitiate"); }), "reopen %d: %s", i, bb.log().c_str());
+        CHECK(delivers(ring, scaled(33)), "samples after the reopen %d", i);
+        std::this_thread::sleep_for(std::chrono::milliseconds(i % 7 * 3));
+        bb.clear();
+        src->stop();
+        CHECK(has(bb.log(), "bbAbort") && !has(bb.log(), "bbCloseDevice"), "stop only aborts %d: %s", i, bb.log().c_str());
+    }
+}
+
 void testStream(Fake& bb) {
     IqRing ring(1 << 22);
     auto src = native::makeSignalHound(device("bb|BB60D|1001"));
@@ -185,9 +205,8 @@ void testStream(Fake& bb) {
     bb.status("bbGetIQUnpacked", 0);
 
     bb.clear();
-    bb.status("bbGetIQUnpacked", -14);
+    bb.statusOnce("bbGetIQUnpacked", -14);
     CHECK(waitFor([&] { return has(bb.log(), "bbCloseDevice"); }), "not closed after a read error");
-    bb.status("bbGetIQUnpacked", 0);
     CHECK(waitFor([&] { return has(bb.log(), "bbOpenDeviceBySerialNumber") && has(bb.log(), "bbInitiate"); }), "not reopened: %s", bb.log().c_str());
     CHECK(delivers(ring, scaled(39)), "samples after the reopen");
 
@@ -332,6 +351,7 @@ int main(int argc, char** argv) {
         testList();
         testRates();
         testStream(bb);
+        testReadErrorThenStop(bb);
         testRefusals(bb);
         testSpSm(sp, sm);
         testVsg(vsg);
