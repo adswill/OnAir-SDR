@@ -439,6 +439,7 @@ protected:
 
 private:
     bool openHandle(const TuneSettings& s, std::string& err) {
+        broken_ = false;   // a fresh handle: stopping must only abort it again
         Api& a = api(id_.family);
         int handle = -1;
         int status;
