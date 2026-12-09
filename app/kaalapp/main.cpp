@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
         gfx::setLevel(lv);
         gfx::windowHints();
         if (hidden) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-        window = glfwCreateWindow(760, 640, "OnAir KAAL", nullptr, nullptr);
+        window = glfwCreateWindow(760, 880, "OnAir KAAL", nullptr, nullptr);
     }
     if (!window) { fprintf(stderr, "onair-kaal: cannot open a window\n"); glfwTerminate(); return 1; }
     IMGUI_CHECKVERSION();
