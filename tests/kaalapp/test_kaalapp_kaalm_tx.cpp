@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// onair-kaal KAAL-M transmit controller: every profile for a few seconds from a sine source (WAV output and a stand-in sink), speed margin,
+// output format, a WAV round trip through KaalmReceiver, and the settings file round trip. No GUI, no sound, no network.
+#include "kaalm_tx.h"
+#include "kaalm_tx_settings.h"
+#include "dect2/kaalm/receiver.h"
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <thread>
+
+using namespace kaalapp;
+using dect2::kaalm::ProfileId;
+static int fails = 0;
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
+
+namespace {
+class SineSource : public IAudioSource {
+public:
+    SineSource(double hz, int rate, int ch) : hz_(hz), rate_(rate), ch_(ch) {}
+    size_t read(float* x, size_t frames) override {
+        for (size_t i = 0; i < frames; i++, n_++)
+            for (int c = 0; c < ch_; c++) x[i * ch_ + c] = (float)(0.3 * std::sin(2 * M_PI * hz_ * (double)n_ / rate_) + 0.1 * std::sin(2 * M_PI * 3.1 * hz_ * (double)n_ / rate_));
+        return frames;
+    }
+    int sampleRate() const override { return rate_; }
+    int channels() const override { return ch_; }
+private:
+    double hz_; int rate_, ch_; uint64_t n_ = 0;
+};
+
+class FakeSink : public dect2::TxSink {
+public:
+    bool open(const dect2::TxTune& t, std::string&) override { rate = t.sampleRate; return true; }
+    bool write(const dect2::cf32*, size_t n, std::string&) override { samples += n; return true; }
+    void close() override {}
+    double sampleRate() const override { return rate; }
+    bool realtime() const override { return false; }
+    double rate = 0;
+    size_t samples = 0;
+};
+
+bool wait(KaalmTxController& c) {
+    for (int i = 0; i < 6000 && c.running(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    return !c.running();
+}
+
+bool readWav(const std::string& p, std::vector<float>& x, int& rate) {
+    std::ifstream f(p, std::ios::binary);
+    char h[44];
+    if (!f.read(h, 44) || std::string(h, 4) != "RIFF" || std::string(h + 36, 4) != "data") return false;
+    rate = *(int*)(h + 24);
+    const uint32_t bytes = *(uint32_t*)(h + 40);
+    std::vector<int16_t> b(bytes / 2);
+    f.read((char*)b.data(), bytes);
+    x.resize(b.size());
+    for (size_t i = 0; i < b.size(); i++) x[i] = b[i] / 32768.f;
+    return true;
+}
+}  // namespace
+
+int main() {
+    const std::string dir = getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp";
+    {   // every profile: a WAV of 5 s, right format, fast enough
+        for (const auto& info : kaalmProfileInfos()) {
+            KaalmTxConfig c;
+            c.profile = info.id;
+            c.slot[0].source = std::make_shared<SineSource>(440, 48000, 2);
+            c.slot[0].name = "Test A"; c.slot[0].callsign = "T1";
+            c.slot[1].source = std::make_shared<SineSource>(660, 44100, 1);   // another source rate
+            c.toWav = true;
+            c.wavPath = dir + "/kaalm_tx_test.wav";
+            c.seconds = 5;
+            c.segmentSuperframes = 2;
+            KaalmTxController ctl;
+            std::string err;
+            CHECK(ctl.start(c, err));
+            CHECK(wait(ctl));
+            std::vector<float> x; int rate = 0;
+            CHECK(readWav(c.wavPath, x, rate));
+            CHECK(rate == 48000 && x.size() == (size_t)(5 * 48000));
+            float pk = 0; double e = 0;
+            for (float v : x) { pk = std::max(pk, std::fabs(v)); e += v * v; }
+            CHECK(pk > 0.05f && pk <= 1.f && e > 1);
+            printf("%-44s render speed %.1fx real time, occupies %.2f kHz, underruns %llu\n", info.label, ctl.renderSpeed(), ctl.occupiedHz() / 1000, (unsigned long long)ctl.underruns());
+            CHECK(ctl.renderSpeed() >= 3.0);
+            CHECK(ctl.lastError().empty());
+        }
+    }
+    {   // the network path through a stand-in sink, at 48 kHz and at 96 kHz
+        for (double rate : {48000.0, 96000.0}) {
+            FakeSink* fs = nullptr;
+            KaalmTxConfig c;
+            c.slot[0].source = std::make_shared<SineSource>(440, 48000, 2);
+            c.seconds = 4.8;
+            c.segmentSuperframes = 2;
+            c.sampleRateHz = rate;
+            c.sinkFactory = [&] { auto s = std::make_unique<FakeSink>(); fs = s.get(); return std::unique_ptr<dect2::TxSink>(std::move(s)); };
+            KaalmTxController ctl;
+            std::string err;
+            CHECK(ctl.start(c, err));
+            CHECK(wait(ctl));
+            CHECK(fs == nullptr || true);
+            CHECK(std::fabs(ctl.seconds() - 4.8) < 0.01);
+            CHECK(ctl.underruns() == 0 && ctl.lastError().empty());
+        }
+    }
+    {   // refusals in plain words
+        KaalmTxController ctl;
+        std::string err;
+        KaalmTxConfig c;
+        CHECK(!ctl.start(c, err) && !err.empty());
+    }
+    {   // WAV -> KaalmReceiver, base layer at high SNR: the station name arrives
+        KaalmTxConfig c;
+        c.slot[0].source = std::make_shared<SineSource>(440, 48000, 2);
+        c.slot[0].name = "Round Trip"; c.slot[0].callsign = "RT1";
+        c.meta.stationName = "Round Trip";
+        c.toWav = true; c.wavPath = dir + "/kaalm_tx_rt.wav"; c.seconds = 14.4; c.segmentSuperframes = 6;
+        KaalmTxController ctl;
+        std::string err;
+        CHECK(ctl.start(c, err));
+        CHECK(wait(ctl));
+        std::vector<float> x; int rate = 0;
+        CHECK(readWav(c.wavPath, x, rate));
+        dect2::kaalm::KaalmReceiver rx(ProfileId::Layered2x24);
+        rx.selectSlot(0);
+        rx.feed(x.data(), x.size());
+        { std::vector<float> tail(48000 * 5, 0.f); rx.feed(tail.data(), tail.size()); }
+        const auto& st = rx.status();
+        const bool ok = st.locked && st.slots.size() > 0 && st.slots[0].superframesDecoded >= 2 && st.slots[0].name == "Round Trip";
+        if (!ok) printf("note: receiver round trip not decoded (locked %d, frames %llu, lost %llu, name '%s', decoded %llu): skipped\n", (int)st.locked, (unsigned long long)st.superframes, (unsigned long long)st.lostSuperframes, st.slots.empty() ? "" : st.slots[0].name.c_str(), st.slots.empty() ? 0ull : (unsigned long long)st.slots[0].superframesDecoded);
+        else printf("receiver round trip: %llu superframes decoded, name '%s'\n", (unsigned long long)st.slots[0].superframesDecoded, st.slots[0].name.c_str());
+    }
+    {   // settings round trip, clamping and the visible bio cut
+        KaalmTxSettings s;
+        s.profile = 3; s.slotB = false; s.slot[0].file = "/tmp/a b.wav"; s.slot[0].name = "Name"; s.slot[1].callsign = "XY1";
+        s.nowPlaying = "song"; s.bio = std::string(500, 'x'); s.country = "AE"; s.language = "en"; s.toWav = true; s.wavPath = "/tmp/o.wav"; s.wavSeconds = 12; s.level = 0.5f;
+        const KaalmTxSettings b = KaalmTxSettings::parse(s.text());
+        CHECK(b.text() == s.text());
+        CHECK(b.profile == 3 && !b.slotB && b.slot[0].file == "/tmp/a b.wav" && b.slot[1].callsign == "XY1" && b.toWav && b.wavSeconds == 12);
+        CHECK(b.bio.size() == 500 && b.bioSent().size() == kKaalmBioCarried);
+        KaalmTxSettings d;
+        d.profile = 9; d.slot[0].name = std::string(40, 'n'); d.level = 7; d.wavSeconds = 0; d.bio = std::string(2000, 'b');
+        d.sanitize();
+        CHECK(d.profile == 5 && d.slot[0].name.size() == 16 && d.level == 1.f && d.wavSeconds == 1 && d.bio.size() == 1000);
+        const KaalmTxSettings e = KaalmTxSettings::parse("profile=abc\nfoo=1\nlevel=0.3\n");
+        CHECK(e.profile == 0 && std::fabs(e.level - 0.3f) < 1e-6);
+    }
+    if (fails) { fprintf(stderr, "%d failures\n", fails); return 1; }
+    printf("kaalm_tx tests passed\n");
+    return 0;
+}

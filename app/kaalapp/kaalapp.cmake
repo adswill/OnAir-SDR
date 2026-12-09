@@ -9,6 +9,7 @@
 set(KL ${ONAIR_ROOT})
 file(GLOB KL_KAAL_SRC CONFIGURE_DEPENDS ${KL}/core/src/kaal/*.cpp)
 file(GLOB KL_KAALVOICE_SRC CONFIGURE_DEPENDS ${KL}/core/src/kaalvoice/*.cpp)
+file(GLOB KL_KAALM_SRC CONFIGURE_DEPENDS ${KL}/core/src/kaalm/*.cpp)
 set(KL_CORE_SRC
   ${KL}/core/src/common/diag.cpp ${KL}/core/src/common/inflate.cpp ${KL}/core/src/dsp/resampler.cpp ${KL}/core/src/dsp/dsp_compat.cpp
   ${KL}/core/src/tx/tx_netsink.cpp ${KL}/core/src/tx/tx_iqstream.cpp
@@ -22,14 +23,14 @@ if(APPLE)
 else()
   list(APPEND KL_CORE_SRC ${KL}/core/src/audio/audioout_native.cpp ${KL}/core/src/audio/audioout_miniaudio.cpp ${KL}/core/src/audio/audioin_miniaudio.cpp)
 endif()
-add_library(kaal_lean STATIC ${KL_KAAL_SRC} ${KL_KAALVOICE_SRC} ${KL_CORE_SRC} ${KL}/app/kaalapp/settings.cpp ${KL}/app/kaalapp/playlist.cpp ${KL}/app/kaalapp/playlist_source.cpp)
+add_library(kaal_lean STATIC ${KL_KAAL_SRC} ${KL_KAALVOICE_SRC} ${KL_KAALM_SRC} ${KL}/app/kaalapp/kaalm_tx.cpp ${KL}/app/kaalapp/kaalm_tx_settings.cpp ${KL_CORE_SRC} ${KL}/app/kaalapp/settings.cpp ${KL}/app/kaalapp/playlist.cpp ${KL}/app/kaalapp/playlist_source.cpp)
 target_sources(kaal_lean PRIVATE ${KL}/app/kaalapp/picture_prep.cpp ${KL}/app/kaalapp/picture_settings.cpp)
 target_include_directories(kaal_lean PUBLIC ${KL}/core/include ${KL}/core/src ${KL}/app/kaalapp)
 target_include_directories(kaal_lean PRIVATE ${KL}/third_party/miniaudio ${KL}/third_party/stb)
 if(APPLE)
   target_link_libraries(kaal_lean PUBLIC "-framework AudioToolbox" "-framework CoreAudio" "-framework AVFoundation" "-framework Foundation")
 endif()
-set_source_files_properties(${KL_KAALVOICE_SRC} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")   # deterministic float, as in dect2core
+set_source_files_properties(${KL_KAALVOICE_SRC} ${KL_KAALM_SRC} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")   # deterministic float, as in dect2core
 if(APPLE)
   target_link_libraries(kaal_lean PUBLIC "-framework Accelerate" "-framework CoreFoundation")
 endif()
@@ -47,7 +48,7 @@ if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings fo
 endif()
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t settings link rtl view playlist picture)
+foreach(t settings link rtl view playlist picture kaalm_tx)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)
@@ -91,7 +92,7 @@ if(NOT ONAIR_KAAL_NO_GUI)
   else()
     target_link_libraries(kaal_imgui PUBLIC ${CMAKE_DL_LIBS})
   endif()
-  add_executable(onair-kaal ${KL}/app/kaalapp/main.cpp ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/slot_ui.cpp ${KL}/app/kaalapp/rx_panel.cpp ${KL}/app/kaalapp/rx_view.cpp ${KL}/app/kaalapp/rx_view_logic.cpp ${KL}/app/kaalapp/kaal_style.cpp ${KL_GFX_SRC})
+  add_executable(onair-kaal ${KL}/app/kaalapp/main.cpp ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/slot_ui.cpp ${KL}/app/kaalapp/kaalm_tx_ui.cpp ${KL}/app/kaalapp/rx_panel.cpp ${KL}/app/kaalapp/rx_view.cpp ${KL}/app/kaalapp/rx_view_logic.cpp ${KL}/app/kaalapp/kaal_style.cpp ${KL_GFX_SRC})
   if(APPLE)
     target_sources(onair-kaal PRIVATE ${KL}/app/kaalapp/file_dialog_mac.mm)
   else()

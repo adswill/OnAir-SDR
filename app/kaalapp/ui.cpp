@@ -19,6 +19,8 @@
 
 namespace kaalapp {
 
+void drawKaalmTx(AppState& s);   // kaalm_tx_ui.cpp
+
 namespace {
 
 std::string settingsPath() { return configDir() + "/settings.txt"; }
@@ -36,6 +38,8 @@ bool inputStr(const char* label, std::string& v, size_t maxChars, float width, I
 void transmitTab(AppState& s) {
     TxSettings& t = s.settings.tx;
     const bool run = s.tx.running();
+    ImGui::SetNextItemOpen(s.startTab == 0, ImGuiCond_Once);   // closed unless the window was opened on this tab on purpose (--tab 0)
+    if (ImGui::CollapsingHeader("KAAL-M music (new)")) drawKaalmTx(s);
     ImGui::TextWrapped("KAAL digital voice, 10 kHz wide (20 kHz at 24 and 32 kbit/s). Empty callsign and grid send the demo identity ONAIR / AA00aa.");
     ImGui::Spacing();
     ImGui::BeginDisabled(run);
