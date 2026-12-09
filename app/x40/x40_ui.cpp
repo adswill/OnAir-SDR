@@ -161,7 +161,7 @@ void evmPanel(const X40Telemetry& t) {
     const ImU32 dot = ImGui::ColorConvertFloat4ToU32(pal::accent(0.6f));
     for (const auto& s : t.evmSyms) { const float x = px(s.real()), y = py(s.imag()); dl->AddRectFilled(ImVec2(x, y), ImVec2(x + 2, y + 2), dot); }
     const ImU32 txt = ImGui::GetColorU32(ImGuiCol_Text);
-    for (const auto& s : dect2::merIdealPsk(t.evmM)) dl->AddCircle(ImVec2(px(s.real()), py(s.imag())), 4 * gUi, txt, 16);
+    for (const auto& s : xv::merIdealPsk(t.evmM)) dl->AddCircle(ImVec2(px(s.real()), py(s.imag())), 4 * gUi, txt, 16);
     dl->AddRect(o, ImVec2(o.x + side, o.y + side), sep);
 }
 
