@@ -2893,3 +2893,7 @@ Plot axis ticks, mouse readout and drag-band handling rewritten; tests pass on L
 ## 2026-12-09: Signal Hound test fake
 
 The read-error fake in the Signal Hound tests now fires once, which removes a timing dependence on slow machines.
+
+## 2026-12-09: P25 phase 2 and trunking follow
+
+P25 phase 2 burst layer, receiver, generator and the wide trunk-following code written anew; P25 tests pass on Linux.
