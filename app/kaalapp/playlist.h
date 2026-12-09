@@ -56,6 +56,7 @@ public:
     int next(bool manual = false);     // the track that follows; manual (the Skip button) leaves Repeat one
     int prev();
     int peekNext() const;              // what next() would give, without moving
+    std::vector<int> peekAhead(size_t k) const;   // the next k tracks in play order (shuffle and repeat applied), without moving; shorter when the list ends
     bool finished() const { return finished_; }
 private:
     int land(long pos, int dir);

@@ -16,6 +16,7 @@
 // The other slots' base level is decoded as well (cheap) so that the service table can list every slot name.
 #pragma once
 #include "dect2/kaalm/framing.h"
+#include "dect2/kaalm/guide.h"
 #include "dect2/kaalm/multilevel.h"
 #include "dect2/kaalm/music_codec.h"
 #include "dect2/kaalm/ofdm_stream.h"
@@ -77,6 +78,8 @@ public:
     std::vector<float> takeAudio(int slot = -1);
     int audioChannels(int slot = -1) const;     // 0 until the first control block of the slot was read
     StationMetadata metadata(int slot = -1) const;
+    // The song guide of a slot (guide.h): empty (valid = false) until the transmitter's clock chunk was read. Elapsed time is as of the newest control block.
+    GuideView guide(int slot = -1) const;
     // Completely received pictures (all chunks present, in order of completion).
     std::vector<Picture> pictures(int slot = -1) const;
     // Control block of the last good superframe of a slot.

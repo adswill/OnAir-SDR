@@ -6,7 +6,9 @@
 #pragma once
 #include "audio_source.h"
 #include "playlist.h"
+#include "dect2/kaalm/guide.h"
 #include <atomic>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -55,9 +57,13 @@ public:
     void previous() { prevReq_ = true; }
     PlaylistStatus status() const;
     uint64_t changeCount() const { return changes_.load(); }   // cheap: has the track changed since I last looked
+    // The song guide of the block the last pull() made (call from the transmit thread right after it): the tracks that played in the block
+    // with their start times relative to its first frame (negative: already playing), then the next `maxUpcoming` ones in play order
+    // (shuffle and repeat applied) with their length and title when they could be read (0 / file name until then).
+    dect2::kaalm::GuideSchedule guideSchedule(size_t maxUpcoming = 8);
 private:
     bool openCurrent(int idx);
-    void change(int idx);
+    void change(int idx, double atSec);
     SlotConfig cfg_;
     int rate_;
     PlaylistCursor cur_;
@@ -70,6 +76,11 @@ private:
     PlaylistStatus st_;
     std::atomic<double> elapsedFrames_{0};
     std::atomic<uint64_t> changes_{0};
+    struct Mark { uint16_t counter; std::string label; double seconds; double atSec; };
+    std::vector<Mark> marks_;      // the tracks of the last pull(), guarded by mu_
+    double blockSec_ = 0;
+    struct Probe { std::string label; double seconds; };
+    std::map<std::string, Probe> probe_;   // upcoming files read ahead (guideSchedule only)
 };
 
 }  // namespace kaalapp

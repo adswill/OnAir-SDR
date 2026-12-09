@@ -19,6 +19,8 @@ struct SlotRx {
     ProfileInfo pi;
     std::vector<float> audio;
     MetadataAssembler meta;
+    GuideAssembler guide;
+    uint32_t lastSf = 0;
     PictureAssembler pics;
     ControlBlock ctl;
     bool haveCtl = false;
@@ -96,7 +98,8 @@ struct KaalmReceiver::Impl {
             if (compact) cb.audioLayers = (uint8_t)p.audioLayers;
             sr.ctl = cb;
             sr.haveCtl = true;
-            if (cb.meta.len > 0) sr.meta.add(cb.meta);
+            sr.lastSf = cb.superframe;
+            if (cb.meta.len > 0) { sr.meta.add(cb.meta); sr.guide.add(cb.meta, cb.superframe); }
             if (compact) {
                 const StationMetadata& m = sr.meta.metadata();
                 ss.name = m.stationName;
@@ -242,6 +245,7 @@ std::vector<float> KaalmReceiver::takeAudio(int slot) {
 }
 int KaalmReceiver::audioChannels(int slot) const { return p_->slotAt(slot).channels; }
 StationMetadata KaalmReceiver::metadata(int slot) const { return p_->slotAt(slot).meta.metadata(); }
+GuideView KaalmReceiver::guide(int slot) const { const SlotRx& s = p_->slotAt(slot); return s.guide.view(s.lastSf); }
 std::vector<Picture> KaalmReceiver::pictures(int slot) const { return p_->slotAt(slot).pics.pictures(); }
 bool KaalmReceiver::lastControl(ControlBlock& out, int slot) const {
     const SlotRx& s = p_->slotAt(slot);
