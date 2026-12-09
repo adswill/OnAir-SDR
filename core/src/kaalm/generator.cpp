@@ -182,7 +182,7 @@ std::vector<float> Generator::render() {
         out.insert(out.end(), fr.begin(), fr.end());
     }
     stats_.superframes = SF;
-    stats_.audioSeconds = (double)out.size() / 48000;
+    stats_.audioSeconds = (double)out.size() / mod.layout().cfg().fs;
     stats_.wallSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     stats_.realtimeFactor = stats_.wallSeconds > 0 ? stats_.audioSeconds / stats_.wallSeconds : 0;
     return out;
@@ -193,11 +193,13 @@ double Generator::centerHz() const { return ofdmConfigFor(p_).centerHz; }
 std::vector<cf> Generator::renderBaseband() {
     const std::vector<float> x = render();
     std::vector<cf> z = analyticSignal(x.data(), x.size());
-    // exact phase: centre = m * 48000 / 2048, so the oscillator repeats every 2048 samples
-    const long long m = std::llround(centerHz() * 2048.0 / 48000.0);
-    std::vector<cf> osc(2048);
-    for (int i = 0; i < 2048; i++) osc[i] = std::polar(1.0f, (float)(-2.0 * 3.14159265358979323846 * (double)((m * i) % 2048) / 2048.0));
-    for (size_t n = 0; n < z.size(); n++) z[n] *= osc[n & 2047];
+    // exact phase: centre = m * fs / N, so the oscillator repeats every N samples (N = fs / 23.4375 Hz)
+    const OfdmConfig oc = ofdmConfigFor(p_);
+    const int N = oc.fftSize;
+    const long long m = std::llround(centerHz() * (double)N / oc.fs);
+    std::vector<cf> osc((size_t)N);
+    for (int i = 0; i < N; i++) osc[(size_t)i] = std::polar(1.0f, (float)(-2.0 * 3.14159265358979323846 * (double)((m * i) % N) / (double)N));
+    for (size_t n = 0; n < z.size(); n++) z[n] *= osc[n % (size_t)N];
     return z;
 }
 

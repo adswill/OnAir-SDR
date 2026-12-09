@@ -28,8 +28,16 @@ enum class ProfileId : uint8_t {
     Narrow1x16 = 4,    // one slot at 5 kHz, 16 kbit/s
     Ssb1x6 = 5,        // 2.7 kHz SSB channel, 6.5 kbit/s of data (no KM1 audio fits)
 };
-constexpr int kNumProfiles = 6;
+constexpr int kNumProfiles = 6;    // the six legacy ids above; the width variants follow from id 16 (see widthProfileId)
 constexpr int kMaxLevels = 3;
+
+// Width variants: every music rate in a STRONG signal (narrower channel, needs more signal) and a WEAK signal OK (wider channel, needs
+// less signal) variant. Single station rates (kbit/s): 72 32 16 8 4 2 1; two stations (per station): 32 16 8 4 2 1.
+enum class SignalVariant : uint8_t { Strong = 0, Weak = 1 };
+constexpr int kWidthRates[7] = {72, 32, 16, 8, 4, 2, 1};
+constexpr ProfileId widthProfileId(int stations, int rateIndex, SignalVariant v) {
+    return (ProfileId)((stations == 2 ? 32 : 16) + rateIndex * 2 + (int)v);
+}
 
 struct LevelSpec {
     int axisBits = 1;   // QAM label bit levels (per axis) carried by this level
@@ -55,16 +63,26 @@ struct BroadcastProfile {
     int fullThresholdDb = 0;
     int fadingDb = 0;
     int netKbps = 0;            // the audio rate of the name (kbit/s per slot), 0 = data only
+    // Width variants (ids >= 16): 0 for the legacy profiles
+    int sampleRate = 48000;     // OFDM sample rate: 48 kHz up to 20 kHz channels, 96 / 192 kHz for wider ones (same 23.4375 Hz spacing and 48 ms symbols)
+    bool variantProfile = false;
+    SignalVariant variant = SignalVariant::Strong;
+    bool stereo = true;         // the audio of a slot is stereo (rates of 16 kbit/s and up)
     int dataSymbols = 49;       // per superframe (the preamble symbol comes on top)
     int pilotDx = 8, pilotDy = 4;
     int bitsPerCell() const { int m = 0; for (int i = 0; i < numLevels; i++) m += levels[i].axisBits; return 2 * m; }
     int groupsPerSuperframe() const { return (dataSymbols + 1) * 6 / 5; }   // 50 symbols x 48 ms / 40 ms = 60
     double channelHz() const { return numCarriers * 48000.0 / 2048; }
+    double widthHz() const { return channelHz(); }
     double superframeSeconds() const { return (dataSymbols + 1) * 2304.0 / 48000; }
 };
 
 const BroadcastProfile& profileById(ProfileId id);
 const std::vector<ProfileId>& allProfiles();
+// Profiles the user picks from (the width variants only), for one or two stations: ordered by rate, strong signal before weak.
+const std::vector<ProfileId>& profileList(int stations);
+// Map an old (legacy) profile id to the nearest width variant (for saved settings); other ids come back unchanged.
+ProfileId migrateProfileId(int oldId);
 // OFDM grid of a profile: N = 2048 (23.4375 Hz), cyclic prefix 256, carriers 13.. (305 Hz first), pilots (8,4), band edges only
 // as continual pilots, clip 6.5 dB.
 OfdmConfig ofdmConfigFor(const BroadcastProfile& p);
