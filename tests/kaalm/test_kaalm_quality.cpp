@@ -280,6 +280,51 @@ static void stereoTable() {
     }
 }
 
+
+// Castanet-like signal: a quiet noise floor and a sharp click with a damped 2.2 kHz / 5.5 kHz ring every 250 ms, optionally on a
+// steady tone. Pre-echo: decoded energy in the 12 ms window that ends 1 ms before each attack, in dB re the 12 ms after the
+// attack (the original is ~ -50 dB there: only the floor).
+static Pcm castanets(int rate, double sec, bool tone) {
+    const size_t N = (size_t)(rate * sec);
+    Pcm p(N, 0.f);
+    for (size_t i = 0; i < N; i++) {
+        const double t = (double)i / rate, tc = std::fmod(t, 0.25) - 0.1;  // attack at 100 ms into each period
+        double v = 0.002 * rnd();
+        if (tc >= 0) v += std::exp(-tc * 500.0) * (0.5 * std::sin(2 * M_PI * 2200 * tc) + 0.3 * std::sin(2 * M_PI * 5500 * tc) + 0.2 * rnd());
+        if (tone) v += 0.05 * std::sin(2 * M_PI * 300 * t);
+        p[i] = (float)v;
+    }
+    return p;
+}
+static double preEcho(const Pcm& a, int rate) {  // mean over attacks, dB
+    const size_t w = (size_t)(rate * 0.012), gap = (size_t)(rate * 0.001);
+    double acc = 0; int cnt = 0;
+    for (size_t at = (size_t)(rate * 0.35); at + w < a.size(); at += rate / 4) {
+        double pre = 0, post = 0;
+        for (size_t i = 0; i < w; i++) { pre += (double)a[at - gap - w + i] * a[at - gap - w + i]; post += (double)a[at + i] * a[at + i]; }
+        acc += 10 * std::log10((pre + 1e-12) / (post + 1e-12)); cnt++;
+    }
+    return cnt ? acc / cnt : 0;
+}
+static void transientTable() {
+    for (bool tone : {false, true}) {
+        const Pcm in = castanets(48000, 3.0, tone);
+        std::printf("TRANSIENT %-12s original pre-echo %6.1f dB\n", tone ? "click+tone" : "click", preEcho(in, 48000));
+        for (int total : {60, 120, 360}) {
+            Config c; c.channels = 1; c.ioRate = 48000;
+            if (total == 360) { c.profile = Profile::Hi; c.internalRate = 24000; }
+            else { c.internalRate = 32000; applyLayeredBase28(c, total); }
+            Encoder enc(c);
+            auto gr = enc.encode(in);
+            Pcm out;
+            dec(c, gr, enc.info().numLayers, in.size(), out);
+            const Metrics m = measure(in, out, 1, 48000);
+            if (!tone && total == 120) CHECK(preEcho(out, 48000) < -22.0, "pre-echo before an attack %.1f dB", preEcho(out, 48000));
+            std::printf("TRANSIENT %-12s %3.0f kbit/s pre-echo %6.1f dB  SNR %6.2f  barkSD %5.2f\n", tone ? "click+tone" : "click", total * 0.2, preEcho(out, 48000), m.snr, m.bsd);
+        }
+    }
+}
+
 int main() {
     const double sec = 4.0;
     for (Profile pr : {Profile::Std, Profile::Hi}) {
@@ -357,6 +402,7 @@ int main() {
         // stereo layer must matter for the image of the panned tone: full ILD within 1.5 dB while mono differs
     }
     stereoTable();
+    transientTable();
     std::printf(fails ? "kaalm_quality FAILED\n" : "kaalm_quality OK\n");
     return fails ? 1 : 0;
 }

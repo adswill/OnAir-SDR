@@ -35,11 +35,34 @@ Layout makeLayout(const Config& c) {
     return L;
 }
 
+const double kGainAlpha = 0.5;   // fraction of the envelope contrast that is flattened (0 = gain control off)
+const double kGainRatio = 30.0;  // a span is controlled when its loudest segment (or the next span's start) is this much above its quietest
+const int kGainLook = 4;         // segments of the next span that count
+
 double stepOf(int q) { return std::pow(2.0, q / 4.0 - 10.0); }
 double energyRms(int e) { return std::pow(2.0, (e - 36) / 2.0); }
 
+// Temporal gain control: before the transform the encoder divides a span by a smooth gain that is low in the quiet part before
+// an attack, the decoder multiplies it back after the inverse transform, so the quantisation noise follows the signal envelope
+// and the pre-echo drops. One flag per block span (adaptive, nearly free when unused), then kGainSeg attenuation steps.
+const int kGainSeg = 8, kGainMax = 10;
+void gainCurve(const int* gq, int n, double* out) {
+    const int seg = n / kGainSeg;
+    for (int i = 0; i < n; i++) {
+        const double x = (i + 0.5) / seg - 0.5;
+        int j = (int)std::floor(x);
+        double f = x - j, q;
+        if (j < 0) q = gq[0];
+        else if (j >= kGainSeg - 1) q = gq[kGainSeg - 1];
+        else q = gq[j] * (1 - f) + gq[j + 1] * f;
+        out[i] = std::pow(2.0, -0.5 * q);
+    }
+}
+
 struct GroupParams {
     int shortF[2] = {0, 0};
+    int gOn[2] = {0, 0};            // temporal gain control of the block's span (an attack in quiet material)
+    int gq[2][kGainSeg] = {};       // per 1/kGainSeg of the span: attenuation in 3 dB steps (0 = none)
     int energy[2][kMaxBands] = {};
     int q[kMaxLayers] = {};
     int alpha[kMaxBands] = {};  // stereo layer: S ~ alpha/8 * (layer-0 M), per band below layer 0's top band
@@ -201,6 +224,13 @@ void codeLayer(Io& io, const Layout& L, int k, GroupParams& g) {
     if (k == 0) {
         g.shortF[0] = io.bits(g.shortF[0], 1);
         g.shortF[1] = io.bits(g.shortF[1], 1);
+        AdaptiveModel mOn(2, 0.04, 0), mFirst(kGainMax + 1, 0.8, 0), mDelta(2 * kGainMax + 1, 0.45, kGainMax);
+        for (int blk = 0; blk < 2; blk++) {
+            g.gOn[blk] = io.sym(mOn, g.gOn[blk]);
+            if (!g.gOn[blk]) continue;
+            g.gq[blk][0] = io.sym(mFirst, g.gq[blk][0]);
+            for (int j = 1; j < kGainSeg; j++) g.gq[blk][j] = g.gq[blk][j - 1] + io.sym(mDelta, g.gq[blk][j] - g.gq[blk][j - 1] + kGainMax) - kGainMax;
+        }
         codeEnergies(io, L.nb, L.pi.layerHiBand[0], g.energy[0]);
     } else if (k == 1 && L.C == 2) {  // the stereo layer: S energies, M/S prediction, S residual only
         codeStereoParams(io, L, g);
@@ -268,6 +298,42 @@ std::vector<std::vector<Packet>> Encoder::encode(const std::vector<float>& pcm) 
         }
     }
 
+    // temporal gain control: per span, from the first-difference energy of M in kGainSeg segments (this span and the start of the next)
+    std::vector<char> gOn(B + 2, 0);
+    std::vector<int> gQ((size_t)(B + 2) * kGainSeg, 0);
+    if (kGainAlpha > 0) {
+        const int seg = n / kGainSeg;
+        const size_t NS = (size_t)(B + 2) * kGainSeg;
+        std::vector<double> ed(NS);
+        const double floorE = 2e-4 * seg;
+        for (size_t j = 0; j < NS; j++) {
+            double e = 0;
+            for (int i = 0; i < seg; i++) {
+                const size_t k = j * seg + i;
+                const double d = buf[0][k] - (k ? buf[0][k - 1] : 0.0);
+                e += d * d;
+            }
+            ed[j] = std::max(e, floorE);
+        }
+        for (int t = 0; t < B; t++) {
+            double mx = 0, mn = 1e30;
+            for (int j = 0; j < kGainSeg; j++) { mx = std::max(mx, ed[(size_t)t * kGainSeg + j]); mn = std::min(mn, ed[(size_t)t * kGainSeg + j]); }
+            double ref = mx;
+            for (int j = kGainSeg; j < kGainSeg + kGainLook && (size_t)t * kGainSeg + j < NS; j++) ref = std::max(ref, ed[(size_t)t * kGainSeg + j]);
+            if (ref < kGainRatio * mn) continue;
+            gOn[t] = 1;
+            for (int j = 0; j < kGainSeg; j++)
+                gQ[(size_t)t * kGainSeg + j] = std::max(0, std::min(kGainMax, (int)std::lround(-kGainAlpha * std::log2(ed[(size_t)t * kGainSeg + j] / ref))));
+        }
+        std::vector<double> cv(n);
+        for (int t = 0; t < B; t++) {
+            if (!gOn[t]) continue;
+            gainCurve(&gQ[(size_t)t * kGainSeg], n, cv.data());
+            for (int c = 0; c < C; c++)
+                for (int i = 0; i < n; i++) buf[c][(size_t)t * n + i] /= cv[i];
+        }
+    }
+
     // FFT cost of one block of each kind (counted once, scaled below)
     Mdct bigM(n), smallM(L.ns);
     std::vector<double> tmpIn(2 * n, 0.0), tmpOut(n);
@@ -284,6 +350,8 @@ std::vector<std::vector<Packet>> Encoder::encode(const std::vector<float>& pcm) 
             const int t = 2 * g + blk;
             const bool s = shortF[t], l = t > 0 && shortF[t - 1], r = shortF[t + 1];
             gp.shortF[blk] = s;
+            gp.gOn[blk] = gOn[t];
+            std::copy(&gQ[(size_t)t * kGainSeg], &gQ[(size_t)t * kGainSeg] + kGainSeg, gp.gq[blk]);
             for (int c = 0; c < C; c++) lt.forward(&buf[c][(size_t)t * n], s, l, r, &spec[((size_t)c * 2 + blk) * n]);
             stats_.fftButterflies += C * (s ? shortCost : longCost);
         }
@@ -415,6 +483,8 @@ struct Decoder::Impl {
     std::vector<Resampler> rs;
     std::vector<std::vector<double>> ola, pend, last;
     std::vector<double> y;
+    bool pendGainOn = false;
+    int pendGq[kGainSeg] = {};
     bool havePending = false, pendShort = false, prevShort = false, skipFirst = true;
     long long emitted = 0, limit = -1;
     int lostRun = 0;
@@ -451,13 +521,21 @@ struct Decoder::Impl {
             }
         }
         prevShort = pendShort;
+        if (pendGainOn) {
+            std::vector<double> cv(L.n);
+            gainCurve(pendGq, L.n, cv.data());
+            for (int c = 0; c < L.C; c++)
+                for (int i = 0; i < L.n; i++) region[c][i] *= cv[i];
+        }
         if (skipFirst) { skipFirst = false; return; }  // first half of block 0 covers the zero lead-in
         std::vector<std::vector<double>> res(L.C);
         for (int c = 0; c < L.C; c++) rs[c].process(region[c].data(), region[c].size(), res[c]);
         emit(res, out);
     }
-    void push(const std::vector<std::vector<double>>& spec, bool isShort, std::vector<float>& out) {
+    void push(const std::vector<std::vector<double>>& spec, bool isShort, std::vector<float>& out, const int* gq = nullptr) {
         if (havePending) finalize(isShort, out);
+        pendGainOn = gq != nullptr;
+        if (gq) std::copy(gq, gq + kGainSeg, pendGq);
         pend = spec;
         pendShort = isShort;
         havePending = true;
@@ -565,7 +643,7 @@ void Decoder::decodeGroup(const std::vector<Packet>& layers, std::vector<float>&
         }
     }
     for (int c = 0; c < C; c++) d.last[c] = spec[1][c];
-    for (int blk = 0; blk < 2; blk++) d.push(spec[blk], g.shortF[blk] != 0, out);
+    for (int blk = 0; blk < 2; blk++) d.push(spec[blk], g.shortF[blk] != 0, out, g.gOn[blk] ? g.gq[blk] : nullptr);
 }
 
 void Decoder::finish(std::vector<float>& out) {
