@@ -68,8 +68,28 @@ struct BroadcastProfile {
     double superframeSeconds() const { return (dataSymbols + 1) * 2304.0 / 48000; }
 };
 
+// Ids with bit 7 set are runtime many-station profiles (multiSlotId): built on demand, thrown for when the combination does not fit.
 const BroadcastProfile& profileById(ProfileId id);
 const std::vector<ProfileId>& allProfiles();
+
+// ---- adjustable many-station profiles --------------------------------------------------------------------------------
+// N stations (1..kMaxStations) share one channel; every station is one slot of the narrow audio ladder (compact control block,
+// layered mono audio sized by the level capacities). The class fixes the per-station audio quality (the level layout, the band limit
+// and the minimum payload of one station); the occupied width is the smallest of the existing numerology widths that gives every
+// station at least that payload, so the width grows with N and may not pass kMaxChannelHz. The profile byte of the control block is
+// 0x80 | class << 4 | (N - 1), so a receiver learns N and class from any slot's control block.
+enum class AudioClass : uint8_t { Speech = 0, Narrow = 1, Music = 2, Good = 3 };   // about 2, 4, 12, 24 kbit/s per station
+constexpr int kMaxStations = 16;
+constexpr double kMaxChannelHz = 20000.0;
+inline ProfileId multiSlotId(int stations, AudioClass c) { return (ProfileId)(0x80 | ((int)c & 7) << 4 | ((stations - 1) & 15)); }
+inline bool isMultiSlotId(ProfileId id) { return ((int)id & 0x80) != 0; }
+inline int multiSlotStations(ProfileId id) { return ((int)id & 15) + 1; }
+inline AudioClass multiSlotClass(ProfileId id) { return (AudioClass)(((int)id >> 4) & 7); }
+const char* audioClassName(AudioClass c);
+// Fills `out` and returns true; false (with the reason in *err) when N is out of range or the stations do not fit 20 kHz at this class.
+bool multiSlotProfile(int stations, AudioClass c, BroadcastProfile& out, std::string* err = nullptr);
+// Largest N that fits at a class.
+int multiSlotMaxStations(AudioClass c);
 // OFDM grid of a profile: N = 2048 (23.4375 Hz), cyclic prefix 256, carriers 13.. (305 Hz first), pilots (8,4), band edges only
 // as continual pilots, clip 6.5 dB.
 OfdmConfig ofdmConfigFor(const BroadcastProfile& p);

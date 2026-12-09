@@ -84,4 +84,28 @@ private:
     std::unique_ptr<Impl> p_;
 };
 
+// Receiver that learns the many-station layout (number of stations N and audio class, profile.h) from the signal: it buffers the
+// first superframes, finds the occupied width with one cheap decode per width (hypotheses sharing a width share the lock verdict),
+// then accepts the (N, class) whose slot-0 control block passes its CRC and names itself in the profile byte. From then on it behaves
+// like the KaalmReceiver of that profile (receiver()): slots 0..N-1 give names, callsigns, now-playing and the audio of each station.
+class KaalmAutoReceiver {
+public:
+    KaalmAutoReceiver();
+    void feed(const float* passband, size_t n);
+    bool found() const { return rx_ != nullptr; }
+    int stations() const { return found() ? rx_->profile().slots : 0; }
+    AudioClass audioClass() const { return cls_; }
+    double channelHz() const { return found() ? rx_->profile().channelHz() : 0; }
+    KaalmReceiver* receiver() { return rx_.get(); }
+    int selectedSlot() const { return sel_; }
+    void selectSlot(int s) { sel_ = s; if (rx_) rx_->selectSlot(s); }
+private:
+    std::vector<float> buf_;
+    std::unique_ptr<KaalmReceiver> rx_;
+    AudioClass cls_ = AudioClass::Speech;
+    int sel_ = 0;
+    size_t nextTry_ = 0;
+    bool discover();
+};
+
 }  // namespace dect2::kaalm

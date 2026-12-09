@@ -240,4 +240,51 @@ bool KaalmReceiver::lastControl(ControlBlock& out, int slot) const {
     return true;
 }
 
+KaalmAutoReceiver::KaalmAutoReceiver() { nextTry_ = 4 * 115200; }
+
+bool KaalmAutoReceiver::discover() {
+    struct H { ProfileId id; int K; };
+    std::vector<H> hyp;
+    for (int c = 0; c < 4; c++)
+        for (int n = 1; n <= kMaxStations; n++) {
+            BroadcastProfile p;
+            if (multiSlotProfile(n, (AudioClass)c, p)) hyp.push_back({p.id, p.numCarriers});
+        }
+    std::stable_sort(hyp.begin(), hyp.end(), [](const H& a, const H& b) { return a.K < b.K; });
+    int lockedK = -1, deadK = -1;
+    for (const H& h : hyp) {
+        if (h.K == deadK) continue;
+        auto rx = std::make_unique<KaalmReceiver>(h.id);
+        for (size_t i = 0; i < buf_.size(); i += 9600) rx->feed(buf_.data() + i, std::min<size_t>(9600, buf_.size() - i));
+        ControlBlock cb;
+        if (rx->lastControl(cb, 0) && cb.profile == (uint8_t)h.id) {
+            cls_ = multiSlotClass(h.id);
+            rx_ = std::move(rx);
+            rx_->selectSlot(std::min(sel_, rx_->profile().slots - 1));
+            return true;
+        }
+        if (h.K != lockedK) {   // first hypothesis of this width: no frame at all means the width is not there
+            if (rx->status().superframes == 0) deadK = h.K; else lockedK = h.K;
+        }
+    }
+    return false;
+}
+
+void KaalmAutoReceiver::feed(const float* x, size_t n) {
+    if (rx_) { rx_->feed(x, n); return; }
+    buf_.insert(buf_.end(), x, x + n);
+    if (buf_.size() < nextTry_) return;
+    if (discover()) {
+        std::vector<float> keep;
+        keep.swap(buf_);
+        rx_->reset();   // replay from the start so the audio and metadata of the buffered superframes are not lost
+        rx_->selectSlot(sel_ < rx_->profile().slots ? sel_ : 0);
+        for (size_t i = 0; i < keep.size(); i += 9600) rx_->feed(keep.data() + i, std::min<size_t>(9600, keep.size() - i));
+        return;
+    }
+    nextTry_ = buf_.size() + 2 * 115200;
+    const size_t cap = 12 * 115200;   // keep the newest 12 superframes while searching
+    if (buf_.size() > cap) { buf_.erase(buf_.begin(), buf_.end() - cap); nextTry_ = buf_.size() + 2 * 115200; }
+}
+
 }  // namespace dect2::kaalm

@@ -4,6 +4,12 @@
 #include "dect2/kaalm/framing.h"
 #include "dect2/kaalm/multilevel.h"
 #include "dect2/kaalm/profile.h"
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <stdexcept>
 
 namespace dect2::kaalm {
@@ -43,7 +49,85 @@ const std::vector<BroadcastProfile>& table() {
 }
 }  // namespace
 
+namespace {
+struct ClassDef {
+    const char* name;
+    int refCarriers;   // width of the single-station reference
+    LevelSpec lv[3];
+    int bandLimit, hi[3];
+};
+const ClassDef& classDef(AudioClass c) {
+    static const ClassDef d[4] = {
+        {"speech", 43, {{1, 12}, {1, 17}, {1, 20}}, 12, {8, 10, 12}},   // Audio1x2
+        {"narrow", 64, {{1, 10}, {1, 17}, {1, 20}}, 14, {8, 11, 14}},   // Audio1x4
+        {"music", 170, {{1, 8}, {1, 14}, {1, 19}}, 22, {14, 18, 22}},   // Audio1x12
+        {"good", 340, {{1, 8}, {1, 14}, {1, 19}}, 0, {12, 24, 40}},     // full 40-band codec
+    };
+    return d[(int)c & 3];
+}
+const int kWidths[] = {43, 64, 85, 115, 170, 200, 400, 800};   // the numerologies the receiver's sync is tuned for
+
+BroadcastProfile runtimeProfile(int stations, AudioClass c, int K, const char* name) {
+    const ClassDef& d = classDef(c);
+    BroadcastProfile p = make(multiSlotId(stations, c), name, K, stations, 3, d.lv[0], d.lv[1], d.lv[2], 3, kaalm::Profile::Std, 24000);
+    p.autoLayers = true;
+    p.bandLimit = d.bandLimit;
+    for (int i = 0; i < 3; i++) p.layerHiBand[i] = d.hi[i];
+    return p;
+}
+size_t minSlotBytes(const BroadcastProfile& p) {
+    const ProfileBudget b = computeBudget(p);
+    size_t m = SIZE_MAX;
+    for (const auto& s : b.slots) m = std::min(m, s.infoBytes);
+    return m;
+}
+}  // namespace
+
+const char* audioClassName(AudioClass c) { return classDef(c).name; }
+
+bool multiSlotProfile(int stations, AudioClass c, BroadcastProfile& out, std::string* err) {
+    auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
+    if (stations < 1 || stations > kMaxStations) return fail("kaalm: stations must be 1.." + std::to_string(kMaxStations));
+    if ((int)c < 0 || (int)c > 3) return fail("kaalm: unknown audio class");
+    const ClassDef& d = classDef(c);
+    const size_t need = minSlotBytes(runtimeProfile(1, c, d.refCarriers, "")) * 97 / 100;   // payload of one station at this class
+    for (int K : kWidths) {
+        if (K * 48000.0 / 2048 > kMaxChannelHz) break;
+        if (K < d.refCarriers) continue;
+        BroadcastProfile p = runtimeProfile(stations, c, K, "");
+        if (minSlotBytes(p) < need) continue;
+        out = p;
+        return true;
+    }
+    return fail("too many stations for this quality: " + std::to_string(stations) + " x " + d.name + " does not fit " + std::to_string((int)kMaxChannelHz / 1000) + " kHz");
+}
+
+int multiSlotMaxStations(AudioClass c) {
+    int n = 0;
+    BroadcastProfile p;
+    while (n < kMaxStations && multiSlotProfile(n + 1, c, p)) n++;
+    return n;
+}
+
 const BroadcastProfile& profileById(ProfileId id) {
+    if (isMultiSlotId(id)) {
+        static std::mutex mu;
+        static std::map<int, std::unique_ptr<std::pair<std::string, BroadcastProfile>>> cache;
+        std::lock_guard<std::mutex> lk(mu);
+        auto& e = cache[(int)id];
+        if (!e) {
+            BroadcastProfile p;
+            std::string err;
+            if (!multiSlotProfile(multiSlotStations(id), multiSlotClass(id), p, &err)) { cache.erase((int)id); throw std::invalid_argument(err); }
+            e.reset(new std::pair<std::string, BroadcastProfile>());
+            char nm[64];
+            std::snprintf(nm, sizeof nm, "%dx %s", multiSlotStations(id), audioClassName(multiSlotClass(id)));
+            e->first = nm;
+            e->second = p;
+            e->second.name = e->first.c_str();
+        }
+        return e->second;
+    }
     for (const auto& p : table()) if (p.id == id) return p;
     throw std::invalid_argument("kaalm: unknown profile");
 }
@@ -78,7 +162,9 @@ kaalm::Config codecConfigFor(const BroadcastProfile& p, int channels) {
     if (p.autoLayers) {
         // layer l sized to fill level l of the slot (layer 0 shares level 0 with the control block), whole bytes per 40 ms group
         const ProfileBudget b = computeBudget(p);
-        const SlotBudget& sb = b.slots[0];
+        const SlotBudget* sbp = &b.slots[0];   // many-station profiles: slots differ by a cell, the smallest sets the layer sizes
+        for (const auto& s : b.slots) if (s.infoBytes < sbp->infoBytes) sbp = &s;
+        const SlotBudget& sb = *sbp;
         c.channels = 1;
         c.bandLimit = p.bandLimit;
         c.numLayersOverride = p.audioLayers;
