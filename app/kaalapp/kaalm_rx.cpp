@@ -114,7 +114,9 @@ struct KaalmRx::Impl {
     double cpuSmooth = 0;
     size_t picCount = 0;
     int appliedSlot = -1;
-    std::vector<float> tmp;
+    std::vector<float> tmp, held;
+    int heldCh = 0;
+    bool goodSeen = false;
 
     explicit Impl(ProfileId id) : profile(id) { build(); }
     void build() {
@@ -123,7 +125,7 @@ struct KaalmRx::Impl {
         v.profileName = p.name; v.profileText = profileText(p); v.bandwidthHz = p.channelHz(); v.slots = p.slots;
         v.audioLayersTotal = p.audioLayers; v.slotInfo.assign((size_t)p.slots, KaalmSlotView());
         v.pictures.clear(); v.pictureSeq++; picCount = 0; appliedSlot = -1;
-        fedSec = 0; firstAudio = -1; firstAudible = -1; lastAudible = -1; loggedLock = loggedGood = loggedIq = false;
+        fedSec = 0; firstAudio = -1; firstAudible = -1; lastAudible = -1; loggedLock = loggedGood = loggedIq = false; goodSeen = false; held.clear();
         if (wantSlot >= p.slots) wantSlot = 0;
     }
     void rebuildResampler() { rs.configure(inRate, 48000.0); rs.reset(); }
@@ -151,12 +153,19 @@ struct KaalmRx::Impl {
             }
             wav.write(a.data(), a.size());
         }
+        if (inactive.load()) {
+            // not the picked receiver (yet): keep the newest audio, so the first superframe is heard when this one is picked
+            held.insert(held.end(), a.begin(), a.end());
+            heldCh = ch;
+            const size_t cap = (size_t)ch * 48000 * 5;
+            if (held.size() > cap) held.erase(held.begin(), held.begin() + (long)(held.size() - cap));
+            return;
+        }
         if (tap) {
             std::vector<int16_t> m(a.size() / (size_t)ch);
             for (size_t i = 0; i < m.size(); i++) m[i] = (int16_t)std::lround(std::max(-1.f, std::min(1.f, a[i * (size_t)ch])) * 32767.f);
             tap(m.data(), m.size());
         }
-        if (inactive.load()) return;
         if (firstAudio.load() < 0) { firstAudio = fedSec.load(); lockLog(v.profileName.c_str(), fedSec.load(), "first audio delivered"); }
         if (firstAudible.load() < 0 && peak > 0.02f) { firstAudible = fedSec.load(); lockLog(v.profileName.c_str(), fedSec.load(), "first audible audio delivered"); }
         if (peak > 0.02f) lastAudible = fedSec.load();
@@ -181,7 +190,7 @@ struct KaalmRx::Impl {
         const auto pics = eng->pictures();
         std::lock_guard<std::mutex> lk(mu);
         if (st.locked && !loggedLock) { loggedLock = true; lockLog(v.profileName.c_str(), fedSec.load(), "signal found, frame sync (cfo %.0f Hz)", st.cfoHz); }
-        if (!loggedGood && !st.slots.empty() && st.slots[(size_t)std::max(0, sel)].superframesDecoded > 0) { loggedGood = true; lockLog(v.profileName.c_str(), fedSec.load(), "first good superframe"); }
+        if (!loggedGood && !st.slots.empty() && st.slots[(size_t)std::max(0, sel)].superframesDecoded > 0) { loggedGood = true; goodSeen = true; lockLog(v.profileName.c_str(), fedSec.load(), "first good superframe"); }
         v.locked = st.locked; v.searching = !st.locked;
         v.snrDb = st.snrDb; v.cfoHz = st.cfoHz; v.selected = st.selectedSlot;
         v.superframes = st.superframes; v.lostSuperframes = st.lostSuperframes;
@@ -226,7 +235,7 @@ void KaalmRx::setProfile(ProfileId id) { std::lock_guard<std::mutex> lk(p_->mu);
 void KaalmRx::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; }
 void KaalmRx::setRecording(bool on) { p_->recWanted = on; }
 KaalmRxView KaalmRx::view() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v; }
-bool KaalmRx::lockInfo(float& snr) const { std::lock_guard<std::mutex> lk(p_->mu); snr = p_->v.snrDb; return p_->v.locked; }
+bool KaalmRx::lockInfo(float& snr) const { std::lock_guard<std::mutex> lk(p_->mu); snr = p_->v.snrDb; return p_->v.locked && p_->goodSeen; }   // locked and a CRC-good superframe seen: a false sync on noise never counts
 int KaalmRx::slotCount() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.slots; }
 
 std::vector<dect2::KaalSlotInfo> KaalmRx::slots() const {
@@ -259,6 +268,7 @@ void KaalmRx::feed(const dect2::cf32* iq, size_t n) {
         slot = m.wantSlot;
     }
     if (!m.loggedIq) { m.loggedIq = true; lockLog("KAAL-M", 0, "first IQ received (%s)", m.v.profileName.c_str()); }
+    if (!m.inactive.load() && !m.held.empty()) { std::vector<float> h; h.swap(m.held); m.fedSec = m.fedSec.load() + (double)n / m.inRate; m.play(h, m.heldCh); m.fedSec = m.fedSec.load() - (double)n / m.inRate; }
     m.fedSec = m.fedSec.load() + (double)n / m.inRate;
     const auto t0 = std::chrono::steady_clock::now();
     if (slot != m.appliedSlot) { m.eng->select(slot); m.appliedSlot = slot; }

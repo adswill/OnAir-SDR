@@ -11,7 +11,7 @@ using dect2::kaalm::ProfileId;
 
 namespace {
 constexpr double kHoldLost = 3.0;      // the shown receiver may be unlocked this long before the view says "Searching"
-constexpr double kNeedLocked = 1.0;    // a receiver must hold its lock this long before it is picked
+constexpr double kNeedLocked = 0.0;    // picked on the first CRC-good superframe (the receiver reports locked only after one); the hysteresis is for switching away
 constexpr double kBetterFor = 3.0;     // another receiver must be clearly better for this long to take over
 constexpr float kBetterDb = 3.f;
 const ProfileId kProfiles[] = {ProfileId::Layered2x24, ProfileId::Strong2x32, ProfileId::Stereo1x72, ProfileId::Narrow1x32, ProfileId::Narrow1x16};

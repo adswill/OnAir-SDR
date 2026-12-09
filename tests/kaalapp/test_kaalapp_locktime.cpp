@@ -26,7 +26,7 @@ static int g_fail = 0;
 namespace {
 constexpr double kRate = 250000;
 constexpr size_t kChunk = 16384;
-constexpr double kMaxColdSec = 7.5;   // 2.4 s of waiting for the next sync symbol at most, 2.4 s of frame, then the audio
+constexpr double kMaxColdSec = 3.5;   // the first frame arrives, then the audio of that first superframe
 
 std::vector<float> tone(double hz, double sec) {
     std::vector<float> x((size_t)(sec * 48000) * 2);
@@ -68,27 +68,42 @@ void rotate(std::vector<cf32>& x, size_t from, double hz) {
     }
 }
 
-struct Run { double firstAudible = -1, afterEvent = -1, wallPerStream = 0; std::string station; };
+struct Run { double firstAudible = -1, afterEvent = -1, maxGap = 0, wallPerStream = 0; };
 
-// Feed `iq` (the first `eventAt` seconds before the event); at the event call `onEvent`. Returns the first audible delivery after `from` seconds.
+double goertzel(const int16_t* x, size_t n, double hz) {
+    const double w = 2 * M_PI * hz / 48000.0, c = 2 * std::cos(w);
+    double s1 = 0, s2 = 0;
+    for (size_t i = 0; i < n; i++) { const double s = x[i] / 32768.0 + c * s1 - s2; s2 = s1; s1 = s; }
+    return (s1 * s1 + s2 * s2 - c * s1 * s2) / (double)n;
+}
+
+// Feed `iq` (the first `eventAt` seconds before the event); at the event call `onEvent`. The audio is judged where the receiver delivers it (the tap):
+// afterEvent is the stream time from `from` to the first audible block that carries the NEW station's tone (`newHz`) and not the old one's (`oldHz`,
+// 0 = none), so audio of the old station that is still arriving does not count. maxGap is the longest stretch without audible audio after `from`.
 template <class F>
-Run run(const std::vector<cf32>& iq, double eventAt, F onEvent, double from) {
+Run run(const std::vector<cf32>& iq, double eventAt, F onEvent, double from, double newHz, double oldHz) {
     kaalapp::AutoReceiver rx;
     rx.setSilent(true);
     rx.configure(kRate);
-    bool fired = false;
+    double now = 0, lastBlock = -1;
     Run r;
+    rx.setAudioTap([&](const int16_t* x, size_t n) {
+        float pk = 0;
+        for (size_t i = 0; i < n; i++) pk = std::max(pk, std::fabs((float)x[i]) / 32768.f);
+        if (pk <= 0.02f || now < from) return;
+        const double gn = goertzel(x, n, newHz), go = oldHz > 0 ? goertzel(x, n, oldHz) : 0;
+        if (gn <= 4 * go) return;
+        if (lastBlock >= 0) r.maxGap = std::max(r.maxGap, now - lastBlock);
+        lastBlock = now;
+        if (r.afterEvent < 0) r.afterEvent = now - from;
+    });
+    bool fired = false;
     const auto w0 = std::chrono::steady_clock::now();
-    double lastAudible = -1;
     for (size_t o = 0; o < iq.size(); o += kChunk) {
-        const double now = (double)o / kRate;
-        if (!fired && now >= eventAt) { fired = true; onEvent(rx); }
-        rx.feed(iq.data() + o, std::min(kChunk, iq.size() - o));
-        const double fa = rx.lastAudibleSec();
-        if (fa > lastAudible) {
-            lastAudible = fa;
-            if (r.afterEvent < 0 && fa >= from) { r.afterEvent = fa - from; r.station = rx.view().stationName; }
-        }
+        const size_t n = std::min(kChunk, iq.size() - o);
+        if (!fired && (double)o / kRate >= eventAt) { fired = true; onEvent(rx); }
+        now = (double)(o + n) / kRate;
+        rx.feed(iq.data() + o, n);
     }
     r.firstAudible = rx.firstAudibleSec();
     r.wallPerStream = std::chrono::duration<double>(std::chrono::steady_clock::now() - w0).count() / ((double)iq.size() / kRate);
@@ -115,7 +130,7 @@ void scenario(ProfileId id, const char* label, bool all) {
         std::vector<cf32> iq(pre, cf32(0, 0));
         iq.insert(iq.end(), a.begin(), a.end());
         iq = withNoise(iq, pre, 11);
-        const Run r = run(iq, 1e9, [](kaalapp::AutoReceiver&) {}, 3.0);
+        const Run r = run(iq, 1e9, [](kaalapp::AutoReceiver&) {}, 3.0, 440, 0);
         printf("%-8s cold start:        first audible audio %.2f s after the signal appeared (cpu %.2f of real time)\n", label, r.afterEvent, r.wallPerStream);
         CHECK(r.afterEvent >= 0 && r.afterEvent <= kMaxColdSec, "%s cold start %.2f s (limit %.1f)", label, r.afterEvent, kMaxColdSec);
     }
@@ -127,8 +142,8 @@ void scenario(ProfileId id, const char* label, bool all) {
         std::vector<cf32> iq(a.begin(), a.begin() + (long)cut);
         iq.insert(iq.end(), b.begin() + (long)(0.7 * kRate), b.end());
         iq = withNoise(iq, 0, 12);
-        const Run r = run(iq, 14.2, [](kaalapp::AutoReceiver& rx) { rx.retuned(300e3); }, 14.2);
-        printf("%-8s retune to other:   first audible audio %.2f s after the tuner moved (station '%s')\n", label, r.afterEvent, r.station.c_str());
+        const Run r = run(iq, 14.2, [](kaalapp::AutoReceiver& rx) { rx.retuned(300e3); }, 14.2, 660, 440);
+        printf("%-8s retune to other:   first audible audio of the new station %.2f s after the tuner moved\n", label, r.afterEvent);
     }
     // nudge: A plays, the tuner moves by 3 kHz at 14.2 s
     {
@@ -136,8 +151,8 @@ void scenario(ProfileId id, const char* label, bool all) {
         const size_t cut = (size_t)(14.2 * kRate);
         rotate(a, cut, -3000);
         a = withNoise(a, 0, 13);
-        const Run r = run(a, 14.2, [](kaalapp::AutoReceiver& rx) { rx.retuned(3000); }, 14.2);
-        printf("%-8s nudge 3 kHz:       next audible audio %.2f s after the tuner moved\n", label, r.afterEvent);
+        const Run r = run(a, 14.2, [](kaalapp::AutoReceiver& rx) { rx.retuned(3000); }, 14.2, 440, 0);
+        printf("%-8s nudge 3 kHz:       longest audio gap after the tuner moved %.2f s\n", label, r.maxGap);
     }
 }
 }  // namespace
