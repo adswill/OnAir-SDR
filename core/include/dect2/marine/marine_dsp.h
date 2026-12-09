@@ -155,7 +155,7 @@ public:
     FaxAudio();
     void reset();
     void process(const cf32* x, size_t n, std::vector<float>& out);   // appends
-    void setHold(bool on) { hold_ = on; }       // a picture is being received: follow drift slowly, never jump
+    void setHold(bool on) { hold_ = on; }       // a picture is being received: do not move the signal
     double shiftHz() const { return shift_; }   // how far the signal was moved (Hz)
 private:
     static constexpr int kSpecN = 2048;

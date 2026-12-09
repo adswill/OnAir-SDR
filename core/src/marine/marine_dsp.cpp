@@ -431,13 +431,8 @@ void FaxAudio::specEval() {
     if (wide) haveWide_ = true;
     if (!wide && haveWide_) return;                                // a lone line after a wide signal: black or white level, not the centre
     const double want = centre - 1900.0;                           // shift that brings the centre to 1900 Hz (0 when tuned)
-    if (hold_) {
-        // receiving: the levels the decoder uses are fixed, so follow only a real drift, slowly
-        const double d = want - shift_;
-        if (std::fabs(d) > 70.0) shift_ += d > 0 ? 0.25 : -0.25;
-        return;
-    }
-    const double target = std::fabs(want) > 80.0 ? want : 0.0;
+    if (hold_) return;                                             // receiving: the levels the decoder uses are fixed; the content of the picture biases the estimate
+    const double target = std::fabs(want) > 150.0 ? want : 0.0;
     if (std::fabs(target - shift_) < 25.0) { agree_ = 0; return; }
     if (std::fabs(target - cand_) < 40.0) agree_++; else { cand_ = target; agree_ = 1; }
     if (agree_ >= 8) { shift_ = cand_; agree_ = 0; }
