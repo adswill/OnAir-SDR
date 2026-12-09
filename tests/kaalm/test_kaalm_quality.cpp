@@ -21,6 +21,7 @@ static double rnd() { rs = rs * 1664525u + 1013904223u; return (rs >> 8) / 83886
 typedef std::vector<float> Pcm;  // interleaved
 
 static Pcm music(int rate, int ch, double sec) {  // decaying harmonic notes, a bass line, noise bursts, panned
+    rs = 7;  // identical noise on every call
     const size_t N = (size_t)(rate * sec);
     Pcm p(N * ch, 0.f);
     const double notes[8] = {220, 277.2, 329.6, 440, 392, 523.3, 293.7, 349.2};
@@ -43,6 +44,7 @@ static Pcm music(int rate, int ch, double sec) {  // decaying harmonic notes, a 
 
 
 static Pcm speech(int rate, double sec) {  // mono: voiced vowels (glottal pulses, drifting f0, 3 formants), fricative noise, pauses
+    rs = 7;  // identical noise on every call
     const size_t N = (size_t)(rate * sec);
     Pcm p(N, 0.f);
     const double form[4][3] = {{700, 1200, 2600}, {300, 2200, 3000}, {500, 1500, 2500}, {350, 900, 2400}};
@@ -233,6 +235,7 @@ static Image stereoImage(const Pcm& a, const Pcm& b, int rate) {
 }
 
 static Pcm ambience(int rate, double sec) {  // a panned tone chord, a shared noise floor, plus independent noise per channel
+    rs = 7;  // identical noise on every call
     const size_t N = (size_t)(rate * sec);
     Pcm p(N * 2);
     double lp = 0, lp2 = 0, lp3 = 0;
@@ -246,6 +249,7 @@ static Pcm ambience(int rate, double sec) {  // a panned tone chord, a shared no
     return p;
 }
 static Pcm bandPanned(int rate, double sec) {  // low part left, high part right, a little of each in the other channel
+    rs = 7;  // identical noise on every call
     const size_t N = (size_t)(rate * sec);
     Pcm p(N * 2);
     double lo = 0;
@@ -285,6 +289,7 @@ static void stereoTable() {
 // steady tone. Pre-echo: decoded energy in the 12 ms window that ends 1 ms before each attack, in dB re the 12 ms after the
 // attack (the original is ~ -50 dB there: only the floor).
 static Pcm castanets(int rate, double sec, bool tone) {
+    rs = 7;  // identical noise on every call
     const size_t N = (size_t)(rate * sec);
     Pcm p(N, 0.f);
     for (size_t i = 0; i < N; i++) {
@@ -420,6 +425,7 @@ int main() {
         struct Sig { const char* name; Pcm p; } sigs[4];
         for (auto& s : sigs) s.p.assign(N * 2, 0.f);
         sigs[0].name = "L/R different tones"; sigs[1].name = "panned tone (0.8/0.3)"; sigs[2].name = "correlated LF noise"; sigs[3].name = "uncorrelated noise";
+        rs = 7;
         double lp = 0;  // noise low-passed below ~2 kHz: the coded bands carry the stereo image (high bands are noise-filled)
         for (size_t i = 0; i < N; i++) {
             const double t = (double)i / rate, tone = std::sin(2 * M_PI * 440 * t) * 0.4, n1raw = rnd() * 0.2, n2 = rnd() * 0.2;
