@@ -84,17 +84,17 @@ int main() {
         printf("%-5d %-18s %7.1f %6.0f %7.0f %9.2f %8.1f %8.1f\n", c.mode, c.text, snr, c.ppm, c.cfo, bps, t, wall);
         CHECK(t > 0, "mode %d '%s' not decoded within %.0f s at %.1f dB", c.mode, c.text, maxS, snr);
     }
-    {   // the mode-0 scanner finds no ID in a mode 1 / 2 signal, and the position decoder finds nothing in noise
+    {   // the scanner reports the ID and the mode of a mode 1 / 2 signal; a classic ID keeps mode 0
         for (int mode = 1; mode <= 2; mode++) {
-            const auto x = makeSignal("LY2ABC/P", mode, 40, 20.0, 50, 0, 90 + (uint64_t)mode);
+            const auto x = makeSignal("LY2ABC/P", mode, 60, 0.0, 50, 20, 90 + (uint64_t)mode);
             SweepIdScanner sc;
             sc.setSynchronous(true);
             sc.configure(48000.0);
             SweepIdResult r;
             bool got = false;
-            for (size_t i = 0; i < x.size(); i += 4800) { sc.feed(&x[i], std::min<size_t>(4800, x.size() - i)); got |= sc.poll(r); }
-            printf("mode-0 scanner on a mode %d signal: %s\n", mode, got ? "FALSE ID" : "no ID");
-            CHECK(!got, "the classic scanner reported '%s' on a mode %d signal", r.callsign.c_str(), mode);
+            for (size_t i = 0; i < x.size() && !got; i += 4800) { sc.feed(&x[i], std::min<size_t>(4800, x.size() - i)); got |= sc.poll(r); }
+            printf("scanner on a mode %d signal: %s mode %d\n", mode, got ? r.callsign.c_str() : "no ID", r.mode);
+            CHECK(got && r.callsign == "LY2ABC/P" && r.mode == mode, "scanner did not report the mode %d ID", mode);
         }
         const auto n = makeSignal("LY2ABC/P", 1, 40, -200.0, 0, 0, 5);
         std::vector<cf> noise(n.size());

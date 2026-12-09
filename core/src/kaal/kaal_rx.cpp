@@ -3,6 +3,7 @@
 
 // KAAL streaming voice receiver. Port of kaal_rx.py (batch) to a chunked pipeline; see kaal_rx.h for the overview.
 #include "dect2/kaal/kaal_rx.h"
+#include "dect2/kaal/kaal_sweeppos.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/kaal/kaal_codec3.h"
@@ -1229,7 +1230,8 @@ struct SweepIdScanner::Impl {
     std::vector<cf32> rsOut;
     std::vector<cf32> buf;             // the last kKeep samples at 48 kHz
     uint64_t sinceScan = 0;
-    static constexpr size_t kKeep = (size_t)36 * kFs;      // 36 s = 71 periods = 3 ID cycles
+    static constexpr size_t kKeep = (size_t)100 * kFs;     // the start-position IDs (modes 1, 2) combine up to ~6 cycles of 15 s / 8.6 s
+    static constexpr size_t kClassic = (size_t)36 * kFs;   // the classic ID is searched in the last 36 s = 71 periods = 3 ID cycles
     static constexpr size_t kMin = (size_t)26 * kFs;       // first scan: 2 cycles and a bit
     static constexpr size_t kEvery = (size_t)10 * kFs;
     bool synchronous = false;
@@ -1276,23 +1278,37 @@ struct SweepIdScanner::Impl {
 
     struct ScanOut { bool ok = false; SweepIdResult r; float gate = 0; };
 
-    static ScanOut scanBuf(const std::vector<cf32>& b) {
+    static ScanOut scanBuf(const std::vector<cf32>& full) {
         ScanOut o;
-        std::vector<cd> x(b.size());
+        const size_t nc = std::min(full.size(), kClassic);
+        const cf32* b = full.data() + (full.size() - nc);
+        std::vector<cd> x(nc);
         cd mean(0, 0);
-        for (size_t i = 0; i < b.size(); i++) { x[i] = cd(b[i].real(), b[i].imag()); mean += x[i]; }
+        for (size_t i = 0; i < nc; i++) { x[i] = cd(b[i].real(), b[i].imag()); mean += x[i]; }
         mean /= (double)x.size();
         for (cd& v : x) v -= mean;
         SweepSeed sd;
-        if (!sweepSearch(x, sd)) return o;
-        SweepIdDecoder dec;
-        SweepProc sp;
-        sp.ids = &dec;
-        sp.seed(sd);
-        sp.feed(x.data(), x.size());
-        o.ok = true;
-        o.gate = (float)dec.gateMean();
-        if (dec.result().valid) o.r = dec.result();
+        if (sweepSearch(x, sd)) {
+            SweepIdDecoder dec;
+            SweepProc sp;
+            sp.ids = &dec;
+            sp.seed(sd);
+            sp.feed(x.data(), x.size());
+            o.ok = true;
+            o.gate = (float)dec.gateMean();
+            if (dec.result().valid) { o.r = dec.result(); return o; }
+        }
+        SweepPosResult pr;   // no classic ID: the start-position IDs (mode 1 or 2)
+        if (sweepPosDecode(full.data(), full.size(), pr)) {
+            o.ok = true;
+            o.gate = pr.peakDb;
+            o.r.valid = true;
+            o.r.mode = pr.mode;
+            o.r.callsign = pr.text;
+            o.r.base = pr.text;
+            o.r.gateDb = pr.peakDb;
+            o.r.confirmations = 1;
+        }
         return o;
     }
 

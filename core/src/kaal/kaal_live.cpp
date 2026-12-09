@@ -389,7 +389,7 @@ struct KaalLiveReceiver::Impl {
         t.blocksOk = st.framesGood; t.blocksBad = st.framesBad;
         t.bitrateKbps = st.bitrateKbps;
         if (st.idValid) { t.sweepIdValid = true; t.sweepId = st.idCall; t.sweepIdGateDb = st.idGateDb; }
-        else if (scanId.valid) { t.sweepIdValid = true; t.sweepId = scanId.callsign; t.sweepIdGateDb = scanId.gateDb; }
+        else if (scanId.valid) { t.sweepIdValid = true; t.sweepId = scanId.callsign; t.sweepIdGateDb = scanId.gateDb; t.sweepIdMode = scanId.mode; }
         t.dataValid = st.locked && st.framesGood > 0;
         t.inputRate = rate;
         t.timeSec = rate > 0 ? (double)samples / rate : 0;

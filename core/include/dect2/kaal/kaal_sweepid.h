@@ -61,6 +61,7 @@ struct SweepIdResult {
     std::string callsign;  // joined
     float gateDb = 0;      // mean peak-to-floor of the sweep detection over the last cycle
     int confirmations = 0;
+    int mode = 0;          // 0 classic ID, 1 / 2 start-position ID (kaal_sweeppos.h)
 };
 
 // Accumulates the per-period variant energies of a receiver and decodes the ID cycle. Periods are numbered by a running counter k.

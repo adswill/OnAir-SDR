@@ -32,6 +32,7 @@ struct KaalTelemetry {
     bool sweepIdValid = false;
     std::string sweepId;           // callsign with suffix, e.g. LY2ABC/P
     float sweepIdGateDb = 0;
+    int sweepIdMode = 0;      // 0 classic sweep ID, 1 / 2 start-position ID
     // frame version 4 (docs/KAAL-NEXT.md): four slots, chirp sync, control channel
     int frameVersion = 3;          // 4 while the v4 receiver is locked
     int v4Profile[4] = {0, 0, 0, 0};   // kaal::v4::Profile of each slot (last decoded)
