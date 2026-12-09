@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// onair-kaal: everything the window shows and edits, in one place. The panels (ui.cpp, rx_panel_stub.cpp) get it by reference.
+#pragma once
+#include "settings.h"
+#include "tx_runner.h"
+#include <string>
+
+namespace kaalapp {
+
+struct AppState {
+    Settings settings;          // saved to <configDir()>/settings.txt whenever it changes (ui.cpp)
+    TxRunner tx;
+    std::string message;        // the last thing worth telling the user (an error from Start)
+    std::string rxNote;         // for the receive worker
+    bool mute = false;          // --mute: the audio input is never opened (no microphone, no file sound)
+};
+
+}  // namespace kaalapp

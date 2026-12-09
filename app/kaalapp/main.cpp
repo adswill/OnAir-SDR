@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// onair-kaal: a small program of its own that sends KAAL to SimTX and (with the receive panel) decodes it. One window, the graphics back end of the
+// main app (app/gfx: Metal on macOS, OpenGL elsewhere) and Dear ImGui.
+// Developer flags: --hidden (window not shown), --shot file.png (save the picture after a few frames and quit), --mute (never open the microphone).
+// ONAIR_KAAL_CONFIG_DIR moves the settings folder (the main app's settings are never touched).
+#include "ui.h"
+#include "gfx/gfx.h"
+#include "imgui.h"
+#include "imgui_impl_glfw.h"
+#include <GLFW/glfw3.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+int main(int argc, char** argv) {
+    bool hidden = false, send = false;
+    double quitAfter = 0;
+    const char* shot = nullptr;
+    kaalapp::AppState app;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--hidden")) hidden = true;
+        else if (!strcmp(argv[i], "--mute")) app.mute = true;
+        else if (!strcmp(argv[i], "--quit-after") && i + 1 < argc) quitAfter = atof(argv[++i]);   // seconds
+        else if (!strcmp(argv[i], "--send")) send = true;   // start transmitting at once with the saved settings
+        else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
+    }
+    if (!glfwInit()) { fprintf(stderr, "onair-kaal: cannot start the window system\n"); return 1; }
+    GLFWwindow* window = nullptr;
+    for (int lv = 0; lv < gfx::levelCount() && !window; lv++) {
+        gfx::setLevel(lv);
+        gfx::windowHints();
+        if (hidden) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+        window = glfwCreateWindow(760, 640, "OnAir KAAL", nullptr, nullptr);
+    }
+    if (!window) { fprintf(stderr, "onair-kaal: cannot open a window\n"); glfwTerminate(); return 1; }
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    gfx::Backend* gfxb = gfx::create(window);
+    if (!gfxb) { fprintf(stderr, "onair-kaal: cannot start the graphics (%s)\n", gfx::levelName()); return 1; }
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    ImGui::StyleColorsDark();
+    ImGui_ImplGlfw_InitForOther(window, true);
+    kaalapp::loadSettings(app);
+    if (send && !(app.mute && app.settings.tx.audioSrc == 0)) app.tx.start(app.settings, app.message);
+    int frame = 0;
+    int scale = 0;
+    const double t0 = glfwGetTime();
+    while (!glfwWindowShouldClose(window) && !(quitAfter > 0 && glfwGetTime() - t0 > quitAfter)) {
+        if (shot) glfwPollEvents(); else glfwWaitEventsTimeout(0.05);
+        int w = 0, h = 0;
+        glfwGetFramebufferSize(window, &w, &h);
+        if (w <= 0 || h <= 0) continue;
+        if (scale != app.settings.uiScalePercent) { scale = app.settings.uiScalePercent; io.FontGlobalScale = scale / 100.f; }
+        static const float kClear[4] = {0.08f, 0.08f, 0.09f, 1.f};
+        gfxb->newFrame(w, h, kClear);
+        ImGui_ImplGlfw_NewFrame();
+        ImGui::NewFrame();
+        kaalapp::drawUi(app);
+        ImGui::Render();
+        const bool last = shot && ++frame >= 5;
+        gfxb->endFrame(ImGui::GetDrawData(), last ? shot : nullptr);
+        if (last) break;
+    }
+    if (send) fprintf(stderr, "onair-kaal: %s, %.1f s sent\n", app.tx.status().c_str(), app.tx.seconds());
+    app.tx.stop();
+    gfxb->shutdown();
+    ImGui_ImplGlfw_Shutdown();
+    ImGui::DestroyContext();
+    glfwDestroyWindow(window);
+    glfwTerminate();
+    return 0;
+}

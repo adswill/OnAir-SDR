@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+# onair-kaal: the lean build. Only the KAAL core, the audio input and output, the network sink to SimTX, ImGui and the platform layer: not the whole
+# OnAir app and none of the 400 modes. Included by the main CMakeLists.txt (option ONAIR_KAAL_APP) and by app/kaalapp/CMakeLists.txt (a build of just this program:
+#   cmake -S app/kaalapp -B build-kaal -G Ninja && cmake --build build-kaal -j3 ).
+# Expects ONAIR_ROOT; defines the targets kaal_lean (library), onair-kaal (program) and the kaalapp tests.
+
+set(KL ${ONAIR_ROOT})
+file(GLOB KL_KAAL_SRC CONFIGURE_DEPENDS ${KL}/core/src/kaal/*.cpp)
+file(GLOB KL_KAALVOICE_SRC CONFIGURE_DEPENDS ${KL}/core/src/kaalvoice/*.cpp)
+set(KL_CORE_SRC
+  ${KL}/core/src/common/diag.cpp ${KL}/core/src/dsp/resampler.cpp ${KL}/core/src/dsp/dsp_compat.cpp
+  ${KL}/core/src/tx/tx_netsink.cpp ${KL}/core/src/tx/tx_iqstream.cpp
+  ${KL}/core/src/net/netgate.cpp
+  ${KL}/core/src/audio/audioout.cpp ${KL}/core/src/audio/audioin.cpp ${KL}/core/src/audio/clip_ring.cpp ${KL}/core/src/audio/audio_mirror.cpp
+  ${KL}/core/src/audio/audio_rec.cpp ${KL}/core/src/audio/bitstream_out.cpp ${KL}/core/src/audio/audio_cleanup.cpp ${KL}/core/src/audio/audio_control.cpp
+  ${KL}/core/src/audio/voice_inversion.cpp ${KL}/core/src/codec/codec_paths.cpp ${KL}/core/src/transcribe/audio_tap.cpp ${KL}/core/src/tones/tones_proto.cpp ${KL}/core/src/audio/neural_nr.cpp
+  ${KL}/app/kaalapp/lean_stubs.cpp)
+if(APPLE)
+  list(APPEND KL_CORE_SRC ${KL}/core/src/audio/audioout_coreaudio.mm ${KL}/core/src/audio/audioin_coreaudio.mm ${KL}/core/src/audio/bitstream_out_coreaudio.mm)
+else()
+  list(APPEND KL_CORE_SRC ${KL}/core/src/audio/audioout_native.cpp ${KL}/core/src/audio/audioout_miniaudio.cpp ${KL}/core/src/audio/audioin_miniaudio.cpp)
+endif()
+add_library(kaal_lean STATIC ${KL_KAAL_SRC} ${KL_KAALVOICE_SRC} ${KL_CORE_SRC} ${KL}/app/kaalapp/settings.cpp)
+target_include_directories(kaal_lean PUBLIC ${KL}/core/include ${KL}/core/src ${KL}/app/kaalapp)
+target_include_directories(kaal_lean PRIVATE ${KL}/third_party/miniaudio ${KL}/third_party/stb)
+if(APPLE)
+  target_link_libraries(kaal_lean PUBLIC "-framework AudioToolbox" "-framework CoreAudio" "-framework AVFoundation" "-framework Foundation")
+endif()
+set_source_files_properties(${KL_KAALVOICE_SRC} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")   # deterministic float, as in dect2core
+if(APPLE)
+  target_link_libraries(kaal_lean PUBLIC "-framework Accelerate" "-framework CoreFoundation")
+endif()
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(KL_FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswresample)   # AudioIn decodes WAV / MP3 files with it, as in the main app
+target_link_libraries(kaal_lean PUBLIC PkgConfig::KL_FFMPEG)
+find_package(Threads REQUIRED)
+target_link_libraries(kaal_lean PUBLIC Threads::Threads)
+
+# the pure-logic tests: no GUI, no sound, no network
+foreach(t settings link)
+  add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
+  target_link_libraries(test_kaalapp_${t} PRIVATE kaal_lean)
+  add_test(NAME kaalapp_${t} COMMAND test_kaalapp_${t})
+endforeach()
+# the noise reducer of the audio input chain (RNNoise, BSD-3, credited in THIRD_PARTY.md)
+add_library(kaal_rnnoise STATIC ${KL}/third_party/rnnoise/src/denoise.c ${KL}/third_party/rnnoise/src/rnn.c ${KL}/third_party/rnnoise/src/rnn_data.c
+  ${KL}/third_party/rnnoise/src/pitch.c ${KL}/third_party/rnnoise/src/kiss_fft.c ${KL}/third_party/rnnoise/src/celt_lpc.c)
+target_include_directories(kaal_rnnoise PUBLIC ${KL}/third_party/rnnoise/include PRIVATE ${KL}/third_party/rnnoise/src)
+set_target_properties(kaal_rnnoise PROPERTIES POSITION_INDEPENDENT_CODE ON C_STANDARD 99)
+target_compile_options(kaal_rnnoise PRIVATE -w -fno-fast-math)
+target_link_libraries(kaal_lean PUBLIC kaal_rnnoise)
+
+# the program: ImGui + the main app's graphics back end (app/gfx) + GLFW
+if(NOT ONAIR_KAAL_NO_GUI)
+  pkg_check_modules(KL_GLFW REQUIRED IMPORTED_TARGET glfw3)
+  set(KL_IMGUI_SRC ${KL}/third_party/imgui/imgui.cpp ${KL}/third_party/imgui/imgui_draw.cpp ${KL}/third_party/imgui/imgui_tables.cpp
+    ${KL}/third_party/imgui/imgui_widgets.cpp ${KL}/third_party/imgui/backends/imgui_impl_glfw.cpp)
+  set(KL_GFX_SRC ${KL}/app/gfx/gfx_png.cpp)
+  if(APPLE)
+    list(APPEND KL_IMGUI_SRC ${KL}/third_party/imgui/backends/imgui_impl_metal.mm)
+    list(APPEND KL_GFX_SRC ${KL}/app/gfx/gfx_metal.mm)
+  else()
+    list(APPEND KL_IMGUI_SRC ${KL}/third_party/imgui/backends/imgui_impl_opengl3.cpp)
+    list(APPEND KL_GFX_SRC ${KL}/app/gfx/gfx_gl.cpp)
+  endif()
+  add_library(kaal_imgui STATIC ${KL_IMGUI_SRC})
+  target_include_directories(kaal_imgui PUBLIC ${KL}/third_party/imgui ${KL}/third_party/imgui/backends)
+  target_link_libraries(kaal_imgui PUBLIC PkgConfig::KL_GLFW)
+  if(APPLE)
+    target_link_libraries(kaal_imgui PUBLIC "-framework Cocoa" "-framework IOKit" "-framework CoreVideo" "-framework QuartzCore" "-framework Metal" "-framework MetalKit")
+    target_compile_options(kaal_imgui PRIVATE -fobjc-arc)
+  else()
+    target_link_libraries(kaal_imgui PUBLIC ${CMAKE_DL_LIBS})
+  endif()
+  add_executable(onair-kaal ${KL}/app/kaalapp/main.cpp ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/rx_panel_stub.cpp ${KL_GFX_SRC})
+  target_include_directories(onair-kaal PRIVATE ${KL}/app ${KL}/app/kaalapp)
+  target_link_libraries(onair-kaal PRIVATE kaal_lean kaal_imgui)
+  if(APPLE)
+    set_source_files_properties(${KL}/app/gfx/gfx_metal.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+  endif()
+endif()

@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// onair-kaal: the panels. Plain English texts, no translations (this program is not part of the main app's catalogues). The KAAL transmit
+// choices are the ones of the main app's KAAL panel (app/kaal/kaal_ui.cpp).
+#include "ui.h"
+#include "rx_panel.h"
+#include "dect2/audio/audioin.h"
+#include "imgui.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+namespace kaalapp {
+
+namespace {
+
+std::string settingsPath() { return configDir() + "/settings.txt"; }
+
+// InputText on a std::string with a character limit
+bool inputStr(const char* label, std::string& v, size_t maxChars, float width, ImGuiInputTextFlags flags = 0) {
+    char b[600];
+    snprintf(b, sizeof b, "%s", v.c_str());
+    ImGui::SetNextItemWidth(width);
+    if (!ImGui::InputText(label, b, std::min(sizeof b, maxChars + 1), flags)) return false;
+    v = b;
+    return true;
+}
+
+void transmitTab(AppState& s) {
+    TxSettings& t = s.settings.tx;
+    const bool run = s.tx.running();
+    ImGui::TextWrapped("KAAL digital voice, 10 kHz wide (20 kHz at 24 and 32 kbit/s). Empty callsign and grid send the demo identity ONAIR / AA00aa.");
+    ImGui::Spacing();
+    ImGui::BeginDisabled(run);
+    static const char* const kFrames[2] = {"v3: one voice stream (10 / 20 kHz)", "v4: four slots, voice + data, 20 kHz"};
+    int fv = t.frame == 4 ? 1 : 0;
+    ImGui::SetNextItemWidth(330);
+    if (ImGui::Combo("Frame", &fv, kFrames, 2)) t.frame = fv ? 4 : 3;
+    if (t.frame == 4) {
+        static const char* const kProf[4] = {"8.0 kbit/s per slot", "6.0 kbit/s per slot (default)", "4.8 kbit/s per slot (weak signals)", "3.2 kbit/s per slot (QPSK, most robust)"};
+        int pi = t.v4Profile - 1;
+        ImGui::SetNextItemWidth(330);
+        if (ImGui::Combo("Profile", &pi, kProf, 4)) t.v4Profile = pi + 1;
+        ImGui::SetNextItemWidth(120);
+        ImGui::SliderInt("Voice slots", &t.v4Voice, 0, 4);
+        ImGui::Checkbox("Data as QPSK (robust)", &t.v4Robust);
+    } else {
+        static const int kRates[4] = {12, 16, 24, 32};
+        static const char* const kNames[4] = {"12 kbit/s (most robust)", "16 kbit/s", "24 kbit/s (20 kHz wide)", "32 kbit/s (20 kHz wide)"};
+        int cur = 1;
+        for (int i = 0; i < 4; i++) if (kRates[i] == t.bitrate) cur = i;
+        ImGui::SetNextItemWidth(330);
+        if (ImGui::BeginCombo("Voice codec", kNames[cur])) {
+            for (int i = 0; i < 4; i++) if (ImGui::Selectable(kNames[i], i == cur)) t.bitrate = kRates[i];
+            ImGui::EndCombo();
+        }
+    }
+    ImGui::Separator();
+    ImGui::Checkbox("Send the beacon (station identity)", &t.beacon);
+    ImGui::BeginDisabled(!t.beacon);
+    inputStr("Callsign (9 characters at most)", t.callsign, 9, 160, ImGuiInputTextFlags_CharsUppercase);
+    inputStr("Grid (6 characters, e.g. KO26ab)", t.grid, 6, 120);
+    ImGui::SetNextItemWidth(140); ImGui::InputDouble("Latitude (north +)", &t.lat, 0.0, 0.0, "%.5f");
+    ImGui::SetNextItemWidth(140); ImGui::InputDouble("Longitude (east +)", &t.lon, 0.0, 0.0, "%.5f");
+    ImGui::SetNextItemWidth(140); ImGui::InputDouble("Power (dBm, -40 to 87.5)", &t.powerDbm, 0.5, 5.0, "%.1f");
+    inputStr("Bio text (100 characters at most)", t.text, 100, 420);
+    ImGui::EndDisabled();
+    ImGui::Separator();
+    static const char* const kSrc[4] = {"Microphone", "Audio file (WAV / MP3)", "Tone", "Silence"};
+    ImGui::SetNextItemWidth(260);
+    ImGui::Combo("Audio", &t.audioSrc, kSrc, 4);
+    if (t.audioSrc == 0) {
+        static std::vector<dect2::AudioInputDevice> devs;
+        if (devs.empty()) devs = dect2::listAudioInputs();
+        std::string cur = "Default input";
+        for (auto& d : devs) if (d.id == t.audioDevice && !d.id.empty()) cur = d.name;
+        ImGui::SetNextItemWidth(330);
+        if (ImGui::BeginCombo("Input device", cur.c_str())) {
+            for (auto& d : devs) if (ImGui::Selectable(d.id.empty() ? "Default input" : d.name.c_str(), d.id == t.audioDevice)) t.audioDevice = d.id;
+            ImGui::EndCombo();
+        }
+        ImGui::SetNextItemWidth(200); ImGui::SliderFloat("Mic gain", &t.micGain, 0.f, 4.f, "%.2f");
+    } else if (t.audioSrc == 1) {
+        inputStr("File", t.audioFile, 500, 420);
+    } else if (t.audioSrc == 2) {
+        ImGui::SetNextItemWidth(140); ImGui::InputDouble("Tone (Hz)", &t.toneHz, 10, 100, "%.0f");
+    }
+    ImGui::SetNextItemWidth(200); ImGui::SliderFloat("Output level", &t.level, 0.f, 1.f, "%.2f");
+    ImGui::EndDisabled();
+    s.settings.sanitize();
+
+    ImGui::Separator();
+    if (!run) {
+        if (ImGui::Button("Start")) {
+            s.message.clear();
+            if (s.mute && t.audioSrc == 0) s.message = "the microphone is off (--mute): pick a file, tone or silence";
+            else s.tx.start(s.settings, s.message);
+        }
+    } else if (ImGui::Button("Stop")) s.tx.stop();
+    ImGui::SameLine();
+    ImGui::TextUnformatted(s.tx.status().c_str());
+    if (!s.message.empty()) ImGui::TextColored(ImVec4(1.f, 0.55f, 0.4f, 1.f), "%s", s.message.c_str());
+    ImGui::ProgressBar(std::min(1.f, s.tx.peak() * 1.5f), ImVec2(320, 0), "level");
+    ImGui::SameLine();
+    ImGui::Text("%.1f s sent", s.tx.seconds());
+}
+
+void linkTab(AppState& s) {
+    LinkConfig& l = s.settings.link;
+    ImGui::TextWrapped("SimTX: choose the transmission source GNU Radio IQ, set its IQ port and Bandwidth to the values below and start it first. Then press Start on the Transmit tab.");
+    ImGui::Spacing();
+    ImGui::BeginDisabled(s.tx.running());
+    inputStr("Host", l.host, 120, 260);
+    ImGui::SetNextItemWidth(120); ImGui::InputInt("Port", &l.port, 0, 0);
+    ImGui::SetNextItemWidth(160); ImGui::InputDouble("Sample rate (Hz)", &l.sampleRateHz, 0, 0, "%.0f");
+    ImGui::EndDisabled();
+    if (ImGui::SmallButton("48000")) l.sampleRateHz = 48000;
+    ImGui::SameLine(); if (ImGui::SmallButton("96000")) l.sampleRateHz = 96000;
+    ImGui::SameLine(); if (ImGui::SmallButton("250000")) l.sampleRateHz = 250000;
+    ImGui::SameLine(); if (ImGui::SmallButton("1000000")) l.sampleRateHz = 1e6;
+    ImGui::Spacing();
+    if (const std::string p = l.problem(); !p.empty()) ImGui::TextColored(ImVec4(1.f, 0.55f, 0.4f, 1.f), "%s", p.c_str());
+    ImGui::Text("Status: %s", s.tx.status().c_str());
+}
+
+void settingsTab(AppState& s) {
+    ImGui::SetNextItemWidth(200);
+    ImGui::SliderInt("Text size (%)", &s.settings.uiScalePercent, 75, 200);
+    ImGui::TextDisabled("Settings file: %s", settingsPath().c_str());
+}
+
+}  // namespace
+
+void loadSettings(AppState& s) {
+    std::ifstream f(settingsPath());
+    std::stringstream b;
+    b << f.rdbuf();
+    s.settings = Settings::parse(b.str());
+}
+
+void drawUi(AppState& s) {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->Pos);
+    ImGui::SetNextWindowSize(vp->Size);
+    ImGui::Begin("onair-kaal", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
+    if (ImGui::BeginTabBar("tabs")) {
+        if (ImGui::BeginTabItem("Transmit")) { transmitTab(s); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("SimTX link")) { linkTab(s); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Receive")) { drawRxPanel(s); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Settings")) { settingsTab(s); ImGui::EndTabItem(); }
+        ImGui::EndTabBar();
+    }
+    ImGui::End();
+    s.settings.sanitize();
+    static std::string saved;
+    const std::string now = s.settings.text();
+    if (now != saved) {   // save when something changed (the first frame writes the loaded settings back, which is harmless)
+        if (!saved.empty()) {
+            std::error_code ec;
+            std::filesystem::create_directories(configDir(), ec);
+            std::ofstream(settingsPath()) << now;
+        }
+        saved = now;
+    }
+}
+
+}  // namespace kaalapp
