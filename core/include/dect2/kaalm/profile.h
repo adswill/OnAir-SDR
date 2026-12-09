@@ -49,6 +49,12 @@ struct BroadcastProfile {
     int layerCount = 0;         // > 0: the profile's own audio layer table (layerBytes per 40 ms each) instead of the codec's Std / Hi table
     int layerBytes[kMaxLayers] = {};
     int internalRate = 32000;   // codec internal rate (32 kHz for 20 kHz channels, 24 kHz below)
+    // Measured receive thresholds (AWGN, 8-bit tuner, 30 ppm, 1.2 kHz offset) in the SNR the receiver reports (about 3.5 dB below the
+    // input SNR): the lowest at which the base layer / every layer decodes. 0 = not measured. fadingDb: extra dB a fading channel needs (0 = not measured).
+    int baseThresholdDb = 0;
+    int fullThresholdDb = 0;
+    int fadingDb = 0;
+    int netKbps = 0;            // the audio rate of the name (kbit/s per slot), 0 = data only
     int dataSymbols = 49;       // per superframe (the preamble symbol comes on top)
     int pilotDx = 8, pilotDy = 4;
     int bitsPerCell() const { int m = 0; for (int i = 0; i < numLevels; i++) m += levels[i].axisBits; return 2 * m; }

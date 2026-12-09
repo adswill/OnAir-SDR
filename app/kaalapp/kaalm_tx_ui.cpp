@@ -64,10 +64,10 @@ const char* qualityName(dect2::kaalm::ProfileId id) {
     using dect2::kaalm::ProfileId;
     switch (id) {
         case ProfileId::Layered2x24: return "Two stations, 24 kbit/s each (recommended)";
-        case ProfileId::Strong2x32: return "Two stations, 32 kbit/s each (needs a strong signal)";
-        case ProfileId::Stereo1x72: return "One station, high quality stereo 72 kbit/s";
-        case ProfileId::Narrow1x32: return "One station, 32 kbit/s";
-        case ProfileId::Narrow1x16: return "One station, 16 kbit/s narrow";
+        case ProfileId::Strong2x32: return "Two stations, 22 kbit/s each (clearer signal)";
+        case ProfileId::Stereo1x72: return "One station, high quality stereo 54 kbit/s";
+        case ProfileId::Narrow1x32: return "One station, 22 kbit/s, 10 kHz";
+        case ProfileId::Narrow1x16: return "One station, 11 kbit/s, 5 kHz narrow";
         default: return "One station, data only, fits a voice channel";
     }
 }

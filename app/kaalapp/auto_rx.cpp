@@ -11,12 +11,9 @@ namespace kaalapp {
 using dect2::kaalm::ProfileId;
 
 namespace {
-// Measured thresholds (receiver-reported SNR, 8-bit tuner, 30 ppm, 1.2 kHz offset): lowest SNR at which the base layer / all layers decode.
-struct Need { const char* prefix; int baseDb, fullDb; };
-const Need kNeed[] = {{"2x24", 8, 18}, {"2x22", 10, 16}, {"1x54", 8, 18}, {"1x22", 11, 15}, {"1x11", 11, 15}};
+// The thresholds come from the measured profile table (BroadcastProfile::baseThresholdDb / fullThresholdDb).
 std::string qualityText(const KaalmRxView& k) {
-    int base = 0, full = 0;
-    for (const Need& n : kNeed) if (k.profileName.compare(0, 4, n.prefix) == 0) { base = n.baseDb; full = n.fullDb; }
+    const int base = k.baseNeedDb, full = k.fullNeedDb;
     char b[96];
     if (k.audioLayersOk >= k.audioLayersTotal && k.audioLayersTotal > 0) return "Full quality";
     if (k.audioLayersOk <= 0) {

@@ -74,15 +74,7 @@ struct Engine {
 
 std::string profileText(const dect2::kaalm::BroadcastProfile& p) {
     char b[96];
-    double kbit = 6.5;
-    switch (p.id) {
-        case ProfileId::Layered2x24: kbit = 24; break;
-        case ProfileId::Strong2x32: kbit = 22; break;
-        case ProfileId::Stereo1x72: kbit = 54; break;
-        case ProfileId::Narrow1x32: kbit = 22; break;
-        case ProfileId::Narrow1x16: kbit = 11; break;
-        default: break;
-    }
+    const double kbit = p.netKbps > 0 ? p.netKbps : 6.5;
     const double bw = p.numCarriers >= 800 ? 20 : p.numCarriers >= 400 ? 10 : p.numCarriers >= 200 ? 5 : 2.7;   // the nominal channel
     if (p.slots > 1) std::snprintf(b, sizeof b, "%d x %g kbit/s, %g kHz", p.slots, kbit, bw);
     else std::snprintf(b, sizeof b, "%g kbit/s, %g kHz", kbit, bw);
@@ -117,7 +109,7 @@ struct KaalmRx::Impl {
     void build() {
         eng.reset(new Engine(profile));
         const auto& p = eng->profile();
-        v.profileName = p.name; v.profileText = profileText(p); v.bandwidthHz = p.channelHz(); v.slots = p.slots;
+        v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = p.baseThresholdDb; v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.channelHz(); v.slots = p.slots;
         v.audioLayersTotal = p.audioLayers; v.slotInfo.assign((size_t)p.slots, KaalmSlotView());
         v.pictures.clear(); v.pictureSeq++; picCount = 0; appliedSlot = -1;
         if (wantSlot >= p.slots) wantSlot = 0;

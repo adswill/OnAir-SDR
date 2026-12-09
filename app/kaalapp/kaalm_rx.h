@@ -30,6 +30,7 @@ struct KaalmRxView {
     bool syncing = false;           // synchronised only (a signal with the right frame shape, maybe another profile)
     std::string profileName;        // "2x24 layered"
     std::string profileText;        // "2 x 24 kbit/s, 20 kHz"
+    int baseNeedDb = 0, fullNeedDb = 0;   // measured thresholds of the profile (receiver-reported SNR), 0 = unknown
     double bandwidthHz = 0;
     float snrDb = 0;
     double cfoHz = 0;
