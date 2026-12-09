@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "auto_rx.h"
+#include <atomic>
 #include <algorithm>
 #include <cmath>
 #include <mutex>
@@ -28,6 +29,7 @@ struct AutoReceiver::Impl {
     int active = -1, betterIdx = -1, slot = 0;    // 0 = voice, 1.. = music
     float volume = 0.8f;
     bool muted = false, silent = false, rec = false;
+    std::atomic<int> activeA{-1};   // active, readable from the voice decoder's thread
     std::string recDir;
     AutoView last;
 
@@ -37,6 +39,7 @@ struct AutoReceiver::Impl {
         applyAudio();
     }
     void applyAudio() {
+        activeA = active;
         voice->setSilent(silent || active != 0); voice->setVolume(volume); voice->setMuted(muted);
         for (int i = 0; i < kMusic; i++) {
             music[i]->setSilent(silent); music[i]->setActive(active == i + 1); music[i]->setVolume(volume); music[i]->setMuted(muted);
@@ -142,6 +145,12 @@ void AutoReceiver::setAudioTap(std::function<void(const int16_t*, size_t)> cb) {
     std::lock_guard<std::mutex> lk(p_->mu);
     p_->voice->setAudioTap(cb);
     for (auto& k : p_->music) k->setAudioTap(cb);
+}
+void AutoReceiver::setRatedTap(std::function<void(const int16_t*, size_t, int)> cb) {
+    Impl* m = p_.get();
+    std::lock_guard<std::mutex> lk(m->mu);
+    m->voice->setAudioTap([m, cb](const int16_t* p, size_t n) { if (m->activeA.load() == 0) cb(p, n, 16000); });   // the voice decoder talks all the time
+    for (auto& k : m->music) k->setAudioTap([cb](const int16_t* p, size_t n) { cb(p, n, 48000); });
 }
 void AutoReceiver::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; p_->applyAudio(); }
 void AutoReceiver::setRecording(bool on) { std::lock_guard<std::mutex> lk(p_->mu); p_->rec = on; p_->applyAudio(); }

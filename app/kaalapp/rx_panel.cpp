@@ -65,10 +65,13 @@ bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
         auto m = std::make_unique<kaalapp::MultiKaalDecoder>();
         r.multi = m.get();
         m->setDecoderFactory([] { return std::make_unique<kaalapp::AutoReceiver>(); });
+        std::shared_ptr<kaalapp::StationMixer> mx = m->mixer();
+        kaalapp::SharedAudio::instance().setSource([mx](float* o, int n) { mx->pull(o, n); });
         r.in.setDecoder(std::move(m));
         r.cfg.sampleRate = ms.multiRateMsps * 1e6;
         if (!ms.lastCallsign.empty()) r.multi->preferCallsign(ms.lastCallsign);
     } else {
+        kaalapp::SharedAudio::instance().setSource(nullptr);
         auto d = std::make_unique<kaalapp::AutoReceiver>();
         r.autoRx = d.get();
         r.in.setDecoder(std::move(d));
@@ -99,7 +102,10 @@ void spectrumAndWaterfall(Rx& r, const kaalapp::AppState& app, float height) {
     in.stations = r.multi ? &r.stations : nullptr;
     in.minDb = r.wf.minDb; in.maxDb = r.wf.maxDb; in.height = height;
     const rxview::Out o = rxview::draw(in);
-    if (o.tune) { r.mhz = std::min(2000.0, std::max(0.001, o.newHz / 1e6)); tune(r); }
+    int under = -1;
+    if (o.tune && r.multi) under = r.multi->stationAt(o.newHz);   // the line moved onto a known station: hear it, keep the radio and every decoder as they are
+    if (under >= 0) r.multi->selectStation(under);
+    else if (o.tune) { r.mhz = std::min(2000.0, std::max(0.001, o.newHz / 1e6)); tune(r); }
     if (o.stepChanged) r.stepKhz = o.newStepHz / 1e3;
     if (o.pickId >= 0 && r.multi) r.multi->select(o.pickId);
 }
@@ -332,6 +338,8 @@ void drawRxPanel(kaalapp::AppState& a) {
             if (r.multi) {
                 ImGui::SameLine(0, 14);
                 ImGui::TextDisabled("Load %.0f%%", r.multi->cpuLoad() * 100.0);
+                const int ready = stationsui::warmCount(r.stations);
+                if (ready > 0) { ImGui::SameLine(0, 14); ImGui::TextColored(ImVec4(0.45f, 0.86f, 0.55f, 1.f), "%d station%s ready", ready, ready == 1 ? "" : "s"); }
             }
         }
     }
@@ -342,7 +350,7 @@ void drawRxPanel(kaalapp::AppState& a) {
     spectrumAndWaterfall(r, a, std::max(130.f, ImGui::GetContentRegionAvail().y - 250.f - (strip ? stripH + 4.f : 0.f)));
     if (strip) {
         const stationsui::StripOut so = stationsui::drawStrip(r.stations, r.multi, r.backend, stripH);
-        if (so.listenId >= 0) r.multi->select(so.listenId);
+        if (so.listenId >= 0) r.multi->selectStation(so.listenId);
         if (so.tuneId >= 0) {   // centre the box on this station: the radio retunes to it (the others are searched again)
             for (const auto& s : r.stations) if (s.id == so.tuneId) {
                 if (!s.callsign.empty()) r.multi->preferCallsign(s.callsign);

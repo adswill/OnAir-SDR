@@ -9,6 +9,7 @@
 #pragma once
 #include "dect2/kaal/kaal_decoder.h"
 #include "auto_rx.h"
+#include "station_mixer.h"
 #include <functional>
 #include <memory>
 #include <string>
@@ -63,6 +64,7 @@ public:
     bool evictWeakest();              // drops the weakest station (unlocked and low SNR first); false when empty
     void drop(int id);                // removes one station now (reported by takeRemoved)
     void clear();
+    void touchAll(double now);        // a retune: the time spent blind does not count against the stations that stay
     const std::vector<Station>& all() const { return s_; }
     Station* find(int id);
     bool visible(const Station& s) const { return s.confirmed || s.locked || s.hits >= p_.showHits; }
@@ -99,7 +101,7 @@ private:
 // ---- the multi-station decoder ----
 struct MultiOptions {
     bool autoDetect = true;
-    int maxStations = 8;
+    int maxStations = 8;       // at most kMaxWarm: the strongest stay warm
     bool monitorAll = false;   // mix every locked station at reduced volume
     bool sync = false;         // tests: feed() waits for the decoders instead of dropping blocks
 };
@@ -112,8 +114,11 @@ struct StationView {
     std::string name, callsign, grid, text;   // name: "KAAL 144.800 MHz" until the callsign is known, or what setName gave
     std::string kind;          // what the station carries: "Music", "Voice and data" or "" while unknown (only with the auto receiver per station)
     int logoSerial = 0;        // changes when setLogo is called
+    bool warm = false;         // decoding with its audio ready: selecting it is heard at once
 };
 struct Logo { int w = 0, h = 0; std::vector<unsigned char> rgba; };
+
+constexpr int kMaxWarm = 8;   // stations decoded (and kept ready) at the same time
 
 class MultiKaalDecoder : public dect2::KaalDecoder {
 public:
@@ -143,7 +148,11 @@ public:
     double centreHz() const;
     double spanHz() const;
     std::vector<StationView> stations() const;     // visible ones, strongest first
-    void select(int id);                           // listen to this one (others decode silently)
+    void select(int id);                           // listen to this one (others decode silently); same as selectStation
+    // Instant switch: audio, status and metadata come from this station at once. No retune, no decoder reset, no device reopen.
+    void selectStation(int id);
+    int stationAt(double freqHz) const;            // the shown station whose passband holds this frequency (nearest centre), or -1
+    std::shared_ptr<StationMixer> mixer() const;   // the sound: the output (SharedAudio) pulls from it
     int selectedId() const;
     void preferCallsign(const std::string& cs);    // select the station with this callsign as soon as it is heard (until the user selects one)
     void setName(int id, const std::string& name);
