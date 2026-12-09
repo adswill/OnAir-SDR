@@ -20,6 +20,7 @@ struct AppState {
     gfx::Backend* backend = nullptr;   // the window's graphics backend (picture thumbnails); null in tests
     bool expandAll = false;     // --expand: every collapsed section starts open (screenshots, the ID test)
     bool mute = false;          // --mute: the audio input is never opened (no microphone, no file sound)
+    bool live = false;          // set by a panel while its picture changes by itself (a receiver is connected, a broadcast runs): main.cpp then draws at the display rate, else about 10 times a second
 };
 
 }  // namespace kaalapp

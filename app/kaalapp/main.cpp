@@ -8,6 +8,7 @@
 #include "shared_audio.h"
 #include "ui.h"
 #include "rx_panel.h"
+#include "perf_timers.h"
 #include "kaal_style.h"
 #include "gfx/gfx.h"
 #include "imgui.h"
@@ -58,21 +59,57 @@ int main(int argc, char** argv) {
     if (send && !(app.mute && app.settings.tx.audioSrc == 0)) app.tx.start(app.settings, app.message);
     int frame = 0;
     int scale = 0;
+    double frameSec = 1.0 / 60;   // the display's refresh interval (60 Hz when it cannot be read)
+    if (GLFWmonitor* mon = glfwGetPrimaryMonitor())
+        if (const GLFWvidmode* vm = glfwGetVideoMode(mon)) if (vm->refreshRate >= 30 && vm->refreshRate <= 240) frameSec = 1.0 / vm->refreshRate;
     const double t0 = glfwGetTime();
     while (!glfwWindowShouldClose(window) && !(quitAfter > 0 && glfwGetTime() - t0 > quitAfter)) {
-        if (shot) glfwPollEvents(); else glfwWaitEventsTimeout(0.05);
+        // A live picture (a receiver, a broadcast) is drawn at the display's rate; a still one about 10 times a second (a mouse or key event wakes the wait at once).
+        if (shot) glfwPollEvents(); else glfwWaitEventsTimeout(app.live ? frameSec : 0.1);
+        app.live = false;
         int w = 0, h = 0;
         glfwGetFramebufferSize(window, &w, &h);
         if (w <= 0 || h <= 0) continue;
         if (scale != app.settings.uiScalePercent) { scale = app.settings.uiScalePercent; io.FontGlobalScale = scale / 100.f; }
         static const float kClear[4] = {0.08f, 0.08f, 0.09f, 1.f};
-        gfxb->newFrame(w, h, kClear);
-        ImGui_ImplGlfw_NewFrame();
-        ImGui::NewFrame();
-        kaalapp::drawUi(app);
-        ImGui::Render();
+        const double tFrame = kaalapp::perf::nowMs();
+        static kaalapp::perf::Stat* sInt = kaalapp::perf::stat("frame interval");
+        static double tPrev = 0;
+        if (tPrev > 0) kaalapp::perf::add(sInt, tFrame - tPrev);
+        tPrev = tFrame;
+        {
+            KAAL_PERF("gfx newFrame");
+            gfxb->newFrame(w, h, kClear);
+            ImGui_ImplGlfw_NewFrame();
+            ImGui::NewFrame();
+        }
+        {
+            KAAL_PERF("drawUi");
+            kaalapp::drawUi(app);
+        }
+        {
+            KAAL_PERF("ImGui::Render");
+            ImGui::Render();
+        }
         const bool last = shot && ++frame >= 5 && glfwGetTime() - t0 >= (getenv("ONAIR_KAAL_SHOT_DELAY") ? atof(getenv("ONAIR_KAAL_SHOT_DELAY")) : 0.0);   // the delay lets a live input fill the waterfall
-        gfxb->endFrame(ImGui::GetDrawData(), last ? shot : nullptr);
+        {
+            KAAL_PERF("gfx endFrame");
+            gfxb->endFrame(ImGui::GetDrawData(), last ? shot : nullptr);
+        }
+        if (kaalapp::perf::on()) {
+            static kaalapp::perf::Stat* sTot = kaalapp::perf::stat("FRAME total");
+            kaalapp::perf::add(sTot, kaalapp::perf::nowMs() - tFrame);
+            const ImDrawData* dd = ImGui::GetDrawData();
+            static long cmds = 0, verts = 0, nf = 0;
+            for (int i = 0; i < dd->CmdListsCount; i++) cmds += dd->CmdLists[i]->CmdBuffer.Size;
+            verts += dd->TotalVtxCount; nf++;
+            if (kaalapp::perf::due()) {
+                char ex[128];
+                snprintf(ex, sizeof ex, "(%ld frames, %.0f draw cmds and %.0f vertices per frame)", nf, (double)cmds / (double)nf, (double)verts / (double)nf);
+                kaalapp::perf::report(ex);
+                cmds = verts = nf = 0;
+            }
+        }
         if (last) break;
     }
     if (send) fprintf(stderr, "onair-kaal: %s, %.1f s sent\n", app.tx.status().c_str(), app.tx.seconds());

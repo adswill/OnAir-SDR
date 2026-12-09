@@ -6,6 +6,7 @@
 #include "file_dialog.h"
 #include "guide_ui.h"
 #include "kaalm_tx.h"
+#include "perf_timers.h"
 #include "picture_ui.h"
 #include "playlist_source.h"
 #include "slot_ui.h"
@@ -137,6 +138,7 @@ void startMusic(AppState& s, Panel& P) {
 }  // namespace
 
 void drawKaalmTx(AppState& s) {
+    KAAL_PERF("tx panel (all)");
     static Panel P;
     KaalmTxSettings& k = P.set;
     if (!P.loaded) {
@@ -148,7 +150,10 @@ void drawKaalmTx(AppState& s) {
         for (int i = 0; i < 2; i++)   // a single file chosen before the song lists existed becomes a one-song list
             if (!k.slot[i].file.empty() && s.settings.kaalmSlots[i].tracks.empty()) { s.settings.kaalmSlots[i].tracks.push_back(k.slot[i].file); k.slot[i].file.clear(); }
     }
+    static bool perfStarted = false;
+    if (!perfStarted && perf::on() && getenv("KAAL_PERF_TX")) { perfStarted = true; P.src[0] = 1; startMusic(s, P); }   // developer: KAAL_PERF=1 KAAL_PERF_TX=1 starts the broadcast (live input, silent with --mute) at once
     const bool run = P.ctl.running();
+    if (run) s.live = true;   // the level meter, the song clock and the status move by themselves
     auto live = [&](int i) { return run && P.pl[i]; };
     auto liveStatus = [&](int i) { PlaylistStatus st; if (live(i)) st = P.pl[i]->status(); return st; };
     for (int i = 0; i < kKaalmStationSlots; i++) {
@@ -206,6 +211,7 @@ void drawKaalmTx(AppState& s) {
             if (!msg.empty()) ImGui::TextColored(kWarn, "%s", msg.c_str());
         }
     }
+    KAAL_PERF("tx C status");
     if (!run) {
         ImGui::BeginDisabled(s.tx.running());
         if (ImGui::Button("Start broadcasting", ImVec2(260, 46))) startMusic(s, P);

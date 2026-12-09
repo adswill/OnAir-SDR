@@ -188,6 +188,7 @@ void drawUi(AppState& s) {
     ImGui::SetNextWindowPos(vp->Pos);
     ImGui::SetNextWindowSize(vp->Size);
     ImGui::Begin("onair-kaal", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
+    if (s.tx.running()) s.live = true;
     auto sel = [&](int i) { return s.startTab == i ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
     if (ImGui::BeginTabBar("tabs")) {
         if (ImGui::BeginTabItem("Transmit", nullptr, sel(0))) { drawKaalmTx(s); ImGui::EndTabItem(); }
