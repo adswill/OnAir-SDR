@@ -140,12 +140,15 @@ void linkTab(AppState& s) {
     inputStr("Host", l.host, 120, 260);
     ImGui::SetNextItemWidth(120); ImGui::InputInt("Port", &l.port, 0, 0);
     ImGui::SetNextItemWidth(160); ImGui::InputDouble("Link sample rate (Hz)", &l.sampleRateHz, 0, 0, "%.0f");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The sample rate of the signal sent to the transmitter program. A wide signal needs a faster link: 96000 carries about 46 kHz, 192000 about 92 kHz. The transmitter program must be set to the same rate.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The sample rate of the signal sent to the transmitter program. A wide signal needs a faster link: 96000 carries about 46 kHz, 192000 about 92 kHz. The transmitter program must be set to the same rate (up to about 1 MHz).");
     ImGui::EndDisabled();
     if (ImGui::SmallButton("48000")) l.sampleRateHz = 48000;
     ImGui::SameLine(); if (ImGui::SmallButton("96000")) l.sampleRateHz = 96000;
     ImGui::SameLine(); if (ImGui::SmallButton("192000")) l.sampleRateHz = 192000;
     ImGui::SameLine(); if (ImGui::SmallButton("250000")) l.sampleRateHz = 250000;
+    ImGui::SameLine(); if (ImGui::SmallButton("384000")) l.sampleRateHz = 384000;
+    ImGui::SameLine(); if (ImGui::SmallButton("500000")) l.sampleRateHz = 500000;
+    ImGui::SameLine(); if (ImGui::SmallButton("768000")) l.sampleRateHz = 768000;
     ImGui::SameLine(); if (ImGui::SmallButton("1000000")) l.sampleRateHz = 1e6;
     ImGui::Spacing();
     ImGui::BeginDisabled(s.tx.running());
