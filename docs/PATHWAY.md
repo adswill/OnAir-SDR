@@ -2909,3 +2909,7 @@ The channel box on the spectrum now sits where sideband modes listen (above the 
 ## 2026-12-09: fax carrier search
 
 The fax receiver finds the carrier by the pair of black and white tones and moves it to the centre, so a picture placed anywhere in the channel box is received; tests sweep offsets from -3900 to +4000 Hz and drifts.
+
+## 2026-12-09: sensor decoder comparison
+
+A test rebuilds 27 pulse trains from 12 sensor families as IQ at two rates with offsets, clock error and noise, and checks the sensor receiver decodes at least as many as the previous path.
