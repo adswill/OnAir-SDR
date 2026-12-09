@@ -113,7 +113,7 @@ bool replaceFile(const std::string& from, const std::string& to) {
 #ifdef _WIN32
     return MoveFileExW(wide(from).c_str(), wide(to).c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
 #else
-    return std::rename(from.c_str(), to.c_str()) == 0;
+    return dect2::saveRenameC(from.c_str(), to.c_str()) == 0;
 #endif
 }
 
