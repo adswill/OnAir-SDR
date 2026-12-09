@@ -159,6 +159,7 @@ public:
     int activeDecoders() const;
 
 private:
+    std::vector<StationView> stationsLocked() const;   // stations() with the lock held by the caller
     struct Impl;
     std::unique_ptr<Impl> p_;
 };

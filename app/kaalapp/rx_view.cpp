@@ -26,7 +26,8 @@ Out draw(const In& in) {
     const std::vector<float>* sp = in.spec;
     if (sp && sp->size() > 1) {
         const float rng = std::max(1.f, in.maxDb - in.minDb);
-        std::vector<ImVec2> pts(sp->size());
+        static std::vector<ImVec2> pts;   // kept between frames: no allocation per frame
+        pts.resize(sp->size());
         for (size_t i = 0; i < sp->size(); i++) {
             const float v = std::min(1.f, std::max(0.f, ((*sp)[i] - in.minDb) / rng));
             pts[i] = ImVec2(p.x + w * (float)i / (float)(sp->size() - 1), p.y + specH * (1.f - v));

@@ -10,6 +10,7 @@
 #include "settings.h"
 #include "kaalm_rx_ui.h"
 #include "rx_view.h"
+#include "perf_timers.h"
 #include "multi_rx.h"
 #include "stations_ui.h"
 #include "../ui/freq_digits.h"
@@ -113,8 +114,11 @@ void poll(Rx& r, kaalapp::AppState& a) {
         if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) r.view = d->view();   // developer: synthetic broadcast, no radio
         return;
     }
-    if (r.multi) { kaalapp::AutoView v; r.view = r.multi->selectedView(v) ? v : kaalapp::AutoView(); }
-    else if (r.autoRx) r.view = r.autoRx->view();
+    {
+        KAAL_PERF("rx poll: view()");
+        if (r.multi) { kaalapp::AutoView v; r.view = r.multi->selectedView(v) ? v : kaalapp::AutoView(); }
+        else if (r.autoRx) r.view = r.autoRx->view();
+    }
     if (r.multi) {
         kaalapp::MultiSettings& ms = a.settings.multi;
         kaalapp::MultiOptions o;
@@ -127,14 +131,13 @@ void poll(Rx& r, kaalapp::AppState& a) {
     }
     const dect2::KaalDecoderStatus& s = r.st.rx;
     r.last = s;
-    std::vector<float> sp;
     uint64_t seq = r.specSeq;
-    if (r.in.spectrum(sp, seq)) {
+    KAAL_PERF("rx poll: spectrum+wf");
+    if (r.in.spectrum(r.spec, seq)) {   // straight into r.spec (it keeps its storage): a new frame only when the input made one
         r.specSeq = seq;
-        r.spec = sp;
         if (r.wfReady) {
-            r.wf.fitRange(sp, r.wf.filled == 0);
-            r.wf.offer(sp, ImGui::GetTime());
+            r.wf.fitRange(r.spec, r.wf.filled == 0);
+            r.wf.offer(r.spec, ImGui::GetTime());
         }
     }
 }
@@ -158,8 +161,10 @@ void drawRxPanel(kaalapp::AppState& a) {
         snprintf(r.host, sizeof r.host, "%s", h.c_str());
         std::string e; r.msg = startRx(r, a, e) ? "" : e;
     }
-    poll(r, a);
+    { KAAL_PERF("rx poll"); poll(r, a); }
+    KAAL_PERF("rx panel (all)");
     const bool on = r.in.connected();
+    if (on || kaalapp::kaalmRxDemo()) a.live = true;   // the spectrum and the waterfall move by themselves
     const dect2::KaalDecoderStatus& s = r.last;
     const int stIdx = !on || s.state < 0 || s.state > 2 ? 0 : s.state;
 
@@ -340,8 +345,9 @@ void drawRxPanel(kaalapp::AppState& a) {
     // spectrum + waterfall: most of the height; the lower part keeps room for the stations strip, the status strip and the lists
     const bool strip = r.multi && r.stations.size() > 1;
     const float stripH = strip ? stationsui::stripHeight((int)r.stations.size(), ImGui::GetContentRegionAvail().x, stationsui::kCardH + 2.f * stationsui::kGap) : 0.f;
-    spectrumAndWaterfall(r, a, std::max(130.f, ImGui::GetContentRegionAvail().y - 250.f - (strip ? stripH + 4.f : 0.f)));
+    { KAAL_PERF("rx spectrum+waterfall"); spectrumAndWaterfall(r, a, std::max(130.f, ImGui::GetContentRegionAvail().y - 250.f - (strip ? stripH + 4.f : 0.f))); }
     if (strip) {
+        KAAL_PERF("rx station strip");
         const stationsui::StripOut so = stationsui::drawStrip(r.stations, r.multi, r.backend, stripH);
         if (so.listenId >= 0) r.multi->select(so.listenId);
         if (so.tuneId >= 0) {   // centre the box on this station: the radio retunes to it (the others are searched again)
@@ -353,6 +359,7 @@ void drawRxPanel(kaalapp::AppState& a) {
     }
 
     {
+        KAAL_PERF("rx on-air panel");
         kaalapp::OnAirIO io; io.volume = r.volume; io.muted = r.muted; io.record = r.record;
         kaalapp::OnAirOut oo;
         kaalapp::drawOnAir(r.view, io, oo);

@@ -2937,3 +2937,7 @@ Written anew with tests: CJK sort order, preferences text, font loading, mode ac
 ## 2026-12-09: narrow speech profiles
 
 The 1.5 and 1 kHz profiles got a compact control block and lower level-0 rates; all five narrow profiles are in auto-detect, the Transmit quality list and the Receive quality label.
+
+## 2026-12-09: KAAL app frame time
+
+The window no longer waits for the receivers: the receive view and the multi-station list are read from snapshots or with a try-lock, the spectrum is read straight into its buffer, and the loop draws at the display rate while something moves and about 10 times a second when still. KAAL_PERF=1 prints per-section frame times.

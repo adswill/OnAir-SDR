@@ -5,6 +5,7 @@
 #include "app_state.h"
 #include "file_dialog.h"
 #include "kaalm_tx.h"
+#include "perf_timers.h"
 #include "picture_ui.h"
 #include "playlist_source.h"
 #include "slot_ui.h"
@@ -128,6 +129,7 @@ void startMusic(AppState& s, Panel& P) {
 }  // namespace
 
 void drawKaalmTx(AppState& s) {
+    KAAL_PERF("tx panel (all)");
     static Panel P;
     KaalmTxSettings& k = P.set;
     if (!P.loaded) {
@@ -139,7 +141,10 @@ void drawKaalmTx(AppState& s) {
         for (int i = 0; i < 2; i++)   // a single file chosen before the song lists existed becomes a one-song list
             if (!k.slot[i].file.empty() && s.settings.kaalmSlots[i].tracks.empty()) { s.settings.kaalmSlots[i].tracks.push_back(k.slot[i].file); k.slot[i].file.clear(); }
     }
+    static bool perfStarted = false;
+    if (!perfStarted && perf::on() && getenv("KAAL_PERF_TX")) { perfStarted = true; P.src[0] = 1; startMusic(s, P); }   // developer: KAAL_PERF=1 KAAL_PERF_TX=1 starts the broadcast (live input, silent with --mute) at once
     const bool run = P.ctl.running();
+    if (run) s.live = true;   // the level meter, the song clock and the status move by themselves
     const auto& infos = kaalmProfileInfos();
     auto live = [&](int i) { return run && P.pl[i]; };
     auto liveStatus = [&](int i) { PlaylistStatus st; if (live(i)) st = P.pl[i]->status(); return st; };
@@ -194,6 +199,7 @@ void drawKaalmTx(AppState& s) {
     }
 
     // B. The stations
+    KAAL_PERF("tx B+C (stations..)");
     const bool two = mode == 1;
     ImGui::SeparatorText(two ? "Stations" : "Station");
     const float colW = two ? (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f : 0.f;
@@ -221,6 +227,7 @@ void drawKaalmTx(AppState& s) {
     }
 
     // C. Start / Stop, status, where it goes
+    KAAL_PERF("tx C status");
     if (!run) {
         ImGui::BeginDisabled(s.tx.running());
         if (ImGui::Button("Start broadcasting", ImVec2(260, 46))) startMusic(s, P);
@@ -257,6 +264,7 @@ void drawKaalmTx(AppState& s) {
 
     // Extras
     ImGui::Spacing();
+    KAAL_PERF("tx extras+save");
     if (s.expandAll) ImGui::SetNextItemOpen(true);
     if (ImGui::CollapsingHeader("Extras")) {
         ImGui::BeginDisabled(run);

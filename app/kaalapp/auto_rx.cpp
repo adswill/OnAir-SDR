@@ -72,7 +72,8 @@ struct AutoReceiver::Impl {
     float volume = 0.8f;
     bool muted = false, silent = false, rec = false;
     std::string recDir;
-    AutoView last;
+    mutable std::mutex vmu;   // guards snap only, held for a pointer copy: the window thread never waits on mu (feed() holds it while it asks the receivers)
+    std::shared_ptr<const AutoView> snap = std::make_shared<const AutoView>();
 
     Impl() {
         voice = dect2::makeKaalVoiceDecoder();
@@ -189,7 +190,9 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.status = sync ? "Found signal, syncing..." : "Searching...";
     } else if (v.kind == AutoKind::Music && m.music[m.active - 1]->lastAudibleSec() < 0) v.status = "Locked, buffering...";
     v.signal = v.kind == AutoKind::Searching ? 0.f : std::max(0.f, std::min(1.f, v.snrDb / 30.f));
-    m.last = std::move(v);
+    auto sp = std::make_shared<const AutoView>(std::move(v));
+    std::lock_guard<std::mutex> vl(m.vmu);
+    m.snap = std::move(sp);
 }
 
 bool AutoReceiver::status(dect2::KaalDecoderStatus& o) {
@@ -251,6 +254,7 @@ void AutoReceiver::setAsync(bool on) {
     if (!on && m.async) { m.vw.join(); m.async = false; }
 }
 void AutoReceiver::flush() { p_->vw.flush(); for (auto& k : p_->music) k->flush(); }
-AutoView AutoReceiver::view() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->last; }
+std::shared_ptr<const AutoView> AutoReceiver::viewShared() const { std::lock_guard<std::mutex> lk(p_->vmu); return p_->snap; }
+AutoView AutoReceiver::view() const { return *viewShared(); }
 
 }  // namespace kaalapp

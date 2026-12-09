@@ -6,6 +6,7 @@
 #include "auto_rx.h"
 #include "kaal_style.h"
 #include "kaalm_rx.h"
+#include "perf_timers.h"
 #include "settings.h"
 #include "../gfx/gfx.h"
 #include "../ui/theme.h"
@@ -179,6 +180,7 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
         ImGui::EndTabBar();
     }
     // picture
+    KAAL_PERF("rx on-air picture+text");
     if (v.pictureSeq != u.picSeq) {
         u.picSeq = v.pictureSeq;
         u.picIndex = std::min(u.picIndex, std::max(0, (int)v.pictures.size() - 1));
