@@ -304,7 +304,10 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
     return acq;
 }
 
-OfdmFrame OfdmReceiver::demodulateFrame(const std::vector<cf>& z, int start, double cfoHz) const {
+OfdmFrame OfdmReceiver::demodulateFrame(const std::vector<cf>& z, int start, double cfoHz) const { return demod(z, start, cfoHz, nullptr); }
+OfdmFrame OfdmReceiver::demodulateFrameAided(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid& aid) const { return demod(z, start, cfoHz, &aid); }
+
+OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid* aid) const {
     const OfdmConfig& c = L_.cfg();
     const int K = c.numCarriers, T = c.nSymbols, P = L_.symbolLen(), bps = c.bitsPerCell;
     OfdmFrame fr;
@@ -380,6 +383,7 @@ OfdmFrame OfdmReceiver::demodulateFrame(const std::vector<cf>& z, int start, dou
         cfoHz += resid;   // second pass with the corrected offset
     }
     fr.residualCfoHz = resid;
+    fr.timingSamples = -theta * c.fftSize / (2 * kPi);
 
     // frequency interpolation and equalisation
     std::vector<std::vector<cf>> H(T + 1, std::vector<cf>(K));
@@ -402,6 +406,53 @@ OfdmFrame OfdmReceiver::demodulateFrame(const std::vector<cf>& z, int start, dou
         }
     }
     const auto& cells = L_.cells();
+    if (aid && aid->cells && aid->known) {
+        // raw estimates at pilots and known data cells, with the slope and the per symbol rotation removed so they are smooth
+        std::vector<std::vector<cf>> D(T + 1, std::vector<cf>(K, cf(0, 0)));
+        std::vector<std::vector<float>> W(T + 1, std::vector<float>(K, 0.f));
+        auto put = [&](int t, int k, cf x, float w) {
+            const double a = -(theta * k + omega * t);
+            D[t][k] = Y[t][k] / x * cf((float)std::cos(a), (float)std::sin(a));
+            W[t][k] = w;
+        };
+        for (int s = 0; s < T; s++)
+            for (int k = 0; k < K; k++)
+                if (L_.isPilot(s, k)) { const cf p = L_.pilotValue(s, k); put(s + 1, k, p, std::norm(p)); }
+        for (size_t j = 0; j < cells.size(); j++)
+            if ((*aid->known)[j]) put(cells[j].sym + 1, cells[j].car, (*aid->cells)[j], 1.f);
+        const int th = aid->timeHalf, fh = aid->freqHalf;
+        std::vector<std::vector<cf>> H2(T + 1, std::vector<cf>(K));
+        for (int t = 1; t <= T; t++)
+            for (int k = 0; k < K; k++) {
+                cf acc(0, 0);
+                float ws = 0;
+                for (int dt = -th; dt <= th; dt++) {
+                    const int tt = t + dt;
+                    if (tt < 1 || tt > T) continue;
+                    for (int dk = -fh; dk <= fh; dk++) {
+                        const int kk = k + dk;
+                        if (kk < 0 || kk >= K || W[tt][kk] <= 0) continue;
+                        const float w = W[tt][kk] * (float)((th + 1 - std::abs(dt)) * (fh + 1 - std::abs(dk)));
+                        acc += D[tt][kk] * w;
+                        ws += w;
+                    }
+                }
+                if (ws > 0) {
+                    const double a = theta * k + omega * t;
+                    H2[t][k] = acc / ws * cf((float)std::cos(a), (float)std::sin(a));
+                } else H2[t][k] = H[t][k];
+            }
+        H = H2;
+        // noise of the refined estimate: residual of the raw estimates against the smooth ones
+        double ns = 0, nc = 0;
+        for (size_t j = 0; j < cells.size(); j++)
+            if ((*aid->known)[j]) {
+                const int t = cells[j].sym + 1, k = cells[j].car;
+                ns += std::norm(Y[t][k] - H[t][k] * (*aid->cells)[j]);
+                nc += 1;
+            }
+        if (nc > 20) sigma2 = std::max(ns / nc * 1.1, 1e-9);
+    }
     fr.llr.assign(cells.size() * bps, 0.f);
     fr.eqCells.resize(cells.size());
     double pw = 0;

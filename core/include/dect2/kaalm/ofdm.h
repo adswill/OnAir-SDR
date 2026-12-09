@@ -108,6 +108,14 @@ struct OfdmFrame {
     float snrDb = 0;         // estimated per-cell SNR after equalisation
     double residualCfoHz = 0;   // remaining offset seen by the pilots (feed back into the AFC)
     std::vector<cf> eqCells;    // equalised data cells in code order (for constellation views)
+    double timingSamples = 0;   // measured frame start error: the frame began this many samples after `start` (move the start by it)
+};
+// Known transmitted cells for a data aided second pass: cells[j] is the unit-power constellation point of code cell j, known[j] says
+// whether the decoder is sure of it (its codeword converged). Cells with known = 0 are ignored by the estimate.
+struct OfdmAid {
+    const std::vector<cf>* cells = nullptr;
+    const std::vector<uint8_t>* known = nullptr;
+    int timeHalf = 1, freqHalf = 2;   // smoothing window half sizes in symbols and carriers
 };
 
 class OfdmReceiver {
@@ -119,7 +127,10 @@ public:
     OfdmAcq acquire(const std::vector<cf>& z) const;
     // Demodulate the frame starting at `start` after removing a carrier offset of cfoHz. Needs frameSamples() samples from start.
     OfdmFrame demodulateFrame(const std::vector<cf>& z, int start, double cfoHz) const;
+    // The same with the channel estimate refined from decoded (re-encoded) data cells as extra pilots.
+    OfdmFrame demodulateFrameAided(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid& aid) const;
 private:
+    OfdmFrame demod(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid* aid) const;
     OfdmLayout L_;
     std::vector<cf> symbolBins(const std::vector<cf>& z, int symStart, double cfoHz) const;
 };
