@@ -67,13 +67,23 @@ int variantStations(int id) {
 bool kaalmIsVariant(int id) { return variantStations(id) > 0; }
 int kaalmStationsOf(int id) { const int st = variantStations(id); return st > 0 ? st : 1; }
 
-double kaalmLinkCarriesHz(double linkRateHz) { return 0.48 * linkRateHz; }
+double kaalmLinkCarriesHz(double linkRateHz) { return kKaalmLinkFill * linkRateHz; }
+double kaalmLinkMinRateHz(double widthHz) { return widthHz / kKaalmLinkFill; }
+bool kaalmLinkFits(double widthHz, double linkRateHz) { return widthHz <= kaalmLinkCarriesHz(linkRateHz) + 1e-6; }
+
+double kaalmMatchRateHz(double widthHz) {
+    static const double usual[] = {48000, 96000, 192000, 384000, 768000, 1000000};
+    for (double r : usual) if (kaalmLinkFits(widthHz, r)) return r;
+    return usual[5];
+}
+
+double kaalmLinkRateFor(bool match, double chosenHz, double widthHz) { return match ? kaalmMatchRateHz(widthHz) : chosenHz; }
 
 std::string kaalmLinkMessage(const dect2::kaalm::BroadcastProfile& p, double linkRateHz) {
-    if (linkRateHz >= (double)p.sampleRate) return "";
-    char b[320];
-    snprintf(b, sizeof b, "This signal is %.0f kHz wide. The link to SimTX runs at %.0f kHz and can only carry about %.0f kHz. Raise the link rate to %d kHz on the SimTX link tab (SimTX must accept it).",
-             p.widthHz() / 1000, linkRateHz / 1000, kaalmLinkCarriesHz(linkRateHz) / 1000, p.sampleRate / 1000);
+    if (kaalmLinkFits(p.widthHz(), linkRateHz)) return "";
+    char b[256];
+    snprintf(b, sizeof b, "Part of this signal will be cut off at this link rate. Raise the link rate on the SimTX link tab to at least %.0f kHz for the whole signal.",
+             std::ceil(kaalmLinkMinRateHz(p.widthHz()) / 1000));
     return b;
 }
 
@@ -88,9 +98,9 @@ std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz) {
         r.ok = true;
         r.widthHz = p.widthHz();
         r.needDb = p.baseThresholdDb;
-        if (linkRateHz > 0 && r.ok && linkRateHz < (double)p.sampleRate) {
+        if (linkRateHz > 0 && r.ok && !kaalmLinkFits(p.widthHz(), linkRateHz)) {
             char lb[96];
-            snprintf(lb, sizeof lb, "needs a link rate of %d kHz or more", p.sampleRate / 1000);
+            snprintf(lb, sizeof lb, "needs a link rate of %.0f kHz or more", std::ceil(kaalmLinkMinRateHz(p.widthHz()) / 1000));
             r.linkReason = lb;
         }
         char b[160], need[40];
@@ -231,13 +241,10 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     if (!any) { err = "choose an audio file for slot A"; return false; }
     if (c.toWav && c.wavPath.empty()) { err = "choose where to save the WAV file"; return false; }
     if (c.toWav && c.seconds <= 0) { err = "a WAV file needs a length in seconds"; return false; }
-    // the generator runs at the profile's own OFDM rate (48 / 96 / 192 kHz); the link has to carry at least that
+    // the generator runs at the profile's own OFDM rate (48 / 96 / 192 kHz) and the output is resampled to the link rate: a link that is too
+    // narrow cuts the signal's edges (the panel says so) but never stops Start
     const double genRate = (double)p.sampleRate;
     const double linkRate = c.toWav ? genRate : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, genRate));
-    if (!c.toWav && linkRate < genRate) {
-        err = kaalmLinkMessage(p, linkRate);
-        return false;
-    }
     stopReq_ = false; prodDone_ = false; running_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
     occupiedHz_ = p.widthHz();

@@ -91,9 +91,20 @@ struct KaalmRow {
 // The rows of the table for a number of stations and one signal variant, in the table's order (nothing hidden: rows over the width cap are listed, not ok).
 // linkRateHz > 0 also fills linkReason for the rows the link to SimTX cannot carry at that rate.
 std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz = 0);
-// What a link at this sample rate carries (Hz of channel width): about 0.48 of the rate, so 23 kHz at 48 kHz, 92 kHz at 192 kHz.
+// The link to SimTX is a complex (I and Q) stream centred on the signal, so a link at rate R holds a band of -R/2 .. +R/2 around the centre,
+// less the resampler's transition band: kKaalmLinkFill of R in width (measured in test_kaalapp_kaalm_tx: in-band droop and fold-over).
+constexpr double kKaalmLinkFill = 0.90;
+// What a link at this sample rate carries (Hz of channel width): kKaalmLinkFill x the rate, so 43.2 kHz at 48 kHz, 90 kHz at 100 kHz.
 double kaalmLinkCarriesHz(double linkRateHz);
-// "" when a link at linkRateHz can carry the profile; else the plain-words message for Start ("This signal is 40 kHz wide. The link ...").
+// The smallest link rate (Hz) that carries a signal of this width.
+double kaalmLinkMinRateHz(double widthHz);
+// True when a link at linkRateHz carries a signal of widthHz whole.
+bool kaalmLinkFits(double widthHz, double linkRateHz);
+// The smallest usual rate (48000, 96000, 192000, 384000, 768000, 1000000) that carries the width; the largest one when none does.
+double kaalmMatchRateHz(double widthHz);
+// The rate Start uses: the matched usual rate when match is on, else the rate the user chose.
+double kaalmLinkRateFor(bool match, double chosenHz, double widthHz);
+// "" when a link at linkRateHz carries the profile; else one plain amber line (never a refusal: Start always starts).
 std::string kaalmLinkMessage(const dect2::kaalm::BroadcastProfile& p, double linkRateHz);
 // True when the id is a width variant of the table (as opposed to an old profile number).
 bool kaalmIsVariant(int id);

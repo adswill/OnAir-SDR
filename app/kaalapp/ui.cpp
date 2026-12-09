@@ -139,8 +139,10 @@ void linkTab(AppState& s) {
     ImGui::BeginDisabled(s.tx.running());
     inputStr("Host", l.host, 120, 260);
     ImGui::SetNextItemWidth(120); ImGui::InputInt("Port", &l.port, 0, 0);
+    ImGui::Checkbox("Match to signal (music page)", &l.matchSignal);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The music page picks the smallest usual rate (48000, 96000, 192000, 384000, 768000, 1000000 Hz) that carries the chosen signal and shows it. Set SimTX's Bandwidth to the number shown. Untick to use the rate below.");
     ImGui::SetNextItemWidth(160); ImGui::InputDouble("Link sample rate (Hz)", &l.sampleRateHz, 0, 0, "%.0f");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The sample rate of the signal sent to the transmitter program. A wide signal needs a faster link: 96000 carries about 46 kHz, 192000 about 92 kHz. The transmitter program must be set to the same rate.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The sample rate of the signal sent to the transmitter program. A wide signal needs a faster link: 96000 carries about 86 kHz, 192000 about 173 kHz. The transmitter program must be set to the same rate.");
     ImGui::EndDisabled();
     if (ImGui::SmallButton("48000")) l.sampleRateHz = 48000;
     ImGui::SameLine(); if (ImGui::SmallButton("96000")) l.sampleRateHz = 96000;
