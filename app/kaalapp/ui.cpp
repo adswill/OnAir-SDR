@@ -130,10 +130,11 @@ void drawVoiceData(AppState& s) {
 
 namespace {
 
+std::string testMsg;
+bool testOk = false;
+
 void linkTab(AppState& s) {
     LinkConfig& l = s.settings.link;
-    static std::string testMsg;
-    static bool testOk = false;
     ImGui::SeparatorText("Connection");
     ImGui::BeginDisabled(s.tx.running());
     inputStr("Host", l.host, 120, 260);
@@ -171,6 +172,8 @@ void settingsTab(AppState& s) {
 }
 
 }  // namespace
+
+int linkTestState() { return testMsg.empty() ? 0 : testOk ? 1 : 2; }
 
 void loadSettings(AppState& s) {
     std::ifstream f(settingsPath());

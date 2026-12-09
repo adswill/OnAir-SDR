@@ -14,6 +14,7 @@
 #include "imgui.h"
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <memory>
@@ -26,6 +27,7 @@ void drawVoiceData(AppState& s);   // ui.cpp
 LiveAudioSource& liveInput();      // live_audio_ui.cpp
 void drawLiveInput(AppState& s);
 std::string liveInputDevice();
+int linkTestState();   // ui.cpp: 1 the SimTX link tab found SimTX, 2 it did not, 0 not tested
 
 namespace {
 
@@ -59,26 +61,29 @@ std::string clock(double sec) {
     return b;
 }
 
-// the plain-words name of each quality choice; the technical numbers go to the tooltip
-const char* qualityName(dect2::kaalm::ProfileId id) {
-    using dect2::kaalm::ProfileId;
-    switch (id) {
-        case ProfileId::Layered2x24: return "Two stations, 24 kbit/s each (recommended)";
-        case ProfileId::Strong2x32: return "Two stations, 32 kbit/s each (needs a strong signal)";
-        case ProfileId::Stereo1x72: return "One station, high quality stereo 72 kbit/s";
-        case ProfileId::Narrow1x32: return "One station, 32 kbit/s";
-        case ProfileId::Narrow1x16: return "One station, 16 kbit/s narrow";
-        default: return "One station, data only, fits a voice channel";
-    }
+// The three things a person decides: 0 one station, best sound (72 kbit/s), 1 two stations (24 kbit/s each), 2 one station, narrow (32 or 16 kbit/s).
+int modeOf(int profile) { return profile == 2 ? 0 : (profile == 0 || profile == 1) ? 1 : 2; }
+
+// A profile the page does not offer (the 2 x 32 and the voice-channel ones) becomes the nearest offered one.
+int offeredProfile(int profile) { return profile == 1 ? 0 : profile == 5 ? 3 : profile; }
+
+// Set KAAL_TX_DEBUG=1 to print what Start really configures.
+void debugPrint(const KaalmTxConfig& c, bool two, const KaalmTxSettings& k) {
+    if (!getenv("KAAL_TX_DEBUG")) return;
+    const auto& p = dect2::kaalm::profileById(c.profile);
+    const auto b = dect2::kaalm::computeBudget(p);
+    fprintf(stderr, "[kaal-tx] profile id=%d (%s) slots=%d layers=%d bandwidth=%.0f Hz level=%.2f two=%d (slotB setting %d)\n", (int)c.profile, p.name, p.slots, p.audioLayers, p.channelHz(), c.level, (int)two, (int)k.slotB);
+    for (size_t i = 0; i < b.slots.size(); i++)
+        fprintf(stderr, "[kaal-tx]   slot %zu: %zu bytes per superframe (%.1f kbit/s), source=%s name='%s' callsign='%s'\n", i, b.slots[i].infoBytes, b.slots[i].netKbps, c.slot[i].source ? "yes" : "silent", c.slot[i].name.c_str(), c.slot[i].callsign.c_str());
 }
 
 void startMusic(AppState& s, Panel& P) {
     KaalmTxSettings& k = P.set;
     P.msg.clear();
-    if (P.src[0] == 0 && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs first."; return; }
+    if (P.src[0] == 0 && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs to station A first."; return; }
     KaalmTxConfig c;
     c.profile = (dect2::kaalm::ProfileId)k.profile;
-    const bool two = dect2::kaalm::profileById(c.profile).slots == 2 && k.slotB;
+    const bool two = dect2::kaalm::profileById(c.profile).slots == 2;   // the two-station choice always sends both stations
     for (int i = 0; i < 2 && P.msg.empty(); i++) {
         P.pl[i].reset();
         const SlotConfig sc = s.settings.kaalmSlots[i];
@@ -114,6 +119,7 @@ void startMusic(AppState& s, Panel& P) {
     c.seconds = k.toWav ? k.wavSeconds : 0;
     c.net = s.settings.link.net();
     c.sampleRateHz = s.settings.link.sampleRateHz;
+    debugPrint(c, two, k);
     if (P.msg.empty()) P.ctl.setPictures(P.pics.jpegs());   // before the first segment is made
     if (!P.msg.empty() || !P.ctl.start(c, P.msg)) for (auto& p : P.pl) p.reset();
 }
@@ -127,14 +133,13 @@ void drawKaalmTx(AppState& s) {
         P.loaded = true;
         std::ifstream f(path());
         if (f) { std::ostringstream b; b << f.rdbuf(); k = KaalmTxSettings::parse(b.str()); }
+        k.profile = offeredProfile(k.profile);
         P.saved = k.text();
         for (int i = 0; i < 2; i++)   // a single file chosen before the song lists existed becomes a one-song list
             if (!k.slot[i].file.empty() && s.settings.kaalmSlots[i].tracks.empty()) { s.settings.kaalmSlots[i].tracks.push_back(k.slot[i].file); k.slot[i].file.clear(); }
     }
     const bool run = P.ctl.running();
     const auto& infos = kaalmProfileInfos();
-    const auto& cur = infos[(size_t)k.profile];
-    const bool twoProfile = dect2::kaalm::profileById(cur.id).slots == 2;
     auto live = [&](int i) { return run && P.pl[i]; };
     auto liveStatus = [&](int i) { PlaylistStatus st; if (live(i)) st = P.pl[i]->status(); return st; };
     for (int i = 0; i < 2; i++) {
@@ -142,29 +147,70 @@ void drawKaalmTx(AppState& s) {
         if (live(i)) { const PlaylistStatus st = liveStatus(i); sc.nowPlaying = nowPlayingFor(st.cur.path, st.cur.title); } else sc.nowPlaying.clear();
     }
 
-    // 1. Station
-    ImGui::SeparatorText("Station");
+    // A. What do you want to broadcast?
+    ImGui::SeparatorText("What do you want to broadcast?");
     ImGui::BeginDisabled(run);
-    drawStationFields(s.settings.kaalmSlots[0], 2);
-    ImGui::EndDisabled();
-
-    // 2. Songs
-    ImGui::SeparatorText("Songs");
-    ImGui::BeginDisabled(run);
-    {
-        const PlaylistStatus st = liveStatus(0);
-        drawSongs(s.settings.kaalmSlots[0], 2, live(0) ? &st : nullptr, false, 5.f);
+    int mode = modeOf(k.profile);
+    const int oldMode = mode;
+    const struct { const char* title; const char* desc; } kModes[3] = {
+        {"One station, best sound", "72 kbit/s stereo, needs a strong signal"},
+        {"Two stations", "24 kbit/s each, works on weaker signals"},
+        {"One station, narrow", "fits a narrow channel"}};
+    for (int m = 0; m < 3; m++) {
+        ImGui::PushID(m);
+        if (ImGui::RadioButton(kModes[m].title, mode == m)) mode = m;
+        ImGui::SameLine(0, 12);
+        ImGui::TextDisabled("%s", kModes[m].desc);
+        if (m == 2 && mode == 2) {
+            ImGui::SameLine(0, 24);
+            const bool n16 = k.profile == 4;
+            if (ImGui::RadioButton("32 kbit/s", !n16)) k.profile = 3;
+            ImGui::SameLine();
+            if (ImGui::RadioButton("16 kbit/s", n16)) k.profile = 4;
+        }
+        ImGui::PopID();
     }
-    ImGui::Checkbox("Use song titles as the station's now-playing text", &k.titlesAsNowPlaying);
+    if (mode != oldMode) k.profile = mode == 0 ? 2 : mode == 1 ? 0 : 3;
+    if (mode == 1) k.slotB = true;
     ImGui::EndDisabled();
+    {
+        const auto& cur = infos[(size_t)k.profile];
+        ImGui::TextDisabled("Occupies about %.0f kHz (needs about %.0f dB signal-to-noise)", cur.bandwidthHz / 1000, cur.requiredSnrDb);
+    }
 
-    // 3. Start / Stop and one status line
-    ImGui::Spacing();
+    // B. The stations
+    const bool two = mode == 1;
+    ImGui::SeparatorText(two ? "Stations" : "Station");
+    const float colW = two ? (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f : 0.f;
+    const float boxH = ImGui::GetFrameHeightWithSpacing() * 8.2f;
+    for (int i = 0; i < (two ? 2 : 1); i++) {
+        if (i == 1) ImGui::SameLine();
+        ImGui::BeginChild(i == 0 ? "stationA" : "stationB", ImVec2(colW, boxH));
+        ImGui::BeginDisabled(run);
+        drawStationFields(s.settings.kaalmSlots[i], 2 + i);
+        if (i == 0) {
+            bool liveOn = P.src[0] == 1;
+            ImGui::Checkbox("Live input instead of songs", &liveOn);
+            P.src[0] = liveOn ? 1 : 0;
+        } else ImGui::Dummy(ImVec2(0, ImGui::GetFrameHeightWithSpacing() - ImGui::GetStyle().ItemSpacing.y));   // keeps the two song lists level
+        if (i == 0 && P.src[0] == 1) {
+            ImGui::EndDisabled();   // the live input has its own Start and Stop and works while sending
+            drawLiveInput(s);
+            ImGui::BeginDisabled(run);
+        } else {
+            const PlaylistStatus st = liveStatus(i);
+            drawSongs(s.settings.kaalmSlots[i], 2 + i, live(i) ? &st : nullptr, false, 3.f);
+        }
+        ImGui::EndDisabled();
+        ImGui::EndChild();
+    }
+
+    // C. Start / Stop, status, where it goes
     if (!run) {
         ImGui::BeginDisabled(s.tx.running());
-        if (ImGui::Button("Start broadcasting", ImVec2(240, 44))) startMusic(s, P);
+        if (ImGui::Button("Start broadcasting", ImVec2(260, 46))) startMusic(s, P);
         ImGui::EndDisabled();
-    } else if (ImGui::Button("Stop", ImVec2(240, 44))) P.ctl.stop();
+    } else if (ImGui::Button("Stop", ImVec2(260, 46))) P.ctl.stop();
     ImGui::SameLine();
     ImGui::BeginGroup();
     if (P.msg.empty()) P.msg = P.ctl.lastError();
@@ -176,45 +222,40 @@ void drawKaalmTx(AppState& s) {
         if (live(0)) {
             if (ImGui::SmallButton("Previous song")) P.pl[0]->previous();
             ImGui::SameLine(); if (ImGui::SmallButton("Next song")) P.pl[0]->skip();
+            ImGui::SameLine();
         }
+        if (k.toWav) ImGui::TextDisabled("Saving to a WAV file");
+        else if (P.ctl.status().rfind("sending", 0) == 0) ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Sending to SimTX: connected");
+        else ImGui::TextColored(kWarn, "Sending to SimTX: not connected yet");
+        if (P.ctl.peak() >= 0.999f) ImGui::TextColored(kWarn, "The signal is clipping: lower Level under Extras.");
     } else if (!P.msg.empty()) ImGui::TextColored(kWarn, "%s", P.msg.c_str());
     else ImGui::TextUnformatted("Stopped");
     ImGui::EndGroup();
+    if (k.toWav) ImGui::TextDisabled("Output: a WAV file (set under Extras), nothing is sent to SimTX.");
+    else {
+        const LinkConfig& l = s.settings.link;
+        ImGui::TextDisabled("Sends to SimTX at %s port %d, %.0f Hz. The radio frequency is set in SimTX.", l.host.c_str(), l.port, l.sampleRateHz);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("SimTX link tab")) s.startTab = 1;
+        if (!run && linkTestState() != 1) ImGui::TextColored(kWarn, "SimTX is not connected (start it, then press Test connection on the SimTX link tab). You can still press Start.");
+    }
 
-    // 4. Everything else
+    // Extras
     ImGui::Spacing();
     if (s.expandAll) ImGui::SetNextItemOpen(true);
-    if (ImGui::CollapsingHeader("More options")) {
+    if (ImGui::CollapsingHeader("Extras")) {
         ImGui::BeginDisabled(run);
-        bool liveOn = P.src[0] == 1;
-        ImGui::SetNextItemWidth(430);
-        if (ImGui::BeginCombo("Quality", qualityName(cur.id))) {
-            for (size_t i = 0; i < infos.size(); i++) {
-                ImGui::PushID((int)i);
-                if (ImGui::Selectable(qualityName(infos[i].id), (int)i == k.profile)) k.profile = (int)i;
-                ImGui::SameLine(); ImGui::TextDisabled("(%.0f kHz)", infos[i].bandwidthHz / 1000);
-                ImGui::PopID();
-            }
-            ImGui::EndCombo();
+        ImGui::SetNextItemWidth(200);
+        ImGui::SliderFloat("Level", &k.level, 0.05f, 1.f, "%.2f");
+        ImGui::SameLine(0, 24);
+        ImGui::Checkbox("Station name follows the song title", &s.settings.kaalmSlots[0].useFileName);
+        ImGui::Checkbox("Save to a WAV file instead of sending", &k.toWav);
+        if (k.toWav) {
+            inputStr("WAV file", k.wavPath, 500, 420);
+            ImGui::SetNextItemWidth(120);
+            ImGui::InputInt("Seconds", &k.wavSeconds);
         }
-        ImGui::SameLine(); ImGui::TextDisabled("(%.0f kHz)", cur.bandwidthHz / 1000);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The width of the signal. Needs about %.0f dB signal-to-noise.", cur.requiredSnrDb);
-        ImGui::Checkbox("Send live sound instead of songs", &liveOn);
-        P.src[0] = liveOn ? 1 : 0;
-        if (liveOn) {
-            ImGui::EndDisabled();   // the live input has its own Start and Stop and works while sending
-            drawLiveInput(s);
-            ImGui::BeginDisabled(run);
-        }
-        ImGui::Checkbox("Use the song title as the station name", &s.settings.kaalmSlots[0].useFileName);
-        if (twoProfile) {
-            ImGui::Checkbox("Add a second station", &k.slotB);
-            if (k.slotB) {
-                ImGui::Indent();
-                drawStation(s.settings.kaalmSlots[1], 1, nullptr, 3.f);
-                ImGui::Unindent();
-            }
-        }
+        ImGui::Checkbox("Use song titles as the station's now-playing text", &k.titlesAsNowPlaying);
         if (!k.titlesAsNowPlaying) inputStr("Now-playing text", k.nowPlaying, 64, 420);
         inputStr("Country (2 letters)", k.country, 2, 40);
         ImGui::SameLine(0, 24);
@@ -229,14 +270,6 @@ void drawKaalmTx(AppState& s) {
             if (k.bio.size() > kKaalmBioCarried)
                 ImGui::TextColored(kWarn, "Only the first %zu of %zu characters are sent.", kKaalmBioCarried, k.bio.size());
         }
-        ImGui::SetNextItemWidth(200);
-        ImGui::SliderFloat("Level", &k.level, 0.05f, 1.f, "%.2f");
-        ImGui::Checkbox("Save to a WAV file instead of sending", &k.toWav);
-        if (k.toWav) {
-            inputStr("WAV file", k.wavPath, 500, 420);
-            ImGui::SetNextItemWidth(120);
-            ImGui::InputInt("Seconds", &k.wavSeconds);
-        }
         ImGui::EndDisabled();
         if (s.expandAll) ImGui::SetNextItemOpen(true);
         if (ImGui::TreeNode("Pictures")) {
@@ -244,7 +277,7 @@ void drawKaalmTx(AppState& s) {
             ImGui::TreePop();
         }
         if (s.expandAll) ImGui::SetNextItemOpen(true);
-        if (ImGui::TreeNode("Voice and data mode")) {
+        if (ImGui::TreeNode("Sweep ID and voice and data mode")) {
             drawVoiceData(s);
             ImGui::TreePop();
         }
