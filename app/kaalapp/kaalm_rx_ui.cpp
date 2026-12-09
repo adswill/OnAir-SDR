@@ -143,6 +143,7 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     ImDrawList* dl = ImGui::GetWindowDrawList();   // the child's own list
     if (v.kind == AutoKind::Searching) {
         ImGui::TextDisabled("Searching...");
+        if (!v.searchNote.empty()) ImGui::TextDisabled("%s", v.searchNote.c_str());
         ImGui::TextDisabled("Tune to a station. The receiver finds out by itself what is on air.");
         ImGui::EndChild();
         return;

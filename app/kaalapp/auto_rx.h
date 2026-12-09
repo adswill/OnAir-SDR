@@ -31,6 +31,7 @@ struct AutoView {
     uint64_t pictureSeq = 0;
     bool recording = false;
     std::string recordPath;
+    std::string searchNote;             // while Searching: best SNR seen and how many receivers see a signal
 };
 
 class AutoReceiver : public dect2::KaalDecoder {
