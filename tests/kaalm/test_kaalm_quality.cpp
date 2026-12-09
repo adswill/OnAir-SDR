@@ -331,16 +331,35 @@ static void rateSweep() {
     for (int ch = 2; ch >= 1; ch--) {
         const Pcm in = music(48000, ch, 4.0);
         for (int total : {80, 100, 120, 140, 160, 161}) {
+            const int top = total == 80 ? 36 : total == 100 ? 38 : 40;  // as the layer tables
             Config c; c.channels = ch; c.ioRate = 48000;
             if (total == 161) { c.profile = Profile::Std; c.internalRate = 24000; }
-            else { c.internalRate = 32000; applyLayeredBase28(c, total); }
+            else { c.internalRate = 32000; applyLayeredBase28(c, total, top); }
             Encoder enc(c);
             auto gr = enc.encode(in);
             Pcm out;
             dec(c, gr, enc.info().numLayers, in.size() / ch, out);
             const Metrics m = measure(in, out, ch, 48000);
-            std::printf("RATE %s %3d B %5.1f kbit/s%s  SNR %6.2f  barkSNR %6.2f  barkSD %5.2f\n", ch == 2 ? "stereo" : "mono  ", total == 161 ? 160 : total,
-                        (total == 161 ? 160 : total) * 0.2, total == 161 ? " (Std table)" : "", m.snr, m.bsnr, m.bsd);
+            std::printf("RATE %s %3d B (top band %2d) %5.1f kbit/s%s  SNR %6.2f  barkSNR %6.2f  barkSD %5.2f\n", ch == 2 ? "stereo" : "mono  ", total == 161 ? 160 : total,
+                        top, (total == 161 ? 160 : total) * 0.2, total == 161 ? " (Std table)" : "", m.snr, m.bsnr, m.bsd);
+        }
+    }
+}
+
+// Per-table objective quality on music (mono) and speech-like material (TABLE lines).
+static void tableSweep() {
+    const Pcm mus = music(48000, 1, 4.0), sp = speech(48000, 4.0);
+    for (int id = kTable24; id <= kNumTables; id++) {
+        Config c; c.channels = 1; c.ioRate = 48000;
+        applyLayerTable(c, id);
+        for (int w = 0; w < 2; w++) {
+            const Pcm& in = w ? sp : mus;
+            Encoder enc(c);
+            auto gr = enc.encode(in);
+            Pcm out;
+            dec(c, gr, enc.info().numLayers, in.size(), out);
+            const Metrics m = measure(in, out, 1, 48000);
+            std::printf("TABLE %2d %4.1f kbit/s %s  SNR %6.2f  barkSNR %6.2f  barkSD %5.2f\n", id, layerTableBytes(id) * 0.2, w ? "speech" : "music ", m.snr, m.bsnr, m.bsd);
         }
     }
 }
@@ -364,6 +383,25 @@ int main() {
             CHECK(profileInfo(c).layerBytes[0] == 28 && profileInfo(c).groupBytes == total, "base28 table total %d", profileInfo(c).groupBytes);
             runCase(total == 120 ? "base28/120 B music" : "base28/96 B music", c, music(48000, ch, 3.0), false);
         }
+    }
+    for (int id = kTable24; id <= kNumTables; id++) {  // the low-budget tables: sizes, exact mono on layer drop (stereo), sane output
+        Config c; c.channels = 2; c.ioRate = 48000;
+        CHECK(applyLayerTable(c, id), "table id %d", id);
+        CHECK(profileInfo(c).groupBytes == layerTableBytes(id) && profileInfo(c).layerBytes[0] >= 8, "table %d bytes %d", id, profileInfo(c).groupBytes);
+        const Pcm in = music(48000, 2, 3.0);
+        Encoder enc(c);
+        auto gr = enc.encode(in);
+        for (auto& g : gr) for (int k = 0; k < enc.info().numLayers; k++) CHECK((int)g[k].size() == enc.info().layerBytes[k], "table %d layer %d size", id, k);
+        Pcm mono, full;
+        dec(c, gr, enc.info().numLayers, in.size() / 2, mono, true);
+        dec(c, gr, enc.info().numLayers, in.size() / 2, full);
+        double ml, mr; levels(mono, ml, mr);
+        bool fin = full.size() == in.size();
+        for (float v : full) fin = fin && std::isfinite(v);
+        CHECK(fin && std::fabs(20 * std::log10(ml / mr)) < 0.3, "table %d: stereo layer drop must give mono, finite output", id);
+    }
+    {
+        Config bad; CHECK(!applyLayerTable(bad, 0) && !applyLayerTable(bad, kNumTables + 1) && bad.numLayersOverride == 0, "unknown table id leaves the config alone");
     }
     {
         Config c; c.profile = Profile::Std; c.channels = 1; c.internalRate = 32000; c.ioRate = 44100;
@@ -423,6 +461,7 @@ int main() {
     }
     stereoTable();
     rateSweep();
+    tableSweep();
     transientTable();
     std::printf(fails ? "kaalm_quality FAILED\n" : "kaalm_quality OK\n");
     return fails ? 1 : 0;

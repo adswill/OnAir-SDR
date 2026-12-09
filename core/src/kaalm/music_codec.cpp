@@ -103,6 +103,8 @@ struct Io {
 };
 
 // Bands below hb0 (the base layer's range) carry their own energy; above it the envelope is coarser: one value per pair of bands.
+// A base layer coding fewer than 12 bands (the narrowest tables) shares one value per group of four bands above its range.
+int envGroup(int hb0) { return hb0 < 12 ? 4 : 2; }
 void codeEnergies(Io& io, int nb, int hb0, int* en) {
     AdaptiveModel m[6];
     for (int i = 0; i < 6; i++) m[i] = AdaptiveModel(21, i < 3 ? 0.55 : 0.45, 10);
@@ -110,7 +112,7 @@ void codeEnergies(Io& io, int nb, int hb0, int* en) {
     int ctx = 1;
     for (int b = 1; b < nb; b++) {
         const bool high = b >= hb0;
-        if (high && ((b - hb0) & 1)) { en[b] = en[b - 1]; continue; }
+        if (high && ((b - hb0) % envGroup(hb0))) { en[b] = en[b - 1]; continue; }
         const int s = io.sym(m[ctx + (high ? 3 : 0)], en[b] - en[b - 1] + 10);
         en[b] = en[b - 1] + s - 10;
         ctx = s < 10 ? 0 : s == 10 ? 1 : 2;
@@ -403,8 +405,8 @@ std::vector<std::vector<Packet>> Encoder::encode(const std::vector<float>& pcm) 
         for (int c = 0; c < C; c++) {
             const int hb0 = L.pi.layerHiBand[0];
             for (int b = 0; b < L.nb; b++) {
-                if (b > hb0 && ((b - hb0) & 1)) { gp.energy[c][b] = gp.energy[c][b - 1]; continue; }
-                const int bEnd = (b >= hb0 && b + 1 < L.nb) ? b + 2 : b + 1;  // a pair above the base range
+                if (b > hb0 && ((b - hb0) % envGroup(hb0))) { gp.energy[c][b] = gp.energy[c][b - 1]; continue; }
+                const int bEnd = b >= hb0 ? std::min(L.nb, b + envGroup(hb0)) : b + 1;  // a group above the base range
                 double sum = 0;
                 for (int blk = 0; blk < 2; blk++)
                     for (int i = edge[b]; i < edge[bEnd]; i++) {

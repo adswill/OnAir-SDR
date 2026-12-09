@@ -29,7 +29,27 @@ struct Config {
 };
 // Layered table with a small base for a narrow first level: base 28 B (5.6 kbit/s) of totalBytes per 40 ms (default 120 =
 // 24 kbit/s), then the stereo / first refinement layer (~25 %), then the rest. Three layers.
-void applyLayeredBase28(Config& c, int totalBytes = 120);
+void applyLayeredBase28(Config& c, int totalBytes = 120, int topBand = 40);
+// Low-budget layer tables. Existing ids keep their layout: the default Std / Hi tables and the 96 B layered table
+// (applyLayeredBase28(c, 96)). Bytes are per 40 ms group (0.2 kbit/s per byte). Tables 1-3 use a 28 B base and a stereo layer
+// (layer 1: dropping it gives exact mono), 4-6 are smaller layered tables, 7-8 are single-layer mono (a stereo config decodes as mono).
+// 9-11 are the speech family: single layer, 24 kHz internal rate, coded to ~3 kHz, mono.
+enum LayerTableId {
+    kTable24 = 1,   // 120 B, 24 kbit/s, coded up to 12 kHz
+    kTable20 = 2,   // 100 B, 20 kbit/s, 11 kHz
+    kTable16 = 3,   //  80 B, 16 kbit/s, 10 kHz
+    kTable12 = 4,   //  60 B, 12 kbit/s, 8 kHz
+    kTable8 = 5,    //  40 B,  8 kbit/s, 6.5 kHz
+    kTable6 = 6,    //  30 B,  6 kbit/s, 5 kHz
+    kTable4 = 7,    //  20 B,  4 kbit/s, mono, 3.5 kHz
+    kTable3 = 8,    //  15 B,  3 kbit/s, mono, 3 kHz
+    kSpeech4 = 9,   //  20 B,  4 kbit/s, mono speech
+    kSpeech3 = 10,  //  15 B,  3 kbit/s, mono speech
+    kSpeech2 = 11,  //  10 B,  2 kbit/s, mono speech
+    kNumTables = 11
+};
+int layerTableBytes(int tableId);               // total bytes per 40 ms of a table id (0 for an unknown id)
+bool applyLayerTable(Config& c, int tableId);  // false (config untouched) for an unknown id
 
 // Fixed per profile: a group is 40 ms (two blocks), each layer packet has an exact byte size.
 struct ProfileInfo {
