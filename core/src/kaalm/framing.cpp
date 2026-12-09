@@ -258,7 +258,7 @@ SlotPayloadLayout slotPayloadLayout(const BroadcastProfile& p, const SlotBudget&
             l.strict = true;
             l.fits = true;
             for (size_t v = 0; v < cap.size(); v++)
-                for (size_t r = 0; used[v] + kPictureRecordBytes <= cap[v]; r++) {
+                for (size_t r = 0; !p.autoLayers && used[v] + kPictureRecordBytes <= cap[v]; r++) {
                     l.pictureRecOff.push_back(start[v] + used[v]);
                     used[v] += kPictureRecordBytes;
                 }

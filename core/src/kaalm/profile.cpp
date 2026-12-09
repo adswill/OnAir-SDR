@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/kaalm/framing.h"
 #include "dect2/kaalm/multilevel.h"
 #include "dect2/kaalm/profile.h"
 #include <stdexcept>
@@ -17,6 +18,13 @@ BroadcastProfile make(ProfileId id, const char* name, int K, int slots, int nl, 
     return p;
 }
 BroadcastProfile withBase28(BroadcastProfile p, int total) { p.baseTotalBytes = total; return p; }
+// Narrow mono audio profile: one slot, three QPSK levels, layer sizes from the level capacities (see ProfileId::Audio1x12).
+BroadcastProfile narrowAudio(ProfileId id, const char* name, int K, LevelSpec a, LevelSpec b, LevelSpec c, int bandLimit, int h0, int h1, int h2) {
+    BroadcastProfile p = make(id, name, K, 1, 3, a, b, c, 3, kaalm::Profile::Std, 24000);
+    p.autoLayers = true; p.bandLimit = bandLimit;
+    p.layerHiBand[0] = h0; p.layerHiBand[1] = h1; p.layerHiBand[2] = h2;
+    return p;
+}
 const std::vector<BroadcastProfile>& table() {
     static const std::vector<BroadcastProfile> t = {
         withBase28(make(ProfileId::Layered2x24, "2x24 layered", 800, 2, 3, {1, 12}, {1, 11}, {1, 18}, 3, kaalm::Profile::Std, 32000), 96),
@@ -25,6 +33,11 @@ const std::vector<BroadcastProfile>& table() {
         make(ProfileId::Narrow1x32, "1x32 at 10 kHz", 400, 1, 3, {1, 16}, {1, 19}, {1, 21}, 4, kaalm::Profile::Std, 32000),
         make(ProfileId::Narrow1x16, "1x16 at 5 kHz", 200, 1, 3, {1, 17}, {1, 19}, {1, 21}, 2, kaalm::Profile::Std, 24000),
         make(ProfileId::Ssb1x6, "1x6.5 at 2.7 kHz", 96, 1, 3, {1, 12}, {1, 14}, {1, 19}, 0, kaalm::Profile::Std, 24000),
+        narrowAudio(ProfileId::Audio1x12, "1x12 audio at 4 kHz", 170, {1, 8}, {1, 14}, {1, 19}, 22, 14, 18, 22),
+        narrowAudio(ProfileId::Audio1x8, "1x8 audio at 2.7 kHz", 115, {1, 10}, {1, 14}, {1, 19}, 20, 12, 16, 20),
+        narrowAudio(ProfileId::Audio1x6, "1x6 audio at 2 kHz", 85, {1, 12}, {1, 16}, {1, 20}, 16, 10, 13, 16),
+        narrowAudio(ProfileId::Audio1x4, "1x4 audio at 1.5 kHz", 64, {1, 14}, {1, 17}, {1, 20}, 14, 8, 11, 14),
+        narrowAudio(ProfileId::Audio1x2, "1x2 audio at 1 kHz", 43, {1, 18}, {1, 19}, {1, 20}, 12, 8, 10, 12),
     };
     return t;
 }
@@ -62,6 +75,19 @@ kaalm::Config codecConfigFor(const BroadcastProfile& p, int channels) {
     c.internalRate = p.internalRate;
     c.ioRate = 48000;
     if (p.baseTotalBytes > 0) applyLayeredBase28(c, p.baseTotalBytes);
+    if (p.autoLayers) {
+        // layer l sized to fill level l of the slot (layer 0 shares level 0 with the control block), whole bytes per 40 ms group
+        const ProfileBudget b = computeBudget(p);
+        const SlotBudget& sb = b.slots[0];
+        c.channels = 1;
+        c.bandLimit = p.bandLimit;
+        c.numLayersOverride = p.audioLayers;
+        for (int l = 0; l < p.audioLayers; l++) {
+            const size_t cap = sb.levels[l].infoBytes - (l == 0 ? kControlBytes : 0);
+            c.layerBytesOverride[l] = (int)(cap / (size_t)p.groupsPerSuperframe());
+            c.layerHiBandOverride[l] = p.layerHiBand[l];
+        }
+    }
     return c;
 }
 

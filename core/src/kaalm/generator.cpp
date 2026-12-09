@@ -31,6 +31,11 @@ void Generator::setSlot(int i, const SlotInput& in) {
     if (i < 0 || i >= p_.slots) throw std::out_of_range("kaalm: slot index");
     if (in.channels != 1 && in.channels != 2) throw std::invalid_argument("kaalm: channels");
     in_[i] = in;
+    if (p_.autoLayers && in.channels == 2) {   // the narrow audio ladder is mono: send the mid signal
+        in_[i].channels = 1;
+        in_[i].pcm.resize(in.pcm.size() / 2);
+        for (size_t t = 0; t < in_[i].pcm.size(); t++) in_[i].pcm[t] = 0.5f * (in.pcm[2 * t] + in.pcm[2 * t + 1]);
+    }
     st_.clear();
 }
 

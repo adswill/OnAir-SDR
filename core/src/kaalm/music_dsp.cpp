@@ -19,8 +19,9 @@ bool configValid(const Config& c) {
     if (c.numLayersOverride) {
         if (c.numLayersOverride < 1 || c.numLayersOverride > kMaxLayers) return false;
         for (int i = 0; i < c.numLayersOverride; i++)
-            if (c.layerBytesOverride[i] < 8 || c.layerBytesOverride[i] > 400 || c.layerHiBandOverride[i] < 0 || c.layerHiBandOverride[i] > 48) return false;
+            if (c.layerBytesOverride[i] < 4 || c.layerBytesOverride[i] > 400 || c.layerHiBandOverride[i] < 0 || c.layerHiBandOverride[i] > 48) return false;
     }
+    if (c.bandLimit < 0 || c.bandLimit > 48) return false;
     return true;
 }
 
@@ -52,6 +53,7 @@ double ProfileInfo::kbitPerSecond(int layers) const {
 ProfileInfo profileInfo(const Config& c) {
     ProfileInfo p;
     p.numBands = c.internalRate == 24000 ? 40 : 48;
+    if (c.bandLimit > 0 && c.bandLimit < p.numBands) p.numBands = c.bandLimit;
     p.blockN = c.internalRate / 50;  // 20 ms: 480 or 640
     p.shortN = p.blockN / 4;
     // 10 + 6 + 8 + 8 = 32 kbit/s (Std); Hi adds 2 x 20 kbit/s = 72 kbit/s
