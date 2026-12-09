@@ -6,6 +6,8 @@
 #include "../gfx/waterfall.h"
 #include "app_state.h"
 #include "kaal_style.h"
+#include "kaalm_rx.h"
+#include "kaalm_rx_ui.h"
 #include "rx_view.h"
 #include "multi_rx.h"
 #include "stations_ui.h"
@@ -46,6 +48,8 @@ struct Rx {
     std::string text;       // the latest text the receiver decoded
     double stepKhz = 12.5;
     bool autoTried = false;
+    int mode = 0;           // 0 old KAAL, 1 KAAL-M (music)
+    kaalapp::KaalmRx* kmx = nullptr;   // the KAAL-M controller while it is the input's decoder
     bool lowHint = false;   // the typed frequency was below the tuner range and neither direct sampling nor an upconverter is set
     kaalapp::MultiKaalDecoder* multi = nullptr;   // the decoder inside `in` when the multi-station receiver is on (else null: the single decoder)
     std::vector<kaalapp::StationView> stations;
@@ -57,8 +61,13 @@ Rx& R() { static Rx r; return r; }
 // Connects with the decoder the settings ask for: the multi-station one ("Find all stations" on) or the single one as before.
 bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
     const kaalapp::MultiSettings& ms = a.settings.multi;
-    r.multi = nullptr; r.stations.clear(); r.optSent = false;
-    if (ms.useMulti()) {
+    r.multi = nullptr; r.kmx = nullptr; r.stations.clear(); r.optSent = false;
+    if (r.mode == 1) {   // KAAL-M (music)
+        auto d = std::make_unique<kaalapp::KaalmRx>();
+        r.kmx = d.get();
+        r.in.setDecoder(std::move(d));
+        r.cfg.sampleRate = dect2::KaalRtlConfig().sampleRate;
+    } else if (ms.useMulti()) {
         auto m = std::make_unique<kaalapp::MultiKaalDecoder>();
         r.multi = m.get();
         r.in.setDecoder(std::move(m));
@@ -71,7 +80,8 @@ bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
     r.cfg.host = r.host; r.cfg.port = r.port; r.cfg.freqHz = r.mhz * 1e6; r.cfg.gainDb = r.gain; r.cfg.ppm = r.ppm;
     r.cfg.directSampling = a.settings.rx.directSampling; r.cfg.upconverterHz = a.settings.rx.upconverterMhz * 1e6;
     r.heard.clear(); r.text.clear();
-    if (!r.in.connect(r.cfg, e)) { r.multi = nullptr; return false; }
+    if (!r.in.connect(r.cfg, e)) { r.multi = nullptr; r.kmx = nullptr; return false; }
+    kaalapp::kaalmRxAttach(r.kmx);
     r.in.decoder().setVolume(r.volume); r.in.decoder().setMuted(r.muted); r.in.decoder().setPlaySlot(r.slot);
     return true;
 }
@@ -84,7 +94,7 @@ void tune(Rx& r) {
 void spectrumAndWaterfall(Rx& r, const kaalapp::AppState& app, float height) {
     rxview::In in;
     in.spec = &r.spec; in.wf = r.wfReady ? &r.wf : nullptr;
-    in.centreHz = r.mhz * 1e6; in.spanHz = r.in.config().sampleRate; in.bwHz = rxview::channelBandwidthHz(app.settings); in.boxHz = rxview::captureBoxHz(in.bwHz);
+    in.centreHz = r.mhz * 1e6; in.spanHz = r.in.config().sampleRate; in.bwHz = r.mode == 1 && kaalapp::kaalmRxBoxBandwidthHz() > 0 ? kaalapp::kaalmRxBoxBandwidthHz() : rxview::channelBandwidthHz(app.settings); in.boxHz = rxview::captureBoxHz(in.bwHz);
     in.cfoHz = r.last.cfoHz; in.stepHz = r.stepKhz * 1e3; in.state = r.in.connected() ? r.last.state : 0;
     in.stations = r.multi ? &r.stations : nullptr;
     in.minDb = r.wf.minDb; in.maxDb = r.wf.maxDb; in.height = height;
@@ -137,7 +147,7 @@ void poll(Rx& r, kaalapp::AppState& a) {
 
 }  // namespace
 
-void rxPanelSetBackend(gfx::Backend* b) { R().backend = b; }
+void rxPanelSetBackend(gfx::Backend* b) { R().backend = b; kaalapp::kaalmRxSetBackend(b); }
 
 void rxPanelShutdown() { R().in.disconnect(); }
 
@@ -154,6 +164,8 @@ void drawRxPanel(kaalapp::AppState& a) {
         snprintf(r.host, sizeof r.host, "%s", h.c_str());
         std::string e; r.msg = startRx(r, a, e) ? "" : e;
     }
+    if (const char* em = std::getenv("ONAIR_KAAL_RX_MODE"); em && !r.autoTried && !r.in.connected()) r.mode = atoi(em) == 1 ? 1 : 0;   // developer: start in KAAL-M
+    if (r.mode == 1 && !r.in.connected()) { if (kaalapp::KaalmRx* d = kaalapp::kaalmRxDemo()) kaalapp::kaalmRxAttach(d); }   // developer: synthetic broadcast, no radio
     poll(r, a);
     const bool on = r.in.connected();
     const char* states[] = {"no input", "searching", "locked"};
@@ -175,7 +187,7 @@ void drawRxPanel(kaalapp::AppState& a) {
             std::string e;
             r.msg = startRx(r, a, e) ? "" : e;
         }
-    } else if (ImGui::Button("Disconnect")) r.in.disconnect();
+    } else if (ImGui::Button("Disconnect")) { r.in.disconnect(); kaalapp::kaalmRxAttach(nullptr); r.kmx = nullptr; }
     {
         const ImU32 dot = !on ? IM_COL32(130, 130, 130, 255) : stIdx == 2 ? IM_COL32(70, 220, 120, 255) : IM_COL32(240, 190, 60, 255);
         ImGui::SameLine();
@@ -185,6 +197,19 @@ void drawRxPanel(kaalapp::AppState& a) {
         ImGui::SameLine();
         if (!r.msg.empty()) ImGui::TextColored(ImVec4(1.f, 0.6f, 0.3f, 1.f), "%s", r.msg.c_str());
         else ImGui::TextDisabled("%s", !r.st.message.empty() ? r.st.message.c_str() : on ? "connected" : "not connected");
+    }
+
+    {   // the receiver: the old KAAL voice receiver or KAAL-M music (switching while connected reconnects with the other one)
+        int m = r.mode;
+        ImGui::TextDisabled("Receiver");
+        ImGui::SameLine(); ImGui::RadioButton("Old KAAL", &m, 0);
+        ImGui::SameLine(); ImGui::RadioButton("KAAL-M", &m, 1);
+        if (m != r.mode) {
+            const bool was = r.in.connected();
+            if (was) r.in.disconnect();
+            r.mode = m; r.text.clear(); r.heard.clear(); r.kmx = nullptr; kaalapp::kaalmRxAttach(nullptr);
+            if (was) { std::string e; r.msg = startRx(r, a, e) ? "" : e; }
+        }
     }
 
     // frequency readout: big digits (the main app's digit style), arrows over and under each digit, the wheel on a digit, click to type
@@ -309,10 +334,12 @@ void drawRxPanel(kaalapp::AppState& a) {
     if (ImGui::SliderFloat("Gain dB", &r.gain, 0.f, 50.f, "%.1f") && on) { std::string e; r.in.setGain(r.gain, e); }
     ImGui::SameLine(); ImGui::SetNextItemWidth(80);
     if (ImGui::InputFloat("ppm", &r.ppm, 0, 0, "%.1f", ImGuiInputTextFlags_EnterReturnsTrue) && on) { std::string e; r.in.setPpm(r.ppm, e); }
-    ImGui::SameLine(); ImGui::SetNextItemWidth(110);
-    if (ImGui::SliderFloat("Volume", &r.volume, 0.f, 1.f, "%.2f") && on) r.in.decoder().setVolume(r.volume);
-    ImGui::SameLine();
-    if (ImGui::Checkbox("Mute", &r.muted) && on) r.in.decoder().setMuted(r.muted);
+    if (r.mode == 0) {
+        ImGui::SameLine(); ImGui::SetNextItemWidth(110);
+        if (ImGui::SliderFloat("Volume", &r.volume, 0.f, 1.f, "%.2f") && on) r.in.decoder().setVolume(r.volume);
+        ImGui::SameLine();
+        if (ImGui::Checkbox("Mute", &r.muted) && on) r.in.decoder().setMuted(r.muted);
+    }
 
     {   // multi-station receive: find every KAAL signal in the span (off: one decoder, as before)
         kaalapp::MultiSettings& ms = a.settings.multi;
@@ -339,7 +366,7 @@ void drawRxPanel(kaalapp::AppState& a) {
     // spectrum + waterfall: most of the height; the lower part keeps room for the stations strip, the status strip and the lists
     const bool strip = r.multi && !r.stations.empty();
     const float stripH = strip ? stationsui::stripHeight((int)r.stations.size(), ImGui::GetContentRegionAvail().x, 2.f * (stationsui::kCardH + stationsui::kGap) + stationsui::kGap) : 0.f;
-    spectrumAndWaterfall(r, a, std::max(strip ? 170.f : 200.f, ImGui::GetContentRegionAvail().y - 230.f - (strip ? stripH + 4.f : 0.f)));
+    spectrumAndWaterfall(r, a, r.mode == 1 ? 150.f : std::max(strip ? 170.f : 200.f, ImGui::GetContentRegionAvail().y - 230.f - (strip ? stripH + 4.f : 0.f)));
     if (strip) {
         const stationsui::StripOut so = stationsui::drawStrip(r.stations, r.multi, r.backend, stripH);
         if (so.listenId >= 0) r.multi->select(so.listenId);
@@ -350,6 +377,8 @@ void drawRxPanel(kaalapp::AppState& a) {
             }
         }
     }
+
+    if (r.mode == 1) { kaalapp::drawKaalmRx(a); ImGui::EndChild(); return; }
 
     // status strip
     ImGui::Text("%s", states[stIdx]);

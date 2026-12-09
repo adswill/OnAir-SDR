@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+#include "kaalm_rx.h"
+#include "dect2/audio/audioout.h"
+#include "dect2/common/incognito.h"
+#include "dect2/dsp/resampler.h"
+#include "dect2/kaalm/receiver.h"
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <ctime>
+#include <mutex>
+
+namespace kaalapp {
+
+using dect2::kaalm::KaalmReceiver;
+using dect2::kaalm::ProfileId;
+
+// ---- WAV ----
+static void le32(unsigned char* p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (unsigned char)(v >> (8 * i)); }
+static void le16(unsigned char* p, uint16_t v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); }
+
+bool WavWriter::open(const std::string& path, int channels, int rate) {
+    close();
+    f_ = dect2::saveFopen(path.c_str(), "wb");
+    if (!f_) return false;
+    ch_ = channels; frames_ = 0;
+    unsigned char h[44] = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0};
+    le16(h + 22, (uint16_t)channels); le32(h + 24, (uint32_t)rate); le32(h + 28, (uint32_t)(rate * channels * 2));
+    le16(h + 32, (uint16_t)(channels * 2)); le16(h + 34, 16);
+    std::memcpy(h + 36, "data", 4);
+    std::fwrite(h, 1, 44, f_);
+    return true;
+}
+
+void WavWriter::write(const float* x, size_t n) {
+    if (!f_) return;
+    std::vector<unsigned char> b(n * 2);
+    for (size_t i = 0; i < n; i++) {
+        const long v = std::lround(std::max(-1.f, std::min(1.f, x[i])) * 32767.f);
+        le16(&b[2 * i], (uint16_t)(int16_t)v);
+    }
+    std::fwrite(b.data(), 1, b.size(), f_);
+    frames_ += n / (size_t)ch_;
+}
+
+void WavWriter::close() {
+    if (!f_) return;
+    unsigned char t[4];
+    const uint32_t bytes = (uint32_t)(frames_ * (uint64_t)ch_ * 2);
+    std::fseek(f_, 4, SEEK_SET); le32(t, 36 + bytes); std::fwrite(t, 1, 4, f_);
+    std::fseek(f_, 40, SEEK_SET); le32(t, bytes); std::fwrite(t, 1, 4, f_);
+    std::fclose(f_);
+    f_ = nullptr;
+}
+
+// ---- the engine adapter: the only place that knows the receiver class ----
+namespace {
+struct Engine {
+    std::unique_ptr<KaalmReceiver> rx;
+    explicit Engine(ProfileId id) : rx(new KaalmReceiver(id)) {}
+    void select(int s) { rx->selectSlot(s); }
+    void feedBaseband(const std::complex<float>* iq, size_t n) { rx->feedBaseband(iq, n); }
+    std::vector<float> audio() { return rx->takeAudio(); }
+    int channels() const { return rx->audioChannels(); }
+    const dect2::kaalm::KaalmStatus& status() const { return rx->status(); }
+    dect2::kaalm::StationMetadata metadata() const { return rx->metadata(); }
+    std::vector<dect2::kaalm::Picture> pictures() const { return rx->pictures(); }
+    const dect2::kaalm::BroadcastProfile& profile() const { return rx->profile(); }
+};
+
+std::string profileText(const dect2::kaalm::BroadcastProfile& p) {
+    char b[96];
+    double kbit = 6.5;
+    switch (p.id) {
+        case ProfileId::Layered2x24: kbit = 24; break;
+        case ProfileId::Strong2x32: kbit = 32; break;
+        case ProfileId::Stereo1x72: kbit = 72; break;
+        case ProfileId::Narrow1x32: kbit = 32; break;
+        case ProfileId::Narrow1x16: kbit = 16; break;
+        default: break;
+    }
+    const double bw = p.numCarriers >= 800 ? 20 : p.numCarriers >= 400 ? 10 : p.numCarriers >= 200 ? 5 : 2.7;   // the nominal channel
+    if (p.slots > 1) std::snprintf(b, sizeof b, "%d x %g kbit/s, %g kHz", p.slots, kbit, bw);
+    else std::snprintf(b, sizeof b, "%g kbit/s, %g kHz", kbit, bw);
+    return b;
+}
+}  // namespace
+
+struct KaalmRx::Impl {
+    mutable std::mutex mu;          // guards the snapshot and the pending commands
+    KaalmRxView v;
+    ProfileId profile;
+    std::unique_ptr<Engine> eng;
+    dect2::RationalResampler rs;
+    double inRate = 250000;
+    std::vector<dect2::cf32> b48;
+    // commands from the UI thread
+    int wantSlot = 0;
+    std::atomic<float> volume{0.8f};
+    std::atomic<bool> muted{false}, silent{false}, recWanted{false};
+    bool profileChanged = false, resetWanted = false;
+    std::string recDir;
+    std::function<void(const int16_t*, size_t)> tap;
+    // feed-thread state
+    std::unique_ptr<dect2::AudioOut> out;
+    WavWriter wav;
+    double cpuSmooth = 0;
+    size_t picCount = 0;
+    int appliedSlot = -1;
+    std::vector<float> tmp;
+
+    explicit Impl(ProfileId id) : profile(id) { build(); }
+    void build() {
+        eng.reset(new Engine(profile));
+        const auto& p = eng->profile();
+        v.profileName = p.name; v.profileText = profileText(p); v.bandwidthHz = p.channelHz(); v.slots = p.slots;
+        v.audioLayersTotal = p.audioLayers; v.slotInfo.assign((size_t)p.slots, KaalmSlotView());
+        v.pictures.clear(); v.pictureSeq++; picCount = 0; appliedSlot = -1;
+        if (wantSlot >= p.slots) wantSlot = 0;
+    }
+    void rebuildResampler() { rs.configure(inRate, 48000.0); rs.reset(); }
+
+    std::string newWavPath() const {
+        const std::time_t t = std::time(nullptr);
+        char n[64];
+        std::strftime(n, sizeof n, "kaalm-%Y%m%d-%H%M%S.wav", std::localtime(&t));
+        return recDir.empty() ? std::string(n) : recDir + "/" + n;
+    }
+    void play(const std::vector<float>& a, int ch) {
+        if (!recWanted.load() && wav.isOpen()) {
+            wav.close();
+            std::lock_guard<std::mutex> lk(mu);
+            v.recording = false;
+        }
+        if (a.empty() || ch <= 0) return;
+        float peak = 0;
+        for (float x : a) peak = std::max(peak, std::fabs(x));
+        { std::lock_guard<std::mutex> lk(mu); v.level = peak; }
+        if (recWanted.load()) {
+            if (!wav.isOpen()) {
+                const std::string path = newWavPath();
+                if (wav.open(path, ch, 48000)) { std::lock_guard<std::mutex> lk(mu); v.recordPath = path; v.recording = true; }
+            }
+            wav.write(a.data(), a.size());
+        }
+        if (tap) {
+            std::vector<int16_t> m(a.size() / (size_t)ch);
+            for (size_t i = 0; i < m.size(); i++) m[i] = (int16_t)std::lround(std::max(-1.f, std::min(1.f, a[i * (size_t)ch])) * 32767.f);
+            tap(m.data(), m.size());
+        }
+        if (silent.load()) return;
+        if (!out) { out = std::make_unique<dect2::AudioOut>(); out->start(48000); out->setStartThreshold(4800); }
+        const size_t frames = a.size() / (size_t)ch;
+        tmp.resize(frames * 2);
+        for (size_t i = 0; i < frames; i++) {
+            tmp[2 * i] = a[i * (size_t)ch];
+            tmp[2 * i + 1] = a[i * (size_t)ch + (size_t)(ch > 1 ? 1 : 0)];
+        }
+        out->setVolume(volume.load());
+        out->setMuted(muted.load());
+        if (out->bufferedFrames() > 48000 * 6) out->flush();   // the audio arrives in 2.4 s superframes; flush only a real backlog
+        out->write(tmp.data(), (int)frames);
+    }
+
+    void snapshot() {
+        const auto& st = eng->status();
+        const int sel = std::min(st.selectedSlot, (int)st.slots.size() - 1);
+        const auto md = eng->metadata();
+        const auto pics = eng->pictures();
+        std::lock_guard<std::mutex> lk(mu);
+        v.locked = st.locked; v.searching = !st.locked;
+        v.snrDb = st.snrDb; v.cfoHz = st.cfoHz; v.selected = st.selectedSlot;
+        v.superframes = st.superframes; v.lostSuperframes = st.lostSuperframes;
+        for (size_t i = 0; i < st.slots.size() && i < v.slotInfo.size(); i++) {
+            v.slotInfo[i].name = st.slots[i].name; v.slotInfo[i].callsign = st.slots[i].callsign; v.slotInfo[i].controlOk = st.slots[i].controlOk;
+        }
+        if (sel >= 0) {
+            const auto& s = st.slots[(size_t)sel];
+            v.audioLayersOk = st.locked ? s.audioLayersOk : 0;
+            v.levelOk.assign(s.levelOk, s.levelOk + std::max(0, s.levels));
+            v.groupsConcealed = s.groupsConcealed; v.frameErrors = s.superframesFailed;
+        }
+        v.audioChannels = eng->channels();
+        const int tot = v.audioLayersTotal, ok = v.audioLayersOk;
+        v.quality = !st.locked || ok <= 0 ? "No audio" : ok <= 1 ? "Mono base only" : ok >= tot ? "Full" : "Stereo";
+        v.stationName = md.stationName; v.callsign = md.callsign; v.nowPlaying = md.nowPlaying; v.bio = md.bio; v.country = md.country; v.language = md.language;
+        if (pics.size() != picCount) {
+            picCount = pics.size();
+            v.pictures.clear();
+            for (const auto& p : pics) { KaalmPicture k; k.id = p.id; k.title = p.title; k.jpeg = p.data; v.pictures.push_back(std::move(k)); }
+            v.pictureSeq++;
+        }
+    }
+};
+
+KaalmRx::KaalmRx(ProfileId id) : p_(new Impl(id)) { p_->rebuildResampler(); }
+KaalmRx::~KaalmRx() = default;
+
+void KaalmRx::configure(double r) { std::lock_guard<std::mutex> lk(p_->mu); p_->inRate = r; p_->rebuildResampler(); }
+void KaalmRx::reset() { std::lock_guard<std::mutex> lk(p_->mu); p_->resetWanted = true; }
+void KaalmRx::setPlaySlot(int s) { std::lock_guard<std::mutex> lk(p_->mu); p_->wantSlot = std::max(0, s); }
+void KaalmRx::setVolume(float v) { p_->volume = std::max(0.f, std::min(1.f, v)); }
+void KaalmRx::setMuted(bool m) { p_->muted = m; }
+void KaalmRx::setSilent(bool s) { p_->silent = s; }
+void KaalmRx::setAudioTap(std::function<void(const int16_t*, size_t)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->tap = std::move(cb); }
+void KaalmRx::setProfile(ProfileId id) { std::lock_guard<std::mutex> lk(p_->mu); if (id != p_->profile) { p_->profile = id; p_->profileChanged = true; } }
+void KaalmRx::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; }
+void KaalmRx::setRecording(bool on) { p_->recWanted = on; }
+KaalmRxView KaalmRx::view() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v; }
+int KaalmRx::slotCount() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.slots; }
+
+std::vector<dect2::KaalSlotInfo> KaalmRx::slots() const {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    std::vector<dect2::KaalSlotInfo> r;
+    for (size_t i = 0; i < p_->v.slotInfo.size(); i++) {
+        dect2::KaalSlotInfo k;
+        k.index = (int)i; k.profile = "music"; k.talker = p_->v.slotInfo[i].name; k.voice = false; k.playing = (int)i == p_->v.selected;
+        r.push_back(k);
+    }
+    return r;
+}
+
+bool KaalmRx::status(dect2::KaalDecoderStatus& o) {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    const KaalmRxView& v = p_->v;
+    o = dect2::KaalDecoderStatus();
+    o.state = v.locked ? 2 : 1; o.snrDb = v.snrDb; o.cfoHz = v.cfoHz;
+    o.framesOk = v.superframes > v.lostSuperframes ? v.superframes - v.lostSuperframes : 0; o.framesBad = v.lostSuperframes;
+    o.text = v.nowPlaying; o.summary = v.profileText;
+    return true;
+}
+
+void KaalmRx::feed(const dect2::cf32* iq, size_t n) {
+    Impl& m = *p_;
+    int slot;
+    {
+        std::lock_guard<std::mutex> lk(m.mu);
+        if (m.profileChanged || m.resetWanted) { m.profileChanged = false; m.resetWanted = false; m.build(); m.rs.reset(); }
+        slot = m.wantSlot;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    if (slot != m.appliedSlot) { m.eng->select(slot); m.appliedSlot = slot; }
+    m.b48.clear();
+    m.rs.process(iq, n, m.b48);
+    if (!m.b48.empty()) m.eng->feedBaseband(m.b48.data(), m.b48.size());
+    const std::vector<float> a = m.eng->audio();
+    const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    const double dur = (double)n / m.inRate;
+    if (dur > 0) m.cpuSmooth = 0.9 * m.cpuSmooth + 0.1 * (wall / dur);
+    m.snapshot();
+    { std::lock_guard<std::mutex> lk(m.mu); m.v.cpu = (float)m.cpuSmooth; }
+    m.play(a, m.eng->channels());
+}
+
+}  // namespace kaalapp

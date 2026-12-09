@@ -45,6 +45,7 @@ struct BroadcastProfile {
     LevelSpec levels[kMaxLevels];
     int audioLayers = 3;        // KM1 codec layers carried per slot (0 = no audio)
     kaalm::Profile codec = kaalm::Profile::Std;
+    int baseTotalBytes = 0;     // > 0: layered table with a 28 B base layer and this many bytes per 40 ms in all layers (applyLayeredBase28)
     int internalRate = 32000;   // codec internal rate (32 kHz for 20 kHz channels, 24 kHz below)
     int dataSymbols = 49;       // per superframe (the preamble symbol comes on top)
     int pilotDx = 8, pilotDy = 4;
