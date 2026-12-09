@@ -149,6 +149,7 @@ void drawRxPanel(kaalapp::AppState& a) {
         ImFont* big = kaalapp::bigFont();
         static bool typing = false, typeFocus = false;
         static float wheelAcc = 0.f;
+        static int cur = -1;   // the typing cursor: the digit a number key replaces (follows the mouse, then moves right by itself)
         ImGui::TextDisabled("Frequency");
         if (big) ImGui::PushFont(big, 34.f);
         const float cw = ImGui::CalcTextSize("0").x + 6.f, dotW = ImGui::CalcTextSize(".").x + 4.f, th = ImGui::GetTextLineHeight();
@@ -173,6 +174,17 @@ void drawRxPanel(kaalapp::AppState& a) {
         } else {
             float x = o.x + pad;
             const float ty = o.y + pad + arrowH, mx = ImGui::GetIO().MousePos.x, my = ImGui::GetIO().MousePos.y;
+            const bool inBox = mx >= o.x && mx < o.x + boxW && my >= o.y && my < o.y + boxH;
+            if (inBox && cur >= first && !ImGui::GetIO().WantTextInput) {
+                for (int k = 0; k < 10; k++)
+                    if (ImGui::IsKeyPressed((ImGuiKey)(ImGuiKey_0 + k), false) || ImGui::IsKeyPressed((ImGuiKey)(ImGuiKey_Keypad0 + k), false)) {
+                        const fdigits::TypeResult t = fdigits::typeOver(hz, cur, k, first, last);
+                        r.mhz = fdigits::applyMhz(t.hz, 0, lo, hi); tune(r); hz = (long long)(r.mhz * 1e6 + 0.5); cur = t.next;
+                    }
+                if (ImGui::IsKeyPressed(ImGuiKey_Backspace) || ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) cur = fdigits::moveCursor(cur, -1, first, last);
+                if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) cur = fdigits::moveCursor(cur, 1, first, last);
+            }
+            if (!inBox) cur = -1;
             for (int i = first; i <= last; i++) {
                 if (i == first + 4) x += dotW;   // the decimal point sits after the 10^6 place
                 const long long place = fdigits::placeOf(i);
@@ -185,6 +197,8 @@ void drawRxPanel(kaalapp::AppState& a) {
                 if (ImGui::InvisibleButton("dn", ImVec2(cw, arrowH))) { r.mhz = fdigits::applyMhz(hz, -place, lo, hi); tune(r); }
                 const bool dnH = ImGui::IsItemHovered();
                 const bool over = mx >= x && mx < x + cw && my >= o.y + pad && my < o.y + boxH - pad;
+                if (over && (ImGui::GetIO().MouseDelta.x != 0.f || ImGui::GetIO().MouseDelta.y != 0.f || cur < first)) cur = i;
+                if (inBox && cur == i) dl->AddRectFilled(ImVec2(x, ty + th + 1.f), ImVec2(x + cw, ty + th + 4.f), IM_COL32(90, 170, 255, 255));
                 const float cx = x + cw * 0.5f;
                 dl->AddTriangleFilled(ImVec2(cx - 5, o.y + pad + arrowH - 3), ImVec2(cx + 5, o.y + pad + arrowH - 3), ImVec2(cx, o.y + pad + 2), upH ? IM_COL32(255, 255, 255, 255) : IM_COL32(120, 130, 160, 255));
                 dl->AddTriangleFilled(ImVec2(cx - 5, ty + th + 3), ImVec2(cx + 5, ty + th + 3), ImVec2(cx, ty + th + arrowH - 2), dnH ? IM_COL32(255, 255, 255, 255) : IM_COL32(120, 130, 160, 255));

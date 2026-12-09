@@ -3,6 +3,7 @@
 
 // The pure helpers of the onair-kaal receive view: channel width of the profile, rounding a click to the step, snapping to the strongest carrier.
 #include "settings.h"
+#include "../../app/ui/freq_digits.h"
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -47,6 +48,22 @@ int main() {
         CHECK(std::fabs(g.centre - 144.8125e6) < 1);
         CHECK(std::fabs((g.hi - g.lo) - 30e3) < 1e-6);
         CHECK(std::fabs((g.lo + g.hi) / 2 - g.centre) < 1e-6);
+    }
+    {   // typing over the hovered digit of the readout (digits 3..10 = 10^9 .. 10^2 Hz, so the first '1' of 144.0000 MHz is index 4)
+        const int first = 3, last = 10;
+        fdigits::TypeResult t = fdigits::typeOver(144000000LL, 4, 4, first, last);
+        CHECK(t.hz == 444000000LL && t.next == 5);
+        t = fdigits::typeOver(t.hz, t.next, 2, first, last);
+        CHECK(t.hz == 424000000LL && t.next == 6);
+        t = fdigits::typeOver(t.hz, t.next, 3, first, last);
+        CHECK(t.hz == 423000000LL && t.next == 7);
+        t = fdigits::typeOver(t.hz, last, 7, first, last);   // the last digit: replaced, the cursor stays
+        CHECK(t.hz == 423000700LL && t.next == last);
+        t = fdigits::typeOver(144000000LL, first, 9, first, last);   // the top digit may go to 9 (9 * 1000 MHz)
+        CHECK(t.hz == 9144000000LL);
+        CHECK(fdigits::moveCursor(first, -1, first, last) == first);
+        CHECK(fdigits::moveCursor(last, 1, first, last) == last);
+        CHECK(fdigits::moveCursor(5, -1, first, last) == 4 && fdigits::moveCursor(5, 1, first, last) == 6);
     }
     return fails ? 1 : 0;
 }
