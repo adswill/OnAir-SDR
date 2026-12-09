@@ -3,6 +3,7 @@
 
 // onair-kaal receive view: the spectrum and waterfall with the decode box, click to tune, a frequency readout under the cursor.
 #pragma once
+#include "multi_rx.h"
 #include <vector>
 
 struct Waterfall;
@@ -15,6 +16,7 @@ struct In {
     Waterfall* wf = nullptr;                    // null until the texture exists
     double centreHz = 0, spanHz = 250e3, bwHz = 10e3, boxHz = 15e3, cfoHz = 0, stepHz = 12500;   // boxHz: the capture box, wider than the signal bwHz
     int state = 0;                              // 0 no input, 1 searching, 2 locked
+    const std::vector<kaalapp::StationView>* stations = nullptr;   // the multi-station receiver's stations: a box each (the manual box is hidden while there are some)
     float minDb = -100, maxDb = -32, height = 300;
 };
 struct Out {
@@ -22,6 +24,7 @@ struct Out {
     double newHz = 0;
     bool stepChanged = false;
     double newStepHz = 0;    // the wheel changed the step
+    int pickId = -1;         // the user clicked the box of this station
 };
 
 // The channel width of the profile in the settings: 20 kHz for frame v4 and for v3 at 24 / 32 kbit/s, else 10 kHz.

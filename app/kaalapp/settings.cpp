@@ -37,6 +37,7 @@ dect2::TxNetConfig LinkConfig::net() const {
 }
 
 void Settings::sanitize() {
+    multi.sanitize();
     TxSettings& t = tx;
     t.callsign = cut(flat(t.callsign), 9);
     t.grid = cut(flat(t.grid), 6);
@@ -76,7 +77,9 @@ std::string Settings::text() const {
       << "\naudiofile=" << flat(t.audioFile) << "\ntone=" << t.toneHz << "\nmicgain=" << t.micGain << "\nlevel=" << t.level
       << "\nhost=" << flat(link.host) << "\nport=" << link.port << "\nrate=" << link.sampleRateHz << "\nuiscale=" << uiScalePercent
       << "\nrxds=" << rx.directSampling << "\nrxupconv=" << rx.upconverterMhz << "\n";
-    return o.str();
+    std::string out = o.str();
+    multi.appendText(out);
+    return out;
 }
 
 Settings Settings::parse(const std::string& src) {
@@ -109,6 +112,7 @@ Settings Settings::parse(const std::string& src) {
     d = t.level; num("level", d); t.level = (float)d;
     str("host", s.link.host); whole("port", s.link.port); num("rate", s.link.sampleRateHz); whole("uiscale", s.uiScalePercent);
     whole("rxds", s.rx.directSampling); num("rxupconv", s.rx.upconverterMhz);
+    s.multi.parse(kv);
     s.sanitize();
     return s;
 }

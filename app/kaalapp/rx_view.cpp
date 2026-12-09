@@ -3,6 +3,7 @@
 
 #include "rx_view.h"
 #include "settings.h"
+#include "stations_ui.h"
 #include "../gfx/waterfall.h"
 #include "imgui.h"
 #include <algorithm>
@@ -47,15 +48,17 @@ Out draw(const In& in) {
     ImU32 fill = IM_COL32(70, 130, 230, 46), edge = IM_COL32(110, 170, 255, 230);
     if (in.state == 2) { fill = IM_COL32(60, 210, 120, 52); edge = IM_COL32(90, 235, 140, 240); }
     else if (in.state == 0) { fill = IM_COL32(150, 150, 150, 30); edge = IM_COL32(170, 170, 170, 160); }
+    const bool multi = in.stations && !in.stations->empty();
     const float x0 = std::max(p.x, xOf(in.centreHz - in.boxHz / 2)), x1 = std::min(p.x + w, xOf(in.centreHz + in.boxHz / 2));
-    if (x1 > x0) {
+    if (multi) stationsui::drawBoxes(dl, p, w, total, lo, in.spanHz, *in.stations);
+    if (x1 > x0 && !multi) {
         dl->AddRectFilled(ImVec2(x0, p.y), ImVec2(x1, p.y + total), fill);
         dl->AddRect(ImVec2(x0, p.y), ImVec2(x1, p.y + total), edge, 0.f, 0, 1.5f);
     }
     {   // where the signal really is: the receiver's carrier offset from the box centre
         const float cx = xOf(signalPosHz(in.centreHz, in.cfoHz));
         const float sx0 = xOf(in.centreHz + in.cfoHz - in.bwHz / 2), sx1 = xOf(in.centreHz + in.cfoHz + in.bwHz / 2);
-        if (in.state == 2 && cx >= p.x && cx <= p.x + w) {
+        if (!multi && in.state == 2 && cx >= p.x && cx <= p.x + w) {
             dl->AddRectFilled(ImVec2(std::max(p.x, sx0), p.y + total - 5), ImVec2(std::min(p.x + w, sx1), p.y + total), IM_COL32(255, 220, 90, 200));
             dl->AddLine(ImVec2(cx, p.y), ImVec2(cx, p.y + total), IM_COL32(255, 220, 90, 255), 1.5f);
             dl->AddTriangleFilled(ImVec2(cx - 5, p.y), ImVec2(cx + 5, p.y), ImVec2(cx, p.y + 8), IM_COL32(255, 220, 90, 255));
@@ -63,7 +66,7 @@ Out draw(const In& in) {
     }
     char lab[96];
     snprintf(lab, sizeof lab, "span %.0f kHz   box %.0f kHz (signal %.0f kHz)", in.spanHz / 1e3, in.boxHz / 1e3, in.bwHz / 1e3);
-    dl->AddText(ImVec2(p.x + 6, p.y + 3), IM_COL32(190, 195, 200, 255), lab);
+    dl->AddText(ImVec2(p.x + 6, p.y + total - 16), IM_COL32(190, 195, 200, 255), lab);
 
     ImGui::SetCursorScreenPos(p);
     ImGui::InvisibleButton("##specwf", ImVec2(w, total), ImGuiButtonFlags_MouseButtonLeft);
@@ -83,7 +86,11 @@ Out draw(const In& in) {
         const float tx = std::min(m.x + 10.f, p.x + w - ts.x - 8.f);
         dl->AddRectFilled(ImVec2(tx - 3, p.y + specH - ts.y - 6), ImVec2(tx + ts.x + 3, p.y + specH - 2), IM_COL32(0, 0, 0, 170), 3.f);
         dl->AddText(ImVec2(tx, p.y + specH - ts.y - 4), IM_COL32(255, 255, 255, 255), t);
-        if (ImGui::IsMouseDoubleClicked(0) && sp) {
+        const int hit = multi ? stationsui::hitStation(*in.stations, hz) : -1;
+        if (hit >= 0) {
+            if (ImGui::IsMouseClicked(0)) out.pickId = hit;
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        } else if (ImGui::IsMouseDoubleClicked(0) && sp) {
             out.tune = true; out.newHz = snapToPeak(*sp, in.centreHz, in.spanHz, hz, std::max(in.bwHz * 1.5, in.stepHz * 2));
         } else if (ImGui::IsMouseClicked(0)) {
             out.tune = true; out.newHz = roundToStep(hz, in.stepHz);

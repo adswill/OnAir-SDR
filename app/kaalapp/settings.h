@@ -5,6 +5,7 @@
 // the audio source, and the link to SimTX. text() / parse() keep them in one small "key=value" file; sanitize() clamps them the way the panel does;
 // request() turns them into the TxRequest the KAAL generator takes (dect2::makeKaalTxGenerator).
 #pragma once
+#include "multi_settings.h"
 #include "dect2/tx/tx.h"
 #include "dect2/tx/tx_netsink.h"
 #include <string>
@@ -48,6 +49,7 @@ struct Settings {
     TxSettings tx;
     RxSettings rx;
     LinkConfig link;
+    MultiSettings multi;        // the multi-station receiver (multi_settings.h)
     int uiScalePercent = 100;   // 75 .. 200
     void sanitize();
     std::string text() const;
