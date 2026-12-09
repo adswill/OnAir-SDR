@@ -5315,8 +5315,8 @@ Behind a router that blocks incoming connections (most home and mobile networks)
 Belarus	白俄罗斯
 Belgium	比利时
 Below 1 lifts weak signals.	小于 1 会提升弱信号。
-Below 97% of the rate the radio was set to: the network link or the radio's server is handing over less than asked. This is not the receiver's CPU load. Try a wired connection or a lower sample rate.	低于无线电设定速率的 97%：网络链路或无线电服务器交付的数据少于要求。这不是接收机的 CPU 负载。请尝试有线连接或降低采样率。
-Below 97% of the rate the radio was set to: the radio or its driver is handing over less than asked. This is not the receiver's CPU load. Try a USB port on the computer (no hub), a shorter cable, or a lower sample rate.	低于无线电设定速率的 97%：无线电或其驱动交付的数据少于要求。这不是接收机的 CPU 负载。请尝试计算机上的 USB 端口（不用集线器）、更短的线缆或更低的采样率。
+Below 97 percent of the rate the radio was set to: the network link or the radio's server is handing over less than asked. This is not the receiver's CPU load. Try a wired connection or a lower sample rate.	低于无线电设定速率的 97%：网络链路或无线电服务器交付的数据少于要求。这不是接收机的 CPU 负载。请尝试有线连接或降低采样率。
+Below 97 percent of the rate the radio was set to: the radio or its driver is handing over less than asked. This is not the receiver's CPU load. Try a USB port on the computer (no hub), a shorter cable, or a lower sample rate.	低于无线电设定速率的 97%：无线电或其驱动交付的数据少于要求。这不是接收机的 CPU 负载。请尝试计算机上的 USB 端口（不用集线器）、更短的线缆或更低的采样率。
 Below your horizon from your location	从您的位置看在地平线以下
 Best	最佳
 Best frequency this hour: %d kHz (%.1f stations' worth of squitters)	本小时最佳频率：%d kHz（相当于 %.1f 个电台的 squitter 量）
@@ -6470,7 +6470,7 @@ Group size	组大小
 Guess	猜测
 Guided tours	导览
 Gust	阵风
-H.264 is widely supported and the safe choice for DVB-T. H.265 needs about 30 % less bitrate, but only newer receivers (DVB-T2 sets) decode it: check your whole chain. MPEG-2 works everywhere but needs about twice the bitrate of H.264. Only the encoders that work on this computer are listed. The FFmpeg in the Linux and macOS packages has MPEG-2 only; on Windows H.264 and H.265 come from Media Foundation (the graphics card when it has an encoder). An orange (!) next to the list tells which hardware encoders are missing here and why.	H.264 支持广泛，是 DVB-T 的稳妥选择。H.265 所需码率少约 30 %，但只有较新的接收机（DVB-T2 机型）能解码：请检查整条链路。MPEG-2 处处可用，但码率约需 H.264 的两倍。仅列出本机可用的编码器。Linux 和 macOS 软件包中的 FFmpeg 只有 MPEG-2；Windows 上 H.264 和 H.265 来自 Media Foundation（显卡带编码器时使用显卡）。列表旁的橙色 (!) 说明缺少哪些硬件编码器及原因。
+H.264 is widely supported and the safe choice for DVB-T. H.265 needs about 30 percent less bitrate, but only newer receivers (DVB-T2 sets) decode it: check your whole chain. MPEG-2 works everywhere but needs about twice the bitrate of H.264. Only the encoders that work on this computer are listed. The FFmpeg in the Linux and macOS packages has MPEG-2 only; on Windows H.264 and H.265 come from Media Foundation (the graphics card when it has an encoder). An orange (!) next to the list tells which hardware encoders are missing here and why.	H.264 支持广泛，是 DVB-T 的稳妥选择。H.265 所需码率少约 30 %，但只有较新的接收机（DVB-T2 机型）能解码：请检查整条链路。MPEG-2 处处可用，但码率约需 H.264 的两倍。仅列出本机可用的编码器。Linux 和 macOS 软件包中的 FFmpeg 只有 MPEG-2；Windows 上 H.264 和 H.265 来自 Media Foundation（显卡带编码器时使用显卡）。列表旁的橙色 (!) 说明缺少哪些硬件编码器及原因。
 H.264 only. Baseline: simple decoders, no B-frames. Main: the broadcast default, every receiver decodes it. High: better compression, for newer receivers.	仅 H.264。Baseline：简单解码器，无 B 帧。Main：广播默认，所有接收机都能解。High：压缩更好，适合较新接收机。
 H.264 profiles only	仅 H.264 档次
 HD Radio	HD Radio
