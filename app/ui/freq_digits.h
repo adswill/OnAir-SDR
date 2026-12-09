@@ -25,6 +25,15 @@ inline int digitAt(long long hz, int i) { return (int)((hz / placeOf(i)) % 10); 
 // the change that makes digit i read k (typing k over it): the other digits stay
 inline long long typeDelta(long long hz, int i, int k) { return (long long)(k - digitAt(hz, i)) * placeOf(i); }
 
+// Typing over a hovered digit (the kaal app's readout): digit pos becomes k and the cursor moves one digit right; the cursor stays on the last digit
+// (no wrap). The decimal point is not a digit, so it is skipped by construction. first/last are the readout's first and last digit index.
+struct TypeResult { long long hz; int next; };
+inline TypeResult typeOver(long long hz, int pos, int k, int first, int last) {
+    return {hz + typeDelta(hz, pos, k), std::min(last, pos + 1)};
+}
+// Left/Right/Backspace: move the cursor by dir (-1 or 1), clamped to [first, last]
+inline int moveCursor(int pos, int dir, int first, int last) { return std::min(last, std::max(first, pos + dir)); }
+
 // wheel input: a mouse notch is 1.0; a trackpad sends small values that add up. Returns the whole steps now and keeps the rest in acc.
 inline int wheelSteps(float& acc, float wheel) {
     acc += wheel;
