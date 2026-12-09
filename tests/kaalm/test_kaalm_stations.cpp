@@ -71,14 +71,18 @@ int main() {
     const int SF = measure ? 10 : 8;
     if (measure) {
         printf("rate N width | input SNR of the base level and of every level (1 dB grid, 95%%)\n");
+        const int onlyKbps = std::getenv("KAALM_RATE") ? atoi(std::getenv("KAALM_RATE")) : 0;   // KAALM_RATE=16 KAALM_MAXN=4 KAALM_SNR0=6: one rate, more stations
+        const int maxN = std::getenv("KAALM_MAXN") ? atoi(std::getenv("KAALM_MAXN")) : 2;
+        const int snr0 = std::getenv("KAALM_SNR0") ? atoi(std::getenv("KAALM_SNR0")) : 0;
         for (int r = 0; r < kNumStationRates - 1; r++)
-            for (int N = 1; N <= 2; N++) {
+            for (int N = 1; N <= maxN; N++) {
+                if (onlyKbps && stationRateKbps((StationRate)r) != onlyKbps) continue;
                 Generator g;
                 BroadcastProfile p;
                 if (!multiSlotProfile(N, (StationRate)r, p)) continue;
                 const std::vector<float> tx = render(N, (StationRate)r, SF, g);
                 int base = -1, full = -1;
-                for (int snr = 0; snr <= 40 && full < 0; snr++) {
+                for (int snr = snr0; snr <= 40 && full < 0; snr++) {
                     KaalmAutoReceiver rx;
                     rx.selectSlot(0);
                     const std::vector<float> y = impair(tx, p, snr, 7 + snr);
