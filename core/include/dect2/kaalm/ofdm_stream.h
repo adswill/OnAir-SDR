@@ -3,7 +3,7 @@
 
 // KAAL-M continuous OFDM receiver front end: turns an endless audio stream into demodulated frames.
 //
-// Search: the cyclic prefix correlation and the preamble (OfdmReceiver::acquire) on a window of about two and a half frames.
+// Search: the cyclic prefix correlation and the preamble (OfdmReceiver::acquire) on a sliding window of one frame plus three symbols, every F/12 samples; the lock needs only the preamble and a few symbols after it.
 // Tracking: each frame start is predicted from the last one plus a sample clock drift estimate; the pilot phase slope of every frame
 // corrects the timing, the pilot phase rotation corrects the carrier offset (AFC). Frames with a bad estimated SNR are counted;
 // after `maxBad` in a row (a fade longer than the tracker coasts through) the receiver searches again. Carrier offsets up to
@@ -53,7 +53,7 @@ private:
     OfdmReceiver rx_;
     std::vector<float> buf_;                       // history
     uint64_t base_ = 0;                            // absolute index of buf_[0]
-    bool locked_ = false;
+    bool locked_ = false, tentative_ = false;      // tentative: found in a partial window, not yet confirmed by a good frame
     double nextStart_ = 0;                         // absolute, fractional
     double cfo_ = 0, drift_ = 0;                   // drift in samples per frame
     int bad_ = 0;

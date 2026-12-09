@@ -281,7 +281,7 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
     long bestStart = 0;
     for (int j = 0; j <= c.nSymbols; j++) {
         const long d = best + (long)j * P;
-        if (d + L_.frameSamples() > n) break;
+        if (d + P > n) break;   // the preamble symbol must be there; the frame after it may still be arriving
         const std::vector<cf> Y = symbolBins(z, (int)d, fFrac);
         // bins beyond the band are needed for shifted search: take the shift by indexing carriers k + s
         for (int sh = -Smax; sh <= Smax; sh++) {
