@@ -31,6 +31,7 @@ struct AutoView {
     float snrDb = 0, signal = 0;        // signal 0..1 for the bar
     uint64_t concealed = 0;
     double bandwidthHz = 0;
+    double detectedWidthHz = 0;         // the occupied width the detector measures on the input (0: nothing seen), shown by the Receive box before a lock
     double needDb = 0;                  // the signal-to-noise the received profile needs (0: not known)
     float level = 0;
     std::vector<AutoStationTab> stations;   // two-station signals: Station 1 / Station 2

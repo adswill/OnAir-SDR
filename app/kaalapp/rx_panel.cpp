@@ -100,7 +100,7 @@ void tune(Rx& r) {
 void spectrumAndWaterfall(Rx& r, const kaalapp::AppState& app, float height) {
     rxview::In in;
     in.spec = &r.spec; in.wf = r.wfReady ? &r.wf : nullptr;
-    in.centreHz = r.mhz * 1e6; in.spanHz = r.in.config().sampleRate; in.bwHz = r.view.bandwidthHz > 0 ? r.view.bandwidthHz : rxview::channelBandwidthHz(app.settings);   // the real width of the locked signal (up to 46 kHz for the wide variants)
+    in.centreHz = r.mhz * 1e6; in.spanHz = r.in.config().sampleRate; in.bwHz = r.view.bandwidthHz > 0 ? r.view.bandwidthHz : r.view.detectedWidthHz > 0 ? r.view.detectedWidthHz : rxview::channelBandwidthHz(app.settings);   // the real width of the locked signal (up to 46 kHz for the wide variants)
     in.boxHz = rxview::captureBoxHz(in.bwHz);
     in.cfoHz = r.last.cfoHz; in.stepHz = r.stepKhz * 1e3; in.state = r.in.connected() ? r.last.state : 0;
     in.stations = r.multi ? &r.stations : nullptr;
