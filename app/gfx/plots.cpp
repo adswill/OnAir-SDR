@@ -111,7 +111,7 @@ static bool fileBoxDrag(App& a, int plotId) {
     const ChanWidth cw = channelWidth(a);
     const plt::Rect lim = plt::GetPlotLimits();
     const ImVec2 pp = plt::GetPlotPos(), ps = plt::GetPlotSize();
-    const double pLo = specaxis::mhzToPx(a.freqMhz - cw.mhz / 2, pp.x, ps.x, lim.X.Min, lim.X.Max), pHi = specaxis::mhzToPx(a.freqMhz + cw.mhz / 2, pp.x, ps.x, lim.X.Min, lim.X.Max);
+    const double pLo = specaxis::mhzToPx(boxCentre(a, cw) - cw.mhz / 2, pp.x, ps.x, lim.X.Min, lim.X.Max), pHi = specaxis::mhzToPx(boxCentre(a, cw) + cw.mhz / 2, pp.x, ps.x, lim.X.Min, lim.X.Max);
     const double mx = ImGui::GetIO().MousePos.x, mid = (pLo + pHi) / 2, half = std::max((pHi - pLo) / 2, 6.0 * gUi);
     if (std::fabs(mx - mid) > half || (cw.settable && a.fmMode && specaxis::edgeUnder(mx, pLo, pHi, 4 * gUi) >= 0)) return false;   // outside the box (or on an FM filter edge): pan / click as usual
     gBoxPlot = plotId;
@@ -135,7 +135,7 @@ static bool bandEdgeDrag(App& a, int plotId) {
         return true;
     }
     if (!plt::IsPlotHovered() || gEdgeDrag >= 0 || (ImGui::IsMouseDown(0) && !ImGui::IsMouseClicked(0))) return false;
-    const double pLo = specaxis::mhzToPx(a.freqMhz - cw.mhz / 2, pp.x, ps.x, lim.X.Min, lim.X.Max), pHi = specaxis::mhzToPx(a.freqMhz + cw.mhz / 2, pp.x, ps.x, lim.X.Min, lim.X.Max);
+    const double pLo = specaxis::mhzToPx(boxCentre(a, cw) - cw.mhz / 2, pp.x, ps.x, lim.X.Min, lim.X.Max), pHi = specaxis::mhzToPx(boxCentre(a, cw) + cw.mhz / 2, pp.x, ps.x, lim.X.Min, lim.X.Max);
     if (pHi - pLo < 12 * gUi) return false;   // zoomed out so far that the edges touch: the click tunes
     const int e = specaxis::edgeUnder(mx, pLo, pHi, (a.tunerStyle > 0 ? 6.f : 4.f) * gUi);   // Simple: a hit area 12 px wide
     if (e < 0) return false;
@@ -194,7 +194,7 @@ static void setupMainBandDrag(App& a) {
     if (isGeneralFamily(a.family) || fileVfoActive(a) || a.second.drawing || a.touchUi || a.fmScan.running || a.identifyTool || voiceScoutScanning() ||
         ImGui::GetIO().KeyShift || !std::isfinite(clickTuneMhz(a, a.freqMhz, false))) return;
     const ChanWidth cw = channelWidth(a);
-    if (cw.mhz > 0) plt::SetupDragBand(a.freqMhz, cw.mhz / 2, 7 * gUi);
+    if (cw.mhz > 0) plt::SetupDragBand(boxCentre(a, cw), cw.mhz / 2, 7 * gUi);
 }
 // true when the drag took the mouse
 static bool mainBandDrag(App& a, int plotId) {
@@ -341,7 +341,7 @@ static void clickToTune(App& a, int plotId) {
         if (!ImGui::IsMouseDown(0)) {   // the ghost of the channel box: where it will sit after the click, so the whole signal can be put inside it
             const ChanWidth cw = channelWidth(a);
             if (cw.mhz > 0 && !cw.marker) {
-                const double g0 = mhz - cw.mhz / 2, g1 = mhz + cw.mhz / 2;
+                const double g0 = mhz + cw.centreMhz - cw.mhz / 2, g1 = mhz + cw.centreMhz + cw.mhz / 2;
                 if (plotId == 0) { plt::Spec gb; gb.FillColor = ImVec4(0.7f, 0.7f, 0.7f, 0.10f); plt::PlotVBand("##ghost", g0, g1, gb); }
                 const double ge[2] = {g0, g1};
                 plt::Spec es; es.LineColor = ImVec4(0.8f, 0.8f, 0.8f, 0.45f); es.LineWeight = 1.f;
@@ -400,6 +400,10 @@ ChanWidth channelWidth(const App& a) {
         w.mhz = drmfilter::boxWidthMhz(ch, det);
     } else if (const ModeTuning* mt = modeTuning(a.family + 2)) {
         w.mhz = mt->bandwidthMhz;
+    }
+    if (!w.marker && w.mhz > 0 && dect2::sidebandBoxMode(a.family + 2)) {   // USB / LSB: the audio lies above / below the dial, so the box does too
+        const int d = a.family + 2 == 27 ? dect2::hfDemodResolve(a.engine.hfdig().demod(), a.freqMhz) : (int)dect2::HfDemodUsb;
+        w.centreMhz = dect2::boxCentreOffsetMhz(a.family + 2, d, w.mhz);
     }
     return w;
 }
@@ -507,11 +511,11 @@ static void tunerDraw(const App& a, bool spectrum) {
     const int plotId = spectrum ? 0 : 1;
     vmark::In I;
     I.pmin = plt::GetPlotPos(); I.psize = plt::GetPlotSize(); I.sc = gUi; I.dt = ImGui::GetIO().DeltaTime; I.spectrum = spectrum;
-    const double xLo = specaxis::mhzToPx(a.freqMhz - cw.mhz / 2, I.pmin.x, I.psize.x, lim.X.Min, lim.X.Max);
-    const double xHi = specaxis::mhzToPx(a.freqMhz + cw.mhz / 2, I.pmin.x, I.psize.x, lim.X.Min, lim.X.Max);
+    const double xLo = specaxis::mhzToPx(boxCentre(a, cw) - cw.mhz / 2, I.pmin.x, I.psize.x, lim.X.Min, lim.X.Max);
+    const double xHi = specaxis::mhzToPx(boxCentre(a, cw) + cw.mhz / 2, I.pmin.x, I.psize.x, lim.X.Min, lim.X.Max);
     I.xC = specaxis::mhzToPx(a.freqMhz, I.pmin.x, I.psize.x, lim.X.Min, lim.X.Max);
     I.pxPerUnit = I.psize.x / std::max(1e-9, (lim.X.Max - lim.X.Min) * 1e6);
-    I.lo = -cw.mhz / 2 * 1e6; I.hi = cw.mhz / 2 * 1e6;
+    I.lo = (cw.centreMhz - cw.mhz / 2) * 1e6; I.hi = (cw.centreMhz + cw.mhz / 2) * 1e6;
     const bool movable = cw.settable && a.fmMode;   // the edges bandEdgeMouse lets the mouse drag
     I.canLo = I.canHi = movable;
     I.accent = pal::accent(); I.tabBg = ImGui::GetStyleColorVec4(ImGuiCol_PopupBg); I.tabText = ImGui::GetStyleColorVec4(ImGuiCol_Text);
@@ -536,9 +540,9 @@ static void channelBandMain(const App& a, bool fill) {
         return;
     }
     if (a.tunerStyle > 0) { if (!fill) tunerDraw(a, false); return; }   // the spectrum draws it over the trace (below)
-    if (lookOn(a)) { specLookBand(a, a.freqMhz - std::max(0.0, cw.mhz) / 2, a.freqMhz + std::max(0.0, cw.mhz) / 2, a.freqMhz, fill, bandEdgeDragging(fill ? 0 : 1)); return; }
+    if (lookOn(a)) { specLookBand(a, boxCentre(a, cw) - std::max(0.0, cw.mhz) / 2, boxCentre(a, cw) + std::max(0.0, cw.mhz) / 2, a.freqMhz, fill, bandEdgeDragging(fill ? 0 : 1)); return; }
     if (cw.mhz <= 0) return;
-    const double x0 = a.freqMhz - cw.mhz / 2, x1 = a.freqMhz + cw.mhz / 2;
+    const double x0 = boxCentre(a, cw) - cw.mhz / 2, x1 = boxCentre(a, cw) + cw.mhz / 2;
     if (fill) { plt::Spec band; band.FillColor = pal::accent(pal::dev() ? 0.14f : 0.16f); plt::PlotVBand("band", x0, x1, band); }
     const double edges[2] = {x0, x1};
     plt::Spec es; es.LineColor = pal::accent(fill ? 0.40f : 0.55f); es.LineWeight = 1.f;
