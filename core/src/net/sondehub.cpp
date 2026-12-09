@@ -487,7 +487,6 @@ void SondeHub::setStation(const SondeHubStation& st) { std::lock_guard<std::mute
 void SondeHub::setTiming(const SondeHubTiming& t) { std::lock_guard<std::mutex> lk(impl_->mu); impl_->tm = t; }
 
 void SondeHub::frame(const SondeInfo& s, double wallUtc) {
-    if (mapguard::simulatedNow()) return;   // invented by a simulated radio (net/map_guard.h)
     sondeactivity::noteFrame();
     if (!wanted()) return;
     Impl& I = *impl_;

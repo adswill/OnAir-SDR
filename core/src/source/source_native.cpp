@@ -6,7 +6,6 @@
 // source_sdrplay.cpp, source_airspyhf.cpp, source_fobos.cpp and source_rx888.cpp;
 // each loads the radio's own library at run time (native_common.h), so nothing here depends on those libraries being installed.
 // The exception is the RFNM (source_rfnm.cpp): librfnm has a C++ interface only, so it is linked, and only when CMake found it (DECT2_HAVE_RFNM).
-#include "dect2/skywave/skywave_source.h"
 #include "native_common.h"
 #include "dect2/common/diag.h"
 
@@ -138,7 +137,6 @@ std::unique_ptr<IqSource> makeNativeSource(const DeviceInfo& d) {
     if (d.board == "airspyhf") return native::makeAirspyHf(d);   // ---- airspyhf
     if (d.board == "rtltcp") return native::makeRtlTcp(d);
     if (d.board == "iqstream") return native::makeIqStream(d);
-    if (d.board == "skywave") return skywave::makeSkywaveSource();   // ---- skywave
     if (d.board == "spyserver") return native::makeSpyServer(d);
     if (d.board == "sdrpp") return native::makeSdrpp(d);
     if (d.board == "tci") return native::makeTci(d);

@@ -193,11 +193,10 @@ struct DeviceInfo {
     // a sound card, or a rig (Hamlib) whose own receiver gives the audio: the samples are at the dial, there is no DC spike to tune away from,
     // so a mode's tuneOffsetHz must not move the rig (#358: FT8 on an IC-7300 came out 20 kHz high)
     // An IQ stream (source_iqstream.cpp) too: its sender has the receiver, so OnAir cannot move it off the dial
-    bool tunesAtDial() const { return kind == Audio || kind == Hamlib || (kind == Native && (board == "iqstream" || board == "skywave")); }
+    bool tunesAtDial() const { return kind == Audio || kind == Hamlib || (kind == Native && board == "iqstream"); }
     // An IQ stream's gain only scales samples that somebody else's receiver took: it changes no noise floor, no overload and no
     // intermodulation, so nothing that looks for the best gain (auto gain, Optimise gain) has anything to find there
-    bool gainIsDigital() const { return kind == Native && (board == "iqstream" || board == "skywave"); }
-    bool isSimulated() const { return kind == Native && board == "skywave"; }   // a virtual radio: no antenna, no hardware to set up
+    bool gainIsDigital() const { return kind == Native && board == "iqstream"; }
     // The automatic gain has nothing to work on: a digital gain, and a Signal Hound, whose calibrated float samples have the reference
     // level as full scale. The loop reads a floor that far above "the ADC's noise" as wasted gain at every setting and walks the gain
     // down to its end (seen on a BB60D and an SP145). The gain slider stays in view and is the user's.

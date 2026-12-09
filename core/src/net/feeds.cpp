@@ -413,7 +413,6 @@ void Feeds::stop() {
 }
 
 void Feeds::push(int id, std::string&& payload) {
-    if (mapguard::simulatedNow()) return;   // invented by a simulated radio (net/map_guard.h)
     Impl& I = *impl_;
     {
         std::lock_guard<std::mutex> lk(I.mu);

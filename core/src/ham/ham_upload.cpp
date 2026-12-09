@@ -192,7 +192,6 @@ bool HamUploader::load(const std::string& path) {
 }
 
 void HamUploader::enqueue(const QsoRecord& q, long long now) {
-    if (mapguard::simulatedNow()) return;   // invented by a simulated radio (net/map_guard.h)
     std::lock_guard<std::mutex> lk(mu_);
     UpItem it; it.q = q;
     for (int k = 0; k < kUpServices; k++) { it.s[k].nextTry = now; if (!cfg_.on[k]) { it.s[k].st = 'n'; it.s[k].reason = "service off when logged"; } }

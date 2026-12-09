@@ -31,11 +31,6 @@ bool transmitting();
 bool holding(double now);              // transmitting, or the last transmission ended less than 10 minutes ago
 double holdLeftSec(double now);        // 0 when not holding; 1e9 while transmitting
 bool idBlocked(const std::string& id, double now);         // matched something transmitted in the last 24 hours (also "LY1ABC" for "LY1ABC-9", either way round)
-// A simulated radio (Skywave): what it receives is invented. While one is open, and for 10 minutes after (decoded lists live on), nothing goes
-// to the shared map, to a public database or out of a feed: every uploader asks simulatedNow(), and holding() includes it.
-void simBegin(double now);
-void simEnd(double now);
-bool simulated(double now);
 void reset();                          // tests
 
 // the same with the wall clock
@@ -43,9 +38,6 @@ void txBegin();
 void txEnd();
 void noteSent(const std::string& id);
 bool holdingNow();
-void simBegin();
-void simEnd();
-bool simulatedNow();
 bool idBlockedNow(const std::string& id);
 
 }  // namespace dect2::mapguard
