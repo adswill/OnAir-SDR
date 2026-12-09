@@ -249,7 +249,7 @@ void modeList(App& a) {
         const float w = ImGui::GetContentRegionAvail().x;
         const bool hclick = ImGui::InvisibleButton("##grp", ImVec2(w, hh));
         const bool hhov = ImGui::IsItemHovered();
-        const bool hfocus = ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavVisible;
+        const bool hfocus = ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible;
         if (hclick && !searching) setGroupOpen(a, g, !unfolded);
         const contrast::Rgb headFill = rowtint::rowFill(pane, bright, hhov ? 0.11f : 0.07f, look);
         const float rectH = hh + (unfolded ? st.ItemSpacing.y : 0.f);
@@ -290,7 +290,7 @@ void modeList(App& a) {
             const bool click = ImGui::InvisibleButton("##mode", ImVec2(rw, rh));
             uidrive::tagMode(i);
             const bool hov = ImGui::IsItemHovered();
-            const bool focus = ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavVisible;
+            const bool focus = ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible;
             const bool last = r + 1 == rows.size();
             const float rectH2 = rh + (last ? 0.f : st.ItemSpacing.y);
             const contrast::Rgb fill = isSel ? rowtint::rowFill(pane, accent, 0.22f, look) : rowtint::rowFill(pane, bright, hov ? 0.10f : 0.f, look);
@@ -864,7 +864,7 @@ static void viewMenu(App& a) {
     const ImVec2 c0 = ImGui::GetCursorScreenPos();
     const float x0 = c0.x;
     gViewMenuCentre = ImVec2(c0.x + ImGui::CalcTextSize(tr("View")).x * 0.5f + 6 * gUi, c0.y + ImGui::GetFrameHeight() * 0.5f);
-    struct Mark { ~Mark() { tourMark("view", ImVec2(x0, ImGui::GetWindowPos().y), ImVec2(ImGui::GetCursorScreenPos().x, ImGui::GetWindowPos().y + ImGui::GetWindowHeight())); } } mark;
+    struct Mark { float x0; ~Mark() { tourMark("view", ImVec2(x0, ImGui::GetWindowPos().y), ImVec2(ImGui::GetCursorScreenPos().x, ImGui::GetWindowPos().y + ImGui::GetWindowHeight())); } } mark{x0};
     menuAccelOpen((int)menugroups::TopMenu::View, tr("View"));
     if (!ImGui::BeginMenu(tr("View"))) return;
 
@@ -1330,7 +1330,7 @@ float menuBar(App& a) {
     hardwareWindow(a);
     voiceui::window(a);
     voiceKeysWindow(a);
-    inputmap::window(a);
+    inputmap::window();
     tx::windowPanel(a);
     modeVisibilityWindow(a);
     settingsWindow(a);
@@ -1448,7 +1448,7 @@ void topBar(App& a, ImVec2 disp) {
     const float sumX = digitsEnd + 34 * gUi;
     const float modesW = ImGui::CalcTextSize(tr("Modes")).x + 2 * ImGui::GetStyle().FramePadding.x + 12 * gUi;
     float mw = 260 * gUi, vw = 230 * gUi;
-    const float spare = o.x + W - sumX - modesW - summaryWidth(a) - 40 * gUi;
+    const float spare = o.x + W - sumX - modesW - summaryWidth(a, 1.0f) - 40 * gUi;
     if (spare < vw + mw) {
         const float k = std::max(0.f, spare) / (vw + mw);
         vw = std::max(150 * gUi, vw * k);
@@ -1469,7 +1469,7 @@ void topBar(App& a, ImVec2 disp) {
     const float sumMax = (mw > 0 ? meterX : o.x + W - vw) - 16 * gUi - sumX - modesW;
     summary(a, sumX + modesW, o.y + 6 * gUi, 1.0f, sumMax);
     if (!simpleMenus()) {
-        const float qx0 = sumX + modesW + std::min(summaryWidth(a), sumMax) + 24 * gUi;
+        const float qx0 = sumX + modesW + std::min(summaryWidth(a, 1.0f), sumMax) + 24 * gUi;
         const float qx1 = (mw > 0 ? meterX : o.x + W - vw) - 18 * gUi;
         quickStrip(a, qx0, qx1, o.y, 40 * gUi);
     }
