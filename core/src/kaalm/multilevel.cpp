@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/kaalm/multilevel.h"
+#include "dect2/kaalm/rxprof.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -212,9 +213,16 @@ SlotDecode decodeSlotLevels(const MultilevelMapper& m, const OfdmFrame& fr0, int
     for (int l = 0; l < maxLevel; l++) {
         const OfdmFrame& fr = r.frame;
         const float nv = std::pow(10.f, -fr.snrDb / 10.f);
-        const std::vector<float> llr = (l == 0 || !lowerOk) ? m.levelLlrFromFrame(l, fr.llr)
-                                                            : m.demapLevelSic(l, fr.eqCells, nv, lower, opt.perCellNoise ? &fr.cellNoiseVar : nullptr);
-        r.lv[l] = m.decodeLevel(l, llr);
+        std::vector<float> llr;
+        {
+            rxprof::RxStage st(rxprof::Llr);
+            llr = (l == 0 || !lowerOk) ? m.levelLlrFromFrame(l, fr.llr)
+                                       : m.demapLevelSic(l, fr.eqCells, nv, lower, opt.perCellNoise ? &fr.cellNoiseVar : nullptr);
+        }
+        {
+            rxprof::RxStage st(rxprof::Ldpc);
+            r.lv[l] = m.decodeLevel(l, llr);
+        }
         r.ok[l] = r.lv[l].allOk();
         r.levelsRun = l + 1;
         lowerOk = lowerOk && r.ok[l];
@@ -229,6 +237,7 @@ SlotDecode decodeSlotLevels(const MultilevelMapper& m, const OfdmFrame& fr0, int
             aid.timeHalf = opt.timeHalf;
             aid.freqHalf = opt.freqHalf;
             aid.keepNoise = true;
+            rxprof::RxStage stAid(rxprof::Aided);
             OfdmFrame nf = refine(aid);
             if (nf.eqCells.size() == fr.eqCells.size()) { r.frame = std::move(nf); r.aidedPassesUsed++; }
         }

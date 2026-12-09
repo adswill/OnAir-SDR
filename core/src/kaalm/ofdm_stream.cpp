@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/kaalm/ofdm_stream.h"
+#include "dect2/kaalm/rxprof.h"
 #include <algorithm>
 #include <cmath>
 
@@ -55,6 +56,7 @@ void OfdmStream::process() {
             const size_t win = (size_t)(F + 3 * P), step = (size_t)std::max(2 * P, F / 12);
             if (buf_.size() < (size_t)(4 * P) || buf_.size() < searchedAt_ + step) break;
             trim(win);
+            rxprof::RxStage stSync(rxprof::Sync);
             const std::vector<cf> z = analyticSignal(buf_.data(), buf_.size());
             st_.searches++;
             const OfdmAcq a = rx_.acquire(z);
@@ -71,6 +73,7 @@ void OfdmStream::process() {
         const long long hi = start + F + margin;
         if ((long long)(base_ + buf_.size()) < hi) break;           // wait for the whole frame plus the tail
         const long long wlo = std::max<long long>(start - margin, (long long)base_);
+        rxprof::RxStage stDemod(rxprof::Demod);
         auto zp = std::make_shared<const std::vector<cf>>(analyticSignal(buf_.data() + (wlo - (long long)base_), (size_t)(hi - wlo)));
         OfdmStreamFrame of;
         of.startSample = (uint64_t)start;
