@@ -713,16 +713,15 @@ void receiver(App& a) {
         ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
         ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(b); ImGui::PopTextWrapPos(); ImGui::PopFont();
     };
-    kv("state", "%s", t.state == 0 ? "searching" : t.state == 1 ? "signal, no good message" : "decoding");
-    kv("messages", "%llu good, %llu failed the CRC", (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad);
-    kv("bursts", "%llu detected", (unsigned long long)t.bursts);
-    kv("signal", "%.1f dB in 48 kHz, carrier error %+.0f Hz", t.snrDb, t.cfoHz);
+    kv("state", "%s", t.state == 0 ? tr("searching") : t.state == 1 ? tr("signal, no good message") : tr("decoding"));
+    kv("messages", tr("%llu good, %llu failed the CRC"), (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad);
+    kv("bursts", tr("%llu detected"), (unsigned long long)t.bursts);
+    kv("signal", tr("%.1f dB in 48 kHz, carrier error %+.0f Hz"), t.snrDb, t.cfoHz);
     if (t.satellite)
-        kv("satellite mode", "Doppler %+.0f Hz (%+.1f Hz/s); %llu recovered, %llu after cancelling", t.dopplerHz[0], t.dopplerRateHzS[0],
-
+        kv("satellite mode", tr("Doppler %+.0f Hz (%+.1f Hz/s); %llu recovered, %llu after cancelling"), t.dopplerHz[0], t.dopplerRateHzS[0],
                         (unsigned long long)t.recovered, (unsigned long long)t.cancelled);
-    if (t.longRangeVessels) kv("long range", "%u ships sent message 27", t.longRangeVessels);
-    kv("stations", "%u in the table", t.vesselCount);
+    if (t.longRangeVessels) kv("long range", tr("%u ships sent message 27"), t.longRangeVessels);
+    kv("stations", tr("%u in the table"), t.vesselCount);
     kv("signal time", "%.1f s", t.timeSec);
     ImGui::Spacing();
     channelStats(a);
