@@ -413,14 +413,6 @@ if(NOT MSVC)
   set_source_files_properties(core/src/atsc3/atsc3_ldpc_q16.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")   # the correction's float arithmetic is not to be fused
 endif()
 set_source_files_properties(core/src/fygeo/fygeo_proto.cpp PROPERTIES COMPILE_DEFINITIONS "OPJ_STATIC")   # openjpeg.h without dllimport on Windows
-# rtl_433 (merbanan/rtl_433, GPL-2.0-or-later, third_party/rtl_433): the previous library of the Sub-GHz sensors mode, run by the comparison tests only, see THIRD_PARTY.md
-file(GLOB ONAIR_R433_SRC CONFIGURE_DEPENDS third_party/rtl_433/src/*.c third_party/rtl_433/devices/*.c third_party/rtl_433/onair_glue.c)
-target_sources(dect2core PRIVATE ${ONAIR_R433_SRC})
-set_source_files_properties(${ONAIR_R433_SRC} PROPERTIES LANGUAGE C)
-if(NOT MSVC)
-  set_source_files_properties(${ONAIR_R433_SRC} PROPERTIES COMPILE_OPTIONS "-w")
-endif()
-target_include_directories(dect2core PRIVATE third_party/rtl_433/include)
 # libacars (szpajder/libacars, MIT, third_party/libacars): the asn1c tables, runtime and text formatter of the FANS-1/A CPDLC messages, see THIRD_PARTY.md
 file(GLOB ONAIR_LA_SRC CONFIGURE_DEPENDS third_party/libacars/libacars/*.c third_party/libacars/libacars/asn1/*.c)
 target_sources(dect2core PRIVATE ${ONAIR_LA_SRC})
@@ -4244,17 +4236,9 @@ if(DECT2_BUILD_TESTS)
   if(TEST hfdig_ft8)   # takes about 30 s; ends itself after 3 min (a HamDRM search loop once never returned at 384 ksps, #776)
     set_tests_properties(hfdig_ft8 PROPERTIES TIMEOUT 300)
   endif()
-  foreach(t test_sensors_families test_sensors_vectors test_sensors_views test_sensors_dev22 test_sensors_iq_compare)   # read the repository's test tables
+  foreach(t test_sensors_families test_sensors_vectors test_sensors_views test_sensors_dev22 test_sensors_iq_sweep)   # read the repository's test tables
     if(TARGET ${t})
       target_compile_definitions(${t} PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
-    endif()
-  endforeach()
-  if(TARGET test_sensors_iq_compare)   # runs the previous receive path too (tests/sensors/old_rx.h)
-    target_include_directories(test_sensors_iq_compare PRIVATE third_party/rtl_433/include)
-  endif()
-  foreach(n 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34)   # they run the previous library too (tests/sensors/old_decode.h)
-    if(TARGET test_sensors_dev${n}_compare)
-      target_include_directories(test_sensors_dev${n}_compare PRIVATE third_party/rtl_433/include)
     endif()
   endforeach()
   if(TARGET test_ham_sstveditor)   # reads a bundled font from the source tree

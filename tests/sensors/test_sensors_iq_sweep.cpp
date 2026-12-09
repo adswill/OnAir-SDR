@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The previous and the engine's receive path on the same IQ. The signals are the pulse trains of real recordings (tests/sensors/families.txt)
+// The receive path on simulated IQ. The signals are the pulse trains of real recordings (tests/sensors/families.txt)
 // rebuilt as IQ with carrier offset, clock error, noise and low level: simulated signals, not an over-the-air test.
-// Per family, the engine must decode at least as many of them as the previous path.
+// Every family must decode at zero noise, and the total over all conditions must not fall below the measured floor.
 #include "dect2/sensors/sensors_rx.h"
 #include "dect2/sensors/sensors_tel.h"
 #include "dect2/common/mathconst.h"
-#include "dect2/sensors/subghz_pulse.h"
-#include "old_rx.h"
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -76,29 +74,6 @@ static bool engineDecodes(const std::vector<cf32>& x, double rate, const std::st
     return false;
 }
 
-// what both detectors cut out of one signal (printed for the cases where the engine decodes less)
-static void diagnose(const Entry& e, const std::vector<cf32>& x, double rate) {
-    std::vector<std::string> d;
-    oldlib::receive(x, (uint32_t)rate, &d);
-    for (const auto& l : d) printf("    %s\n", l.c_str());
-    subghz::Frontend fe;
-    fe.setLevels(0, -12.1442f, 9);
-    fe.setFskMode(subghz::FskMode::Classic);
-    auto sink = [&](const subghz::Package& p) {
-        std::string t = std::string(p.fsk ? "new FSK" : "new OOK") + " package: " + std::to_string(p.pulse.size()) + " pulses, tones " + std::to_string(p.tone1) + "/" + std::to_string(p.tone2) + ":";
-        for (size_t i = 0; i < p.pulse.size() && i < 8; i++) t += " " + std::to_string(p.pulse[i]) + "/" + std::to_string(p.gap[i]);
-        printf("    %s\n", t.c_str());
-    };
-    std::vector<uint8_t> u8;
-    for (const auto& v : x) {
-        u8.push_back((uint8_t)std::min(255.f, std::max(0.f, std::floor(v.real() * 127.5f + 128.f))));
-        u8.push_back((uint8_t)std::min(255.f, std::max(0.f, std::floor(v.imag() * 127.5f + 128.f))));
-    }
-    for (size_t o = 0; o < u8.size() / 2; o += 32768) fe.process(u8.data() + 2 * o, std::min<size_t>(32768, u8.size() / 2 - o), (uint32_t)rate, sink);
-    fe.flush(sink);
-    (void)e;
-}
-
 struct Cond { const char* name; double offsetHz, scale, cnDb; float amp; };   // cnDb: carrier to noise in the sample bandwidth, 99 = none
 
 int main() {
@@ -110,8 +85,8 @@ int main() {
         {"cn14", 0, 1.0, 14, 0.5f},         {"cn10", 0, 1.0, 10, 0.5f},          {"cn7", 0, 1.0, 7, 0.5f},            {"cn4", 0, 1.0, 4, 0.5f},
         {"weak.3", 0, 1.0, 30, 0.3f},       {"weak.2", 0, 1.0, 25, 0.2f},        {"weak.12", 0, 1.0, 20, 0.12f},      {"weak+off", 40000, 1.02, 14, 0.2f},
     };
-    std::map<std::string, int> famOld, famNew, famRuns;
-    std::map<std::string, std::pair<int, int>> byCond;
+    std::map<std::string, int> famNew, famRuns, famClean;
+    std::map<std::string, int> byCond;
     unsigned seed = 1;
     for (const auto& e : es) {
         int minW = 1 << 30;
@@ -124,25 +99,21 @@ int main() {
                 if (e.type == "fsk") { ee.f1 += off * 0.4; ee.f2 += off * 0.4; off = 0; }   // an FSK recording carries its own tone offsets
                 const double np = c.cnDb < 99 ? c.amp * c.amp / std::pow(10.0, c.cnDb / 10.0) : 0.0;
                 const auto x = synth(ee, rate, c.scale, off, np, seed++, c.amp);
-                const bool o = oldlib::receive(x, (uint32_t)rate).count(e.model) > 0;
                 const bool n = engineDecodes(x, rate, e.model);
-                famRuns[e.fam]++; famOld[e.fam] += o; famNew[e.fam] += n;
-                byCond[c.name].first += o; byCond[c.name].second += n;
-                if (o && !n) {
-                    printf("  SHORT %s (%s) %s seed %d\n", e.model.c_str(), e.type.c_str(), c.name, s);
-                    if (!std::strcmp(c.name, "cn7") || !std::strcmp(c.name, "cn4")) diagnose(e, x, rate);
-                }
+                famRuns[e.fam]++; famNew[e.fam] += n;
+                if (!std::strcmp(c.name, "clean")) famClean[e.fam] += n;
+                byCond[c.name] += n;
             }
     }
-    int to = 0, tn = 0, tr = 0;
-    printf("decoded (previous / engine / runs)\n");
+    int tn = 0, tr = 0;
+    printf("decoded (engine / runs)\n");
     for (const auto& f : famRuns) {
-        printf("  %-24s %4d %4d %4d\n", f.first.c_str(), famOld[f.first], famNew[f.first], f.second);
-        to += famOld[f.first]; tn += famNew[f.first]; tr += f.second;
-        CHECK(famNew[f.first] >= famOld[f.first], "%s: previous %d, engine %d", f.first.c_str(), famOld[f.first], famNew[f.first]);
+        printf("  %-24s %4d %4d\n", f.first.c_str(), famNew[f.first], f.second);
+        tn += famNew[f.first]; tr += f.second;
+        CHECK(famClean[f.first] >= 1, "%s: not decoded at zero noise", f.first.c_str());
     }
-    for (const auto& c : byCond) printf("  cond %-12s %4d %4d\n", c.first.c_str(), c.second.first, c.second.second);
-    printf("  TOTAL %d %d of %d\n", to, tn, tr);
-    CHECK(to > tr / 3, "the previous path decoded only %d of %d: the comparison says nothing", to, tr);
-    return testSummary("sensors iq compare");
+    for (const auto& c : byCond) printf("  cond %-12s %4d\n", c.first.c_str(), c.second);
+    printf("  TOTAL %d of %d\n", tn, tr);
+    CHECK(tn >= 2800, "decoded only %d of %d (floor 2800)", tn, tr);
+    return testSummary("sensors iq sweep");
 }

@@ -34,7 +34,6 @@ int main() {
     const std::string modes = readFile("core/src/engine/modes.cpp");
     CHECK(has(modes, "sensorsTuning()") && has(modes, "case 243: return makeSensorsSynth") && has(modes, "case 242: return sensorsSummary"), "modes.cpp wiring");
     CHECK(has(readFile("THIRD_PARTY.md"), "rtl_433") && has(readFile("app/panels/credits_data.h"), "rtl_433"), "credits in THIRD_PARTY.md and in the app");
-    CHECK(has(readFile("third_party/rtl_433/COPYING"), "GNU GENERAL PUBLIC LICENSE"), "rtl_433 licence text kept");
     const std::string doc = readFile("docs/SENSORS-3.7.md");
     CHECK(has(doc, "does not decode \"every sensor\"") && has(doc, "rtl_433_tests") && has(doc, "2946") && has(doc, "What this does **not** show"), "the doc says what is and is not supported, with the measured numbers");
     CHECK(has(readFile("docs/MODE-NUMBERS.md"), "| Sub-GHz sensors | 241 | 243 | 242 | 201 |"), "docs/MODE-NUMBERS.md row");

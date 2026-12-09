@@ -6,9 +6,9 @@ as it is, faster inputs are averaged down towards 1 Msps; 250 kHz is enough for 
 
 ## What it is, honestly
 
-The decoders are those of [rtl_433](https://github.com/merbanan/rtl_433) (GPL-2.0-or-later, state of f35183aaf), vendored in `third_party/rtl_433` with every
-file header and its COPYING kept (credits: THIRD_PARTY.md, Settings > Credits). That is rtl_433's pulse detector (OOK / ASK by envelope, FSK by FM
-discriminator), its pulse slicers (PWM, PPM, Manchester, DMC, PCM / NRZ / RZ, PIWM, ...) and its 377 decoder entries. OnAir SDR adds the live list,
+The decoders follow those of [rtl_433](https://github.com/merbanan/rtl_433) (GPL-2.0-or-later; credits: THIRD_PARTY.md, Settings > Credits): the receiver is the
+engine in `core/src/sensors`, with a pulse detector (OOK / ASK by envelope, FSK by FM
+discriminator), pulse slicers (PWM, PPM, Manchester, DMC, PCM / NRZ / RZ, PIWM, ...) and 377 decoder entries. OnAir SDR adds the live list,
 history, exports, the unknown signal analyser, custom decoders and the mode integration. **It does not decode "every sensor"**: it decodes the
 protocols listed below, and only those; a sensor of another make shows up in "Unknown signals" at best.
 
@@ -37,7 +37,7 @@ prints). `tools/sensorstool` is the command line front end.
 | protocols (decoded models) with a test | 318 pass all their tests, 15 pass some, 20 pass none | 353 |
 
 For comparison, rtl_433 25.12 (Homebrew) on the same recordings passes 2545: the repository's recordings are newer than that release. The pulse detector
-runs in rtl_433's "classic" FSK mode: with the "auto" mode of the vendored version only 2147 recordings passed (rtl_433's `-Y classic`).
+runs in rtl_433's "classic" FSK mode: with the "auto" mode only 2147 recordings passed (rtl_433's `-Y classic`).
 
 Not passing at all (models): ADLM FPRF, AradMsMeter-Dialog3G, BMW-GEN5, Blueline-PowerCost, Curv, DY-SQ100B-WaterLeak-EV1527, Doorbell-Generic-B01M1KB4UM,
 EN2058, Fanimation-Fan, Flowis, Hanwell-ML4000, Hosmart-HS002, JNStar-Beam, LandisGyr-GS, Lynx-Doorbell, Mercator, Olympia-9571, Swann-Doorbell,
