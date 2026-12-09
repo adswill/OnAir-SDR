@@ -16,6 +16,9 @@ constexpr double kHoldLost = 3.0;      // the shown receiver may be unlocked thi
 constexpr double kNeedLocked = 0.0;    // picked on the first CRC-good superframe (the receiver reports locked only after one); the hysteresis is for switching away
 constexpr double kBetterFor = 3.0;     // another receiver must be clearly better for this long to take over
 constexpr float kBetterDb = 3.f;
+constexpr double kSteadyFor = 2.0;     // the picked receiver has been locked this long without a break: the others stop being fed
+constexpr double kProbePeriod = 10.0;  // ... except for a probe window once in this many seconds of stream,
+constexpr double kProbeLen = 4.0;      // this long (a superframe is 2.4 s: a better receiver needs one whole frame to lock, then kBetterFor)
 const ProfileId kProfiles[] = {ProfileId::Layered2x24, ProfileId::Strong2x32, ProfileId::Stereo1x72, ProfileId::Narrow1x32, ProfileId::Narrow1x16,
                            ProfileId::Audio1x12, ProfileId::Audio1x8, ProfileId::Audio1x6, ProfileId::Audio1x4, ProfileId::Audio1x2};
 constexpr int kMusic = 10;
@@ -26,7 +29,7 @@ struct AutoReceiver::Impl {
     std::unique_ptr<dect2::KaalDecoder> voice;
     std::unique_ptr<KaalmRx> music[kMusic];
     dect2::KaalDecoderStatus voiceSt;
-    double inRate = 250000, lockedFor[kMusic + 1] = {}, lostFor = 0, betterFor = 0;
+    double inRate = 250000, lockedFor[kMusic + 1] = {}, lostFor = 0, betterFor = 0, streamSec = 0;
     int active = -1, betterIdx = -1, slot = 0;    // 0 = voice, 1.. = music
     float volume = 0.8f;
     bool muted = false, silent = false, rec = false;
@@ -82,19 +85,40 @@ void AutoReceiver::reset() {
 
 void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     Impl& m = *p_;
-    m.voice->feed(iq, n);
-    for (auto& k : m.music) k->feed(iq, n);
+    // Steady state: the picked receiver is locked and the stream carries one signal, so the others (an OFDM acquisition search each, and the voice
+    // decoder's sweep) only burn CPU. They are fed again in a short probe window every kProbePeriod, and at once when the lock is lost or the radio retunes.
+    bool steady;
+    int act;
+    {
+        std::lock_guard<std::mutex> lk(m.mu);
+        act = m.active;
+        steady = act >= 0 && m.lostFor == 0 && m.lockedFor[act] >= kSteadyFor && std::fmod(m.streamSec, kProbePeriod) >= kProbeLen;
+    }
+    if (!steady || act == 0) m.voice->feed(iq, n);
+    for (int i = 0; i < kMusic; i++)
+        if (!steady || act == i + 1) m.music[i]->feed(iq, n);
     std::lock_guard<std::mutex> lk(m.mu);
     const double dt = (double)n / m.inRate;
-    dect2::KaalDecoderStatus vs;
-    if (m.voice->status(vs)) m.voiceSt = vs;
-    std::vector<Cand> c((size_t)kMusic + 1);
-    c[0].locked = m.voiceSt.state == 2; c[0].snr = m.voiceSt.snrDb;
-    for (int i = 0; i < kMusic; i++) { float s = 0; c[(size_t)i + 1].locked = m.music[i]->lockInfo(s); c[(size_t)i + 1].snr = s; }
-    for (size_t i = 0; i < c.size(); i++) { m.lockedFor[i] = c[i].locked ? m.lockedFor[i] + dt : 0; c[i].lockedFor = m.lockedFor[i]; }
-    m.lostFor = m.active >= 0 && !c[(size_t)m.active].locked ? m.lostFor + dt : 0;
-    const int pick = choose(m.active, c, m.lostFor, m.betterFor, m.betterIdx, dt);
-    if (pick != m.active) { m.active = pick; m.lostFor = 0; m.applyAudio(); }
+    m.streamSec += dt;
+    if (steady) {   // only the picked receiver ran: its lock time and the view still advance, the switching rule has nothing new to compare
+        dect2::KaalDecoderStatus vs;
+        if (act == 0 && m.voice->status(vs)) m.voiceSt = vs;
+        float s = 0;
+        const bool locked = act == 0 ? m.voiceSt.state == 2 : m.music[act - 1]->lockInfo(s);
+        m.lockedFor[act] = locked ? m.lockedFor[act] + dt : 0;
+        m.lostFor = locked ? 0 : m.lostFor + dt;
+    }
+    if (!steady) {
+        dect2::KaalDecoderStatus vs;
+        if (m.voice->status(vs)) m.voiceSt = vs;
+        std::vector<Cand> c((size_t)kMusic + 1);
+        c[0].locked = m.voiceSt.state == 2; c[0].snr = m.voiceSt.snrDb;
+        for (int i = 0; i < kMusic; i++) { float s = 0; c[(size_t)i + 1].locked = m.music[i]->lockInfo(s); c[(size_t)i + 1].snr = s; }
+        for (size_t i = 0; i < c.size(); i++) { m.lockedFor[i] = c[i].locked ? m.lockedFor[i] + dt : 0; c[i].lockedFor = m.lockedFor[i]; }
+        m.lostFor = m.active >= 0 && !c[(size_t)m.active].locked ? m.lostFor + dt : 0;
+        const int pick = choose(m.active, c, m.lostFor, m.betterFor, m.betterIdx, dt);
+        if (pick != m.active) { m.active = pick; m.lostFor = 0; m.applyAudio(); }
+    }
     AutoView v;
     if (m.active > 0 && m.lostFor <= kHoldLost) {
         const KaalmRxView k = m.music[m.active - 1]->view();
