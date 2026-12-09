@@ -254,6 +254,20 @@ static void testHunter(std::mt19937& rng) {
     for (uint8_t s : ccsdsConcatEncode(d, p)) h.push(s ? -1.f : 1.f);
     CHECK(hits == 1 && !h.busy(), "differential, inverted: %d", hits);
 
+    // a sync marker with no frame behind it, as noise can give, must not hide the frame that follows inside its block
+    {
+        const Bytes lone = {0x1A, 0xCF, 0xFC, 0x1D, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A};
+        std::vector<uint8_t> bits;
+        for (uint8_t b : lone)
+            for (int k = 7; k >= 0; k--) bits.push_back((b >> k) & 1);
+        for (size_t i = 1; i < bits.size(); i++) bits[i] ^= bits[i - 1];
+        h.reset();
+        hits = 0;
+        for (uint8_t s : convEncode(bits, p.conv)) h.push(s ? 1.f : -1.f);
+        for (uint8_t s : ccsdsConcatEncode(d, p)) h.push(s ? 1.f : -1.f);
+        CHECK(hits == 1, "marker ahead of the frame: %d", hits);
+    }
+
     // nothing out of noise
     MoreHunter quiet;
     int false_ = 0;
