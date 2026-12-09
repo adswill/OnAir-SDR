@@ -6,6 +6,7 @@
 #include "file_dialog.h"
 #include "kaalm_tx.h"
 #include "kaalm_tx_settings.h"
+#include "live_audio_source.h"
 #include "dect2/common/incognito.h"
 #include "imgui.h"
 #include <algorithm>
@@ -18,6 +19,9 @@
 namespace kaalapp {
 
 void drawKaalmTx(AppState& s);
+LiveAudioSource& liveInput();      // live_audio_ui.cpp
+void drawLiveInput(AppState& s);
+std::string liveInputDevice();
 
 namespace {
 
@@ -26,6 +30,7 @@ struct Panel {
     KaalmTxController ctl;
     std::string msg, saved;
     bool loaded = false;
+    int src[2] = {0, 0};    // per slot: 0 File, 1 Live input
 };
 
 std::string path() { return configDir() + "/kaalm_tx.txt"; }
@@ -72,11 +77,26 @@ void drawKaalmTx(AppState& s) {
         else ImGui::TextUnformatted("Slot A");
         if (i == 0 || k.slotB) {
             KaalmSlotSettings& sl = k.slot[i];
+            if (i == 1 && P.src[0] == 1) P.src[1] = 0;   // one live input: slot A has it
+            ImGui::SetNextItemWidth(160);
+            if (ImGui::BeginCombo("Source", P.src[i] ? "Live input" : "File")) {
+                if (ImGui::Selectable("File", P.src[i] == 0)) P.src[i] = 0;
+                ImGui::BeginDisabled(i == 1 && P.src[0] == 1);
+                if (ImGui::Selectable("Live input", P.src[i] == 1)) P.src[i] = 1;
+                ImGui::EndDisabled();
+                ImGui::EndCombo();
+            }
+            if (P.src[i] == 1) {
+                ImGui::EndDisabled();   // the live widget has its own Start/Stop and works while transmitting
+                drawLiveInput(s);
+                ImGui::BeginDisabled(run);
+            } else {
             if (ImGui::Button("Choose audio file...")) { const std::string f = pickAudioFile(); if (!f.empty()) sl.file = f; }
             ImGui::SameLine();
             const size_t cut = sl.file.find_last_of("/\\");
             ImGui::TextUnformatted(sl.file.empty() ? "no file chosen" : sl.file.substr(cut == std::string::npos ? 0 : cut + 1).c_str());
             inputStr("Path", sl.file, 500, 420);
+            }
             inputStr("Station name", sl.name, 16, 200);
             ImGui::SameLine();
             inputStr("Callsign", sl.callsign, 12, 140);
@@ -116,7 +136,14 @@ void drawKaalmTx(AppState& s) {
             for (int i = 0; i < 2 && P.msg.empty(); i++) {
                 c.slot[i].name = k.slot[i].name;
                 c.slot[i].callsign = k.slot[i].callsign;
-                if (k.slot[i].file.empty() || (i == 1 && !k.slotB)) continue;
+                if (i == 1 && !k.slotB) continue;
+                if (P.src[i] == 1) {
+                    LiveAudioSource& lv = liveInput();
+                    if (!lv.capturing() && !s.mute && !lv.startCapture(liveInputDevice(), err)) { P.msg = "live input: " + err; break; }
+                    c.slot[i].source = std::shared_ptr<IAudioSource>(&lv, [](IAudioSource*) {});   // the shared input outlives the run
+                    continue;
+                }
+                if (k.slot[i].file.empty()) continue;
                 if (s.mute) { P.msg = "the audio files are off (--mute)"; break; }
                 auto f = std::make_shared<FileAudioSource>();
                 if (!f->open(k.slot[i].file, err)) { P.msg = "slot " + std::string(i ? "B: " : "A: ") + err; break; }
