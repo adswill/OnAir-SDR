@@ -112,7 +112,7 @@ int main() {
                v.slotInfo.size() > 0 ? v.slotInfo[0].name.c_str() : "", v.slotInfo.size() > 1 ? v.slotInfo[1].name.c_str() : "", v.stationName.c_str(), v.callsign.c_str(),
                v.nowPlaying.c_str(), (unsigned long long)v.superframes, (unsigned long long)v.lostSuperframes, (unsigned long long)v.groupsConcealed, (double)v.cpu);
         CHECK(v.locked, "pass %d: locked", pass);
-        CHECK(v.profileText == "2 x 24 kbit/s, 20 kHz", "pass %d: profile text '%s'", pass, v.profileText.c_str());
+        CHECK(v.profileText == "2 x 24 kbit/s, 18.75 kHz wide, 48 kHz rate", "pass %d: profile text '%s'", pass, v.profileText.c_str());
         CHECK(std::fabs(v.bandwidthHz - 18750) < 1, "pass %d: bandwidth %.0f", pass, v.bandwidthHz);
         CHECK(v.slots == 2 && v.selected == slot, "pass %d: slot %d of %d", pass, v.selected, v.slots);
         CHECK(v.slotInfo.size() == 2 && v.slotInfo[0].name == "Alpha FM", "pass %d: slot A name '%s'", pass, v.slotInfo.empty() ? "" : v.slotInfo[0].name.c_str());
