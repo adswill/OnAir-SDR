@@ -3,6 +3,7 @@
 
 // onair-kaal KAAL-M transmit controller: every profile for a few seconds from a sine source (WAV output and a stand-in sink), speed margin,
 // output format, a WAV round trip through KaalmReceiver, and the settings file round trip. No GUI, no sound, no network.
+#include <atomic>
 #include "kaalm_tx.h"
 #include "kaalm_tx_settings.h"
 #include "dect2/kaalm/receiver.h"
@@ -108,6 +109,19 @@ int main() {
             CHECK(std::fabs(ctl.seconds() - 4.8) < 0.01);
             CHECK(ctl.underruns() == 0 && ctl.lastError().empty());
         }
+    }
+    {   // the name and the now-playing text are asked once per segment (they follow the current track)
+        std::atomic<int> names{0}, nows{0};
+        KaalmTxConfig c;
+        c.slot[0].source = std::make_shared<SineSource>(440, 48000, 2);
+        c.slot[0].nameFn = [&] { names++; return std::string("Track"); };
+        c.nowPlayingFn = [&] { nows++; return std::string("Song"); };
+        c.toWav = true; c.wavPath = dir + "/kaalm_tx_fn.wav"; c.seconds = 9.6; c.segmentSuperframes = 2;
+        KaalmTxController ctl;
+        std::string err;
+        CHECK(ctl.start(c, err));
+        CHECK(wait(ctl));
+        CHECK(names.load() >= 2 && names.load() == nows.load());
     }
     {   // refusals in plain words
         KaalmTxController ctl;

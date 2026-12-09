@@ -174,13 +174,15 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             for (int i = 0; i < prof.slots; i++) {
                 dect2::kaalm::SlotInput in;
                 in.channels = ch;
-                in.name = c.slot[i].name;
                 in.callsign = c.slot[i].callsign;
                 if (c.slot[i].source && (i == 0 || c.slotB)) in.pcm = pull(*c.slot[i].source, frames, ch);
                 else in.pcm.assign(frames * ch, 0.f);
+                in.name = c.slot[i].nameFn ? c.slot[i].nameFn() : c.slot[i].name;   // after the pull: the track that fills the segment
                 g.setSlot(i, in);
             }
-            g.setMetadata(c.meta);
+            dect2::kaalm::StationMetadata meta = c.meta;
+            if (c.nowPlayingFn) meta.nowPlaying = c.nowPlayingFn();
+            g.setMetadata(meta);
             g.setUtcStart(utc0 + (uint32_t)elapsed);
             { std::lock_guard<std::mutex> l(mu_); g.setPictures(pics_); }
             Segment seg;

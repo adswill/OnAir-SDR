@@ -47,11 +47,12 @@ void addTracks(SlotConfig& c, const std::vector<std::string>& add) {
     for (const auto& p : add) if (c.tracks.size() < kMaxTracks) c.tracks.push_back(p);
 }
 
-void drawSlot(AppState& s, int idx) {
-    SlotConfig& c = s.settings.slots[idx];
-    static MissingCache cache[kSlotCount];
-    static int sel[kSlotCount] = {-1, -1};
-    static std::string note[kSlotCount];
+// idx keys the per-box state (selection, missing-file cache, note): 0..1 the old KAAL slots, 2..3 the KAAL-M slots. live: the status of the playing
+// song list of this box, or null when it is not playing.
+void drawSlot(SlotConfig& c, int idx, const PlaylistStatus* live) {
+    static MissingCache cache[2 * kSlotCount];
+    static int sel[2 * kSlotCount] = {-1, -1, -1, -1};
+    static std::string note[2 * kSlotCount];
     bool changed = false;
     ImGui::PushID(idx);
 
@@ -103,8 +104,7 @@ void drawSlot(AppState& s, int idx) {
     ImGui::EndDisabled();
 
     cache[idx].refresh(c.tracks, changed);
-    const PlaylistStatus st = s.tx.playlistStatus();
-    const bool live = s.tx.playlistActive() && idx == 0;
+    const PlaylistStatus st = live ? *live : PlaylistStatus();
     const float rows = 7.f;
     if (ImGui::BeginTable("songs", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersOuter | ImGuiTableFlags_SizingFixedFit, ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * rows))) {
         ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 26);
@@ -148,17 +148,21 @@ void drawSlot(AppState& s, int idx) {
 }  // namespace
 
 void drawSlotEditor(AppState& s) {
+    const PlaylistStatus st = s.tx.playlistStatus();
+    const bool live = s.tx.playlistActive();
     ImGui::SeparatorText("Slot A: today's KAAL");
-    drawSlot(s, 0);
+    drawSlot(s.settings.slots[0], 0, live ? &st : nullptr);
     if (kSlotBAvailable) {
         ImGui::SeparatorText("Slot B");
-        drawSlot(s, 1);
+        drawSlot(s.settings.slots[1], 1, nullptr);
     } else {
         ImGui::BeginDisabled();
         ImGui::TextUnformatted("Slot B: switched on when the KAAL-M engine has two slots");
         ImGui::EndDisabled();
     }
 }
+
+void drawSlotBox(SlotConfig& c, int idx, const PlaylistStatus* live) { drawSlot(c, 2 + idx, live); }
 
 void drawSlotTransport(AppState& s) {
     SlotConfig& c = s.settings.slots[0];

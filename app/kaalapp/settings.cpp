@@ -57,6 +57,7 @@ void Settings::sanitize() {
     link.sampleRateHz = clampv(std::isfinite(link.sampleRateHz) ? link.sampleRateHz : 48000.0, 48000.0, 20e6);
     uiScalePercent = clampv(uiScalePercent, 75, 200);
     for (SlotConfig& sc : slots) sc.sanitize();
+    for (SlotConfig& sc : kaalmSlots) sc.sanitize();
     rx.directSampling = clampv(rx.directSampling, 0, 2);
     rx.upconverterMhz = clampv(std::isfinite(rx.upconverterMhz) ? rx.upconverterMhz : 0.0, 0.0, 1700.0);
 }
@@ -77,9 +78,9 @@ std::string Settings::text() const {
       << "\naudiofile=" << flat(t.audioFile) << "\ntone=" << t.toneHz << "\nmicgain=" << t.micGain << "\nlevel=" << t.level
       << "\nhost=" << flat(link.host) << "\nport=" << link.port << "\nrate=" << link.sampleRateHz << "\nuiscale=" << uiScalePercent
       << "\nrxds=" << rx.directSampling << "\nrxupconv=" << rx.upconverterMhz << "\n";
-    for (int i = 0; i < kSlotCount; i++) {
-        const SlotConfig& sc = slots[i];
-        const std::string p = std::string("slot") + (char)('a' + i) + ".";
+    for (int g = 0; g < 2; g++) for (int i = 0; i < kSlotCount; i++) {
+        const SlotConfig& sc = (g ? kaalmSlots : slots)[i];
+        const std::string p = std::string(g ? "kaalm" : "slot") + (char)('a' + i) + ".";
         o << p << "name=" << flat(sc.serviceName) << "\n" << p << "usefile=" << (int)sc.useFileName << "\n" << p << "callsign=" << flat(sc.callsign) << "\n"
           << p << "shuffle=" << (int)sc.shuffle << "\n" << p << "repeat=" << (int)sc.repeat << "\n" << p << "seed=" << sc.seed << "\n"
           << p << "count=" << sc.tracks.size() << "\n";
@@ -118,9 +119,9 @@ Settings Settings::parse(const std::string& src) {
     d = t.level; num("level", d); t.level = (float)d;
     str("host", s.link.host); whole("port", s.link.port); num("rate", s.link.sampleRateHz); whole("uiscale", s.uiScalePercent);
     whole("rxds", s.rx.directSampling); num("rxupconv", s.rx.upconverterMhz);
-    for (int i = 0; i < kSlotCount; i++) {
-        SlotConfig& sc = s.slots[i];
-        const std::string p = std::string("slot") + (char)('a' + i) + ".";
+    for (int g = 0; g < 2; g++) for (int i = 0; i < kSlotCount; i++) {
+        SlotConfig& sc = (g ? s.kaalmSlots : s.slots)[i];
+        const std::string p = std::string(g ? "kaalm" : "slot") + (char)('a' + i) + ".";
         str((p + "name").c_str(), sc.serviceName); str((p + "callsign").c_str(), sc.callsign);
         flag((p + "usefile").c_str(), sc.useFileName); flag((p + "shuffle").c_str(), sc.shuffle);
         int rp = (int)sc.repeat; whole((p + "repeat").c_str(), rp); sc.repeat = rp >= 0 && rp <= 2 ? (RepeatMode)rp : RepeatMode::List;

@@ -36,6 +36,12 @@ int main() {
         const Settings b = Settings::parse(s.text());
         CHECK(b.text() == s.text());
         CHECK(b.tx.audioFile == "/tmp/a b.wav" && b.link.port == 7400 && b.tx.frame == 3 && !b.tx.beacon);
+        Settings m;   // the KAAL-M slots are kept apart from today's KAAL slots
+        m.kaalmSlots[1].serviceName = "Jazz"; m.kaalmSlots[1].useFileName = true; m.kaalmSlots[1].tracks = {"/m/a.mp3", "/m/b.flac"};
+        m.slots[1].serviceName = "Old";
+        const Settings mb = Settings::parse(m.text());
+        CHECK(mb.kaalmSlots[1].serviceName == "Jazz" && mb.kaalmSlots[1].useFileName && mb.kaalmSlots[1].tracks.size() == 2);
+        CHECK(mb.slots[1].serviceName == "Old" && mb.slots[1].tracks.empty() && mb.kaalmSlots[0].tracks.empty());
         const Settings c = Settings::parse("port=abc\nnonsense\nfoo=1\nbitrate=32\r\n");
         CHECK(c.link.port == 7355 && c.tx.bitrate == 32);
     }

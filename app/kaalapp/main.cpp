@@ -48,6 +48,7 @@ int main(int argc, char** argv) {
     kaalapp::setupStyle(io);
     ImGui_ImplGlfw_InitForOther(window, true);
     rxPanelSetBackend(gfxb);
+    app.backend = gfxb;
     kaalapp::loadSettings(app);
     if (send && !(app.mute && app.settings.tx.audioSrc == 0)) app.tx.start(app.settings, app.message);
     int frame = 0;

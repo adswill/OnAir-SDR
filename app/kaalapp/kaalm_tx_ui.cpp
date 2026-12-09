@@ -5,6 +5,9 @@
 #include "app_state.h"
 #include "file_dialog.h"
 #include "kaalm_tx.h"
+#include "picture_ui.h"
+#include "playlist_source.h"
+#include "slot_ui.h"
 #include "kaalm_tx_settings.h"
 #include "dect2/common/incognito.h"
 #include "imgui.h"
@@ -24,6 +27,8 @@ namespace {
 struct Panel {
     KaalmTxSettings set;
     KaalmTxController ctl;
+    PictureSet pics;
+    std::shared_ptr<PlaylistSource> pl[2];   // the song lists of the run in progress (kept for Previous / Skip and the track display)
     std::string msg, saved;
     bool loaded = false;
 };
@@ -49,6 +54,8 @@ void drawKaalmTx(AppState& s) {
         std::ifstream f(path());
         if (f) { std::ostringstream b; b << f.rdbuf(); k = KaalmTxSettings::parse(b.str()); }
         P.saved = k.text();
+        for (int i = 0; i < 2; i++)   // a single file chosen before the song lists existed becomes a one-song list
+            if (!k.slot[i].file.empty() && s.settings.kaalmSlots[i].tracks.empty()) { s.settings.kaalmSlots[i].tracks.push_back(k.slot[i].file); k.slot[i].file.clear(); }
     }
     const bool run = P.ctl.running();
     const auto& infos = kaalmProfileInfos();
@@ -71,19 +78,29 @@ void drawKaalmTx(AppState& s) {
         if (i == 1) ImGui::Checkbox("Slot B on", &k.slotB);
         else ImGui::TextUnformatted("Slot A");
         if (i == 0 || k.slotB) {
-            KaalmSlotSettings& sl = k.slot[i];
-            if (ImGui::Button("Choose audio file...")) { const std::string f = pickAudioFile(); if (!f.empty()) sl.file = f; }
-            ImGui::SameLine();
-            const size_t cut = sl.file.find_last_of("/\\");
-            ImGui::TextUnformatted(sl.file.empty() ? "no file chosen" : sl.file.substr(cut == std::string::npos ? 0 : cut + 1).c_str());
-            inputStr("Path", sl.file, 500, 420);
-            inputStr("Station name", sl.name, 16, 200);
-            ImGui::SameLine();
-            inputStr("Callsign", sl.callsign, 12, 140);
+            PlaylistStatus st;
+            const bool live = run && P.pl[i];
+            if (live) st = P.pl[i]->status();
+            SlotConfig& sc = s.settings.kaalmSlots[i];
+            if (live) sc.nowPlaying = nowPlayingFor(st.cur.path, st.cur.title); else sc.nowPlaying.clear();
+            drawSlotBox(sc, i, live ? &st : nullptr);
+            if (live) {
+                ImGui::EndDisabled();   // the transport works while sending
+                if (ImGui::Button("Previous")) P.pl[i]->previous();
+                ImGui::SameLine();
+                if (ImGui::Button("Skip")) P.pl[i]->skip();
+                ImGui::SameLine();
+                ImGui::TextUnformatted(st.finished ? "the list has ended" : st.cur.label.c_str());
+                ImGui::BeginDisabled(true);
+            }
         }
         ImGui::PopID();
     }
     ImGui::Separator();
+    if (ImGui::CollapsingHeader("Station pictures", ImGuiTreeNodeFlags_DefaultOpen))
+        if (drawPictureEditor(P.pics, s.backend, 2000)) P.ctl.setPictures(P.pics.jpegs());   // takes effect at the next segment, also while sending
+    ImGui::Separator();
+    ImGui::TextDisabled("Now playing follows slot A's song; this text is used when slot A has no song list.");
     inputStr("Now playing", k.nowPlaying, 64, 420);
     inputStr("Country", k.country, 2, 40);
     ImGui::SameLine();
@@ -114,17 +131,22 @@ void drawKaalmTx(AppState& s) {
             c.profile = (dect2::kaalm::ProfileId)k.profile;
             std::string err;
             for (int i = 0; i < 2 && P.msg.empty(); i++) {
-                c.slot[i].name = k.slot[i].name;
-                c.slot[i].callsign = k.slot[i].callsign;
-                if (k.slot[i].file.empty() || (i == 1 && !k.slotB)) continue;
+                P.pl[i].reset();
+                const SlotConfig sc = s.settings.kaalmSlots[i];
+                c.slot[i].name = sc.serviceName;
+                c.slot[i].callsign = sc.callsign;
+                if (sc.tracks.empty() || (i == 1 && !k.slotB)) continue;
                 if (s.mute) { P.msg = "the audio files are off (--mute)"; break; }
-                auto f = std::make_shared<FileAudioSource>();
-                if (!f->open(k.slot[i].file, err)) { P.msg = "slot " + std::string(i ? "B: " : "A: ") + err; break; }
-                c.slot[i].source = f;
+                auto pl = std::make_shared<PlaylistSource>(sc);
+                pl->pull(nullptr, 0);   // opens the first track now: the name and the now-playing text start right
+                P.pl[i] = pl;
+                c.slot[i].source = pl;
+                c.slot[i].nameFn = [pl, sc] { const PlaylistStatus st = pl->status(); return serviceNameFor(sc, st.cur.path, st.cur.title); };   // follows the track when 'Use the file name' is ticked
+                if (i == 0) c.nowPlayingFn = [pl] { const PlaylistStatus st = pl->status(); return nowPlayingFor(st.cur.path, st.cur.title); };
             }
             c.slotB = k.slotB;
-            c.meta.stationName = k.slot[0].name;
-            c.meta.callsign = k.slot[0].callsign;
+            c.meta.stationName = P.pl[0] ? c.slot[0].nameFn() : c.slot[0].name;
+            c.meta.callsign = c.slot[0].callsign;
             c.meta.nowPlaying = k.nowPlaying;
             c.meta.bio = k.bioSent();
             c.meta.country = k.country;
@@ -135,7 +157,8 @@ void drawKaalmTx(AppState& s) {
             c.seconds = k.toWav ? k.wavSeconds : 0;
             c.net = s.settings.link.net();
             c.sampleRateHz = s.settings.link.sampleRateHz;
-            if (P.msg.empty()) P.ctl.start(c, P.msg);
+            if (P.msg.empty()) P.ctl.setPictures(P.pics.jpegs());   // before the first segment is made
+            if (!P.msg.empty() || !P.ctl.start(c, P.msg)) for (auto& p : P.pl) p.reset();
         }
     } else if (ImGui::Button("Stop KAAL-M")) P.ctl.stop();
     ImGui::SameLine();

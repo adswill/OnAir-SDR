@@ -4,6 +4,7 @@
 // onair-kaal: the song-list audio source of a slot. Decodes the tracks one after the other (FFmpeg, resampled to 48 kHz stereo like the single-file
 // source) and joins them without a gap: the first frames of the next track follow the last frame of the one before inside the same block.
 #pragma once
+#include "audio_source.h"
 #include "playlist.h"
 #include <atomic>
 #include <memory>
@@ -42,11 +43,14 @@ private:
 
 std::string readTitleTag(const std::string& path);   // the title tag, "" when none or unreadable
 
-class PlaylistSource {
+class PlaylistSource : public IAudioSource {
 public:
     explicit PlaylistSource(const SlotConfig& c, int rate = 48000);
     // Always n frames of interleaved stereo (zeros once finished). Called from the transmit thread only.
     int pull(float* stereo, int n);
+    size_t read(float* interleaved, size_t frames) override { return (size_t)pull(interleaved, (int)frames); }
+    int sampleRate() const override { return rate_; }
+    int channels() const override { return 2; }
     void skip() { skipReq_ = true; }
     void previous() { prevReq_ = true; }
     PlaylistStatus status() const;
