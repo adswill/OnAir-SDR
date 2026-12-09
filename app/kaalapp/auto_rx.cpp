@@ -44,10 +44,6 @@ constexpr double kDropAfter = 30.0;    // a width-variant receiver that is not a
 constexpr double kFreezeAfter = 5.0;   // the shown receiver has held its lock this long: the variant receivers are not needed
 }  // namespace
 
-<<<<<<< HEAD
-// The music receivers: the ten old profiles run all the time (unchanged); the width variants get a receiver only while the detector names them
-// as candidates (cyclic-prefix peak at their sample-rate class plus a matching occupied width), so 26 variants never run in parallel.
-=======
 // Runs the voice decoder's feed() on its own thread in async mode (its frequency sweep takes ~100 ms): the blocks are queued in order, flush() waits for them.
 struct VoiceWorker {
     std::mutex m;
@@ -81,11 +77,12 @@ struct VoiceWorker {
     ~VoiceWorker() { join(); }
 };
 
->>>>>>> pub/kaalapp-perf2
+// The music receivers: the ten old profiles run all the time (unchanged); the width variants get a receiver only while the detector names them
+// as candidates (cyclic-prefix peak at their sample-rate class plus a matching occupied width), so 26 variants never run in parallel.
 struct AutoReceiver::Impl {
     mutable std::mutex mu;
     VoiceWorker vw;
-    bool async = false;
+    bool async = false, asyncWanted = false;
     std::unique_ptr<dect2::KaalDecoder> voice;
     struct Music { ProfileId id; bool variant = false; std::unique_ptr<KaalmRx> rx; double idleFor = 0; };
     std::vector<Music> music;               // legacy first, then every width variant (receiver null while not a candidate)
@@ -221,16 +218,10 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         act = m.active;
         steady = act >= 0 && m.lostFor == 0 && m.lockedFor[(size_t)act] >= kSteadyFor && std::fmod(m.streamSec, kProbePeriod) >= kProbeLen;
     }
-<<<<<<< HEAD
-    if (!steady || act == 0) m.voice->feed(iq, n);
+    if (!steady || act == 0) { if (m.async) m.vw.push(iq, n); else m.voice->feed(iq, n); }
     m.det.feed(iq, n);
     for (size_t i = 0; i < m.music.size(); i++)
         if (m.music[i].rx && (!steady || act == (int)i + 1)) m.music[i].rx->feed(iq, n);
-=======
-    if (!steady || act == 0) { if (m.async) m.vw.push(iq, n); else m.voice->feed(iq, n); }
-    for (int i = 0; i < kMusic; i++)
-        if (!steady || act == i + 1) m.music[i]->feed(iq, n);
->>>>>>> pub/kaalapp-perf2
     std::lock_guard<std::mutex> lk(m.mu);
     const double dt = (double)n / m.inRate;
     m.streamSec += dt;
@@ -262,7 +253,14 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.quality = qualityText(k);
         v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.needDb = k.needDb; v.level = k.level;
         v.selected = k.selected;
-        if (k.slots > 1) for (int i = 0; i < k.slots; i++) v.stations.push_back({k.slotInfo[(size_t)i].name, k.slotInfo[(size_t)i].controlOk});
+        if (k.slots > 1) for (int i = 0; i < k.slots; i++) {
+            const KaalmSlotView& sv = k.slotInfo[(size_t)i];
+            AutoStationTab t;
+            t.name = sv.name; t.live = sv.controlOk;
+            t.callsign = sv.callsign; t.nowPlaying = sv.nowPlaying; t.bio = sv.bio; t.guide = sv.guide;
+            if (!sv.stationName.empty()) t.name = sv.stationName;
+            v.stations.push_back(std::move(t));
+        }
         v.guide = k.guide;
         v.pictures = k.pictures; v.pictureSeq = k.pictureSeq + (uint64_t)m.active * 1000000ull;
         v.recording = k.recording; v.recordPath = k.recordPath;
@@ -349,18 +347,25 @@ double AutoReceiver::firstAudibleSec() const {
     for (auto& k : p_->music) if (k.rx) { const double t = k.rx->firstAudibleSec(); if (t >= 0 && (r < 0 || t < r)) r = t; }
     return r;
 }
-<<<<<<< HEAD
 int AutoReceiver::variantReceivers() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->variantReceivers(); }
 std::vector<dect2::kaalm::ProfileId> AutoReceiver::detectorCandidates() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->det.result().candidates; }
-=======
 void AutoReceiver::setAsync(bool on) {
     Impl& m = *p_;
-    for (auto& k : m.music) k->setAsync(on);
+    m.asyncWanted = on;
+    for (auto& k : m.music) if (k.rx) k.rx->setAsync(on);
     if (on && !m.async) { m.async = true; m.vw.start(m.voice.get(), (size_t)(12.0 * m.inRate)); }
     if (!on && m.async) { m.vw.join(); m.async = false; }
 }
-void AutoReceiver::flush() { p_->vw.flush(); for (auto& k : p_->music) k->flush(); }
->>>>>>> pub/kaalapp-perf2
+void AutoReceiver::flush() { p_->vw.flush(); for (auto& k : p_->music) if (k.rx) k.rx->flush(); }
+std::vector<AutoStationTab> channelTabs(const AutoView& v) {
+    if (v.stations.size() > 1) return v.stations;
+    AutoStationTab t;
+    t.name = !v.stationName.empty() ? v.stationName : v.callsign;
+    t.live = v.kind != AutoKind::Searching;
+    t.callsign = v.callsign; t.nowPlaying = v.nowPlaying; t.bio = v.bio; t.guide = v.guide;
+    return {t};
+}
+
 AutoView AutoReceiver::view() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->last; }
 
 }  // namespace kaalapp

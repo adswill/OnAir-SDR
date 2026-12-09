@@ -11,6 +11,7 @@
 #include "kaalm_rx_ui.h"
 #include "rx_view.h"
 #include "multi_rx.h"
+#include "overview_ui.h"
 #include "shared_audio.h"
 #include "stations_ui.h"
 #include "../ui/freq_digits.h"
@@ -118,7 +119,7 @@ void poll(Rx& r, kaalapp::AppState& a) {
     if (!r.in.connected()) {
         r.stations.clear();
         r.view = kaalapp::AutoView();
-        if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) r.view = d->view();   // developer: synthetic broadcast, no radio
+        if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) { r.view = d->view(); r.stations = kaalapp::kaalmRxDemoStations(); }   // developer: synthetic broadcast, no radio
         return;
     }
     if (r.multi) { kaalapp::AutoView v; r.view = r.multi->selectedView(v) ? v : kaalapp::AutoView(); }
@@ -348,9 +349,12 @@ void drawRxPanel(kaalapp::AppState& a) {
     }
 
     // spectrum + waterfall: most of the height; the lower part keeps room for the stations strip, the status strip and the lists
+    const std::vector<kaalapp::overview::Row> rows = kaalapp::overview::buildRows(kaalapp::overview::groupsFor(r.view, r.stations));
+    const float ovW = ImGui::GetContentRegionAvail().x - 16.f;
+    const float ovH = rows.empty() ? 0.f : kaalapp::overview::overviewHeight(std::min<size_t>(rows.size(), 4), ovW, 1e9f);   // room kept under the spectrum for the channel list
     const bool strip = r.multi && r.stations.size() > 1;
     const float stripH = strip ? stationsui::stripHeight((int)r.stations.size(), ImGui::GetContentRegionAvail().x, stationsui::kCardH + 2.f * stationsui::kGap) : 0.f;
-    spectrumAndWaterfall(r, a, std::max(130.f, ImGui::GetContentRegionAvail().y - 250.f - (strip ? stripH + 4.f : 0.f)));
+    spectrumAndWaterfall(r, a, std::max(rows.empty() ? 130.f : 100.f, ImGui::GetContentRegionAvail().y - 250.f - ovH - (strip ? stripH + 4.f : 0.f)));
     if (strip) {
         const stationsui::StripOut so = stationsui::drawStrip(r.stations, r.multi, r.backend, stripH);
         if (so.listenId >= 0) r.multi->selectStation(so.listenId);
@@ -363,16 +367,18 @@ void drawRxPanel(kaalapp::AppState& a) {
     }
 
     {
-        kaalapp::OnAirIO io; io.volume = r.volume; io.muted = r.muted; io.record = r.record;
+        kaalapp::OnAirIO io; io.volume = r.volume; io.muted = r.muted; io.record = r.record; io.rows = &rows;
         kaalapp::OnAirOut oo;
         kaalapp::drawOnAir(r.view, io, oo);
         r.volume = io.volume; r.muted = io.muted; r.record = io.record;
         if (on && oo.volumeChanged) r.in.decoder().setVolume(r.volume);
         if (on && oo.mutedChanged) r.in.decoder().setMuted(r.muted);
         if (on && oo.recordChanged) { if (r.multi) r.multi->setRecording(r.record); else if (r.autoRx) r.autoRx->setRecording(r.record); }
-        if (oo.pickStation >= 0 && oo.pickStation != r.view.selected) {
-            if (on) r.in.decoder().setPlaySlot(oo.pickStation);
-            else if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) d->setPlaySlot(oo.pickStation);
+        if (oo.pickStation >= 0) {   // a channel of the overview: its station first (multi receiver), then its slot
+            const bool otherStation = r.multi && oo.pickStationId >= 0 && oo.pickStationId != r.multi->selectedId();
+            if (otherStation) r.multi->selectStation(oo.pickStationId);
+            if (on && (otherStation || oo.pickStation != r.view.selected)) r.in.decoder().setPlaySlot(oo.pickStation);
+            else if (!on && (oo.pickStationId < 0 || oo.pickStationId == 1) && oo.pickStation != r.view.selected) { if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) d->setPlaySlot(oo.pickStation); }
         }
     }
     ImGui::EndChild();

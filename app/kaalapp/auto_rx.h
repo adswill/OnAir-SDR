@@ -14,7 +14,13 @@ namespace kaalapp {
 
 enum class AutoKind { Searching, VoiceData, Music };
 
-struct AutoStationTab { std::string name; bool live = false; };   // live: the slot's control block is decoded (it has audio)
+// One channel (slot) of the signal. Every slot of the locked signal is decoded for its metadata and guide, not only the one that is playing.
+struct AutoStationTab {
+    std::string name;                   // the tab title: the station's name (service table entry until the metadata arrives)
+    bool live = false;                  // the slot's control block is decoded (it has audio)
+    std::string callsign, nowPlaying, bio;
+    dect2::kaalm::GuideView guide;      // this slot's own song guide (valid = false: none is sent)
+};
 
 struct AutoView {
     AutoKind kind = AutoKind::Searching;
@@ -36,6 +42,9 @@ struct AutoView {
     std::string recordPath;
     std::string searchNote;             // while Searching: best SNR seen and how many receivers see a signal
 };
+
+// The channels of a view for the overview: one entry per slot, or a single entry built from the view's own fields for a one-station signal.
+std::vector<AutoStationTab> channelTabs(const AutoView& v);
 
 class AutoReceiver : public dect2::KaalDecoder {
 public:
