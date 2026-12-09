@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "rx_panel.h"
+#include "app_state.h"
 #include "../gfx/waterfall.h"
 #include "../ui/freq_digits.h"
 #include "dect2/kaal/kaal_heard.h"
@@ -36,6 +37,7 @@ struct Rx {
     std::string msg;
     std::string text;       // the latest text the receiver decoded
     double stepKhz = 12.5;
+    bool lowHint = false;   // the typed frequency was below the tuner range and neither direct sampling nor an upconverter is set
 };
 Rx& R() { static Rx r; return r; }
 
@@ -107,8 +109,11 @@ void rxPanelSetBackend(gfx::Backend* b) { R().backend = b; }
 
 void rxPanelShutdown() { R().in.disconnect(); }
 
-void drawRxPanel(kaalapp::AppState&) {
+void drawRxPanel(kaalapp::AppState& a) {
     Rx& r = R();
+    kaalapp::RxSettings& rs = a.settings.rx;
+    double lo = 24.0, hi = 1766.0;
+    rs.range(lo, hi);
     if (r.backend && !r.wfReady) { r.wf.init(r.backend); r.wfReady = true; }
     poll(r);
     const bool on = r.in.connected();
@@ -123,6 +128,7 @@ void drawRxPanel(kaalapp::AppState&) {
     if (!on) {
         if (ImGui::Button("Connect")) {
             r.cfg.host = r.host; r.cfg.port = r.port; r.cfg.freqHz = r.mhz * 1e6; r.cfg.gainDb = r.gain; r.cfg.ppm = r.ppm;
+            r.cfg.directSampling = rs.directSampling; r.cfg.upconverterHz = rs.upconverterMhz * 1e6;
             std::string e;
             r.heard.clear(); r.text.clear();
             r.msg = r.in.connect(r.cfg, e) ? "" : e;
@@ -134,15 +140,45 @@ void drawRxPanel(kaalapp::AppState&) {
 
     // frequency: type MHz, or step with the buttons (the step arithmetic of the main app's digit readout)
     ImGui::SetNextItemWidth(150);
-    if (ImGui::InputDouble("MHz", &r.mhz, 0, 0, "%.4f", ImGuiInputTextFlags_EnterReturnsTrue)) { r.mhz = std::min(1766.0, std::max(24.0, r.mhz)); tune(r); }
+    if (ImGui::InputDouble("MHz", &r.mhz, 0, 0, "%.4f", ImGuiInputTextFlags_EnterReturnsTrue)) {
+        r.lowHint = r.mhz < lo && !rs.directSampling && rs.upconverterMhz <= 0;
+        r.mhz = std::min(hi, std::max(lo, r.mhz));
+        tune(r);
+    }
     ImGui::SameLine();
     const long long hz = (long long)(r.mhz * 1e6 + 0.5), stepHz = (long long)(r.stepKhz * 1e3);
-    if (ImGui::Button("-")) { r.mhz = fdigits::applyMhz(hz, -stepHz, 24.0, 1766.0); tune(r); }
+    if (ImGui::Button("-")) { r.mhz = fdigits::applyMhz(hz, -stepHz, lo, hi); tune(r); }
     ImGui::SameLine();
-    if (ImGui::Button("+")) { r.mhz = fdigits::applyMhz(hz, stepHz, 24.0, 1766.0); tune(r); }
+    if (ImGui::Button("+")) { r.mhz = fdigits::applyMhz(hz, stepHz, lo, hi); tune(r); }
     ImGui::SameLine(); ImGui::SetNextItemWidth(90);
     ImGui::InputDouble("step kHz", &r.stepKhz, 0, 0, "%.1f");
     if (r.stepKhz < 0.1) r.stepKhz = 0.1;
+    if (r.lowHint) ImGui::TextColored(ImVec4(1.f, 0.75f, 0.3f, 1.f), "Below 24 MHz needs Direct sampling or an upconverter");
+    {   // HF: direct sampling (rtl_tcp command 0x09) or an upconverter in front of the radio
+        const char* ds[] = {"Off", "I branch", "Q branch"};
+        bool changed = false;
+        ImGui::SetNextItemWidth(120);
+        if (ImGui::BeginCombo("Direct sampling", ds[rs.directSampling])) {
+            for (int i = 0; i < 3; i++) if (ImGui::Selectable(ds[i], rs.directSampling == i)) { rs.directSampling = i; changed = true; }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine(); ImGui::SetNextItemWidth(110);
+        ImGui::BeginDisabled(rs.directSampling != 0);
+        if (ImGui::InputDouble("Upconverter offset (MHz)", &rs.upconverterMhz, 0, 0, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) changed = true;
+        ImGui::EndDisabled();
+        if (changed) {
+            a.settings.sanitize();
+            rs.range(lo, hi);
+            r.mhz = std::min(hi, std::max(lo, r.mhz));
+            r.lowHint = false;
+            if (on) {
+                std::string e;
+                r.in.setDirectSampling(rs.directSampling, e);
+                r.in.setUpconverter(rs.upconverterMhz * 1e6, e);
+                tune(r);
+            }
+        }
+    }
     ImGui::SetNextItemWidth(160);
     if (ImGui::SliderFloat("Gain dB", &r.gain, 0.f, 50.f, "%.1f") && on) { std::string e; r.in.setGain(r.gain, e); }
     ImGui::SameLine(); ImGui::SetNextItemWidth(110);

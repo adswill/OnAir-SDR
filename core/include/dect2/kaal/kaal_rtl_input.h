@@ -19,6 +19,8 @@ struct KaalRtlConfig {
     double sampleRate = 250000;     // an RTL-SDR takes 0.225 to 0.3 Msps and 0.9 to 2.56 Msps; the decoder resamples
     double gainDb = 30;
     double ppm = 0;
+    int directSampling = 0;         // 0 off, 1 I branch, 2 Q branch (rtl_tcp command 0x09): HF below 24 MHz; freqHz is then tuned as it is
+    double upconverterHz = 0;       // an upconverter in front of the radio: the server is tuned to freqHz + upconverterHz (ignored with direct sampling)
 };
 
 struct KaalRtlStatus {
@@ -43,10 +45,13 @@ public:
     bool setFrequency(double hz, std::string& err);
     bool setGain(double db, std::string& err);
     bool setPpm(double ppm, std::string& err);
+    bool setDirectSampling(int mode, std::string& err);   // 0 off, 1 I, 2 Q
+    bool setUpconverter(double hz, std::string& err);
     KaalRtlStatus status();
     // dB per bin, DC-centred over the sample-rate window; false until an estimate exists or when seq is already the newest
     bool spectrum(std::vector<float>& db, uint64_t& seq);
     KaalRtlConfig config() const;
+    static double tunedHz(const KaalRtlConfig& c) { return c.freqHz + (c.directSampling ? 0.0 : c.upconverterHz); }   // what the server is told
 
 private:
     struct Impl;

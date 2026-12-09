@@ -98,7 +98,8 @@ bool KaalRtlInput::connect(const KaalRtlConfig& c, std::string& err) {
     if (!m.src) { err = "no rtl_tcp support in this build"; return false; }
     m.ring = std::make_unique<IqRing>(1u << 22);
     m.ts = TuneSettings{};
-    m.ts.centerHz = c.freqHz;
+    m.ts.centerHz = tunedHz(c);
+    m.ts.radio["ds"] = c.directSampling == 1 ? "i" : c.directSampling == 2 ? "q" : "auto";   // sent before the frequency (source_rtltcp.cpp)
     m.ts.sampleRate = c.sampleRate;
     m.ts.rateChosen = true;
     m.ts.gainDb = c.gainDb;
@@ -132,7 +133,7 @@ void KaalRtlInput::disconnect() {
 
 bool KaalRtlInput::setFrequency(double hz, std::string& err) {
     if (!p_->run) { err = "not connected"; return false; }
-    { std::lock_guard<std::mutex> lk(p_->mu); p_->cfg.freqHz = hz; p_->ts.centerHz = hz; }
+    { std::lock_guard<std::mutex> lk(p_->mu); p_->cfg.freqHz = hz; p_->ts.centerHz = tunedHz(p_->cfg); }
     return p_->retune(err);
 }
 bool KaalRtlInput::setGain(double db, std::string& err) {
@@ -143,6 +144,22 @@ bool KaalRtlInput::setGain(double db, std::string& err) {
 bool KaalRtlInput::setPpm(double ppm, std::string& err) {
     if (!p_->run) { err = "not connected"; return false; }
     { std::lock_guard<std::mutex> lk(p_->mu); p_->cfg.ppm = ppm; p_->ts.radio["ppm"] = std::to_string(ppm); }
+    return p_->retune(err);
+}
+bool KaalRtlInput::setDirectSampling(int mode, std::string& err) {
+    if (!p_->run) { err = "not connected"; return false; }
+    mode = mode == 1 ? 1 : mode == 2 ? 2 : 0;
+    {
+        std::lock_guard<std::mutex> lk(p_->mu);
+        p_->cfg.directSampling = mode;
+        p_->ts.radio["ds"] = mode == 1 ? "i" : mode == 2 ? "q" : "auto";
+        p_->ts.centerHz = tunedHz(p_->cfg);
+    }
+    return p_->retune(err);
+}
+bool KaalRtlInput::setUpconverter(double hz, std::string& err) {
+    if (!p_->run) { err = "not connected"; return false; }
+    { std::lock_guard<std::mutex> lk(p_->mu); p_->cfg.upconverterHz = hz; p_->ts.centerHz = tunedHz(p_->cfg); }
     return p_->retune(err);
 }
 KaalRtlStatus KaalRtlInput::status() {

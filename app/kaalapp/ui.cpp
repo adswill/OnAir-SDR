@@ -4,6 +4,7 @@
 // onair-kaal: the panels. Plain English texts, no translations (this program is not part of the main app's catalogues). The KAAL transmit
 // choices are the ones of the main app's KAAL panel (app/kaal/kaal_ui.cpp).
 #include "ui.h"
+#include "file_dialog.h"
 #include "rx_panel.h"
 #include "dect2/audio/audioin.h"
 #include "dect2/common/incognito.h"
@@ -86,7 +87,14 @@ void transmitTab(AppState& s) {
         }
         ImGui::SetNextItemWidth(200); ImGui::SliderFloat("Mic gain", &t.micGain, 0.f, 4.f, "%.2f");
     } else if (t.audioSrc == 1) {
-        inputStr("File", t.audioFile, 500, 420);
+        if (ImGui::Button("Choose file...")) {
+            const std::string p = pickAudioFile();
+            if (!p.empty()) t.audioFile = p;
+        }
+        ImGui::SameLine();
+        const size_t cut = t.audioFile.find_last_of("/\\");
+        ImGui::TextUnformatted(t.audioFile.empty() ? "no file chosen" : t.audioFile.substr(cut == std::string::npos ? 0 : cut + 1).c_str());
+        inputStr("Path", t.audioFile, 500, 420);   // the typed path stays editable (and is the only way on a platform without a file panel)
     } else if (t.audioSrc == 2) {
         ImGui::SetNextItemWidth(140); ImGui::InputDouble("Tone (Hz)", &t.toneHz, 10, 100, "%.0f");
     }

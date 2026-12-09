@@ -39,6 +39,21 @@ int main() {
         const Settings c = Settings::parse("port=abc\nnonsense\nfoo=1\nbitrate=32\r\n");
         CHECK(c.link.port == 7355 && c.tx.bitrate == 32);
     }
+    {   // receive tuning: range per mode and the file round trip
+        Settings s;
+        double lo, hi;
+        s.rx.range(lo, hi);
+        CHECK(lo == 24.0 && hi == 1766.0);
+        s.rx.directSampling = 2; s.rx.range(lo, hi);
+        CHECK(lo == 0.1 && hi == 28.8);
+        s.rx.directSampling = 0; s.rx.upconverterMhz = 100; s.rx.range(lo, hi);
+        CHECK(lo == 0.01 && hi == 1666.0);
+        s.rx.directSampling = 1; s.rx.upconverterMhz = 125;
+        const Settings b = Settings::parse(s.text());
+        CHECK(b.rx.directSampling == 1 && b.rx.upconverterMhz == 125);
+        Settings w; w.rx.directSampling = 7; w.rx.upconverterMhz = -3; w.sanitize();
+        CHECK(w.rx.directSampling == 2 && w.rx.upconverterMhz == 0);
+    }
     {   // the request the generator takes
         Settings s;
         dect2::TxRequest r; std::string err;
