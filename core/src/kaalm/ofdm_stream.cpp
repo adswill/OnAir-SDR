@@ -25,7 +25,12 @@ OfdmStream::OfdmStream(const OfdmConfig& c) : rx_(c) {
 // of the FFT stays out of the kept samples). The search then reads these samples instead of transforming the whole window again at every step.
 void OfdmStream::analyticAdvance() {
     if (zStale_) { z_.clear(); zPos_ = base_; zStale_ = false; gateStale_ = true; }
-    const uint64_t end = base_ + buf_.size();
+    const uint64_t end = base_ + bufSize();
+    if (cplx_) {   // the input already is the analytic signal: no transform, the new samples are appended as they are
+        z_.insert(z_.end(), cbuf_.begin() + (long)(zPos_ - base_), cbuf_.end());
+        zPos_ = end;
+        return;
+    }
     const size_t M = kBlock / 4;
     for (;;) {
         const bool first = zPos_ == base_;
@@ -93,7 +98,7 @@ bool OfdmStream::gatePass() {
 }
 
 void OfdmStream::reset() {
-    buf_.clear(); base_ = 0; zStale_ = true; gateStale_ = true; locked_ = false; nextStart_ = 0; cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; out_.clear();
+    buf_.clear(); cbuf_.clear(); base_ = 0; zStale_ = true; gateStale_ = true; locked_ = false; nextStart_ = 0; cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; out_.clear();
     st_ = OfdmStreamStatus();
 }
 
@@ -106,6 +111,21 @@ void OfdmStream::retuned(double deltaHz, bool hard) {
 void OfdmStream::feed(const float* x, size_t n) {
     buf_.insert(buf_.end(), x, x + n);
     process();
+}
+
+// A complex input never goes through a real signal: the band keeps its side of DC however far the radio's carrier offset pushes it (a real signal folds at DC,
+// so a band 300 Hz above DC lost half its carriers to its own mirror image at a negative offset).
+void OfdmStream::feedComplex(const cf* z, size_t n) {
+    cplx_ = true;
+    cbuf_.insert(cbuf_.end(), z, z + n);
+    process();
+}
+
+size_t OfdmStream::bufSize() const { return cplx_ ? cbuf_.size() : buf_.size(); }
+
+std::vector<cf> OfdmStream::analyticAt(size_t off, size_t n) const {
+    if (cplx_) return std::vector<cf>(cbuf_.begin() + (long)off, cbuf_.begin() + (long)(off + n));
+    return analyticSignal(buf_.data() + off, n);
 }
 
 bool OfdmStream::pop(OfdmStreamFrame& o) {
@@ -121,9 +141,10 @@ OfdmFrame OfdmStream::refine(const OfdmStreamFrame& f, const OfdmAid& aid) const
 
 void OfdmStream::trim(size_t keep) {
     if (!zStale_) keep = std::max(keep, kBlock + (size_t)gateN_ + 2 * (size_t)gateP_);   // the search still needs the samples the block analytic signal and the lag-N sums lag behind by
-    if (buf_.size() <= keep) return;
-    const size_t cut = buf_.size() - keep;
-    buf_.erase(buf_.begin(), buf_.begin() + (long)cut);
+    if (bufSize() <= keep) return;
+    const size_t cut = bufSize() - keep;
+    if (cplx_) cbuf_.erase(cbuf_.begin(), cbuf_.begin() + (long)cut);
+    else buf_.erase(buf_.begin(), buf_.begin() + (long)cut);
     base_ += cut;
     if (!zStale_) {
         if (base_ >= zPos_) { z_.clear(); zPos_ = base_; gateStale_ = true; }
@@ -143,12 +164,12 @@ void OfdmStream::process() {
             const size_t win = (size_t)(F + 3 * P), step = (size_t)std::max(2 * P, F / 12);
             rxprof::RxStage stSync(rxprof::Sync);
             gateAdvance();
-            if (buf_.size() < (size_t)(4 * P) || buf_.size() < searchedAt_ + step) break;
+            if (bufSize() < (size_t)(4 * P) || bufSize() < searchedAt_ + step) break;
             trim(win);
-            if (!gatePass()) { st_.gateSkips++; searchedAt_ = buf_.size(); break; }
+            if (!gatePass()) { st_.gateSkips++; searchedAt_ = bufSize(); break; }
             st_.searches++;
             const OfdmAcq a = rx_.acquire(z_);
-            if (!a.found) { searchedAt_ = buf_.size(); break; }
+            if (!a.found) { searchedAt_ = bufSize(); break; }
             locked_ = true;
             zStale_ = true;
             tentative_ = true;
@@ -160,10 +181,10 @@ void OfdmStream::process() {
         }
         const long long start = (long long)std::llround(nextStart_);
         const long long hi = start + F + margin;
-        if ((long long)(base_ + buf_.size()) < hi) break;           // wait for the whole frame plus the tail
+        if ((long long)(base_ + bufSize()) < hi) break;           // wait for the whole frame plus the tail
         const long long wlo = std::max<long long>(start - margin, (long long)base_);
         rxprof::RxStage stDemod(rxprof::Demod);
-        auto zp = std::make_shared<const std::vector<cf>>(analyticSignal(buf_.data() + (wlo - (long long)base_), (size_t)(hi - wlo)));
+        auto zp = std::make_shared<const std::vector<cf>>(analyticAt((size_t)(wlo - (long long)base_), (size_t)(hi - wlo)));
         OfdmStreamFrame of;
         of.startSample = (uint64_t)start;
         of.cfoHz = cfo_;
@@ -185,7 +206,7 @@ void OfdmStream::process() {
         } else {
             nextStart_ += F + drift_;
             std::fill(of.frame.llr.begin(), of.frame.llr.end(), 0.f);   // an unlocked frame carries no information
-            if (++bad_ >= maxBad || tentative_) { locked_ = false; searchedAt_ = tentative_ ? buf_.size() : 0; }   // a lock found in a partial window is dropped at once when its first frame fails
+            if (++bad_ >= maxBad || tentative_) { locked_ = false; searchedAt_ = tentative_ ? bufSize() : 0; }   // a lock found in a partial window is dropped at once when its first frame fails
             st_.badFrames++;
         }
         tentative_ = false;
@@ -195,7 +216,7 @@ void OfdmStream::process() {
         out_.push_back(std::move(of));
         if (locked_) {
             const long long keepFrom = (long long)std::llround(nextStart_) - margin;
-            if (keepFrom > (long long)base_) trim(buf_.size() - (size_t)std::min<long long>(keepFrom - (long long)base_, (long long)buf_.size()));
+            if (keepFrom > (long long)base_) trim(bufSize() - (size_t)std::min<long long>(keepFrom - (long long)base_, (long long)bufSize()));
         }
     }
     if (!locked_) trim((size_t)(F + 3 * P) + (size_t)std::max(2 * P, F / 12));

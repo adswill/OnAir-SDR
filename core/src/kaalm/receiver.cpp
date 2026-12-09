@@ -231,10 +231,12 @@ void KaalmReceiver::feed(const float* x, size_t n) {
 }
 
 void KaalmReceiver::feedBaseband(const std::complex<float>* iq, size_t n) {
-    std::vector<float> x(n);
-    for (size_t i = 0; i < n; i++) x[i] = (iq[i] * p_->osc[(size_t)((p_->bbCount + i) % p_->osc.size())]).real();
+    // The baseband goes up to the OFDM's centre frequency as a complex signal and stays complex (feeding the real part would fold the band at DC for a negative carrier offset).
+    std::vector<std::complex<float>> x(n);
+    for (size_t i = 0; i < n; i++) x[i] = iq[i] * p_->osc[(size_t)((p_->bbCount + i) % p_->osc.size())];
     p_->bbCount += n;
-    feed(x.data(), n);
+    p_->stream->feedComplex(x.data(), n);
+    p_->pump();
 }
 
 const KaalmStatus& KaalmReceiver::status() const { return p_->st; }

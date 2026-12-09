@@ -49,6 +49,9 @@ public:
     // station); otherwise keep the lock and move the carrier offset with it.
     void retuned(double deltaHz, bool hard);
     void feed(const float* x, size_t n);
+    // The analytic signal itself (the band at the OFDM's own centre frequency, as analyticSignal() of the real signal would give): a stream takes one kind of input
+    // for its whole life.
+    void feedComplex(const cf* z, size_t n);
     bool pop(OfdmStreamFrame& out);                // next demodulated frame, in order
     // The aided second pass on a popped frame.
     OfdmFrame refine(const OfdmStreamFrame& f, const OfdmAid& aid) const;
@@ -57,13 +60,17 @@ public:
     int maxBad = 3;                                // consecutive bad frames before a new search
 private:
     void process();
+    size_t bufSize() const;
+    std::vector<cf> analyticAt(size_t off, size_t n) const;   // the analytic signal of n samples of the history from off
     void trim(size_t keep);
     void analyticAdvance();                        // extend z_ over the new samples of buf_
     void gateReset();
     void gateAdvance();                            // feed the gate every sample of buf_ it has not seen
     bool gatePass();                               // does the correlation show a peak worth a full acquire?
     OfdmReceiver rx_;
-    std::vector<float> buf_;                       // history
+    std::vector<float> buf_;                       // history (real input)
+    std::vector<cf> cbuf_;                         // history (complex input, already analytic)
+    bool cplx_ = false;
     uint64_t base_ = 0;                            // absolute index of buf_[0]
     bool locked_ = false, tentative_ = false;      // tentative: found in a partial window, not yet confirmed by a good frame
     double nextStart_ = 0;                         // absolute, fractional
