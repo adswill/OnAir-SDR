@@ -23,6 +23,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
@@ -187,10 +188,27 @@ void setPicture(const unsigned char* rgba, int w, int h) {
 }
 
 
+void drawSignalLine(const AutoView& v, bool on) {
+    if (!on && v.kind == AutoKind::Searching) { ImGui::TextDisabled("Not connected."); return; }
+    if (v.kind == AutoKind::Searching) {
+        ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.25f, 1.f), "%s", v.status.empty() ? "Searching..." : v.status.c_str());
+        if (!v.searchNote.empty()) { ImGui::SameLine(0, 12); ImGui::TextDisabled("%s", v.searchNote.c_str()); }
+        return;
+    }
+    ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Locked");
+    if (!v.quality.empty()) { ImGui::SameLine(0, 12); ImGui::TextUnformatted(v.quality.c_str()); }
+    ImGui::SameLine(0, 12);
+    ImGui::ProgressBar(v.signal, ImVec2(110, ImGui::GetTextLineHeight()), "");
+    ImGui::SameLine();
+    if (v.needDb > 0) ImGui::TextDisabled("Needs about %.0f dB, you have %.0f dB", v.needDb, (double)v.snrDb);
+    else ImGui::TextDisabled("Signal %.0f dB", (double)v.snrDb);
+    if (!v.status.empty()) { ImGui::SameLine(0, 12); ImGui::TextDisabled("%s", v.status.c_str()); }
+}
+
 void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     Ui& u = U();
     ImFont* big = kaalapp::bigFont();
-    ImGui::BeginChild("##onair", ImVec2(0, 0), ImGuiChildFlags_Borders);
+    ImGui::BeginChild("##onair", ImVec2(0, std::max(ImGui::GetContentRegionAvail().y, 330.f)), ImGuiChildFlags_Borders);   // the page scrolls when the window is too low
     ImDrawList* dl = ImGui::GetWindowDrawList();   // the child's own list
     if (v.kind == AutoKind::Searching) {
         ImGui::TextDisabled("%s", v.status.empty() ? "Searching..." : v.status.c_str());
@@ -212,13 +230,29 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
             if (u.played.size() > 10) u.played.erase(u.played.begin());
         }
     }
-    {   // every channel of the signal at once: what is playing, how far, what is next; a click picks the one to listen to
+    {   // the slot chooser: Station 1 .. N of the signal you listen to, a dot on the live ones; a click picks the one to listen to
         const std::vector<overview::Row> none;
         const std::vector<overview::Row>& rows = io.rows ? *io.rows : none;
-        const ImVec2 av = ImGui::GetContentRegionAvail();
-        const float h = overview::overviewHeight(rows.size(), av.x - 16.f, overview::overviewHeight(4, av.x - 16.f, 1e9f) + (rows.size() > 4 ? overview::rowHeight(av.x - 16.f) * 0.4f : 0.f));   // four rows are shown whole; with more, the start of the fifth hints that the list scrolls
-        const overview::Pick pk = overview::drawOverview(rows, h);
-        if (pk.clicked) { out.pickStation = pk.slot; out.pickStationId = pk.stationId; }
+        size_t mine = 0;
+        for (const auto& r : rows) if (!r.other) mine++;
+        if (mine > 1) {
+            ImGui::TextDisabled("Station of this signal:");
+            ImGui::SameLine();
+            for (size_t i = 0; i < rows.size(); i++) {
+                const overview::Row& r = rows[i];
+                if (r.other) continue;
+                ImGui::PushID((int)i);
+                char lab[64];
+                std::snprintf(lab, sizeof lab, "%s%s", r.live ? "o  " : "   ", r.name.c_str());
+                const ImVec4 ac = ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram);
+                if (r.playing) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(ac.x, ac.y, ac.z, 0.45f));
+                if (ImGui::Button(lab)) { out.pickStation = r.slot; out.pickStationId = r.stationId; }
+                if (r.playing) ImGui::PopStyleColor();
+                ImGui::PopID();
+                ImGui::SameLine();
+            }
+            ImGui::NewLine();
+        }
     }
     // picture
     KAAL_PERF("rx on-air picture+text");
@@ -266,12 +300,6 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     if (now.empty()) ImGui::TextDisabled("(nothing sent yet)"); else ImGui::TextWrapped("%s", now.c_str());
     if (big) ImGui::PopFont();
     ImGui::PopTextWrapPos();
-    if (!v.quality.empty()) { ImGui::TextUnformatted(v.quality.c_str()); ImGui::SameLine(0, 14); }
-    ImGui::ProgressBar(v.signal, ImVec2(110, ImGui::GetTextLineHeight()), "");
-    ImGui::SameLine();
-    if (v.needDb > 0) ImGui::TextDisabled("needs ~%.0f dB / you have %.0f dB", v.needDb, (double)v.snrDb);
-    else ImGui::TextDisabled("Signal %.0f dB", (double)v.snrDb);
-    if (!v.profileText.empty()) { ImGui::SameLine(0, 14); ImGui::TextDisabled("%s", v.profileText.c_str()); }
     const float boxH = std::max(60.f, side - (ImGui::GetCursorScreenPos().y - top) - 8.f);
     const float bioW = std::max(120.f, colW * 0.6f - 4.f);
     ImGui::BeginChild("##bio", ImVec2(bioW, boxH), ImGuiChildFlags_Borders);

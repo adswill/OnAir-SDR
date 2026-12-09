@@ -58,6 +58,8 @@ std::vector<Group> groupsFor(const AutoView& view, const std::vector<StationView
 
 std::vector<Row> buildRows(const std::vector<Group>& groups, size_t max) {
     std::vector<Row> rows;
+    bool anySelected = false;
+    for (const Group& g : groups) anySelected = anySelected || g.selected;
     for (const Group& g : groups) {
         for (size_t i = 0; i < g.tabs.size(); i++) {
             if (rows.size() >= max) return rows;
@@ -68,11 +70,13 @@ std::vector<Row> buildRows(const std::vector<Group>& groups, size_t max) {
             r.callsign = t.callsign == r.name ? "" : t.callsign;
             r.now = t.nowPlaying; r.bio = t.bio;
             r.live = t.live;
+            r.other = anySelected && !g.selected;
             r.playing = g.selected && (int)i == g.playingSlot;
             if (t.guide.valid) {
                 r.hasGuide = true;
                 r.elapsedSec = t.guide.elapsedSec; r.totalSec = t.guide.durationSec;
                 r.trackIndex = t.guide.trackIndex; r.trackCount = t.guide.trackCount;
+                r.upcoming = t.guide.upcoming;
                 if (!t.guide.upcoming.empty()) r.next = t.guide.upcoming.front().title;
             }
             rows.push_back(std::move(r));

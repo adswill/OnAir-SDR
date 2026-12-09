@@ -13,6 +13,7 @@
 namespace kaalapp::overview {
 
 constexpr size_t kMaxRows = 8;
+constexpr size_t kMaxServices = 16;   // the services list of the Receive page
 
 struct Row {
     int stationId = -1;          // the multi-station receiver's id (-1 with the single receiver)
@@ -26,6 +27,8 @@ struct Row {
     double elapsedSec = 0;
     int totalSec = 0;            // 0 = length unknown
     int trackIndex = 0, trackCount = 0;
+    std::vector<dect2::kaalm::GuideEntry> upcoming;   // the guide's next songs (shown whole on the services list)
+    bool other = false;          // a station of another frequency while one station is selected (listed under "Other stations found")
     float progress() const;      // 0 .. 1
     std::string timeText() const;   // "1:05 / 3:07  -2:02", or just "1:05" while the length is unknown
 };
