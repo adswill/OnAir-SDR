@@ -4,7 +4,8 @@
 // The width variants through the AutoReceiver (the decoder of the Receive tab): a strong-signal and a weak-signal 72 kbit/s variant (96 kHz OFDM rate) are
 // generated at their own rate, taken to the 250 kHz tuner rate with a 30 ppm clock error, shifted by 1.2 kHz, mixed with noise at threshold + 6.5 dB input SNR (the receiver reports about 3.5 dB less: threshold + 3 dB) and
 // quantised to 8 bits. The detector must name the profile, the AutoReceiver must lock on it with audio, and never run the whole variant list.
-// The detector's width/class matching is checked without a signal. ARG: "explore" prints the detector and lock state over SNR for the two variants.
+// The detector's width/class matching is checked without a signal. A signal wider than the input rate must show the plain-words "wider than this radio can show" status.
+// ARGS: "explore" prints the detector and lock state over SNR for the two variants; "full=1" runs every many-station case (the default runs two of them).
 #include "auto_rx.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/kaalm/generator.h"
@@ -163,7 +164,8 @@ static void txPath(ProfileId id, const char* n) {
 static double needFor(ProfileId id) { return kaalapp::kaalmNeedDb(profileById(id)); }
 
 int main(int argc, char** argv) {
-    const bool explore = argc > 1 && !std::strcmp(argv[1], "explore");
+    bool explore = false, full = false;
+    for (int i = 1; i < argc; i++) { explore = explore || !std::strcmp(argv[i], "explore"); full = full || !std::strcmp(argv[i], "full=1"); }
     const ProfileId strong = widthProfileId(1, 0, SignalVariant::Strong), weak = widthProfileId(1, 0, SignalVariant::Weak);
     const BroadcastProfile &ps = profileById(strong), &pw = profileById(weak);
     printf("72 strong: %.2f kHz wide, %d Hz rate, need %.0f dB;  72 weak: %.2f kHz wide, %d Hz rate, need %.0f dB\n", ps.widthHz() / 1e3, ps.sampleRate, needFor(strong), pw.widthHz() / 1e3, pw.sampleRate, needFor(weak));
@@ -221,11 +223,29 @@ int main(int argc, char** argv) {
         CHECK(r.profile.find(rt) != std::string::npos && r.profile.find("kHz wide") != std::string::npos, "%s: profile text '%s'", n, r.profile.c_str());
     }
     if (!explore) { txPath(strong, "72 strong"); if (pw.available) txPath(weak, "72 weak"); }
-    // the Transmit page's many-station rows at their measured threshold + 6.5 dB input SNR: 16 kbit/s strong x 2..5, 16 kbit/s weak x 3, 24 kbit/s x 2, 32 kbit/s x 2 and x 4
+    // a signal wider than the input rate: the 72 kbit/s weak signal (63 kHz) seen by a radio that shows 70 kHz fills the span, no candidate fits, the status says so in plain words
+    if (!explore) {
+        const double narrow = 70000;
+        const std::vector<cf32> q = makeIq(weak, needFor(weak) + 10, 0, 0, 12, narrow);
+        kaalapp::AutoReceiver rx;
+        rx.setSilent(true);
+        rx.configure(narrow);
+        bool said = false;
+        for (size_t o = 0; o < q.size(); o += 8192) {
+            rx.feed(q.data() + o, std::min<size_t>(8192, q.size() - o));
+            said = said || rx.view().status.find("wider than this radio can show") != std::string::npos;
+        }
+        const kaalapp::AutoView v = rx.view();
+        printf("wide signal at %.0f Hz input: status '%s', kind %d\n", narrow, v.status.c_str(), (int)v.kind);
+        CHECK(said, "a signal wider than the input rate: status '%s'", v.status.c_str());
+        CHECK(v.kind == kaalapp::AutoKind::Searching, "a signal the radio cannot show is not locked");
+    }
+    // the Transmit page's many-station rows at their measured threshold + 6.5 dB input SNR: 16 kbit/s strong x 2..5, 16 kbit/s weak x 3, 24 kbit/s x 2, 32 kbit/s x 2 and x 4 (full=1; two by default)
     struct Case { int kbps, n; SignalVariant v; };
     const Case cases[] = {{16, 2, SignalVariant::Strong}, {16, 3, SignalVariant::Strong}, {16, 4, SignalVariant::Strong}, {16, 5, SignalVariant::Strong}, {16, 3, SignalVariant::Weak},
                           {24, 2, SignalVariant::Strong}, {32, 2, SignalVariant::Strong}, {32, 4, SignalVariant::Strong}};
     if (!explore) for (const Case& cs : cases) {
+        if (!full && &cs != &cases[1] && &cs != &cases[7]) continue;
         int ri = 0;
         while (ri < kNumWidthRates && kWidthRates[ri] != cs.kbps) ri++;
         const ProfileId id = widthProfileId(cs.n, ri, cs.v);
