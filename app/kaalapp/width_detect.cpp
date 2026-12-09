@@ -19,7 +19,7 @@ constexpr double kWindowSeconds = 0.5;       // one estimate per half second
 constexpr float kCpThreshold = 0.08f;        // mean correlation at the symbol peak above the mean elsewhere
 constexpr double kEdgeDb = 3.5;              // an occupied bin stands this far above the noise floor
 constexpr double kMinPeakDb = 6.0;           // ... and the strongest part must stand this far above it, else there is no signal
-constexpr double kMinWidthHz = 1500;
+constexpr double kMinWidthHz = 400;
 
 // radix-2 FFT, in place
 void fft(std::vector<cf32>& a) {
@@ -198,7 +198,7 @@ struct WidthDetector::Impl {
         if (!rs.empty()) { r.widthHz = rs[0].hi - rs[0].lo; r.centreHz = 0.5 * (rs[0].hi + rs[0].lo); }
         if (r.classFound[0] || r.classFound[1] || r.classFound[2]) {
             for (const Run& u : rs)
-                for (ProfileId id : WidthDetector::match(u.hi - u.lo, r.classFound, 4))
+                for (ProfileId id : WidthDetector::match(u.hi - u.lo, r.classFound, 8))
                     if (std::find(r.candidates.begin(), r.candidates.end(), id) == r.candidates.end()) r.candidates.push_back(id);
         }
         std::fill(psd.begin(), psd.end(), 0.0); frames = 0;
