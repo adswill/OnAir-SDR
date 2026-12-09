@@ -229,6 +229,7 @@ int WidthDetector::classOf(int sampleRate) { return sampleRate >= 192000 ? 2 : s
 std::vector<ProfileId> WidthDetector::match(double widthHz, const bool classFound[3], size_t maxCount) {
     struct C { ProfileId id; double d; };
     std::vector<C> c;
+    if (!(widthHz > 0)) return {};   // no width measured: no candidate
     for (int stations = 1; stations <= 2; stations++)
         for (ProfileId id : dect2::kaalm::profileList(stations)) {
             const auto& p = dect2::kaalm::profileById(id);

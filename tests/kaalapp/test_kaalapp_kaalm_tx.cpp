@@ -206,6 +206,13 @@ int main() {
         KaalmTxSettings d;
         d.profile = 99; d.slot[0].name = std::string(40, 'n'); d.level = 7; d.wavSeconds = 0; d.bio = std::string(2000, 'b');
         d.sanitize();
+        {   // a width-variant id survives, an unknown id above the table is clamped
+            const int vid = (int)dect2::kaalm::widthProfileId(1, 0, dect2::kaalm::SignalVariant::Weak);
+            KaalmTxSettings v; v.profile = vid; v.sanitize();
+            CHECK(v.profile == vid);
+            KaalmTxSettings w; w.profile = 14; w.sanitize();
+            CHECK(w.profile == 10);
+        }
         CHECK(d.profile == 10 && d.slot[0].name.size() == 16 && d.level == 1.f && d.wavSeconds == 1 && d.bio.size() == 1000);
         const KaalmTxSettings e = KaalmTxSettings::parse("profile=abc\nfoo=1\nlevel=0.3\n");
         CHECK(e.profile == 0 && std::fabs(e.level - 0.3f) < 1e-6);

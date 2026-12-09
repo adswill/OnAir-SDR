@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The width variants through the AutoReceiver (the decoder of the Receive tab): a strong-signal and a weak-signal 72 kbit/s variant (96 kHz OFDM rate) are
-// generated at their own rate, taken to the 250 kHz tuner rate with a 30 ppm clock error, shifted by 1.2 kHz, mixed with noise at threshold + 3 dB and
+// generated at their own rate, taken to the 250 kHz tuner rate with a 30 ppm clock error, shifted by 1.2 kHz, mixed with noise at threshold + 6.5 dB input SNR (the receiver reports about 3.5 dB less: threshold + 3 dB) and
 // quantised to 8 bits. The detector must name the profile, the AutoReceiver must lock on it with audio, and never run the whole variant list.
 // The detector's width/class matching is checked without a signal. ARG: "explore" prints the detector and lock state over SNR for the two variants.
 #include "auto_rx.h"
@@ -76,7 +76,7 @@ static std::vector<cf32> makeIq(ProfileId id, double snrDb, double cfoHz, double
 
 static Result run(ProfileId id, double snrDb) {
     const double rate = 250000;
-    const std::vector<cf32> q = makeIq(id, snrDb, 1200, 30, 8, rate);
+    const std::vector<cf32> q = makeIq(id, snrDb, 1200, 30, 20, rate);
     kaalapp::AutoReceiver rx;
     rx.setSilent(true);
     rx.configure(rate);
@@ -125,14 +125,14 @@ int main(int argc, char** argv) {
     for (ProfileId id : {strong, weak}) {
         const char* n = id == strong ? "72 strong" : "72 weak";
         if (explore) {
-            for (double d : {6.0, 3.0, 0.0, -3.0}) {
+            for (double d : {6.5, 5.5, 4.5, 3.5}) {
                 const Result r = run(id, needFor(id) + d);
-                printf("%s at need%+.0f dB: locked %d snr %.1f cand %zu own %d variants %d quality '%s'\n", n, d, (int)r.locked, (double)r.snr, r.cand.size(), (int)r.candHasOwn, r.variants, r.quality.c_str());
+                printf("%s at need%+.1f dB: locked %d snr %.1f cand %zu own %d variants %d level %.3f quality '%s'\n", n, d, (int)r.locked, (double)r.snr, r.cand.size(), (int)r.candHasOwn, r.variants, (double)r.level, r.quality.c_str());
                 fflush(stdout);
             }
             continue;
         }
-        const double snr = needFor(id) + 3;
+        const double snr = needFor(id) + 3.5 + 3;   // the thresholds are receiver-reported SNR, about 3.5 dB below the input SNR
         const Result r = run(id, snr);
         printf("%s at %.0f dB (cfo 1200 Hz, 30 ppm, 8 bit): locked %d, snr %.1f, quality '%s', station '%s', level %.3f, variant receivers %d, candidates %zu, profile '%s'\n",
                n, snr, (int)r.locked, (double)r.snr, r.quality.c_str(), r.station.c_str(), (double)r.level, r.variants, r.cand.size(), r.profile.c_str());
