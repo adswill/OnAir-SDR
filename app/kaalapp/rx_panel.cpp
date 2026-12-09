@@ -349,10 +349,10 @@ void drawRxPanel(kaalapp::AppState& a) {
     // spectrum + waterfall: most of the height; the lower part keeps room for the stations strip, the status strip and the lists
     const std::vector<kaalapp::overview::Row> rows = kaalapp::overview::buildRows(kaalapp::overview::groupsFor(r.view, r.stations));
     const float ovW = ImGui::GetContentRegionAvail().x - 16.f;
-    const float ovH = rows.empty() ? 0.f : kaalapp::overview::overviewHeight(std::min<size_t>(rows.size(), 2), ovW, 1e9f);   // room kept under the spectrum for the channel list
+    const float ovH = rows.empty() ? 0.f : kaalapp::overview::overviewHeight(std::min<size_t>(rows.size(), 4), ovW, 1e9f);   // room kept under the spectrum for the channel list
     const bool strip = r.multi && r.stations.size() > 1;
     const float stripH = strip ? stationsui::stripHeight((int)r.stations.size(), ImGui::GetContentRegionAvail().x, stationsui::kCardH + 2.f * stationsui::kGap) : 0.f;
-    spectrumAndWaterfall(r, a, std::max(130.f, ImGui::GetContentRegionAvail().y - 250.f - ovH - (strip ? stripH + 4.f : 0.f)));
+    spectrumAndWaterfall(r, a, std::max(rows.empty() ? 130.f : 100.f, ImGui::GetContentRegionAvail().y - 250.f - ovH - (strip ? stripH + 4.f : 0.f)));
     if (strip) {
         const stationsui::StripOut so = stationsui::drawStrip(r.stations, r.multi, r.backend, stripH);
         if (so.listenId >= 0) r.multi->selectStation(so.listenId);

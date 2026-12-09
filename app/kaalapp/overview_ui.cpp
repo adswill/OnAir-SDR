@@ -49,10 +49,11 @@ Pick drawOverview(const std::vector<Row>& rows, float height) {
         ImGui::PushID((int)i);
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const float w = ImGui::GetContentRegionAvail().x;
-        if (ImGui::InvisibleButton("##row", ImVec2(w, rh - 3.f))) { pick.stationId = r.stationId; pick.slot = r.slot; pick.clicked = true; }
+        const float bh = rh - ImGui::GetStyle().ItemSpacing.y;   // the row plus the gap is exactly rowHeight()
+        if (ImGui::InvisibleButton("##row", ImVec2(w, bh))) { pick.stationId = r.stationId; pick.slot = r.slot; pick.clicked = true; }
         const bool hov = ImGui::IsItemHovered();
         if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        const ImVec2 q(p.x + w, p.y + rh - 3.f);
+        const ImVec2 q(p.x + w, p.y + bh);
         if (r.playing) dl->AddRectFilled(p, q, ImGui::GetColorU32(ImVec4(a.x, a.y, a.z, 0.16f)), 5.f);
         else if (hov) dl->AddRectFilled(p, q, ImGui::GetColorU32(ImGuiCol_FrameBgHovered), 5.f);
         else dl->AddRectFilled(p, q, ImGui::GetColorU32(ImGuiCol_FrameBg), 5.f);
@@ -95,7 +96,7 @@ Pick drawOverview(const std::vector<Row>& rows, float height) {
             const float wT = p.x + w - pad - x0;
             float y = p.y + pad;
             const ImVec2 ts = ImGui::CalcTextSize(tag);
-            const std::string cs = r.callsign.empty() ? "" : "  " + r.callsign;
+            const std::string cs = (r.callsign.empty() ? "" : "  " + r.callsign) + (r.where.empty() ? "" : "  " + r.where);
             const std::string nm = fit(r.name, wT - ts.x - 12.f - (cs.empty() ? 0.f : ImGui::CalcTextSize(cs.c_str()).x));
             text(dl, x0, y, cText, nm);
             if (!cs.empty()) text(dl, x0 + ImGui::CalcTextSize(nm.c_str()).x, y, cDim, cs);

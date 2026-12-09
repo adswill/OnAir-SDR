@@ -83,7 +83,7 @@ std::unique_ptr<DemoSignal> startDemoSignal(dect2::kaalm::ProfileId prof, const 
     DemoSignal* dp = d.get();
     d->th = std::thread([dp, prof, st] {
         using namespace dect2::kaalm;
-        const double sec = 6 * 2.4;
+        const double sec = 36 * 2.4;   // long enough for the whole song guide to arrive (it is sent slowly) before the loop restarts
         Generator g;
         g.setProfile(prof);
         for (size_t i = 0; i < st.size(); i++) {
@@ -215,7 +215,7 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
         const std::vector<overview::Row> none;
         const std::vector<overview::Row>& rows = io.rows ? *io.rows : none;
         const ImVec2 av = ImGui::GetContentRegionAvail();
-        const float h = overview::overviewHeight(rows.size(), av.x - 16.f, std::max(120.f, av.y * 0.42f));
+        const float h = overview::overviewHeight(rows.size(), av.x - 16.f, overview::overviewHeight(4, av.x - 16.f, 1e9f) + (rows.size() > 4 ? overview::rowHeight(av.x - 16.f) * 0.4f : 0.f));   // four rows are shown whole; with more, the start of the fifth hints that the list scrolls
         const overview::Pick pk = overview::drawOverview(rows, h);
         if (pk.clicked) { out.pickStation = pk.slot; out.pickStationId = pk.stationId; }
     }
