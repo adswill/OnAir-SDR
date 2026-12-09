@@ -13,11 +13,13 @@
 #include "map/my_location.h"
 #include "tile_url.h"
 #include <algorithm>
+#include <cstdarg>
 #include <atomic>
-#include <cmath>
+#include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
@@ -27,19 +29,26 @@
 #include <filesystem>
 #include <string>
 #include <thread>
+#include <system_error>
 #include <vector>
+#include <cmath>
+#include <utility>
 
 namespace adsbmap {
 namespace {
 
 namespace fs = std::filesystem;
+fs::path fsPath(const std::string& p) { return fs::path(reinterpret_cast<const char8_t*>(p.c_str())); }   // UTF-8 (Windows user names)
+bool exists(const std::string& p) { std::error_code ec; return fs::is_regular_file(fsPath(p), ec) && fs::file_size(fsPath(p), ec) > 100; }   // a tile file
+double nowSec() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
 
 struct Tile {
     int state = 0;   // 0 wanted, 1 downloading, 2 file ready (to be decoded), 3 on the screen, 4 failed
     gfx::Image* img = nullptr;
     std::vector<uint32_t> px;   // state 2: the picture already decoded by the worker (only the upload is left for the frame)
     double failedAt = 0;
-    int lastUsed = 0;   // the frame it was last drawn in
+    int lastUsed = 0;   // the frame it was last asked for
 };
 
 std::mutex mu;
@@ -61,40 +70,30 @@ bool fetchTile(const std::string& url, const std::string& part) {
     return ok;
 }
 int failStreak = 0;   // tiles failed in a row (mu): a server that says no is asked again only every 10 minutes
-// Keep a fixed set of sleeping workers: the slider adjusts the number allowed to
-// take jobs without stopping an in-flight HTTP request or recreating threads.
-constexpr int kMaxTileWorkers = 8;
-std::vector<std::thread> workers;
-std::atomic<int> parallelTiles{1};  // 1 by default, including for the public OSM server
-std::atomic<int> fetchCount{0};
-std::mutex capMu;
+int nImages = 0;   // tiles with a picture (mu)
+constexpr int kMaxImages = 512, kMaxTileWorkers = 8;
 std::atomic<bool> stopping{false};
-bool started = false, inited = false;
-// Two folders of tiles: those kept until the user deletes them, and this session's, deleted when OnAir closes. New tiles go to the first
-// while keepNew is set. Both are read.
-std::string kept, temp;
+std::atomic<int> parallelTiles{1};   // how many workers may take jobs
+std::vector<std::thread> workers;
+bool started = false;
+std::mutex capMu;   // the size cap is never enforced twice at once
+std::atomic<int> okFetches{0};
 std::string tileTpl = tileurl::kDefault;   // the tile server address template (set in init(), before the downloads start)
-std::atomic<bool> keepNew{true};
-bool onlineMap = true;   // the "online map" switch, shared by every map
-bool showCoordinateGrid = true;   // shared by all maps, persisted in preferences
-int gridLatitudeLabels = 1;   // 0 left, 1 right, 2 none
-int gridLongitudeLabels = 1;  // 0 top, 1 bottom, 2 none
-int gridLineStyle = 1;        // 0 solid, 1 dotted, 2 dashed
-int gridColor = 2;            // 0 white, 1 light gray, 2 gray, 3 dark gray, 4 black
-int gridThicknessTenths = 15; // thickness in tenths of a screen pixel, 5..30
+std::string kept, temp, cache;   // kept tiles, this session's tiles, the cache folder
+bool keepNew = true, inited = false;
+bool onlineMap = true, showCoordinateGrid = true;
+int gridLatitudeLabels = 1, gridLongitudeLabels = 1, gridStyle = 1, gridColor = 2, gridThicknessTenths = 15;   // see init()
 
 uint64_t key(int z, int x, int y) { return ((uint64_t)z << 56) | ((uint64_t)x << 28) | (uint64_t)y; }
 
-fs::path fsPath(const std::string& p) { return fs::path(reinterpret_cast<const char8_t*>(p.c_str())); }   // UTF-8 (Windows user names)
-bool exists(const std::string& p) { std::error_code ec; const auto n = fs::file_size(fsPath(p), ec); return !ec && n > 100; }
+std::string pathIn(const std::string& root, int z, int x, int y) { return dect2::tilePath(root, z, x, y); }
 
-std::string pathIn(const std::string& root, int z, int x, int y) { char b[64]; snprintf(b, sizeof b, "/%d/%d/%d.png", z, x, y); return root + b; }
 // ---- an MBTiles file the user chose (settings: tiles menu). Mode 1: used after the tiles on disk and before the network; 2: used first.
 // Its raster tiles are copied out to files (mbx/z/x/y.png) on first use, so the one decoder path serves all the sources.
 dect2::MbTiles mb;
 std::string mbx, mbPath, mbError;
 std::atomic<int> mbMode{0};   // 0 off, 1 after the cache, 2 first
-std::mutex mbMu;  // protects MBTiles open/close and extracted tile files across workers
+std::mutex mbMu;   // opening, closing and extracting
 
 void mbClose() { mbMode = 0; mb.close(); }
 void mbOpen(const std::string& path, int mode) {
@@ -135,21 +134,23 @@ std::string found(int z, int x, int y) {   // the file of a tile already downloa
     return mbMode == 1 ? fromMb(z, x, y) : std::string();
 }
 
-// move the tiles under one folder into another (a tile already there wins), then remove the first
+
+// move the tiles under `from` into `to` (one already there wins), then remove `from`; no shell commands: Windows too
 void moveTree(const std::string& from, const std::string& to) {
     std::error_code ec;
     const fs::path f = fsPath(from), t = fsPath(to);
     if (!fs::exists(f, ec)) return;
-    if (!fs::exists(t, ec)) {   // the usual case: a single rename
+    if (!fs::exists(t, ec)) {
         fs::create_directories(t.parent_path(), ec);
         dect2::saveRename(f, t, ec);
         if (!ec) return;
+        ec.clear();
     }
     std::vector<fs::path> files;
+    for (fs::recursive_directory_iterator it(f, ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_regular_file(ec) && it->path().extension() == ".png") files.push_back(it->path());
     ec.clear();
-    for (auto it = fs::recursive_directory_iterator(f, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
-        if (it->path().extension() == ".png") files.push_back(it->path());
-    for (const auto& p : files) {
+    for (const fs::path& p : files) {
         const fs::path d = t / p.lexically_relative(f);
         std::error_code e;
         if (fs::exists(d, e)) continue;
@@ -160,37 +161,36 @@ void moveTree(const std::string& from, const std::string& to) {
     dect2::saveRemoveAll(f, ec);
 }
 
-// the folders, once: this session's starts empty (a crash leaves one behind), the tiles of versions that kept them in the cache are moved over
+
 void init() {
     if (inited) return;
     inited = true;
-    const std::string cache = plat::cacheDir();
+    cache = plat::cacheDir();
     tileTpl = tileurl::effective(plat::prefs().getS("mapTileUrl", ""));   // Settings > Network and updates > Map tile server (read once: restart)
     const std::string cname = tileurl::cacheName(tileTpl);   // "osm" for OpenStreetMap, so the tiles of earlier versions stay in use
     kept = plat::dataDir() + "/maps/" + cname;
     temp = cache + "/" + cname + "-temp";
     mbx = cache + "/mbtiles-x";
-    keepNew = plat::prefs().getB("mapKeepTiles", true);
-    onlineMap = plat::prefs().getB("adsbMap", true);   // the key from when only the ADS-B screen had a map
-    parallelTiles = std::clamp((int)plat::prefs().getI("mapParallelTiles", 1), 1, kMaxTileWorkers);
-    showCoordinateGrid = plat::prefs().getB("mapCoordinateGrid", true);
-    gridLatitudeLabels = std::clamp((int)plat::prefs().getI("mapGridLatLabels", 1), 0, 2);
-    gridLongitudeLabels = std::clamp((int)plat::prefs().getI("mapGridLonLabels", 1), 0, 2);
-    // New keys avoid interpreting a previously saved combined color/style choice as a new style.
-    gridLineStyle = std::clamp((int)plat::prefs().getI("mapGridStyle", 1), 0, 2);
-    gridColor = std::clamp((int)plat::prefs().getI("mapGridColor", 2), 0, 4);
-    gridThicknessTenths = std::clamp((int)plat::prefs().getI("mapGridThickness10", 15), 5, 30);
+    plat::Prefs& pr = plat::prefs();
+    keepNew = pr.getB("mapKeepTiles", true);
+    onlineMap = pr.getB("adsbMap", true);   // the one "online map" switch of every map (the name is from when only ADS-B had one)
+    parallelTiles = std::max(1, std::min(kMaxTileWorkers, (int)pr.getI("mapParallelTiles", 1)));
+    showCoordinateGrid = pr.getB("mapCoordinateGrid", true);
+    auto clampI = [&](const char* k, int d, int lo, int hi) { return std::max(lo, std::min(hi, (int)pr.getI(k, d))); };
+    gridLatitudeLabels = clampI("mapGridLatLabels", 1, 0, 2);
+    gridLongitudeLabels = clampI("mapGridLonLabels", 1, 0, 2);
+    gridStyle = clampI("mapGridStyle", 1, 0, 2);   // new key names: an older combined colour/style value is not misread
+    gridColor = clampI("mapGridColor", 2, 0, 4);
+    gridThicknessTenths = clampI("mapGridThickness10", 15, 5, 30);
     std::error_code ec;
     dect2::saveRemoveAll(fsPath(temp), ec);
-    moveTree(cache + "/osm", kept);
+    moveTree(cache + "/osm", kept);   // the tiles of older versions
     mbOpen(plat::prefs().getS("mapMbPath", ""), (int)plat::prefs().getI("mapMbMode", 1));
 }
 
-void setKeep(bool k) {
-    keepNew = k;
-    plat::prefs().setB("mapKeepTiles", k);
-    plat::prefs().flush();
-}
+void setKeep(bool k) { keepNew = k; plat::prefs().setB("mapKeepTiles", k); plat::prefs().flush(); }
+
+
 
 uint64_t capBytes() {
     long mb = (long)plat::prefs().getI("mapCapMb", (int)dect2::kDefaultTileCapMb);
@@ -199,12 +199,12 @@ uint64_t capBytes() {
 }
 void enforceCaps() { dect2::enforceCap(kept, capBytes()); dect2::enforceCap(temp, capBytes()); }
 
-void run(int workerIndex) {
+void worker(int idx) {
     for (;;) {
         uint64_t k;
         {
             std::unique_lock<std::mutex> lk(mu);
-            cv.wait(lk, [workerIndex] { return stopping || (workerIndex < parallelTiles.load() && !queue.empty()); });
+            cv.wait(lk, [&] { return stopping || (idx < parallelTiles && !queue.empty()); });
             if (stopping) return;
             k = queue.front(); queue.pop_front();
             auto it = tiles.find(k);
@@ -212,10 +212,11 @@ void run(int workerIndex) {
             it->second.state = 1;
         }
         const int z = (int)(k >> 56), x = (int)((k >> 28) & 0xFFFFFFF), y = (int)(k & 0xFFFFFFF);
-        bool ok = !found(z, x, y).empty();
+        std::string path = found(z, x, y);
+        bool ok = !path.empty();
         if (!ok) {
             // no shell commands here: the same code has to work on Windows
-            const std::string path = pathIn(keepNew ? kept : temp, z, x, y);
+            path = pathIn(keepNew ? kept : temp, z, x, y);
             std::error_code ec;
             fs::create_directories(fsPath(path).parent_path(), ec);
             const std::string url = tileurl::expand(tileTpl, z, x, y);
@@ -225,10 +226,7 @@ void run(int workerIndex) {
                 ok = !ec && exists(path);
             }
             if (!ok) dect2::saveRemove(fsPath(part), ec);
-            else if (++fetchCount % 50 == 0) {
-                std::lock_guard<std::mutex> capLock(capMu);
-                enforceCaps();   // periodic disk-cap maintenance, never in parallel with itself
-            }
+            if (ok && okFetches.fetch_add(1) % 50 == 49) { std::lock_guard<std::mutex> cl(capMu); enforceCaps(); }
         } else dect2::touchTile(found(z, x, y));
         // decoded here, not in the frame: OnAir's own PNG decoder (Linux, Windows) takes milliseconds a tile, and a pan or zoom asks
         // for dozens (docs/PERF-LINUX.md)
@@ -240,10 +238,11 @@ void run(int workerIndex) {
         }
         std::lock_guard<std::mutex> lk(mu);
         auto it = tiles.find(k);
-        if (it == tiles.end() || it->second.state != 1) continue;  // source or cache was reset while downloading
-        it->second.state = ok ? 2 : 4;
-        it->second.px = std::move(px);
-        it->second.failedAt = glfwGetTime();
+        if (it == tiles.end() || it->second.state != 1) continue;   // the source was reset meanwhile
+        Tile& t = it->second;
+        t.state = ok && !px.empty() ? 2 : 4;
+        t.px = std::move(px);
+        t.failedAt = nowSec();
         failStreak = ok ? 0 : failStreak + 1;   // under mu
     }
 }
@@ -252,41 +251,36 @@ void start() {
     if (started) return;
     started = true;
     { std::lock_guard<std::mutex> lk(capMu); enforceCaps(); }
-    workers.reserve(kMaxTileWorkers);
-    for (int i = 0; i < kMaxTileWorkers; ++i)
-        workers.push_back(dect2::namedThread("onair-admap", [i] { run(i); }));
+    for (int i = 0; i < kMaxTileWorkers; i++) workers.push_back(dect2::namedThread("onair-admap", worker, i));
 }
 
-// a long session at street level would fill the graphics memory: past this many, the pictures not on the screen go, the oldest first
-// (their files stay, so they come back without a download)
-constexpr size_t kMaxImages = 512;
-size_t nImages = 0;
-
-void evict(int frame) {   // with mu held
+// too many pictures: the oldest used ones go (the files stay on disk, so they come back without a download)
+void evict(int frame) {
     if (nImages <= kMaxImages) return;
-    std::vector<std::pair<int, uint64_t>> old;
-    for (const auto& [k, t] : tiles) if (t.state == 3 && t.lastUsed != frame) old.push_back({t.lastUsed, k});
-    std::sort(old.begin(), old.end());
-    for (size_t i = 0; i < old.size() && nImages > kMaxImages * 3 / 4; i++) {
-        auto it = tiles.find(old[i].second);
-        delete it->second.img;
+    std::vector<std::pair<int, uint64_t>> order;
+    for (auto& [k, t] : tiles) if (t.state == 3 && t.lastUsed != frame) order.push_back({t.lastUsed, k});
+    std::sort(order.begin(), order.end());
+    for (const auto& o : order) {
+        if (nImages <= kMaxImages * 3 / 4) break;
+        auto it = tiles.find(o.second);
+        delete it->second.img; nImages--;
         tiles.erase(it);
-        nImages--;
     }
 }
 
-// Tiles queued for a view the user has since zoomed or panned away from are not fetched: at zoom 19 a quick turn of the wheel would
-// otherwise queue hundreds, all downloaded from the tile server for nothing. A queued tile drawn neither in this frame nor the one before
-// (two maps may share a frame) leaves the queue, and is queued again if it comes back on the screen.
-void dropStale(int frame) {   // with mu held
-    std::deque<uint64_t> keep;
+// requests nobody looks at any more (two maps may share a frame, so this frame and the one before count): they come back if drawn again
+void dropStale(int frame) {
+    std::deque<uint64_t> keepQ;
     for (uint64_t k : queue) {
         auto it = tiles.find(k);
-        if (it != tiles.end() && it->second.state == 0 && it->second.lastUsed < frame - 1) tiles.erase(it);
-        else keep.push_back(k);
+        if (it != tiles.end() && (it->second.state != 0 || it->second.lastUsed >= frame - 1)) keepQ.push_back(k);
     }
-    queue.swap(keep);
+    queue.swap(keepQ);
+    for (auto it = tiles.begin(); it != tiles.end();) {
+        if (it->second.state == 0 && it->second.lastUsed < frame - 1) it = tiles.erase(it); else ++it;
+    }
 }
+
 
 // the picture of a tile if it is ready (decoding at most a few per frame); queue it otherwise
 int decodedThisFrame = 0, uploadedThisFrame = 0;
@@ -296,15 +290,16 @@ ImTextureID tileTexture(int z, int x, int y, bool online, bool& failed) {
     std::lock_guard<std::mutex> lk(mu);
     auto it = tiles.find(k);
     if (it == tiles.end()) {
-        if (!online) {   // only what is on disk, without the downloader
+        if (!online) {
             if (found(z, x, y).empty()) { failed = true; return 0; }
-            tiles[k].state = 2;
+            Tile n; n.state = 2; n.lastUsed = ImGui::GetFrameCount();
+            tiles[k] = n;
             return 0;
         }
         tiles[k] = Tile();
         tiles[k].lastUsed = ImGui::GetFrameCount();
         queue.push_back(k);
-        cv.notify_all();
+        cv.notify_one();
         return 0;
     }
     Tile& t = it->second;
@@ -321,7 +316,7 @@ ImTextureID tileTexture(int z, int x, int y, bool online, bool& failed) {
         int w = 0, h = 0;
         std::vector<uint32_t> px;
         const std::string path = found(z, x, y);
-        if (!path.empty() && plat::decodeImage(path, w, h, px) && w == 256 && h == 256 && gGfx) {
+        if (gGfx && !path.empty() && plat::decodeImage(path, w, h, px) && w == 256 && h == 256) {
             dect2::touchTile(path);   // used: the size cap evicts the least recently used first
             t.img = gGfx->createImage(256, 256, 0xFF000000u);
             t.img->update(0, 0, 256, 256, px.data());
@@ -331,20 +326,25 @@ ImTextureID tileTexture(int z, int x, int y, bool online, bool& failed) {
     }
     if (t.state == 4) {
         failed = true;
-        if (online && !blockedCode && glfwGetTime() - t.failedAt > (failStreak >= 8 ? 600 : 30)) { t.state = 0; t.failedAt = 1e18; queue.push_back(k); cv.notify_all(); }   // try again later
+        if (online && !blockedCode && nowSec() - t.failedAt > (failStreak >= 8 ? 600.0 : 30.0)) {   // try again: 30 s, 10 minutes after 8 failures in a row
+            t.state = 0; t.failedAt = 1e18;
+            queue.push_back(k);
+            cv.notify_one();
+        }
         return 0;
     }
     return t.state == 3 && t.img ? t.img->texture() : (ImTextureID)0;
 }
 
-// the picture of a tile only if it is already decoded (nothing is queued)
+// the picture of a tile only when it is already on the screen (never queues anything)
 ImTextureID shownTexture(int z, int x, int y) {
     std::lock_guard<std::mutex> lk(mu);
     auto it = tiles.find(key(z, x, y));
-    if (it == tiles.end() || it->second.state != 3 || !it->second.img) return 0;
+    if (it == tiles.end() || it->second.state != 3 || !it->second.img) return (ImTextureID)0;
     it->second.lastUsed = ImGui::GetFrameCount();
     return it->second.img->texture();
 }
+
 
 // the transform of the map as last drawn
 ImVec2 gOrigin, gSize;
@@ -362,40 +362,58 @@ double mercY(double lat, int z) {
 double lonOf(double x, int z) { return x / worldSize(z) * 360.0 - 180.0; }
 double latOf(double y, int z) { const double n = M_PI - 2 * M_PI * y / worldSize(z); return 180.0 / M_PI * std::atan(0.5 * (std::exp(n) - std::exp(-n))); }
 
-// ---------------------------------------------------------------- the tiles menu
-
+// ---- what the tile folders hold
 struct Usage {
     long n[kMaxZoom + 1] = {};
-    uint64_t bytes[kMaxZoom + 1] = {};
-    long files() const { long s = 0; for (long v : n) s += v; return s; }
-    uint64_t size() const { uint64_t s = 0; for (uint64_t v : bytes) s += v; return s; }
+    uint64_t b[kMaxZoom + 1] = {};
+    long files() const { long s = 0; for (long c : n) s += c; return s; }
+    uint64_t size() const { uint64_t s = 0; for (uint64_t c : b) s += c; return s; }
 };
 
-Usage scan(const std::string& root) {   // the tiles under a folder (root/zoom/x/y.png) by zoom level
+Usage scan(const std::string& root) {   // root/z/x/y.png counted per zoom
     Usage u;
     std::error_code ec;
-    const fs::path r = fsPath(root);
-    for (auto it = fs::recursive_directory_iterator(r, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        if (it->path().extension() != ".png") continue;
-        std::error_code e;
-        const auto sz = it->file_size(e);
-        if (e) continue;
-        const int z = atoi(it->path().lexically_relative(r).begin()->string().c_str());
+    for (fs::recursive_directory_iterator it(fsPath(root), ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_regular_file(ec) || it->path().extension() != ".png") continue;
+        const fs::path rel = it->path().lexically_relative(fsPath(root));
+        const std::string first = rel.begin() == rel.end() ? std::string() : rel.begin()->string();
+        if (first.empty() || !std::isdigit((unsigned char)first[0])) continue;
+        const int z = std::atoi(first.c_str());
         if (z < 0 || z > kMaxZoom) continue;
-        u.n[z]++; u.bytes[z] += sz;
+        u.n[z]++; u.b[z] += (uint64_t)it->file_size(ec);
     }
     return u;
 }
 
-std::string sizeText(uint64_t b) {
-    char s[32];
-    if (b < (1u << 20)) snprintf(s, sizeof s, "%.0f KB", b / 1024.0);
-    else if (b < (1ull << 30)) snprintf(s, sizeof s, "%.1f MB", b / 1048576.0);
-    else snprintf(s, sizeof s, "%.2f GB", b / 1073741824.0);
-    return s;
+std::string sizeText(uint64_t bytes) {
+    char b[32];
+    if (bytes < (1u << 20)) snprintf(b, sizeof b, "%.0f KB", (double)bytes / 1024.0);
+    else if (bytes < (1ull << 30)) snprintf(b, sizeof b, "%.1f MB", (double)bytes / (1 << 20));
+    else snprintf(b, sizeof b, "%.2f GB", (double)bytes / (double)(1ull << 30));
+    return b;
 }
 
 const char* zoomName(int z) { return z <= 4 ? "continents" : z <= 7 ? "countries" : z <= 10 ? "regions" : z <= 13 ? "cities" : z <= 16 ? "streets" : "buildings"; }
+
+// the "grid" popup: the latitude/longitude lines of every map
+void gridPopup() {
+    if (!ImGui::BeginPopup("##mapgrid")) return;
+    plat::Prefs& pr = plat::prefs();
+    auto saveI = [&](const char* k, int v) { pr.setI(k, v); pr.flush(); };
+    ImGui::TextUnformatted("Coordinate grid");
+    ImGui::Separator();
+    if (ImGui::Checkbox("Show grid", &showCoordinateGrid)) { pr.setB("mapCoordinateGrid", showCoordinateGrid); pr.flush(); }
+    if (ImGui::Combo("Latitude labels", &gridLatitudeLabels, "Left\0Right\0None\0")) saveI("mapGridLatLabels", gridLatitudeLabels);
+    if (ImGui::Combo("Longitude labels", &gridLongitudeLabels, "Top\0Bottom\0None\0")) saveI("mapGridLonLabels", gridLongitudeLabels);
+    if (ImGui::Combo("Grid style", &gridStyle, "Line\0Dotted\0Dashed\0")) saveI("mapGridStyle", gridStyle);
+    if (ImGui::Combo("Grid and label color", &gridColor, "White\0Light-gray\0Gray\0Dark-gray\0Black\0")) saveI("mapGridColor", gridColor);
+    ImGui::SetNextItemWidth(190 * gUi);
+    if (ImGui::SliderInt("Line thickness", &gridThicknessTenths, 5, 30, "%d", ImGuiSliderFlags_NoInput)) saveI("mapGridThickness10", gridThicknessTenths);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Line thickness: 0.5 to 3.0 pixels.");
+    ImGui::TextDisabled("Thickness: %.1f px", gridThicknessTenths / 10.0);
+    ImGui::EndPopup();
+}
+
 
 void removeZoom(const std::string& root, int z) { std::error_code ec; dect2::saveRemoveAll(fsPath(root + "/" + std::to_string(z)), ec); }
 
@@ -447,103 +465,89 @@ unsigned overlayText() { return mapcol::textOn(scheme().sea); }
 unsigned panelColour() { return mapcol::panelOn(scheme().sea); }
 unsigned legible(unsigned c) { return mapcol::legibleOn(c, scheme().sea); }
 
-// Draw a faint, zoom-adaptive latitude/longitude graticule over the map tiles.
-// Aim for about 130 pixels between lines, choosing human-readable 1/2/5 steps.
-double gridStep(double degrees) {
-    if (!(degrees > 0) || !std::isfinite(degrees)) return 1.0;
-    const double power = std::pow(10.0, std::floor(std::log10(degrees)));
-    const double mantissa = degrees / power;
-    return (mantissa <= 1.0 ? 1.0 : mantissa <= 2.0 ? 2.0 : mantissa <= 5.0 ? 5.0 : 10.0) * power;
+// ---- the coordinate grid (graticule), above the tiles
+static double gridStep(double deg) {   // about 130 px between lines: round up to 1, 2, 5 or 10 times a power of ten
+    if (!std::isfinite(deg) || deg <= 0) return 1.0;
+    const double p = std::pow(10.0, std::floor(std::log10(deg)));
+    const double m = deg / p;
+    return (m <= 1.0000001 ? 1.0 : m <= 2.0000001 ? 2.0 : m <= 5.0000001 ? 5.0 : 10.0) * p;
 }
 
-void patternedGridLine(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 colour, float thickness, float dashLength, float gapLength) {
-    const bool vertical = std::abs(a.x - b.x) < 0.1f;
-    const float begin = vertical ? a.y : a.x;
-    const float end = vertical ? b.y : b.x;
-    for (float t = begin; t < end; t += dashLength + gapLength) {
-        const float stop = std::min(t + dashLength, end);
-        if (vertical) dl->AddLine(ImVec2(a.x, t), ImVec2(a.x, stop), colour, thickness);
-        else dl->AddLine(ImVec2(t, a.y), ImVec2(stop, a.y), colour, thickness);
+static void patternedGridLine(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 col, float th, float dash, float gap) {
+    const bool vert = std::fabs(a.x - b.x) < 0.1f;
+    if (vert ? a.y > b.y : a.x > b.x) std::swap(a, b);
+    const float len = vert ? b.y - a.y : b.x - a.x;
+    for (float s = 0; s < len; s += dash + gap) {
+        const float e = std::min(len, s + dash);
+        if (vert) dl->AddLine(ImVec2(a.x, a.y + s), ImVec2(a.x, a.y + e), col, th);
+        else dl->AddLine(ImVec2(a.x + s, a.y), ImVec2(a.x + e, a.y), col, th);
     }
 }
 
-void drawCoordinateGrid(ImDrawList* dl, ImVec2 p0, ImVec2 size, int zoom) {
+static std::string degText(double deg, double step, bool lat) {   // "12.5°N", "0°", "180°W"
+    if (!lat) deg = std::remainder(deg, 360.0);
+    if (std::fabs(deg) < 1e-8) deg = 0;
+    const int dec = step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : step >= 0.001 ? 3 : 4;
+    char b[48];
+    snprintf(b, sizeof b, "%.*f\xC2\xB0%s", dec, std::fabs(deg), deg == 0 ? "" : lat ? (deg > 0 ? "N" : "S") : (deg > 0 ? "E" : "W"));
+    return b;
+}
+
+static void drawCoordinateGrid(ImDrawList* dl, ImVec2 p0, ImVec2 size, int zoom) {
     if (size.x < 80 || size.y < 80) return;
-    const float left = p0.x, right = p0.x + size.x;
-    const float top = p0.y, bottom = p0.y + size.y;
-    const double ws = worldSize(zoom);
-    const double x0 = gCx - size.x * 0.5, x1 = gCx + size.x * 0.5;
-    const double y0 = gCy - size.y * 0.5, y1 = gCy + size.y * 0.5;
-    const double west = lonOf(x0, zoom), east = lonOf(x1, zoom);
-    const double north = latOf(std::max(0.0, y0), zoom);
-    const double south = latOf(std::min(ws, y1), zoom);
-    const double lonStep = gridStep((east - west) * 130.0 / size.x);
-    const double latStep = gridStep((north - south) * 130.0 / size.y);
-    // Colours are intentionally translucent so tiles and vessel symbols remain legible.
-    // One selected gray level is shared by both grid lines and coordinate labels.
-    constexpr int shades[] = {255, 205, 140, 75, 0};
-    const int shade = shades[gridColor];
-    const ImU32 line = IM_COL32(shade, shade, shade, 120);
-    const ImU32 text = IM_COL32(shade, shade, shade, 230);
-    const ImU32 shadow = shade >= 140 ? IM_COL32(0, 0, 0, 155) : IM_COL32(255, 255, 255, 155);
-    const float thickness = gridThicknessTenths / 10.0f;
-    const auto gridLine = [&](ImVec2 a, ImVec2 b) {
-        if (gridLineStyle == 1) patternedGridLine(dl, a, b, line, thickness, 2.0f, 6.0f);
-        else if (gridLineStyle == 2) patternedGridLine(dl, a, b, line, thickness, 10.0f, 6.0f);
-        else dl->AddLine(a, b, line, thickness);
+    const double west = lonOf(gCx - size.x * 0.5, zoom), east = lonOf(gCx + size.x * 0.5, zoom);
+    const double north = latOf(std::max(0.0, gCy - size.y * 0.5), zoom), south = latOf(std::min(worldSize(zoom), gCy + size.y * 0.5), zoom);
+    const double lonStep = gridStep((east - west) * 130.0 / size.x), latStep = gridStep((north - south) * 130.0 / size.y);
+    static const int kShade[5] = {255, 205, 140, 75, 0};
+    const int sh = kShade[std::max(0, std::min(4, gridColor))];
+    const ImU32 line = IM_COL32(sh, sh, sh, 120), text = IM_COL32(sh, sh, sh, 230), shadow = sh >= 140 ? IM_COL32(0, 0, 0, 155) : IM_COL32(255, 255, 255, 155);
+    const float th = gridThicknessTenths / 10.f, lh = ImGui::GetTextLineHeight();
+    auto seg = [&](ImVec2 a, ImVec2 b) {
+        if (gridStyle == 0) dl->AddLine(a, b, line, th);
+        else if (gridStyle == 1) patternedGridLine(dl, a, b, line, th, 2.f, 6.f);
+        else patternedGridLine(dl, a, b, line, th, 10.f, 6.f);
     };
-    const auto label = [&](ImVec2 at, const char* value) {
-        dl->AddText(ImVec2(at.x + 1, at.y + 1), shadow, value);
-        dl->AddText(at, text, value);
+    auto label = [&](ImVec2 at, const std::string& s) {
+        dl->AddText(ImVec2(at.x + 1, at.y + 1), shadow, s.c_str());
+        dl->AddText(at, text, s.c_str());
     };
-    const auto fmt = [](double deg, double step, bool latitude, char* buf, size_t cap) {
-        const double normalized = latitude ? deg : std::remainder(deg, 360.0);
-        const double absDeg = std::abs(normalized) < 1e-8 ? 0.0 : std::abs(normalized);
-        const int decimals = step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : step >= 0.001 ? 3 : 4;
-        const char direction = absDeg < 1e-8 ? ' ' : (latitude ? (normalized < 0 ? 'S' : 'N') : (normalized < 0 ? 'W' : 'E'));
-        snprintf(buf, cap, "%.*f\xC2\xB0%c", decimals, absDeg, direction);
-    };
-    // Work with unwrapped longitudes so the labels and lines also cross the dateline.
-    const long long firstLon = (long long)std::ceil(west / lonStep);
-    const long long lastLon = (long long)std::floor(east / lonStep);
-    for (long long i = firstLon; i <= lastLon && i < firstLon + 100; ++i) {
-        const double longitude = i * lonStep;
-        const float x = left + size.x * 0.5f + (float)(mercX(longitude, zoom) - gCx);
-        if (x < left + 4 || x > right - 4) continue;
-        gridLine(ImVec2(x, top), ImVec2(x, bottom));
-        if (gridLongitudeLabels != 2) {
-            char buf[48]; fmt(longitude, lonStep, false, buf, sizeof(buf));
-            const float w = ImGui::CalcTextSize(buf).x;
-            const float ly = gridLongitudeLabels == 0 ? top + 4 : bottom - ImGui::GetTextLineHeight() - 4;
-            if (x + 5 + w < right - 3) label(ImVec2(x + 5, ly), buf);
-        }
+    const double cx = p0.x + size.x * 0.5, cy = p0.y + size.y * 0.5;
+    int count = 0;
+    for (long i = (long)std::ceil(west / lonStep); i <= (long)std::floor(east / lonStep) && count < 100; i++, count++) {
+        const double lon = (double)i * lonStep;
+        const float x = (float)(cx + mercX(lon, zoom) - gCx);
+        if (x < p0.x + 4 || x > p0.x + size.x - 4) continue;
+        seg(ImVec2(x, p0.y), ImVec2(x, p0.y + size.y));
+        if (gridLongitudeLabels == 2) continue;
+        const std::string s = degText(lon, lonStep, false);
+        const float w = ImGui::CalcTextSize(s.c_str()).x;
+        if (x + 5 + w > p0.x + size.x - 3) continue;
+        label(ImVec2(x + 5, gridLongitudeLabels == 0 ? p0.y + 4 : p0.y + size.y - lh - 4), s);
     }
-    const long long firstLat = (long long)std::ceil(south / latStep);
-    const long long lastLat = (long long)std::floor(north / latStep);
-    for (long long i = firstLat; i <= lastLat && i < firstLat + 100; ++i) {
-        const double latitude = i * latStep;
-        if (latitude < -85.05 || latitude > 85.05) continue;
-        const float y = top + size.y * 0.5f + (float)(mercY(latitude, zoom) - gCy);
-        if (y < top + 4 || y > bottom - 4) continue;
-        gridLine(ImVec2(left, y), ImVec2(right, y));
-        if (gridLatitudeLabels != 2) {
-            char buf[48]; fmt(latitude, latStep, true, buf, sizeof(buf));
-            const float w = ImGui::CalcTextSize(buf).x;
-            const float lx = gridLatitudeLabels == 0 ? left + 5 : right - w - 5;
-            if (y + ImGui::GetTextLineHeight() < bottom - 3) label(ImVec2(lx, y + 3), buf);
-        }
+    count = 0;
+    for (long i = (long)std::ceil(south / latStep); i <= (long)std::floor(north / latStep) && count < 100; i++, count++) {
+        const double lat = (double)i * latStep;
+        if (std::fabs(lat) > 85.05) continue;
+        const float y = (float)(cy + mercY(lat, zoom) - gCy);
+        if (y < p0.y + 4 || y > p0.y + size.y - 4) continue;
+        seg(ImVec2(p0.x, y), ImVec2(p0.x + size.x, y));
+        if (gridLatitudeLabels == 2) continue;
+        const std::string s = degText(lat, latStep, true);
+        const float w = ImGui::CalcTextSize(s.c_str()).x;
+        if (y + 3 + lh > p0.y + size.y - 3) continue;
+        label(ImVec2(gridLatitudeLabels == 0 ? p0.x + 5 : p0.x + size.x - w - 5, y + 3), s);
     }
 }
 
 bool draw(View& v, ImVec2 size) {
     init();
     if (onlineMap) start();
+    const int frame = ImGui::GetFrameCount();
     decodedThisFrame = 0; uploadedThisFrame = 0;
     v.zoom = std::max(kMinZoom, std::min(kMaxZoom, v.zoom));
     v.lat = std::max(-84.0, std::min(84.0, v.lat));
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    ImGui::SetNextItemAllowOverlap();   // the screens put buttons on the map afterwards: they must get the clicks, not the map under them
     ImGui::InvisibleButton("##map", size, ImGuiButtonFlags_MouseButtonLeft);
     const bool hov = ImGui::IsItemHovered();
     gClicked = false;
@@ -571,8 +575,6 @@ bool draw(View& v, ImVec2 size) {
     gCx = mercX(v.lon, v.zoom); gCy = mercY(v.lat, v.zoom);
     dl->PushClipRect(p0, ImVec2(p0.x + size.x, p0.y + size.y), true);
     dl->AddRectFilled(p0, ImVec2(p0.x + size.x, p0.y + size.y), u32(scheme().sea));
-    // The configurable graticule is drawn above the tiles below; do not draw a
-    // second, fixed 10/30-degree grid underneath (it would ignore the line style).
     // the rough world outline: under the tiles, and what is left when there are none (offline, nothing downloaded yet)
     if (v.zoom <= 8) {
         const double ws = worldSize(v.zoom);
@@ -604,21 +606,22 @@ bool draw(View& v, ImVec2 size) {
             const int wx = ((tx % n) + n) % n;
             const ImTextureID tex = tileTexture(v.zoom, wx, ty, onlineMap, failed);
             const ImVec2 a(p0.x + size.x * 0.5f + (float)(tx * 256.0 - gCx), p0.y + size.y * 0.5f + (float)(ty * 256.0 - gCy));
-            if (tex) { dl->AddImage(tex, a, ImVec2(a.x + 256, a.y + 256), ImVec2(0, 0), ImVec2(1, 1), dim); gAny = true; continue; }
+            const ImVec2 b(a.x + 256.f, a.y + 256.f);
+            if (tex) { dl->AddImage(tex, a, b, ImVec2(0, 0), ImVec2(1, 1), dim); gAny = true; continue; }
             if (!failed) missing++;
-            // until it comes (or when it cannot): the part of a coarser tile already decoded, magnified, so zooming in never goes blank
-            for (int up = 1; up <= 6 && v.zoom - up >= kMinZoom; up++) {
-                const ImTextureID ptex = shownTexture(v.zoom - up, wx >> up, ty >> up);
-                if (!ptex) continue;
-                const float f = 1.f / (float)(1 << up), u0 = (float)(wx & ((1 << up) - 1)) * f, v0 = (float)(ty & ((1 << up) - 1)) * f;
-                dl->AddImage(ptex, a, ImVec2(a.x + 256, a.y + 256), ImVec2(u0, v0), ImVec2(u0 + f, v0 + f), dim);
+            for (int up = 1; up <= 6 && up <= v.zoom; up++) {   // the coarser tile already on the screen, magnified: zooming never goes blank
+                const int ax = wx >> up, ay = ty >> up;
+                const ImTextureID at = shownTexture(v.zoom - up, ax, ay);
+                if (!at) continue;
+                const float s = 1.f / (float)(1 << up), u0 = (float)(wx - (ax << up)) * s, w0 = (float)(ty - (ay << up)) * s;
+                dl->AddImage(at, a, b, ImVec2(u0, w0), ImVec2(u0 + s, w0 + s), dim);
                 gAny = true;
                 break;
             }
         }
-    if (showCoordinateGrid) drawCoordinateGrid(dl, p0, size, v.zoom);   // dotted lat/lon overlay
+    if (showCoordinateGrid) drawCoordinateGrid(dl, p0, size, v.zoom);
     dl->PopClipRect();
-    { std::lock_guard<std::mutex> lk(mu); dropStale(ImGui::GetFrameCount()); evict(ImGui::GetFrameCount()); }
+    { std::lock_guard<std::mutex> lk(mu); dropStale(frame); evict(frame); }
     if (onlineMap && blockedCode) {
         char m[200];
         snprintf(m, sizeof m, "Map server refused (%d): change the map tile server in Settings > Network and updates.", (int)blockedCode);
@@ -805,67 +808,67 @@ bool coloursChanged() { return gSchemeSel != mapcol::kDefault; }
 void coloursReset() { scheme(); gSchemeSel = mapcol::kDefault; gScheme = mapcol::kPresets[mapcol::kDefault].s; schemeSave(); }
 
 namespace {
-void tilesMenu(ImVec4 buttonColour) {
-    static Usage uk, ut;   // kept, this session's
-    static double countedAt = -1e9;   // counted again every 2 s while the menu is open: tiles keep arriving
-    static bool confirm = false;
+void tilesMenu(const ImVec4& buttonColour) {
+    static Usage uKept, uTemp;
+    static double lastCount = -1e9;
+    static bool confirmAll = false;
     ImGui::PushStyleColor(ImGuiCol_Button, buttonColour);
-    if (ImGui::Button("tiles")) { ImGui::OpenPopup("##maptiles"); countedAt = -1e9; confirm = false; }
+    const bool open = ImGui::Button("tiles");
     ImGui::PopStyleColor();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("The map tiles downloaded so far: keep them or not, how much room they take, delete them.");
+    if (open) { ImGui::OpenPopup("##maptiles"); lastCount = -1e9; confirmAll = false; }
     if (!ImGui::BeginPopup("##maptiles")) return;
-    if (ImGui::GetTime() - countedAt > 2) { uk = scan(kept); ut = scan(temp); countedAt = ImGui::GetTime(); }
-    const float wrap = 380 * gUi;
+    if (ImGui::GetTime() - lastCount > 2.0) { uKept = scan(kept); uTemp = scan(temp); lastCount = ImGui::GetTime(); }
     ImGui::TextUnformatted("Downloaded map tiles");
     ImGui::Separator();
     const bool keep = keepNew;
-    if (ImGui::RadioButton("Keep them on this computer", keep) && !keep) { moveTree(temp, kept); setKeep(true); countedAt = -1e9; }
+    if (ImGui::RadioButton("Keep them on this computer", keep) && !keep) { moveTree(temp, kept); setKeep(true); lastCount = -1e9; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Tiles stay until you delete them here, so the map also works offline where you have looked before.\nSwitching to this keeps the tiles of this session too.");
     if (ImGui::RadioButton("Delete them when OnAir SDR closes", !keep) && keep) setKeep(false);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("New tiles go to a temporary folder that is emptied when OnAir SDR closes.\nTiles kept before stay (and are still used) until you delete them below.");
     ImGui::Spacing();
-    const long nk = uk.files(), nt = ut.files();
-    if (nk + nt == 0) ImGui::TextDisabled("No tiles downloaded yet.");
+    if (uKept.files() + uTemp.files() == 0) ImGui::TextDisabled("No tiles downloaded yet.");
     else {
-        const bool session = nt > 0 || !keep;   // the column of this session's tiles, only when there can be some
-        if (ImGui::BeginTable("##tiles", session ? 5 : 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
-            ImGui::TableSetupColumn("zoom");
-            ImGui::TableSetupColumn("shows");
-            ImGui::TableSetupColumn("kept");
-            if (session) ImGui::TableSetupColumn("this session");
+        const bool showTemp = uTemp.files() > 0 || !keep;
+        auto cell = [](const Usage& u, int z) {
+            ImGui::TableNextColumn();
+            if (u.n[z]) ImGui::Text("%ld  (%s)", u.n[z], sizeText(u.b[z]).c_str()); else ImGui::TextDisabled("-");
+        };
+        if (ImGui::BeginTable("##tiles", showTemp ? 5 : 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
+            ImGui::TableSetupColumn("zoom"); ImGui::TableSetupColumn("shows"); ImGui::TableSetupColumn("kept");
+            if (showTemp) ImGui::TableSetupColumn("this session");
             ImGui::TableSetupColumn("");
             ImGui::TableHeadersRow();
-            auto cell = [](long cnt, uint64_t b) { if (cnt) ImGui::Text("%ld  (%s)", cnt, sizeText(b).c_str()); else ImGui::TextDisabled("-"); };
             for (int z = 0; z <= kMaxZoom; z++) {
-                if (!uk.n[z] && !ut.n[z]) continue;
+                if (!uKept.n[z] && !uTemp.n[z]) continue;
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn(); ImGui::Text("%d", z);
                 ImGui::TableNextColumn(); ImGui::TextDisabled("%s", zoomName(z));
-                ImGui::TableNextColumn(); cell(uk.n[z], uk.bytes[z]);
-                if (session) { ImGui::TableNextColumn(); cell(ut.n[z], ut.bytes[z]); }
+                cell(uKept, z);
+                if (showTemp) cell(uTemp, z);
                 ImGui::TableNextColumn();
                 ImGui::PushID(z);
-                if (ImGui::SmallButton("delete")) { removeZoom(kept, z); removeZoom(temp, z); countedAt = -1e9; }
+                if (ImGui::SmallButton("delete")) { removeZoom(kept, z); removeZoom(temp, z); lastCount = -1e9; }
                 ImGui::PopID();
             }
             ImGui::TableNextRow();
             ImGui::TableNextColumn(); ImGui::TextUnformatted("all");
             ImGui::TableNextColumn();
-            ImGui::TableNextColumn(); cell(nk, uk.size());
-            if (session) { ImGui::TableNextColumn(); cell(nt, ut.size()); }
+            ImGui::TableNextColumn(); ImGui::Text("%ld  (%s)", uKept.files(), sizeText(uKept.size()).c_str());
+            if (showTemp) { ImGui::TableNextColumn(); ImGui::Text("%ld  (%s)", uTemp.files(), sizeText(uTemp.size()).c_str()); }
             ImGui::TableNextColumn();
             ImGui::EndTable();
         }
-        if (!confirm) { if (ImGui::Button("Delete all...")) confirm = true; }
+        if (!confirmAll) { if (ImGui::Button("Delete all...")) confirmAll = true; }
         else {
-            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.4f, 1), "Delete all %ld tiles (%s)?", nk + nt, sizeText(uk.size() + ut.size()).c_str());
-            if (ImGui::Button("Delete")) {
+            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.4f, 1), "Delete all %ld tiles (%s)?", uKept.files() + uTemp.files(), sizeText(uKept.size() + uTemp.size()).c_str());
+            if (ImGui::SmallButton("Delete")) {
                 std::error_code ec;
                 dect2::saveRemoveAll(fsPath(kept), ec); dect2::saveRemoveAll(fsPath(temp), ec);
-                countedAt = -1e9; confirm = false;
+                lastCount = -1e9; confirmAll = false;
             }
             ImGui::SameLine();
-            if (ImGui::Button("Cancel")) confirm = false;
+            if (ImGui::SmallButton("Cancel")) confirmAll = false;
         }
     }
     ImGui::Spacing();
@@ -882,13 +885,12 @@ void tilesMenu(ImVec4 buttonColour) {
     colourSettings();
     ImGui::Separator();
     ImGui::TextUnformatted("Concurrent loading");
-    int concurrent = parallelTiles.load();
+    int par = parallelTiles;
     ImGui::SetNextItemWidth(240 * gUi);
-    if (ImGui::SliderInt("tiles in parallel", &concurrent, 1, kMaxTileWorkers)) {
-        parallelTiles = concurrent;
-        plat::prefs().setI("mapParallelTiles", concurrent);
-        plat::prefs().flush();
-        cv.notify_all();  // changes take effect on the next queued tile
+    if (ImGui::SliderInt("tiles in parallel", &par, 1, kMaxTileWorkers)) {
+        parallelTiles = par;
+        plat::prefs().setI("mapParallelTiles", par); plat::prefs().flush();
+        cv.notify_all();   // applies from the next queued tile
     }
     ImGui::TextDisabled("Applies to online map tiles. Check your tile provider's request limits.");
     ImGui::Separator();
@@ -896,11 +898,11 @@ void tilesMenu(ImVec4 buttonColour) {
     ImGui::Separator();
     areaDownload();
     ImGui::Separator();
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 380 * gUi);
     ImGui::TextDisabled("Kept in %s", kept.c_str());
     ImGui::PopTextWrapPos();
-    if (ImGui::SmallButton("Open the folder")) { std::error_code ec; fs::create_directories(fsPath(kept), ec); openUrl(kept); }
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
+    if (ImGui::SmallButton("Open the folder")) { std::error_code ec; fs::create_directories(fsPath(kept), ec); dect2::openUrl(kept); }
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 380 * gUi);
     ImGui::TextDisabled("Deleting frees the disk: tiles already on the screen stay there for now. A tile takes about 10-40 KB.");
     ImGui::PopTextWrapPos();
     ImGui::EndPopup();
@@ -940,67 +942,28 @@ void fullCorner(ImVec2 p0, ImVec2 size) {
 
 void tileControls(const char* privacy, bool fullBtn) {
     init();
-    // a line of their own under the screen's buttons when they would run past the map's right edge (a narrow map, a large display scale)
     const ImGuiStyle& st = ImGui::GetStyle();
+    const ImVec4 dark(0.06f, 0.07f, 0.08f, 0.85f);
     const bool canFull = fullBtn && (gFullCtx.body || gFullOn);
-    const float tileW = ImGui::CalcTextSize("tiles").x + 2 * st.FramePadding.x;
-    const float gridW = ImGui::CalcTextSize("grid").x + 2 * st.FramePadding.x;
-    const float gap = 6 * gUi;
-    const float need = tileW + gap + gridW + 10 * gUi + ImGui::GetFrameHeight() + st.ItemInnerSpacing.x + ImGui::CalcTextSize("online map").x
+    const float need = ImGui::CalcTextSize("tiles").x + 2 * st.FramePadding.x + 6 * gUi + ImGui::CalcTextSize("grid").x + 2 * st.FramePadding.x + 10 * gUi
+                       + ImGui::GetFrameHeight() + st.ItemInnerSpacing.x + ImGui::CalcTextSize("online map").x
                        + (canFull ? ImGui::CalcTextSize(tr("Exit full screen")).x + 2 * st.FramePadding.x + 6 * gUi : 0.f);
-    if (ImGui::GetCursorScreenPos().x + need > gOrigin.x + gSize.x - 8 * gUi) ImGui::SetCursorScreenPos(ImVec2(gOrigin.x + 8 * gUi, ImGui::GetItemRectMax().y + 4 * gUi));
-    const ImVec2 at = ImGui::GetCursorScreenPos();
-    tilesMenu(ImVec4(0.06f, 0.07f, 0.08f, 0.85f));
-    ImGui::SetCursorScreenPos(ImVec2(at.x + tileW + gap, at.y));
-    // The button opens settings like the tiles button. Visibility is controlled
-    // inside the popup and persisted together with the formatting preferences.
-    ImGui::PushStyleColor(ImGuiCol_Button, showCoordinateGrid ? ImVec4(0.15f, 0.35f, 0.43f, 0.90f) : ImVec4(0.06f, 0.07f, 0.08f, 0.85f));
+    const ImVec2 cur = ImGui::GetCursorScreenPos();
+    if (cur.x + need > gOrigin.x + gSize.x - 8 * gUi) ImGui::SetCursorScreenPos(ImVec2(gOrigin.x + 8 * gUi, cur.y + ImGui::GetFrameHeight() + 4 * gUi));
+    tilesMenu(dark);
+    ImGui::SameLine(0, 6 * gUi);
+    ImGui::PushStyleColor(ImGuiCol_Button, showCoordinateGrid ? ImVec4(0.15f, 0.35f, 0.43f, 0.90f) : dark);
     if (ImGui::Button("grid")) ImGui::OpenPopup("##mapgrid");
     ImGui::PopStyleColor();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Configure the latitude/longitude grid.");
-    if (ImGui::BeginPopup("##mapgrid")) {
-        ImGui::TextUnformatted("Coordinate grid");
-        ImGui::Separator();
-        if (ImGui::Checkbox("Show grid", &showCoordinateGrid)) {
-            plat::prefs().setB("mapCoordinateGrid", showCoordinateGrid);
-            plat::prefs().flush();
-        }
-        const char* latPositions[] = {"Left", "Right", "None"};
-        const char* lonPositions[] = {"Top", "Bottom", "None"};
-        const char* gridStyles[] = {"Line", "Dotted", "Dashed"};
-        const char* gridColors[] = {"White", "Light-gray", "Gray", "Dark-gray", "Black"};
-        if (ImGui::Combo("Latitude labels", &gridLatitudeLabels, latPositions, 3)) {
-            plat::prefs().setI("mapGridLatLabels", gridLatitudeLabels);
-            plat::prefs().flush();
-        }
-        if (ImGui::Combo("Longitude labels", &gridLongitudeLabels, lonPositions, 3)) {
-            plat::prefs().setI("mapGridLonLabels", gridLongitudeLabels);
-            plat::prefs().flush();
-        }
-        if (ImGui::Combo("Grid style", &gridLineStyle, gridStyles, 3)) {
-            plat::prefs().setI("mapGridStyle", gridLineStyle);
-            plat::prefs().flush();
-        }
-        if (ImGui::Combo("Grid and label color", &gridColor, gridColors, 5)) {
-            plat::prefs().setI("mapGridColor", gridColor);
-            plat::prefs().flush();
-        }
-        ImGui::SetNextItemWidth(190 * gUi);
-        if (ImGui::SliderInt("Line thickness", &gridThicknessTenths, 5, 30, "%d", ImGuiSliderFlags_NoInput)) {
-            plat::prefs().setI("mapGridThickness10", gridThicknessTenths);
-            plat::prefs().flush();
-        }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Line thickness: 0.5 to 3.0 pixels.");
-        ImGui::TextDisabled("Thickness: %.1f px", gridThicknessTenths / 10.0f);
-        ImGui::EndPopup();
-    }
-    ImGui::SetCursorScreenPos(ImVec2(at.x + tileW + gap + gridW + 10 * gUi, at.y));
+    gridPopup();
+    ImGui::SameLine(0, 10 * gUi);
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.8f, 0.82f, 0.84f, 1));
-    if (ImGui::Checkbox("online map", &onlineMap)) { plat::prefs().setB("adsbMap", onlineMap); plat::prefs().flush(); }
+    bool on = onlineMap;
+    if (ImGui::Checkbox("online map", &on)) { onlineMap = on; plat::prefs().setB("adsbMap", on); plat::prefs().flush(); }
     ImGui::PopStyleColor();
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Fetch map tiles from the OpenStreetMap tile server (tile.openstreetmap.org) and %s.\nOnly tile numbers are sent%s%s. "
-                          "Switch off to work offline: the map then shows the tiles already downloaded, or a plain grid.\nThis switch and the tiles menu are the same on every map.",
+        ImGui::SetTooltip("Fetch map tiles from the OpenStreetMap tile server (tile.openstreetmap.org) and %s.\nOnly tile numbers are sent%s%s. Switch off to work offline: the map then shows the tiles already downloaded, or a plain grid.\nThis switch and the tiles menu are the same on every map.",
                           keepNew ? "keep them on this computer until you delete them (the tiles menu)" : "keep them only until OnAir SDR closes (the tiles menu)",
                           privacy ? ", " : "", privacy ? privacy : "");
     if (canFull) {
@@ -1048,9 +1011,9 @@ void shutdown() {
     dlStop = true;
     dlJoin();
     if (started) {
-        stopping = true;
+        { std::lock_guard<std::mutex> lk(mu); stopping = true; }
         cv.notify_all();
-        for (auto& worker : workers) if (worker.joinable()) worker.join();
+        for (std::thread& t : workers) if (t.joinable()) t.join();
         workers.clear();
     }
     if (inited && !temp.empty()) { std::error_code ec; dect2::saveRemoveAll(fsPath(temp), ec); }   // this session's tiles (those kept are elsewhere)
