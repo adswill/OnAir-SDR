@@ -2937,3 +2937,7 @@ Written anew with tests: CJK sort order, preferences text, font loading, mode ac
 ## 2026-12-09: narrow speech profiles
 
 The 1.5 and 1 kHz profiles got a compact control block and lower level-0 rates; all five narrow profiles are in auto-detect, the Transmit quality list and the Receive quality label.
+
+## 2026-12-09: low-rate music codec tables 6-11
+
+The 6, 4, 3, 2 kbit/s and speech layer tables decoded to noise because the base layer overflowed its byte budget. They now run on an 8 or 6 kHz band-limited core, the encoder limits the envelope deltas until coefficients fit, and the 4 kbit/s speech table uses the voice codec. The quality test checks each table.

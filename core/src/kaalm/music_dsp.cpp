@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <mutex>
 #include <stdexcept>
 
 namespace dect2 {
@@ -15,7 +17,7 @@ const double kPi = 3.14159265358979323846;
 }  // namespace
 
 bool configValid(const Config& c) {
-    if (!((c.channels == 1 || c.channels == 2) && (c.internalRate == 24000 || c.internalRate == 32000) && c.ioRate >= 8000 && c.ioRate <= 96000)) return false;
+    if (!((c.channels == 1 || c.channels == 2) && (c.internalRate == 6000 || c.internalRate == 8000 || c.internalRate == 24000 || c.internalRate == 32000) && c.ioRate >= 8000 && c.ioRate <= 96000)) return false;
     if (c.numLayersOverride) {
         if (c.numLayersOverride < 1 || c.numLayersOverride > kMaxLayers) return false;
         for (int i = 0; i < c.numLayersOverride; i++)
@@ -34,28 +36,41 @@ void applyLayeredBase28(Config& c, int totalBytes, int topBand) {
 }
 
 namespace {
-struct TableDef { int rate, nl, bytes[3], hi[3]; };
-const TableDef kTables[kNumTables + 1] = {
-    {0, 0, {}, {}},
+struct TableDef { int rate, nl, bytes[3], hi[3]; bool lng; };
+const TableDef kTables[kTableLongOffset + 1] = {
+    {0, 0, {}, {}, false},
     {32000, 3, {28, 23, 69}, {12, 24, 40}},  {32000, 3, {28, 18, 54}, {12, 24, 38}}, {32000, 3, {28, 13, 39}, {12, 22, 36}},
-    {32000, 3, {22, 10, 28}, {10, 18, 32}},  {24000, 3, {16, 8, 16}, {10, 16, 26}},  {24000, 3, {12, 8, 10}, {8, 14, 22}},
-    {24000, 2, {12, 8, 0}, {8, 20, 0}},      {24000, 1, {15, 0, 0}, {20, 0, 0}},
-    {24000, 1, {10, 0, 0}, {18, 0, 0}},      {24000, 1, {15, 0, 0}, {20, 0, 0}},     {24000, 1, {20, 0, 0}, {20, 0, 0}},
+    {32000, 3, {22, 10, 28}, {10, 18, 32}},  {24000, 3, {16, 8, 16}, {10, 16, 26}},
+    // 6 kbit/s and below code a down-sampled core: 8 kHz (to 3.3 kHz) or 6 kHz (to 2.4 kHz), a band limit the decoder
+    // replicates / noise-fills above, so the base layer fits its byte budget.
+    {8000, 3, {12, 8, 10}, {8, 14, 19}},     {8000, 2, {12, 8, 0}, {8, 18, 0}},      {6000, 1, {15, 0, 0}, {16, 0, 0}},
+    {8000, 1, {20, 0, 0}, {19, 0, 0}},       {6000, 1, {15, 0, 0}, {16, 0, 0}},      {6000, 1, {10, 0, 0}, {10, 0, 0}},
 };
+// the long-transform variants of tables 1-8 (ids 12-19): the same layout with TableDef::lng set
+const TableDef& tableDef(int id) {
+    static const std::vector<TableDef> all = [] {
+        std::vector<TableDef> v(kTables, kTables + kTableLongOffset + 1);
+        for (int i = 1; i <= kTable3; i++) { TableDef t = kTables[i]; t.lng = true; v.push_back(t); }
+        return v;
+    }();
+    return all[id];
+}
 }  // namespace
 
 int layerTableBytes(int tableId) {
     if (tableId < 1 || tableId > kNumTables) return 0;
     int t = 0;
-    for (int i = 0; i < kTables[tableId].nl; i++) t += kTables[tableId].bytes[i];
+    for (int i = 0; i < tableDef(tableId).nl; i++) t += tableDef(tableId).bytes[i];
     return t;
 }
 
 bool applyLayerTable(Config& c, int tableId) {
     if (tableId < 1 || tableId > kNumTables) return false;
-    const TableDef& e = kTables[tableId];
+    const TableDef& e = tableDef(tableId);
     c.internalRate = e.rate;
     c.numLayersOverride = e.nl;
+    c.voiceCore = tableId == kSpeech4;
+    c.longBlocks = e.lng;
     for (int i = 0; i < kMaxLayers; i++) { c.layerBytesOverride[i] = i < e.nl ? e.bytes[i] : 0; c.layerHiBandOverride[i] = i < e.nl ? e.hi[i] : 0; }
     return true;
 }
@@ -71,6 +86,21 @@ const std::vector<int>& bandEdges() {
     return e;
 }
 
+const std::vector<int>& bandEdgesFor(int blockN) {
+    // the band layout cut at the block size (a band straddling it is clipped): 40 bands at 480 bins, 48 at 640, 22 at 160, 18 at 120
+    static std::mutex mu;
+    static std::map<int, std::vector<int>> cache;  // node-based: references stay valid
+    std::lock_guard<std::mutex> lock(mu);
+    auto it = cache.find(blockN);
+    if (it != cache.end()) return it->second;
+    std::vector<int> v;
+    for (int e : bandEdges()) {
+        if (e >= blockN) { v.push_back(blockN); break; }
+        v.push_back(e);
+    }
+    return cache.emplace(blockN, v).first->second;
+}
+
 double ProfileInfo::kbitPerSecond(int layers) const {
     int b = 0;
     for (int i = 0; i < layers && i < numLayers; i++) b += layerBytes[i];
@@ -79,9 +109,9 @@ double ProfileInfo::kbitPerSecond(int layers) const {
 
 ProfileInfo profileInfo(const Config& c) {
     ProfileInfo p;
-    p.numBands = c.internalRate == 24000 ? 40 : 48;
+    p.blockN = c.internalRate / 50;  // 20 ms: 120, 160, 480 or 640
+    p.numBands = (int)bandEdgesFor(p.blockN).size() - 1;
     if (c.bandLimit > 0 && c.bandLimit < p.numBands) p.numBands = c.bandLimit;
-    p.blockN = c.internalRate / 50;  // 20 ms: 480 or 640
     p.shortN = p.blockN / 4;
     // 10 + 6 + 8 + 8 = 32 kbit/s (Std); Hi adds 2 x 20 kbit/s = 72 kbit/s
     static const int stdBytes[4] = {50, 30, 40, 40}, hiBytes[6] = {50, 30, 40, 40, 100, 100};
@@ -213,6 +243,26 @@ void LappedTransform::inverse(const double* spec, bool isShort, bool leftShort, 
         small_.inverse(s.data(), y.data());
         for (int i = 0; i < 2 * ns_; i++) out[o + j * ns_ + i] += y[i] * ws_[i];
     }
+}
+
+LongBlock::LongBlock(int n) : n_(n), m_(2 * n), w_(4 * n, 0.0) {
+    for (int i = 0; i < n; i++) {
+        const double r = std::sin(kPi / 2 * (i + 0.5) / n);
+        w_[n / 2 + i] = r;
+        w_[4 * n - 1 - n / 2 - i] = r;
+    }
+    for (int i = 3 * n / 2; i < 5 * n / 2; i++) w_[i] = 1.0;
+}
+
+void LongBlock::forward(const double* in, double* spec) const {
+    std::vector<double> x(4 * n_);
+    for (int i = 0; i < 4 * n_; i++) x[i] = in[i] * w_[i];
+    m_.forward(x.data(), spec);
+}
+
+void LongBlock::inverse(const double* spec, double* out) const {
+    m_.inverse(spec, out);
+    for (int i = 0; i < 4 * n_; i++) out[i] *= w_[i];
 }
 
 Resampler::Resampler(int inRate, int outRate) : in_(inRate), out_(outRate) {
