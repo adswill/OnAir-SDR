@@ -165,6 +165,34 @@ int main() {
         const KaalmTxSettings e = KaalmTxSettings::parse("profile=abc\nfoo=1\nlevel=0.3\n");
         CHECK(e.profile == 0 && std::fabs(e.level - 0.3f) < 1e-6);
     }
+    {   // the rate list: 16 kbit/s x 3 sets the profile byte 0x80 | rate << 4 | (N - 1) and three station slots
+        const KaalmRateChoice c = kaalmRateChoice(16, 3);
+        CHECK(c.ok && c.reason.empty());
+        CHECK((int)c.id == (0x80 | 4 << 4 | 2));   // StationRate::K16 = 4, N = 3
+        CHECK(dect2::kaalm::profileById(c.id).slots == 3);
+        CHECK(dect2::kaalm::multiSlotStations(c.id) == 3 && dect2::kaalm::multiSlotRate(c.id) == dect2::kaalm::StationRate::K16);
+        CHECK(c.text.rfind("16 kbit/s x 3 stations - ", 0) == 0 && c.text.find("kHz - needs about ") != std::string::npos);
+        const KaalmRateChoice d = kaalmRateChoice(8, 4);
+        CHECK(d.ok && (int)d.id == (0x80 | 3 << 4 | 3) && dect2::kaalm::profileById(d.id).slots == 4);
+        // greyed rows say why: 54 kbit/s is one station, 24 kbit/s is two
+        const KaalmRateChoice g54 = kaalmRateChoice(54, 3), g24 = kaalmRateChoice(24, 3);
+        CHECK(!g54.ok && !g54.reason.empty() && !g24.ok && !g24.reason.empty());
+        CHECK(kaalmRateChoice(54, 1).ok && kaalmRateChoice(24, 2).ok);
+        for (int kbps : kaalmRateList()) { const KaalmRateChoice r = kaalmRateChoice(kbps, 8); CHECK(r.ok == r.reason.empty()); }
+        // settings: the rate and the number of stations round-trip and clamp; an old profile number migrates
+        KaalmTxSettings s;
+        s.rateKbps = 16; s.stations = 3;
+        const KaalmTxSettings b = KaalmTxSettings::parse(s.text());
+        CHECK(b.rateKbps == 16 && b.stations == 3);
+        KaalmTxSettings e; e.stations = 99; e.rateKbps = 5; e.sanitize();
+        CHECK(e.stations == kKaalmMaxUiStations && e.rateKbps == 24);
+        const KaalmTxSettings old = KaalmTxSettings::parse("profile=2\n");   // 1x54 stereo before the rate list
+        CHECK(old.rateKbps == 54 && old.stations == 1);
+        const KaalmTxSettings old0 = KaalmTxSettings::parse("profile=0\n");
+        CHECK(old0.rateKbps == 24 && old0.stations == 2);
+        KaalmTxConfig cfg;
+        CHECK(sizeof(cfg.slot) / sizeof(cfg.slot[0]) >= (size_t)kKaalmMaxUiStations);
+    }
     if (fails) { fprintf(stderr, "%d failures\n", fails); return 1; }
     printf("kaalm_tx tests passed\n");
     return 0;

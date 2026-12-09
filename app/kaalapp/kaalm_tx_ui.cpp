@@ -150,8 +150,6 @@ void drawKaalmTx(AppState& s) {
         if (live(i)) { const PlaylistStatus st = liveStatus(i); sc.nowPlaying = nowPlayingFor(st.cur.path, st.cur.title); } else sc.nowPlaying.clear();
     }
 
-    ImGui::BeginChild("##txpage", ImVec2(0, 0), false);
-
     // A. The rate list (every row stays visible; a row that cannot be used is greyed with its reason) and the number of stations
     ImGui::TextUnformatted("Choose a rate and the number of stations");
     {
@@ -161,14 +159,14 @@ void drawKaalmTx(AppState& s) {
         ImGui::SameLine(); ImGui::TextDisabled("1 to %d, each with its own name, songs and callsign", kKaalmMaxUiStations);
         const auto& rates = kaalmRateList();
         const float rowH = ImGui::GetTextLineHeightWithSpacing();
-        if (ImGui::BeginChild("##rates", ImVec2(0, std::min(330.f, rowH * (float)rates.size() * 2.f + 12.f)), true)) {
+        if (ImGui::BeginChild("##rates", ImVec2(0, rowH * (float)rates.size() + 12.f), true)) {
             for (int kbps : rates) {
                 const KaalmRateChoice rc = kaalmRateChoice(kbps, k.stations);
                 ImGui::PushID(kbps);
                 ImGui::BeginDisabled(!rc.ok);
                 if (ImGui::Selectable(rc.text.c_str(), k.rateKbps == kbps)) k.rateKbps = kbps;
                 ImGui::EndDisabled();
-                if (!rc.ok) { ImGui::Indent(); ImGui::TextColored(kWarn, "%s", rc.reason.c_str()); ImGui::Unindent(); }
+                if (!rc.ok) { ImGui::SameLine(); ImGui::TextColored(kWarn, "- %s", rc.reason.c_str()); }
                 ImGui::PopID();
             }
         }
@@ -216,6 +214,9 @@ void drawKaalmTx(AppState& s) {
         if (ImGui::SmallButton("SimTX link tab")) s.startTab = 1;
         if (!run && linkTestState() != 1) ImGui::TextColored(kWarn, "SimTX is not connected (start it, then press Test connection on the SimTX link tab). You can still press Start.");
     }
+
+    // Everything above (rate list, stepper, Start / Stop, status) stays put; the stations and the options scroll below it.
+    ImGui::BeginChild("##txpage", ImVec2(0, 0), false);
 
     // C. One tab per station (Station 1 .. N): name, callsign, songs (station 1 may use the live input)
     ImGui::SeparatorText(k.stations > 1 ? "Stations" : "Station");

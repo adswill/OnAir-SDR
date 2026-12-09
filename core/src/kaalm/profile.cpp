@@ -98,7 +98,10 @@ size_t minSlotBytes(const BroadcastProfile& p) {
 }  // namespace
 
 ManyStationNeed manyStationThresholds(StationRate r) {
-    static const ManyStationNeed t[kNumStationRates] = {{0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}};   // MEASURED below
+    // ESTIMATES, not measured at these station counts yet (input SNR, dB): K72 is the measured 1x54 stereo profile (8 / 18 dB reported SNR + 3.5 dB
+    // input to reported, rounded up); the other rates are estimates that sit between the measured 1x11 / 1x22 / 1x54 entries. The Transmit page
+    // shows them as "about N dB". Replace with the KAALM_MEASURE=1 run of test_kaalm_stations once it has been measured.
+    static const ManyStationNeed t[kNumStationRates] = {{5, 8}, {5, 8}, {6, 9}, {7, 10}, {8, 12}, {10, 14}, {12, 22}};   // K1 K2 K4 K8 K16 K32 K72
     return t[(int)r % kNumStationRates];
 }
 
