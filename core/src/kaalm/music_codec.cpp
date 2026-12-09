@@ -43,6 +43,9 @@ struct GroupParams {
     int energy[2][kMaxBands] = {};
     int q[kMaxLayers] = {};
     int alpha[kMaxBands] = {};  // stereo layer: S ~ alpha/8 * (layer-0 M), per band below layer 0's top band
+    int psMode = 0;             // stereo layer: parameter groups of 1 << psMode bands
+    int dS[kMaxBands] = {};     // per group: S band energy minus M band energy (3 dB units)
+    int aG[kMaxBands] = {};     // per group: prediction coefficient (alpha) for the bands below layer 0's top band
     std::vector<int> qv[kMaxLayers];  // [ch][blk][n] flattened
 };
 
@@ -91,15 +94,35 @@ void codeEnergies(Io& io, int nb, int hb0, int* en) {
     }
 }
 
-void codePred(Io& io, int nb0, int* alpha) {
-    AdaptiveModel m[3];
-    for (auto& x : m) x = AdaptiveModel(17, 0.5, 8);
-    int ctx = 1;
-    for (int b = 0; b < nb0; b++) {
-        const int s = io.sym(m[ctx], alpha[b] + 8);
-        alpha[b] = s - 8;
-        ctx = s < 8 ? 0 : s == 8 ? 1 : 2;
+// Stereo parameters (the inter-channel level difference and prediction), one set per group of 1 << psMode bands, coded as
+// deltas to the previous group; the S band energies follow from the M energies and the level difference.
+const int kMaxPsMode = 4;
+const double kPsFill = 0.7;  // fraction of the stereo layer the parameters may take before a coarser grouping is used
+void expandStereo(const Layout& L, GroupParams& g) {
+    const int hb0 = L.pi.layerHiBand[0];
+    for (int b = 0; b < L.nb; b++) {
+        const int gi = b >> g.psMode;
+        g.energy[1][b] = std::max(0, std::min(40, g.energy[0][b] + g.dS[gi]));
+        g.alpha[b] = b < hb0 ? g.aG[gi] : 0;
     }
+}
+void codeStereoParams(Io& io, const Layout& L, GroupParams& g) {
+    const int hb0 = L.pi.layerHiBand[0];
+    g.psMode = std::min(kMaxPsMode, io.bits(g.psMode, 3));
+    const int ng = (L.nb + (1 << g.psMode) - 1) >> g.psMode;
+    AdaptiveModel md(81, 0.6, 40), ma(33, 0.5, 16);
+    int pd = 0, pa = 0;
+    for (int gi = 0; gi < ng; gi++) {
+        g.dS[gi] = pd + io.sym(md, g.dS[gi] - pd + 40) - 40;
+        pd = g.dS[gi];
+        if ((gi << g.psMode) < hb0) {
+            g.aG[gi] = pa + io.sym(ma, g.aG[gi] - pa + 16) - 16;
+            pa = g.aG[gi];
+        } else {
+            g.aG[gi] = 0;
+        }
+    }
+    expandStereo(L, g);
 }
 
 void codeCoefs(Io& io, const Layout& L, int k, const GroupParams& g, int ch, int* qv) {
@@ -180,8 +203,7 @@ void codeLayer(Io& io, const Layout& L, int k, GroupParams& g) {
         g.shortF[1] = io.bits(g.shortF[1], 1);
         codeEnergies(io, L.nb, L.pi.layerHiBand[0], g.energy[0]);
     } else if (k == 1 && L.C == 2) {  // the stereo layer: S energies, M/S prediction, S residual only
-        codeEnergies(io, L.nb, L.pi.layerHiBand[0], g.energy[1]);
-        codePred(io, L.pi.layerHiBand[0], g.alpha);
+        codeStereoParams(io, L, g);
     }
     g.q[k] = io.bits(g.q[k], 6);
     const int chmin = (k == 1 && L.C == 2) ? 1 : 0, chmax = k == 0 ? 1 : L.C;
@@ -290,35 +312,37 @@ std::vector<std::vector<Packet>> Encoder::encode(const std::vector<float>& pcm) 
         for (int k = 0; k < L.pi.numLayers; k++) {
             const int chmin = (k == 1 && C == 2) ? 1 : 0, chmax = k == 0 ? 1 : C, hi = L.pi.layerHiBand[k], budget = L.pi.layerBytes[k];
             gp.qv[k].assign((size_t)C * 2 * n, 0);
-            if (k == 1 && C == 2) {  // adaptive M/S prediction from the layer-0 M reconstruction
+            if (k == 1 && C == 2) {  // stereo parameters: the finest grouping whose side information leaves room for S coefficients
                 const int hb0 = L.pi.layerHiBand[0];
-                for (int b = 0; b < hb0; b++) {
-                    double sm = 0, mm = 0;
-                    for (int blk = 0; blk < 2; blk++)
-                        for (int i = edge[b]; i < edge[b + 1]; i++) {
-                            const double m0 = recon[(size_t)blk * n + i];
-                            sm += spec[((size_t)1 * 2 + blk) * n + i] * m0;
-                            mm += m0 * m0;
+                int trueE[kMaxBands];
+                std::copy(gp.energy[1], gp.energy[1] + kMaxBands, trueE);
+                for (int mode = 0; mode <= kMaxPsMode; mode++) {
+                    gp.psMode = mode;
+                    const int w = 1 << mode, ng = (L.nb + w - 1) / w;
+                    for (int gi = 0; gi < ng; gi++) {
+                        double dsum = 0, wsum = 0, sm = 0, mm = 0;
+                        for (int b = gi * w; b < std::min(L.nb, (gi + 1) * w); b++) {
+                            const double wd = edge[b + 1] - edge[b];
+                            dsum += wd * (trueE[b] - gp.energy[0][b]);
+                            wsum += wd;
+                            if (b < hb0)
+                                for (int blk = 0; blk < 2; blk++)
+                                    for (int i = edge[b]; i < edge[b + 1]; i++) {
+                                        const double m0 = recon[(size_t)blk * n + i];
+                                        sm += spec[((size_t)1 * 2 + blk) * n + i] * m0;
+                                        mm += m0 * m0;
+                                    }
                         }
-                    gp.alpha[b] = mm > 0 ? std::max(-8, std::min(8, (int)std::lround(8.0 * sm / mm))) : 0;
-                }
-                // the side information alone must fit the layer: give up detail until it does
-                int fullE[kMaxBands];
-                std::copy(gp.energy[1], gp.energy[1] + kMaxBands, fullE);
-                for (int lvl = 0; lvl < 4; lvl++) {
-                    if (lvl >= 1) std::fill(gp.alpha, gp.alpha + kMaxBands, 0);
-                    if (lvl >= 2) {  // smoother S energies: delta limited to +-2 (lvl 2) or none (lvl 3)
-                        const int lim = lvl == 2 ? 2 : 0;
-                        gp.energy[1][0] = lvl == 3 ? fullE[0] : fullE[0];
-                        for (int b = 1; b < L.nb; b++)
-                            gp.energy[1][b] = std::max(gp.energy[1][b - 1] - lim, std::min(gp.energy[1][b - 1] + lim, fullE[b]));
+                        gp.dS[gi] = std::max(-20, std::min(20, (int)std::lround(dsum / wsum)));
+                        gp.aG[gi] = (gi * w < hb0 && mm > 0) ? std::max(-8, std::min(8, (int)std::lround(8.0 * sm / mm))) : 0;
                     }
+                    expandStereo(L, gp);
                     gp.q[1] = 63;
                     RangeEncoder re;
                     Io io;
                     io.e = &re;
                     codeLayer(io, L, 1, gp);
-                    if ((int)re.finish().size() <= budget) break;
+                    if ((int)re.finish().size() <= budget * kPsFill) break;
                 }
                 for (int b = 0; b < hb0; b++)
                     for (int blk = 0; blk < 2; blk++)

@@ -39,6 +39,24 @@ The base28 table codes bands below 12 / 24 / 40 in layers 0 / 1 / 2; everything 
 base28 table (32 kHz internal): mono 5.6 / 10.2 / 24 kbit/s: SNR 10.1 / 12.3 / 14.6 dB; stereo 4.8 / 9.8 / 12.2 dB.
 CPU: encode about 6-18 ms, decode 3-7 ms per second of audio.
 
+## Stereo layer (codec6, item 1)
+
+Layer 1 now sends parametric stereo: one level difference (S band energy minus M band energy) and one M-to-S prediction
+coefficient per group of 1, 2, 4, 8 or 16 bands, delta coded; S band energies follow from the M energies. The encoder takes the
+finest grouping whose parameters use at most 70 % of the layer, the rest goes to S coefficients. The stereo image measure in
+`test_kaalm_quality` (`STEREO` lines: ILD error in dB, inter-channel correlation error per band) compares before -> after:
+
+| total, signal | SNR dB | ILD err dB | IC err |
+|---|---|---|---|
+| 12 kbit/s, music panned | -34.8 -> 10.6 | 6.26 -> 1.87 | 1.47 -> 0.19 |
+| 12 kbit/s, ambience | -32.9 -> 4.8 | 3.20 -> 1.08 | 1.57 -> 0.08 |
+| 12 kbit/s, band panned | -30.4 -> 8.6 | 8.25 -> 3.86 | 1.81 -> 0.17 |
+| 24 kbit/s, band panned | 10.7 -> 10.8 | 4.91 -> 4.67 | 0.196 -> 0.199 |
+| 32 kbit/s, band panned | 11.4 -> 11.5 | 3.85 -> 3.64 | 0.162 -> 0.142 |
+| 72 kbit/s, band panned | 13.6 -> 13.4 | 3.67 -> 3.45 | 0.152 -> 0.143 |
+
+(12 kbit/s stereo was broken before: the 8-byte stereo layer could not hold the S energies.)
+
 ## Not done yet
 
 Noise-filling retune with per-band steps, parametric stereo (inter-channel level difference and coherence at low layers; today
