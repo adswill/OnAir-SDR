@@ -43,6 +43,7 @@ struct KaalmRxView {
     // selected slot metadata
     std::string stationName, callsign, nowPlaying, bio, country, language;
     uint64_t superframes = 0, lostSuperframes = 0, groupsConcealed = 0, frameErrors = 0;
+    uint64_t decodeDrops = 0;       // async mode: frames dropped because the decode thread lagged by more than the queue limit
     float cpu = 0;                  // share of real time spent decoding (1 = the whole core)
     float level = 0;                // peak of the last audio block, 0..1
     std::vector<KaalmPicture> pictures;
@@ -70,6 +71,12 @@ public:
     void setSilent(bool s) override;
     void setAudioTap(std::function<void(const int16_t*, size_t)> cb) override;
 
+    // Async mode (default off: feed() decodes inline, which is what the tests rely on): feed() only queues a copy of the IQ block and returns at once; a worker thread
+    // does everything else (resampling, OFDM sync, FFT demodulation, the superframe decode, metadata, snapshot, audio output) on the same blocks in the same order, so the
+    // results are identical. The queue holds at most 12 s of IQ (a worker that lags more drops the oldest blocks and counts them in view().decodeDrops). A hard retune
+    // discards the queued blocks (they belong to the old station). Set it before the first feed(); switching it off drains the queue first. flush() waits for the queue.
+    void setAsync(bool on);
+    void flush();
     void setProfile(dect2::kaalm::ProfileId id);   // takes effect at the next feed()
     // Stream time (seconds of IQ fed since the last reset) at which the first audio / the first audible audio (peak above 2 %) reached the output;
     // -1 until then. The output is the sound device, or nothing when silent (tests): the time is the same.

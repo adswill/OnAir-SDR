@@ -63,6 +63,7 @@ int main(int argc, char** argv) {
     kaalapp::AutoReceiver rx;
     rx.setSilent(true);
     rx.configure(rate);
+    if (std::getenv("KAAL_ASYNC")) rx.setAsync(true);   // KAAL_ASYNC=1: the superframe decode runs on worker threads (as in the app)
     std::atomic<bool> run{true};
     std::vector<double> waits;
     std::thread ui([&] {
@@ -74,7 +75,7 @@ int main(int argc, char** argv) {
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
         }
     });
-    double maxFeed = 0, sumFeed = 0;
+    double maxFeed = 0, sumFeed = 0, maxFeedAt = 0, maxSteady = 0, maxSteadyAt = 0;   // steady: after the first 12 s (locked)
     long calls = 0;
     const double cpu0 = threadCpu(), pcpu0 = procCpu();
     const auto w0 = Clock::now();
@@ -85,7 +86,9 @@ int main(int argc, char** argv) {
         const auto t0 = Clock::now();
         rx.feed(iq.data() + o, m);
         const double ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
-        maxFeed = std::max(maxFeed, ms); sumFeed += ms; calls++;
+        if (ms > maxFeed) { maxFeed = ms; maxFeedAt = streamSec; }
+        if (streamSec > 12 && ms > maxSteady) { maxSteady = ms; maxSteadyAt = streamSec; }
+        sumFeed += ms; calls++;
         o = (o + m) % iq.size();
         streamSec += (double)m / rate;
         const double ahead = streamSec - std::chrono::duration<double>(Clock::now() - w0).count();   // real-time pacing
@@ -100,8 +103,8 @@ int main(int argc, char** argv) {
     for (double w : waits) mean += w;
     mean /= (double)std::max<size_t>(1, waits.size());
     const kaalapp::AutoView v = rx.view();
-    printf("profile %d rate %.0f: stream %.1f s wall %.1f s | feed thread %.1f %% of a core, process %.1f %% | feed mean %.1f ms max %.1f ms (%ld calls) | view() wait mean %.3f p99 %.3f max %.3f ms | locked: %s, snr %.1f\n",
-           (int)id, rate, streamSec, wall, 100 * cpu / wall, 100 * pcpu / wall, sumFeed / (double)calls, maxFeed, calls, mean,
+    printf("profile %d rate %.0f: stream %.1f s wall %.1f s | feed thread %.1f %% of a core, process %.1f %% | feed mean %.1f ms max %.1f ms at %.1f s, after 12 s max %.1f ms at %.1f s (%ld calls) | view() wait mean %.3f p99 %.3f max %.3f ms | locked: %s, snr %.1f\n",
+           (int)id, rate, streamSec, wall, 100 * cpu / wall, 100 * pcpu / wall, sumFeed / (double)calls, maxFeed, maxFeedAt, maxSteady, maxSteadyAt, calls, mean,
            waits.empty() ? 0.0 : waits[(size_t)((double)waits.size() * 0.99)], waits.empty() ? 0.0 : waits.back(),
            v.kind == kaalapp::AutoKind::Music ? "music" : v.kind == kaalapp::AutoKind::VoiceData ? "voice" : "no", (double)v.snrDb);
     return 0;

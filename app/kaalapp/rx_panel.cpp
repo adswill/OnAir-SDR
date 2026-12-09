@@ -64,12 +64,13 @@ bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
     if (ms.useMulti()) {
         auto m = std::make_unique<kaalapp::MultiKaalDecoder>();
         r.multi = m.get();
-        m->setDecoderFactory([] { return std::make_unique<kaalapp::AutoReceiver>(); });
+        m->setDecoderFactory([] { auto d = std::make_unique<kaalapp::AutoReceiver>(); d->setAsync(true); return d; });
         r.in.setDecoder(std::move(m));
         r.cfg.sampleRate = ms.multiRateMsps * 1e6;
         if (!ms.lastCallsign.empty()) r.multi->preferCallsign(ms.lastCallsign);
     } else {
         auto d = std::make_unique<kaalapp::AutoReceiver>();
+        d->setAsync(true);
         r.autoRx = d.get();
         r.in.setDecoder(std::move(d));
         r.cfg.sampleRate = dect2::KaalRtlConfig().sampleRate;
