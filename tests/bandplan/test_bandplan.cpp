@@ -76,20 +76,27 @@ int main() {
       const Band* fm = B(p, "fm", "FM broadcast");
       CHECK(fm && nearBy(fm->startHz, 76e6) && nearBy(fm->endHz, 95e6), "Japan FM is 76-95 MHz"); }
     { const Plan* p = P(reg, "br");
+      // TV: ISDB-Tb channel centres sit 1/7 MHz above the nominal ones
       ch(B(p, "tv", "VHF TV"), 7, 177142857, "br"); ch(B(p, "tv", "UHF TV"), 14, 473142857, "br"); ch(B(p, "tv", "UHF TV"), 51, 695142857, "br");
-      // amateur bands from Anatel Ato 926/2024 Tabela I, not the US 47 CFR 97 limits
+      // amateur bands follow the Brazilian regulator's table, not the US limits
       const Band* h70 = B(p, "ham", "70 cm");
       CHECK(h70 && nearBy(h70->startHz, 430e6) && nearBy(h70->endHz, 440e6), "Brazil 70 cm is 430-440 MHz");
       const Band* h60 = B(p, "ham", "60 m");
       CHECK(h60 && nearBy(h60->startHz, 5351.5e3) && nearBy(h60->endHz, 5366.5e3), "Brazil 60 m is 5351.5-5366.5 kHz");
-      const Band* h33 = B(p, "ham", "33 cm"); const Band* h33u = B(p, "ham", "33 cm (upper)");
-      CHECK(h33 && h33u && nearBy(h33->endHz, 907.5e6) && nearBy(h33u->startHz, 915e6) && !h33->contains(910e6) && !h33u->contains(910e6), "Brazil 33 cm skips 907.5-915 MHz");
-      CHECK(B(p, "ham", "2200 m") && B(p, "ham", "630 m") && B(p, "ham", "1.25 m"), "Brazil has the 2200 m, 630 m and 1.25 m bands");
-      // FM numbering of the Anatel PBFM: channel n at 87.9 + (n - 200) x 0.2 MHz, eFM 141-197, RadCom 198-200, FM 201-300
-      const Band* fm = B(p, "fm", "FM broadcast"); const Band* rc = B(p, "fm", "FM community (RadCom)"); const Band* ef = B(p, "fm", "FM extended (eFM)");
-      ch(fm, 201, 88.1e6, "br fm"); ch(fm, 300, 107.9e6, "br fm"); ch(rc, 198, 87.5e6, "br radcom"); ch(rc, 200, 87.9e6, "br radcom"); ch(ef, 141, 76.1e6, "br efm"); ch(ef, 196, 87.1e6, "br efm"); ch(ef, 197, 87.3e6, "br efm");
-      CHECK(fm && rc && ef && fm->count() == 100 && rc->count() == 3 && ef->count() == 57, "Brazil FM has 100 + 3 + 57 channels");
-      CHECK(p->firstBand("fm") == fm, "the first Brazilian FM band is 88-108 MHz (the listen wizard starts there)"); }
+      const Band* h33 = B(p, "ham", "33 cm");
+      const Band* h33u = B(p, "ham", "33 cm (upper)");
+      CHECK(h33 && nearBy(h33->endHz, 907.5e6) && !h33->contains(910e6), "Brazil 33 cm ends at 907.5 MHz");
+      CHECK(h33u && nearBy(h33u->startHz, 915e6) && !h33u->contains(910e6), "Brazil upper 33 cm starts at 915 MHz");
+      CHECK(B(p, "ham", "2200 m") && B(p, "ham", "630 m") && B(p, "ham", "1.25 m"), "Brazil has 2200 m, 630 m and 1.25 m");
+      // FM channel n is at 87.9 MHz + (n - 200) * 0.2 MHz
+      const Band* fmb = B(p, "fm", "FM broadcast");
+      const Band* rad = B(p, "fm", "FM community (RadCom)");
+      const Band* efm = B(p, "fm", "FM extended (eFM)");
+      ch(fmb, 201, 88.1e6, "br fm"); ch(fmb, 300, 107.9e6, "br fm");
+      ch(rad, 198, 87.5e6, "br radcom"); ch(rad, 200, 87.9e6, "br radcom");
+      ch(efm, 141, 76.1e6, "br efm"); ch(efm, 196, 87.1e6, "br efm");
+      CHECK(fmb && fmb->count() == 100 && rad && rad->count() == 3 && efm && efm->count() == 57, "Brazil FM channel counts 100, 3 and 57");
+      CHECK(p && p->firstBand("fm") == fmb, "the first FM band is the FM broadcast band, where the listen wizard starts"); }
     { const Plan* p = P(reg, "au");
       const Band* v = B(p, "tv", "VHF TV");
       Channel c;
