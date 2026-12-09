@@ -44,6 +44,68 @@ const std::vector<KaalmProfileInfo>& kaalmProfileInfos() {
     };
     return v;
 }
+const std::vector<int>& kaalmRateList() {
+    static const std::vector<int> v = {54, 32, 24, 22, 16, 11, 8, 4, 2, 1};
+    return v;
+}
+
+KaalmRateChoice kaalmRateChoice(int kbps, int stations) {
+    using namespace dect2::kaalm;
+    KaalmRateChoice c;
+    c.kbps = kbps; c.stations = stations;
+    const bool fixedOne = kbps == 54 || kbps == 11;
+    const char* fixedWhy = nullptr;
+    ProfileId fixedId = ProfileId::Layered2x24;
+    if (kbps == 54) { fixedId = ProfileId::Stereo1x72; if (stations != 1) fixedWhy = "54 kbit/s stereo is for one station"; }
+    else if (kbps == 11) { fixedId = ProfileId::Narrow1x16; if (stations != 1) fixedWhy = "11 kbit/s is for one station"; }
+    else if (kbps == 24) { fixedId = ProfileId::Layered2x24; if (stations != 2) fixedWhy = "24 kbit/s is for two stations"; }
+    else if (kbps == 22) { fixedId = stations == 1 ? ProfileId::Narrow1x32 : ProfileId::Strong2x32; if (stations > 2) fixedWhy = "22 kbit/s is for one or two stations"; }
+    const bool fixed = fixedOne || kbps == 24 || kbps == 22;
+    std::string err;
+    BroadcastProfile p;
+    if (fixed) {
+        if (fixedWhy) c.reason = fixedWhy; else { p = profileById(fixedId); c.id = fixedId; }
+    } else {
+        StationRate r = StationRate::K1;
+        bool known = false;
+        for (int i = 0; i < kNumStationRates; i++) if (stationRateKbps((StationRate)i) == kbps) { r = (StationRate)i; known = true; }
+        if (!known) c.reason = "unknown rate";
+        else if (!multiSlotProfile(stations, r, p, &err)) c.reason = "does not fit: " + std::to_string(stations) + " x " + std::to_string(kbps) + " kbit/s needs more than " + std::to_string((int)(kMaxChannelHz / 1000)) + " kHz";
+        else c.id = multiSlotId(stations, r);
+    }
+    if (c.reason.empty()) {
+        c.widthHz = p.channelHz();
+        c.needDb = p.baseThresholdDb;
+        if (c.widthHz > kKaalmMaxAudioHz) c.reason = "too wide for the 48 kHz sound rate (" + std::to_string((int)(c.widthHz / 1000 + 0.5)) + " kHz, the limit is " + std::to_string((int)(kKaalmMaxAudioHz / 1000)) + " kHz)";
+    }
+    c.ok = c.reason.empty();
+    char b[160];
+    const char* sw = stations == 1 ? "station" : "stations";
+    if (c.widthHz > 0) {
+        char need[32];
+        if (c.needDb > 0) snprintf(need, sizeof need, "needs about %d dB", c.needDb); else snprintf(need, sizeof need, "needs: not measured");
+        snprintf(b, sizeof b, "%d kbit/s x %d %s - %.*f kHz - %s", kbps, stations, sw, c.widthHz >= 9950 ? 0 : 1, c.widthHz / 1000, need);
+    } else snprintf(b, sizeof b, "%d kbit/s x %d %s", kbps, stations, sw);
+    c.text = b;
+    return c;
+}
+
+void kaalmMigrateProfile(int id, bool slotB, int& kbps, int& stations) {
+    (void)slotB;
+    stations = 1;
+    switch (id) {
+        case 0: kbps = 24; stations = 2; break;
+        case 1: kbps = 22; stations = 2; break;
+        case 2: kbps = 54; break;
+        case 3: kbps = 22; break;
+        case 4: kbps = 11; break;
+        case 5: case 7: case 8: case 9: kbps = 4; break;
+        case 6: kbps = 8; break;
+        case 10: kbps = 2; break;
+        default: kbps = 24; stations = 2; break;
+    }
+}
+
 const KaalmProfileInfo& kaalmProfileInfo(ProfileId id) {
     for (const auto& i : kaalmProfileInfos()) if (i.id == id) return i;
     return kaalmProfileInfos().front();
@@ -139,7 +201,7 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     stop();
     const auto& p = dect2::kaalm::profileById(c.profile);
     bool any = false;
-    for (int i = 0; i < p.slots; i++) any = any || (c.slot[i].source && (i == 0 || c.slotB));
+    for (int i = 0; i < p.slots && i < 8; i++) any = any || (c.slot[i].source && (i == 0 || c.slotB));
     if (!any) { err = "choose an audio file for slot A"; return false; }
     if (c.toWav && c.wavPath.empty()) { err = "choose where to save the WAV file"; return false; }
     if (c.toWav && c.seconds <= 0) { err = "a WAV file needs a length in seconds"; return false; }
@@ -176,7 +238,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             }
             dect2::kaalm::Generator g;
             g.setProfile(c.profile);
-            for (int i = 0; i < prof.slots; i++) {
+            for (int i = 0; i < prof.slots && i < 8; i++) {
                 dect2::kaalm::SlotInput in;
                 in.channels = ch;
                 in.callsign = c.slot[i].callsign;
@@ -188,6 +250,13 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             dect2::kaalm::StationMetadata meta = c.meta;
             if (c.nowPlayingFn) meta.nowPlaying = c.nowPlayingFn();
             g.setMetadata(meta);
+            for (int i = 0; i < prof.slots && i < 8; i++) {   // each slot's control stream carries that slot's own station name, callsign and now-playing text
+                dect2::kaalm::StationMetadata m = meta;
+                if (!c.slot[i].name.empty()) m.stationName = c.slot[i].name;
+                if (!c.slot[i].callsign.empty()) m.callsign = c.slot[i].callsign;
+                if (c.slot[i].nowPlayingFn) m.nowPlaying = c.slot[i].nowPlayingFn();
+                g.setSlotMetadata(i, m);
+            }
             g.setUtcStart(utc0 + (uint32_t)elapsed);
             { std::lock_guard<std::mutex> l(mu_); g.setPictures(pics_); }
             Segment seg;

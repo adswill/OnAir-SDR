@@ -141,15 +141,16 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     cb.slotName = in_[slot].name;
     cb.callsign = in_[slot].callsign;
     cb.pictureBytes = (uint16_t)st.layout.pictureBytes;
+    const auto sit = slotMd_.find(slot);
     if (p_.autoLayers) {   // compact control block: the station name and callsign travel as metadata items
-        StationMetadata md = md_;
+        StationMetadata md = sit != slotMd_.end() ? sit->second : md_;
         if (!in_[slot].name.empty()) md.stationName = in_[slot].name;
         if (!in_[slot].callsign.empty()) md.callsign = in_[slot].callsign;
         scheduleMetadataCompact(metadataChunks(md, 8), (uint32_t)gsf, cb);
         const auto ctl = cb.packCompact();
         std::copy(ctl.begin(), ctl.end(), payload.begin());
     } else {
-        scheduleMetadata(metadataChunks(md_), (uint32_t)gsf, cb);
+        scheduleMetadata(metadataChunks(sit != slotMd_.end() ? sit->second : md_), (uint32_t)gsf, cb);
         const auto ctl = cb.pack();
         std::copy(ctl.begin(), ctl.end(), payload.begin());
     }

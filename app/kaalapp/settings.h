@@ -52,7 +52,7 @@ struct Settings {
     RxSettings rx;
     LinkConfig link;
     SlotConfig slots[kSlotCount];   // A (today's KAAL) and B (KAAL-M); the song list of slot A feeds the file source
-    SlotConfig kaalmSlots[kSlotCount];   // the two slots of the KAAL-M music panel: song list, service name, callsign
+    SlotConfig kaalmSlots[kKaalmStationSlots];   // the stations of the KAAL-M music panel (up to 8): song list, service name, callsign
     MultiSettings multi;        // the multi-station receiver (multi_settings.h)
     int uiScalePercent = 100;   // 75 .. 200
     void sanitize();

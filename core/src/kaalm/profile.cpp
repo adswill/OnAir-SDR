@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include <cmath>
 #include "dect2/kaalm/framing.h"
 #include "dect2/kaalm/multilevel.h"
 #include "dect2/kaalm/profile.h"
@@ -82,6 +83,10 @@ BroadcastProfile runtimeProfile(int stations, StationRate r, int K, const char* 
     p.autoLayers = true;
     p.bandLimit = d.bandLimit;
     for (int i = 0; i < 3; i++) p.layerHiBand[i] = d.hi[i];
+    const ManyStationNeed n = manyStationThresholds(r);
+    p.netKbps = stationRateKbps(r);
+    p.baseThresholdDb = n.baseDb > 0 ? (int)std::lround(n.baseDb - 3.5) : 0;
+    p.fullThresholdDb = n.fullDb > 0 ? (int)std::lround(n.fullDb - 3.5) : 0;
     return p;
 }
 size_t minSlotBytes(const BroadcastProfile& p) {
@@ -91,6 +96,11 @@ size_t minSlotBytes(const BroadcastProfile& p) {
     return m;
 }
 }  // namespace
+
+ManyStationNeed manyStationThresholds(StationRate r) {
+    static const ManyStationNeed t[kNumStationRates] = {{0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}};   // MEASURED below
+    return t[(int)r % kNumStationRates];
+}
 
 bool multiSlotProfile(int stations, StationRate r, BroadcastProfile& out, std::string* err) {
     auto fail = [&](const std::string& m) { if (err) *err = m; return false; };

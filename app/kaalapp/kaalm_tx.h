@@ -39,13 +39,14 @@ private:
 struct KaalmSlotConfig {
     std::shared_ptr<IAudioSource> source;   // null: the slot is silent
     std::string name, callsign;
+    std::function<std::string()> nowPlayingFn;   // when set, asked once per segment for this slot's now-playing text (slot 0 falls back to KaalmTxConfig::nowPlayingFn)
     std::function<std::string()> nameFn;   // when set, asked once per segment for the service name (it follows the current track); else `name`
 };
 
 struct KaalmTxConfig {
     dect2::kaalm::ProfileId profile = dect2::kaalm::ProfileId::Layered2x24;
-    KaalmSlotConfig slot[2];
-    bool slotB = true;                       // only for a profile with two slots
+    KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
+    bool slotB = true;                       // false: only station A is sent, the others are silent
     dect2::kaalm::StationMetadata meta;
     std::function<std::string()> nowPlayingFn;   // when set, asked once per segment for the now-playing text; else meta.nowPlaying
     float level = 0.8f;                      // times the signal, 0 .. 1
@@ -69,6 +70,25 @@ struct KaalmProfileInfo {
 };
 const std::vector<KaalmProfileInfo>& kaalmProfileInfos();
 const KaalmProfileInfo& kaalmProfileInfo(dect2::kaalm::ProfileId id);
+
+// ---- the rate list of the Transmit page: every rate with any number of stations ----------------------------------------------
+constexpr int kKaalmMaxUiStations = 8;
+constexpr double kKaalmMaxAudioHz = 23000;   // widest channel that fits the 48 kHz audio rate
+const std::vector<int>& kaalmRateList();     // kbit/s per station, fastest first: 54 32 24 22 16 11 8 4 2 1
+struct KaalmRateChoice {
+    int kbps = 0, stations = 1;
+    bool ok = false;
+    std::string reason;                 // why it is greyed (plain words), "" when ok
+    dect2::kaalm::ProfileId id = dect2::kaalm::ProfileId::Layered2x24;   // what Start sends
+    double widthHz = 0;
+    int needDb = 0;                     // base level, in the receiver's reported SNR; 0 = not known
+    std::string text;                   // "16 kbit/s x 3 stations - 24 kHz - needs about 8 dB"
+};
+// The profile for a rate and a number of stations. 54, 24, 22 and 11 keep their fixed profiles (54: one station; 24: two; 22: one or two; 11: one);
+// 32, 16, 8, 4, 2 and 1 take any number of stations that fits the width limit.
+KaalmRateChoice kaalmRateChoice(int kbps, int stations);
+// An old saved profile number as a rate and a station count.
+void kaalmMigrateProfile(int legacyProfile, bool slotB, int& kbps, int& stations);
 
 class KaalmTxController {
 public:

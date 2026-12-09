@@ -20,8 +20,10 @@ struct KaalmSlotSettings {
 
 struct KaalmTxSettings {
     int profile = 0;        // dect2::kaalm::ProfileId as a number, 0 .. 5
+    int rateKbps = 24;      // the Transmit page's rate row (kaalmRateList), kbit/s per station
+    int stations = 2;       // 1 .. 8; with rateKbps it picks the profile (kaalmRateChoice)
     KaalmSlotSettings slot[2];
-    bool slotB = false;     // the second station, for the two-station choices
+    bool slotB = false;     // legacy: read only to migrate an old profile number
     bool titlesAsNowPlaying = true;   // the now-playing text follows the song of station A
     std::string nowPlaying; // 64
     std::string bio;        // up to 1000 typed, kKaalmBioCarried sent

@@ -61,9 +61,9 @@ void drawStationFields(SlotConfig& c, int idx) {
 
 // live: the status of the playing song list of this box, or null when it is not playing. listFiles: also show Clear / Load list / Save list.
 void drawSongs(SlotConfig& c, int idx, const PlaylistStatus* live, bool listFiles, float rows) {
-    static MissingCache cache[2 * kSlotCount];
-    static int sel[2 * kSlotCount] = {-1, -1, -1, -1};
-    static std::string note[2 * kSlotCount];
+    static MissingCache cache[16];   // idx 0..1 the KAAL slots, 2.. the Transmit page stations
+    static int sel[16] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+    static std::string note[16];
     bool changed = false;
     ImGui::PushID(idx);
 

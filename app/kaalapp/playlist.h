@@ -13,6 +13,7 @@
 namespace kaalapp {
 
 constexpr int kSlotCount = 2;                 // A and B
+constexpr int kKaalmStationSlots = 8;         // the stations of the KAAL-M Transmit page
 constexpr bool kSlotBAvailable = false;       // B is shown disabled until the KAAL-M engine exposes two slots
 constexpr size_t kServiceNameMax = 16, kSlotCallsignMax = 12, kNowPlayingMax = 64, kMaxTracks = 1000;
 

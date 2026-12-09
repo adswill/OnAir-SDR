@@ -14,7 +14,7 @@ namespace kaalapp {
 
 enum class AutoKind { Searching, VoiceData, Music };
 
-struct AutoStationTab { std::string name; };
+struct AutoStationTab { std::string name; bool live = false; };   // live: the slot's control block is decoded (it has audio)
 
 struct AutoView {
     AutoKind kind = AutoKind::Searching;
@@ -24,6 +24,7 @@ struct AutoView {
     float snrDb = 0, signal = 0;        // signal 0..1 for the bar
     uint64_t concealed = 0;
     double bandwidthHz = 0;
+    double needDb = 0;                  // the signal-to-noise the received profile needs (0: not known)
     float level = 0;
     std::vector<AutoStationTab> stations;   // two-station signals: Station 1 / Station 2
     int selected = 0;

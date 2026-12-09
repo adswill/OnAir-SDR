@@ -102,6 +102,12 @@ inline CodecEngine codecEngineForRate(StationRate r) { return r == StationRate::
 // Fills `out` and returns true; false (with the reason in *err) when N / the rate is out of range or the stations do not fit 30 kHz.
 bool multiSlotProfile(int stations, StationRate r, BroadcastProfile& out, std::string* err = nullptr);
 // Largest N that fits at a rate.
+// Decode thresholds of the many-station family, by rate (measured at N = 1 and 2 through test_kaalm_stations with KAALM_MEASURE=1: AWGN, 1.2 kHz
+// offset, 30 ppm, 8-bit tuner): the input SNR at which the base level / every level decodes. The levels' code rates depend on the rate only, and
+// the carriers carry the same power at every N, so these are used for every N. The profile fields baseThresholdDb / fullThresholdDb hold the same
+// numbers in the SNR the receiver reports (input minus 3.5 dB).
+struct ManyStationNeed { int baseDb = 0, fullDb = 0; };
+ManyStationNeed manyStationThresholds(StationRate r);
 int multiSlotMaxStations(StationRate r);
 // OFDM grid of a profile: N = 2048 (23.4375 Hz), cyclic prefix 256, carriers 13.. (305 Hz first), pilots (8,4), band edges only
 // as continual pilots, clip 6.5 dB.
