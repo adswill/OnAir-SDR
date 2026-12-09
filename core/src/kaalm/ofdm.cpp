@@ -227,7 +227,7 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
 std::vector<cf> OfdmReceiver::symbolBins(const std::vector<cf>& z, int symStart, double cfoHz) const {
     const OfdmConfig& c = L_.cfg();
     const int N = c.fftSize, K = c.numCarriers;
-    const int w0 = symStart + c.cpLen / 4;   // FFT window: inside the cyclic prefix's clean part
+    const int w0 = symStart + c.cpLen / 2;   // FFT window: the middle of the cyclic prefix, so an echo of up to cpLen samples stays ISI free once the tracker centres the delay spread
     std::vector<cf> a(N, cf(0, 0));
     const double dphi = -2 * kPi * cfoHz / c.fs;
     for (int i = 0; i < N; i++) {
@@ -383,7 +383,8 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         cfoHz += resid;   // second pass with the corrected offset
     }
     fr.residualCfoHz = resid;
-    fr.timingSamples = -theta * c.fftSize / (2 * kPi);
+    // The window starts cpLen - cpLen / 2 samples before the useful part, which shows up as a constant slope: not a timing error.
+    fr.timingSamples = -theta * c.fftSize / (2 * kPi) - (double)(c.cpLen - c.cpLen / 2);
 
     // frequency interpolation and equalisation
     std::vector<std::vector<cf>> H(T + 1, std::vector<cf>(K));
@@ -451,10 +452,11 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
                 ns += std::norm(Y[t][k] - H[t][k] * (*aid->cells)[j]);
                 nc += 1;
             }
-        if (nc > 20) sigma2 = std::max(ns / nc * 1.1, 1e-9);
+        if (nc > 20 && !aid->keepNoise) sigma2 = std::max(ns / nc * 1.1, 1e-9);
     }
     fr.llr.assign(cells.size() * bps, 0.f);
     fr.eqCells.resize(cells.size());
+    fr.cellNoiseVar.resize(cells.size());
     double pw = 0;
     for (size_t j = 0; j < cells.size(); j++) {
         const int t = cells[j].sym + 1, k = cells[j].car;
@@ -462,7 +464,8 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         const float h2 = std::max(std::norm(h), 1e-12f);
         const cf x = Y[t][k] / h;
         fr.eqCells[j] = x;
-        qamDemap(x, (float)(sigma2 * 1.25) / h2, bps, &fr.llr[j * bps]);
+        fr.cellNoiseVar[j] = (float)(sigma2 * 1.25) / h2;
+        qamDemap(x, fr.cellNoiseVar[j], bps, &fr.llr[j * bps]);
         pw += h2;
     }
     fr.snrDb = (float)(10 * std::log10(std::max(pw / std::max<size_t>(cells.size(), 1), 1e-20) / sigma2));
