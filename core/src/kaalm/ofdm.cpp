@@ -179,7 +179,7 @@ float OfdmModulator::paprDb(const std::vector<float>& x) {
     return (float)(10 * std::log10(pk / (e / x.size())));
 }
 
-std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bitsIn) const {
+std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bitsIn, const FrameShaper* shaper, uint64_t frameIndex) const {
     const OfdmConfig& c = L_.cfg();
     const int N = c.fftSize, K = c.numCarriers, P = L_.symbolLen(), bps = c.bitsPerCell;
     std::vector<uint8_t> bits = bitsIn;
@@ -198,6 +198,7 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
     std::vector<cf> body(N);
     for (int t = 0; t <= c.nSymbols; t++) {
         std::fill(body.begin(), body.end(), cf(0, 0));
+        if (shaper) shaper->shape(frameIndex, t, X[t], L_);
         for (int k = 0; k < K; k++) body[L_.firstBin() + k] = X[t][k];
         fft(body, true);   // z[n] = sum X_k exp(+j 2 pi bin n / N)
         if (c.clipRatioDb > 0) {

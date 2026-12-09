@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/kaalm/generator.h"
+#include "dect2/kaalm/imprint.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -170,6 +171,7 @@ std::vector<float> Generator::render() {
     lastSf_ = (uint64_t)SF;
     const OfdmConfig oc = ofdmConfigFor(p_);
     const OfdmModulator mod(oc);
+    const Imprint imprintShaper(imprint_);
     const size_t bpf = mod.layout().bitsPerFrame();
     std::vector<float> out;
     out.reserve((size_t)SF * mod.layout().frameSamples());
@@ -178,7 +180,7 @@ std::vector<float> Generator::render() {
         for (int s = 0; s < p_.slots; s++) {
             st_[s]->mapper->encode(slotLevelBytes(s, sf), bits);
         }
-        const std::vector<float> fr = mod.modulateFrame(bits);
+        const std::vector<float> fr = mod.modulateFrame(bits, imprint_.enabled ? &imprintShaper : nullptr, sfBase_ + (uint64_t)sf);
         out.insert(out.end(), fr.begin(), fr.end());
     }
     stats_.superframes = SF;

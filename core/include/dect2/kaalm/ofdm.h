@@ -83,13 +83,21 @@ private:
     std::vector<uint8_t> contMask_;
 };
 
+// Optional per symbol hook of the modulator: it may change the carrier values of a symbol (t = 0 is the preamble, t >= 1 the data
+// symbols) after the cells are placed and before the inverse FFT and the clipper. Used by the station mark (imprint.h).
+struct FrameShaper {
+    virtual ~FrameShaper() = default;
+    virtual void shape(uint64_t frame, int t, std::vector<cf>& X, const OfdmLayout& L) const = 0;
+};
+
 // ---- modulator ----------------------------------------------------------------------------------------------------
 class OfdmModulator {
 public:
     explicit OfdmModulator(const OfdmConfig& c) : L_(c) {}
     const OfdmLayout& layout() const { return L_; }
     // bits: 0/1 values, length bitsPerFrame() (shorter input is padded with zeros). Returns frameSamples() audio samples.
-    std::vector<float> modulateFrame(const std::vector<uint8_t>& bits) const;
+    // shaper (optional) is called for every symbol of the frame with the frame's running index.
+    std::vector<float> modulateFrame(const std::vector<uint8_t>& bits, const FrameShaper* shaper = nullptr, uint64_t frameIndex = 0) const;
     // Peak to average power ratio (dB) of a buffer.
     static float paprDb(const std::vector<float>& x);
 private:

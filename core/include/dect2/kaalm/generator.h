@@ -10,6 +10,7 @@
 // output has one 2.4 s superframe per 2.4 s of the longest slot input; shorter inputs continue with silence.
 #pragma once
 #include "dect2/kaalm/framing.h"
+#include "dect2/kaalm/imprint.h"
 #include "dect2/kaalm/multilevel.h"
 #include <memory>
 #include <string>
@@ -44,6 +45,9 @@ public:
     void setMetadata(const StationMetadata& m) { md_ = m; }
     void setPictures(const std::vector<Picture>& p) { pics_ = p; }
     void setUtcStart(uint32_t utcSeconds) { utc_ = utcSeconds; }
+    // The visible KAAL station mark on the waterfall (imprint.h); on by default.
+    void setImprint(const ImprintConfig& c) { imprint_ = c; }
+    const ImprintConfig& imprint() const { return imprint_; }
     int superframes();
     // The picture and metadata carousels, the control block's superframe counter and the UTC time continue across render() calls
     // (a long programme rendered in segments keeps cycling through the records). Superframe index of the first frame of the next /
@@ -65,6 +69,7 @@ private:
     StationMetadata md_;
     std::vector<Picture> pics_;
     uint32_t utc_ = 0;
+    ImprintConfig imprint_;
     uint64_t sfBase_ = 0;   // superframes sent by the renders before the current one
     uint64_t lastSf_ = 0;   // length of the current render
     RenderStats stats_;
