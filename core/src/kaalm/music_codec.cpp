@@ -10,6 +10,7 @@
 #include <stdexcept>
 
 #include "dect2/kaalm/music_codec.h"
+#include "dect2/kaalvoice/kaal_voice.h"
 
 namespace dect2 {
 namespace kaalm {
@@ -31,7 +32,7 @@ Layout makeLayout(const Config& c) {
     L.ns = L.pi.shortN;
     L.nb = L.pi.numBands;
     L.C = c.channels;
-    L.edge = &bandEdges();
+    L.edge = &bandEdgesFor(L.n);
     return L;
 }
 
@@ -122,6 +123,7 @@ void codeEnergies(Io& io, int nb, int hb0, int* en) {
 // Stereo parameters (the inter-channel level difference and prediction), one set per group of 1 << psMode bands, coded as
 // deltas to the previous group; the S band energies follow from the M energies and the level difference.
 const int kMaxPsMode = 4;
+const double kEnvFill = 0.6;  // narrow base layers: fraction of the byte budget the band envelope may take
 const double kPsFill = 0.7;  // fraction of the stereo layer the parameters may take before a coarser grouping is used
 void expandStereo(const Layout& L, GroupParams& g) {
     const int hb0 = L.pi.layerHiBand[0];
@@ -288,6 +290,23 @@ void codeLayer(Io& io, const Layout& L, int k, GroupParams& g) {
 
 }  // namespace
 
+
+// ---------------------------------------------------------------- voice core (table 9)
+
+namespace {
+kaalvoice::Config voiceConfig(const Config& c) {
+    kaalvoice::Config k;
+    k.sampleRate = 8000;
+    k.frameMs = 40;
+    k.profile = kaalvoice::Profile::K3_2;
+    k.payloadBits = c.layerBytesOverride[0] * 8;  // the frame fills the layer exactly
+    k.dtx = false;
+    k.inBandType = false;
+    return k;
+}
+const int kVoiceFrame = 320;  // 40 ms at 8 kHz
+}  // namespace
+
 // ---------------------------------------------------------------- encoder
 
 Encoder::Encoder(const Config& c) : cfg_(c) {
@@ -296,6 +315,34 @@ Encoder::Encoder(const Config& c) : cfg_(c) {
 }
 
 std::vector<std::vector<Packet>> Encoder::encode(const std::vector<float>& pcm) {
+    if (cfg_.voiceCore) {  // mono mix at 8 kHz -> one voice frame per group; trailing zero frames cover the decoder delay
+        const int C = cfg_.channels;
+        const size_t frames = pcm.size() / C;
+        std::vector<double> in(frames), x;
+        for (size_t i = 0; i < frames; i++) {
+            double v = 0;
+            for (int c = 0; c < C; c++) v += pcm[i * C + c];
+            in[i] = v / C;
+        }
+        Resampler r(cfg_.ioRate, 8000);
+        r.process(in.data(), in.size(), x);
+        r.flush(x);
+        kaalvoice::Encoder enc(voiceConfig(cfg_));
+        const size_t G = (x.size() + enc.info().delaySamples + kVoiceFrame - 1) / kVoiceFrame;
+        x.resize(G * kVoiceFrame, 0.0);
+        std::vector<int16_t> s(x.size());
+        for (size_t i = 0; i < x.size(); i++) s[i] = (int16_t)std::lround(std::max(-32768.0, std::min(32767.0, x[i] * 32768.0)));
+        std::vector<std::vector<Packet>> groups(G);
+        std::vector<uint8_t> f;
+        for (size_t g = 0; g < G; g++) {
+            enc.encode(&s[g * kVoiceFrame], f);
+            f.resize(pi_.layerBytes[0], 0);
+            groups[g].push_back(f);
+        }
+        stats_ = EncodeStats();
+        stats_.groups = (long long)G;
+        return groups;
+    }
     const Layout L = makeLayout(cfg_);
     const int n = L.n, C = L.C;
     const std::vector<int>& edge = *L.edge;
@@ -347,7 +394,7 @@ std::vector<std::vector<Packet>> Encoder::encode(const std::vector<float>& pcm) 
     // temporal gain control: per span, from the first-difference energy of M in kGainSeg segments (this span and the start of the next)
     std::vector<char> gOn(B + 2, 0);
     std::vector<int> gQ((size_t)(B + 2) * kGainSeg, 0);
-    if (kGainAlpha > 0) {
+    if (kGainAlpha > 0 && n >= 480) {  // off for the 8 / 6 kHz cores: the eight attenuation steps would take most of a 10-20 byte base layer
         const int seg = n / kGainSeg;
         const size_t NS = (size_t)(B + 2) * kGainSeg;
         std::vector<double> ed(NS);
@@ -401,25 +448,29 @@ std::vector<std::vector<Packet>> Encoder::encode(const std::vector<float>& pcm) 
             for (int c = 0; c < C; c++) lt.forward(&buf[c][(size_t)t * n], s, l, r, &spec[((size_t)c * 2 + blk) * n]);
             stats_.fftButterflies += C * (s ? shortCost : longCost);
         }
-        // band energies over the group, 3 dB steps, delta limited to +-10
-        for (int c = 0; c < C; c++) {
-            const int hb0 = L.pi.layerHiBand[0];
-            for (int b = 0; b < L.nb; b++) {
-                if (b > hb0 && ((b - hb0) % envGroup(hb0))) { gp.energy[c][b] = gp.energy[c][b - 1]; continue; }
-                const int bEnd = b >= hb0 ? std::min(L.nb, b + envGroup(hb0)) : b + 1;  // a group above the base range
-                double sum = 0;
-                for (int blk = 0; blk < 2; blk++)
-                    for (int i = edge[b]; i < edge[bEnd]; i++) {
-                        const double v = spec[((size_t)c * 2 + blk) * n + i];
-                        sum += v * v;
-                    }
-                const double rms = std::sqrt(sum / (2.0 * (edge[bEnd] - edge[b])));
-                int e = (int)std::lround(2.0 * std::log2(rms + 1e-9)) + 36;
-                e = std::max(0, std::min(40, e));
-                if (b > 0) e = std::max(gp.energy[c][b - 1] - 10, std::min(gp.energy[c][b - 1] + 10, e));
-                gp.energy[c][b] = e;
+        // band energies over the group, 3 dB steps, delta between neighbouring bands limited to +-maxDelta (10 unless the base layer is
+        // too small to carry the envelope: see the fit below)
+        auto measureEnergies = [&](int maxDelta) {
+            for (int c = 0; c < C; c++) {
+                const int hb0 = L.pi.layerHiBand[0], md = c == 0 ? maxDelta : 10;
+                for (int b = 0; b < L.nb; b++) {
+                    if (b > hb0 && ((b - hb0) % envGroup(hb0))) { gp.energy[c][b] = gp.energy[c][b - 1]; continue; }
+                    const int bEnd = b >= hb0 ? std::min(L.nb, b + envGroup(hb0)) : b + 1;  // a group above the base range
+                    double sum = 0;
+                    for (int blk = 0; blk < 2; blk++)
+                        for (int i = edge[b]; i < edge[bEnd]; i++) {
+                            const double v = spec[((size_t)c * 2 + blk) * n + i];
+                            sum += v * v;
+                        }
+                    const double rms = std::sqrt(sum / (2.0 * (edge[bEnd] - edge[b])));
+                    int e = (int)std::lround(2.0 * std::log2(rms + 1e-9)) + 36;
+                    e = std::max(0, std::min(40, e));
+                    if (b > 0) e = std::max(gp.energy[c][b - 1] - md, std::min(gp.energy[c][b - 1] + md, e));
+                    gp.energy[c][b] = e;
+                }
             }
-        }
+        };
+        measureEnergies(10);
         std::fill(recon.begin(), recon.end(), 0.0);
         res = spec;
         groups[g].resize(L.pi.numLayers);
@@ -491,13 +542,23 @@ std::vector<std::vector<Packet>> Encoder::encode(const std::vector<float>& pcm) 
                 stats_.searchPasses++;
                 return re.finish();
             };
+            if (k == 0) {
+                // The envelope must leave room for coefficients: a narrow base layer (the 8 / 6 kHz cores) takes at most kEnvFill of its
+                // budget at the coarsest step (no coefficients), else the neighbour-band deltas are limited further (the decoder just
+                // reads whatever deltas arrive, so nothing is signalled). Wider base layers only need the packet to fit.
+                const double lim = L.n < 480 ? kEnvFill * budget : budget;
+                for (int md : {10, 6, 4, 3, 2, 1, 0}) {
+                    measureEnergies(md);
+                    if ((int)build(127).size() <= lim) break;
+                }
+            }
             int lo = 0, up = 127;
             while (lo < up) {
                 const int mid = (lo + up) / 2;
                 if ((int)build(mid).size() <= budget) up = mid; else lo = mid + 1;
             }
             Packet p = build(lo);
-            if ((int)p.size() > budget) p.resize(budget);  // cannot happen: the coarsest step codes (almost) nothing
+            if ((int)p.size() > budget) p.resize(budget);  // only a budget the base layer cannot meet at all
             p.resize(budget, 0);
             groups[g][k] = p;
             const double step = stepOf(lo);
@@ -533,6 +594,8 @@ struct Decoder::Impl {
     int pendGq[kGainSeg] = {};
     bool havePending = false, pendShort = false, prevShort = false, skipFirst = true;
     long long emitted = 0, limit = -1;
+    std::unique_ptr<kaalvoice::Decoder> voice;  // table 9
+    int voiceSkip = 0;                          // samples of codec delay still to drop (8 kHz)
     int lostRun = 0;
     uint32_t rng = 1;
     Impl(const Config& c, long long lim)
@@ -591,10 +654,40 @@ struct Decoder::Impl {
 Decoder::Decoder(const Config& c, long long numSamples) : p_(std::make_shared<Impl>(c, numSamples)), cfg_(c) {
     if (!configValid(c)) throw std::invalid_argument("kaalm: bad config");
     pi_ = profileInfo(c);
+    if (c.voiceCore) {
+        p_->voice = std::make_unique<kaalvoice::Decoder>(voiceConfig(c));
+        p_->voiceSkip = p_->voice->info().delaySamples;
+    }
 }
+
+namespace {
+// resampled mono frame -> the output channels (a stereo config repeats it on both channels)
+void emitVoice(std::vector<double>& y, int C, std::vector<std::vector<double>>& res) {
+    res.assign(C, std::vector<double>());
+    if (C == 2) {
+        for (double& v : y) v *= 1.4142135623730951;
+        res[1].assign(y.size(), 0.0);
+    }
+    res[0].swap(y);
+}
+}  // namespace
 
 void Decoder::decodeGroup(const std::vector<Packet>& layers, std::vector<float>& out) {
     Impl& d = *p_;
+    if (d.voice) {
+        std::vector<int16_t> pcm(kVoiceFrame);
+        if (layers.empty() || layers[0].empty()) d.voice->erasure(pcm.data());
+        else d.voice->decode(kaalvoice::FrameType::Speech, layers[0].data(), layers[0].size(), pcm.data());
+        std::vector<double> x;
+        for (int i = d.voiceSkip; i < kVoiceFrame; i++) x.push_back(pcm[i] / 32768.0);
+        d.voiceSkip = std::max(0, d.voiceSkip - kVoiceFrame);
+        std::vector<double> y;
+        d.rs[0].process(x.data(), x.size(), y);
+        std::vector<std::vector<double>> res;
+        emitVoice(y, d.L.C, res);
+        d.emit(res, out);
+        return;
+    }
     const Layout& L = d.L;
     const int n = L.n, C = L.C;
     const std::vector<int>& edge = *L.edge;
@@ -694,6 +787,14 @@ void Decoder::decodeGroup(const std::vector<Packet>& layers, std::vector<float>&
 
 void Decoder::finish(std::vector<float>& out) {
     Impl& d = *p_;
+    if (d.voice) {
+        std::vector<double> y;
+        d.rs[0].flush(y);
+        std::vector<std::vector<double>> res;
+        emitVoice(y, d.L.C, res);
+        d.emit(res, out);
+        return;
+    }
     if (d.havePending) {
         d.finalize(false, out);
         d.havePending = false;

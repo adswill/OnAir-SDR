@@ -19,13 +19,16 @@ enum class Profile : uint8_t { Std = 0, Hi = 1 };
 struct Config {
     Profile profile = Profile::Std;
     int channels = 2;          // 1 or 2
-    int internalRate = 24000;  // 24000 or 32000
+    int internalRate = 24000;  // 24000 or 32000; 8000 / 6000 for the narrowest layer tables (a band-limited core)
     int ioRate = 48000;
     // Optional layer table (default 0 = the Std / Hi table). With numLayersOverride > 0 these replace it: layer k is
     // layerBytesOverride[k] bytes per 40 ms and codes bands below layerHiBandOverride[k] (0 = keep the profile's value).
     int numLayersOverride = 0;
     int layerBytesOverride[kMaxLayers] = {};
     int layerHiBandOverride[kMaxLayers] = {};
+    // One layer of layerBytesOverride[0] bytes carries the KAAL voice codec (8 kHz, 40 ms frames) instead of the transform coder: the
+    // 4 kbit/s speech table. Mono (a stereo config decodes the same signal on both channels).
+    bool voiceCore = false;
 };
 // Layered table with a small base for a narrow first level: base 28 B (5.6 kbit/s) of totalBytes per 40 ms (default 120 =
 // 24 kbit/s), then the stereo / first refinement layer (~25 %), then the rest. Three layers.
@@ -33,19 +36,20 @@ void applyLayeredBase28(Config& c, int totalBytes = 120, int topBand = 40);
 // Low-budget layer tables. Existing ids keep their layout: the default Std / Hi tables and the 96 B layered table
 // (applyLayeredBase28(c, 96)). Bytes are per 40 ms group (0.2 kbit/s per byte). Tables 1-3 use a 28 B base and a stereo layer
 // (layer 1: dropping it gives exact mono), 4-6 are smaller layered tables, 7-8 are single-layer mono (a stereo config decodes as mono).
-// 9-11 are the speech family: single layer, 24 kHz internal rate, coded to ~3 kHz, mono.
+// 9-11 are the speech family: single layer, mono; 9 runs the voice codec at 8 kHz, 10 and 11 the transform coder on a 6 kHz core.
+// Tables 6-11 run on a down-sampled core (8 or 6 kHz), so their output is band-limited to 3.3 / 2.4 kHz.
 enum LayerTableId {
     kTable24 = 1,   // 120 B, 24 kbit/s, coded up to 12 kHz
     kTable20 = 2,   // 100 B, 20 kbit/s, 11 kHz
     kTable16 = 3,   //  80 B, 16 kbit/s, 10 kHz
     kTable12 = 4,   //  60 B, 12 kbit/s, 8 kHz
     kTable8 = 5,    //  40 B,  8 kbit/s, 6.5 kHz
-    kTable6 = 6,    //  30 B,  6 kbit/s, 5 kHz
-    kTable4 = 7,    //  20 B,  4 kbit/s, mono, 3.5 kHz
-    kTable3 = 8,    //  15 B,  3 kbit/s, mono, 3 kHz
-    kSpeech4 = 9,   //  20 B,  4 kbit/s, mono speech
-    kSpeech3 = 10,  //  15 B,  3 kbit/s, mono speech
-    kSpeech2 = 11,  //  10 B,  2 kbit/s, mono speech
+    kTable6 = 6,    //  30 B,  6 kbit/s, 8 kHz core, 3.3 kHz
+    kTable4 = 7,    //  20 B,  4 kbit/s, 8 kHz core, 3.3 kHz
+    kTable3 = 8,    //  15 B,  3 kbit/s, 6 kHz core, 2.4 kHz
+    kSpeech4 = 9,   //  20 B,  4 kbit/s, mono speech (voice codec)
+    kSpeech3 = 10,  //  15 B,  3 kbit/s, mono speech, 6 kHz core
+    kSpeech2 = 11,  //  10 B,  2 kbit/s, mono speech, 6 kHz core
     kNumTables = 11
 };
 int layerTableBytes(int tableId);               // total bytes per 40 ms of a table id (0 for an unknown id)
@@ -66,6 +70,8 @@ bool configValid(const Config& c);
 ProfileInfo profileInfo(const Config& c);
 // band edges in MDCT bins (25 Hz per bin at both internal rates), all widths multiples of 4; 48 bands, 49 entries
 const std::vector<int>& bandEdges();
+// the same layout cut at a block size (bins per 20 ms): the codec's own edges for that internal rate (last band clipped)
+const std::vector<int>& bandEdgesFor(int blockN);
 
 // FFT of size 2^a 3^b 5^c (throws std::invalid_argument otherwise), out of place, forward (e^-i).
 class Fft {

@@ -351,9 +351,27 @@ static void rateSweep() {
     }
 }
 
-// Per-table objective quality on music (mono) and speech-like material (TABLE lines).
+// The reference of a table whose core runs below 24 kHz: the input band-limited by the same resampler pair the codec uses.
+static Pcm bandLimited(const Pcm& in, int ioRate, int coreRate) {
+    if (coreRate >= 24000) return in;
+    std::vector<double> x(in.begin(), in.end()), mid, back;
+    Resampler down(ioRate, coreRate);
+    down.process(x.data(), x.size(), mid);
+    down.flush(mid);
+    Resampler up(coreRate, ioRate);
+    up.process(mid.data(), mid.size(), back);
+    up.flush(back);
+    Pcm out(in.size(), 0.f);
+    for (size_t i = 0; i < out.size() && i < back.size(); i++) out[i] = (float)back[i];
+    return out;
+}
+
+// Per-table objective quality on music (mono) and speech-like material (TABLE lines). Every table must decode to finite,
+// unclipped audio; the low-rate tables (6-11, band-limited core) must also beat an SNR floor against the band-limited input.
 static void tableSweep() {
     const Pcm mus = music(48000, 1, 4.0), sp = speech(48000, 4.0);
+    // SNR floors of tables 6-11 (index id - 6): measured minus about 1.5 dB. The 2 kbit/s speech table sits near the noise-fill level (-3 dB).
+    const double floorMusic[6] = {10.0, 7.0, 4.5, 6.5, 4.5, 0.0}, floorSpeech[6] = {1.5, 0.0, -1.0, 0.5, -1.0, -3.0};
     for (int id = kTable24; id <= kNumTables; id++) {
         Config c; c.channels = 1; c.ioRate = 48000;
         applyLayerTable(c, id);
@@ -363,13 +381,23 @@ static void tableSweep() {
             auto gr = enc.encode(in);
             Pcm out;
             dec(c, gr, enc.info().numLayers, in.size(), out);
-            const Metrics m = measure(in, out, 1, 48000);
-            std::printf("TABLE %2d %4.1f kbit/s %s  SNR %6.2f  barkSNR %6.2f  barkSD %5.2f\n", id, layerTableBytes(id) * 0.2, w ? "speech" : "music ", m.snr, m.bsnr, m.bsd);
+            const Pcm ref = id >= kTable6 ? bandLimited(in, 48000, c.internalRate) : in;
+            const Metrics m = measure(ref, out, 1, 48000);
+            float peak = 0, inPeak = 0; bool fin = out.size() == in.size();
+            for (float v : in) inPeak = std::max(inPeak, std::fabs(v));
+            for (float v : out) { fin = fin && std::isfinite(v); peak = std::max(peak, std::fabs(v)); }
+            std::printf("TABLE %2d %4.1f kbit/s %s  SNR %6.2f  barkSNR %6.2f  barkSD %5.2f  peak %.2f\n", id, layerTableBytes(id) * 0.2, w ? "speech" : "music ", m.snr, m.bsnr, m.bsd, peak);
+            CHECK(fin && peak <= 3.0f * inPeak, "table %d %s: finite and no blow-up (peak %.2f, input %.2f)", id, w ? "speech" : "music", peak, inPeak);
+            if (id >= kTable6) {
+                const double fl = w ? floorSpeech[id - kTable6] : floorMusic[id - kTable6];
+                CHECK(m.snr >= fl, "table %d %s: SNR %.2f dB below the %.1f dB floor", id, w ? "speech" : "music", m.snr, fl);
+            }
         }
     }
 }
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc > 1 && !std::strcmp(argv[1], "tables")) { tableSweep(); return fails ? 1 : 0; }  // quick run: the TABLE lines only
     const double sec = 4.0;
     for (Profile pr : {Profile::Std, Profile::Hi}) {
         Config c; c.profile = pr; c.channels = 2; c.internalRate = 24000; c.ioRate = 48000;
