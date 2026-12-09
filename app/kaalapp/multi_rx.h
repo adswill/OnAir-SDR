@@ -61,6 +61,7 @@ public:
     void expire(double now);
     std::vector<int> takeRemoved();   // ids removed since the last call (expire, evictions, merges)
     bool evictWeakest();              // drops the weakest station (unlocked and low SNR first); false when empty
+    void drop(int id);                // removes one station now (reported by takeRemoved)
     void clear();
     const std::vector<Station>& all() const { return s_; }
     Station* find(int id);
@@ -85,6 +86,7 @@ public:
     void process(const dect2::cf32* x, size_t n, std::vector<dect2::cf32>& out);
     double outRate() const { return inRate_ / decim_; }
     double offsetHz() const { return offset_; }
+    void setOffset(double hz) { offset_ = hz; }   // the mixer phase runs on: the station keeps its decoder state
 private:
     double inRate_, offset_, phase_ = 0;
     int decim_;
@@ -121,6 +123,9 @@ public:
     const char* name() const override { return "KAAL multi-station"; }
     void configure(double inputRateHz) override;
     void reset() override;
+    // The radio's centre moved by deltaHz and the stream goes on: stations still inside the span stay warm (their mixers shift by -deltaHz, decoders
+    // and table entries are kept); the others are dropped at once. The detector restarts on the new spectrum.
+    void retuned(double deltaHz) override;
     void feed(const dect2::cf32* iq, size_t n) override;
     bool status(dect2::KaalDecoderStatus& out) override;
     std::vector<dect2::KaalSlotInfo> slots() const override;

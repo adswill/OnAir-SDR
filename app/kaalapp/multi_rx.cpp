@@ -82,6 +82,9 @@ void StationTable::remove(size_t i) {
     removed_.push_back(s_[i].id);
     s_.erase(s_.begin() + (long)i);
 }
+void StationTable::drop(int id) {
+    for (size_t i = 0; i < s_.size(); i++) if (s_[i].id == id) { remove(i); return; }
+}
 void StationTable::clear() {
     for (auto& s : s_) removed_.push_back(s.id);
     s_.clear();
@@ -523,6 +526,25 @@ void MultiKaalDecoder::setOptions(const MultiOptions& o) {
     p_->applyAudio();
 }
 MultiOptions MultiKaalDecoder::options() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->opt; }
+void MultiKaalDecoder::retuned(double d) {
+    Impl& m = *p_;
+    std::lock_guard<std::mutex> lk(m.mu);
+    if (m.rate <= 0 || m.centre == 0) return;
+    m.centre += d;   // setCentreHz() with the same value is then a no-op
+    for (auto& c : m.chans) {
+        const double off = c->chz->offsetHz() - d;
+        const Station* t = m.table.find(c->id);
+        const double half = (t ? t->bwHz : 20e3) / 2 + 5e3;
+        if (std::fabs(off) + half < 0.5 * m.rate * 0.95) c->chz->setOffset(off); else m.table.drop(c->id);
+    }
+    for (int id : m.table.takeRemoved()) {
+        m.dropChannel(id);
+        m.names.erase(id); m.logos.erase(id); m.logoSerial.erase(id);
+        if (m.selected == id) m.selected = -1;
+    }
+    m.detectHold = m.now + 0.8;   // samples already in flight are from the old tuning
+    m.haveAvg = false;
+}
 void MultiKaalDecoder::setCentreHz(double hz) {
     Impl& m = *p_;
     std::lock_guard<std::mutex> lk(m.mu);
