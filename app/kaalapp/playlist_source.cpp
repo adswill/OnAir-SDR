@@ -10,6 +10,7 @@ extern "C" {
 #include <libswresample/swresample.h>
 }
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -140,7 +141,7 @@ bool PlaylistSource::openCurrent(int idx) {
     return true;
 }
 
-void PlaylistSource::change(int idx) {
+void PlaylistSource::change(int idx, double atSec) {
     std::lock_guard<std::mutex> l(mu_);
     st_.cur = TrackInfo();
     if (idx >= 0) {
@@ -155,6 +156,7 @@ void PlaylistSource::change(int idx) {
     if (nx >= 0) { st_.next.index = nx; st_.next.path = cfg_.tracks[(size_t)nx]; st_.next.label = fileStem(st_.next.path); }
     st_.finished = idx < 0;
     st_.changes++;
+    if (idx >= 0) marks_.push_back({(uint16_t)st_.changes, st_.cur.label, st_.cur.seconds, atSec});
     changes_ = st_.changes;
     framesDone_ = 0;
     elapsedFrames_ = 0;
@@ -163,6 +165,12 @@ void PlaylistSource::change(int idx) {
 int PlaylistSource::pull(float* stereo, int n) {
     int i = 0;
     int guard = 0;
+    {   // the guide's timeline of this block starts with the track that is already playing
+        std::lock_guard<std::mutex> l(mu_);
+        marks_.clear();
+        blockSec_ = (double)n / (rate_ > 0 ? rate_ : 1);
+        if (st_.cur.index >= 0 && dec_) marks_.push_back({(uint16_t)st_.changes, st_.cur.label, st_.cur.seconds, -framesDone_ / (rate_ > 0 ? rate_ : 1)});
+    }
     // a request from the buttons, or the very first track
     int want = -2;   // -2 nothing to do, -1 finish, else the track to open
     if (!started_) { started_ = true; want = cur_.start(); }
@@ -172,7 +180,7 @@ int PlaylistSource::pull(float* stereo, int n) {
         if (want != -2) {
             while (want >= 0 && !openCurrent(want)) want = cur_.next(true);   // an unreadable file is skipped
             if (want < 0) dec_.reset();
-            change(want);
+            change(want, (double)i / (rate_ > 0 ? rate_ : 1));
             want = -2;
         }
         if (i >= n || !dec_) break;
@@ -186,6 +194,50 @@ int PlaylistSource::pull(float* stereo, int n) {
     }
     if (i < n) std::memset(stereo + 2 * (size_t)i, 0, (size_t)(n - i) * 2 * sizeof(float));
     return n;
+}
+
+dect2::kaalm::GuideSchedule PlaylistSource::guideSchedule(size_t maxUpcoming) {
+    dect2::kaalm::GuideSchedule g;
+    std::vector<Mark> marks;
+    uint64_t counter = 0;
+    double blockSec = 0;
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        marks = marks_;
+        blockSec = blockSec_;
+        counter = st_.changes;
+    }
+    g.trackCount = (uint16_t)std::min<size_t>(cfg_.tracks.size(), 65535);
+    if (marks.empty()) return g;
+    for (const Mark& m : marks) {
+        dect2::kaalm::GuideTrack t;
+        t.counter = m.counter;
+        t.title = m.label;
+        t.durationSec = (uint16_t)std::min(65535.0, std::floor(m.seconds + 0.5));
+        t.startSec = m.atSec;
+        g.tracks.push_back(std::move(t));
+    }
+    int probes = 2;   // read at most two files ahead per call: the guide fills up over the first segments without stalling the encoder
+    const std::vector<int> ahead = cur_.peekAhead(maxUpcoming);
+    for (size_t k = 0; k < ahead.size(); k++) {
+        const std::string& path = cfg_.tracks[(size_t)ahead[k]];
+        auto it = probe_.find(path);
+        if (it == probe_.end() && probes > 0) {
+            probes--;
+            TrackDecoder d;
+            std::string err;
+            Probe p{fileStem(path), 0};
+            if (d.open(path, rate_, err)) { p.label = trackLabel(path, d.title()); p.seconds = d.seconds(); }
+            it = probe_.emplace(path, p).first;
+        }
+        dect2::kaalm::GuideTrack t;
+        t.counter = (uint16_t)(counter + 1 + k);
+        t.title = it != probe_.end() ? it->second.label : fileStem(path);
+        t.durationSec = it != probe_.end() ? (uint16_t)std::min(65535.0, std::floor(it->second.seconds + 0.5)) : 0;
+        t.startSec = blockSec + 1.0 + (double)k;   // after the block: only the order matters
+        g.tracks.push_back(std::move(t));
+    }
+    return g;
 }
 
 PlaylistStatus PlaylistSource::status() const {

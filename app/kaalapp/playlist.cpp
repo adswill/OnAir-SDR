@@ -113,6 +113,18 @@ int PlaylistCursor::peekNext() const {
     return c.land(pos_ + 1, 1);
 }
 
+std::vector<int> PlaylistCursor::peekAhead(size_t k) const {
+    std::vector<int> out;
+    if (finished_ || pos_ < 0) return out;
+    PlaylistCursor c = *this;
+    for (size_t i = 0; i < k; i++) {
+        const int t = c.next(false);
+        if (t < 0) break;
+        out.push_back(t);
+    }
+    return out;
+}
+
 std::vector<std::string> parseM3u8(const std::string& text, const std::string& baseDir) {
     std::vector<std::string> out;
     std::istringstream in(text);

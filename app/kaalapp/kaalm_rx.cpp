@@ -72,6 +72,7 @@ struct Engine {
     const dect2::kaalm::KaalmStatus& status() const { return rx->status(); }
     dect2::kaalm::StationMetadata metadata() const { return rx->metadata(); }
     std::vector<dect2::kaalm::Picture> pictures() const { return rx->pictures(); }
+    dect2::kaalm::GuideView guide(int slot) const { return rx->guide(slot); }
     const dect2::kaalm::BroadcastProfile& profile() const { return rx->profile(); }
 };
 
@@ -101,6 +102,7 @@ std::string profileText(const dect2::kaalm::BroadcastProfile& p) {
 struct KaalmRx::Impl {
     mutable std::mutex mu;          // guards the snapshot and the pending commands
     KaalmRxView v;
+    std::chrono::steady_clock::time_point guideAt;   // when v.guide was taken
     ProfileId profile;
     std::unique_ptr<Engine> eng;
     dect2::RationalResampler rs;
@@ -216,6 +218,11 @@ struct KaalmRx::Impl {
         v.audioChannels = eng->channels();
         const int tot = v.audioLayersTotal, ok = v.audioLayersOk;
         v.quality = st.locked && ok > 0 && v.speech ? "Speech" : !st.locked || ok <= 0 ? "No audio" : ok <= 1 ? "Mono base only" : ok >= tot ? "Full" : "Stereo";
+        {
+            dect2::kaalm::GuideView g = sel >= 0 && st.locked ? eng->guide(sel) : dect2::kaalm::GuideView();
+            if (!g.valid) v.guide = g;
+            else if (!v.guide.valid || g.superframe != v.guide.superframe || g.counter != v.guide.counter) { v.guide = g; guideAt = std::chrono::steady_clock::now(); }
+        }
         v.stationName = md.stationName; v.callsign = md.callsign; v.nowPlaying = md.nowPlaying; v.bio = md.bio; v.country = md.country; v.language = md.language;
         if (pics.size() != picCount) {
             picCount = pics.size();
@@ -245,7 +252,12 @@ void KaalmRx::setAudioTap(std::function<void(const int16_t*, size_t)> cb) { std:
 void KaalmRx::setProfile(ProfileId id) { std::lock_guard<std::mutex> lk(p_->mu); if (id != p_->profile) { p_->profile = id; p_->profileChanged = true; } }
 void KaalmRx::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; }
 void KaalmRx::setRecording(bool on) { p_->recWanted = on; }
-KaalmRxView KaalmRx::view() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v; }
+KaalmRxView KaalmRx::view() const {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    KaalmRxView v = p_->v;
+    if (v.guide.valid) v.guide.advance(std::chrono::duration<double>(std::chrono::steady_clock::now() - p_->guideAt).count());   // between control blocks the clock runs on
+    return v;
+}
 bool KaalmRx::streamLocked() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.locked; }
 bool KaalmRx::lockInfo(float& snr) const { std::lock_guard<std::mutex> lk(p_->mu); snr = p_->v.snrDb; return p_->v.locked && p_->goodSeen; }   // locked and a CRC-good superframe seen: a false sync on noise never counts
 int KaalmRx::slotCount() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.slots; }

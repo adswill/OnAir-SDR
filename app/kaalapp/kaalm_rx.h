@@ -6,6 +6,7 @@
 // keeps a snapshot the panel reads without blocking the decode thread. The signal is expected at the tuned centre (the receiver tolerates a carrier offset).
 #pragma once
 #include "dect2/kaal/kaal_decoder.h"
+#include "dect2/kaalm/guide.h"
 #include "dect2/kaalm/profile.h"
 #include <cstdio>
 #include <memory>
@@ -45,6 +46,7 @@ struct KaalmRxView {
     uint64_t superframes = 0, lostSuperframes = 0, groupsConcealed = 0, frameErrors = 0;
     float cpu = 0;                  // share of real time spent decoding (1 = the whole core)
     float level = 0;                // peak of the last audio block, 0..1
+    dect2::kaalm::GuideView guide;  // song guide of the selected station (valid = false when none is sent); elapsed time runs on between updates
     std::vector<KaalmPicture> pictures;
     uint64_t pictureSeq = 0;        // grows when the picture list changed
     bool recording = false;

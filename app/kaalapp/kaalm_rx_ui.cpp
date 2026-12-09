@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "kaalm_rx_ui.h"
+#include "guide_ui.h"
 #include "app_state.h"
 #include "auto_rx.h"
 #include "kaal_style.h"
@@ -245,6 +246,7 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     }
     ImGui::EndChild();
     ImGui::EndGroup();
+    drawGuide(v.guide);
     // sound and recording
     ImGui::SetNextItemWidth(160);
     if (ImGui::SliderFloat("Volume", &io.volume, 0.f, 1.f, "%.2f")) out.volumeChanged = true;

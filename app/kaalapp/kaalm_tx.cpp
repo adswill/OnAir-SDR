@@ -135,6 +135,12 @@ void KaalmTxController::fail(const std::string& why) {
     cv_.notify_all();
 }
 
+void KaalmTxController::setSlotGuide(int slot, const dect2::kaalm::GuideSchedule& g) {
+    if (slot < 0 || slot > 1) return;
+    std::lock_guard<std::mutex> l(mu_);
+    guide_[slot] = g;
+}
+
 bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     if (running_) { err = "already sending"; return false; }
     stop();
@@ -145,7 +151,7 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     if (c.toWav && c.wavPath.empty()) { err = "choose where to save the WAV file"; return false; }
     if (c.toWav && c.seconds <= 0) { err = "a WAV file needs a length in seconds"; return false; }
     stopReq_ = false; prodDone_ = false; running_ = true;
-    underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
+    carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
     occupiedHz_ = p.channelHz();
     rate_ = c.toWav ? 48000.0 : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, 48000));
     { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; }
@@ -196,7 +202,18 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 if (c.slot[i].nowPlayingFn) m.nowPlaying = c.slot[i].nowPlayingFn();
                 g.setSlotMetadata(i, m);
             }
-            g.setUtcStart(utc0 + (uint32_t)elapsed);
+            if (c.sendGuide) {
+                for (int i = 0; i < prof.slots; i++) {
+                    dect2::kaalm::GuideSchedule gs;
+                    if (c.slot[i].guideFn && c.slot[i].source && (i == 0 || c.slotB)) gs = c.slot[i].guideFn();
+                    else { std::lock_guard<std::mutex> l(mu_); gs = guide_[i]; }
+                    if (!gs.tracks.empty()) g.setSlotGuide(i, gs);
+                }
+            }
+            // the carousels and the UTC clock continue over the segments: every segment is a new generator that starts at the run's superframe count
+            g.setCarouselPosition(carouselSf_.load());
+            g.setUtcStart(utc0);
+            const uint64_t segSf = (uint64_t)g.superframes();
             { std::lock_guard<std::mutex> l(mu_); g.setPictures(pics_); }
             Segment seg;
             const auto t0 = std::chrono::steady_clock::now();
@@ -209,6 +226,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             cpu_ = cpu_.load() > 0 ? 0.7 * cpu_.load() + 0.3 * load : load;
             elapsed += sec;
             produced_ = elapsed;
+            carouselSf_ += segSf;
             {
                 std::lock_guard<std::mutex> l(mu_);
                 queue_.push_back(std::move(seg));

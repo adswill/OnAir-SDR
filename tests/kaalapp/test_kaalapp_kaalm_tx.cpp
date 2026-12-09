@@ -236,6 +236,35 @@ int main() {
         if (!ok) printf("note: receiver round trip not decoded (locked %d, frames %llu, lost %llu, name '%s', decoded %llu): skipped\n", (int)st.locked, (unsigned long long)st.superframes, (unsigned long long)st.lostSuperframes, st.slots.empty() ? "" : st.slots[0].name.c_str(), st.slots.empty() ? 0ull : (unsigned long long)st.slots[0].superframesDecoded);
         else printf("receiver round trip: %llu superframes decoded, name '%s'\n", (unsigned long long)st.slots[0].superframesDecoded, st.slots[0].name.c_str());
     }
+    {   // the song guide of the controller reaches a receiver: clock, track N of M, the next titles, over several segments (the carousel continues)
+        KaalmTxConfig c;
+        c.slot[0].source = std::make_shared<SineSource>(440, 48000, 2);
+        c.slot[0].name = "Guide Loop"; c.slot[0].callsign = "GL1";
+        c.meta.stationName = "Guide Loop";
+        c.toWav = true; c.wavPath = dir + "/kaalm_tx_guide.wav"; c.seconds = 72; c.segmentSuperframes = 5;
+        dect2::kaalm::GuideSchedule g;
+        g.trackCount = 5;
+        g.tracks.push_back({7, "Now Song", 200, -50.0});
+        g.tracks.push_back({8, "Next One", 180, 1000.0});
+        g.tracks.push_back({9, "Then Two", 0, 1001.0});
+        KaalmTxController ctl;
+        ctl.setSlotGuide(0, g);
+        std::string err;
+        CHECK(ctl.start(c, err));
+        CHECK(wait(ctl));
+        CHECK(ctl.carouselPosition() == 30);   // 72 s = 30 superframes over 6 segments of 5
+        std::vector<float> x; int rate = 0;
+        CHECK(readWav(c.wavPath, x, rate));
+        dect2::kaalm::KaalmReceiver rx(ProfileId::Layered2x24);
+        rx.selectSlot(0);
+        rx.feed(x.data(), x.size());
+        { std::vector<float> tail(48000 * 5, 0.f); rx.feed(tail.data(), tail.size()); }
+        const auto gv = rx.guide(0);
+        CHECK(gv.valid && gv.counter == 7 && gv.trackCount == 5 && gv.trackIndex == 2 && gv.durationSec == 200);
+        CHECK(gv.elapsedSec >= 50 && gv.elapsedSec <= 200);
+        CHECK(gv.upcoming.size() == 2 && gv.upcoming[0].title == "Next One" && gv.upcoming[0].durationSec == 180 && gv.upcoming[1].title == "Then Two" && gv.upcoming[1].durationSec == 0);
+        printf("guide loop: track %d of %d, %.0f / %d s, %zu upcoming\n", gv.trackIndex, gv.trackCount, gv.elapsedSec, gv.durationSec, gv.upcoming.size());
+    }
     {   // settings round trip, clamping and the visible bio cut
         KaalmTxSettings s;
         s.profile = 3; s.slotB = false; s.slot[0].file = "/tmp/a b.wav"; s.slot[0].name = "Name"; s.slot[1].callsign = "XY1";
