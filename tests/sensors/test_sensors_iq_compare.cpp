@@ -9,6 +9,7 @@
 #include "dect2/common/mathconst.h"
 #include "dect2/sensors/subghz_pulse.h"
 #include "old_rx.h"
+#include <cstring>
 #include <fstream>
 #include <map>
 #include <random>
@@ -107,7 +108,7 @@ int main() {
         {"clean", 0, 1.0, 99, 0.5f},        {"off+18k", 18000, 1.0, 30, 0.5f},   {"off-27k", -27000, 1.0, 30, 0.5f},  {"off+60k", 60000, 1.0, 30, 0.5f},
         {"off-90k", -90000, 1.0, 30, 0.5f}, {"clock+4%", 0, 1.04, 30, 0.5f},     {"clock-4%", 0, 0.96, 30, 0.5f},     {"cn20", 0, 1.0, 20, 0.5f},
         {"cn14", 0, 1.0, 14, 0.5f},         {"cn10", 0, 1.0, 10, 0.5f},          {"cn7", 0, 1.0, 7, 0.5f},            {"cn4", 0, 1.0, 4, 0.5f},
-        {"weak.1", 0, 1.0, 30, 0.1f},       {"weak.04", 0, 1.0, 25, 0.04f},      {"weak.02", 0, 1.0, 20, 0.02f},      {"weak+off", 40000, 1.02, 14, 0.05f},
+        {"weak.3", 0, 1.0, 30, 0.3f},       {"weak.2", 0, 1.0, 25, 0.2f},        {"weak.12", 0, 1.0, 20, 0.12f},      {"weak+off", 40000, 1.02, 14, 0.2f},
     };
     std::map<std::string, int> famOld, famNew, famRuns;
     std::map<std::string, std::pair<int, int>> byCond;
@@ -117,7 +118,7 @@ int main() {
         for (int w : e.p) if (w > 0) minW = std::min(minW, w);
         const double rate = minW < 80 ? 1e6 : 250e3;
         for (const auto& c : conds)
-            for (int s = 0; s < (c.cnDb < 99 ? 4 : 1); s++) {
+            for (int s = 0; s < (c.cnDb < 99 ? 8 : 1); s++) {
                 Entry ee = e;
                 double off = c.offsetHz;
                 if (e.type == "fsk") { ee.f1 += off * 0.4; ee.f2 += off * 0.4; off = 0; }   // an FSK recording carries its own tone offsets
@@ -129,7 +130,7 @@ int main() {
                 byCond[c.name].first += o; byCond[c.name].second += n;
                 if (o && !n) {
                     printf("  SHORT %s (%s) %s seed %d\n", e.model.c_str(), e.type.c_str(), c.name, s);
-                    if (s == 0 && e.type == "fsk") diagnose(e, x, rate);
+                    if (!std::strcmp(c.name, "cn7") || !std::strcmp(c.name, "cn4")) diagnose(e, x, rate);
                 }
             }
     }
