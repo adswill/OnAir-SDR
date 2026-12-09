@@ -101,7 +101,7 @@ void drawKaalmTx(AppState& s) {
         if (drawPictureEditor(P.pics, s.backend, 2000)) P.ctl.setPictures(P.pics.jpegs());   // takes effect at the next segment, also while sending
     ImGui::Separator();
     ImGui::TextDisabled("Now playing follows slot A's song; this text is used when slot A has no song list.");
-    inputStr("Now playing", k.nowPlaying, 64, 420);
+    inputStr("Now playing (no song list)", k.nowPlaying, 64, 420);
     inputStr("Country", k.country, 2, 40);
     ImGui::SameLine();
     inputStr("Language", k.language, 2, 40);

@@ -105,7 +105,7 @@ void drawSlot(SlotConfig& c, int idx, const PlaylistStatus* live) {
 
     cache[idx].refresh(c.tracks, changed);
     const PlaylistStatus st = live ? *live : PlaylistStatus();
-    const float rows = 7.f;
+    const float rows = idx >= 2 ? 4.f : 7.f;   // the KAAL-M boxes share the page with two slots, pictures and the old transmit section
     if (ImGui::BeginTable("songs", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersOuter | ImGuiTableFlags_SizingFixedFit, ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * rows))) {
         ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 26);
         ImGui::TableSetupColumn("Track", ImGuiTableColumnFlags_WidthStretch);
