@@ -59,6 +59,8 @@ public:
     void reset();
     // symbols in, symbols out (shorter by the super-frames' own symbols, delayed by up to 32768 symbols)
     void push(const cf32* in, size_t n, std::vector<cf32>& out);
+    // The push after search exhaustion must first release the scan tail.
+    bool passthrough() const { return view_.noneFound && buf_.empty(); }
     SfView view() const { return view_; }
 private:
     cf32 at(uint64_t n) const { return buf_[(size_t)(n - base_)]; }
