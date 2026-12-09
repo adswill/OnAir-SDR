@@ -4,14 +4,16 @@
 // APCO Project 25 Phase 2 receiver (TIA-102.BBAB / BBAC): TDMA, two time slots, 6000 symbols/s differential QPSK in 12.5 kHz. Receive only.
 //
 // The channel is mixed to 0 Hz, decimated to 48 kHz (8 samples per symbol), root raised cosine filtered, and every sample phase is differentially
-// demodulated in parallel; the 40-bit sync word (also giving the carrier offset and the SNR) picks the sample phase and frames the 180-dibit bursts.
-// Per burst: the ISCH (the sync word, or the I-ISCH giving the logical channel and the place in the superframe), the DUID, the descrambling (seeded
-// from the WACN, system and NAC of the control channel: setSystem), then 4V / 2V voice bursts (AMBE+2 half-rate frames and the encryption sync, ESS)
-// or SACCH / FACCH MAC PDUs (Reed-Solomon + CRC: PTT, END_PTT, ACTIVE, IDLE and the TSBK-equivalent messages).
-// Encryption comes from the ESS (and the PTT where a MAC PDU decodes): an encrypted call is reported, its voice never decoded; voice that arrives
-// before the first ESS of a call is held until it says clear.
+// demodulated in parallel. The 40-bit sync word gives the carrier offset and the SNR, picks the sample phase and frames the 180-dibit bursts.
+// Each burst: the ISCH (a sync word, or an I-ISCH, names the logical channel and the place in the superframe), the DUID, the descrambling
+// (the seed comes from the control channel through setSystem), then 4V / 2V voice bursts or SACCH / FACCH MAC PDUs (RS + CRC: PTT, END_PTT,
+// ACTIVE, IDLE and the TSBK-equivalent messages). Encryption is taken from the ESS (and from the PTT where a MAC PDU decodes): an encrypted
+// call is reported but its voice is never decoded, and voice that arrives before the first ESS of a call is held until that says clear.
+//
 // Voice: AMBE+2 through the user-installed codec plug-in "ambe2" or mbelib (the NXDN / DMR path, nxdn_ambe.h); without one the voice frames are counted, no sound.
-// The burst layer follows XMC_SDR's decoder and was checked on a recording of the NSW PSN (p25p2_proto.h); the MAC PDU layout is this program's own.
+//
+// Wide capture: the engine's whole-span bank runs one of these per carrier. A follower on a trunked system calls setSystem, setListenSlot,
+// startFollow and setCallHint before the first sample of a granted call.
 //
 // Written to the engine's contract: configure() once the sample rate is known, feed() from the analysis thread (never blocks),
 // telemetry() and the setters from the interface thread.
@@ -45,17 +47,17 @@ public:
     void setVolume(float v);
     void setMuted(bool m);
     void setSilent(bool s);              // decode but never open the sound device
-    void setListenSlot(int slot);
-    // The descrambler seed (TIA-102.BBAC 7.2.5): the WACN, system ID and colour code (NAC) of the system, from its control channel. All 0: bursts
-    // are taken as sent (OnAir's own test signal without a seed). Applied at the next feed().
+    // The descrambler seed (TIA-102.BBAC 7.2.5) from the control channel. All zero: bursts are taken as sent (own test signal without a seed).
+    // Applied at the next feed().
     void setSystem(int wacn, int sysId, int nac);
-    // What the control channel's grant said about the call on a slot (1 or 2): the voice channel does not name it (its MAC PDUs are not decoded
-    // on a real channel). Used for a call that starts without IDs; dst -1 clears it. carrierHz: shown in the voice monitor.
+    // What the control channel's grant said about the call on slot 1 or 2; the voice channel does not name it, as its MAC PDUs are not decoded
+    // on a real channel. Used for a call that starts without IDs; dst == -1 clears the hint. carrierHz is shown in the voice monitor.
     void setCallHint(int slot, int src, int dst, bool group, double carrierHz);
-    // A new call to follow: the receiver starts afresh, and every report from then on carries tag (P25p2Telemetry::followTag), so the follower
-    // never reads what the previous call left behind
+    // Start a new call to follow: the receiver starts afresh and every report afterwards carries tag in P25p2Telemetry::followTag,
+    // so a follower never reads what the previous call left behind.
     void startFollow(uint64_t tag);
-        // 0 the first slot heard (default), 1 or 2: only that logical channel is decoded and played
+    // 0 = the first slot heard (default); 1 or 2 = only that logical channel is decoded and played.
+    void setListenSlot(int slot);
     // tests: the 8 kHz voice that was played
     void setAudioTap(std::function<void(const float* x, size_t n)> cb);
     // tests and recording: every voice frame as received (logical channel 1 or 2, the 72 voice bits, whether the call is known to be clear)
