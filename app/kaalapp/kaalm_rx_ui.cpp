@@ -310,9 +310,10 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     ImGui::BeginChild("##played", ImVec2(0, boxH), ImGuiChildFlags_Borders);
     ImGui::TextDisabled("Played so far");
     for (size_t i = u.played.size(); i-- > 0;) {
-        ImGui::TextDisabled("%s", u.played[i].first.c_str());
-        ImGui::SameLine(0, 8);
+        ImGui::TextDisabled("%s", u.played[i].first.c_str());   // the time, then the title on its own wrapped line: nothing is cut off
+        ImGui::PushTextWrapPos(0);
         ImGui::TextUnformatted(u.played[i].second.c_str());
+        ImGui::PopTextWrapPos();
     }
     ImGui::EndChild();
     ImGui::EndGroup();
