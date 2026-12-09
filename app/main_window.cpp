@@ -10,9 +10,9 @@
 #include "app.h"
 #include "dect2/power/power.h"
 #include "ui/typography.h"
+#include "ui/contrast.h"
 #include "ui/cjk_fonts.h"
 #include "i18n/i18n.h"
-#include "ui/contrast.h"
 #include "dect2/source/iq_file.h"
 #include "panels/gallery.h"
 #include "dect2/engine/crash_report.h"
@@ -255,17 +255,31 @@ GLFWwindow* createMainWindow(int argc, char** argv) {
 // (ImGui 1.92: MergeMode always merges into the font added LAST, whatever ImFontConfig::DstFont says, so each base font gets its CJK fonts before the next base font is added;
 // merging into the first font after the second was added trips an assert in ImFontAtlasBuildSetupFontSpecialGlyphs in a Debug build, #104)
 static void mergeCjk(ImGuiIO& io, ImFont* dst) {
-    // the interface language puts its own CJK fonts first (cjk_order.h); loadFonts() runs again when the language changes
-    for (const auto& f : plat::cjkFontCandidates(i18n::current())) {
+    for (const std::string& f : plat::cjkFontCandidates(i18n::current())) {   // the interface language puts its own fonts first
         if (access(f.c_str(), R_OK) != 0) continue;
         ImFontConfig mc;
         mc.MergeMode = true;
         mc.DstFont = dst;
-        // Hiragino (macOS, "ヒラギノ" in the Japanese file name) fills its em box, so at 100% its kana and kanji look larger than the Latin
-        // text; 0.9 matches the bundled Chinese font (cjk_fonts.cpp). The other CJK fonts keep the size of dst.
-        const bool hiragino = f.find("Hiragino") != std::string::npos || f.find("\xE3\x83\x92\xE3\x83\xA9\xE3\x82\xAE\xE3\x83\x8E") != std::string::npos;
-        io.Fonts->AddFontFromFileTTF(f.c_str(), dst->Sources[0]->SizePixels * (hiragino ? 0.9f : 1.0f), &mc);
+        // Hiragino looks larger than Latin text, so it is scaled down; the other CJK fonts keep the size of the font they join
+        float size = dst->Sources[0]->SizePixels;
+        if (f.find("Hiragino") != std::string::npos || f.find("\xE3\x83\x92\xE3\x83\xA9\xE3\x82\xAE\xE3\x83\x8E") != std::string::npos) size *= 0.9f;
+        io.Fonts->AddFontFromFileTTF(f.c_str(), size, &mc);
     }
+}
+
+// the first system monospace font that loads, with its CJK fonts merged in; null when none does
+static ImFont* systemMono(ImGuiIO& io) {
+    for (const std::string& f : plat::monoFontCandidates()) {
+        if (access(f.c_str(), R_OK) != 0) continue;
+        ImFontConfig c;
+        cjk::configureBase(c);
+        ImFont* font = io.Fonts->AddFontFromFileTTF(f.c_str(), 13.0f, &c);
+        if (!font) continue;
+        cjk::merge(io, font);
+        mergeCjk(io, font);
+        return font;
+    }
+    return nullptr;
 }
 
 void loadFonts(App& app, ImGuiIO& io) {
@@ -273,27 +287,14 @@ void loadFonts(App& app, ImGuiIO& io) {
         app.ui = typo::fonts().regular; app.mono = typo::fonts().mono;
         return;
     }
-    auto systemMono = [&]() -> ImFont* {
-        ImFontConfig config;
-        cjk::configureBase(config);
-        for (const auto& path : plat::monoFontCandidates()) {
-            if (access(path.c_str(), R_OK) != 0) continue;
-            if (ImFont* f = io.Fonts->AddFontFromFileTTF(path.c_str(), 13.0f, &config)) {
-                cjk::merge(io, f);
-                mergeCjk(io, f);
-                return f;
-            }
-        }
-        return nullptr;
-    };
-    ImFont* ui = systemMono();
-    if (!ui) ui = typo::loadEmbeddedMono(io, 13.0f, mergeCjk);
+    ImFont* ui = systemMono(io);
+    if (!ui) ui = typo::loadEmbeddedMono(io, 13.0f, [](ImGuiIO& i, ImFont* f) { mergeCjk(i, f); });
     if (!ui) {
         ui = io.Fonts->AddFontDefault();
         cjk::merge(io, ui);
         mergeCjk(io, ui);
     }
     app.ui = ui;
-    app.mono = systemMono();
+    app.mono = systemMono(io);
     if (!app.mono) app.mono = ui;
 }
