@@ -23,6 +23,7 @@
 #include "dect2/hfdig/hfdig_gen.h"
 #include "hfdig_sstv_modes.h"
 #include "dect2/common/diag.h"
+#include "dect2/dsp/fftutil.h"
 #include "hfdig_usb.h"
 #include <algorithm>
 #include <atomic>
@@ -59,7 +60,16 @@ std::atomic<uint64_t> gNextId{1};
 struct HfdigSstv::Impl {
     // ------------------------------------------------------------ front end
     std::vector<float> taps;
-    std::vector<std::complex<float>> osc;
+    double ctr = kCenter;                    // the mixer frequency: the leader tone of the signal in the audio (1900 Hz when tuned)
+    double mixPh = 0;
+    // where is the signal? 256-sample spectra every 16 ms; a steady narrow tone for 16 frames (the 300 ms leader) tells the leader frequency
+    static constexpr int kSN = 256, kAraw = 4096;
+    std::vector<float> araw = std::vector<float>(kAraw, 0.f);
+    Fft sfft{kSN};
+    std::vector<cf32> sbuf = std::vector<cf32>(kSN);
+    int toneRun = 0;
+    double toneFp = 0;
+    bool replayingFront = false;
     std::vector<float> hr, hi;               // mixed samples, twice the length for a contiguous window
     int hpos = 0;
     std::complex<float> zprev{0.f, 0.f};
@@ -126,15 +136,13 @@ struct HfdigSstv::Impl {
         const auto h = hfdig::lowpass(kTaps, kLowpassHz / kFs, 6.0);
         taps.resize(kTaps);
         for (int k = 0; k < kTaps; k++) taps[(size_t)k] = (float)h[(size_t)k];
-        osc.resize(80);
-        for (int i = 0; i < 80; i++) { const double a = -2 * kPi * kCenter * i / kFs; osc[(size_t)i] = {(float)std::cos(a), (float)std::sin(a)}; }
         hr.assign(2 * kTaps, 0.f); hi.assign(2 * kTaps, 0.f);
         ph.assign(kRing, 0.0);
     }
 
     void resetAll() {
         std::fill(hr.begin(), hr.end(), 0.f); std::fill(hi.begin(), hi.end(), 0.f);
-        hpos = 0; zprev = {0.f, 0.f}; phase = 0; n = 0;
+        hpos = 0; zprev = {0.f, 0.f}; phase = 0; n = 0; ctr = kCenter; mixPh = 0; toneRun = 0; std::fill(araw.begin(), araw.end(), 0.f);
         std::fill(ph.begin(), ph.end(), 0.0);
         vs = Idle; leadCount = 0; trans = 0; leadSum = 0; inPulse = false; events.clear();
         active = false; recording = false; arch.valid = false;
@@ -158,12 +166,15 @@ struct HfdigSstv::Impl {
         return a + (b - a) * (t - fl);
     }
     // mean tone (Hz) over [t0, t1] in samples
-    double meanF(double t0, double t1) const { return kCenter + (phaseAt(t1) - phaseAt(t0)) * kFs / (2 * kPi * (t1 - t0)); }
-    double boxF(uint64_t i) const { return kCenter + (ph[i & (kRing - 1)] - ph[(i - kBox) & (kRing - 1)]) * kFs / (2 * kPi * kBox); }
+    double meanF(double t0, double t1) const { return ctr + (phaseAt(t1) - phaseAt(t0)) * kFs / (2 * kPi * (t1 - t0)); }
+    double boxF(uint64_t i) const { return ctr + (ph[i & (kRing - 1)] - ph[(i - kBox) & (kRing - 1)]) * kFs / (2 * kPi * kBox); }
 
     // ------------------------------------------------------------ per sample
     void sample(float x) {
-        const std::complex<float> m = osc[n % 80] * x;
+        if (!replayingFront) { araw[n & (kAraw - 1)] = x; if ((n & 127) == 127) toneStep(); }
+        mixPh -= 2 * kPi * ctr / kFs;
+        if (mixPh < -kPi) mixPh += 2 * kPi;
+        const std::complex<float> m = std::complex<float>((float)std::cos(mixPh), (float)std::sin(mixPh)) * x;
         hr[(size_t)hpos] = hr[(size_t)(hpos + kTaps)] = m.real();
         hi[(size_t)hpos] = hi[(size_t)(hpos + kTaps)] = m.imag();
         if (++hpos >= kTaps) hpos = 0;
@@ -185,6 +196,51 @@ struct HfdigSstv::Impl {
         else idleStep();
     }
 
+    // ------------------------------------------------------------ where is the signal
+    // One spectrum of the last 256 samples. Idle only: a tone that holds 16 frames (the 300 ms leader) well away from the mixer is the leader
+    // of a signal that is off tune; the mixer moves to it and the last 450 ms are run through the front end again so the header is not lost.
+    // Never during a picture. Within 110 Hz of the mixer the VIS search's own +-130 Hz capture does it.
+    void toneStep() {
+        if (n + 1 < (uint64_t)kSN) return;
+        if (active || vs != Idle || lin) { toneRun = 0; return; }
+        for (int i = 0; i < kSN; i++) {
+            const double w = 0.5 - 0.5 * std::cos(2 * kPi * (i + 0.5) / kSN);
+            sbuf[(size_t)i] = cf32((float)(w * araw[(n + 1 - kSN + (uint64_t)i) & (kAraw - 1)]), 0.f);
+        }
+        sfft.forward(sbuf.data());
+        const int lo = 8, hi = 120;                                   // 250 .. 3750 Hz
+        double tot = 0, bp = 0;
+        int bk = lo;
+        float pw[kSN / 2];
+        for (int k = lo - 1; k <= hi + 1; k++) pw[k] = std::norm(sbuf[(size_t)k]);
+        for (int k = lo; k <= hi; k++) { tot += pw[k]; if (pw[k] > bp) { bp = pw[k]; bk = k; } }
+        if (!(tot > 0) || bk <= lo || bk >= hi) { toneRun = 0; return; }
+        const double pk = pw[bk - 1] + pw[bk] + pw[bk + 1];
+        if (pk < 0.5 * tot) { toneRun = 0; return; }
+        const double a = std::log(pw[bk - 1] + 1e-20), b = std::log(pw[bk] + 1e-20), c = std::log(pw[bk + 1] + 1e-20);
+        const double den = a - 2 * b + c;
+        const double fp = (bk + (den < 0 ? 0.5 * (a - c) / den : 0.0)) * kFs / kSN;
+        if (toneRun > 0 && std::fabs(fp - toneFp) < 35) { toneRun++; toneFp += 0.2 * (fp - toneFp); }
+        else { toneRun = 1; toneFp = fp; }
+        if (toneRun < 16 || std::fabs(toneFp - ctr) < 110) return;
+        retune(toneFp);
+        toneRun = 0;
+    }
+    void retune(double newCtr) {
+        const uint64_t R = std::min<uint64_t>(n, 3600);
+        std::vector<float> x((size_t)R);
+        for (uint64_t i = 0; i < R; i++) x[(size_t)i] = araw[(n - R + i) & (kAraw - 1)];
+        n -= R;
+        if (n > 0) phase = ph[(n - 1) & (kRing - 1)];
+        ctr = newCtr; mixPh = 0;
+        std::fill(hr.begin(), hr.end(), 0.f); std::fill(hi.begin(), hi.end(), 0.f);
+        hpos = 0; zprev = {0.f, 0.f};
+        vs = Idle; leadCount = 0; leadSum = 0; leadMean = ctr; inPulse = false; events.clear();
+        replayingFront = true;
+        for (float v : x) sample(v);
+        replayingFront = false;
+    }
+
     // ------------------------------------------------------------ idle: VIS header and pulse log
     void idleStep() {
         const uint64_t i = n - 1;
@@ -198,8 +254,8 @@ struct HfdigSstv::Impl {
         const double dev = fb - leadMean;
         switch (vs) {
         case Idle:
-            if (std::fabs(fb - kCenter) < 130) { leadCount++; leadSum += fb; leadMean = leadSum / leadCount; }
-            else { leadCount = 0; leadSum = 0; leadMean = kCenter; }
+            if (std::fabs(fb - ctr) < 130) { leadCount++; leadSum += fb; leadMean = leadSum / leadCount; }
+            else { leadCount = 0; leadSum = 0; leadMean = ctr; }
             if (leadCount >= (active ? 1600 : 800)) { vs = Lead1; trans = 0; }
             break;
         case Lead1:
@@ -228,10 +284,10 @@ struct HfdigSstv::Impl {
             break;
         }
         case Bits:
-            if ((double)i >= edge3 + 300 * 8 + 8) { if (!decodeVis()) { vs = Idle; leadCount = 0; leadSum = 0; leadMean = kCenter; } }
+            if ((double)i >= edge3 + 300 * 8 + 8) { if (!decodeVis()) { vs = Idle; leadCount = 0; leadSum = 0; leadMean = ctr; } }
             break;
         }
-        if (vs == Idle && leadCount == 0) leadMean = kCenter;
+        if (vs == Idle && leadCount == 0) leadMean = ctr;
     }
 
     bool decodeVis() {
@@ -259,7 +315,7 @@ struct HfdigSstv::Impl {
 
     // the log of 1200 Hz pulses: five at the period of a mode start that mode
     void pulseLog(uint64_t i, double fb) {
-        if (fb < 1330) { if (!inPulse) { inPulse = true; runStart = i; } return; }
+        if (fb < 1330 + (ctr - kCenter)) { if (!inPulse) { inPulse = true; runStart = i; } return; }
         if (!inPulse) return;
         inPulse = false;
         const double len = (double)(i - runStart);
@@ -274,7 +330,7 @@ struct HfdigSstv::Impl {
         for (const Spec& s : table()) {
             if (std::fabs(d - s.info.lineMs * 8) < 0.01 * d) {
                 const double startOfPulse = events[m - 5] - s.info.syncMs * 4;
-                startRx(s, false, startOfPulse - s.syncOffMs * 8, 0);
+                startRx(s, false, startOfPulse - s.syncOffMs * 8, ctr - kCenter);
                 return;
             }
         }
@@ -298,7 +354,7 @@ struct HfdigSstv::Impl {
         recMargin = (int)std::min<uint64_t>(n, 3000); recStart = n - (uint64_t)recMargin; rec.clear(); rec.reserve((size_t)(s.totalLines * rx.periodS * 1.05) + 8000);
         for (uint64_t i = recStart; i < n; i++) rec.push_back(i == 0 ? 0.f : (float)(ph[i & (kRing - 1)] - ph[(i - 1) & (kRing - 1)]));
         recording = true;
-        active = true; vs = Idle; leadCount = 0; leadSum = 0; leadMean = kCenter; events.clear(); inPulse = false;
+        active = true; vs = Idle; leadCount = 0; leadSum = 0; leadMean = ctr; events.clear(); inPulse = false;
         lastMode = s.info.name; lastVis = vis ? s.info.vis : -1; lastW = s.info.width; lastH = s.info.height;
         lastSlant = 0; lastOff = off;
         dirty = true;
@@ -584,7 +640,7 @@ struct HfdigSstv::Impl {
         }
         dirty = false;
         tel.state = 2;
-        vs = Idle; leadCount = 0; leadSum = 0; leadMean = kCenter; events.clear(); inPulse = false;
+        vs = Idle; leadCount = 0; leadSum = 0; leadMean = ctr; events.clear(); inPulse = false;
     }
 
     // ------------------------------------------------------------ manual control (the receiver thread runs the queued command)
