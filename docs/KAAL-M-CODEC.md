@@ -61,3 +61,15 @@ finest grouping whose parameters use at most 70 % of the layer, the rest goes to
 
 Noise-filling retune with per-band steps, parametric stereo (inter-channel level difference and coherence at low layers; today
 S energies plus a per-band prediction from M do the job), window switching / temporal noise shaping improvements, a codec CLI.
+
+## Narrow speech profiles
+
+One slot, mono, three QPSK levels, band-limited codec, no pictures. The control block is 18 bytes (sync, profile, 24-bit superframe counter, one 8-byte metadata chunk, CRC-16); the station name and callsign travel as metadata items every other superframe.
+
+| width | audio kbit/s | base level threshold, AWGN (band SNR) |
+|-------|--------------|---------------------------------------|
+| 4 kHz | 9.8 | 4 dB |
+| 2.7 kHz | 6.8 | 6 dB |
+| 2 kHz | 5.6 | 8 dB |
+| 1.5 kHz | 4.0 | 6 dB |
+| 1 kHz | 2.8 | 6 dB |

@@ -68,6 +68,11 @@ const char* qualityName(dect2::kaalm::ProfileId id) {
         case ProfileId::Stereo1x72: return "One station, high quality stereo 72 kbit/s";
         case ProfileId::Narrow1x32: return "One station, 32 kbit/s";
         case ProfileId::Narrow1x16: return "One station, 16 kbit/s narrow";
+        case ProfileId::Audio1x12: return "One station, narrow: about 4 kHz";
+        case ProfileId::Audio1x8: return "One station, narrow: 2.7 kHz (SSB)";
+        case ProfileId::Audio1x6: return "One station, narrow: 2 kHz";
+        case ProfileId::Audio1x4: return "One station, narrow: 1.5 kHz";
+        case ProfileId::Audio1x2: return "One station, narrow: 1 kHz";
         default: return "One station, data only, fits a voice channel";
     }
 }
@@ -197,8 +202,9 @@ void drawKaalmTx(AppState& s) {
             }
             ImGui::EndCombo();
         }
-        ImGui::SameLine(); ImGui::TextDisabled("(%.0f kHz)", cur.bandwidthHz / 1000);
+        ImGui::SameLine(); ImGui::TextDisabled("(%.1f kHz)", cur.bandwidthHz / 1000);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("The width of the signal. Needs about %.0f dB signal-to-noise.", cur.requiredSnrDb);
+        if ((int)cur.id >= (int)dect2::kaalm::ProfileId::Audio1x12) ImGui::TextDisabled("%s", cur.note);
         ImGui::Checkbox("Send live sound instead of songs", &liveOn);
         P.src[0] = liveOn ? 1 : 0;
         if (liveOn) {

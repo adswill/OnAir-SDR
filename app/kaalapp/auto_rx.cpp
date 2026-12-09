@@ -14,8 +14,9 @@ constexpr double kHoldLost = 3.0;      // the shown receiver may be unlocked thi
 constexpr double kNeedLocked = 1.0;    // a receiver must hold its lock this long before it is picked
 constexpr double kBetterFor = 3.0;     // another receiver must be clearly better for this long to take over
 constexpr float kBetterDb = 3.f;
-const ProfileId kProfiles[] = {ProfileId::Layered2x24, ProfileId::Strong2x32, ProfileId::Stereo1x72, ProfileId::Narrow1x32, ProfileId::Narrow1x16};
-constexpr int kMusic = 5;
+const ProfileId kProfiles[] = {ProfileId::Layered2x24, ProfileId::Strong2x32, ProfileId::Stereo1x72, ProfileId::Narrow1x32, ProfileId::Narrow1x16,
+                           ProfileId::Audio1x12, ProfileId::Audio1x8, ProfileId::Audio1x6, ProfileId::Audio1x4, ProfileId::Audio1x2};
+constexpr int kMusic = 10;
 }  // namespace
 
 struct AutoReceiver::Impl {
@@ -97,7 +98,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         const KaalmRxView k = m.music[m.active - 1]->view();
         v.kind = AutoKind::Music; v.profileText = k.profileText; v.stationName = k.stationName; v.callsign = k.callsign;
         v.nowPlaying = k.nowPlaying; v.bio = k.bio; v.country = k.country; v.language = k.language;
-        v.quality = k.audioLayersOk <= 0 ? "" : k.audioLayersOk <= 1 ? "Mono" : k.audioLayersOk >= k.audioLayersTotal ? "Full quality" : "Stereo";
+        v.quality = k.speech ? (k.audioLayersOk <= 0 ? "" : "Speech") : k.audioLayersOk <= 0 ? "" : k.audioLayersOk <= 1 ? "Mono" : k.audioLayersOk >= k.audioLayersTotal ? "Full quality" : "Stereo";
         v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.level = k.level;
         v.selected = k.selected;
         if (k.slots > 1) for (int i = 0; i < k.slots; i++) v.stations.push_back({k.slotInfo[(size_t)i].name});
