@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "kaalm_rx_ui.h"
-#include "guide_ui.h"
 #include "app_state.h"
 #include "auto_rx.h"
 #include "kaal_style.h"
@@ -293,7 +292,6 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
         ImGui::SameLine(0, 12);
         ImGui::TextDisabled("%s", (v.country + (v.country.empty() || v.language.empty() ? "" : " / ") + v.language).c_str());
     }
-    if (!v.status.empty()) ImGui::TextDisabled("%s", v.status.c_str());
     ImGui::TextDisabled("Now playing:");
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + colW);
     if (big) ImGui::PushFont(big, 20.f);
@@ -318,7 +316,7 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     }
     ImGui::EndChild();
     ImGui::EndGroup();
-    drawGuide(v.guide);
+    // the progress bar and the up-next list are on the service cards of the right column: not repeated here
     // sound and recording
     ImGui::SetNextItemWidth(160);
     if (ImGui::SliderFloat("Volume", &io.volume, 0.f, 1.f, "%.2f")) out.volumeChanged = true;
