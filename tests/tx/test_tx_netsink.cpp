@@ -290,8 +290,13 @@ void switchModes() {
         for (size_t i = va.size() > 2000 ? va.size() - 2000 : 0; i < va.size(); i++) tail += std::norm(va[i]);
         CHECK(va.size() > 2000 && tail == 0, "[%s] the first stream ends in silence (tail power %g)", m.id, tail);
         tried++;
+        const auto tb = std::chrono::steady_clock::now();
         if (!s.start(makeNetTxSink(nb), q, {}, err)) continue;   // a mode that needs a file or a sound input is not startable here
         const bool got = eventually([&] { return b.samples().size() >= 480; });
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));   // the listener must not be handed more than real time plus a short lead
+        const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - tb).count();
+        const double lead = (double)b.samples().size() / 48000.0 - el;
+        CHECK(lead < 0.5, "[%s] the stream is paced to real time: %.2f s ahead after %.2f s", m.id, lead, el);
         s.stop();
         if (!got) continue;
         switched++;
