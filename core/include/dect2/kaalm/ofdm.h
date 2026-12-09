@@ -10,7 +10,7 @@
 // builds the analytic signal (exact, FFT based), finds symbol timing and the fractional carrier offset from the cyclic prefix,
 // the integer offset and the frame start from the preamble, estimates the channel from the pilots (time then frequency
 // interpolation, with the timing slope removed), and returns soft bits (LLR > 0 means bit 0) in transmit code-bit order.
-// Limits: one frame per call; the carrier offset search is +-maxCfoHz (default 200); carriers must sit above ~300 Hz and below fs/2.
+// Limits: one frame per call; the carrier offset search is +-maxCfoHz (default 2500); carriers must sit above ~300 Hz and below fs/2.
 #pragma once
 #include <complex>
 #include <cstdint>
@@ -49,7 +49,7 @@ struct OfdmConfig {
     float clipRatioDb = 0;      // PAPR clip level above RMS in dB (0 = no clipping); clip + filter iterations
     int clipIterations = 3;
     float outRms = 0.2f;        // RMS of the transmitted audio
-    double maxCfoHz = 200;      // receiver carrier offset search range
+    double maxCfoHz = 2500;     // receiver carrier offset search range (tuner clock errors reach kHz at VHF)
 };
 
 // Presets for the occupied bandwidths of the KAAL-M profiles: 4.5, 9.5 and 18 kHz (spacing 93.75 Hz, N = 512, 2.0 ms cyclic prefix).

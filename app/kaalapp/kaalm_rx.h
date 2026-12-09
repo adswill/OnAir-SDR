@@ -26,7 +26,8 @@ struct KaalmPicture {
 };
 
 struct KaalmRxView {
-    bool locked = false, searching = false;
+    bool locked = false, searching = false;   // locked: synchronised AND the control block of a slot decodes
+    bool syncing = false;           // synchronised only (a signal with the right frame shape, maybe another profile)
     std::string profileName;        // "2x24 layered"
     std::string profileText;        // "2 x 24 kbit/s, 20 kHz"
     double bandwidthHz = 0;

@@ -177,7 +177,9 @@ struct KaalmRx::Impl {
         const auto md = eng->metadata();
         const auto pics = eng->pictures();
         std::lock_guard<std::mutex> lk(mu);
-        v.locked = st.locked; v.searching = !st.locked;
+        bool anyCtl = false;
+        for (const auto& s : st.slots) anyCtl = anyCtl || s.controlOk;
+        v.syncing = st.locked; v.locked = st.locked && anyCtl; v.searching = !v.locked;
         v.snrDb = st.snrDb; v.cfoHz = st.cfoHz; v.selected = st.selectedSlot;
         v.superframes = st.superframes; v.lostSuperframes = st.lostSuperframes;
         for (size_t i = 0; i < st.slots.size() && i < v.slotInfo.size(); i++) {

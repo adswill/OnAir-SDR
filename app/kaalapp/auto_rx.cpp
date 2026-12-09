@@ -3,6 +3,7 @@
 
 #include "auto_rx.h"
 #include <algorithm>
+#include <cstdio>
 #include <mutex>
 
 namespace kaalapp {
@@ -98,7 +99,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         const KaalmRxView k = m.music[m.active - 1]->view();
         v.kind = AutoKind::Music; v.profileText = k.profileText; v.stationName = k.stationName; v.callsign = k.callsign;
         v.nowPlaying = k.nowPlaying; v.bio = k.bio; v.country = k.country; v.language = k.language;
-        v.quality = k.speech ? (k.audioLayersOk <= 0 ? "" : "Speech") : k.audioLayersOk <= 0 ? "" : k.audioLayersOk <= 1 ? "Mono" : k.audioLayersOk >= k.audioLayersTotal ? "Full quality" : "Stereo";
+        v.quality = k.audioLayersOk <= 0 ? "Signal too weak for this quality" : k.speech ? "Speech" : k.audioLayersOk <= 1 ? "Mono" : k.audioLayersOk >= k.audioLayersTotal ? "Full quality" : "Stereo";
         v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.level = k.level;
         v.selected = k.selected;
         if (k.slots > 1) for (int i = 0; i < k.slots; i++) v.stations.push_back({k.slotInfo[(size_t)i].name});
@@ -107,6 +108,17 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     } else if (m.active == 0 && m.lostFor <= kHoldLost) {
         v.kind = AutoKind::VoiceData; v.profileText = m.voiceSt.summary; v.callsign = m.voiceSt.callsign; v.stationName = m.voiceSt.callsign;
         v.nowPlaying = m.voiceSt.text; v.quality = "Voice and data"; v.snrDb = m.voiceSt.snrDb; v.bandwidthHz = 10000;
+    }
+    if (v.kind == AutoKind::Searching) {
+        int cand = 0;
+        float best = 0;
+        for (int i = 0; i < kMusic; i++) {
+            const KaalmRxView k = m.music[i]->view();
+            if (k.syncing) { cand++; best = std::max(best, k.snrDb); }
+        }
+        char t[96];
+        std::snprintf(t, sizeof t, "Sync candidates: %d, best SNR seen: %.0f dB", cand, (double)best);
+        v.searchNote = t;
     }
     v.signal = v.kind == AutoKind::Searching ? 0.f : std::max(0.f, std::min(1.f, v.snrDb / 30.f));
     m.last = std::move(v);
