@@ -44,6 +44,11 @@ constexpr size_t kRing = 8192, kMask = kRing - 1;
 constexpr size_t kMaxMessages = 2000;
 constexpr double kMinAmp = 0.2;                // rad/sample: the smallest mean deviation a sync may have (the full one is about 0.6)
 constexpr double kTimingGain = 0.02;
+constexpr double kAfcOn = 1500, kAfcOff = 700;   // Hz: the coarse AFC takes over above kAfcOn and lets go below kAfcOff
+// The sync search samples the pattern at several symbol periods around the nominal one: a transmitter whose baud rate is off by 1.5 % drifts half a
+// symbol over the 32 symbols of the pattern, so no single period matches it. The best variant gives the period the timing loop starts from.
+constexpr int kVar = 5, kNomVar = 2;
+constexpr double kScale[kVar] = {0.98, 0.99, 1.0, 1.01, 1.02};
 constexpr int kSyncMism = 5;                 // POCSAG sync candidates: up to this many wrong bits of 32 (2 without tone detection), then the tone check decides
 constexpr double kToneSyncMin = 0.52, kToneSyncSlope = 0.025;   // tone correlation a candidate with more than 2 wrong bits needs: min + slope * wrong bits
 constexpr double kToneMaxOffset = 0.4;       // rad/sample (3 kHz at 48 kHz): beyond it the channel filter's edge is in the upper tone
@@ -126,6 +131,7 @@ struct Hit {
     double mean = 0;           // the carrier offset: mean over the pattern, rad/sample
     int pol = 1;               // +1 as defined (1 = lower frequency), -1 inverted
     uint16_t code = 0;         // FLEX: the sync code
+    int var = 0;               // the symbol period variant the pattern matched (kScale)
     int64_t at = 0;            // sample index of the end of the pattern
     double ts = 0;             // tone-energy correlation with the pattern, -1 .. 1 (0: not computed)
 };
@@ -200,8 +206,9 @@ struct PagerReceiver::Impl {
 
     // searchers
     struct Pat { double sps; int w; int off[32]; };
-    Pat pat[3];                            // POCSAG
-    Pat flexPat;                           // FLEX sync 1 (1600 baud)
+    Pat pat[3][kVar];                      // POCSAG, per symbol period variant
+    Pat flexPat[kVar];                     // FLEX sync 1 (1600 baud)
+    double lockScale = 1;                  // the symbol period variant of this lock
     // peak search
     int peakH = -1; Hit best; int hold = 0;
     // lock
@@ -249,13 +256,19 @@ struct PagerReceiver::Impl {
         // searchers
         for (int i = 0; i < 3; i++) {
             const double baud = i == 0 ? 512 : (i == 1 ? 1200 : 2400);
-            pat[i].sps = kWork / baud;
-            pat[i].w = (int)std::lround(pat[i].sps);
-            for (int k = 0; k < 32; k++) pat[i].off[k] = (int)std::lround((31 - k) * pat[i].sps);
+            for (int v = 0; v < kVar; v++) {
+                Pat& P = pat[i][v];
+                P.sps = kWork / baud * kScale[v];
+                P.w = (int)std::lround(P.sps);
+                for (int k = 0; k < 32; k++) P.off[k] = (int)std::lround((31 - k) * P.sps);
+            }
         }
-        flexPat.sps = kWork / 1600.0;
-        flexPat.w = 30;
-        for (int k = 0; k < 32; k++) flexPat.off[k] = (31 - k) * 30;
+        for (int v = 0; v < kVar; v++) {
+            Pat& P = flexPat[v];
+            P.sps = 30.0 * kScale[v];
+            P.w = (int)std::lround(P.sps);
+            for (int k = 0; k < 32; k++) P.off[k] = (int)std::lround((31 - k) * P.sps);
+        }
     }
 
     void resetState() {
@@ -508,9 +521,9 @@ struct PagerReceiver::Impl {
     }
 
     // POCSAG sync word at baud index h
-    Hit evalPocsag(int h) const {
+    Hit evalPocsag(int h, int vr) const {
         Hit r;
-        const Pat& P = pat[h];
+        const Pat& P = pat[h][vr];
         if (cur < P.off[0] + P.w + 1) return r;
         double x[32], mean = 0;
         const double inv = 1.0 / P.w;
@@ -538,15 +551,15 @@ struct PagerReceiver::Impl {
             const int mmEff = std::min(mism, 32 - mism);
             if (mmEff > 2 && r.ts < kToneSyncMin + kToneSyncSlope * (double)mmEff) return r;
         }
-        r.ok = true; r.score = score; r.mean = mean; r.pol = pl; r.at = cur;
+        r.ok = true; r.score = score; r.mean = mean; r.pol = pl; r.at = cur; r.var = vr;
         return r;
     }
 
     // FLEX: the marker in the middle of sync 1, then the sync code before it
-    Hit evalFlex() const {
+    Hit evalFlex(int vr) const {
         Hit r;
-        const Pat& P = flexPat;
-        if (cur < P.off[0] + P.w + 16 * 30 + 1) return r;
+        const Pat& P = flexPat[vr];
+        if (cur < P.off[0] + P.w + 16 * (int64_t)std::lround(P.sps) + 1) return r;
         double x[32], mean = 0;
         const double inv = 1.0 / P.w;
         for (int k = 0; k < 32; k++) {
@@ -568,20 +581,22 @@ struct PagerReceiver::Impl {
         // the 16 symbols before the marker are the sync code
         uint32_t code = 0;
         for (int j = 0; j < 16; j++) {
-            const int64_t idx = cur - (int64_t)(32 + 15 - j) * 30;
-            const double xv = v(idx, 30);
+            const int64_t idx = cur - (int64_t)std::lround((32 + 15 - j) * P.sps);
+            const double xv = v(idx, P.w);
             code = (code << 1) | ((pl > 0 ? xv < mean : xv > mean) ? 1u : 0u);
         }
         if (!pager::flexModeForCode((uint16_t)code, 3)) return r;
-        r.ok = true; r.score = score; r.mean = mean; r.pol = pl; r.code = (uint16_t)code; r.at = cur;
+        r.ok = true; r.score = score; r.mean = mean; r.pol = pl; r.code = (uint16_t)code; r.at = cur; r.var = vr;
         return r;
     }
 
     void step() {
         if (locked) { advance(); return; }
         if (peakH >= 0) {
-            const Hit h = peakH == 3 ? evalFlex() : evalPocsag(peakH);
-            if (h.ok && (toneChips && peakH != 3 ? h.ts > best.ts : h.score > best.score)) best = h;
+            for (int vr = 0; vr < kVar; vr++) {
+                const Hit h = peakH == 3 ? evalFlex(vr) : evalPocsag(peakH, vr);
+                if (h.ok && (toneChips && peakH != 3 ? h.ts > best.ts : h.score > best.score)) best = h;
+            }
             if (--hold <= 0) { const int hh = peakH; peakH = -1; startLock(hh, best); }
             return;
         }
@@ -591,10 +606,14 @@ struct PagerReceiver::Impl {
         for (int h = 0; h < 4; h++) {
             if (!(pm & (h == 3 ? 2 : 1))) continue;   // that protocol is off: do not look for its sync
             if (h < 3 && !(bm & (1 << h))) continue;
-            const Hit r = h == 3 ? evalFlex() : evalPocsag(h);
+            Hit r;
+            for (int vr = 0; vr < kVar; vr++) {
+                const Hit c = h == 3 ? evalFlex(vr) : evalPocsag(h, vr);
+                if (c.ok && (!r.ok || (toneChips && h != 3 ? c.ts > r.ts : c.score > r.score))) r = c;
+            }
             if (!r.ok) continue;
             peakH = h; best = r;
-            hold = (int)std::ceil((h == 3 ? 30.0 : pat[h].sps) * 0.6);
+            hold = (int)std::ceil((h == 3 ? 30.0 : pat[h][kNomVar].sps) * 0.6);
             return;
         }
     }
@@ -628,11 +647,12 @@ struct PagerReceiver::Impl {
                 carrier = carrier || p > 6 * v[v.size() / 10];
             }
             if (locked || !carrier) { afcLast = 0; continue; }
-            // fast while far off (two blocks in a row agree), slowly once close; an error below 2 kHz is left to the searchers
-            const bool farBy = std::fabs(f) > 2000 && std::fabs(afcLast) > 2000 && f * afcLast > 0;
+            // fast while far off (two blocks in a row agree), slowly once close; an error below 1 kHz is left to the searchers. FLEX's four-level
+            // frames need the carrier inside the channel filter's flat part: at +-3 kHz the filter edge already distorts the outer tone (kAfcOn)
+            const bool farBy = std::fabs(f) > 1500 && std::fabs(afcLast) > 1500 && f * afcLast > 0;
             afcEst = std::max(-30000.0, std::min(30000.0, afcEst + (farBy ? 0.7 : 0.05) * (afcHz + f - afcEst)));
             afcLast = f;
-            if (std::fabs(afcEst) > 3000) afcHz = afcEst; else if (std::fabs(afcEst) < 1500) afcHz = 0;
+            if (std::fabs(afcEst) > kAfcOn) afcHz = afcEst; else if (std::fabs(afcEst) < kAfcOff) afcHz = 0;
             w = -2 * kPi * afcHz / kMidRate;
         }
         return afcBuf.data();
@@ -642,7 +662,7 @@ struct PagerReceiver::Impl {
     // word are known: a grid search over the centre and the deviation for the pair that puts the most energy on the expected tones (and the least on the
     // other ones) over the whole word.
     void refineTones(int h, const Hit& hit) {
-        const Pat& P = h < 3 ? pat[h] : flexPat;
+        const Pat& P = h < 3 ? pat[h][hit.var] : flexPat[hit.var];
         const uint32_t word = h < 3 ? pager::kPocsagSync : pager::kFlexMarker;
         const int win = P.w;
         if (win < 4 || hit.at < P.off[0] + win + 2) return;
@@ -692,11 +712,13 @@ struct PagerReceiver::Impl {
         lockStart = cur;
         if (h < 3) {
             speed = h == 0 ? kPocsag512 : (h == 1 ? kPocsag1200 : kPocsag2400);
-            sps = pat[h].sps; w = pat[h].w;
+            sps = pat[h][hit.var].sps; w = pat[h][hit.var].w;
+            lockScale = kScale[hit.var];
         } else {
             fmode = pager::flexModeForCode(hit.code, 3);
             speed = fmode->speed;
-            sps = 30; w = 30;
+            lockScale = kScale[hit.var];
+            sps = 30 * lockScale; w = flexPat[hit.var].w;
         }
         delta = std::max(1, (int)std::lround(sps / 4));
         tNext = (double)hit.at + sps;
@@ -802,7 +824,7 @@ struct PagerReceiver::Impl {
             }
             frameCycle = cycle; frameNo = frame;
             // sync 2 follows at the data rate
-            sps = kWork / fmode->baud; w = (int)std::lround(sps);
+            sps = kWork / fmode->baud * lockScale; w = (int)std::lround(sps);
             delta = std::max(1, (int)std::lround(sps / 4));
             tNext = tCur + sps; rebased = true;
             stage = 3; cnt = 0; sx = sa = 0; sn = 0;
