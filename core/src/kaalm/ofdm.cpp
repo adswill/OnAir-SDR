@@ -22,13 +22,34 @@ uint32_t hash32(uint32_t a, uint32_t b, uint32_t c) {
     return (uint32_t)(x >> 16);
 }
 
-const std::vector<cf>& twiddles(size_t n) {   // exp(-j 2 pi k / n), k < n/2
-    thread_local std::map<size_t, std::vector<cf>> cache;
+// Per size: the bit reversal table and the twiddles of every stage stored contiguously (stage with block length len = 2h: exp(-j 2 pi k / len), k < h,
+// at index h + k), so the butterfly loops read them in order.
+struct FftPlan {
+    std::vector<uint32_t> rev;
+    std::vector<float> twr, twi;
+};
+
+const FftPlan& fftPlan(size_t n) {
+    thread_local std::map<size_t, FftPlan> cache;
     auto it = cache.find(n);
     if (it != cache.end()) return it->second;
-    std::vector<cf> w(n / 2);
-    for (size_t k = 0; k < n / 2; k++) w[k] = cf((float)std::cos(2 * kPi * k / n), (float)-std::sin(2 * kPi * k / n));
-    return cache.emplace(n, std::move(w)).first->second;
+    FftPlan p;
+    p.rev.resize(n);
+    for (size_t i = 1, j = 0; i < n; i++) {
+        size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        p.rev[i] = (uint32_t)j;
+    }
+    p.rev[0] = 0;
+    p.twr.assign(n, 0.f);
+    p.twi.assign(n, 0.f);
+    for (size_t h = 1; h < n; h <<= 1)
+        for (size_t k = 0; k < h; k++) {
+            p.twr[h + k] = (float)std::cos(kPi * (double)k / (double)h);
+            p.twi[h + k] = (float)-std::sin(kPi * (double)k / (double)h);
+        }
+    return cache.emplace(n, std::move(p)).first->second;
 }
 
 }  // namespace
@@ -37,23 +58,27 @@ void fft(std::vector<cf>& a, bool inverse) {
     const size_t n = a.size();
     if (n < 2) return;
     if (n & (n - 1)) throw std::invalid_argument("kaalm::fft: size must be a power of two");
-    for (size_t i = 1, j = 0; i < n; i++) {   // bit reversal
-        size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
+    const FftPlan& pl = fftPlan(n);
+    for (size_t i = 1; i < n; i++) {
+        const size_t j = pl.rev[i];
         if (i < j) std::swap(a[i], a[j]);
     }
-    const std::vector<cf>& w = twiddles(n);
-    for (size_t len = 2; len <= n; len <<= 1) {
-        const size_t half = len / 2, step = n / len;
-        for (size_t i = 0; i < n; i += len)
-            for (size_t k = 0; k < half; k++) {
-                cf t = w[k * step];
-                if (inverse) t = std::conj(t);
-                const cf u = a[i + k], v = a[i + k + half] * t;
-                a[i + k] = u + v;
-                a[i + k + half] = u - v;
+    float* d = reinterpret_cast<float*>(a.data());   // std::complex<float> is two floats; real arithmetic avoids the NaN fix-up path of complex multiplication
+    const float sgn = inverse ? -1.f : 1.f;
+    for (size_t h = 1; h < n; h <<= 1) {
+        const float* wr = pl.twr.data() + h;
+        const float* wi = pl.twi.data() + h;
+        for (size_t i = 0; i < n; i += 2 * h) {
+            float* p = d + 2 * i;
+            float* q = d + 2 * (i + h);
+            for (size_t k = 0; k < h; k++) {
+                const float cr = wr[k], ci = sgn * wi[k];
+                const float vr = q[2 * k] * cr - q[2 * k + 1] * ci, vi = q[2 * k] * ci + q[2 * k + 1] * cr;
+                const float ur = p[2 * k], ui = p[2 * k + 1];
+                p[2 * k] = ur + vr; p[2 * k + 1] = ui + vi;
+                q[2 * k] = ur - vr; q[2 * k + 1] = ui - vi;
             }
+        }
     }
 }
 

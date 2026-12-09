@@ -10,6 +10,7 @@
 #include "auto_rx.h"
 #include "dect2/kaalm/rxprof.h"
 #include "kaalm_testsig.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -89,7 +90,8 @@ int main(int argc, char** argv) {
         });
         if (async) rx.setAsync(true);
         rxprof::reset();
-        double detWall = -1, pickWall = -1, feedMax = 0;
+        double detWall = -1, pickWall = -1, feedMax = 0, feedMaxAt = 0;
+        std::vector<double> feeds;
         const double cpu0 = procCpu();
         const size_t chunk = 16384;
         size_t k = 0;
@@ -97,7 +99,9 @@ int main(int argc, char** argv) {
             const size_t n = std::min(chunk, q.size() - k);
             const double f0 = wall();
             rx.feed(q.data() + k, n);
-            feedMax = std::max(feedMax, wall() - f0);
+            const double fd = wall() - f0;
+            if (fd > feedMax) { feedMax = fd; feedMaxAt = f0; }
+            feeds.push_back(fd);
             k += n;
             if (detWall < 0 && !rx.detectorCandidates().empty()) detWall = wall();
             if (pickWall < 0 && rx.view().kind == kaalapp::AutoKind::Music) pickWall = wall();
@@ -112,7 +116,12 @@ int main(int argc, char** argv) {
                     "cpu %.2f s => RTF %.2f (stream s per cpu s), audio %.1f s, slowest feed %.1f ms, view %s\n",
                     row.c_str(), p.netKbps, p.slots, p.variant == SignalVariant::Strong ? "strong" : "weak", p.widthHz() / 1e3, p.sampleRate / 1000, streamSec, detWall, pickWall,
                     firstAudioWall.load(), fedWall, doneWall, cpu, streamSec / cpu, audioSec, feedMax * 1e3, rx.view().kind == kaalapp::AutoKind::Music ? "music" : "NOT LOCKED");
-        if (stages) rxprof::print(streamSec);
+        if (stages) {
+            rxprof::print(streamSec);
+            std::sort(feeds.begin(), feeds.end());
+            std::printf("    feed times: median %.2f ms, p99 %.2f ms, max %.1f ms at %.2f s, feeds over 20 ms: %d of %zu\n", feeds[feeds.size() / 2] * 1e3, feeds[feeds.size() * 99 / 100] * 1e3, feedMax * 1e3, feedMaxAt,
+                        (int)std::count_if(feeds.begin(), feeds.end(), [](double v) { return v > 0.02; }), feeds.size());
+        }
         std::fflush(stdout);
     }
     return 0;
