@@ -19,7 +19,7 @@ extern "C" {
 namespace oldlib {
 
 // Auto level on, one run per call, the input rate used as it is (up to 1.5 Msps).
-inline std::set<std::string> receive(const std::vector<std::complex<float>>& x, uint32_t rate) {
+inline std::set<std::string> receive(const std::vector<std::complex<float>>& x, uint32_t rate, std::vector<std::string>* diag = nullptr) {
     std::set<std::string> models;
     std::vector<r_device> devs;
     for (unsigned i = 0; i < onair_rtl433_device_count(); i++) {
@@ -54,6 +54,11 @@ inline std::set<std::string> receive(const std::vector<std::complex<float>>& x, 
     pulse_detect_set_levels(det, 0, 0.0f, minLevel, minSnr, 0);
 
     auto decode = [&](const pulse_data_t* p, bool isFsk) {
+        if (diag) {
+            std::string t = std::string(isFsk ? "old FSK" : "old OOK") + " package: " + std::to_string(p->num_pulses) + " pulses, tones " + std::to_string(p->fsk_f1_est) + "/" + std::to_string(p->fsk_f2_est) + ":";
+            for (unsigned i = 0; i < p->num_pulses && i < 8; i++) t += " " + std::to_string(p->pulse[i]) + "/" + std::to_string(p->gap[i]);
+            diag->push_back(t);
+        }
         int events = 0;
         unsigned next = 0;
         for (unsigned prio = 0; !events && prio < 0xffffffffu; prio = next) {
@@ -102,7 +107,7 @@ inline std::set<std::string> receive(const std::vector<std::complex<float>>& x, 
                 }
             } else noise = (noise * 31 + avg) / 32;
             baseband_low_pass_filter(&lp, env.data(), am.data(), (uint32_t)n);
-            baseband_demod_FM(&fm, u8.data(), fmb.data(), (uint32_t)n, rate, 0.2f);
+            baseband_demod_FM(&fm, u8.data(), fmb.data(), (uint32_t)n, rate, FSK_PULSE_DETECT_OLD ? 0.2f : 0.1f);   // as the previous receiver chose it
         }
         for (int type = PULSE_DATA_OOK; type;) {
             type = pulse_detect_package(det, am.data(), fmb.data(), (int)n, rate, pos, ook, fsk, FSK_PULSE_DETECT_OLD);

@@ -7,6 +7,7 @@
 #include "dect2/sensors/sensors_rx.h"
 #include "dect2/sensors/sensors_tel.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/sensors/subghz_pulse.h"
 #include "old_rx.h"
 #include <fstream>
 #include <map>
@@ -74,6 +75,29 @@ static bool engineDecodes(const std::vector<cf32>& x, double rate, const std::st
     return false;
 }
 
+// what both detectors cut out of one signal (printed for the cases where the engine decodes less)
+static void diagnose(const Entry& e, const std::vector<cf32>& x, double rate) {
+    std::vector<std::string> d;
+    oldlib::receive(x, (uint32_t)rate, &d);
+    for (const auto& l : d) printf("    %s\n", l.c_str());
+    subghz::Frontend fe;
+    fe.setLevels(0, -12.1442f, 9);
+    fe.setFskMode(subghz::FskMode::Classic);
+    auto sink = [&](const subghz::Package& p) {
+        std::string t = std::string(p.fsk ? "new FSK" : "new OOK") + " package: " + std::to_string(p.pulse.size()) + " pulses, tones " + std::to_string(p.tone1) + "/" + std::to_string(p.tone2) + ":";
+        for (size_t i = 0; i < p.pulse.size() && i < 8; i++) t += " " + std::to_string(p.pulse[i]) + "/" + std::to_string(p.gap[i]);
+        printf("    %s\n", t.c_str());
+    };
+    std::vector<uint8_t> u8;
+    for (const auto& v : x) {
+        u8.push_back((uint8_t)std::min(255.f, std::max(0.f, std::floor(v.real() * 127.5f + 128.f))));
+        u8.push_back((uint8_t)std::min(255.f, std::max(0.f, std::floor(v.imag() * 127.5f + 128.f))));
+    }
+    for (size_t o = 0; o < u8.size() / 2; o += 32768) fe.process(u8.data() + 2 * o, std::min<size_t>(32768, u8.size() / 2 - o), (uint32_t)rate, sink);
+    fe.flush(sink);
+    (void)e;
+}
+
 struct Cond { const char* name; double offsetHz, scale, cnDb; float amp; };   // cnDb: carrier to noise in the sample bandwidth, 99 = none
 
 int main() {
@@ -103,7 +127,10 @@ int main() {
                 const bool n = engineDecodes(x, rate, e.model);
                 famRuns[e.fam]++; famOld[e.fam] += o; famNew[e.fam] += n;
                 byCond[c.name].first += o; byCond[c.name].second += n;
-                if (o && !n) printf("  SHORT %s (%s) %s seed %d\n", e.model.c_str(), e.type.c_str(), c.name, s);
+                if (o && !n) {
+                    printf("  SHORT %s (%s) %s seed %d\n", e.model.c_str(), e.type.c_str(), c.name, s);
+                    if (s == 0 && e.type == "fsk") diagnose(e, x, rate);
+                }
             }
     }
     int to = 0, tn = 0, tr = 0;
