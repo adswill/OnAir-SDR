@@ -105,7 +105,7 @@ float s2RefinePhase(cf32* x, int n, int mod, int rate, float sigma2, int W, cons
     const float invS = 1.f / std::max(sigma2, 1e-4f);
     const int nb = n / W;
     std::vector<cf32> acc((size_t)nb), sm((size_t)nb);
-    std::vector<float> eps((size_t)n);
+    std::vector<float> ph((size_t)nb);
     double sq = 0;
     for (int it = 0; it < iterations; it++) {
         for (int b = 0; b < nb; b++) {
@@ -116,8 +116,8 @@ float s2RefinePhase(cf32* x, int n, int mod, int rate, float sigma2, int W, cons
                 float er, ei;
                 if (!soft) { const cf32 e = c[np.index(xr, xi)]; er = e.real(); ei = e.imag(); }
                 else if (mod == kQpsk) { er = dect2::math::k1OverSqrt2f * ftanhf(dect2::math::k1OverSqrt2f * invS * xr); ei = dect2::math::k1OverSqrt2f * ftanhf(dect2::math::k1OverSqrt2f * invS * xi); }
-                else if (P > 32) {
-                    // the dense S2X constellations: the two nearest points carry the expectation
+                else if (P >= 8) {
+                    // 8PSK and APSK constellations: the two nearest points carry the expectation
                     int i1, i2;
                     np.index2(xr, xi, i1, i2);
                     const float d1 = (xr - c[i1].real()) * (xr - c[i1].real()) + (xi - c[i1].imag()) * (xi - c[i1].imag());
@@ -149,14 +149,15 @@ float s2RefinePhase(cf32* x, int n, int mod, int rate, float sigma2, int W, cons
             sm[(size_t)b] = s;
         }
         // phase per block centre, linear interpolation in between (the phase is unwrapped along the way)
-        std::vector<float> ph((size_t)nb);
-        float prev = 0;
+        float prev = 0, maxAbsPh = 0;
         for (int b = 0; b < nb; b++) {
             float a = std::abs(sm[(size_t)b]) > 1e-9f ? std::arg(sm[(size_t)b]) : prev;
             while (a - prev > 3.14159265f) a -= 6.2831853f;
             while (a - prev < -3.14159265f) a += 6.2831853f;
             ph[(size_t)b] = prev = a;
+            maxAbsPh = std::max(maxAbsPh, std::fabs(a));
         }
+        const bool lastIter = (it == iterations - 1) || (maxAbsPh < 0.02f);
         // the correction is linear between block centres: a rotor with a constant step inside each stretch, renewed at the stretch start
         {
             int k = 0;
@@ -177,11 +178,20 @@ float s2RefinePhase(cf32* x, int n, int mod, int rate, float sigma2, int W, cons
                 if (kEnd <= k) kEnd = k + 1;
                 cf32 rot(std::cos(e0), -std::sin(e0));
                 const cf32 stp(std::cos(slope), -std::sin(slope));
-                for (int j = k; j < kEnd; j++) { eps[(size_t)j] = e0 + slope * (float)(j - k); x[j] *= rot; rot *= stp; }
+                if (lastIter) {
+                    for (int j = k; j < kEnd; j++) {
+                        const float ej = e0 + slope * (float)(j - k);
+                        sq += (double)ej * ej;
+                        x[j] *= rot;
+                        rot *= stp;
+                    }
+                } else {
+                    for (int j = k; j < kEnd; j++) { x[j] *= rot; rot *= stp; }
+                }
                 k = kEnd;
             }
         }
-        if (it == iterations - 1) for (int k = 0; k < n; k++) sq += (double)eps[(size_t)k] * eps[(size_t)k];
+        if (lastIter) break;
     }
     return (float)std::sqrt(sq / n);
 }
