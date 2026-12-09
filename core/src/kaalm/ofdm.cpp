@@ -230,7 +230,7 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
 
 // ---- receiver ---------------------------------------------------------------------------------------------------------
 
-std::vector<cf> OfdmReceiver::symbolBins(const std::vector<cf>& z, int symStart, double cfoHz) const {
+std::vector<cf> OfdmReceiver::symbolBins(const std::vector<cf>& z, int symStart, double cfoHz, int margin) const {
     const OfdmConfig& c = L_.cfg();
     const int N = c.fftSize, K = c.numCarriers;
     const int w0 = symStart + c.cpLen / 4;   // FFT window: inside the cyclic prefix, a quarter in (the middle position cost AWGN base-layer margin at 14 dB)
@@ -243,9 +243,9 @@ std::vector<cf> OfdmReceiver::symbolBins(const std::vector<cf>& z, int symStart,
         a[i] = z[idx] * cf((float)std::cos(ph), (float)std::sin(ph));
     }
     fft(a, false);
-    std::vector<cf> y(K);
+    std::vector<cf> y((size_t)(K + 2 * margin));
     const float s = 1.f / (float)N;
-    for (int k = 0; k < K; k++) y[k] = a[L_.firstBin() + k] * s;
+    for (int i = 0; i < K + 2 * margin; i++) y[(size_t)i] = a[(size_t)(((L_.firstBin() + i - margin) % N + N) % N)] * s;
     return y;
 }
 
@@ -288,16 +288,18 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
     for (int j = 0; j <= c.nSymbols; j++) {
         const long d = best + (long)j * P;
         if (d + P > n) break;   // the preamble symbol must be there; the frame after it may still be arriving
-        const std::vector<cf> Y = symbolBins(z, (int)d, fFrac);
-        // bins beyond the band are needed for shifted search: take the shift by indexing carriers k + s
+        // The integer carrier offset: the known preamble is compared with the bins shifted by sh, over ALL K carriers (the margin of the bins
+        // reaches past the band on both sides). A narrow band (a few dozen carriers) then still finds an offset of several kHz; with only the
+        // band's own bins the overlap shrank with the shift and a 1 kHz band could not be found 1.2 kHz off.
+        const std::vector<cf> Y = symbolBins(z, (int)d, fFrac, Smax);
         for (int sh = -Smax; sh <= Smax; sh++) {
             std::complex<double> acc = 0;
             double nrm = 1e-20;
             int pairs = 0;
-            for (int k = std::max(0, -sh); k + 1 < K && k + 1 + sh < K; k++) {
+            for (int k = 0; k + 1 < K; k++) {
                 pairs++;
-                const cf a = Y[k + sh] * std::conj(L_.preambleValue(k));
-                const cf b = Y[k + 1 + sh] * std::conj(L_.preambleValue(k + 1));
+                const cf a = Y[(size_t)(k + sh + Smax)] * std::conj(L_.preambleValue(k));
+                const cf b = Y[(size_t)(k + 1 + sh + Smax)] * std::conj(L_.preambleValue(k + 1));
                 acc += std::complex<double>(a) * std::conj(std::complex<double>(b));
                 nrm += std::abs(a) * std::abs(b);
             }

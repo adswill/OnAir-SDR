@@ -103,7 +103,7 @@ std::vector<cf32> cleanSignal(ProfileId id, int superframes, int link, double& r
 }
 
 // to the 250 kHz tuner rate + impairments: input SNR in the signal's own width
-std::vector<cf32> toTuner(const std::vector<cf32>& bb, double rateIn, const BroadcastProfile& p, double snrDb, double cfoHz, double ppm) {
+std::vector<cf32> toTuner(const std::vector<cf32>& bb, double rateIn, const BroadcastProfile& p, double snrDb, double cfoHz, double ppm, bool normTotal) {
     RationalResampler rs;
     rs.configure(rateIn, kRtl * (1.0 + ppm * 1e-6));
     std::vector<cf32> iq;
@@ -115,7 +115,7 @@ std::vector<cf32> toTuner(const std::vector<cf32>& bb, double rateIn, const Broa
     const double sigma = std::sqrt(nPow / 2);
     std::mt19937 rng(11);
     std::normal_distribution<double> nd(0, 1);
-    const double gain = 0.25 / std::sqrt(pw);
+    const double gain = 0.25 / std::sqrt(normTotal ? pw + nPow : pw);   // the tuner's gain control keeps the whole input (mostly noise for a narrow signal) at a quarter of the range
     double ph = 0;
     std::vector<cf32> q(iq.size());
     auto quant = [&](double v) { const double x = std::max(-1.0, std::min(1.0, v)); return (float)((std::lround(127.5 + 127.5 * x) - 127.5) / 127.5); };
@@ -182,6 +182,8 @@ int main(int argc, char** argv) {
     std::set<int> ns, rates;
     double margin = 4;
     int sf = 12, link = 0;
+    double cfo = 1200;
+    bool norm = true;
     bool tableOnly = false, deflt = argc <= 1;
     for (int i = 1; i < argc; i++) {
         const char* a = argv[i];
@@ -192,6 +194,8 @@ int main(int argc, char** argv) {
         else if (!std::strncmp(a, "margin=", 7)) margin = std::atof(a + 7);
         else if (!std::strncmp(a, "sf=", 3)) sf = std::atoi(a + 3);
         else if (!std::strncmp(a, "link=", 5)) link = std::atoi(a + 5);
+        else if (!std::strncmp(a, "cfo=", 4)) cfo = std::atof(a + 4);
+        else if (!std::strncmp(a, "norm=", 5)) norm = std::atoi(a + 5) != 0;
         else if (!std::strncmp(a, "table=", 6)) tableOnly = std::atoi(a + 6) != 0;
     }
     if (deflt) { mode = "both"; ns = {1, 3, 5}; rates = {16, 2}; var = "s"; }
@@ -219,7 +223,7 @@ int main(int argc, char** argv) {
             std::string err;
             const std::vector<cf32> bb = cleanSignal(id, sf, link, rate, err);
             if (bb.empty()) { CHECK(false, "row %d: %s", (int)id, err.c_str()); continue; }
-            const std::vector<cf32> q = toTuner(bb, rate, p, inSnr, 1200, 30);
+            const std::vector<cf32> q = toTuner(bb, rate, p, inSnr, cfo, 30, norm);
             for (int m = 0; m < 2; m++) {
                 if ((m == 0 && mode == "auto") || (m == 1 && mode == "kx")) continue;
                 const Out o = m == 0 ? runKx(id, q) : runAuto(id, q);

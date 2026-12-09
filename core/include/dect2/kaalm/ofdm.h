@@ -138,7 +138,8 @@ public:
 private:
     OfdmFrame demod(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid* aid) const;
     OfdmLayout L_;
-    std::vector<cf> symbolBins(const std::vector<cf>& z, int symStart, double cfoHz) const;
+    // margin > 0: also `margin` bins below carrier 0 and above carrier K-1 (index i is carrier i - margin; the FFT wraps, so a band near DC reaches negative frequencies)
+    std::vector<cf> symbolBins(const std::vector<cf>& z, int symStart, double cfoHz, int margin = 0) const;
 };
 
 }  // namespace dect2::kaalm
