@@ -141,21 +141,21 @@ Run runOnce(double leadSec, int senderStallMs, double farStopAt, double farStopS
 int main() {
     // 1. a 1.2 s hold of the sender, with and without the lead
     const Run lead = runOnce(1.5, 1200, 0, 0, 0);
-    printf("lead 1.5 s : far end starvation %.1f ms (%d events), exact-zero run %.2f ms, window-thread getters %.2f ms, ended %d\n", lead.far.starveMaxMs, lead.far.starveEvents, lead.far.zeroRunMaxMs, lead.uiMs, lead.ended);
+    printf("lead 1.5 s : far end starvation %.1f ms in total, longest %.1f ms (%d events), exact-zero run %.2f ms, window-thread getters %.2f ms, ended %d\n", lead.far.starveTotalMs, lead.far.starveMaxMs, lead.far.starveEvents, lead.far.zeroRunMaxMs, lead.uiMs, lead.ended);
     CHECK(lead.ended);
-    CHECK(lead.far.starveMaxMs < 50);
+    CHECK(lead.far.starveTotalMs < 50);
     CHECK(lead.far.zeroRunMaxMs < 1.0);
     CHECK(lead.uiMs < 16);
     const Run bare = runOnce(0, 1200, 0, 0, 0);
-    printf("no lead    : far end starvation %.1f ms (%d events), exact-zero run %.2f ms\n", bare.far.starveMaxMs, bare.far.starveEvents, bare.far.zeroRunMaxMs);
-    CHECK(bare.far.starveMaxMs > 500);   // the control: without the lead the hold is a hole of the same size
+    printf("no lead    : far end starvation %.1f ms in total, longest %.1f ms (%d events), exact-zero run %.2f ms\n", bare.far.starveTotalMs, bare.far.starveMaxMs, bare.far.starveEvents, bare.far.zeroRunMaxMs);
+    CHECK(bare.far.starveTotalMs > 500);   // the control: without the lead the hold is a hole of the same size
 
-    // 2. the far end stops reading for good at 2 s; Stop at 9 s
-    const Run stuck = runOnce(1.5, 0, 2.0, 60.0, 9.0);
+    // 2. the far end stops reading for good at 2 s; Stop at 4.5 s, while a write waits on the full socket (it would give up by itself after 2 s without progress)
+    const Run stuck = runOnce(1.5, 0, 2.0, 60.0, 4.5);
     printf("far end stuck: stopAsync %.2f ms, send ended after %.0f ms (ended %d), window-thread getters %.2f ms\n", stuck.stopMs, stuck.endMs, stuck.ended, stuck.uiMs);
     CHECK(stuck.stopMs < 16);
     CHECK(stuck.ended);
-    CHECK(stuck.endMs < 3000);
+    CHECK(stuck.endMs < 1000);
     CHECK(stuck.uiMs < 16);
 
     printf(fails ? "FAILED: %d\n" : "OK\n", fails);
