@@ -1,28 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Digital video generator (Tools > Digital video generator): a camera, a still picture, a video file or the transmitter's test picture
-// (Test generator), with the overlay, encoded with
-// FFmpeg (the codec and settings of videogen_params.h) into one MPEG transport stream, written to a .ts file or sent over UDP / RTP.
-// It stands alone: nothing here talks to the receiver or the transmitter (a .ts file it writes can be given to the transmitter as its
-// "MPEG-TS / video file").
+// Digital video generator: camera, pictures, video files, a built-in test picture or an RTMP sender, with an overlay, encoded into one
+// MPEG transport stream that goes to a .ts file, UDP, RTP or the transmitter's queue.
 #pragma once
-#include "videogen_overlay.h"
-#include "videogen_params.h"
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
+#include "dect2/tv/videogen_overlay.h"
+#include "dect2/tv/videogen_params.h"
 
 namespace dect2::vgen {
 
-// Rtmp: an RTMP server (videogen_rtmp.h) that OBS Studio or another PC streams to; its sound is AudioSource::FromFile
-// Generator: a copy of the moving test picture of the transmitter's built-in test transport stream (demo_ts.cpp, the one the DVB-T2
-// T2Generator carries in its real PLP), drawn at the output resolution (drawTestCard); text goes on it with the overlay
 enum class Source { Camera, Picture, VideoFile, Generator, Rtmp };
-enum class AudioSource { Silence, Tone, FromFile, Microphone, AudioFile };   // FromFile: the video file's or the RTMP stream's; AudioFile: your own sound file (or folder), see audioPath
+enum class AudioSource { Silence, Tone, FromFile, Microphone, AudioFile };   // FromFile: the sound of the video file or of the RTMP stream
 enum class Output { File, Udp, Rtp, Transmitter };   // Transmitter: the transport stream waits in a queue for the transmitter (generatorSpec(instanceId))
 enum class Fit { Stretch, Letterbox, Crop };
 
@@ -33,45 +28,46 @@ struct GenConfig {
     std::string audioPath;             // AudioSource::AudioFile: a sound file (or a video: its sound), or a folder of them played in order
     bool loop = true;                  // start again at the end (a folder starts over from its first file); off: the stream ends with the last file
     double slideSeconds = 10;          // a folder of pictures: how long each is shown
-    int pattern = 0;                   // Generator: 0 test card, 1 colour bars, 2 grey ramp
-    std::string rtmpUrl = "rtmp://0.0.0.0:1935/live/stream";   // Rtmp: where to listen (kRtmpDefaultUrl); OBS streams to rtmp://<this PC>:1935/live, key "stream"
+    int pattern = 0;                   // Source::Generator: 0 test card, 1 colour bars, 2 grey ramp
+    std::string rtmpUrl = "rtmp://0.0.0.0:1935/live/stream";
     AudioSource audio = AudioSource::Tone;
-    std::string micId;                 // empty = the default input
+    std::string micId;                 // empty = the default microphone
     double toneHz = 1000;
     Output output = Output::File;
     int instanceId = 1;                // 1..kMaxInstances: which generator this is (several run at once); names its queue for the transmitter
     std::string ffmpegArgs;            // free-text encoder options ("-preset slow -tune zerolatency -x264-params keyint=50"): see parseEncoderArgs; empty = none
-    std::string tsPath;                // File
-    std::string host = "127.0.0.1";    // Udp / Rtp: where to send (unicast or multicast)
+    std::string tsPath;                // Output::File
+    std::string host = "127.0.0.1";    // Output::Udp / Rtp
     int port = 5000;
     int ttl = 8;
-    double seconds = 60;               // File: the length; streaming runs until stopped
+    double seconds = 60;               // length of the file; a stream runs until it is stopped
     Fit fit = Fit::Letterbox;
-    bool previewOnly = false;          // the picture and the overlay in real time for preview(), nothing encoded, written or sent
+    bool previewOnly = false;          // pictures for preview() in real time; nothing is written or sent
     Settings enc;
     Layout overlay;
-    std::shared_ptr<const std::vector<uint8_t>> font;   // TrueType for the overlay text
+    std::shared_ptr<const std::vector<uint8_t>> font;   // TrueType data for the overlay text
 };
 
 struct GenStats {
-    bool running = false, finished = false;   // finished: the file is complete (or the stream was stopped)
-    double seconds = 0;                       // encoded time
-    double progress = 0;                      // File: 0..1
-    uint64_t frames = 0, bytes = 0;
-    double kbps = 0;                          // measured TS rate
-    int lateFrames = 0;                       // live: frames the encoder was too slow for
-    std::string videoEncoder, audioEncoder;   // the FFmpeg encoders actually used
-    std::string input;                        // Rtmp: waiting for a sender / what it sends / why listening failed
-    std::string notice;                       // the video encoder had to be opened without the profile / B-frames (and why)
+    bool running = false;
+    bool finished = false;             // the file is complete, or the stream was stopped, without an error
+    double seconds = 0;                // encoded time
+    double progress = 0;               // Output::File: 0..1
+    uint64_t frames = 0;
+    uint64_t bytes = 0;
+    double kbps = 0;                   // measured transport stream rate
+    int lateFrames = 0;                // live sources and streams
+    std::string videoEncoder, audioEncoder;   // the ones in use
+    std::string input;                 // RTMP status text
+    std::string notice;                // what the video encoder refused or did not use
     std::string error;
 };
 
-// Where the source picture goes in the output picture (even numbers for 4:2:0): the part of the source to use (s*) and where it lands (d*)
+// Which part of the source (s*) goes to which part of the output picture (d*)
 struct FitPlan { int sx = 0, sy = 0, sw = 0, sh = 0, dx = 0, dy = 0, dw = 0, dh = 0; };
 FitPlan fitPlan(int srcW, int srcH, int dstW, int dstH, Fit f);
 
-// The test generator's picture, frame n of a W x H YUV 4:2:0 picture (even sizes; ys / us / vs are the line strides): picture 0 test
-// card (colour bars, a sweep, a chequerboard with a bouncing ball), 1 colour bars, 2 grey ramp. A bar grows along the bottom once a second.
+// The built-in pictures in YUV 4:2:0 (even sizes). n is the frame number; picture is GenConfig::pattern.
 void drawTestCard(uint8_t* y, int ys, uint8_t* u, int us, uint8_t* v, int vs, int W, int H, int n, double fps, int picture);
 
 // What a file is, by its extension (the drop zone uses it to put a dropped file in the right slot)
@@ -86,13 +82,10 @@ std::vector<std::string> listMedia(const std::string& path, MediaKind kind);
 // What a dropped file or folder is: a file by its extension; a folder by what it holds (pictures first, then videos, then sound)
 MediaKind dropKind(const std::string& path);
 
-// "rtp://192.168.1.20:5000" / "udp://..."; empty for a file
-std::string streamUrl(Output o, const std::string& host, int port);
-// What to open in VLC on the receiving PC: rtp://@:5000 (unicast) or rtp://@239.1.1.1:5000 (multicast)
-std::string vlcOpenUrl(Output o, const std::string& host, int port);
+std::string streamUrl(Output output, const std::string& host, int port);    // what is sent to; empty for a file or the transmitter
+std::string vlcOpenUrl(Output output, const std::string& host, int port);   // what a player on the receiving machine opens
 bool isMulticast(const std::string& host);
-// The length of a video file in seconds, 0 when FFmpeg cannot tell
-double mediaSeconds(const std::string& path);
+double mediaSeconds(const std::string& path);                               // 0 when unknown
 
 // ---- several generators, and the transmitter ----
 // Each running generator (instanceId 1..kMaxInstances) with Output::Transmitter queues its transport stream; the transmitter takes it as the
@@ -104,21 +97,19 @@ bool generatorTsSource(int id, std::function<void(uint8_t*)>& out);   // fills o
 size_t generatorQueued(int id);                                      // packets waiting
 void generatorPush(int id, const uint8_t* packets, size_t n);        // (the generator) n whole packets; the oldest go when the queue is full
 void generatorClear(int id);
-bool generatorPop(int id, uint8_t* pk);                              // the next queued packet; false when none is waiting (no null fill)
-void generatorSetRate(int id, double bps);                           // (the generator) its mux rate while it runs, 0 when it stops
-double generatorRate(int id);                                        // 0: not running with Output::Transmitter
-// Several generators as the services of one multiplex (the transmitter's Multiplex, #492): generator ids[k] is programme
-// firstServiceId + k, named names[k] (empty: the generator's own service name), see ts_remux.h. outBitrate: the channel's TS rate.
+bool generatorPop(int id, uint8_t* pk);                              // the oldest queued packet; false when there is none
+void generatorSetRate(int id, double bps);                           // (the generator) its transport stream rate; 0 when it stops
+double generatorRate(int id);                                        // 0 = not running with Output::Transmitter
+// One multi-programme stream at outBitrate from several generators: ids[k] is programme firstServiceId + k, named names[k]
+// (empty: the generator's own service name). The result fills one packet per call; empty when ids cannot work.
 std::function<void(uint8_t*)> generatorMuxSource(const std::vector<int>& ids, const std::vector<std::string>& names, const std::string& provider,
                                                  int firstServiceId, double outBitrate);
 using FrameSink = std::function<void(int w, int h, const uint8_t* rgb24)>;
 void setGeneratorFrameSink(int id, FrameSink s);                     // the picture of every frame, RGB 8 bit packed; an empty function removes it
 bool generatorHasFrameSink(int id);
 void generatorPublishFrame(int id, int w, int h, const uint8_t* rgb24);
-// The sound the generator encodes, interleaved stereo float at its sample rate, for the analog transmitter's sound carrier (AudioIn::File
-// with generatorSpec(id), #545). Published only while a sink is set; an empty function removes it (and waits for a call in progress).
-using AudioSink = std::function<void(const float* stereo, int frames, int rate)>;
-void setGeneratorAudioSink(int id, AudioSink s);
+using AudioSink = std::function<void(const float* stereo, int frames, int rate)>;   // interleaved stereo at the generator's rate
+void setGeneratorAudioSink(int id, AudioSink s);                     // an empty function removes it
 bool generatorHasAudioSink(int id);
 void generatorPublishAudio(int id, const float* stereo, int frames, int rate);
 
@@ -133,17 +124,17 @@ bool parseEncoderArgs(const std::string& text, std::vector<ArgOpt>& out, std::st
 class VideoGenerator {
 public:
     VideoGenerator();
-    ~VideoGenerator();   // stops
+    ~VideoGenerator();                              // stops
     VideoGenerator(const VideoGenerator&) = delete;
     VideoGenerator& operator=(const VideoGenerator&) = delete;
 
-    bool start(const GenConfig& c, std::string& err);   // false with err when a run is going or the config cannot work
-    void stop();                                        // stops and waits for the thread (the .ts file is closed properly)
+    bool start(const GenConfig& cfg, std::string& err);   // false with err when a run is going or cfg cannot work
+    void stop();                                    // stops and waits; a .ts file is closed properly
     bool running() const;
-    bool wait(double timeoutSeconds);                   // true when the run has ended
+    bool wait(double timeoutSeconds);               // true when the run has ended
     GenStats stats() const;
-    void setOverlay(const Layout& l);                   // takes effect on the next frame
-    // The latest encoded picture with its overlay, RGBA at a reduced size; false when there is none newer than `serial`
+    void setOverlay(const Layout& layout);          // from the next picture on
+    // The latest picture with its overlay, RGBA at a reduced size; false when there is none newer than serial
     bool preview(std::vector<uint8_t>& rgba, int& w, int& h, uint64_t& serial) const;
 
     struct Impl;
