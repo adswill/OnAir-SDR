@@ -210,11 +210,10 @@ int main(int argc, char** argv) {
             const double need = kaalapp::kaalmNeedDb(p);
             const double inSnr = need + margin + 3.5;
             rows++;
-            if (!p.available || p.sampleRate > 192000) {
+            if (!p.available) {
                 printf("ROW id %3d  N=%d %2d kbit/s %-6s %6.2f kHz %6d Hz: UNAVAILABLE (%s)\n", (int)id, n, p.netKbps, strong ? "strong" : "weak", p.widthHz() / 1e3, p.sampleRate, p.unavailableReason);
                 skipped++;
-                if (p.available) CHECK(false, "row %d: available but beyond the 192 kHz class", (int)id);   // the cap worker's classes are handled by the span rule below
-                else CHECK(false, "row %d is unavailable: %s", (int)id, p.unavailableReason);
+                CHECK(false, "row %d is unavailable: %s", (int)id, p.unavailableReason);
                 continue;
             }
             if (tableOnly) { printf("ROW id %3d  N=%d %2d kbit/s %-6s %6.2f kHz %6d Hz need %.0f dB\n", (int)id, n, p.netKbps, strong ? "strong" : "weak", p.widthHz() / 1e3, p.sampleRate, need); continue; }
