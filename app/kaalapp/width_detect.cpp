@@ -59,7 +59,7 @@ struct CpStage {
     double E = 0;
 
     void init(int rate, double inRate) {
-        fs = rate; N = 2048 * rate / 48000; L = 256 * rate / 48000; T = N + L;
+        fs = rate; N = (int)(2048LL * rate / 48000); L = (int)(256LL * rate / 48000); T = N + L;   // 64 bit: 2048 * 1536000 overflows int
         on = inRate >= rate * 0.999 && rs.configure(inRate, (double)rate);
         rs.reset();
         x.assign((size_t)(N + L), cf32(0, 0));
