@@ -107,7 +107,7 @@ void explainEmpty(SystemState& st, DvbSystem system, const LinkInput& link) {
     bool withCn = false, withoutCn = false, capped = false;
     for (const DvbMode& m : dvbModes(system)) {
         if (!matches(m, st.filter)) continue;
-        const ModeFit fit = fitMode(m, link);
+        const dect2::vgen::ModeFit fit = fitMode(m, link);
         const bool narrowEnough = fit.bwMHz <= link.bwMHz * (1 + 1e-9);
         const bool room = narrowEnough && fit.capacityMbps >= need * (1 - 1e-9);
         if (room && m.hasCn) {
@@ -214,7 +214,7 @@ void bestMode(const Selector& s) {
         return;
     }
     const DvbMode& m = *best->mode;
-    const ModeFit& fit = best->fit;
+    const dect2::vgen::ModeFit& fit = best->fit;
     ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark), "%s", modeName(m).c_str());
     modeTooltip(m);
     if (!ImGui::BeginTable("##best", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) return;
