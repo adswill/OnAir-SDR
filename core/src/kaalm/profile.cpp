@@ -93,6 +93,7 @@ constexpr double kTrimDb[kNumWidthRates][2] = {
     {0, 3.6}, {0, 0}, {0, 0}, {0, 1.5}, {0, 0}, {0, 0}, {0, 0}, {0, 0},
 };
 constexpr int kMinCarriers = 16;   // narrowest channel the OFDM grid (pilots, preamble, sync) supports
+constexpr int kMaxSearchCarriers = 65535;   // safety bound of the width search (1.5 MHz: the cell carrier index is 16 bit): every row meets its target far below it
 constexpr double kPlanSlackDb = 0.5;   // the planner estimate may exceed the target by this much (the next code rate step is about 1.2 dB)
 
 // The lowest-SNR single level code that carries the control block and every audio layer of one slot: the smallest code rate (hence the
@@ -133,7 +134,7 @@ BroadcastProfile variantSkeleton(int stations, int ri, SignalVariant v, int carr
     p.variantProfile = true; p.variant = v; p.slots = stations; p.stereo = r.stereo;
     p.numCarriers = carriers;
     p.codec = r.codec; p.internalRate = r.sampleInternal; p.netKbps = r.kbps; p.baseTotalBytes = r.baseTotalBytes;
-    p.sampleRate = (13 + p.numCarriers) * 23.4375 < 46000 ? ((13 + p.numCarriers) * 23.4375 < 20000 ? 48000 : 96000) : 192000;
+    p.sampleRate = variantSampleRate(p.numCarriers);
     if (r.layers.size()) {
         p.layerCount = (int)r.layers.size();
         int i = 0;
@@ -149,21 +150,12 @@ BroadcastProfile makeVariant(int stations, int ri, SignalVariant v) {
     const RateSpec& r = kRates[ri];
     const int one = variantCarriers(ri, v);
     BroadcastProfile p = variantSkeleton(stations, ri, v, one * stations);
-    const double width = p.numCarriers * 23.4375;
     static std::deque<std::string> text;   // stable storage for the names and reasons (table() builds once)
     char buf[96];
     if (stations > 1) std::snprintf(buf, sizeof buf, "%d x %d kbit/s, %s signal", stations, r.kbps, v == SignalVariant::Strong ? "strong" : "weak");
     else std::snprintf(buf, sizeof buf, "%d kbit/s, %s signal", r.kbps, v == SignalVariant::Strong ? "strong" : "weak");
     text.emplace_back(buf);
     p.name = text.back().c_str();
-    if (width > kMaxVariantHz) {
-        std::snprintf(buf, sizeof buf, "%d x %.1f kHz = %.1f kHz is wider than the %.0f kHz limit", stations, one * 23.4375 / 1000.0, width / 1000.0, kMaxVariantHz / 1000.0);
-        text.emplace_back(buf);
-        p.available = false; p.unavailableReason = text.back().c_str();
-        p.numLevels = 1; p.levels[0] = {1, 12};
-        p.sampleRate = 192000;
-        return p;
-    }
     if (std::isnan(planLevels(p))) throw std::runtime_error("kaalm: no code fits the width variant");
     // A station of an N station channel has the same width and code rate as a single station, so the thresholds of N > 1 that are not
     // measured themselves are taken from the single station row of the same rate and variant.
@@ -292,12 +284,20 @@ int variantCarriers(int rateIndex, SignalVariant v) {
     int& k = cache[rateIndex][(int)v];
     if (k) return k;
     const double target = v == SignalVariant::Strong ? kStrongTargetDb : kWeakTargetDb;
-    const int maxK = (int)(kMaxVariantHz / 23.4375);
-    for (int c = kMinCarriers; c <= maxK; c++) {
+    for (int c = kMinCarriers; c <= kMaxSearchCarriers; c++) {
         const double t = plannedThresholdDb(rateIndex, v, 1, c);
         if (!std::isnan(t) && t <= target + kPlanSlackDb) return k = c;
     }
-    return k = maxK + 1;   // wider than the cap: listed as unavailable
+    throw std::runtime_error("kaalm: no width meets the target SNR");
+}
+
+int variantSampleRate(int carriers) {
+    const double edge = (13 + carriers) * 23.4375;
+    if (edge < 20000) return 48000;
+    if (edge < 46000) return 96000;
+    int fs = 192000;
+    while (edge >= 0.48 * fs) fs *= 2;
+    return fs;
 }
 
 const BroadcastProfile& profileById(ProfileId id) {
@@ -336,7 +336,7 @@ const std::vector<ProfileId>& profileList(int stations) {
     return lists[(size_t)std::min(std::max(stations, 1), kMaxVariantStations)];
 }
 
-void requireAvailable(const BroadcastProfile& p) {
+void requireAvailable(const BroadcastProfile& p) {   // every profile of the table is available (no width cap)
     if (!p.available) throw std::invalid_argument(std::string("kaalm: profile not available: ") + p.unavailableReason);
 }
 
@@ -354,8 +354,8 @@ ProfileId migrateProfileId(int oldId) {
 OfdmConfig ofdmConfigFor(const BroadcastProfile& p) {
     OfdmConfig c;
     c.fs = p.sampleRate;
-    c.fftSize = 2048 * p.sampleRate / 48000;
-    c.cpLen = 256 * p.sampleRate / 48000;
+    c.fftSize = 2048 * (p.sampleRate / 48000);   // the rate is a power-of-two multiple of 48 kHz (2048 * 1.536 MHz would overflow an int)
+    c.cpLen = 256 * (p.sampleRate / 48000);
     c.numCarriers = p.numCarriers;
     const double df = c.fs / c.fftSize;
     c.centerHz = (13 + 0.5 * p.numCarriers) * df;

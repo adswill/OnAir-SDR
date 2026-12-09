@@ -43,15 +43,14 @@ constexpr int kMaxLevels = 3;
 // Width variants: every music rate in a STRONG signal (narrowest channel that works at kStrongTargetDb, full audio) and a WEAK signal
 // OK (wider channel that works at kWeakTargetDb) variant, for 1..kMaxVariantStations stations sharing one channel. Net audio rates per
 // station (kbit/s): 72 (one station only) 32 24 16 8 4 2 1. The single station width is derived by the planner from the target SNR
-// (variantCarriers); N stations are N times as wide. Rows wider than kMaxVariantHz are listed but unavailable
-// (BroadcastProfile::available = false, with the reason).
+// (variantCarriers); N stations are N times as wide. There is no width cap: every row is available, the OFDM sample rate class
+// (variantSampleRate) is the smallest of 48 / 96 / 192 / 384 / 768 / 1536 kHz (and doubling beyond) that holds the upper band edge.
 // Ids: N = 1: 12 + rateIndex * 2 + variant (12..27); N >= 2: 28 + ((N - 2) * 7 + rateIndex - 1) * 2 + variant (28..125); the ids from 128
 // are the runtime many-station profiles (multiSlotId).
 enum class SignalVariant : uint8_t { Strong = 0, Weak = 1 };
 constexpr int kNumWidthRates = 8;
 constexpr int kWidthRates[kNumWidthRates] = {72, 32, 24, 16, 8, 4, 2, 1};
 constexpr int kMaxVariantStations = 8;
-constexpr double kMaxVariantHz = 60000.0;   // total width cap (96 kHz internal rate holds ~46 kHz, 192 kHz ~92 kHz)
 constexpr double kStrongTargetDb = 18.0;    // receiver-reported SNR a strong signal variant needs (full audio), as narrow as that allows
 constexpr double kWeakTargetDb = 10.0;      // receiver-reported SNR a weak signal variant needs (wider)
 constexpr ProfileId widthProfileId(int stations, int rateIndex, SignalVariant v) {
@@ -66,6 +65,9 @@ struct LevelSpec {
 // carriers (NAN when no code fits), and the carriers of a single station of the rate for a target SNR (smallest width that meets it).
 double plannedThresholdDb(int rateIndex, SignalVariant v, int stations, int carriers, LevelSpec* picked = nullptr);
 int variantCarriers(int rateIndex, SignalVariant v);
+// OFDM sample rate class of a channel of `carriers` carriers (23.4375 Hz spacing, first carrier at 13): 48 kHz up to a 20 kHz upper band edge,
+// 96 kHz up to 46 kHz, then 192 kHz, 384 kHz, 768 kHz, 1.536 MHz ... (doubling) while the upper edge stays below 0.48 of the rate.
+int variantSampleRate(int carriers);
 
 struct BroadcastProfile {
     ProfileId id = ProfileId::Layered2x24;
@@ -90,10 +92,10 @@ struct BroadcastProfile {
     int fadingDb = 0;
     int netKbps = 0;            // the audio rate of the name (kbit/s per slot), 0 = data only
     // Width variants (ids >= 16): 0 for the legacy profiles
-    int sampleRate = 48000;     // OFDM sample rate: 48 kHz up to 20 kHz channels, 96 / 192 kHz for wider ones (same 23.4375 Hz spacing and 48 ms symbols)
+    int sampleRate = 48000;     // OFDM sample rate: 48 kHz up to 20 kHz channels, 96 kHz .. 1.536 MHz (and more) for wider ones (same 23.4375 Hz spacing and 48 ms symbols)
     bool variantProfile = false;
-    bool available = true;      // false: a width variant wider than kMaxVariantHz (listed, but cannot be generated or received)
-    const char* unavailableReason = "";
+    bool available = true;      // always true now (kept for callers; there is no width cap any more)
+    const char* unavailableReason = "";   // always empty
     SignalVariant variant = SignalVariant::Strong;
     bool stereo = true;         // the audio of a slot is stereo (rates of 16 kbit/s and up)
     int dataSymbols = 49;       // per superframe (the preamble symbol comes on top)
@@ -108,7 +110,7 @@ struct BroadcastProfile {
 
 // Ids with bit 7 set are runtime many-station profiles (multiSlotId): built on demand, thrown for when the combination does not fit.
 const BroadcastProfile& profileById(ProfileId id);
-// Throws std::invalid_argument with the reason when the profile is not available (generator and receiver call this).
+// Throws std::invalid_argument with the reason when the profile is not available (never for the profiles of the table; kept for callers).
 void requireAvailable(const BroadcastProfile& p);
 const std::vector<ProfileId>& allProfiles();
 
@@ -142,7 +144,7 @@ struct ManyStationNeed { int baseDb = 0, fullDb = 0; };
 ManyStationNeed manyStationThresholds(StationRate r);
 int multiSlotMaxStations(StationRate r);
 // Profiles the user picks from (the width variants only), for 1..kMaxVariantStations stations: ordered by rate, strong signal before
-// weak. Rows over the width cap are included (check BroadcastProfile::available).
+// weak. Every row is available.
 const std::vector<ProfileId>& profileList(int stations);
 // Map an old (legacy) profile id to the nearest width variant (for saved settings); other ids come back unchanged.
 ProfileId migrateProfileId(int oldId);

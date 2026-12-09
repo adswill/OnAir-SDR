@@ -15,10 +15,7 @@ static int g_fail = 0;
 static void budgets() {
     for (ProfileId id : allProfiles()) {
         const BroadcastProfile& p = profileById(id);
-        if (!p.available) {   // wider than the width cap: listed with a reason, not built
-            CHECK(p.variantProfile && p.widthHz() > kMaxVariantHz && p.unavailableReason[0], "%s unavailable row", p.name);
-            continue;
-        }
+        CHECK(p.available && !p.unavailableReason[0], "%s available (no width cap)", p.name);
         const ProfileBudget b = computeBudget(p);
         const OfdmLayout lay(ofdmConfigFor(p));
         CHECK(b.dataCells == lay.dataCellsPerFrame(), "%s data cells", p.name);
@@ -30,8 +27,9 @@ static void budgets() {
         if (p.variantProfile) {   // width variants: the measured table (profile_measured.inc) gives the thresholds; one level, base == full
             CHECK(p.baseThresholdDb > 0 && p.baseThresholdDb <= p.fullThresholdDb && p.fullThresholdDb <= 30, "%s thresholds %d / %d", p.name, p.baseThresholdDb, p.fullThresholdDb);
             CHECK(p.numLevels == 1 && p.netKbps > 0, "%s one level, rate %d", p.name, p.netKbps);
-            CHECK(p.sampleRate == 48000 || p.sampleRate == 96000 || p.sampleRate == 192000, "%s sample rate %d", p.name, p.sampleRate);
-            CHECK(p.widthHz() <= kMaxVariantHz && (13 + p.numCarriers) * 23.4375 < p.sampleRate * 0.48, "%s fits its sample rate", p.name);
+            CHECK(p.sampleRate >= 48000 && p.sampleRate <= 1536000 && p.sampleRate % 48000 == 0 && ((p.sampleRate / 48000) & (p.sampleRate / 48000 - 1)) == 0 && p.sampleRate == variantSampleRate(p.numCarriers), "%s sample rate %d", p.name, p.sampleRate);
+            CHECK((13 + p.numCarriers) * 23.4375 < p.sampleRate * 0.48, "%s fits its sample rate", p.name);
+            CHECK(ofdmConfigFor(p).fs / ofdmConfigFor(p).fftSize == 48000.0 / 2048 && ofdmConfigFor(p).cpLen * 8 == ofdmConfigFor(p).fftSize, "%s numerology scales with the rate", p.name);
         }
         if (p.layerCount > 0) {   // the own audio layer table adds up to the rate in the name (per 40 ms group)
             int bytes = 0;
