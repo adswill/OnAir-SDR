@@ -26,6 +26,8 @@ struct Config {
     int numLayersOverride = 0;
     int layerBytesOverride[kMaxLayers] = {};
     int layerHiBandOverride[kMaxLayers] = {};
+    // > 0: only the first bandLimit bands exist (speech-grade channels): no energies, no coefficients and no band replication above it.
+    int bandLimit = 0;
 };
 // Layered table with a small base for a narrow first level: base 28 B (5.6 kbit/s) of totalBytes per 40 ms (default 120 =
 // 24 kbit/s), then the stereo / first refinement layer (~25 %), then the rest. Three layers.

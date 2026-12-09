@@ -164,10 +164,23 @@ void drawKaalmTx(AppState& s) {
         ImGui::TextDisabled("%s", kModes[m].desc);
         if (m == 2 && mode == 2) {
             ImGui::SameLine(0, 24);
+            const bool audioNarrow = k.profile >= 6;
             const bool n16 = k.profile == 4;
-            if (ImGui::RadioButton("32 kbit/s", !n16)) k.profile = 3;
+            if (ImGui::RadioButton("32 kbit/s", !n16 && !audioNarrow)) k.profile = 3;
             ImGui::SameLine();
             if (ImGui::RadioButton("16 kbit/s", n16)) k.profile = 4;
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Narrower", audioNarrow)) k.profile = 6;
+            if (audioNarrow) {
+                static const char* kNarrowNames[] = {"about 4 kHz", "2.7 kHz (SSB)", "2 kHz", "1.5 kHz", "1 kHz"};
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(150);
+                if (ImGui::BeginCombo("##narrowW", kNarrowNames[std::max(0, std::min(4, k.profile - 6))])) {
+                    for (int n = 0; n < 5; n++)
+                        if (ImGui::Selectable(kNarrowNames[n], k.profile == 6 + n)) k.profile = 6 + n;
+                    ImGui::EndCombo();
+                }
+            }
         }
         ImGui::PopID();
     }
@@ -176,7 +189,8 @@ void drawKaalmTx(AppState& s) {
     ImGui::EndDisabled();
     {
         const auto& cur = infos[(size_t)k.profile];
-        ImGui::TextDisabled("Occupies about %.0f kHz (needs about %.0f dB signal-to-noise)", cur.bandwidthHz / 1000, cur.requiredSnrDb);
+        ImGui::TextDisabled("Occupies about %.1f kHz (needs about %.0f dB signal-to-noise)", cur.bandwidthHz / 1000, cur.requiredSnrDb);
+        if (k.profile >= 6) ImGui::TextDisabled("%s", cur.note);
     }
 
     // B. The stations

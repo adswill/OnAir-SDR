@@ -31,6 +31,11 @@ void Generator::setSlot(int i, const SlotInput& in) {
     if (i < 0 || i >= p_.slots) throw std::out_of_range("kaalm: slot index");
     if (in.channels != 1 && in.channels != 2) throw std::invalid_argument("kaalm: channels");
     in_[i] = in;
+    if (p_.autoLayers && in.channels == 2) {   // the narrow audio ladder is mono: send the mid signal
+        in_[i].channels = 1;
+        in_[i].pcm.resize(in.pcm.size() / 2);
+        for (size_t t = 0; t < in_[i].pcm.size(); t++) in_[i].pcm[t] = 0.5f * (in.pcm[2 * t] + in.pcm[2 * t + 1]);
+    }
     st_.clear();
 }
 
@@ -136,9 +141,20 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     cb.slotName = in_[slot].name;
     cb.callsign = in_[slot].callsign;
     cb.pictureBytes = (uint16_t)st.layout.pictureBytes;
-    { const auto it = slotMd_.find(slot); scheduleMetadata(metadataChunks(it != slotMd_.end() ? it->second : md_), (uint32_t)gsf, cb); }
-    const auto ctl = cb.pack();
-    std::copy(ctl.begin(), ctl.end(), payload.begin());
+    const auto smd = slotMd_.find(slot);
+    const StationMetadata& baseMd = smd != slotMd_.end() ? smd->second : md_;
+    if (p_.autoLayers) {   // compact control block: the station name and callsign travel as metadata items
+        StationMetadata md = baseMd;
+        if (!in_[slot].name.empty()) md.stationName = in_[slot].name;
+        if (!in_[slot].callsign.empty()) md.callsign = in_[slot].callsign;
+        scheduleMetadataCompact(metadataChunks(md, 8), (uint32_t)gsf, cb);
+        const auto ctl = cb.packCompact();
+        std::copy(ctl.begin(), ctl.end(), payload.begin());
+    } else {
+        scheduleMetadata(metadataChunks(baseMd), (uint32_t)gsf, cb);
+        const auto ctl = cb.pack();
+        std::copy(ctl.begin(), ctl.end(), payload.begin());
+    }
     if (p_.audioLayers > 0) {
         const std::vector<std::vector<Packet>> slice(st.groups.begin() + (size_t)sf * gps, st.groups.begin() + (size_t)(sf + 1) * gps);
         const std::vector<uint8_t> a = packAudio(slice, p_.audioLayers);

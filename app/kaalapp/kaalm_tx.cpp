@@ -36,6 +36,11 @@ const std::vector<KaalmProfileInfo>& kaalmProfileInfos() {
         {ProfileId::Narrow1x32, "1 x 32 kbit/s at 10 kHz", profileById(ProfileId::Narrow1x32).channelHz(), 7, "one slot, narrow channel"},
         {ProfileId::Narrow1x16, "1 x 16 kbit/s at 5 kHz", profileById(ProfileId::Narrow1x16).channelHz(), 10, "one slot, very narrow channel"},
         {ProfileId::Ssb1x6, "1 x 8 kbit/s data in an SSB channel", profileById(ProfileId::Ssb1x6).channelHz(), 5, "one slot, 2.7 kHz voice channel"},
+        {ProfileId::Audio1x12, "Narrow speech, about 4 kHz", profileById(ProfileId::Audio1x12).channelHz(), 4, "9.8 kbit/s, speech and light music"},
+        {ProfileId::Audio1x8, "Narrow speech, 2.7 kHz (SSB)", profileById(ProfileId::Audio1x8).channelHz(), 6, "6.8 kbit/s, speech only"},
+        {ProfileId::Audio1x6, "Narrow speech, 2 kHz", profileById(ProfileId::Audio1x6).channelHz(), 8, "5.6 kbit/s, speech only"},
+        {ProfileId::Audio1x4, "Narrow speech, 1.5 kHz", profileById(ProfileId::Audio1x4).channelHz(), 6, "4 kbit/s, speech only"},
+        {ProfileId::Audio1x2, "Narrow speech, 1 kHz", profileById(ProfileId::Audio1x2).channelHz(), 6, "2.8 kbit/s, speech only"},
     };
     return v;
 }
