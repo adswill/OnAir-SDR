@@ -80,12 +80,18 @@ struct KaalmRow {
     bool strong = true;
     bool ok = false;
     std::string reason;                 // why it is greyed (plain words), "" when ok
+    std::string linkReason;             // "" when the current link rate carries it; else a short reason (the row stays usable: warn only)
     double widthHz = 0;
     int needDb = 0;                     // measured base threshold, in the receiver's reported SNR; 0 = not measured yet
     std::string text;                   // "16 kbit/s x 3 stations - 24 kHz - needs about 12 dB"
 };
 // The rows of the table for a number of stations and one signal variant, in the table's order (nothing hidden: rows over the width cap are listed, not ok).
-std::vector<KaalmRow> kaalmRows(int stations, bool strong);
+// linkRateHz > 0 also fills linkReason for the rows the link to SimTX cannot carry at that rate.
+std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz = 0);
+// What a link at this sample rate carries (Hz of channel width): about 0.48 of the rate, so 23 kHz at 48 kHz, 92 kHz at 192 kHz.
+double kaalmLinkCarriesHz(double linkRateHz);
+// "" when a link at linkRateHz can carry the profile; else the plain-words message for Start ("This signal is 40 kHz wide. The link ...").
+std::string kaalmLinkMessage(const dect2::kaalm::BroadcastProfile& p, double linkRateHz);
 // True when the id is a width variant of the table (as opposed to an old profile number).
 bool kaalmIsVariant(int id);
 // The same rate and variant for another number of stations (the first row of that list when the rate does not exist there); other ids unchanged.

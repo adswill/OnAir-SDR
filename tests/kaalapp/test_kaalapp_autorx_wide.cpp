@@ -143,6 +143,18 @@ int main(int argc, char** argv) {
         CHECK(r.variants >= 1 && r.variants <= 5, "%s: %d variant receivers running (the whole list must not run)", n, r.variants);
         CHECK(r.profile.find("96 kHz rate") != std::string::npos && r.profile.find("kHz wide") != std::string::npos, "%s: profile text '%s'", n, r.profile.c_str());
     }
+    // the Transmit page's many-station rows (16 kbit/s, strong signal, 2 / 3 / 4 stations) at their measured threshold + 6.5 dB input SNR
+    if (!explore) for (int n = 2; n <= 4; n++) {
+        const ProfileId id = widthProfileId(n, 2, SignalVariant::Strong);
+        const double snr = needFor(id) + 3.5 + 3;
+        const Result r = run(id, snr);
+        printf("16 kbit/s x %d strong at %.1f dB (cfo 1200 Hz, 30 ppm, 8 bit): locked %d, snr %.1f, quality '%s', station '%s', level %.3f, variant receivers %d, candidates %zu, profile '%s'\n",
+               n, snr, (int)r.locked, (double)r.snr, r.quality.c_str(), r.station.c_str(), (double)r.level, r.variants, r.cand.size(), r.profile.c_str());
+        CHECK(r.candHasOwn, "16 x %d: the detector did not name the profile", n);
+        CHECK(r.locked, "16 x %d: no lock at %.1f dB", n, snr);
+        CHECK(r.station == "Alpha FM", "16 x %d: station '%s'", n, r.station.c_str());
+        CHECK(r.quality != "No audio" && r.quality.find("Needs about") == std::string::npos && r.level > 0.001f, "16 x %d: no audio (quality '%s', level %.4f)", n, r.quality.c_str(), (double)r.level);
+    }
     if (g_fail) { printf("kaalapp_autorx_wide: %d FAILED\n", g_fail); return 1; }
     printf("kaalapp_autorx_wide: ok\n");
     return 0;

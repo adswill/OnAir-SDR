@@ -148,7 +148,7 @@ int main() {
                     low.sampleRateHz = 48000;
                     KaalmTxController refused;
                     err.clear();
-                    CHECK(!refused.start(low, err) && err.find("cannot be made") != std::string::npos);
+                    CHECK(!refused.start(low, err) && err.find("can only carry about 23 kHz") != std::string::npos && err.find("on the SimTX link tab") != std::string::npos);
                     CHECK(!refused.running());
                 }
                 printf("variant %-28s %6d Hz rate, %.2f kHz wide: WAV and 250 kHz link ok\n", p.name, p.sampleRate, p.widthHz() / 1000);
@@ -243,6 +243,21 @@ int main() {
         for (const auto& r : kaalmRows(8, false)) anyGrey = anyGrey || (!r.ok && !r.reason.empty());
         CHECK(anyGrey);   // 8 stations in a weak signal do not fit 60 kHz: listed, greyed, with the reason
         CHECK(kaalmRows(1, true).size() == 7 && kaalmRows(2, true).size() == 6);   // 72 kbit/s is one station
+        {   // the link rate: rows the link cannot carry say so (still usable), and Start's refusal is the plain message
+            const BroadcastProfile& p5 = profileById(widthProfileId(5, 2, SignalVariant::Strong));   // 16 kbit/s x 5, strong
+            CHECK(p5.sampleRate > 48000);
+            const std::string need = std::to_string(p5.sampleRate / 1000) + " kHz";
+            const std::vector<KaalmRow> s5 = kaalmRows(5, true, 48000);
+            const KaalmRow* r16 = nullptr;
+            for (const auto& r : s5) if (r.kbps == 16) r16 = &r;
+            CHECK(r16 && r16->ok && r16->linkReason.find(need) != std::string::npos);
+            CHECK(kaalmRows(5, true, 192000).front().linkReason.empty() && kaalmRows(5, true).front().linkReason.empty());
+            char want[200];
+            snprintf(want, sizeof want, "This signal is %.0f kHz wide. The link to SimTX runs at 48 kHz and can only carry about 23 kHz. Raise the link rate to %s on the SimTX link tab", p5.widthHz() / 1000, need.c_str());
+            CHECK(kaalmLinkMessage(p5, 48000).find(want) == 0);
+            CHECK(kaalmLinkMessage(p5, 192000).empty());
+            CHECK(std::fabs(kaalmLinkCarriesHz(192000) - 92160) < 1);
+        }
         // the stepper moves the id to the same rate and variant
         const int id = (int)widthProfileId(2, 2, SignalVariant::Weak);   // 2 x 16 weak
         CHECK((int)kaalmWithStations(id, 4) == (int)widthProfileId(4, 2, SignalVariant::Weak));

@@ -55,7 +55,17 @@ int variantStations(int id) {
 bool kaalmIsVariant(int id) { return variantStations(id) > 0; }
 int kaalmStationsOf(int id) { const int st = variantStations(id); return st > 0 ? st : 1; }
 
-std::vector<KaalmRow> kaalmRows(int stations, bool strong) {
+double kaalmLinkCarriesHz(double linkRateHz) { return 0.48 * linkRateHz; }
+
+std::string kaalmLinkMessage(const dect2::kaalm::BroadcastProfile& p, double linkRateHz) {
+    if (linkRateHz >= (double)p.sampleRate) return "";
+    char b[320];
+    snprintf(b, sizeof b, "This signal is %.0f kHz wide. The link to SimTX runs at %.0f kHz and can only carry about %.0f kHz. Raise the link rate to %d kHz on the SimTX link tab (SimTX must accept it).",
+             p.widthHz() / 1000, linkRateHz / 1000, kaalmLinkCarriesHz(linkRateHz) / 1000, p.sampleRate / 1000);
+    return b;
+}
+
+std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz) {
     using namespace dect2::kaalm;
     std::vector<KaalmRow> rows;
     for (ProfileId id : profileList(stations)) {
@@ -67,6 +77,11 @@ std::vector<KaalmRow> kaalmRows(int stations, bool strong) {
         if (!p.available) r.reason = p.unavailableReason;
         r.widthHz = p.widthHz();
         r.needDb = p.baseThresholdDb;
+        if (linkRateHz > 0 && r.ok && linkRateHz < (double)p.sampleRate) {
+            char lb[96];
+            snprintf(lb, sizeof lb, "needs a link rate of %d kHz or more", p.sampleRate / 1000);
+            r.linkReason = lb;
+        }
         char b[160], need[40];
         if (r.needDb > 0) snprintf(need, sizeof need, "needs about %d dB", r.needDb); else snprintf(need, sizeof need, "needs: not measured yet");
         snprintf(b, sizeof b, "%d kbit/s x %d %s - %.*f kHz - %s", r.kbps, r.stations, r.stations == 1 ? "station" : "stations", r.widthHz >= 9950 ? 0 : 1, r.widthHz / 1000, need);
@@ -203,7 +218,7 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     const double genRate = (double)p.sampleRate;
     const double linkRate = c.toWav ? genRate : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, genRate));
     if (!c.toWav && linkRate < genRate) {
-        err = "this sample rate cannot be made: this signal needs a link rate of at least " + std::to_string((long)genRate) + " Hz";
+        err = kaalmLinkMessage(p, linkRate);
         return false;
     }
     stopReq_ = false; prodDone_ = false; running_ = true;
