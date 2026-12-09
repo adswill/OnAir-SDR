@@ -119,32 +119,63 @@ struct Search {
 
 bool attempt(const Search& S, size_t n0, int mode, std::string& out) {
     const int M = sweepPosCount(mode), Nc = sweepPosCycle(mode), np = sweepPosPayloadPeriods(mode), bpp = sweepPosBits(mode);
+    const double cyL = (double)Nc * L;
+    constexpr int kCycles = 12;
+    // pass 1: the header of every cycle, following the clock drift (a few tens of samples per cycle at 50 ppm)
+    std::vector<double> js, ps;
+    for (int j = 0; j < kCycles; j++) {
+        double p;
+        if (js.size() >= 2) {   // line through the headers found so far
+            const double jm = (js.front() + js.back()) / 2, pm = (ps.front() + ps.back()) / 2, b = (ps.back() - ps.front()) / (js.back() - js.front());
+            p = pm + b * (j - jm);
+        } else if (js.size() == 1) p = ps[0] + (j - js[0]) * cyL;
+        else p = (double)n0 + j * cyL;
+        long best = (long)std::lround(p);
+        float bv = -1;
+        for (long k = best - 150; k <= best + 150; k++) if (k >= 0 && (size_t)k < S.h.size() && S.h[(size_t)k] > bv) { bv = S.h[(size_t)k]; best = k; }
+        if ((size_t)best + (size_t)(cyL * 1.01) > S.n) break;
+        if (bv >= 5.0 * S.mean) { js.push_back(j); ps.push_back((double)best); }
+    }
+    if (js.empty()) return false;
+    // least squares line of header position against cycle number: start of cycle j = a + b j, rho = clock error
+    double a = ps[0], b = cyL;
+    if (js.size() >= 2) {
+        double sj = 0, sp = 0, sjj = 0, sjp = 0;
+        for (size_t i = 0; i < js.size(); i++) { sj += js[i]; sp += ps[i]; sjj += js[i] * js[i]; sjp += js[i] * ps[i]; }
+        const double k = (double)js.size(), den = k * sjj - sj * sj;
+        b = (k * sjp - sj * sp) / den;
+        a = (sp - b * sj) / k;
+        if (std::fabs(b - cyL) > 3e-4 * cyL) { b = cyL; a = ps[0] - b * js[0]; }   // beyond 300 ppm: a false line
+    }
+    const double rho = b / cyL - 1.0;
+    std::vector<long> start;   // cycle starts that lie fully in the buffer
+    for (int j = 0; j < kCycles; j++) {
+        const long s = (long)std::lround(a + b * j);
+        if (s >= 0 && (size_t)s + (size_t)(cyL * 1.01) <= S.n) start.push_back(s);
+    }
+    if (start.empty()) return false;
+    auto at = [&](long s, double periods) { return S.x + s + (long)std::lround(periods * L * (1.0 + rho)); };
+    // the reference chirp of all cycles together fixes the shift of the carrier offset and of the header timing
+    std::vector<double> er(1401, 0.0);
+    for (long s : start) for (int r = -700; r <= 700; r++) er[(size_t)(r + 700)] += cyc(at(s, 2), (r + L) % L);
+    int rs = -700;
+    for (int r = -700; r <= 700; r++) if (er[(size_t)(r + 700)] > er[(size_t)(rs + 700)]) rs = r;
     std::vector<std::vector<float>> acc((size_t)np, std::vector<float>((size_t)M, 0.f));
     std::vector<float> e((size_t)M);
-    double p = (double)n0;
-    for (int j = 0; j < 12; j++, p += (double)Nc * L) {
-        long best = (long)p;
-        float bv = -1;   // follow clock drift: re-find the header near the expected place
-        for (long k = (long)p - 150; k <= (long)p + 150; k++) if (k >= 0 && (size_t)k < S.h.size() && S.h[(size_t)k] > bv) { bv = S.h[(size_t)k]; best = k; }
-        if ((size_t)best + (size_t)Nc * L > S.n) break;
-        if (bv < 5.0 * S.mean) continue;
-        p = (double)best;
-        const cf* ref = S.x + best + 2L * L;
-        int rs = 0;
-        float rv = -1;
-        for (int r = -700; r <= 700; r++) { const float v = cyc(ref, (r + L) % L); if (v > rv) { rv = v; rs = r; } }
+    std::vector<uint8_t> bits;
+    for (size_t c = 0; c < start.size(); c++) {
         for (int q = 0; q < np; q++) {
-            const cf* y = S.x + best + (3L + q) * L;
+            const cf* y = at(start[c], 3.0 + q);   // the drift moves the period q periods later by q * L * rho samples
             double sum = 0;
             for (int m = 0; m < M; m++) { e[(size_t)m] = cyc(y, (shiftOf(m, mode) + rs + 2 * L) % L); sum += e[(size_t)m]; }
             const float inv = (float)(M / (sum > 0 ? sum : 1));
             for (int m = 0; m < M; m++) acc[(size_t)q][(size_t)m] += e[(size_t)m] * inv;
         }
-        std::vector<uint8_t> bits;
+        bits.clear();
         for (int q = 0; q < np; q++) {
-            int b = 0;
-            for (int m = 1; m < M; m++) if (acc[(size_t)q][(size_t)m] > acc[(size_t)q][(size_t)b]) b = m;
-            putBits(bits, (unsigned)b, bpp);
+            int bb = 0;
+            for (int m = 1; m < M; m++) if (acc[(size_t)q][(size_t)m] > acc[(size_t)q][(size_t)bb]) bb = m;
+            putBits(bits, (unsigned)bb, bpp);
         }
         if (unpackText(bits, out)) return true;
     }
