@@ -5,7 +5,6 @@
 // the audio source, and the link to SimTX. text() / parse() keep them in one small "key=value" file; sanitize() clamps them the way the panel does;
 // request() turns them into the TxRequest the KAAL generator takes (dect2::makeKaalTxGenerator).
 #pragma once
-#include "multi_settings.h"
 #include "playlist.h"
 #include "dect2/tx/tx.h"
 #include "dect2/tx/tx_netsink.h"
@@ -53,7 +52,6 @@ struct Settings {
     LinkConfig link;
     SlotConfig slots[kSlotCount];   // A (today's KAAL) and B (KAAL-M); the song list of slot A feeds the file source
     SlotConfig kaalmSlots[kKaalmStationSlots];   // the stations of the KAAL-M music panel (up to 8): song list, service name, callsign
-    MultiSettings multi;        // the multi-station receiver (multi_settings.h)
     int uiScalePercent = 100;   // 75 .. 200
     void sanitize();
     std::string text() const;

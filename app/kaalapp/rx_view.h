@@ -3,7 +3,7 @@
 
 // onair-kaal receive view: the spectrum and waterfall with the decode box, click to tune, a frequency readout under the cursor.
 #pragma once
-#include "multi_rx.h"
+#include "station_view.h"
 #include <vector>
 
 struct Waterfall;

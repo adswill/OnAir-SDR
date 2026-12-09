@@ -14,7 +14,8 @@ using dect2::kaalm::ProfileId;
 namespace {
 constexpr double kBandEdgeDb = 6.0;
 constexpr double kPi = 3.14159265358979323846;
-constexpr int kClassRate[3] = {48000, 96000, 192000};
+constexpr int kClassRate[kClasses] = {48000, 96000, 192000, 384000, 768000, 1536000};
+constexpr double kFillsSpan = 0.8;           // an occupied width this share of the input rate means the signal reaches past the edges
 constexpr double kWindowSeconds = 0.5;       // one estimate per half second
 constexpr float kCpThreshold = 0.08f;        // mean correlation at the symbol peak above the mean elsewhere
 constexpr double kEdgeDb = 3.5;              // an occupied bin stands this far above the noise floor
@@ -109,7 +110,7 @@ struct CpStage {
 
 struct WidthDetector::Impl {
     double inRate = 250000;
-    CpStage st[3];
+    CpStage st[kClasses];
     int nf = 4096;                       // spectrum FFT size
     std::vector<float> win;
     std::vector<double> psd;             // summed periodograms
@@ -124,7 +125,7 @@ struct WidthDetector::Impl {
         while (nf < 32768 && r / nf > 70.0) nf <<= 1;
         win.resize((size_t)nf);
         for (int i = 0; i < nf; i++) win[(size_t)i] = (float)(0.5 - 0.5 * std::cos(2 * kPi * i / nf));
-        for (int c = 0; c < 3; c++) st[c].init(kClassRate[c], r);
+        for (int c = 0; c < kClasses; c++) st[c].init(kClassRate[c], r);
         reset();
     }
     void reset() {
@@ -189,14 +190,14 @@ struct WidthDetector::Impl {
     void estimate() {
         WidthResult r;
         r.seq = res.seq + 1;
-        for (int c = 0; c < 3; c++) {
+        for (int c = 0; c < kClasses; c++) {
             r.cpScore[c] = st[c].on ? st[c].score() : 0.f;
             r.classFound[c] = r.cpScore[c] >= kCpThreshold;
             st[c].clearFold();
         }
         const std::vector<Run> rs = runs();
-        if (!rs.empty()) { r.widthHz = rs[0].hi - rs[0].lo; r.centreHz = 0.5 * (rs[0].hi + rs[0].lo); }
-        if (r.classFound[0] || r.classFound[1] || r.classFound[2]) {
+        if (!rs.empty()) { r.widthHz = rs[0].hi - rs[0].lo; r.centreHz = 0.5 * (rs[0].hi + rs[0].lo); r.fillsSpan = r.widthHz >= kFillsSpan * inRate; }
+        if (std::any_of(r.classFound, r.classFound + kClasses, [](bool b) { return b; })) {
             for (const Run& u : rs)
                 for (ProfileId id : WidthDetector::match(u.hi - u.lo, r.classFound, 8))
                     if (std::find(r.candidates.begin(), r.candidates.end(), id) == r.candidates.end()) r.candidates.push_back(id);
@@ -226,9 +227,13 @@ void WidthDetector::feed(const cf32* iq, size_t n) {
     if (m.sinceEst >= kWindowSeconds) { m.sinceEst = 0; m.estimate(); }
 }
 
-int WidthDetector::classOf(int sampleRate) { return sampleRate >= 192000 ? 2 : sampleRate >= 96000 ? 1 : 0; }
+int WidthDetector::classOf(int sampleRate) {
+    int c = 0;
+    while (c < kClasses - 1 && kClassRate[c] < sampleRate) c++;
+    return c;
+}
 
-std::vector<ProfileId> WidthDetector::match(double widthHz, const bool classFound[3], size_t maxCount) {
+std::vector<ProfileId> WidthDetector::match(double widthHz, const bool classFound[kClasses], size_t maxCount) {
     struct C { ProfileId id; double d; };
     std::vector<C> c;
     if (!(widthHz > 0)) return {};   // no width measured: no candidate

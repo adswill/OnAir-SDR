@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// onair-kaal multi-station UI logic: card order, text ellipsis, decode-box hit-testing, the card grid, and the multi-station settings round trip.
+// onair-kaal multi-station UI logic: card order, text ellipsis, decode-box hit-testing, the card grid.
 // Pure logic: no GUI.
 #include "settings.h"
 #include "stations_ui.h"
@@ -57,19 +57,5 @@ int main() {
         CHECK(stripHeight(8, 300.f, 200.f) == 200.f, "capped");
         CHECK(freqText(144.8e6) == "144.800 MHz", "freq text");
     }
-    {   // settings: defaults, clamping, round trip
-        kaalapp::Settings s;
-        CHECK(s.multi.multi && s.multi.multiAuto && s.multi.multiMax == 8 && !s.multi.multiMonitorAll && s.multi.lastCallsign.empty(), "defaults");
-        s.multi.multiAuto = false; s.multi.multiMax = 3; s.multi.multiRateMsps = 2.048; s.multi.multiMonitorAll = true; s.multi.lastCallsign = "ly2abc";
-        const kaalapp::Settings t = kaalapp::Settings::parse(s.text());
-        CHECK(!t.multi.multiAuto && t.multi.multiMax == 3 && t.multi.multiRateMsps == 2.048 && t.multi.multiMonitorAll && t.multi.lastCallsign == "ly2abc", "round trip");
-        CHECK(!t.multi.useMulti(), "auto off means the single decoder");
-        kaalapp::Settings b;
-        b.multi.multiMax = 99; b.multi.multiRateMsps = 50; b.multi.lastCallsign = std::string(80, 'x');
-        b.sanitize();
-        CHECK(b.multi.multiMax == 8 && b.multi.multiRateMsps == 2.4 && b.multi.lastCallsign.size() == 32, "clamped");
-        const kaalapp::Settings old = kaalapp::Settings::parse("callsign=ly2abc\n");   // a file from before the multi receiver: defaults
-        CHECK(old.multi.useMulti() && old.multi.multiMax == 8, "old file");
-    }
-    return testSummary("kaalapp_multi_ui");
+    return testSummary("kaalapp_stations_ui");
 }

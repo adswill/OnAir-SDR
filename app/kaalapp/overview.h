@@ -6,7 +6,7 @@
 // holds the pure parts (rows from the receiver's views), overview_ui.cpp draws them. English only.
 #pragma once
 #include "auto_rx.h"
-#include "multi_rx.h"
+#include "station_view.h"
 #include <string>
 #include <vector>
 

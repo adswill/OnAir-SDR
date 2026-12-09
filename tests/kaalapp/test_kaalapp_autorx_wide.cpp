@@ -173,7 +173,9 @@ int main(int argc, char** argv) {
 
     // the pure matching: width and class
     {
-        const bool all[3] = {true, true, true}, only48[3] = {true, false, false}, none[3] = {false, false, false};
+        const bool all[6] = {true, true, true, true, true, true}, only48[6] = {true, false, false, false, false, false}, none[6] = {};
+        CHECK(kaalapp::WidthDetector::classOf(48000) == 0 && kaalapp::WidthDetector::classOf(96000) == 1 && kaalapp::WidthDetector::classOf(192000) == 2 &&
+              kaalapp::WidthDetector::classOf(384000) == 3 && kaalapp::WidthDetector::classOf(768000) == 4 && kaalapp::WidthDetector::classOf(1536000) == 5, "the six sample-rate classes");
         const auto m = kaalapp::WidthDetector::match(ps.widthHz(), all);
         CHECK(!m.empty() && m.front() == strong, "match by the exact width finds the strong variant first");
         CHECK(kaalapp::WidthDetector::match(ps.widthHz(), none).empty(), "no class found, no candidate");

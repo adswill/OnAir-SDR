@@ -37,7 +37,6 @@ dect2::TxNetConfig LinkConfig::net() const {
 }
 
 void Settings::sanitize() {
-    multi.sanitize();
     TxSettings& t = tx;
     t.callsign = cut(flat(t.callsign), 9);
     t.grid = cut(flat(t.grid), 6);
@@ -89,7 +88,6 @@ std::string Settings::text() const {
         for (size_t k = 0; k < sc.tracks.size(); k++) o << p << "t" << k << "=" << flat(sc.tracks[k]) << "\n";
     }
     std::string out = o.str();
-    multi.appendText(out);
     return out;
 }
 
@@ -136,7 +134,6 @@ Settings Settings::parse(const std::string& src) {
             if (it != kv.end() && !it->second.empty()) sc.tracks.push_back(it->second);
         }
     }
-    s.multi.parse(kv);
     s.sanitize();
     return s;
 }

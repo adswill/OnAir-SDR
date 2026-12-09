@@ -3,7 +3,7 @@
 
 // The "On air" panel of the Receive tab of onair-kaal: picture, station, now playing, quality, signal, volume, mute, record. English only.
 #pragma once
-#include "multi_rx.h"
+#include "station_view.h"
 #include <vector>
 
 namespace gfx { struct Backend; }

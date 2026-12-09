@@ -11,7 +11,7 @@
 #include "kaalm_rx_ui.h"
 #include "rx_view.h"
 #include "perf_timers.h"
-#include "multi_rx.h"
+#include "station_view.h"
 #include "overview_ui.h"
 #include "shared_audio.h"
 #include "../ui/freq_digits.h"
