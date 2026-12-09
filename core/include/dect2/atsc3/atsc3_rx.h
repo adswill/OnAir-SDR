@@ -79,7 +79,7 @@ private:
     std::condition_variable cv_, cvSpace_;
     std::deque<std::vector<cf32>> q_;
     size_t queued_ = 0;
-    std::atomic<bool> stop_{false}, blocking_{false}, paced_{true}, guideOnly_{false}, decodeAll_{false};
+    std::atomic<bool> stop_{false}, blocking_{false}, paced_{false}, guideOnly_{false}, decodeAll_{false};
     double queueSeconds_ = kQueueSeconds;
     size_t lostPending_ = 0;           // samples dropped from the queue that the synchroniser has not been told about yet (under mu_)
     std::thread worker_, pump_;
