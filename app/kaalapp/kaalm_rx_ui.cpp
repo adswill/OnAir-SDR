@@ -132,6 +132,7 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     ImGui::BeginChild("##onair", ImVec2(0, 0), ImGuiChildFlags_Borders);
     if (v.kind == AutoKind::Searching) {
         ImGui::TextDisabled("Searching...");
+        if (!v.searchNote.empty()) ImGui::TextDisabled("%s", v.searchNote.c_str());
         ImGui::TextDisabled("Tune to a station. The receiver finds out by itself what is on air.");
         ImGui::EndChild();
         return;
