@@ -58,6 +58,7 @@ public:
     const char* name() const override { return "KAAL-M"; }
     void configure(double inputRateHz) override;
     void reset() override;
+    void retuned(double deltaHz) override;      // thread safe: applied at the next feed()
     void feed(const dect2::cf32* iq, size_t n) override;
     bool status(dect2::KaalDecoderStatus& out) override;
     std::vector<dect2::KaalSlotInfo> slots() const override;
@@ -69,10 +70,18 @@ public:
     void setAudioTap(std::function<void(const int16_t*, size_t)> cb) override;
 
     void setProfile(dect2::kaalm::ProfileId id);   // takes effect at the next feed()
+    // Stream time (seconds of IQ fed since the last reset) at which the first audio / the first audible audio (peak above 2 %) reached the output;
+    // -1 until then. The output is the sound device, or nothing when silent (tests): the time is the same.
+    double firstAudioSec() const;
+    double firstAudibleSec() const;
+    double lastAudibleSec() const;
+    double streamSec() const;
+    void setActive(bool a);                        // an inactive receiver decodes but its audio is not delivered
     // Recording of the selected slot's decoded audio to <dir>/kaalm-YYYYMMDD-HHMMSS.wav (16-bit, 48 kHz); the file is closed by stop or the destructor.
     void setRecordDir(const std::string& dir);
     void setRecording(bool on);
     KaalmRxView view() const;
+    bool streamLocked() const;           // the frame sync is up (a good superframe may still be missing)
     bool lockInfo(float& snrDb) const;   // cheap: locked now, and the SNR (no picture copies)
 
 private:

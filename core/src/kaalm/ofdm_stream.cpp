@@ -10,8 +10,14 @@ namespace dect2::kaalm {
 OfdmStream::OfdmStream(const OfdmConfig& c) : rx_(c) {}
 
 void OfdmStream::reset() {
-    buf_.clear(); base_ = 0; locked_ = false; nextStart_ = 0; cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; out_.clear();
+    buf_.clear(); base_ = 0; locked_ = false; nextStart_ = 0; cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; out_.clear();
     st_ = OfdmStreamStatus();
+}
+
+void OfdmStream::retuned(double deltaHz, bool hard) {
+    if (hard) { reset(); return; }
+    cfo_ -= deltaHz;
+    st_.cfoHz = cfo_;
 }
 
 void OfdmStream::feed(const float* x, size_t n) {
@@ -44,14 +50,17 @@ void OfdmStream::process() {
     const long long margin = 2LL * P;   // context around a frame for the analytic signal edges and the timing slack
     for (;;) {
         if (!locked_) {
-            const size_t win = (size_t)(2 * F + 3 * P);
-            if (buf_.size() < win || buf_.size() < searchedAt_ + (size_t)F / 2) break;
+            // Sliding search: every F/12 samples try the newest frame's worth of data (the preamble and a few symbols after it are enough, the rest of
+            // the frame may still be arriving), so the lock comes as soon as the first preamble has passed instead of after a 2.5 frame window.
+            const size_t win = (size_t)(F + 3 * P), step = (size_t)std::max(2 * P, F / 12);
+            if (buf_.size() < (size_t)(4 * P) || buf_.size() < searchedAt_ + step) break;
             trim(win);
             const std::vector<cf> z = analyticSignal(buf_.data(), buf_.size());
             st_.searches++;
             const OfdmAcq a = rx_.acquire(z);
             if (!a.found) { searchedAt_ = buf_.size(); break; }
             locked_ = true;
+            tentative_ = true;
             nextStart_ = (double)(base_ + (uint64_t)a.frameStart);
             cfo_ = a.cfoHz;
             drift_ = 0;
@@ -84,9 +93,10 @@ void OfdmStream::process() {
         } else {
             nextStart_ += F + drift_;
             std::fill(of.frame.llr.begin(), of.frame.llr.end(), 0.f);   // an unlocked frame carries no information
-            if (++bad_ >= maxBad) { locked_ = false; searchedAt_ = 0; }
+            if (++bad_ >= maxBad || tentative_) { locked_ = false; searchedAt_ = tentative_ ? buf_.size() : 0; }   // a lock found in a partial window is dropped at once when its first frame fails
             st_.badFrames++;
         }
+        tentative_ = false;
         st_.locked = locked_;
         st_.cfoHz = cfo_;
         st_.driftPpm = drift_ / (double)F * 1e6;
@@ -96,7 +106,7 @@ void OfdmStream::process() {
             if (keepFrom > (long long)base_) trim(buf_.size() - (size_t)std::min<long long>(keepFrom - (long long)base_, (long long)buf_.size()));
         }
     }
-    if (!locked_) trim((size_t)(2 * F + 3 * P) + (size_t)F);
+    if (!locked_) trim((size_t)(F + 3 * P) + (size_t)std::max(2 * P, F / 12));
 }
 
 }  // namespace dect2::kaalm

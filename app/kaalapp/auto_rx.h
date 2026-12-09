@@ -20,6 +20,7 @@ struct AutoView {
     AutoKind kind = AutoKind::Searching;
     std::string profileText;            // for a tooltip only
     std::string stationName, callsign, nowPlaying, bio, country, language;
+    std::string status;                 // while nothing is picked: "Searching..." / "Found signal, syncing..."; picked but silent yet: "Locked, buffering..."
     std::string quality;                // "Mono" / "Stereo" / "Full quality" (music), "Voice and data"
     float snrDb = 0, signal = 0;        // signal 0..1 for the bar
     uint64_t concealed = 0;
@@ -41,6 +42,7 @@ public:
     const char* name() const override { return "KAAL"; }
     void configure(double inputRateHz) override;
     void reset() override;
+    void retuned(double deltaHz) override;
     void feed(const dect2::cf32* iq, size_t n) override;
     bool status(dect2::KaalDecoderStatus& out) override;
     std::vector<dect2::KaalSlotInfo> slots() const override;
@@ -53,6 +55,10 @@ public:
     void setRecordDir(const std::string& dir);
     void setRecording(bool on);
     AutoView view() const;
+    // Stream time (seconds of IQ since the last reset) of the first audio / first audible audio the picked receiver delivered; -1 until then.
+    double firstAudioSec() const;
+    double firstAudibleSec() const;
+    double lastAudibleSec() const;
 
     // The switching rule (pure). Index 0 is the voice decoder, 1.. the music receivers; active -1 is none. Returns the index to use now.
     struct Cand { bool locked = false; float snr = 0; double lockedFor = 0; };

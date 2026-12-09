@@ -142,7 +142,7 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     ImGui::BeginChild("##onair", ImVec2(0, 0), ImGuiChildFlags_Borders);
     ImDrawList* dl = ImGui::GetWindowDrawList();   // the child's own list
     if (v.kind == AutoKind::Searching) {
-        ImGui::TextDisabled("Searching...");
+        ImGui::TextDisabled("%s", v.status.empty() ? "Searching..." : v.status.c_str());
         if (!v.searchNote.empty()) ImGui::TextDisabled("%s", v.searchNote.c_str());
         ImGui::TextDisabled("Tune to a station. The receiver finds out by itself what is on air.");
         ImGui::EndChild();
@@ -216,6 +216,7 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
         ImGui::SameLine(0, 12);
         ImGui::TextDisabled("%s", (v.country + (v.country.empty() || v.language.empty() ? "" : " / ") + v.language).c_str());
     }
+    if (!v.status.empty()) ImGui::TextDisabled("%s", v.status.c_str());
     ImGui::TextDisabled("Now playing:");
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + colW);
     if (big) ImGui::PushFont(big, 20.f);

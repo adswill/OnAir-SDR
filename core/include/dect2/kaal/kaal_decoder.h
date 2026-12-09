@@ -39,6 +39,7 @@ public:
     virtual const char* name() const = 0;
     virtual void configure(double inputRateHz) = 0;
     virtual void reset() = 0;
+    virtual void retuned(double /*deltaHz*/) {}                    // the radio's centre moved by deltaHz (the IQ stream goes on): the signal moved by -deltaHz in the box
     virtual void feed(const cf32* iq, size_t n) = 0;
     virtual bool status(KaalDecoderStatus& out) = 0;                 // false: nothing new since the last call
     virtual std::vector<KaalSlotInfo> slots() const = 0;
