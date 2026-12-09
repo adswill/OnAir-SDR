@@ -6,6 +6,7 @@
 #include "dect2/atsc3/atsc3_bicm.h"
 #include "dect2/common/stable_random.h"
 #include "dect2/common/stage_prof.h"
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -18,7 +19,45 @@ using namespace dect2::atsc3;
 static int fails = 0;
 #define CHECK(c, m) do { if (!(c)) { printf("FAIL: %s\n", m); fails++; } } while (0)
 
+namespace dect2 { namespace atsc3 {
+struct BicmProbe {
+    static std::vector<float> llrs(const Bicm& b, const std::vector<cf32>& cells, float nv) { std::vector<float> v; b.llrs(cells.data(), nv, v); return v; }
+};
+} }
+
+// The soft demapper (which folds the cell into one quadrant for the 2D constellations) against a search over every point.
+static void demapperAgainstFullSearch() {
+    std::mt19937 rng(5);
+    dect2::normal_distribution<float> g(0.f, 1.f);
+    for (int eta : {2, 4, 6, 8}) {
+        BicmConfig c; c.nInner = 16200; c.rate15 = 8; c.bitsPerCell = eta;
+        Bicm bicm(c);
+        if (!bicm.ok()) { CHECK(false, "demapper: configuration exists"); continue; }
+        std::vector<cf32> cells(16200 / eta);
+        for (auto& v : cells) v = cf32{g(rng), g(rng)} * 0.8f;
+        const float nv = 0.4f;
+        const auto got = BicmProbe::llrs(bicm, cells, nv);
+        const auto& pts = bicm.constellation();
+        const auto& perm = bicm.bitPermutation();
+        double worst = 0;
+        for (size_t s = 0; s < cells.size(); s++)
+            for (int k = 0; k < eta; k++) {
+                float best[2] = {1e30f, 1e30f};
+                for (size_t i = 0; i < pts.size(); i++) {
+                    float& b = best[(i >> (eta - 1 - k)) & 1];
+                    b = std::min(b, std::norm(cells[s] - pts[i]));
+                }
+                const float want = std::min(20.f, std::max(-20.f, (best[1] - best[0]) / nv));
+                worst = std::max(worst, (double)std::fabs(want - got[(size_t)perm[s * eta + k]]));
+            }
+        char m[100];
+        snprintf(m, sizeof m, "demapper equals the full search, %d bits per cell (worst difference %g)", eta, worst);
+        CHECK(worst < 1e-3, m);
+    }
+}
+
 int main() {
+    demapperAgainstFullSearch();
     // the examples of A/322 6.2.3.1: 256QAM, 64800 bits, Type A
     auto a = blockInterleaverMap(64800, 8, 0);
     CHECK(a[0] == 0 && a[1] == 7920 && a[2] == 15840 && a[7] == 55440 && a[8] == 1 && a[9] == 7921, "type A, first output bits");
