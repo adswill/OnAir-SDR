@@ -2877,3 +2877,7 @@ Drivers for the Hermes Lite 2 (including Red Pitaya) and HydraSDR written anew w
 ## 2026-12-09: DMR location, telemetry and link code
 
 DMR LRRP, NMEA, telemetry and link handling written anew with their tests; tests pass on Linux.
+
+## 2026-12-09: plot, label and waterfall drawing
+
+Plot drawing, automatic labelling and the first part of the spectrum plots written anew; tests pass on Linux.
