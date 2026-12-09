@@ -14,7 +14,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <chrono>
+#include <memory>
+#include <mutex>
 #include <random>
+#include <thread>
 #include <vector>
 
 using namespace dect2;
@@ -90,6 +94,72 @@ static Result run(ProfileId id, double snrDb) {
     return r;
 }
 
+
+// The real transmit path: KaalmTxController (generator at the profile rate, resampled to the 250 kHz link) into a capturing sink, then the AutoReceiver.
+namespace {
+class SineSrc : public kaalapp::IAudioSource {
+public:
+    SineSrc(double hz, int ch) : hz_(hz), ch_(ch) {}
+    size_t read(float* x, size_t frames) override {
+        for (size_t i = 0; i < frames; i++, n_++)
+            for (int c = 0; c < ch_; c++) x[i * ch_ + c] = (float)(0.3 * std::sin(2 * M_PI * hz_ * (double)n_ / 48000) + 0.1 * std::sin(2 * M_PI * 3.1 * hz_ * (double)n_ / 48000));
+        return frames;
+    }
+    int sampleRate() const override { return 48000; }
+    int channels() const override { return ch_; }
+private:
+    double hz_; int ch_; uint64_t n_ = 0;
+};
+struct Capture { double rate = 0; std::vector<cf32> iq; };   // outlives the sink, which the controller destroys when it finishes
+class CaptureSink : public TxSink {
+public:
+    explicit CaptureSink(std::shared_ptr<Capture> c) : c_(std::move(c)) {}
+    bool open(const TxTune& t, std::string&) override { c_->rate = t.sampleRate; return true; }
+    bool write(const cf32* x, size_t n, std::string&) override { c_->iq.insert(c_->iq.end(), x, x + n); return true; }
+    void close() override {}
+    double sampleRate() const override { return c_->rate; }
+    bool realtime() const override { return false; }
+private:
+    std::shared_ptr<Capture> c_;
+};
+}  // namespace
+
+static void txPath(ProfileId id, const char* n) {
+    auto cs = std::make_shared<Capture>();
+    kaalapp::KaalmTxConfig c;
+    c.profile = id;
+    c.slot[0].source = std::make_shared<SineSrc>(440, 2);
+    c.slot[0].name = "Alpha FM"; c.slot[0].callsign = "ALPHA";
+    c.meta.stationName = "Alpha FM"; c.meta.callsign = "ALPHA"; c.meta.nowPlaying = "Test tone";
+    c.seconds = 38.4; c.segmentSuperframes = 4; c.sampleRateHz = 250000;   // four whole segments
+    c.sinkFactory = [cs] { return std::unique_ptr<TxSink>(new CaptureSink(cs)); };
+    kaalapp::KaalmTxController ctl;
+    std::string err;
+    CHECK(ctl.start(c, err), "%s: %s", n, err.c_str());
+    for (int i = 0; i < 6000 && ctl.running(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    CHECK(!ctl.running() && !cs->iq.empty() && ctl.lastError().empty(), "%s: transmit did not finish (%s)", n, ctl.lastError().c_str());
+    if (cs->iq.empty()) return;
+    double pw = 0, pk = 0;
+    for (auto& v : cs->iq) { pw += std::norm(v); pk = std::max(pk, (double)std::abs(v)); }
+    printf("tx path %s: rms %.4f peak %.3f\n", n, std::sqrt(pw / (double)cs->iq.size()), pk);
+    std::mt19937 rng(3);
+    std::normal_distribution<float> nd(0, 0.002f);
+    double ph = 0;   // the tuner is a little off the carrier: 1.2 kHz
+    for (auto& v : cs->iq) { v = v * cf32((float)std::cos(ph), (float)std::sin(ph)) + cf32(nd(rng), nd(rng)); ph += 2 * M_PI * 1200.0 / cs->rate; }   // a clean link (about 40 dB)
+    kaalapp::AutoReceiver rx;
+    rx.setSilent(true);
+    rx.configure(cs->rate);
+    double firstLock = -1, lastLock = -1;
+    for (size_t o = 0; o < cs->iq.size(); o += 16384) {
+        rx.feed(cs->iq.data() + o, std::min<size_t>(16384, cs->iq.size() - o));
+        if (rx.view().kind == kaalapp::AutoKind::Music) { const double t = (double)o / cs->rate; if (firstLock < 0) firstLock = t; lastLock = t; }
+    }
+    printf("tx path %s: music from %.1f s to %.1f s\n", n, firstLock, lastLock);
+    const kaalapp::AutoView v = rx.view();
+    printf("tx path %s: %zu samples at %.0f Hz, kind %d, snr %.1f, quality '%s', level %.3f, profile '%s'\n", n, cs->iq.size(), cs->rate, (int)v.kind, (double)v.snrDb, v.quality.c_str(), (double)v.level, v.profileText.c_str());
+    CHECK(v.kind == kaalapp::AutoKind::Music && v.level > 0.001f && v.quality == "Full quality", "%s: tx path: kind %d quality '%s' level %.4f", n, (int)v.kind, v.quality.c_str(), (double)v.level);
+}
+
 static double needFor(ProfileId id) { return kaalapp::kaalmNeedDb(profileById(id)); }
 
 int main(int argc, char** argv) {
@@ -143,6 +213,7 @@ int main(int argc, char** argv) {
         CHECK(r.variants >= 1 && r.variants <= 5, "%s: %d variant receivers running (the whole list must not run)", n, r.variants);
         CHECK(r.profile.find("96 kHz rate") != std::string::npos && r.profile.find("kHz wide") != std::string::npos, "%s: profile text '%s'", n, r.profile.c_str());
     }
+    if (!explore) { txPath(strong, "72 strong"); txPath(weak, "72 weak"); }
     if (g_fail) { printf("kaalapp_autorx_wide: %d FAILED\n", g_fail); return 1; }
     printf("kaalapp_autorx_wide: ok\n");
     return 0;

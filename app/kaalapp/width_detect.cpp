@@ -12,6 +12,7 @@ using dect2::cf32;
 using dect2::kaalm::ProfileId;
 
 namespace {
+constexpr double kBandEdgeDb = 6.0;
 constexpr double kPi = 3.14159265358979323846;
 constexpr int kClassRate[3] = {48000, 96000, 192000};
 constexpr double kWindowSeconds = 0.5;       // one estimate per half second
@@ -165,7 +166,8 @@ struct WidthDetector::Impl {
         std::sort(sorted.begin(), sorted.end());
         const double floorDb = sorted[(size_t)(0.15 * nf)];
         if (sorted.back() - floorDb < kMinPeakDb) return out;
-        const double thr = floorDb + kEdgeDb;
+        // the edge is also taken a fixed step below the in-band level: on a strong signal the skirts stay above floor + kEdgeDb far outside the channel
+        const double thr = std::max(floorDb + kEdgeDb, sorted.back() - kBandEdgeDb);
         const int gap = std::max(1, (int)std::lround(1500.0 / bin));   // holes up to 1.5 kHz stay inside one signal
         int k = 0;
         while (k < nf) {
