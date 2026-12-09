@@ -16,4 +16,11 @@ float overviewHeight(size_t rows, float availW, float maxH);
 // The list in its own scrolling box, height tall. The playing channel is highlighted; the click is returned.
 Pick drawOverview(const std::vector<Row>& rows, float height);
 
+// The services list: one card per row with its name, what is playing, the progress bar and the whole guide, shown without any click; the card of the
+// channel you hear is highlighted and a click returns the pick. Rows of other stations go under "Other stations found". Draws inside the current
+// window (the caller gives it a scrolling child).
+Pick drawServices(const std::vector<Row>& rows);
+// Height of one card (for tests and layout): the number of lines it needs.
+float cardHeight(const Row& r);
+
 }  // namespace kaalapp::overview

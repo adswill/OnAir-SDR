@@ -74,8 +74,7 @@ std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz) {
         if ((p.variant == SignalVariant::Strong) != strong) continue;
         KaalmRow r;
         r.id = id; r.kbps = p.netKbps; r.stations = p.slots; r.strong = strong;
-        r.ok = p.available;
-        if (!p.available) r.reason = p.unavailableReason;
+        r.ok = true;
         r.widthHz = p.widthHz();
         r.needDb = p.baseThresholdDb;
         if (linkRateHz > 0 && r.ok && linkRateHz < (double)p.sampleRate) {

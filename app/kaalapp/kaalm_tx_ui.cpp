@@ -87,10 +87,6 @@ void startMusic(AppState& s, Panel& P) {
     P.msg.clear();
     if (P.src[0] == 0 && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs to station A first."; return; }
     KaalmTxConfig c;
-    if (kaalmIsVariant(k.profile)) {
-        const auto& pr = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
-        if (!pr.available) { P.msg = std::string(pr.name) + ": " + pr.unavailableReason; return; }
-    }
     c.profile = (dect2::kaalm::ProfileId)k.profile;
     const int stations = k.stations;
     for (int i = 0; i < stations && P.msg.empty(); i++) {
@@ -182,35 +178,23 @@ void drawKaalmTx(AppState& s) {
         if (ImGui::BeginChild("##rates", ImVec2(0, rowH * 7.f + 12.f), true)) {
             for (const KaalmRow& r : rows) {
                 ImGui::PushID((int)r.id);
-                ImGui::BeginDisabled(!r.ok);
-                const bool grey = !r.linkReason.empty();   // the link is too slow for it: greyed, still selectable (warn only)
-                if (grey) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-                if (ImGui::Selectable(r.text.c_str(), k.profile == (int)r.id)) k.profile = (int)r.id;
-                if (grey) ImGui::PopStyleColor();
-                ImGui::EndDisabled();
-                if (!r.ok) { ImGui::SameLine(); ImGui::TextColored(kWarn, "- %s", r.reason.c_str()); }
-                else if (grey) { ImGui::SameLine(); ImGui::TextColored(kWarn, "- %s", r.linkReason.c_str()); }
+                if (ImGui::Selectable(r.text.c_str(), k.profile == (int)r.id)) k.profile = (int)r.id;   // every row is selectable; a link that is too slow is only mentioned in the line below
                 ImGui::PopID();
             }
         }
         ImGui::EndChild();
         ImGui::EndDisabled();
-        if (kaalmIsVariant(k.profile)) {
-            const auto& cur = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
-            if (!cur.available) ImGui::TextColored(kWarn, "%s is not possible: %s. Pick another rate or fewer stations.", cur.name, cur.unavailableReason);
-        }
     }
 
     // B. Occupied width, Start / Stop and the status
     if (kaalmIsVariant(k.profile)) {
         const auto& cur = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
         const double carries = kaalmLinkCarriesHz(s.settings.link.sampleRateHz);
-        if (cur.available) {
-            ImGui::Text("Occupies %s kHz - link carries up to %s kHz", kHzText(cur.widthHz()).c_str(), kHzText(carries).c_str());
-            const std::string msg = k.toWav ? std::string() : kaalmLinkMessage(cur, s.settings.link.sampleRateHz);
-            if (!msg.empty()) ImGui::TextColored(kWarn, "%s", msg.c_str());
-        }
+        ImGui::Text("Occupies %s kHz - link carries up to %s kHz", kHzText(cur.widthHz()).c_str(), kHzText(carries).c_str());
+        const std::string msg = k.toWav ? std::string() : kaalmLinkMessage(cur, s.settings.link.sampleRateHz);
+        if (!msg.empty()) ImGui::TextColored(kWarn, "%s", msg.c_str());
     }
+    KAAL_PERF("tx C status");
     if (!run) {
         ImGui::BeginDisabled(s.tx.running());
         if (ImGui::Button("Start broadcasting", ImVec2(260, 46))) startMusic(s, P);

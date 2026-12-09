@@ -177,8 +177,19 @@ void drawRxPanel(kaalapp::AppState& a) {
     const dect2::KaalDecoderStatus& s = r.last;
     const int stIdx = !on || s.state < 0 || s.state > 2 ? 0 : s.state;
 
-    // the whole panel scrolls when the window is too low for the spectrum, the stations strip and the lists
+    // the whole page scrolls when the window is too low; wide: radio, spectrum and the chosen service on the left, every service on the right
     ImGui::BeginChild("##rxpanel", ImVec2(0, 0), false);
+    const std::vector<kaalapp::overview::Row> rows = kaalapp::overview::buildRows(kaalapp::overview::groupsFor(r.view, r.stations), kaalapp::overview::kMaxServices);
+    auto applyPick = [&](int slot, int stationId) {   // a channel was clicked: its station first (multi receiver), then its slot
+        const bool otherStation = r.multi && stationId >= 0 && stationId != r.multi->selectedId();
+        if (otherStation) r.multi->selectStation(stationId);
+        if (on && (otherStation || slot != r.view.selected)) r.in.decoder().setPlaySlot(slot);
+        else if (!on && (stationId < 0 || stationId == 1) && slot != r.view.selected) { if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) d->setPlaySlot(slot); }
+    };
+    static float leftFrac = 0.58f;   // the splitter moves it
+    const float pageW = ImGui::GetContentRegionAvail().x;
+    const bool twoCols = pageW >= 1000.f;
+    auto left = [&]() {
     // connection row: host, port, connect, status dot
     ImGui::BeginDisabled(on);
     ImGui::SetNextItemWidth(150);
@@ -353,13 +364,12 @@ void drawRxPanel(kaalapp::AppState& a) {
         }
     }
 
-    // spectrum + waterfall: most of the height; the lower part keeps room for the stations strip, the status strip and the lists
-    const std::vector<kaalapp::overview::Row> rows = kaalapp::overview::buildRows(kaalapp::overview::groupsFor(r.view, r.stations));
-    const float ovW = ImGui::GetContentRegionAvail().x - 16.f;
-    const float ovH = rows.empty() ? 0.f : kaalapp::overview::overviewHeight(std::min<size_t>(rows.size(), 4), ovW, 1e9f);   // room kept under the spectrum for the channel list
+    // spectrum + waterfall, then one line of status; the chosen service sits under them
+    const float ovH = 0.f;
     const bool strip = r.multi && r.stations.size() > 1;
     const float stripH = strip ? stationsui::stripHeight((int)r.stations.size(), ImGui::GetContentRegionAvail().x, stationsui::kCardH + 2.f * stationsui::kGap) : 0.f;
-    { KAAL_PERF("rx spectrum+waterfall"); spectrumAndWaterfall(r, a, std::max(rows.empty() ? 130.f : 100.f, ImGui::GetContentRegionAvail().y - 250.f - ovH - (strip ? stripH + 4.f : 0.f))); }
+    { KAAL_PERF("rx spectrum+waterfall"); spectrumAndWaterfall(r, a, std::max(150.f, ImGui::GetContentRegionAvail().y - 400.f - ovH - (strip ? stripH + 4.f : 0.f))); }
+    kaalapp::drawSignalLine(r.view, on);
     if (strip) {
         KAAL_PERF("rx station strip");
         const stationsui::StripOut so = stationsui::drawStrip(r.stations, r.multi, r.backend, stripH);
@@ -381,12 +391,32 @@ void drawRxPanel(kaalapp::AppState& a) {
         if (on && oo.volumeChanged) r.in.decoder().setVolume(r.volume);
         if (on && oo.mutedChanged) r.in.decoder().setMuted(r.muted);
         if (on && oo.recordChanged) { if (r.multi) r.multi->setRecording(r.record); else if (r.autoRx) r.autoRx->setRecording(r.record); }
-        if (oo.pickStation >= 0) {   // a channel of the overview: its station first (multi receiver), then its slot
-            const bool otherStation = r.multi && oo.pickStationId >= 0 && oo.pickStationId != r.multi->selectedId();
-            if (otherStation) r.multi->selectStation(oo.pickStationId);
-            if (on && (otherStation || oo.pickStation != r.view.selected)) r.in.decoder().setPlaySlot(oo.pickStation);
-            else if (!on && (oo.pickStationId < 0 || oo.pickStationId == 1) && oo.pickStation != r.view.selected) { if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) d->setPlaySlot(oo.pickStation); }
-        }
+        if (oo.pickStation >= 0) applyPick(oo.pickStation, oo.pickStationId);
+    }
+    };
+    auto services = [&](float h) {   // every service of the signal with its guide, no clicks needed
+        ImGui::BeginChild("##services", ImVec2(0, h), ImGuiChildFlags_Borders);
+        { ImFont* big = kaalapp::bigFont(); if (big) ImGui::PushFont(big, 20.f); ImGui::TextUnformatted("Services on this signal"); if (big) ImGui::PopFont(); }
+        ImGui::TextDisabled("%zu service%s - click one to listen to it", rows.size(), rows.size() == 1 ? "" : "s");
+        const kaalapp::overview::Pick pk = kaalapp::overview::drawServices(rows);
+        if (pk.clicked) applyPick(pk.slot, pk.stationId);
+        ImGui::EndChild();
+    };
+    if (twoCols) {
+        const float h = ImGui::GetContentRegionAvail().y, sp = ImGui::GetStyle().ItemSpacing.x;
+        const float lw = std::floor((pageW - 8.f - 2.f * sp) * leftFrac);
+        ImGui::BeginChild("##rxleft", ImVec2(lw, h), false);
+        left();
+        ImGui::EndChild();
+        ImGui::SameLine();
+        ImGui::InvisibleButton("##rxsplit", ImVec2(8.f, h));   // drag to give one side more room
+        if (ImGui::IsItemActive()) leftFrac = std::min(0.75f, std::max(0.40f, leftFrac + ImGui::GetIO().MouseDelta.x / pageW));
+        if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+        ImGui::SameLine();
+        services(h);
+    } else {   // a narrow window: the services under the rest
+        left();
+        services(520.f);
     }
     ImGui::EndChild();
 }

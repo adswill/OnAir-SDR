@@ -126,6 +126,14 @@ int main() {
         std::vector<ov::Group> many(1);
         for (int i = 0; i < 12; i++) many[0].tabs.push_back(tab("X", "", "n", false, 0, 0, nullptr));
         CHECK(ov::buildRows(many).size() == ov::kMaxRows, "capped at %zu", ov::kMaxRows);
+        {   // the services list: every card carries the whole guide, other stations are marked, up to 16 rows
+            CHECK(r2.size() == 3 && !r2[0].other && !r2[1].other && r2[2].other, "other-station flag");
+            CHECK(!r2.empty() && !r2[0].upcoming.empty() && r2[0].upcoming.size() >= 1, "row keeps the up-next list");
+            std::vector<ov::Group> sixteen(1);
+            sixteen[0].selected = true;
+            for (int i = 0; i < 20; i++) sixteen[0].tabs.push_back(tab("X", "", "n", false, 0, 0, nullptr));
+            CHECK(ov::buildRows(sixteen, ov::kMaxServices).size() == 16, "services list holds 16");
+        }
         CHECK(ov::clockText(3723) == "1:02:03" && ov::clockText(-4) == "0:00", "clock text");
     }
     if (g_fail) { printf("kaalapp_overview: %d FAILED\n", g_fail); return 1; }

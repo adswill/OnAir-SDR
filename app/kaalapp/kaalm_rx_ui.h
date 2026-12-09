@@ -20,6 +20,7 @@ void kaalmRxSetBackend(gfx::Backend* b);                 // for the picture text
 AutoReceiver* kaalmRxDemo();                             // with ONAIR_KAALM_DEMO set: a receiver fed with a synthetic broadcast (screenshots), else null
 std::vector<StationView> kaalmRxDemoStations();          // the demo as tuned stations: one signal, or two (four channels) with ONAIR_KAALM_DEMO=4; empty without the demo
 void setPicture(const unsigned char* rgba, int w, int h);   // the picture area (null: the placeholder)
+void drawSignalLine(const AutoView& v, bool on);        // one line under the spectrum: locked / searching, quality, "Needs about N dB, you have M dB"
 void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out);   // the "On air" panel (or "Searching...")
 
 }  // namespace kaalapp
