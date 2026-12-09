@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+#include "kaalm_tx.h"
+#include "dect2/audio/audioin.h"
+#include "dect2/dsp/resampler.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <ctime>
+
+namespace kaalapp {
+
+using dect2::kaalm::ProfileId;
+
+// ---- the file source ------------------------------------------------------------------------------------------------
+struct FileAudioSource::Impl { dect2::AudioIn in; };
+FileAudioSource::FileAudioSource() : p_(new Impl) {}
+FileAudioSource::~FileAudioSource() = default;
+bool FileAudioSource::open(const std::string& path, std::string& err) {
+    if (path.empty()) { err = "no audio file was chosen"; return false; }
+    return p_->in.start(dect2::AudioIn::File, 48000, path, 0, err);
+}
+double FileAudioSource::seconds() const { return p_->in.fileSeconds(); }
+size_t FileAudioSource::read(float* x, size_t frames) { return (size_t)p_->in.read(x, (int)frames); }
+
+// ---- the profile table (docs/KAAL-M.md section 8: base layer, AWGN) ---------------------------------------------------
+const std::vector<KaalmProfileInfo>& kaalmProfileInfos() {
+    using dect2::kaalm::profileById;
+    static const std::vector<KaalmProfileInfo> v = {
+        {ProfileId::Layered2x24, "2 x 24 kbit/s music, layered (default)", profileById(ProfileId::Layered2x24).channelHz(), 5, "two slots, three layers, pictures"},
+        {ProfileId::Strong2x32, "2 x 32 kbit/s music (strong signal)", profileById(ProfileId::Strong2x32).channelHz(), 7, "two slots, needs a clean channel"},
+        {ProfileId::Stereo1x72, "1 x 72 kbit/s stereo", profileById(ProfileId::Stereo1x72).channelHz(), 18.9, "one slot, single layer"},
+        {ProfileId::Narrow1x32, "1 x 32 kbit/s at 10 kHz", profileById(ProfileId::Narrow1x32).channelHz(), 7, "one slot, narrow channel"},
+        {ProfileId::Narrow1x16, "1 x 16 kbit/s at 5 kHz", profileById(ProfileId::Narrow1x16).channelHz(), 10, "one slot, very narrow channel"},
+        {ProfileId::Ssb1x6, "1 x 8 kbit/s data in an SSB channel", profileById(ProfileId::Ssb1x6).channelHz(), 5, "one slot, 2.7 kHz voice channel"},
+    };
+    return v;
+}
+const KaalmProfileInfo& kaalmProfileInfo(ProfileId id) {
+    for (const auto& i : kaalmProfileInfos()) if (i.id == id) return i;
+    return kaalmProfileInfos().front();
+}
+
+// ---- WAV writer (16-bit mono, streamed, header patched at the end) -----------------------------------------------------
+namespace {
+class WavWriter {
+public:
+    ~WavWriter() { close(); }
+    bool open(const std::string& path, int rate, std::string& err) {
+        f_ = fopen(path.c_str(), "wb");
+        if (!f_) { err = "cannot write " + path; return false; }
+        rate_ = rate;
+        header();
+        return true;
+    }
+    void write(const float* x, size_t n, float scale) {
+        std::vector<int16_t> b(n);
+        for (size_t i = 0; i < n; i++) b[i] = (int16_t)std::lrintf(std::max(-1.f, std::min(1.f, x[i] * scale)) * 32767.f);
+        fwrite(b.data(), 2, n, f_);
+        n_ += n;
+    }
+    void close() {
+        if (!f_) return;
+        fseek(f_, 0, SEEK_SET);
+        header();
+        fclose(f_);
+        f_ = nullptr;
+    }
+private:
+    void u32(uint32_t v) { for (int i = 0; i < 4; i++) fputc((int)((v >> (8 * i)) & 255), f_); }
+    void u16(uint16_t v) { fputc(v & 255, f_); fputc(v >> 8, f_); }
+    void header() {
+        fwrite("RIFF", 1, 4, f_); u32(36 + (uint32_t)(n_ * 2)); fwrite("WAVEfmt ", 1, 8, f_);
+        u32(16); u16(1); u16(1); u32((uint32_t)rate_); u32((uint32_t)rate_ * 2); u16(2); u16(16);
+        fwrite("data", 1, 4, f_); u32((uint32_t)(n_ * 2));
+    }
+    FILE* f_ = nullptr;
+    int rate_ = 48000;
+    size_t n_ = 0;
+};
+
+// a source's frames as `ch` channels at 48 kHz (linear interpolation when the source runs at another rate)
+std::vector<float> pull(IAudioSource& s, size_t frames48, int ch) {
+    const int sc = std::max(1, s.channels());
+    const double ratio = s.sampleRate() > 0 ? s.sampleRate() / 48000.0 : 1.0;
+    const size_t nIn = (size_t)std::ceil(frames48 * ratio) + 2;
+    std::vector<float> in(nIn * sc, 0.f);
+    s.read(in.data(), nIn);
+    std::vector<float> out(frames48 * ch);
+    for (size_t t = 0; t < frames48; t++) {
+        const double pos = t * ratio;
+        const size_t i0 = std::min(nIn - 2, (size_t)pos);
+        const float fr = (float)(pos - i0);
+        auto at = [&](size_t i, int c) { return in[i * sc + std::min(c, sc - 1)] * (1 - fr) + in[(i + 1) * sc + std::min(c, sc - 1)] * fr; };
+        if (ch == 1) {
+            float m = 0;
+            for (int c = 0; c < sc; c++) m += at(i0, c);
+            out[t] = m / sc;
+        } else {
+            for (int c = 0; c < ch; c++) out[t * ch + c] = at(i0, c);
+        }
+    }
+    return out;
+}
+}  // namespace
+
+// ---- the controller ----------------------------------------------------------------------------------------------------
+std::string KaalmTxController::status() const { std::lock_guard<std::mutex> l(mu_); return status_; }
+std::string KaalmTxController::lastError() const { std::lock_guard<std::mutex> l(mu_); return err_; }
+
+void KaalmTxController::setPictures(const std::vector<std::vector<uint8_t>>& jpegs) {
+    std::vector<dect2::kaalm::Picture> p;
+    for (size_t i = 0; i < jpegs.size() && i < 64; i++) {
+        dect2::kaalm::Picture pic;
+        pic.id = (uint16_t)(i + 1);
+        pic.data = jpegs[i];
+        p.push_back(std::move(pic));
+    }
+    std::lock_guard<std::mutex> l(mu_);
+    pics_ = std::move(p);
+}
+
+void KaalmTxController::fail(const std::string& why) {
+    { std::lock_guard<std::mutex> l(mu_); err_ = why; status_ = why; }
+    stopReq_ = true;
+    cv_.notify_all();
+}
+
+bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
+    if (running_) { err = "already sending"; return false; }
+    stop();
+    const auto& p = dect2::kaalm::profileById(c.profile);
+    bool any = false;
+    for (int i = 0; i < p.slots; i++) any = any || (c.slot[i].source && (i == 0 || c.slotB));
+    if (!any) { err = "choose an audio file for slot A"; return false; }
+    if (c.toWav && c.wavPath.empty()) { err = "choose where to save the WAV file"; return false; }
+    if (c.toWav && c.seconds <= 0) { err = "a WAV file needs a length in seconds"; return false; }
+    stopReq_ = false; prodDone_ = false; running_ = true;
+    underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
+    occupiedHz_ = p.channelHz();
+    rate_ = c.toWav ? 48000.0 : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, 48000));
+    { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; }
+    prod_ = std::thread([this, c] { produce(c); });
+    cons_ = std::thread([this, c] { consume(c); });
+    return true;
+}
+
+void KaalmTxController::stop() {
+    stopReq_ = true;
+    cv_.notify_all();
+    if (prod_.joinable()) prod_.join();
+    if (cons_.joinable()) cons_.join();
+}
+
+void KaalmTxController::produce(KaalmTxConfig c) {
+    try {
+        const auto& prof = dect2::kaalm::profileById(c.profile);
+        const size_t sfFrames = (size_t)std::llround(prof.superframeSeconds() * 48000);
+        const size_t frames = sfFrames * (size_t)std::max(1, c.segmentSuperframes);
+        const int ch = c.profile == ProfileId::Stereo1x72 ? 2 : 1;
+        double elapsed = 0;
+        const uint32_t utc0 = (uint32_t)std::time(nullptr);
+        while (!stopReq_ && (c.seconds <= 0 || elapsed < c.seconds)) {
+            {   // room for one more (the sender holds the one it plays)
+                std::unique_lock<std::mutex> l(mu_);
+                cv_.wait(l, [&] { return stopReq_.load() || queue_.size() < 1; });
+                if (stopReq_) break;
+            }
+            dect2::kaalm::Generator g;
+            g.setProfile(c.profile);
+            for (int i = 0; i < prof.slots; i++) {
+                dect2::kaalm::SlotInput in;
+                in.channels = ch;
+                in.name = c.slot[i].name;
+                in.callsign = c.slot[i].callsign;
+                if (c.slot[i].source && (i == 0 || c.slotB)) in.pcm = pull(*c.slot[i].source, frames, ch);
+                else in.pcm.assign(frames * ch, 0.f);
+                g.setSlot(i, in);
+            }
+            g.setMetadata(c.meta);
+            g.setUtcStart(utc0 + (uint32_t)elapsed);
+            { std::lock_guard<std::mutex> l(mu_); g.setPictures(pics_); }
+            Segment seg;
+            const auto t0 = std::chrono::steady_clock::now();
+            if (c.toWav) seg.real = g.render();
+            else seg.iq = g.renderBaseband();
+            const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            const size_t n = c.toWav ? seg.real.size() : seg.iq.size();
+            const double sec = (double)n / 48000;
+            const double load = sec > 0 ? wall / sec : 0;
+            cpu_ = cpu_.load() > 0 ? 0.7 * cpu_.load() + 0.3 * load : load;
+            elapsed += sec;
+            produced_ = elapsed;
+            {
+                std::lock_guard<std::mutex> l(mu_);
+                queue_.push_back(std::move(seg));
+            }
+            cv_.notify_all();
+        }
+    } catch (const std::exception& e) {
+        fail(std::string("the music encoder stopped: ") + e.what());
+    }
+    prodDone_ = true;
+    cv_.notify_all();
+}
+
+void KaalmTxController::consume(KaalmTxConfig c) {
+    std::unique_ptr<dect2::TxSink> sink;
+    WavWriter wav;
+    std::string err;
+    const double rate = rate_.load();
+    bool realtime = false;
+    dect2::RationalResampler rs;
+    if (c.toWav) {
+        if (!wav.open(c.wavPath, 48000, err)) { fail(err); running_ = false; return; }
+        setStatus("writing " + c.wavPath);
+    } else {
+        sink = c.sinkFactory ? c.sinkFactory() : dect2::makeNetTxSink(c.net);
+        dect2::TxTune tune;
+        tune.sampleRate = rate;
+        if (!sink->open(tune, err)) { fail(err); running_ = false; return; }
+        realtime = sink->realtime();
+        if (rate != 48000 && !rs.configure(48000, rate)) { fail("this sample rate cannot be made from 48 kHz"); sink->close(); running_ = false; return; }
+        setStatus("sending at " + std::to_string((long)rate) + " Hz");
+    }
+    const size_t limit = c.seconds > 0 ? (size_t)std::llround(c.seconds * rate) : (size_t)-1;
+    size_t sent = 0;
+    std::vector<dect2::cf32> block, out;
+    const size_t B = 4096;
+    bool inUnderrun = true;   // the wait for the first segment is the start-up, not an underrun
+    while (!stopReq_ && sent < limit) {
+        Segment seg;
+        bool have = false;
+        {
+            std::unique_lock<std::mutex> l(mu_);
+            if (queue_.empty() && realtime && !prodDone_) {
+                // the sink is paced by its clock: do not wait, keep it fed with silence and count the gap once
+                if (!inUnderrun) { underruns_++; inUnderrun = true; }
+            } else {
+                cv_.wait(l, [&] { return stopReq_.load() || !queue_.empty() || prodDone_.load(); });
+            }
+            if (!queue_.empty()) { seg = std::move(queue_.front()); queue_.erase(queue_.begin()); have = true; inUnderrun = false; }
+        }
+        cv_.notify_all();
+        if (stopReq_) break;
+        if (!have) {
+            if (prodDone_) break;
+            if (realtime) {   // silence for one block
+                block.assign(B, dect2::cf32(0, 0));
+                if (!sink->write(block.data(), block.size(), err)) { fail(err); break; }
+                sentSamples_ = sentSamples_.load() + (double)B;
+            }
+            continue;
+        }
+        if (c.toWav) {
+            const size_t n = std::min(seg.real.size(), limit - sent);
+            wav.write(seg.real.data(), n, c.level);
+            float pk = 0;
+            for (size_t i = 0; i < n; i++) pk = std::max(pk, std::fabs(seg.real[i] * c.level));
+            peak_ = pk;
+            sent += n;
+            sentSamples_ = (double)sent;
+            continue;
+        }
+        const std::vector<dect2::cf32>* src = &seg.iq;
+        if (!rs.passthrough()) { out.clear(); rs.process(seg.iq.data(), seg.iq.size(), out); src = &out; }
+        for (size_t o = 0; o < src->size() && !stopReq_ && sent < limit; o += B) {
+            const size_t n = std::min({B, src->size() - o, limit - sent});
+            block.assign(src->begin() + (long)o, src->begin() + (long)(o + n));
+            float pk = 0;
+            for (auto& x : block) {
+                x *= c.level;
+                x = dect2::cf32(std::max(-1.f, std::min(1.f, x.real())), std::max(-1.f, std::min(1.f, x.imag())));
+                pk = std::max(pk, std::max(std::fabs(x.real()), std::fabs(x.imag())));
+            }
+            peak_ = pk;
+            if (!sink->write(block.data(), block.size(), err)) { fail(err); break; }
+            sent += n;
+            sentSamples_ = (double)sent;
+        }
+    }
+    if (sink) sink->close();
+    wav.close();
+    stopReq_ = true;   // the producer ends too
+    cv_.notify_all();
+    peak_ = 0;
+    if (lastError().empty()) setStatus("stopped");
+    running_ = false;
+}
+
+}  // namespace kaalapp

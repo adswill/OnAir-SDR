@@ -18,6 +18,8 @@
 
 namespace kaalapp {
 
+void drawKaalmTx(AppState& s);   // kaalm_tx_ui.cpp
+
 namespace {
 
 std::string settingsPath() { return configDir() + "/settings.txt"; }
@@ -116,6 +118,8 @@ void transmitTab(AppState& s) {
     ImGui::ProgressBar(std::min(1.f, s.tx.peak() * 1.5f), ImVec2(320, 0), "level");
     ImGui::SameLine();
     ImGui::Text("%.1f s sent", s.tx.seconds());
+    ImGui::Spacing();
+    if (ImGui::CollapsingHeader("KAAL-M music (new)")) drawKaalmTx(s);
 }
 
 void linkTab(AppState& s) {
