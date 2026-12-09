@@ -109,6 +109,7 @@
 4 app/ism/ism_ui.cpp
 15 app/js8/js8_ui.cpp
 3 app/kaal/kaal_ui.cpp
+19 app/kaalapp/stations_ui.cpp
 11 app/kaft/kaft_ui.cpp
 3 app/kait/kait_ui.cpp
 10 app/kapp/kapp_ui.cpp
@@ -135,7 +136,7 @@
 1 app/nrf24/nrf24_ui.cpp
 14 app/orbcomm/orbcomm_ui.cpp
 4 app/packet/packet_board_ui.cpp
-12 app/packet/packet_ui.cpp
+10 app/packet/packet_ui.cpp
 1 app/packs/packs_ui.cpp
 8 app/pactor/pactor_ui.cpp
 2 app/pactorhf/pactorhf_ui.cpp
@@ -162,7 +163,7 @@
 1 app/panels/tx_payload_ui.cpp
 5 app/panels/tx_ui.cpp
 14 app/panels/update_ui.cpp
-2 app/panels/videogen_modes_ui.cpp
+1 app/panels/videogen_modes_ui.cpp
 24 app/panels/videogen_ui.cpp
 10 app/panels/wide_all_ui.cpp
 24 app/prop/prop_ui.cpp

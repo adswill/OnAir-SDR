@@ -3,6 +3,7 @@
 
 #include "rx_view.h"
 #include "settings.h"
+#include "stations_ui.h"
 #include "../gfx/waterfall.h"
 #include "imgui.h"
 #include <algorithm>
@@ -43,42 +44,54 @@ Out draw(const In& in) {
         if (a > 0) dl->AddImage(wf->img->texture(), ImVec2(wp.x, wp.y + h1), ImVec2(wp.x + w, wp.y + wfH), ImVec2(0, 0), ImVec2(1, a / H));
     }
 
-    // the decode box: blue while searching, green when locked, grey with no input
+    // the tuned capture box: blue while searching, green when locked, grey with no input. The signal may lie anywhere inside it.
     ImU32 fill = IM_COL32(70, 130, 230, 46), edge = IM_COL32(110, 170, 255, 230);
     if (in.state == 2) { fill = IM_COL32(60, 210, 120, 52); edge = IM_COL32(90, 235, 140, 240); }
     else if (in.state == 0) { fill = IM_COL32(150, 150, 150, 30); edge = IM_COL32(170, 170, 170, 160); }
-    const float x0 = std::max(p.x, xOf(in.centreHz - in.bwHz / 2)), x1 = std::min(p.x + w, xOf(in.centreHz + in.bwHz / 2));
-    if (x1 > x0) {
+    const bool multi = in.stations && !in.stations->empty();
+    const float x0 = std::max(p.x, xOf(in.centreHz - in.boxHz / 2)), x1 = std::min(p.x + w, xOf(in.centreHz + in.boxHz / 2));
+    if (multi) stationsui::drawBoxes(dl, p, w, total, lo, in.spanHz, *in.stations);
+    if (x1 > x0 && !multi) {
         dl->AddRectFilled(ImVec2(x0, p.y), ImVec2(x1, p.y + total), fill);
         dl->AddRect(ImVec2(x0, p.y), ImVec2(x1, p.y + total), edge, 0.f, 0, 1.5f);
     }
-    if (in.state == 2) {
-        const float cx = xOf(in.centreHz + in.cfoHz);
-        if (cx >= x0 && cx <= x1) {
+    {   // where the signal really is: the receiver's carrier offset from the box centre
+        const float cx = xOf(signalPosHz(in.centreHz, in.cfoHz));
+        const float sx0 = xOf(in.centreHz + in.cfoHz - in.bwHz / 2), sx1 = xOf(in.centreHz + in.cfoHz + in.bwHz / 2);
+        if (!multi && in.state == 2 && cx >= p.x && cx <= p.x + w) {
+            dl->AddRectFilled(ImVec2(std::max(p.x, sx0), p.y + total - 5), ImVec2(std::min(p.x + w, sx1), p.y + total), IM_COL32(255, 220, 90, 200));
             dl->AddLine(ImVec2(cx, p.y), ImVec2(cx, p.y + total), IM_COL32(255, 220, 90, 255), 1.5f);
             dl->AddTriangleFilled(ImVec2(cx - 5, p.y), ImVec2(cx + 5, p.y), ImVec2(cx, p.y + 8), IM_COL32(255, 220, 90, 255));
         }
     }
     char lab[96];
-    snprintf(lab, sizeof lab, "span %.0f kHz   box %.0f kHz", in.spanHz / 1e3, in.bwHz / 1e3);
-    dl->AddText(ImVec2(p.x + 6, p.y + 3), IM_COL32(190, 195, 200, 255), lab);
+    snprintf(lab, sizeof lab, "span %.0f kHz   box %.0f kHz (signal %.0f kHz)", in.spanHz / 1e3, in.boxHz / 1e3, in.bwHz / 1e3);
+    dl->AddText(ImVec2(p.x + 6, p.y + total - 16), IM_COL32(190, 195, 200, 255), lab);
 
     ImGui::SetCursorScreenPos(p);
     ImGui::InvisibleButton("##specwf", ImVec2(w, total), ImGuiButtonFlags_MouseButtonLeft);
     if (ImGui::IsItemHovered()) {
         const ImVec2 m = ImGui::GetIO().MousePos;
         const double hz = lo + in.spanHz * (double)((m.x - p.x) / w);
-        dl->AddLine(ImVec2(m.x, p.y), ImVec2(m.x, p.y + total), IM_COL32(255, 255, 255, 90));
+        const Box gb = ghostBox(hz, in.boxHz);   // what a click would tune: a semi-transparent copy of the box, centred on the cursor
+        const float gx0 = std::max(p.x, xOf(gb.lo)), gx1 = std::min(p.x + w, xOf(gb.hi));
+        if (gx1 > gx0) {
+            dl->AddRectFilled(ImVec2(gx0, p.y), ImVec2(gx1, p.y + total), IM_COL32(255, 255, 255, 28));
+            dl->AddRect(ImVec2(gx0, p.y), ImVec2(gx1, p.y + total), IM_COL32(255, 255, 255, 120), 0.f, 0, 1.f);
+        }
+        dl->AddLine(ImVec2(m.x, p.y), ImVec2(m.x, p.y + total), IM_COL32(255, 255, 255, 120));
         char t[48];
-        snprintf(t, sizeof t, "%.4f MHz", roundToStep(hz, in.stepHz) / 1e6);
+        snprintf(t, sizeof t, "%.4f MHz", gb.centre / 1e6);
         const ImVec2 ts = ImGui::CalcTextSize(t);
         const float tx = std::min(m.x + 10.f, p.x + w - ts.x - 8.f);
         dl->AddRectFilled(ImVec2(tx - 3, p.y + specH - ts.y - 6), ImVec2(tx + ts.x + 3, p.y + specH - 2), IM_COL32(0, 0, 0, 170), 3.f);
         dl->AddText(ImVec2(tx, p.y + specH - ts.y - 4), IM_COL32(255, 255, 255, 255), t);
-        if (ImGui::IsMouseDoubleClicked(0) && sp) {
-            out.tune = true; out.newHz = snapToPeak(*sp, in.centreHz, in.spanHz, hz, std::max(in.bwHz * 1.5, in.stepHz * 2));
+        const int hit = multi ? stationsui::hitStation(*in.stations, hz) : -1;
+        if (hit >= 0) {
+            if (ImGui::IsMouseClicked(0)) out.pickId = hit;
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         } else if (ImGui::IsMouseClicked(0)) {
-            out.tune = true; out.newHz = roundToStep(hz, in.stepHz);
+            out.tune = true; out.newHz = exactHz(hz);
         }
         const float wh = ImGui::GetIO().MouseWheel;
         if (wh != 0.f) {
@@ -89,6 +102,10 @@ Out draw(const In& in) {
             cur = std::max(0, std::min(n - 1, cur + (wh > 0 ? 1 : -1)));
             out.stepChanged = true; out.newStepHz = kSteps[cur];
         }
+    }
+    if (ImGui::IsItemActive() && ImGui::IsMouseDown(0) && !ImGui::IsMouseClicked(0)) {   // dragging along the spectrum tunes continuously
+        const ImVec2 m = ImGui::GetIO().MousePos;
+        out.tune = true; out.newHz = exactHz(lo + in.spanHz * (double)((m.x - p.x) / w));
     }
     return out;
 }

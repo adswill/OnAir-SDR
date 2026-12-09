@@ -15,6 +15,7 @@
 #pragma once
 #include "dect2/kaalm/ldpc_long.h"
 #include "dect2/kaalm/profile.h"
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -46,8 +47,11 @@ public:
     // Soft demap one level from equalised cells (OfdmFrame::eqCells, code-cell order, all slots) with cancellation of lower
     // levels: lowerBits[l] is the coded bit stream (levelBits layout) of every level l < `level`, already decided. noiseVar is the
     // complex noise variance per equalised cell (unit-power cells: 10^(-snrDb/10)). Exact max-log.
+    // cellNoiseVar (OfdmFrame::cellNoiseVar, code-cell order) gives every cell its own noise variance (a cell in a fade is noisier
+    // than the average): without it the faded cells would be trusted as much as the clean ones and the level fails.
     std::vector<float> demapLevelSic(int level, const std::vector<cf>& eqCells, float noiseVar,
-                                     const std::vector<std::vector<uint8_t>>& lowerBits) const;
+                                     const std::vector<std::vector<uint8_t>>& lowerBits,
+                                     const std::vector<float>* cellNoiseVar = nullptr) const;
     struct LevelDecode {
         std::vector<uint8_t> infoBytes;   // infoBytes of the level (best effort when not all codewords converged)
         std::vector<uint8_t> hardBits;    // decided coded bit stream (bitsAvail bits, filler = 0): feeds the next level's cancellation
@@ -56,6 +60,11 @@ public:
         bool allOk() const { return codewordsOk == codewords; }
     };
     LevelDecode decodeLevel(int level, const std::vector<float>& levelLlr, int maxIter = 40) const;
+    // The slot's cells whose full label is certain once levels 0..levelsDone-1 are decided: the remaining bits are sliced from the
+    // equalised cell and only a cell whose both axes lie within `confidence` of the constellation spacing from their point counts.
+    // cells / known are sized like eqCells (other slots' cells stay unknown): the input of OfdmReceiver::demodulateFrameAided.
+    void knownCells(int levelsDone, const std::vector<cf>& eqCells, const std::vector<std::vector<uint8_t>>& lowerBits, float confidence,
+                    std::vector<cf>& cells, std::vector<uint8_t>& known) const;
 
 private:
     BroadcastProfile p_;
@@ -66,5 +75,25 @@ private:
     std::vector<std::shared_ptr<LdpcLong>> codes_;
     uint32_t levelSeed(int level) const { return 0xC0FFEEu + (uint32_t)level; }
 };
+
+// ---- successive decoding of one slot ------------------------------------------------------------------------------
+struct SlotDecodeOptions {
+    bool perCellNoise = true;     // weight every cell by its own noise variance (false reproduces the old flat weighting)
+    int aidedPasses = 1;          // after a decoded level re-estimate the channel with the decoded cells as extra pilots (0 = never)
+    float aidConfidence = 0.2f;   // see MultilevelMapper::knownCells
+    int timeHalf = 2, freqHalf = 4;
+};
+struct SlotDecode {
+    MultilevelMapper::LevelDecode lv[kMaxLevels];
+    int levelsRun = 0;
+    bool ok[kMaxLevels] = {};
+    int aidedPassesUsed = 0;
+    OfdmFrame frame;              // the frame the last level was demapped from (refined when aided passes ran)
+};
+// Decode levels 0..maxLevel-1 of the slot of `m` from a demodulated frame. A level is demapped with the decided bits of the lower
+// levels when all of them converged, otherwise from the plain soft bits. refine(aid) returns the frame demodulated again with the
+// aid (OfdmStream::refine); it may be empty to switch the aided passes off.
+SlotDecode decodeSlotLevels(const MultilevelMapper& m, const OfdmFrame& fr, int maxLevel, const SlotDecodeOptions& opt,
+                            const std::function<OfdmFrame(const OfdmAid&)>& refine);
 
 }  // namespace dect2::kaalm

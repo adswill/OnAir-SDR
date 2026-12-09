@@ -6,6 +6,7 @@
 // (dect2::makeNetTxSink: complex baseband, written at the pace of its sample rate) or a 16-bit WAV file of the real passband (48 kHz).
 // The sources loop: an end of file continues at its start.
 #pragma once
+#include "audio_source.h"
 #include "dect2/kaalm/generator.h"
 #include "dect2/source/source.h"
 #include "dect2/tx/tx_netsink.h"
@@ -19,15 +20,6 @@
 #include <vector>
 
 namespace kaalapp {
-
-// Where one slot's sound comes from. read() always fills `frames` interleaved frames (a file loops at its end).
-class IAudioSource {
-public:
-    virtual ~IAudioSource() = default;
-    virtual size_t read(float* interleaved, size_t frames) = 0;
-    virtual int sampleRate() const = 0;
-    virtual int channels() const = 0;
-};
 
 // A file (WAV, MP3, anything the app's audio reader opens: dect2::AudioIn, FFmpeg) as 48 kHz stereo.
 class FileAudioSource : public IAudioSource {
@@ -47,6 +39,7 @@ private:
 struct KaalmSlotConfig {
     std::shared_ptr<IAudioSource> source;   // null: the slot is silent
     std::string name, callsign;
+    std::function<std::string()> nameFn;   // when set, asked once per segment for the service name (it follows the current track); else `name`
 };
 
 struct KaalmTxConfig {
@@ -54,6 +47,7 @@ struct KaalmTxConfig {
     KaalmSlotConfig slot[2];
     bool slotB = true;                       // only for a profile with two slots
     dect2::kaalm::StationMetadata meta;
+    std::function<std::string()> nowPlayingFn;   // when set, asked once per segment for the now-playing text; else meta.nowPlaying
     float level = 0.8f;                      // times the signal, 0 .. 1
     // output: a WAV file (toWav) or the network sink
     bool toWav = false;

@@ -37,6 +37,7 @@ dect2::TxNetConfig LinkConfig::net() const {
 }
 
 void Settings::sanitize() {
+    multi.sanitize();
     TxSettings& t = tx;
     t.callsign = cut(flat(t.callsign), 9);
     t.grid = cut(flat(t.grid), 6);
@@ -56,6 +57,8 @@ void Settings::sanitize() {
     link.port = clampv(link.port, 1, 65535);
     link.sampleRateHz = clampv(std::isfinite(link.sampleRateHz) ? link.sampleRateHz : 48000.0, 48000.0, 20e6);
     uiScalePercent = clampv(uiScalePercent, 75, 200);
+    for (SlotConfig& sc : slots) sc.sanitize();
+    for (SlotConfig& sc : kaalmSlots) sc.sanitize();
     rx.directSampling = clampv(rx.directSampling, 0, 2);
     rx.upconverterMhz = clampv(std::isfinite(rx.upconverterMhz) ? rx.upconverterMhz : 0.0, 0.0, 1700.0);
 }
@@ -76,7 +79,17 @@ std::string Settings::text() const {
       << "\naudiofile=" << flat(t.audioFile) << "\ntone=" << t.toneHz << "\nmicgain=" << t.micGain << "\nlevel=" << t.level
       << "\nhost=" << flat(link.host) << "\nport=" << link.port << "\nrate=" << link.sampleRateHz << "\nuiscale=" << uiScalePercent
       << "\nrxds=" << rx.directSampling << "\nrxupconv=" << rx.upconverterMhz << "\n";
-    return o.str();
+    for (int g = 0; g < 2; g++) for (int i = 0; i < kSlotCount; i++) {
+        const SlotConfig& sc = (g ? kaalmSlots : slots)[i];
+        const std::string p = std::string(g ? "kaalm" : "slot") + (char)('a' + i) + ".";
+        o << p << "name=" << flat(sc.serviceName) << "\n" << p << "usefile=" << (int)sc.useFileName << "\n" << p << "callsign=" << flat(sc.callsign) << "\n"
+          << p << "shuffle=" << (int)sc.shuffle << "\n" << p << "repeat=" << (int)sc.repeat << "\n" << p << "seed=" << sc.seed << "\n"
+          << p << "count=" << sc.tracks.size() << "\n";
+        for (size_t k = 0; k < sc.tracks.size(); k++) o << p << "t" << k << "=" << flat(sc.tracks[k]) << "\n";
+    }
+    std::string out = o.str();
+    multi.appendText(out);
+    return out;
 }
 
 Settings Settings::parse(const std::string& src) {
@@ -109,6 +122,20 @@ Settings Settings::parse(const std::string& src) {
     d = t.level; num("level", d); t.level = (float)d;
     str("host", s.link.host); whole("port", s.link.port); num("rate", s.link.sampleRateHz); whole("uiscale", s.uiScalePercent);
     whole("rxds", s.rx.directSampling); num("rxupconv", s.rx.upconverterMhz);
+    for (int g = 0; g < 2; g++) for (int i = 0; i < kSlotCount; i++) {
+        SlotConfig& sc = (g ? s.kaalmSlots : s.slots)[i];
+        const std::string p = std::string(g ? "kaalm" : "slot") + (char)('a' + i) + ".";
+        str((p + "name").c_str(), sc.serviceName); str((p + "callsign").c_str(), sc.callsign);
+        flag((p + "usefile").c_str(), sc.useFileName); flag((p + "shuffle").c_str(), sc.shuffle);
+        int rp = (int)sc.repeat; whole((p + "repeat").c_str(), rp); sc.repeat = rp >= 0 && rp <= 2 ? (RepeatMode)rp : RepeatMode::List;
+        double sd = sc.seed; num((p + "seed").c_str(), sd); sc.seed = sd >= 0 && sd < 4294967295.0 ? (uint32_t)sd : 1u;
+        int n = 0; whole((p + "count").c_str(), n);
+        for (int k = 0; k < n && k < (int)kMaxTracks; k++) {   // an entry missing from the file is skipped
+            const auto it = kv.find(p + "t" + std::to_string(k));
+            if (it != kv.end() && !it->second.empty()) sc.tracks.push_back(it->second);
+        }
+    }
+    s.multi.parse(kv);
     s.sanitize();
     return s;
 }
@@ -142,7 +169,16 @@ bool Settings::request(dect2::TxRequest& r, std::string& err) const {
 
 std::string configDir() {
     if (const char* e = getenv("ONAIR_KAAL_CONFIG_DIR")) if (*e) return e;
+#ifdef _WIN32
+    if (const char* a = getenv("APPDATA")) if (*a) return std::string(a) + "\\onair-kaal";
+    return ".\\onair-kaal";
+#endif
+#ifdef _WIN32
+    if (const char* a = getenv("APPDATA")) if (*a) return std::string(a) + "\\onair-kaal";
+    return ".\\onair-kaal";
+#else
     const char* home = getenv("HOME");
+#endif
 #ifdef __APPLE__
     return std::string(home ? home : ".") + "/Library/Application Support/onair-kaal";
 #else

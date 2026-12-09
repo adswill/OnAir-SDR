@@ -108,7 +108,8 @@ struct OfdmFrame {
     float snrDb = 0;         // estimated per-cell SNR after equalisation
     double residualCfoHz = 0;   // remaining offset seen by the pilots (feed back into the AFC)
     std::vector<cf> eqCells;    // equalised data cells in code order (for constellation views)
-    double timingSamples = 0;   // measured frame start error: the frame began this many samples after `start` (move the start by it)
+    std::vector<float> cellNoiseVar;   // complex noise variance of every equalised cell (the one used for llr): a faded cell is noisier
+    double timingSamples = 0;   // measured frame start error: the frame began this many samples after `start` (move the start by it); 0 when the channel's mean delay sits at the window's nominal place
 };
 // Known transmitted cells for a data aided second pass: cells[j] is the unit-power constellation point of code cell j, known[j] says
 // whether the decoder is sure of it (its codeword converged). Cells with known = 0 are ignored by the estimate.
@@ -116,6 +117,7 @@ struct OfdmAid {
     const std::vector<cf>* cells = nullptr;
     const std::vector<uint8_t>* known = nullptr;
     int timeHalf = 1, freqHalf = 2;   // smoothing window half sizes in symbols and carriers
+    bool keepNoise = false;           // keep the pilot based noise estimate (the known cells were picked for being clean: their residual is too small)
 };
 
 class OfdmReceiver {

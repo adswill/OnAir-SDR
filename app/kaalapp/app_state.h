@@ -7,6 +7,8 @@
 #include "tx_runner.h"
 #include <string>
 
+namespace gfx { struct Backend; }
+
 namespace kaalapp {
 
 struct AppState {
@@ -15,6 +17,7 @@ struct AppState {
     std::string message;        // the last thing worth telling the user (an error from Start)
     std::string rxNote;         // for the receive worker
     int startTab = -1;          // --tab N: open on tab N (0 Transmit, 1 SimTX link, 2 Receive, 3 Settings), for screenshots
+    gfx::Backend* backend = nullptr;   // the window's graphics backend (picture thumbnails); null in tests
     bool mute = false;          // --mute: the audio input is never opened (no microphone, no file sound)
 };
 

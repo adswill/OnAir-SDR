@@ -3,7 +3,7 @@
 
 // onair-kaal: a small program of its own that sends KAAL to SimTX and (with the receive panel) decodes it. One window, the graphics back end of the
 // main app (app/gfx: Metal on macOS, OpenGL elsewhere) and Dear ImGui.
-// Developer flags: --hidden (window not shown), --shot file.png (save the picture after a few frames and quit), --mute (never open the microphone), --tab N (open on tab N).
+// Developer flags: --size W H (window, default 1100 x 700), --hidden (window not shown), --shot file.png (save the picture after a few frames and quit), --mute (never open the microphone), --tab N (open on tab N).
 // ONAIR_KAAL_CONFIG_DIR moves the settings folder (the main app's settings are never touched).
 #include "ui.h"
 #include "rx_panel.h"
@@ -21,6 +21,7 @@ int main(int argc, char** argv) {
     bool hidden = false, send = false;
     double quitAfter = 0;
     const char* shot = nullptr;
+    int winW = 1100, winH = 700;   // --size W H overrides (a tall window shows the whole page in a screenshot)
     kaalapp::AppState app;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--hidden")) hidden = true;
@@ -28,6 +29,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--quit-after") && i + 1 < argc) quitAfter = atof(argv[++i]);   // seconds
         else if (!strcmp(argv[i], "--send")) send = true;   // start transmitting at once with the saved settings
         else if (!strcmp(argv[i], "--tab") && i + 1 < argc) app.startTab = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--size") && i + 2 < argc) { winW = atoi(argv[++i]); winH = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
     }
     if (!glfwInit()) { fprintf(stderr, "onair-kaal: cannot start the window system\n"); return 1; }
@@ -36,7 +38,7 @@ int main(int argc, char** argv) {
         gfx::setLevel(lv);
         gfx::windowHints();
         if (hidden) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-        window = glfwCreateWindow(760, 640, "OnAir KAAL", nullptr, nullptr);
+        window = glfwCreateWindow(winW, winH, "OnAir KAAL", nullptr, nullptr);
     }
     if (!window) { fprintf(stderr, "onair-kaal: cannot open a window\n"); glfwTerminate(); return 1; }
     IMGUI_CHECKVERSION();
@@ -48,6 +50,7 @@ int main(int argc, char** argv) {
     kaalapp::setupStyle(io);
     ImGui_ImplGlfw_InitForOther(window, true);
     rxPanelSetBackend(gfxb);
+    app.backend = gfxb;
     kaalapp::loadSettings(app);
     if (send && !(app.mute && app.settings.tx.audioSrc == 0)) app.tx.start(app.settings, app.message);
     int frame = 0;

@@ -54,5 +54,6 @@ sdk/rust/**/Cargo.lock
 ios/OnAir.xcodeproj/
 ios/build/
 build-kaal/
+dist-kaal/
 build-kaalm-codec/
 build-kaalm-*.log

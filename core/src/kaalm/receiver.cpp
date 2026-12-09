@@ -62,27 +62,25 @@ struct KaalmReceiver::Impl {
         st.slots[idx].groupsConcealed += (uint64_t)groups;
     }
 
-    void decodeSlot(int idx, const OfdmFrame& fr, float noiseVar, bool full) {
+    void decodeSlot(int idx, const OfdmStreamFrame& sf, bool full) {
         SlotRx& sr = *slots[idx];
         KaalmSlotStatus& ss = st.slots[idx];
         const int nl = p.numLevels;
-        std::vector<std::vector<uint8_t>> lower;
-        bool lowerOk = true;
         ss.levelsOk = 0;
         for (int l = 0; l < kMaxLevels; l++) ss.levelOk[l] = false;
         const int maxLevel = full ? nl : 1;
+        SlotDecodeOptions opt;
+        if (!full) opt.aidedPasses = 0;
+        const SlotDecode sd = decodeSlotLevels(sr.mapper, sf.frame, maxLevel, opt,
+                                               [&](const OfdmAid& aid) { return stream->refine(sf, aid); });
         std::vector<uint8_t> payload;
         std::vector<uint8_t> okByte;   // per payload byte: its level converged
-        for (int l = 0; l < maxLevel; l++) {
-            const std::vector<float> llr = (l == 0 || !lowerOk) ? sr.mapper.levelLlrFromFrame(l, fr.llr)
-                                                                : sr.mapper.demapLevelSic(l, fr.eqCells, noiseVar, lower);
-            const auto d = sr.mapper.decodeLevel(l, llr);
+        for (int l = 0; l < sd.levelsRun; l++) {
+            const auto& d = sd.lv[l];
             ss.codewordsOk += (uint64_t)d.codewordsOk;
             ss.codewordsBad += (uint64_t)(d.codewords - d.codewordsOk);
             ss.levelOk[l] = d.allOk();
             ss.levelsOk += d.allOk();
-            lowerOk = lowerOk && d.allOk();
-            lower.push_back(d.hardBits);
             payload.insert(payload.end(), d.infoBytes.begin(), d.infoBytes.end());
             okByte.insert(okByte.end(), d.infoBytes.size(), (uint8_t)d.allOk());
         }
@@ -167,8 +165,7 @@ struct KaalmReceiver::Impl {
             return;
         }
         st.snrDb = st.snrDb == 0 ? f.frame.snrDb : 0.7f * st.snrDb + 0.3f * f.frame.snrDb;
-        const float nv = std::pow(10.f, -f.frame.snrDb / 10.f);
-        for (int s = 0; s < p.slots; s++) decodeSlot(s, f.frame, nv, s == sel);
+        for (int s = 0; s < p.slots; s++) decodeSlot(s, f, s == sel);
     }
 
     void pump() {

@@ -89,16 +89,17 @@ std::vector<float> axisTable(int m) {
 }  // namespace
 
 std::vector<float> MultilevelMapper::demapLevelSic(int level, const std::vector<cf>& eqCells, float noiseVar,
-                                                   const std::vector<std::vector<uint8_t>>& lowerBits) const {
+                                                   const std::vector<std::vector<uint8_t>>& lowerBits,
+                                                   const std::vector<float>* cellNoiseVar) const {
     const LevelPlan& lp = plan_.at(level);
     const int m = bps_ / 2;
     const std::vector<float> tab = axisTable(m);
-    const float inv = 1.f / std::max(noiseVar, 1e-9f);
     std::vector<size_t> pos(level, 0);
     std::vector<float> out(lp.bitsAvail);
     size_t o = 0;
     for (size_t i = 0; i < cellIdx_.size(); i++) {
         const cf y = eqCells[cellIdx_[i]];
+        const float inv = 1.f / std::max(cellNoiseVar && cellNoiseVar->size() == eqCells.size() ? (*cellNoiseVar)[cellIdx_[i]] : noiseVar, 1e-9f);
         unsigned prefix[2] = {0, 0};   // label bits of the lower levels per axis
         for (int l = 0; l < level; l++)
             for (int axis = 0; axis < 2; axis++)
@@ -136,6 +137,76 @@ MultilevelMapper::LevelDecode MultilevelMapper::decodeLevel(int level, const std
         for (int i = 0; i < lp.k; i++) {
             const size_t bit = (size_t)c * lp.k + i;
             if (bit < lp.infoBytes * 8 && hard[i]) r.infoBytes[bit >> 3] |= (uint8_t)(0x80 >> (bit & 7));
+        }
+    }
+    return r;
+}
+
+void MultilevelMapper::knownCells(int levelsDone, const std::vector<cf>& eqCells, const std::vector<std::vector<uint8_t>>& lowerBits,
+                                  float confidence, std::vector<cf>& cells, std::vector<uint8_t>& known) const {
+    const int m = bps_ / 2;
+    const std::vector<float> tab = axisTable(m);
+    std::vector<float> sorted(tab);
+    std::sort(sorted.begin(), sorted.end());
+    const float spacing = sorted.size() > 1 ? sorted[1] - sorted[0] : 1.f;
+    cells.assign(eqCells.size(), cf(0, 0));
+    known.assign(eqCells.size(), 0);
+    std::vector<size_t> pos(levelsDone, 0);
+    int known0 = 0;
+    for (int l = 0; l < levelsDone; l++) known0 += plan_[l].axisBits;
+    const unsigned freeBits = (unsigned)(m - known0);
+    for (size_t i = 0; i < cellIdx_.size(); i++) {
+        unsigned prefix[2] = {0, 0};
+        for (int l = 0; l < levelsDone; l++)
+            for (int axis = 0; axis < 2; axis++)
+                for (int b = 0; b < plan_[l].axisBits; b++) prefix[axis] = (prefix[axis] << 1) | (lowerBits[l][pos[l]++] & 1);
+        const cf y = eqCells[cellIdx_[i]];
+        float pt[2];
+        bool sure = true;
+        for (int axis = 0; axis < 2; axis++) {
+            const float v = axis == 0 ? y.real() : y.imag();
+            float best = 1e30f, bp = 0;
+            for (unsigned rest = 0; rest < (1u << freeBits); rest++) {
+                const unsigned lab = (prefix[axis] << freeBits) | rest;
+                const float d = std::fabs(v - tab[lab]);
+                if (d < best) { best = d; bp = tab[lab]; }
+            }
+            pt[axis] = bp;
+            if (best > confidence * spacing) sure = false;
+        }
+        if (sure) { cells[cellIdx_[i]] = cf(pt[0], pt[1]); known[cellIdx_[i]] = 1; }
+    }
+}
+
+SlotDecode decodeSlotLevels(const MultilevelMapper& m, const OfdmFrame& fr0, int maxLevel, const SlotDecodeOptions& opt,
+                            const std::function<OfdmFrame(const OfdmAid&)>& refine) {
+    SlotDecode r;
+    r.frame = fr0;
+    maxLevel = std::min<int>(maxLevel, (int)m.levels().size());
+    std::vector<std::vector<uint8_t>> lower;
+    bool lowerOk = true;
+    for (int l = 0; l < maxLevel; l++) {
+        const OfdmFrame& fr = r.frame;
+        const float nv = std::pow(10.f, -fr.snrDb / 10.f);
+        const std::vector<float> llr = (l == 0 || !lowerOk) ? m.levelLlrFromFrame(l, fr.llr)
+                                                            : m.demapLevelSic(l, fr.eqCells, nv, lower, opt.perCellNoise ? &fr.cellNoiseVar : nullptr);
+        r.lv[l] = m.decodeLevel(l, llr);
+        r.ok[l] = r.lv[l].allOk();
+        r.levelsRun = l + 1;
+        lowerOk = lowerOk && r.ok[l];
+        lower.push_back(r.lv[l].hardBits);
+        if (lowerOk && l + 1 < maxLevel && refine && r.aidedPassesUsed < opt.aidedPasses) {
+            OfdmAid aid;
+            std::vector<cf> cells;
+            std::vector<uint8_t> known;
+            m.knownCells(l + 1, fr.eqCells, lower, opt.aidConfidence, cells, known);
+            aid.cells = &cells;
+            aid.known = &known;
+            aid.timeHalf = opt.timeHalf;
+            aid.freqHalf = opt.freqHalf;
+            aid.keepNoise = true;
+            OfdmFrame nf = refine(aid);
+            if (nf.eqCells.size() == fr.eqCells.size()) { r.frame = std::move(nf); r.aidedPassesUsed++; }
         }
     }
     return r;
