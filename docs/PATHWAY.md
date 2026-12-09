@@ -2849,3 +2849,7 @@ Pilot, cell and FEC tables regenerated from EN 302 755 (one unsupported 32K PP3 
 ## 2026-12-09: ATSC 3.0 OFDM, subframe, cell multiplexer, frame
 
 Written anew; ATSC 3.0 tests passed on Linux.
+
+## 2026-12-09: Signal Hound driver
+
+Driver for the Signal Hound BB, SP, SM and VSG families written anew with its own test library; tests pass on Linux. Real hardware has not been tried.
