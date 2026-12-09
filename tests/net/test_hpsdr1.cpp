@@ -171,10 +171,10 @@ int main() {
     for (int round = 0; round < 3; round++) {
         const int starts = radio.starts;
         const uint64_t lost = r1.lostAtSource();
-        radio.resumeDelay = round * 1500;
+        radio.resumeDelay = round * 150;   // stays inside the 1.5 s a reopening link waits for samples
         radio.mute = true;
         CHECK(waitFor([&] { return radio.starts > starts + 3; }));
-        nap(1800);   // quiet for over 3 s by now, whatever the load: the link has been given up on
+        nap(1600);   // quiet for over 3 s by now, whatever the load: the link has been given up on
         radio.mute = false;
         CHECK(waitFor([&] { return r1.lostAtSource() > lost + 192000u * 2; }));
         CHECK(drainIs(r1, 0));
