@@ -21,6 +21,7 @@ const double kInvSqrt2 = 0.70710678118654752440;
 
 struct Layout {
     int n = 0, ns = 0, nb = 0, C = 1;
+    bool lb = false;  // long-transform stream
     ProfileInfo pi;
     const std::vector<int>* edge = nullptr;
 };
@@ -32,6 +33,7 @@ Layout makeLayout(const Config& c) {
     L.ns = L.pi.shortN;
     L.nb = L.pi.numBands;
     L.C = c.channels;
+    L.lb = c.longBlocks;
     L.edge = &bandEdgesFor(L.n);
     return L;
 }
@@ -61,6 +63,7 @@ void gainCurve(const int* gq, int n, double* out) {
 }
 
 struct GroupParams {
+    int lng = 0;                    // long transform stream: this group is one block of hop 2n (even / odd bins in blocks 0 / 1)
     int shortF[2] = {0, 0};
     int gOn[2] = {0, 0};            // temporal gain control of the block's span (an attack in quiet material)
     int gq[2][kGainSeg] = {};       // per 1/kGainSeg of the span: attenuation in 3 dB steps (0 = none)
@@ -272,8 +275,11 @@ void codeCoefs(Io& io, const Layout& L, int k, const GroupParams& g, int ch, int
 
 void codeLayer(Io& io, const Layout& L, int k, GroupParams& g) {
     if (k == 0) {
-        g.shortF[0] = io.bits(g.shortF[0], 1);
-        g.shortF[1] = io.bits(g.shortF[1], 1);
+        if (L.lb) g.lng = io.bits(g.lng, 1);
+        if (!g.lng) {
+            g.shortF[0] = io.bits(g.shortF[0], 1);
+            g.shortF[1] = io.bits(g.shortF[1], 1);
+        }
         AdaptiveModel mOn(2, 0.04, 0), mFirst(kGainMax + 1, 0.8, 0), mDelta(2 * kGainMax + 1, 0.45, kGainMax);
         for (int blk = 0; blk < 2; blk++) {
             g.gOn[blk] = io.sym(mOn, g.gOn[blk]);
@@ -437,18 +443,40 @@ std::vector<std::vector<Packet>> Encoder::encode(const std::vector<float>& pcm) 
     const long long longCost = bigM.fft.butterflies, shortCost = 4 * smallM.fft.butterflies;
 
     LappedTransform lt(n);
+    LongBlock lbk(n);
     std::vector<std::vector<Packet>> groups(G);
     std::vector<double> spec((size_t)C * 2 * n), recon((size_t)C * 2 * n), res((size_t)C * 2 * n);
     for (int g = 0; g < G; g++) {
         GroupParams gp;
+        // long transform: a quiet group (no attack in it or beside it, no gain-controlled span) is one block of hop 2n
+        const int t0 = 2 * g;
+        const bool useLong = L.lb && !(t0 > 0 && shortF[t0 - 1]) && !shortF[t0] && !shortF[t0 + 1] && !shortF[t0 + 2] && !gOn[t0] && !gOn[t0 + 1];
+        gp.lng = useLong;
         for (int blk = 0; blk < 2; blk++) {
-            const int t = 2 * g + blk;
-            const bool s = shortF[t], l = t > 0 && shortF[t - 1], r = shortF[t + 1];
+            const int t = t0 + blk;
+            const bool s = shortF[t] && !useLong, l = t > 0 && shortF[t - 1], r = shortF[t + 1];
             gp.shortF[blk] = s;
             gp.gOn[blk] = gOn[t];
             std::copy(&gQ[(size_t)t * kGainSeg], &gQ[(size_t)t * kGainSeg] + kGainSeg, gp.gq[blk]);
-            for (int c = 0; c < C; c++) lt.forward(&buf[c][(size_t)t * n], s, l, r, &spec[((size_t)c * 2 + blk) * n]);
-            stats_.fftButterflies += C * (s ? shortCost : longCost);
+            if (!useLong) {
+                for (int c = 0; c < C; c++) lt.forward(&buf[c][(size_t)t * n], s, l, r, &spec[((size_t)c * 2 + blk) * n]);
+                stats_.fftButterflies += C * (s ? shortCost : longCost);
+            }
+        }
+        if (useLong) {
+            std::vector<double> in(4 * n), x2(2 * n);
+            for (int c = 0; c < C; c++) {
+                for (int i = 0; i < 4 * n; i++) {
+                    const long long p = (long long)t0 * n - n / 2 + i;
+                    in[i] = p >= 0 ? buf[c][(size_t)p] : 0.0;
+                }
+                lbk.forward(in.data(), x2.data());
+                for (int i = 0; i < n; i++) {
+                    spec[((size_t)c * 2 + 0) * n + i] = x2[2 * i];
+                    spec[((size_t)c * 2 + 1) * n + i] = x2[2 * i + 1];
+                }
+                stats_.fftButterflies += 2 * longCost;
+            }
         }
         // band energies over the group, 3 dB steps, delta between neighbouring bands limited to +-maxDelta (10 unless the base layer is
         // too small to carry the envelope: see the fit below)
@@ -595,6 +623,7 @@ struct Decoder::Impl {
     Layout L;
     int io = 0;
     LappedTransform lt;
+    LongBlock lbk;
     std::vector<Resampler> rs;
     std::vector<std::vector<double>> ola, pend, last;
     std::vector<double> y;
@@ -607,7 +636,7 @@ struct Decoder::Impl {
     int lostRun = 0;
     uint32_t rng = 1;
     Impl(const Config& c, long long lim)
-        : L(makeLayout(c)), io(c.ioRate), lt(L.n), ola(c.channels, std::vector<double>(L.n, 0.0)),
+        : L(makeLayout(c)), io(c.ioRate), lt(L.n), lbk(L.n), ola(c.channels, std::vector<double>(L.n, 0.0)),
           pend(c.channels, std::vector<double>(L.n, 0.0)), last(c.channels, std::vector<double>(L.n, 0.0)), y(2 * L.n), limit(lim) {
         for (int i = 0; i < c.channels; i++) rs.emplace_back(c.internalRate, c.ioRate);
     }
@@ -638,9 +667,13 @@ struct Decoder::Impl {
             }
         }
         prevShort = pendShort;
-        if (pendGainOn) {
+        emitRegion(region, pendGainOn, pendGq, out);
+    }
+    // gain control undone on a block span, then to the output rate
+    void emitRegion(std::vector<std::vector<double>>& region, bool gainOn, const int* gq, std::vector<float>& out) {
+        if (gainOn) {
             std::vector<double> cv(L.n);
-            gainCurve(pendGq, L.n, cv.data());
+            gainCurve(gq, L.n, cv.data());
             for (int c = 0; c < L.C; c++)
                 for (int i = 0; i < L.n; i++) region[c][i] *= cv[i];
         }
@@ -648,6 +681,25 @@ struct Decoder::Impl {
         std::vector<std::vector<double>> res(L.C);
         for (int c = 0; c < L.C; c++) rs[c].process(region[c].data(), region[c].size(), res[c]);
         emit(res, out);
+    }
+    // a long group: both of its block regions are final at once; its falling slope waits in ola for the next block
+    void pushLong(const std::vector<std::vector<std::vector<double>>>& spec, const int* gOn, const int (*gq)[kGainSeg], std::vector<float>& out) {
+        if (havePending) { finalize(false, out); havePending = false; }
+        const int n = L.n;
+        std::vector<std::vector<double>> r0(L.C, std::vector<double>(n)), r1(L.C, std::vector<double>(n));
+        std::vector<double> x(2 * n), yl(4 * n);
+        for (int c = 0; c < L.C; c++) {
+            for (int i = 0; i < n; i++) { x[2 * i] = spec[0][c][i]; x[2 * i + 1] = spec[1][c][i]; }
+            lbk.inverse(x.data(), yl.data());
+            for (int i = 0; i < n; i++) {
+                r0[c][i] = ola[c][i] + yl[n / 2 + i];
+                r1[c][i] = yl[3 * n / 2 + i];
+                ola[c][i] = yl[5 * n / 2 + i];
+            }
+        }
+        prevShort = false;
+        emitRegion(r0, gOn[0] != 0, gq[0], out);
+        emitRegion(r1, gOn[1] != 0, gq[1], out);
     }
     void push(const std::vector<std::vector<double>>& spec, bool isShort, std::vector<float>& out, const int* gq = nullptr) {
         if (havePending) finalize(isShort, out);
@@ -790,6 +842,7 @@ void Decoder::decodeGroup(const std::vector<Packet>& layers, std::vector<float>&
         }
     }
     for (int c = 0; c < C; c++) d.last[c] = spec[1][c];
+    if (g.lng) { d.pushLong(spec, g.gOn, g.gq, out); return; }
     for (int blk = 0; blk < 2; blk++) d.push(spec[blk], g.shortF[blk] != 0, out, g.gOn[blk] ? g.gq[blk] : nullptr);
 }
 

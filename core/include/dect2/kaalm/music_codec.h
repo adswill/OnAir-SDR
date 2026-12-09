@@ -29,6 +29,9 @@ struct Config {
     // One layer of layerBytesOverride[0] bytes carries the KAAL voice codec (8 kHz, 40 ms frames) instead of the transform coder: the
     // 4 kbit/s speech table. Mono (a stereo config decodes the same signal on both channels).
     bool voiceCore = false;
+    // Long transform: a quiet 40 ms group may be coded as one MDCT of hop 40 ms (80 ms window, 20 ms overlap slopes) instead of two of hop 20 ms;
+    // groups with an attack or a gain-controlled span keep the 20 ms / short blocks. A group carries one flag bit. Tables 12-19.
+    bool longBlocks = false;
 };
 // Layered table with a small base for a narrow first level: base 28 B (5.6 kbit/s) of totalBytes per 40 ms (default 120 =
 // 24 kbit/s), then the stereo / first refinement layer (~25 %), then the rest. Three layers.
@@ -50,7 +53,10 @@ enum LayerTableId {
     kSpeech4 = 9,   //  20 B,  4 kbit/s, mono speech (voice codec)
     kSpeech3 = 10,  //  15 B,  3 kbit/s, mono speech, 6 kHz core
     kSpeech2 = 11,  //  10 B,  2 kbit/s, mono speech, 6 kHz core
-    kNumTables = 11
+    // 12-19: tables 1-8 with the long transform (same bytes, layers and bands; a different stream, so new ids)
+    kTableLongOffset = 11,
+    kTable24L = 12, kTable20L = 13, kTable16L = 14, kTable12L = 15, kTable8L = 16, kTable6L = 17, kTable4L = 18, kTable3L = 19,
+    kNumTables = 19
 };
 int layerTableBytes(int tableId);               // total bytes per 40 ms of a table id (0 for an unknown id)
 bool applyLayerTable(Config& c, int tableId);  // false (config untouched) for an unknown id
@@ -99,6 +105,19 @@ public:
 private:
     int n_;
     std::vector<std::complex<double>> tw_;
+};
+
+// One long group block: hop 2n (two normal blocks), window 4n starting n/2 before the first normal block, flat top and sine slopes of
+// length n whose fold points coincide with those of the normal blocks beside it, so it joins them (and itself) without transition windows.
+class LongBlock {
+public:
+    explicit LongBlock(int n);
+    void forward(const double* in4n, double* spec2n) const;  // in4n unwindowed
+    void inverse(const double* spec2n, double* out4n) const; // windowed, to overlap-add
+private:
+    int n_;
+    Mdct m_;
+    std::vector<double> w_;
 };
 
 // Long block of hop n, or four short blocks of hop n/4 (interleaved spectrum: coefficient k of short j at 4k+j).

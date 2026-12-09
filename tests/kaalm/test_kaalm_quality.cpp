@@ -372,24 +372,29 @@ static void tableSweep() {
     const Pcm mus = music(48000, 1, 4.0), sp = speech(48000, 4.0);
     // SNR floors of tables 6-11 (index id - 6): measured minus about 1.5 dB. The 2 kbit/s speech table sits near the noise-fill level (-3 dB).
     const double floorMusic[6] = {10.0, 7.0, 4.5, 6.5, 4.5, 0.0}, floorSpeech[6] = {1.5, 0.0, -1.0, 0.5, -1.0, -3.0};
+    double musicSnr[kNumTables + 1] = {};
     for (int id = kTable24; id <= kNumTables; id++) {
         Config c; c.channels = 1; c.ioRate = 48000;
         applyLayerTable(c, id);
+        const int base = id > kTableLongOffset ? id - kTableLongOffset : id;  // the long variants share their table's reference and floor
         for (int w = 0; w < 2; w++) {
             const Pcm& in = w ? sp : mus;
             Encoder enc(c);
             auto gr = enc.encode(in);
             Pcm out;
             dec(c, gr, enc.info().numLayers, in.size(), out);
-            const Pcm ref = id >= kTable6 ? bandLimited(in, 48000, c.internalRate) : in;
+            const Pcm ref = base >= kTable6 ? bandLimited(in, 48000, c.internalRate) : in;
             const Metrics m = measure(ref, out, 1, 48000);
             float peak = 0, inPeak = 0; bool fin = out.size() == in.size();
             for (float v : in) inPeak = std::max(inPeak, std::fabs(v));
             for (float v : out) { fin = fin && std::isfinite(v); peak = std::max(peak, std::fabs(v)); }
             std::printf("TABLE %2d %4.1f kbit/s %s  SNR %6.2f  barkSNR %6.2f  barkSD %5.2f  peak %.2f\n", id, layerTableBytes(id) * 0.2, w ? "speech" : "music ", m.snr, m.bsnr, m.bsd, peak);
             CHECK(fin && peak <= 3.0f * inPeak, "table %d %s: finite and no blow-up (peak %.2f, input %.2f)", id, w ? "speech" : "music", peak, inPeak);
-            if (id >= kTable6) {
-                const double fl = w ? floorSpeech[id - kTable6] : floorMusic[id - kTable6];
+            if (!w) musicSnr[id] = m.snr;
+            if (!w && id >= kTable6L)  // the long transform pays off on steady music at the narrow rates (6 kbit/s and below)
+                CHECK(m.snr >= musicSnr[base] + 0.1, "table %d: long transform SNR %.2f dB not above table %d (%.2f dB)", id, m.snr, base, musicSnr[base]);
+            if (base >= kTable6) {
+                const double fl = w ? floorSpeech[base - kTable6] : floorMusic[base - kTable6];
                 CHECK(m.snr >= fl, "table %d %s: SNR %.2f dB below the %.1f dB floor", id, w ? "speech" : "music", m.snr, fl);
             }
         }

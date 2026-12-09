@@ -35,9 +35,9 @@ void applyLayeredBase28(Config& c, int totalBytes, int topBand) {
 }
 
 namespace {
-struct TableDef { int rate, nl, bytes[3], hi[3]; };
-const TableDef kTables[kNumTables + 1] = {
-    {0, 0, {}, {}},
+struct TableDef { int rate, nl, bytes[3], hi[3]; bool lng; };
+const TableDef kTables[kTableLongOffset + 1] = {
+    {0, 0, {}, {}, false},
     {32000, 3, {28, 23, 69}, {12, 24, 40}},  {32000, 3, {28, 18, 54}, {12, 24, 38}}, {32000, 3, {28, 13, 39}, {12, 22, 36}},
     {32000, 3, {22, 10, 28}, {10, 18, 32}},  {24000, 3, {16, 8, 16}, {10, 16, 26}},
     // 6 kbit/s and below code a down-sampled core: 8 kHz (to 3.3 kHz) or 6 kHz (to 2.4 kHz), a band limit the decoder
@@ -45,21 +45,31 @@ const TableDef kTables[kNumTables + 1] = {
     {8000, 3, {12, 8, 10}, {8, 14, 19}},     {8000, 2, {12, 8, 0}, {8, 18, 0}},      {6000, 1, {15, 0, 0}, {16, 0, 0}},
     {8000, 1, {20, 0, 0}, {19, 0, 0}},       {6000, 1, {15, 0, 0}, {16, 0, 0}},      {6000, 1, {10, 0, 0}, {10, 0, 0}},
 };
+// the long-transform variants of tables 1-8 (ids 12-19): the same layout with TableDef::lng set
+const TableDef& tableDef(int id) {
+    static const std::vector<TableDef> all = [] {
+        std::vector<TableDef> v(kTables, kTables + kTableLongOffset + 1);
+        for (int i = 1; i <= kTable3; i++) { TableDef t = kTables[i]; t.lng = true; v.push_back(t); }
+        return v;
+    }();
+    return all[id];
+}
 }  // namespace
 
 int layerTableBytes(int tableId) {
     if (tableId < 1 || tableId > kNumTables) return 0;
     int t = 0;
-    for (int i = 0; i < kTables[tableId].nl; i++) t += kTables[tableId].bytes[i];
+    for (int i = 0; i < tableDef(tableId).nl; i++) t += tableDef(tableId).bytes[i];
     return t;
 }
 
 bool applyLayerTable(Config& c, int tableId) {
     if (tableId < 1 || tableId > kNumTables) return false;
-    const TableDef& e = kTables[tableId];
+    const TableDef& e = tableDef(tableId);
     c.internalRate = e.rate;
     c.numLayersOverride = e.nl;
     c.voiceCore = tableId == kSpeech4;
+    c.longBlocks = e.lng;
     for (int i = 0; i < kMaxLayers; i++) { c.layerBytesOverride[i] = i < e.nl ? e.bytes[i] : 0; c.layerHiBandOverride[i] = i < e.nl ? e.hi[i] : 0; }
     return true;
 }
@@ -231,6 +241,26 @@ void LappedTransform::inverse(const double* spec, bool isShort, bool leftShort, 
         small_.inverse(s.data(), y.data());
         for (int i = 0; i < 2 * ns_; i++) out[o + j * ns_ + i] += y[i] * ws_[i];
     }
+}
+
+LongBlock::LongBlock(int n) : n_(n), m_(2 * n), w_(4 * n, 0.0) {
+    for (int i = 0; i < n; i++) {
+        const double r = std::sin(kPi / 2 * (i + 0.5) / n);
+        w_[n / 2 + i] = r;
+        w_[4 * n - 1 - n / 2 - i] = r;
+    }
+    for (int i = 3 * n / 2; i < 5 * n / 2; i++) w_[i] = 1.0;
+}
+
+void LongBlock::forward(const double* in, double* spec) const {
+    std::vector<double> x(4 * n_);
+    for (int i = 0; i < 4 * n_; i++) x[i] = in[i] * w_[i];
+    m_.forward(x.data(), spec);
+}
+
+void LongBlock::inverse(const double* spec, double* out) const {
+    m_.inverse(spec, out);
+    for (int i = 0; i < 4 * n_; i++) out[i] *= w_[i];
 }
 
 Resampler::Resampler(int inRate, int outRate) : in_(inRate), out_(outRate) {
