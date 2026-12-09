@@ -28,7 +28,7 @@ struct BitReader {
     int get(int n) { int v = 0; for (int i = 0; i < n; i++) v = (v << 1) | b[pos++]; return v; }
 };
 
-// ---- scrambler of A/322 5.2.3 (the baseband packet scrambler)
+// L1 signalling is scrambled with the sequence of the baseband packets
 std::vector<uint8_t> scramblerBits(int n) { return bbScrambleSequence(n); }
 
 // ---- the protection chain, common to L1-Basic and L1-Detail (A/322 6.5.2)

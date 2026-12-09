@@ -65,6 +65,8 @@ int main() {
     bbScramble(bits);
     CHECK(bits == orig, "scrambling twice restores the bits");
     auto seq = bbScrambleSequence(65535);
+    const auto head = bitsToBytes(bbScrambleSequence(24));
+    CHECK((head == std::vector<uint8_t>{0xc0, 0x6d, 0x3f}), "scrambling sequence starts C0 6D 3F (A/322 5.2.3)");
     int ones = 0;
     for (auto v : seq) ones += v;
     CHECK(ones > 32000 && ones < 33500, "scrambling sequence is balanced");
