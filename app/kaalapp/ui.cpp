@@ -35,14 +35,13 @@ bool inputStr(const char* label, std::string& v, size_t maxChars, float width, I
     return true;
 }
 
-void transmitTab(AppState& s) {
+}  // namespace
+
+// Voice and data mode: the original transmit controls, shown under More options of the Transmit tab.
+void drawVoiceData(AppState& s) {
     TxSettings& t = s.settings.tx;
     const bool run = s.tx.running();
-    ImGui::SetNextItemOpen(true, ImGuiCond_Once);
-    if (ImGui::CollapsingHeader("KAAL-M music (new)")) drawKaalmTx(s);
-    ImGui::SetNextItemOpen(true, ImGuiCond_Once);
-    if (!ImGui::CollapsingHeader("KAAL voice and data (today's transmit)")) return;
-    ImGui::TextWrapped("KAAL digital voice, 10 kHz wide (20 kHz at 24 and 32 kbit/s). Empty callsign and grid send the demo identity ONAIR / AA00aa.");
+    ImGui::TextDisabled("Empty callsign and grid send the demo identity ONAIR / AA00aa.");
     ImGui::Spacing();
     ImGui::BeginDisabled(run);
     static const char* const kFrames[2] = {"v3: one voice stream (10 / 20 kHz)", "v4: four slots, voice + data, 20 kHz"};
@@ -128,6 +127,8 @@ void transmitTab(AppState& s) {
     ImGui::Text("%.1f s sent", s.tx.seconds());
 }
 
+namespace {
+
 void linkTab(AppState& s) {
     LinkConfig& l = s.settings.link;
     ImGui::TextWrapped("SimTX: choose the transmission source GNU Radio IQ, set its IQ port and Bandwidth to the values below and start it first. Then press Start on the Transmit tab.");
@@ -166,16 +167,15 @@ void drawUi(AppState& s) {
     ImGui::SetNextWindowPos(vp->Pos);
     ImGui::SetNextWindowSize(vp->Size);
     ImGui::Begin("onair-kaal", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
-    static bool first = true;
-    auto sel = [&](int i) { return first && s.startTab == i ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
+    auto sel = [&](int i) { return s.startTab == i ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
     if (ImGui::BeginTabBar("tabs")) {
-        if (ImGui::BeginTabItem("Transmit", nullptr, sel(0))) { transmitTab(s); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Transmit", nullptr, sel(0))) { drawKaalmTx(s); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("SimTX link", nullptr, sel(1))) { linkTab(s); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Receive", nullptr, sel(2))) { drawRxPanel(s); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Settings", nullptr, sel(3))) { settingsTab(s); ImGui::EndTabItem(); }
         ImGui::EndTabBar();
     }
-    first = false;
+    s.startTab = -1;   // the tab asked for at the start is selected once
     ImGui::End();
     s.settings.sanitize();
     static std::string saved;

@@ -47,70 +47,57 @@ void addTracks(SlotConfig& c, const std::vector<std::string>& add) {
     for (const auto& p : add) if (c.tracks.size() < kMaxTracks) c.tracks.push_back(p);
 }
 
-// idx keys the per-box state (selection, missing-file cache, note): 0..1 the old KAAL slots, 2..3 the KAAL-M slots. live: the status of the playing
-// song list of this box, or null when it is not playing.
-void drawSlot(SlotConfig& c, int idx, const PlaylistStatus* live) {
+}  // namespace
+
+// idx keys the per-box state (selection, missing-file cache, note): 0 the song list of the voice and data mode, 2 and 3 the stations A and B.
+void drawStationFields(SlotConfig& c, int idx) {
+    ImGui::PushID(idx);
+    inputText("Station name", c.serviceName, kServiceNameMax, 190);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Up to %zu characters. Shown on the receiver.", kServiceNameMax);
+    ImGui::SameLine(0, 24);
+    inputText("Callsign", c.callsign, kSlotCallsignMax, 130, ImGuiInputTextFlags_CharsUppercase);
+    ImGui::PopID();
+}
+
+// live: the status of the playing song list of this box, or null when it is not playing. listFiles: also show Clear / Load list / Save list.
+void drawSongs(SlotConfig& c, int idx, const PlaylistStatus* live, bool listFiles, float rows) {
     static MissingCache cache[2 * kSlotCount];
     static int sel[2 * kSlotCount] = {-1, -1, -1, -1};
     static std::string note[2 * kSlotCount];
     bool changed = false;
     ImGui::PushID(idx);
 
-    inputText("Service name", c.serviceName, kServiceNameMax, 170);
-    ImGui::SameLine(); ImGui::Checkbox("Use the file name", &c.useFileName);
-    inputText("Callsign", c.callsign, kSlotCallsignMax, 170, ImGuiInputTextFlags_CharsUppercase);
-    {   // the now-playing text follows the track: shown, not typed
-        std::string np = c.nowPlaying.empty() ? "-" : c.nowPlaying;
-        char b[100];
-        snprintf(b, sizeof b, "%s", np.c_str());
-        ImGui::SetNextItemWidth(420);
-        ImGui::InputText("Now playing", b, sizeof b, ImGuiInputTextFlags_ReadOnly);
-    }
-    ImGui::Spacing();
-
-    if (ImGui::Button("Add files...")) { addTracks(c, pickAudioFiles()); changed = true; }
+    if (ImGui::Button("Add songs...")) { addTracks(c, pickAudioFiles()); changed = true; }
     ImGui::SameLine(); if (ImGui::Button("Add folder...")) { const std::string d = pickFolder(); if (!d.empty()) { addTracks(c, listAudioFolder(d)); changed = true; } }
-    ImGui::SameLine();
-    const bool has = sel[idx] >= 0 && sel[idx] < (int)c.tracks.size();
-    ImGui::BeginDisabled(!has || sel[idx] == 0);
-    if (ImGui::Button("Up")) { std::swap(c.tracks[(size_t)sel[idx]], c.tracks[(size_t)sel[idx] - 1]); sel[idx]--; changed = true; }
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!has || sel[idx] + 1 >= (int)c.tracks.size());
-    if (ImGui::Button("Down")) { std::swap(c.tracks[(size_t)sel[idx]], c.tracks[(size_t)sel[idx] + 1]); sel[idx]++; changed = true; }
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!has);
-    if (ImGui::Button("Remove")) { c.tracks.erase(c.tracks.begin() + sel[idx]); sel[idx] = -1; changed = true; }
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    ImGui::BeginDisabled(c.tracks.empty());
-    if (ImGui::Button("Clear")) { c.tracks.clear(); sel[idx] = -1; changed = true; }
-    ImGui::EndDisabled();
-    ImGui::SameLine(); ImGui::TextDisabled("|"); ImGui::SameLine();
-    if (ImGui::Button("Load list...")) {
-        const std::string f = pickPlaylistToOpen();
-        std::vector<std::string> t;
-        std::string err;
-        if (!f.empty()) { if (loadM3u8File(f, t, err)) { addTracks(c, t); note[idx] = "loaded " + std::to_string(t.size()) + " entries"; changed = true; } else note[idx] = err; }
+    if (listFiles) {
+        ImGui::SameLine(0, 24);
+        ImGui::BeginDisabled(c.tracks.empty());
+        if (ImGui::Button("Clear list")) { c.tracks.clear(); sel[idx] = -1; changed = true; }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Open list...")) {
+            const std::string f = pickPlaylistToOpen();
+            std::vector<std::string> t;
+            std::string err;
+            if (!f.empty()) { if (loadM3u8File(f, t, err)) { addTracks(c, t); note[idx] = "added " + std::to_string(t.size()) + " songs"; changed = true; } else note[idx] = err; }
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(c.tracks.empty());
+        if (ImGui::Button("Save list...")) {
+            const std::string f = pickPlaylistToSave();
+            std::string err;
+            if (!f.empty()) note[idx] = saveM3u8File(f, c.tracks, err) ? "saved" : err;
+        }
+        ImGui::EndDisabled();
     }
-    ImGui::SameLine();
-    ImGui::BeginDisabled(c.tracks.empty());
-    if (ImGui::Button("Save list...")) {
-        const std::string f = pickPlaylistToSave();
-        std::string err;
-        if (!f.empty()) note[idx] = saveM3u8File(f, c.tracks, err) ? "saved" : err;
-    }
-    ImGui::EndDisabled();
 
     cache[idx].refresh(c.tracks, changed);
+    int moveUp = -1, moveDown = -1, remove = -1;
     const PlaylistStatus st = live ? *live : PlaylistStatus();
-    const float rows = idx >= 2 ? 4.f : 7.f;   // the KAAL-M boxes share the page with two slots, pictures and the old transmit section
-    if (ImGui::BeginTable("songs", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersOuter | ImGuiTableFlags_SizingFixedFit, ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * rows))) {
-        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 26);
-        ImGui::TableSetupColumn("Track", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("State", ImGuiTableColumnFlags_WidthFixed, 80);
-        ImGui::TableSetupScrollFreeze(0, 0);
+    if (ImGui::BeginTable("songs", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersOuter | ImGuiTableFlags_SizingFixedFit, ImVec2(0, ImGui::GetFrameHeightWithSpacing() * rows))) {
+        ImGui::TableSetupColumn("##now", ImGuiTableColumnFlags_WidthFixed, 22);
+        ImGui::TableSetupColumn("##song", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("##edit", ImGuiTableColumnFlags_WidthFixed, 150);
         for (int i = 0; i < (int)c.tracks.size(); i++) {
             const bool gone = i < (int)cache[idx].gone.size() && cache[idx].gone[(size_t)i];
             const bool now = live && st.cur.index == i;
@@ -120,49 +107,48 @@ void drawSlot(SlotConfig& c, int idx, const PlaylistStatus* live) {
             ImGui::TableSetColumnIndex(1);
             if (gone) ImGui::PushStyleColor(ImGuiCol_Text, kWarn);
             ImGui::PushID(i);
-            if (ImGui::Selectable(fileStem(c.tracks[(size_t)i]).c_str(), sel[idx] == i, ImGuiSelectableFlags_SpanAllColumns)) sel[idx] = i;
-            ImGui::PopID();
+            const std::string label = fileStem(c.tracks[(size_t)i]) + (gone ? "  (file not found)" : "");
+            if (ImGui::Selectable(label.c_str(), sel[idx] == i)) sel[idx] = i;
             if (gone) ImGui::PopStyleColor();
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", c.tracks[(size_t)i].c_str());
-            ImGui::TableSetColumnIndex(2);
-            if (gone) ImGui::TextColored(kWarn, "missing");
-            else if (now) ImGui::TextUnformatted("playing");
+            if (sel[idx] == i) {
+                ImGui::TableSetColumnIndex(2);
+                if (ImGui::SmallButton("Up") && i > 0) moveUp = i;
+                ImGui::SameLine(); if (ImGui::SmallButton("Down") && i + 1 < (int)c.tracks.size()) moveDown = i;
+                ImGui::SameLine(); if (ImGui::SmallButton("Remove")) remove = i;
+            }
+            ImGui::PopID();
         }
-        if (c.tracks.empty()) { ImGui::TableNextRow(); ImGui::TableSetColumnIndex(1); ImGui::TextDisabled("no songs yet: Add files... or Add folder..."); }
+        if (c.tracks.empty()) { ImGui::TableNextRow(); ImGui::TableSetColumnIndex(1); ImGui::TextDisabled("No songs yet. Press Add songs... or Add folder..."); }
         ImGui::EndTable();
     }
+    if (moveUp > 0) { std::swap(c.tracks[(size_t)moveUp], c.tracks[(size_t)moveUp - 1]); sel[idx] = moveUp - 1; }
+    if (moveDown >= 0) { std::swap(c.tracks[(size_t)moveDown], c.tracks[(size_t)moveDown + 1]); sel[idx] = moveDown + 1; }
+    if (remove >= 0) { c.tracks.erase(c.tracks.begin() + remove); sel[idx] = -1; }
+    if (moveUp > 0 || moveDown >= 0 || remove >= 0) cache[idx].refresh(c.tracks, true);
+
     ImGui::Checkbox("Shuffle", &c.shuffle);
     ImGui::SameLine();
-    static const char* const kRep[3] = {"Repeat list", "Repeat one", "Play once"};
-    int rp = (int)c.repeat;
-    ImGui::SetNextItemWidth(140);
-    if (ImGui::Combo("##repeat", &rp, kRep, 3)) c.repeat = (RepeatMode)rp;
+    bool rep = c.repeat != RepeatMode::Once;
+    if (ImGui::Checkbox("Repeat", &rep)) c.repeat = rep ? RepeatMode::List : RepeatMode::Once;
     ImGui::SameLine();
     const size_t miss = (size_t)std::count(cache[idx].gone.begin(), cache[idx].gone.end(), (char)1);
     ImGui::TextDisabled("%zu songs", c.tracks.size());
-    if (miss) { ImGui::SameLine(); ImGui::TextColored(kWarn, "%zu missing (skipped)", miss); }
+    if (miss) { ImGui::SameLine(); ImGui::TextColored(kWarn, "%zu not found (skipped)", miss); }
     if (!note[idx].empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", note[idx].c_str()); }
     ImGui::PopID();
 }
 
-}  // namespace
-
 void drawSlotEditor(AppState& s) {
     const PlaylistStatus st = s.tx.playlistStatus();
     const bool live = s.tx.playlistActive();
-    ImGui::SeparatorText("Slot A: today's KAAL");
-    drawSlot(s.settings.slots[0], 0, live ? &st : nullptr);
-    if (kSlotBAvailable) {
-        ImGui::SeparatorText("Slot B");
-        drawSlot(s.settings.slots[1], 1, nullptr);
-    } else {
-        ImGui::BeginDisabled();
-        ImGui::TextUnformatted("Slot B: switched on when the KAAL-M engine has two slots");
-        ImGui::EndDisabled();
-    }
+    drawSongs(s.settings.slots[0], 0, live ? &st : nullptr, true, 5.f);
 }
 
-void drawSlotBox(SlotConfig& c, int idx, const PlaylistStatus* live) { drawSlot(c, 2 + idx, live); }
+void drawStation(SlotConfig& c, int idx, const PlaylistStatus* live, float songRows) {
+    drawStationFields(c, 2 + idx);
+    drawSongs(c, 2 + idx, live, false, songRows);
+}
 
 void drawSlotTransport(AppState& s) {
     SlotConfig& c = s.settings.slots[0];
@@ -174,7 +160,7 @@ void drawSlotTransport(AppState& s) {
     ImGui::SameLine();
     if (ImGui::Button("Skip")) s.tx.skip();
     ImGui::SameLine();
-    if (st.finished) { ImGui::TextUnformatted("the list has ended"); return; }
+    if (st.finished) { ImGui::TextUnformatted("the list is finished"); return; }
     ImGui::Text("%s   %s / %s", st.cur.label.c_str(), clock(st.elapsed).c_str(), st.cur.seconds > 0 ? clock(st.cur.seconds).c_str() : "--:--");
     ImGui::TextDisabled("next: %s", st.next.index >= 0 ? st.next.label.c_str() : "(end of list)");
 }

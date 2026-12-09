@@ -8,11 +8,13 @@
 
 namespace kaalapp {
 
-// The slots: A always, B only when the engine has it (kSlotBAvailable); otherwise B shows one disabled line. Call inside the disabled-while-sending block.
+// The song list of the voice and data mode (with Clear / Open list / Save list). Call inside the disabled-while-sending block.
 void drawSlotEditor(AppState& s);
-// One slot box (service name, callsign, now playing, song list, shuffle / repeat) for a slot the caller owns: idx 0 or 1 is the KAAL-M slot A or B.
-// live: the playing song list's status, or null when it is not playing.
-void drawSlotBox(SlotConfig& c, int idx, const PlaylistStatus* live);
+// Station name and callsign on one line; the songs (Add songs, Add folder, the list, Shuffle, Repeat); idx keys the per-box state (2 and 3 are the stations).
+void drawStationFields(SlotConfig& c, int idx);
+void drawSongs(SlotConfig& c, int idx, const PlaylistStatus* live, bool listFiles, float rows);
+// A station of the Transmit tab: station name, callsign, songs (idx 0 or 1 is station A or B). live: the playing list's status, or null.
+void drawStation(SlotConfig& c, int idx, const PlaylistStatus* live, float songRows);
 // Current track, elapsed / total, next track, Previous and Skip. Call outside the disabled block: it works while sending.
 void drawSlotTransport(AppState& s);
 

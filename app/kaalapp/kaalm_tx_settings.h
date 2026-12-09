@@ -21,7 +21,8 @@ struct KaalmSlotSettings {
 struct KaalmTxSettings {
     int profile = 0;        // dect2::kaalm::ProfileId as a number, 0 .. 5
     KaalmSlotSettings slot[2];
-    bool slotB = true;      // slot B on for the two-slot profiles
+    bool slotB = false;     // the second station, for the two-station choices
+    bool titlesAsNowPlaying = true;   // the now-playing text follows the song of station A
     std::string nowPlaying; // 64
     std::string bio;        // up to 1000 typed, kKaalmBioCarried sent
     std::string country, language;   // 2 letters each
