@@ -152,71 +152,66 @@ bool Ldpc::decode(const std::vector<float>& llr, int maxIter, std::vector<uint8_
     return false;
 }
 
-
-// ---- layered decoder on 8-bit values, one block per vector lane
-
+// ---- 8-bit decoder, 16 code words side by side: lane b of every vector belongs to word b ----
 namespace {
+typedef int8_t V __attribute__((vector_size(16)));   // SSE on x86-64, NEON on ARM
 
-constexpr int L = Ldpc::kBatch;
-constexpr int kMaxCheckDegree = 96;   // Type A 64800 rate 7/15 has checks of degree 86
-typedef int8_t V __attribute__((vector_size(16)));   // GCC / Clang vector: SSE on x86-64, NEON on ARM
-static_assert(L == 16, "one block per byte of a 16 byte vector");
+constexpr int kMaxCheckDegree = 96;   // Type A 64800 rate 7/15 reaches 86
+constexpr int kMsgMax = 31, kVarMax = 96;   // kVarMax + kMsgMax = 127: no sum or difference below leaves the range of int8_t
 
-inline V vsel(V mask, V a, V b) { return (mask & a) | (~mask & b); }
-inline V vabsv(V x) { const V s = x >> 7; return (x ^ s) - s; }
-// both clamps keep values in +-96 so that adding a message (+-31) never wraps
-inline V vclamp(V x, int8_t lim) { const V hi = {lim, lim, lim, lim, lim, lim, lim, lim, lim, lim, lim, lim, lim, lim, lim, lim}; const V lo = -hi; x = vsel(x > hi, hi, x); return vsel(x < lo, lo, x); }
+DECT2_SIMD_BODY V splat(int x) { V v = {}; return v + (int8_t)x; }
+DECT2_SIMD_BODY V pick(V mask, V a, V b) { return (mask & a) | (~mask & b); }
+DECT2_SIMD_BODY V lower(V a, V b) { return pick((V)(a < b), a, b); }
+DECT2_SIMD_BODY V upper(V a, V b) { return pick((V)(a > b), a, b); }
+DECT2_SIMD_BODY V limit(V a, int bound) { return upper(lower(a, splat(bound)), splat(-bound)); }
 
-// One iteration over all checks. tot: values of the variables, msg: the messages of the edges.
+// one layered iteration of offset min-sum: `tot` holds the posteriors, `msg` one check-to-variable message per edge
 DECT2_SIMD_BODY void layeredPassBody(const int* chkStart, const int* chkVar, int m, V* tot, V* msg) {
-    V v[kMaxCheckDegree];
-    const V one = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}, big = {127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127}, zero = {};
+    const V zero = {}, one = splat(1);
+    V in[kMaxCheckDegree];
     for (int c = 0; c < m; c++) {
-        const int s = chkStart[c], d = chkStart[c + 1] - s;
-        V min1 = big, min2 = big, sg = zero;
-        for (int j = 0; j < d; j++) {
-            const V x = vclamp(tot[chkVar[s + j]] - msg[s + j], 96);
-            v[j] = x;
-            const V a = vabsv(x);
-            const V lt = a < min1;
-            min2 = vsel(lt, min1, vsel(a < min2, a, min2));
-            min1 = vsel(lt, a, min1);
-            sg ^= (x >> 7);
+        const int first = chkStart[c], deg = chkStart[c + 1] - first;
+        V min1 = splat(127), min2 = splat(127), where = zero, parity = zero;
+        for (int e = 0; e < deg; e++) {
+            const V x = limit(tot[chkVar[first + e]] - msg[first + e], kVarMax);
+            in[e] = x;
+            const V neg = (V)(x < zero), mag = pick(neg, zero - x, x), smallest = (V)(mag < min1);
+            parity ^= neg;
+            min2 = pick(smallest, min1, lower(min2, mag));
+            min1 = pick(smallest, mag, min1);
+            where = pick(smallest, splat(e), where);
         }
-        const V m1 = vsel(min1 > one, min1 - one, zero), m2 = vsel(min2 > one, min2 - one, zero);   // offset min-sum
-        for (int j = 0; j < d; j++) {
-            const V x = v[j];
-            const V a = vabsv(x);
-            V mag = vsel(a == min1, m2, m1);
-            const V c31 = {31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31};
-            mag = vsel(mag > c31, c31, mag);
-            const V neg = sg ^ (x >> 7);   // -1 where the message is negative
-            const V out = (mag ^ neg) - neg;
-            tot[chkVar[s + j]] = vclamp(x + out, 96);
-            msg[s + j] = out;
+        const V out1 = lower(upper(min1 - one, zero), splat(kMsgMax)), out2 = lower(upper(min2 - one, zero), splat(kMsgMax));
+        for (int e = 0; e < deg; e++) {
+            const V mag = pick((V)(where == splat(e)), out2, out1), flip = parity ^ (V)(in[e] < zero);
+            const V out = (mag ^ flip) - flip;   // negated where flip is all ones
+            msg[first + e] = out;
+            tot[chkVar[first + e]] = limit(in[e] + out, kVarMax);
         }
     }
 }
 DECT2_AVX2_DISPATCH(void, layeredPass, (const int* chkStart, const int* chkVar, int m, V* tot, V* msg), (chkStart, chkVar, m, tot, msg))
 
-// lanes with a check that fails: bad[l] != 0
+// a lane of the result is non-zero when that word fails at least one parity check
 DECT2_SIMD_BODY V syndromesBody(const int* chkStart, const int* chkVar, int m, const V* tot) {
-    V bad = {};
+    const V zero = {};
+    V failed = zero;
     for (int c = 0; c < m; c++) {
-        V x = {};
-        for (int j = chkStart[c]; j < chkStart[c + 1]; j++) x ^= (tot[chkVar[j]] >> 7);
-        bad |= x;
+        V parity = zero;
+        for (int e = chkStart[c]; e < chkStart[c + 1]; e++) parity ^= (V)(tot[chkVar[e]] < zero);
+        failed |= parity;
     }
-    return bad;
+    return failed;
 }
 DECT2_AVX2_DISPATCH(V, syndromes, (const int* chkStart, const int* chkVar, int m, const V* tot), (chkStart, chkVar, m, tot))
-
 } // namespace
 
 void Ldpc::decodeBatch(const std::vector<const int8_t*>& llr, int maxIter, std::vector<std::vector<uint8_t>>& hard, std::vector<char>& ok) const {
+    constexpr int L = kBatch;
+    static_assert(L == (int)sizeof(V), "one lane per code word");
     const int nb = (int)llr.size();
-    hard.assign((size_t)nb, std::vector<uint8_t>());
-    ok.assign((size_t)nb, 0);
+    hard.resize(llr.size());
+    ok.assign(llr.size(), 0);
     if (nb == 0 || nb > L) {
         DIAG_DEBUG_EVERY(947441, 10.0, "The 8-bit ATSC 3.0 LDPC decoder was given %d code words (1 to %d allowed), so none is decoded in that batch.", nb, (int)L);
         return;
@@ -226,22 +221,27 @@ void Ldpc::decodeBatch(const std::vector<const int8_t*>& llr, int maxIter, std::
             DIAG_DEBUG_EVERY(306925, 10.0, "An ATSC 3.0 LDPC check node has more than %d connections, so the 8-bit decoder skips this code.", (int)kMaxCheckDegree);
             return;
         }
-    const V init = {31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31};   // unused lanes: the all-zero code word, satisfied from the start
-    std::vector<V> tot((size_t)n_, init), msg(chkVar_.size(), V{});
+    // unused lanes stay all zero, a valid code word that never changes
+    std::vector<V> tot((size_t)n_, V{}), msg(chkVar_.size(), V{});
     for (int b = 0; b < nb; b++)
-        for (int i = 0; i < n_; i++) tot[(size_t)i][b] = llr[(size_t)b][i];
-    V bad = {};
+        for (int v = 0; v < n_; v++) tot[v][b] = (int8_t)std::clamp<int>(llr[b][v], -kVarMax, kVarMax);
+
+    V failed = {};
+    const auto allPass = [&] {
+        for (int b = 0; b < nb; b++)
+            if (failed[b]) return false;
+        return true;
+    };
+    if (maxIter < 1) failed = syndromes(chkStart_.data(), chkVar_.data(), m_, tot.data());
     for (int it = 0; it < maxIter; it++) {
         layeredPass(chkStart_.data(), chkVar_.data(), m_, tot.data(), msg.data());
-        bad = syndromes(chkStart_.data(), chkVar_.data(), m_, tot.data());
-        bool all = true;
-        for (int b = 0; b < nb; b++) if (bad[b]) all = false;
-        if (all) break;
+        failed = syndromes(chkStart_.data(), chkVar_.data(), m_, tot.data());
+        if (allPass()) break;
     }
     for (int b = 0; b < nb; b++) {
-        ok[(size_t)b] = !bad[b];
-        hard[(size_t)b].resize((size_t)n_);
-        for (int i = 0; i < n_; i++) hard[(size_t)b][(size_t)i] = tot[(size_t)i][b] < 0;
+        ok[b] = failed[b] == 0;
+        hard[b].resize((size_t)n_);
+        for (int v = 0; v < n_; v++) hard[b][v] = tot[v][b] < 0;
     }
 }
 

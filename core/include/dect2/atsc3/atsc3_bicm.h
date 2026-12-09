@@ -29,8 +29,8 @@ public:
     std::vector<cf32> encode(const std::vector<uint8_t>& payload) const;
     // `noiseVar`: noise power per cell (both dimensions). Returns true if LDPC converged and the outer code (BCH correction or CRC) agrees.
     bool decode(const cf32* cells, float noiseVar, std::vector<uint8_t>& payload, int* ldpcIterations = nullptr) const;
-    // Up to 16 blocks at once with the 8-bit layered decoder (one block per vector lane): much faster per block than decode() when several blocks
-    // are waiting. payload[b] and ok[b] as for decode().
+    // The same for up to 16 FEC blocks of this PLP in one call, which lets the LDPC decoders work on several words at once (or hand them to the
+    // GPU). payload and ok get one entry per block; ok[b] is set only when LDPC passed and the outer code agreed.
     // `weights` (optional, one array of cells() values per block): channel state of each cell, |h|^2 against its mean, so that the soft bits are
     // those of a cell with noise noiseVar / w (4.0, docs/SENSITIVITY-4.0-X3.md); null: every cell with noiseVar
     void decodeBatch(const std::vector<const cf32*>& cells, float noiseVar, std::vector<std::vector<uint8_t>>& payload, std::vector<char>& ok,
@@ -43,12 +43,13 @@ public:
 
 private:
     void llrs(const cf32* cells, float noiseVar, std::vector<float>& llr, const float* w = nullptr) const;   // soft bits of the code word, limited
-    bool finish(const std::vector<uint8_t>& hard, std::vector<uint8_t>& payload) const;   // outer code on the decoded word
+    bool finish(const std::vector<uint8_t>& hard, std::vector<uint8_t>& payload) const;   // outer code: the payload of a decoded code word
+    friend struct BicmProbe;                                                              // the tests look at the soft bits
     bool decodeLlr(const std::vector<float>& llr, std::vector<uint8_t>& hard, int* iters = nullptr) const;   // the LDPC code word from float LLRs
     BicmConfig cfg_;
     bool ok_ = false;
-    bool quad_ = false;                // the constellation is one quadrant and its reflections: faster soft bits
-    std::vector<float> qa_, qb_;       // the points of the first quadrant
+    bool quad_ = false;            // the constellation is one quadrant and its mirror images
+    std::vector<float> qa_, qb_;   // then: real and imaginary parts of the first quadrant points
     int kPayload_ = 0, kLdpc_ = 0;
     std::vector<cf32> points_;
     std::vector<int> perm_;

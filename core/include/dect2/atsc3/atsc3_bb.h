@@ -29,7 +29,7 @@ bool parseBbHeader(const uint8_t* data, int size, BbHeader& h);
 // offset in `payload` of the first ALP packet starting in it (-1 if none starts). Returns the packet; `used` receives the number of payload bytes taken.
 std::vector<uint8_t> makeBbPacket(int bytes, const std::vector<uint8_t>& payload, int pointer, int counter, int* used = nullptr);
 
-// Scrambling with the sequence of A/322 5.2.3 (the same operation scrambles and descrambles). `variant` is ignored (kept for callers).
+// The scrambler of baseband packets (A/322 5.2.3), one bit (0 or 1) per element; scrambling and descrambling are the same exclusive or.
 std::vector<uint8_t> bbScrambleSequence(int bits, int variant = 0);
 void bbScramble(std::vector<uint8_t>& bits, int variant = 0);
 
