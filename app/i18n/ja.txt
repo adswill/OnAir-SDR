@@ -2568,9 +2568,9 @@ colour bars	カラーバー
 no transmitter (noise only)	送信機なし (ノイズのみ)
 The test signal is a transmitter on the channel the radio is tuned to: FM video with a 1 kHz tone on the sound subcarrier.	テスト信号は、ラジオが同調しているチャンネル上の送信機です。音声サブキャリア上に 1 kHz トーンを載せた FM 映像です。
 5.8 / 1.2 GHz video	5.8 / 1.2 GHz 映像
-TX sample rate	TX サンプルレート
-Requested transmit IQ sample rate. For a shared RX/TX radio, set the same hardware rate on both sides. Stop transmitting before changing it.	要求された送信 IQ サンプルレート。RX と TX で無線機を共有する場合は、両方に同じハードウェアレートを設定してください。変更する前に送信を停止してください。
-Manual TX sample rate must be greater than zero.	手動の TX サンプルレートは 0 より大きくする必要があります。
+TX sample rate	TXサンプルレート
+Requested transmit IQ sample rate. For a shared RX/TX radio, set the same hardware rate on both sides. Stop transmitting before changing it.	要求する送信IQサンプルレートです。RX/TX共用の無線機では、両方に同じハードウェアレートを設定してください。変更する前に送信を停止してください。
+Manual TX sample rate must be greater than zero.	手動TXサンプルレートは0より大きい値にしてください。
 Data (off)	データ（オフ）
 Generic	汎用
 AM / airband	AM / 航空無線
@@ -3593,16 +3593,16 @@ Subtitles over the picture (S in the pop-out window)	Subtitles over the picture 
 Subtitle language, or Off (L in the pop-out window)	Subtitle language, or Off (L in the pop-out window)
 #  DVB-T2-Lite in the video generator (machine translation, listed in unreviewed/ja.txt)
 Profile	プロファイル
-FFT size	FFT サイズ
+FFT size	FFTサイズ
 Constellation	コンスタレーション
 QPSK	QPSK
-Per system, set the parameters you want or leave them on Any. The list beside them shows the modes that carry the bitrate within the bandwidth at the C/N, the best first: the smallest bandwidth, then the most C/N margin. Satellite modes have a free symbol rate: their bandwidth is what the bitrate needs, their capacity what the whole bandwidth would carry. The thresholds are the ideal AWGN values of the standards (no implementation margin, phase noise or multipath): keep a few dB in hand. The DVB-T2 bitrate is the ideal cell capacity (P1/P2 symbols and signalling not deducted), so the real one is a few percent lower. DVB-T2 has a Profile: T2-Lite (EN 302 755 annex I, for simple mobile receivers) carries at most 4 Mbit/s a programme and adds the code rates 1/3 and 2/5, which have no C/N figure in the standards and are therefore never proposed.	システムごとに必要なパラメーターを設定するか、Any のままにします。横のリストには、この C/N で帯域幅内にビットレートを運べるモードが良い順に表示されます。まず帯域幅が最も小さいもの、次に C/N マージンが最も大きいものです。衛星モードのシンボルレートは自由です。帯域幅はビットレートに必要な分、容量は帯域幅全体で運べる分です。しきい値は規格の理想的な AWGN 値です (実装マージン、位相雑音、マルチパスは含みません)。数 dB の余裕を持たせてください。DVB-T2 のビットレートは理想的なセル容量 (P1/P2 シンボルとシグナリングを差し引いていない値) なので、実際は数パーセント低くなります。DVB-T2 にはプロファイルがあります。T2-Lite (EN 302 755 附属書 I、簡易なモバイル受信機向け) は 1 番組あたり最大 4 Mbit/s を運び、符号化率 1/3 と 2/5 を追加します。これらは規格に C/N 値がないため、提案されることはありません。
-T2-Lite does not allow these parameters (EN 302 755 annex I): no 1K or 32K FFT, no PP8, 16 200-bit FEC frames only, no code rate 4/5 or 5/6, no 256-QAM with 2/3 or 3/4.	T2-Lite ではこれらのパラメーターは使えません (EN 302 755 附属書 I)。1K と 32K の FFT なし、PP8 なし、16 200 ビットの FEC フレームのみ、符号化率 4/5 と 5/6 なし、2/3 と 3/4 の 256-QAM なし。
-The modes that would carry it have no C/N figure in the standards (T2-Lite code rates 1/3 and 2/5: TS 102 831 tables 44 and 45 start at 1/2), so they are not proposed.	これを運べるモードには規格上の C/N 値がありません (T2-Lite の符号化率 1/3 と 2/5: TS 102 831 の表 44 と 45 は 1/2 から始まります)。そのため提案されません。
-T2-Lite carries at most 4 Mbit/s for a programme (EN 302 755 annex I.10): lower the bitrate, or choose T2-Base.	T2-Lite は 1 番組あたり最大 4 Mbit/s しか運べません (EN 302 755 附属書 I.10)。ビットレートを下げるか、T2-Base を選んでください。
-A code rate of T2-Lite only (EN 302 755 annex I, table I.1): set the profile to T2-Lite or Any.	T2-Lite 専用の符号化率です (EN 302 755 附属書 I、表 I.1)。プロファイルを T2-Lite または Any にしてください。
-T2-Lite carries at most	T2-Lite の上限
-The total rate of the transport stream: video, audio, tables and null packets that pad it to a constant rate. Keep it at or below the net bitrate of the DVB link, e.g. DVB-T 8 MHz, 64-QAM, code rate 2/3, guard interval 1/4 carries about 19.9 Mbit/s; QPSK 1/2 about 5 Mbit/s. For DVB-T2-Lite keep it at or below 4 Mbit/s, the most a T2-Lite programme may carry (the transmitter then says the exact rate). Auto uses the estimate on the right plus a small margin.	トランスポートストリームの合計レート: 映像、音声、テーブル、そして一定レートにするための NULL パケット。DVB リンクの正味ビットレート以下にしてください。例えば DVB-T 8 MHz、64-QAM、符号化率 2/3、ガードインターバル 1/4 は約 19.9 Mbit/s、QPSK 1/2 は約 5 Mbit/s を運びます。DVB-T2-Lite では、T2-Lite の番組が運べる最大値である 4 Mbit/s 以下にしてください (正確なレートは送信機が表示します)。Auto は右側の推定値に少し余裕を加えた値を使います。
+Per system, set the parameters you want or leave them on Any. The list beside them shows the modes that carry the bitrate within the bandwidth at the C/N, the best first: the smallest bandwidth, then the most C/N margin. Satellite modes have a free symbol rate: their bandwidth is what the bitrate needs, their capacity what the whole bandwidth would carry. The thresholds are the ideal AWGN values of the standards (no implementation margin, phase noise or multipath): keep a few dB in hand. The DVB-T2 bitrate is the ideal cell capacity (P1/P2 symbols and signalling not deducted), so the real one is a few percent lower. DVB-T2 has a Profile: T2-Lite (EN 302 755 annex I, for simple mobile receivers) carries at most 4 Mbit/s a programme and adds the code rates 1/3 and 2/5, which have no C/N figure in the standards and are therefore never proposed.	方式ごとに、指定したいパラメータを設定するか「任意」のままにします。横の一覧には、そのC/Nで帯域幅内にビットレートを伝送できるモードが良い順に表示されます。帯域幅が最も狭いもの、次にC/Nマージンが最も大きいものの順です。衛星モードはシンボルレートが自由です。帯域幅はビットレートに必要な値、容量は帯域幅全体で伝送できる値です。しきい値は規格の理想的なAWGN値です（実装マージン、位相雑音、マルチパスは含みません）。数dBの余裕を見てください。DVB-T2のビットレートは理想的なセル容量（P1/P2シンボルとシグナリングを差し引いていない）なので、実際は数パーセント低くなります。DVB-T2にはプロファイルがあります。T2-Lite（EN 302 755 附属書I、簡易な移動受信機向け）は1番組あたり最大4 Mbit/sを伝送し、符号化率1/3と2/5が追加されます。これらは規格にC/N値がないため、提案されることはありません。
+T2-Lite does not allow these parameters (EN 302 755 annex I): no 1K or 32K FFT, no PP8, 16 200-bit FEC frames only, no code rate 4/5 or 5/6, no 256-QAM with 2/3 or 3/4.	T2-Liteではこれらのパラメータは使えません（EN 302 755 附属書I）：1Kと32KのFFT不可、PP8不可、FECフレームは16 200ビットのみ、符号化率4/5と5/6不可、256-QAMと2/3または3/4の組み合わせ不可。
+The modes that would carry it have no C/N figure in the standards (T2-Lite code rates 1/3 and 2/5: TS 102 831 tables 44 and 45 start at 1/2), so they are not proposed.	これを伝送できるモードは規格にC/N値がないため（T2-Liteの符号化率1/3と2/5：TS 102 831の表44と45は1/2から）、提案されません。
+T2-Lite carries at most 4 Mbit/s for a programme (EN 302 755 annex I.10): lower the bitrate, or choose T2-Base.	T2-Liteは1番組あたり最大4 Mbit/sです（EN 302 755 附属書I.10）：ビットレートを下げるか、T2-Baseを選んでください。
+A code rate of T2-Lite only (EN 302 755 annex I, table I.1): set the profile to T2-Lite or Any.	T2-Lite専用の符号化率です（EN 302 755 附属書I、表I.1）：プロファイルをT2-Liteか「任意」にしてください。
+T2-Lite carries at most	T2-Liteの最大伝送量：
+The total rate of the transport stream: video, audio, tables and null packets that pad it to a constant rate. Keep it at or below the net bitrate of the DVB link, e.g. DVB-T 8 MHz, 64-QAM, code rate 2/3, guard interval 1/4 carries about 19.9 Mbit/s; QPSK 1/2 about 5 Mbit/s. For DVB-T2-Lite keep it at or below 4 Mbit/s, the most a T2-Lite programme may carry (the transmitter then says the exact rate). Auto uses the estimate on the right plus a small margin.	トランスポートストリームの総レートです。映像、音声、テーブル、および一定レートにするためのヌルパケットを含みます。DVBリンクの正味ビットレート以下にしてください。例：DVB-T 8 MHz、64-QAM、符号化率2/3、ガードインターバル1/4で約19.9 Mbit/s、QPSK 1/2で約5 Mbit/s。DVB-T2-Liteでは、T2-Liteの1番組の上限である4 Mbit/s以下にしてください（正確なレートは送信機が表示します）。Autoは右の推定値に小さな余裕を加えた値を使います。
 Enjoying OnAir SDR? A star on GitHub helps others find it. Thank you!	OnAir SDR SDRを気に入っていただけましたか？GitHubでスターを付けると、他の人が見つけやすくなります。ありがとうございます！
 Star on GitHub	GitHubでスターを付ける
 Maybe later	あとで
