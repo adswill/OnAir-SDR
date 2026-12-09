@@ -122,6 +122,13 @@ struct SlotPayloadLayout {
     size_t total = 0;          // payload bytes (sum of level capacities)
     size_t controlOff = 0, audioOff = 0, audioBytes = 0, pictureOff = 0, pictureBytes = 0;   // pictureBytes = whole records that fit
     bool fits = false;         // control + audio fit
+    // strict = true: every audio layer (all groups, layer-major) and the control block lie entirely inside one level, base layer
+    // in level 0 with the control block; layerOff[l] is the payload offset of layer l. Padding (0xFF) fills the rest of a level.
+    // strict = false (the profile's levels are too small for that): layers follow each other from audioOff and may straddle levels.
+    bool strict = false;
+    size_t layerOff[kMaxLevels + 4] = {};
+    size_t layerLen[kMaxLevels + 4] = {};   // bytes of layer l: groups x layerBytes
+    std::vector<size_t> pictureRecOff;      // payload offset of every whole picture record (each inside one level)
 };
 SlotPayloadLayout slotPayloadLayout(const BroadcastProfile& p, const SlotBudget& b);
 // Cut a payload into per-level byte vectors (level capacities of the budget) and back.

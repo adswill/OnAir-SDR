@@ -58,8 +58,8 @@ int main() {
     MultilevelMapper map0(p, 0), map1(p, 1);
     kaalmtest::Rng rng(2026);
 
-    // 1. base level of slot 0 at threshold + 2 dB
-    const struct { const char* name; bool fading; double snr; } pts[] = {{"AWGN 7 dB", false, 7.0}, {"moderate 13 dB", true, 13.0}};
+    // 1. base level of slot 0 (rate 18/24 so that control + the whole base audio layer fit level 0) at threshold + 2 dB
+    const struct { const char* name; bool fading; double snr; } pts[] = {{"AWGN 16 dB", false, 16.0}, {"moderate 27 dB", true, 27.0}};
     for (const auto& pt : pts) {
         int cwOk = 0, cwTot = 0, matched = 0;
         for (int f = 0; f < frames; f++) {

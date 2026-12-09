@@ -102,9 +102,8 @@ struct KaalmReceiver::Impl {
 
         // pictures: whole records; a record inside a failed level fails its CRC anyway
         const SlotPayloadLayout& L = sr.layout;
-        if (L.pictureBytes && payload.size() >= L.pictureOff + L.pictureBytes)
-            for (size_t o = 0; o < L.pictureBytes; o += kPictureRecordBytes)
-                if (okByte[L.pictureOff + o] && okByte[L.pictureOff + o + kPictureRecordBytes - 1]) sr.pics.addRecord(&payload[L.pictureOff + o]);
+        for (size_t o : L.pictureRecOff)
+            if (o + kPictureRecordBytes <= payload.size() && okByte[o] && okByte[o + kPictureRecordBytes - 1]) sr.pics.addRecord(&payload[o]);
 
         // audio
         if (p.audioLayers == 0) return;
@@ -116,12 +115,18 @@ struct KaalmReceiver::Impl {
         }
         if (!sr.dec) return;   // channel layout not known yet: nothing can be decoded
         std::vector<std::vector<Packet>> groups;
-        unpackAudio(&payload[L.audioOff], payload.size() - L.audioOff, sr.pi, p.audioLayers, G, groups);
-        size_t off = L.audioOff;
+        std::vector<uint8_t> aud;   // layer-major audio, gathered from the layers' places in the payload
+        for (int l = 0; l < p.audioLayers; l++) {
+            const size_t o = L.layerOff[l];
+            if (o + L.layerLen[l] <= payload.size()) aud.insert(aud.end(), payload.begin() + o, payload.begin() + o + L.layerLen[l]);
+            else aud.insert(aud.end(), L.layerLen[l], 0);
+        }
+        unpackAudio(aud.data(), aud.size(), sr.pi, p.audioLayers, G, groups);
         for (int l = 0; l < p.audioLayers; l++) {
             const size_t sz = (size_t)sr.pi.layerBytes[l];
-            for (int g = 0; g < G; g++, off += sz) {
+            for (int g = 0; g < G; g++) {
                 // a packet is good when every level covering its bytes converged (levels are contiguous byte ranges)
+                const size_t off = L.layerOff[l] + (size_t)g * sz;
                 const bool ok = off + sz <= payload.size() && okByte[off] && okByte[off + sz - 1];
                 if (!ok) groups[g][l].clear();
             }
