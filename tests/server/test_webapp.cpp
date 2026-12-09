@@ -662,20 +662,29 @@ int main() {
         c.forwardedFor = "198.51.100.77";
         CHECK(c.post("stop").status == 403, "secret: a POST needs the CSRF token");
         CHECK(c.session() && c.csrf.size() == 32, "secret: a random CSRF token: %s", c.csrf.c_str());
-        const std::pair<const char*, const char*> allowed[] = {{"mode", "{\"id\":\"fm\"}"}, {"frequency", "{\"hz\":99500000}"}, {"gain", "{\"db\":20}"},
-            {"samplerate", "{\"hz\":0}"}, {"bandwidth", "{\"hz\":0}"}, {"demod", "{\"demod\":\"auto\"}"}, {"start", "{}"}, {"stop", "{}"},
-            {"start", "{\"device\":-1}"}, {"stop", "{}"}};
+        // permitted means the request reaches the receiver: where the running test source cannot do it, the answer is the receiver's own, not 401/403
+        struct Allowed { const char* path; const char* body; int status; const char* says; };
+        const Allowed allowed[] = {{"mode", "{\"id\":\"fm\"}", 200, ""}, {"frequency", "{\"hz\":99500000}", 200, ""}, {"gain", "{\"db\":20}", 400, "no gain control"},
+            {"samplerate", "{\"hz\":0}", 400, "its own rate"}, {"bandwidth", "{\"hz\":0}", 200, ""}, {"demod", "{\"demod\":\"auto\"}", 200, ""},
+            {"start", "{}", 409, "already running"}, {"stop", "{}", 200, ""}, {"start", "{\"device\":-1}", 200, ""}, {"stop", "{}", 200, ""}};
         for (const auto& a : allowed) {
-            r = c.post(a.first, a.second);
-            CHECK(r.status == 200, "limited may %s %s: %d %s", a.first, a.second, r.status, r.body.c_str());
+            r = c.post(a.path, a.body);
+            CHECK(r.status == a.status && has(r.body, a.says), "limited may %s %s: %d %s", a.path, a.body, r.status, r.body.c_str());
         }
         for (const char* d : {"{\"device\":0}", "{\"device\":-0.5}", "{\"device\":\"0\"}"}) CHECK(c.post("start", d).status == 403, "limited: no device change %s", d);
         for (const char* p : {"tx/start", "tx/stop", "settings", "option", "record/start", "record/stop", "autostart", "biastee", "amp", "device", "keys", "codecs/accept",
                               "password", "setup", "files"})
             CHECK(c.post(p, "{\"on\":true}").status == 403, "limited may not POST %s", p);
         for (const char* p : {"settings", "codecs", "viewers", "keys", "files", "recordings"}) CHECK(c.get(p).status == 403, "limited may not GET %s", p);
+        r = c.post("start", "{}");
+        CHECK(r.status == 200, "the receiver runs again for the checks below: %d %s", r.status, r.body.c_str());
+        // refused after the upgrade: the login error, close 4001 and nothing else
         Ws ws;
-        CHECK(!ws.open(limPort, c.csrf, "", ""), "WebSocket without the secret is refused");
+        CHECK(ws.open(limPort, c.csrf, "", ""), "WebSocket upgrade without the secret");
+        std::vector<std::string> nt, nb;
+        ws.collect(800, nt, nb);
+        CHECK(ws.closeCode == 4001 && nt.size() == 1 && has(nt[0], "\"code\":\"login\"") && nb.empty(),
+              "WebSocket without the secret is refused: close %d, %d text, %d binary", ws.closeCode, (int)nt.size(), (int)nb.size());
         ws.close();
         Ws ws2;
         ws2.pass = pass;
@@ -716,7 +725,7 @@ int main() {
         const std::string got = readFor(s, 1500);
         sockClose(s);
         CHECK(has(got, "\"type\":\"welcome\""), "listener welcome (forwarded %d): %.200s", (int)forwarded, got.c_str());
-        CHECK(has(got, "no transmitter") && !has(got, "\"code\":\"forbidden\""), "transmit reaches the handler (forwarded %d): %.300s", (int)forwarded, got.c_str());
+        CHECK(has(got, "this host has no transmitter") && !has(got, "not available to web listeners"), "transmit reaches the handler (forwarded %d): %.300s", (int)forwarded, got.c_str());
     }
     // the header counts only from a loopback socket with web_trust_proxy
     {
