@@ -150,8 +150,47 @@ struct WidthDetector::Impl {
         }
     }
     struct Run { double lo, hi, energy; };
-    // occupied runs of the averaged spectrum, strongest first (frequencies relative to the tuned centre)
-    std::vector<Run> runs() const {
+    // Splits one occupied run where it looks like two signals: the deepest notch (a gap too narrow or too shallow to have split the run already) or the biggest
+    // level step between the two sides, judged on the median level of 1 kHz blocks. false: it looks like one signal.
+    bool splitRun(const std::vector<double>& db, const std::vector<double>& lin, double bin, const Run& r, Run& a, Run& b) const {
+        constexpr double kNotchDb = 5.0, kStepDb = 6.0;
+        const int k0 = (int)std::lround(r.lo / bin) + nf / 2, k1 = (int)std::lround(r.hi / bin) + nf / 2;
+        const int blk = std::max(1, (int)std::lround(1000.0 / bin));
+        const int m = (k1 - k0) / blk;
+        if (m < 6 || k0 < 0 || k1 > nf) return false;
+        std::vector<double> bl((size_t)m);
+        for (int i = 0; i < m; i++) {
+            double e = 0;
+            for (int j = 0; j < blk; j++) e += lin[(size_t)(k0 + i * blk + j)];
+            bl[(size_t)i] = 10 * std::log10(e / blk + 1e-30);
+        }
+        auto median = [&](int from, int to) {   // blocks [from, to)
+            std::vector<double> v(bl.begin() + from, bl.begin() + to);
+            std::sort(v.begin(), v.end());
+            return v[v.size() / 2];
+        };
+        double best = 0;
+        int cutLo = -1, cutHi = -1;   // the blocks of the left part end at cutLo, the right part starts at cutHi
+        for (int s = 2; s <= m - 2; s++) {
+            const double step = std::fabs(median(0, s) - median(s, m));
+            if (step >= kStepDb && step > best) { best = step; cutLo = cutHi = s; }
+        }
+        for (int j = 2; j <= m - 3; j++) {
+            const double depth = std::min(median(0, j), median(j + 1, m)) - bl[(size_t)j];
+            if (depth >= kNotchDb && depth > best) { best = depth; cutLo = j; cutHi = j + 1; }
+        }
+        if (cutLo < 0) return false;
+        auto part = [&](int from, int to, Run& o) {
+            o.lo = ((double)(k0 + from * blk) - nf / 2) * bin; o.hi = ((double)(k0 + to * blk) - nf / 2) * bin; o.energy = 0;
+            for (int k = k0 + from * blk; k < k0 + to * blk; k++) o.energy += lin[(size_t)k];
+        };
+        part(0, cutLo, a);
+        part(cutHi, m, b);
+        return true;
+    }
+    // occupied runs of the averaged spectrum, strongest first (frequencies relative to the tuned centre); `subs` (optional) gets the two parts of every run that
+    // looks like two signals side by side, strongest first
+    std::vector<Run> runs(std::vector<Run>* subs = nullptr) const {
         std::vector<Run> out;
         if (frames <= 0) return out;
         const double bin = inRate / nf;
@@ -208,6 +247,13 @@ struct WidthDetector::Impl {
         }
         std::sort(out.begin(), out.end(), [](const Run& a, const Run& b) { return a.energy > b.energy; });
         if (out.size() > 2) out.resize(2);
+        if (subs)
+            for (const Run& r : out) {
+                Run a, b;
+                if (!splitRun(db, lin, bin, r, a, b)) continue;
+                subs->push_back(a); subs->push_back(b);
+            }
+        if (subs) std::sort(subs->begin(), subs->end(), [](const Run& x, const Run& y) { return x.energy > y.energy; });
         return out;
     }
     void estimate() {
@@ -218,14 +264,22 @@ struct WidthDetector::Impl {
             r.classFound[c] = r.cpScore[c] >= kCpThreshold;
             st[c].clearFold();
         }
-        const std::vector<Run> rs = runs();
+        std::vector<Run> subs;
+        const std::vector<Run> rs = runs(&subs);
         if (!rs.empty()) { r.widthHz = rs[0].hi - rs[0].lo; r.centreHz = 0.5 * (rs[0].hi + rs[0].lo); r.fillsSpan = r.widthHz >= kFillsSpan * inRate; }
         const bool anyClass = std::any_of(r.classFound, r.classFound + kClasses, [](bool b) { return b; });
         // a signal that fills the span leaves no noise floor to measure its edges against: the cyclic prefix still shows it, and no band can be bounded
         if (anyClass && rs.empty()) r.fillsSpan = true;
         if (anyClass && !rs.empty()) {
-            for (ProfileId id : WidthDetector::match(rs[0].hi - rs[0].lo, r.classFound, 8))   // the strongest signal in the window: other signals are not ours to lock
-                r.candidates.push_back(id);
+            auto add = [&](double widthHz, size_t cap) {
+                for (ProfileId id : WidthDetector::match(widthHz, r.classFound, cap))
+                    if (std::find(r.candidates.begin(), r.candidates.end(), id) == r.candidates.end()) r.candidates.push_back(id);
+            };
+            add(rs[0].hi - rs[0].lo, 8);   // the strongest signal in the window first
+            // A strong neighbour inside the window, or two signals the spectrum merges into one wide run, must not hide the wanted one: the parts of a run that
+            // looks like two signals and the second run come next (a receiver for a neighbour that is not on the tuned centre simply never locks and is dropped).
+            for (const Run& sb : subs) if (sb.hi - sb.lo >= kMinWidthHz) add(sb.hi - sb.lo, 4);
+            if (rs.size() > 1) add(rs[1].hi - rs[1].lo, 4);
         }
         std::fill(psd.begin(), psd.end(), 0.0); frames = 0;
         res = std::move(r);

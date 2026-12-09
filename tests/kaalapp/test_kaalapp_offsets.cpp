@@ -131,8 +131,10 @@ int main(int argc, char** argv) {
         else if (!std::strncmp(a, "neighbour=", 10)) { nbOff = std::atof(a + 10); const char* c = std::strchr(a + 10, ':'); nbDb = c ? std::atof(c + 1) : 0; }
     }
     // the ctest run has a second pass: a strong narrow neighbour 20 kHz away (10 dB stronger in total power) must not stop the narrower rows locking
-    for (int pass = 0; pass < (deflt ? 2 : 1); pass++) {
+    for (int pass = 0; pass < (deflt ? 3 : 1); pass++) {
     if (pass == 1) { mode = "kx"; from = -1500; to = 1500; step = 3000; nbOff = -20000; nbDb = 10; rows = parseRows("1x1,8x2,16x2", true); printf("with a neighbour 20 kHz below, 10 dB stronger:\n"); }
+    // the width detector sees both signals inside its 80 kHz window: the AutoReceiver must still name and lock the wanted one
+    if (pass == 2) { mode = "auto"; from = -1500; to = 1500; step = 3000; nbOff = -25000; nbDb = 10; rows = parseRows("1x1,8x2,16x2", true); printf("AutoReceiver with a neighbour 25 kHz below, 10 dB stronger:\n"); }
     for (const RowSpec& r : rows) {
         ProfileId id;
         if (!findRow(r, id)) { printf("row %dx%d %s: not in the table\n", r.kbps, r.n, r.strong ? "strong" : "weak"); CHECK(false, "row %dx%d missing", r.kbps, r.n); continue; }
