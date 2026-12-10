@@ -39,7 +39,7 @@ std::string mhegDump(const MhegNode& n, int maxDepth = 12);  // indented object 
 std::vector<uint8_t> mhegEncode(const MhegNode& n);          // definite-length BER, for test signals
 
 // What a file of a carousel is, from its first bytes: "MHEG-5" (mhegLooksLikeApplication), "PNG", "JPEG", "MPEG-2 I-frame" (a sequence header: the
-// full-screen stills of the UK profile), "HTML", "text" or "binary".
+// full-screen stills of the UK profile), "H.264 I-frame" (its HD stills), "HTML", "text" or "binary".
 const char* mhegAssetKind(const uint8_t* p, size_t n);
 // The readable text of a file: runs of at least minChars printable ASCII or well-formed UTF-8 characters. An MHEG-5 file is read value by value,
 // so the tag and length bytes of the encoding never end up in a string. Bounded: at most maxStrings are returned.

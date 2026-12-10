@@ -210,6 +210,10 @@ const char* mhegAssetKind(const uint8_t* p, size_t n) {
     if (n >= 8 && !memcmp(p, "\x89PNG\r\n\x1a\n", 8)) return "PNG";
     if (n >= 3 && p[0] == 0xFF && p[1] == 0xD8 && p[2] == 0xFF) return "JPEG";
     if (n >= 4 && p[0] == 0 && p[1] == 0 && p[2] == 1 && p[3] == 0xB3) return "MPEG-2 I-frame";
+    {   // an H.264 still (HD profile): a start code, then an access unit delimiter or a sequence parameter set
+        const size_t sc = n >= 5 && p[0] == 0 && p[1] == 0 && p[2] == 0 && p[3] == 1 ? 4 : n >= 4 && p[0] == 0 && p[1] == 0 && p[2] == 1 ? 3 : 0;
+        if (sc && !(p[sc] & 0x80) && ((p[sc] & 0x1F) == 7 || (p[sc] & 0x1F) == 9)) return "H.264 I-frame";
+    }
     if (mhegLooksLikeApplication(p, n)) return "MHEG-5";
     const size_t m = n < 4096 ? n : 4096;
     size_t bad = 0;

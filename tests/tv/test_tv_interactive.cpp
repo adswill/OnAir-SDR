@@ -107,6 +107,25 @@ int main() {
         if (app) CHECK(mhegStrings(app->data.data(), app->data.size()) == std::vector<std::string>({"Hello Freeview", longText, "caf\xC3\xA9 100"}), "the text of the MHEG-5 file, value by value");
     }
 
+    // ---- an AIT in two sections lists the applications of both; a new version replaces them all
+    {
+        auto aitSection = [&](int version, int sec, int last, int appId) {
+            std::vector<uint8_t> t = {0x74, 0, 0, 0x00, 0x10, (uint8_t)(0xC1 | version << 1), (uint8_t)sec, (uint8_t)last};
+            loop(t, {});
+            loop(t, application(appId, 2, cat({appDescriptor(1), httpTransport(1, "http://two.example.test/"), desc(0x15, bytes("p"))})));
+            return section(t);
+        };
+        auto appsOn = [&](int pid) { const TsSnapshot sn = d.snapshot(); std::vector<int> ids; if (sn.data) for (const auto& t : sn.data->ait) if (t.pid == pid) for (const auto& ap : t.apps) ids.push_back(ap.appId); return ids; };
+        feed(d, 0x0304, aitSection(3, 1, 1, 0x22), cc);
+        feed(d, 0x0304, aitSection(3, 0, 1, 0x21), cc);
+        feed(d, 0x0304, aitSection(3, 1, 1, 0x22), cc);
+        CHECK(appsOn(0x0304) == std::vector<int>({0x21, 0x22}), "both sections of the AIT, in section order");
+        feed(d, 0x0304, aitSection(4, 0, 0, 0x23), cc);
+        CHECK(appsOn(0x0304) == std::vector<int>({0x23}), "a new version replaces the sections of the old one");
+    }
+    const std::vector<uint8_t> sps = {0, 0, 0, 1, 0x67, 0x64, 0x00, 0x28}, aud = {0, 0, 1, 0x09, 0xF0}, slice = {0, 0, 1, 0x41, 0x9A};
+    CHECK(!strcmp(mhegAssetKind(sps.data(), sps.size()), "H.264 I-frame") && !strcmp(mhegAssetKind(aud.data(), aud.size()), "H.264 I-frame") && !strcmp(mhegAssetKind(slice.data(), slice.size()), "binary"), "H.264 stills by their first NAL unit");
+
     // ---- text of a file that is not MHEG-5; addresses that must never reach the system's browser
     const std::vector<uint8_t> bin = {0x00, 'a', 'b', 0x01, 'T', 'e', 'x', 't', 0xC3, 0xA9, 0xFF, 'l', 'o', 'n', 'g', 'e', 'r', 0xC3};
     CHECK(mhegStrings(bin.data(), bin.size()) == std::vector<std::string>({"Text\xC3\xA9", "longer"}), "text runs of a binary file");

@@ -319,6 +319,7 @@ void parseDevFlags(App& app, int argc, char** argv, DevOpts& o) {
               else if (!perr.empty()) fprintf(stderr, "%s\n", perr.c_str()); }
             o.fileStart = true; o.hackrfStart = true; o.autostart = true; }
         if (std::string(argv[i]) == "--play" && i + 1 < argc) app.playReq = atoi(argv[++i]);
+        if (std::string(argv[i]) == "--tvdata" && i + 1 < argc) tvDataInspectorDev(argv[++i]);   // dev: the Data / Interactive window open on a service: id[:carousel file[:view 0-2]] (screenshots)
         if (std::string(argv[i]) == "--lna" && i + 1 < argc) app.tune.lnaDb = atoi(argv[++i]);
         if (std::string(argv[i]) == "--vga" && i + 1 < argc) app.tune.vgaDb = atoi(argv[++i]);
         if (std::string(argv[i]) == "--amp") app.tune.ampOn = true;

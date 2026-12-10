@@ -1579,6 +1579,8 @@ void tvTab(App& a);
 void carouselView(App& a, const std::vector<int>* pids);
 void aitTableView(const TsSnapshot& ts, const dect2::AitTable& t);
 void tvDataInspectorOpen(int serviceId);
+void tvDataInspectorDev(const std::string& spec);
+void carouselViewShutdown();   // before the graphics back end shuts down
 void tvDataInspector(App& a);
 void channelDashboard(App& a);
 // scan_outputs.cpp

@@ -25,7 +25,7 @@ bool decodeSlideImage(const uint8_t* data, size_t n, int subtype, int& w, int& h
         if (w <= 0 || h <= 0 || w > 4096 || h > 4096) { w = h = 0; rgba.clear(); return false; }
         return true;
     }
-    const AVCodecID id = subtype == 1 ? AV_CODEC_ID_MJPEG : subtype == 0 ? AV_CODEC_ID_GIF : subtype == 2 ? AV_CODEC_ID_BMP : subtype == kStillMpeg2 ? AV_CODEC_ID_MPEG2VIDEO : AV_CODEC_ID_NONE;
+    const AVCodecID id = subtype == 1 ? AV_CODEC_ID_MJPEG : subtype == 0 ? AV_CODEC_ID_GIF : subtype == 2 ? AV_CODEC_ID_BMP : subtype == kStillMpeg2 ? AV_CODEC_ID_MPEG2VIDEO : subtype == kStillH264 ? AV_CODEC_ID_H264 : AV_CODEC_ID_NONE;
     const AVCodec* codec = id == AV_CODEC_ID_NONE ? nullptr : avcodec_find_decoder(id);
     if (!codec) {
         DIAG_DEBUG(430656, "No picture decoder is available for MOT image subtype %d (%s), so the picture cannot be shown.", subtype, id == AV_CODEC_ID_NONE ? "not a picture type" : "missing in FFmpeg");

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The Carousels view of the TV data tab (DTMB and the DVB TV modes): the DSM-CC carousels with progress, their files, "Save all files", and a preview of the selected file:
-// text as text, PNG/JPEG/MPEG-2 I-frames as a picture, MHEG-5 files as the parsed object tree and, for a Scene, a static drawing (experimental: no real broadcast stream
+// text as text, PNG/JPEG/MPEG I-frames as a picture, MHEG-5 files as the parsed object tree and, for a Scene, a static drawing (experimental: no real broadcast stream
 // was available; nothing is executed and the interactive links are not followed). Any file can also be shown as its text strings or as a hex dump.
 // The "Data / Interactive" window shows this for one service: the AIT and carousel streams of its PMT, its applications with their launch addresses, its carousels.
 #include "dect2/common/incognito.h"
@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
-#include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 
@@ -38,6 +38,7 @@ struct State {
     Pv pv;
     bool showTree = false;
     int mode = 0;   // 0 what the file is, 1 its text strings, 2 hex
+    bool reveal = false;   // the selection was not made by a click in the list: open its folders and scroll to it
 };
 State S;
 
@@ -45,7 +46,7 @@ double nowS() { return std::chrono::duration<double>(std::chrono::steady_clock::
 
 bool decodeAny(const std::vector<uint8_t>& b, int& w, int& h, std::vector<uint32_t>& px) {
     const std::string kind = dect2::mhegAssetKind(b.data(), b.size());
-    const int sub = kind == "PNG" ? 3 : kind == "JPEG" ? 1 : kind == "MPEG-2 I-frame" ? dect2::kStillMpeg2 : -1;   // decodeSlideImage: PNG by OnAir's decoder, the others by FFmpeg
+    const int sub = kind == "PNG" ? 3 : kind == "JPEG" ? 1 : kind == "MPEG-2 I-frame" ? dect2::kStillMpeg2 : kind == "H.264 I-frame" ? dect2::kStillH264 : -1;   // decodeSlideImage: PNG by OnAir's decoder, the others by FFmpeg
     std::vector<uint8_t> rgba;
     if (sub < 0 || !dect2::decodeSlideImage(b.data(), b.size(), sub, w, h, rgba) || w <= 0 || h <= 0) return false;
     px.resize((size_t)w * h);
@@ -116,7 +117,7 @@ void buildPreview(const std::vector<dect2::DsmccFile>& all, const dect2::DsmccFi
         }
         return;
     }
-    p.img = makeImage(f->data, p.iw, p.ih);   // PNG, JPEG or an MPEG-2 I-frame, by what the bytes are
+    p.img = makeImage(f->data, p.iw, p.ih);   // PNG, JPEG or an MPEG I-frame, by what the bytes are
     if (p.img) { p.kind = Pv::Image; return; }
     const std::string kind = dect2::mhegAssetKind(f->data.data(), f->data.size());
     if (kind == "text" || kind == "HTML") {
@@ -316,6 +317,13 @@ void aitTableView(const TsSnapshot& ts, const dect2::AitTable& t) {
             const int pid = carouselPid(ap.componentTag);
             if (pid >= 0) ImGui::Text("      %s %s  (PID 0x%04X)", tr("carousel file"), url.c_str(), pid);
             else ImGui::Text("      %s %s", tr("carousel file"), url.c_str());
+            // the file itself, once the carousel has it: selected in the file list below (the path without its query and leading slashes)
+            std::string want = url.substr(0, url.find_first_of("?#"));
+            want.erase(0, want.find_first_not_of('/'));
+            if (pid >= 0 && ts.carousels && !want.empty()) for (const auto& c : *ts.carousels) if (c.pid == pid) for (const auto& f : c.files) if (f.path == want) {
+                ImGui::SameLine();
+                if (ImGui::SmallButton(tr("Show file"))) { S.pid = pid; S.path = f.path; S.pv.key.clear(); S.reveal = true; }
+            }
         }
         ImGui::PopID();
     }
@@ -353,27 +361,52 @@ void carouselView(App& a, const std::vector<int>* pids) {
         ImGui::ProgressBar(frac, ImVec2(-1, 0), ov);
         if (c.files.empty()) continue;
         ImGui::PushID(c.pid);
-        if (ImGui::BeginTable("files", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable, ImVec2(0, std::min<float>(180.f, 24.f + 20.f * (float)c.files.size())))) {
+        if (ImGui::BeginTable("files", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable, ImVec2(0, std::min<float>(240.f * gUi, (24.f + 20.f * (float)c.files.size()) * gUi)))) {
             ImGui::TableSetupColumn(tr("Path"), ImGuiTableColumnFlags_WidthStretch);
             ImGui::TableSetupColumn(tr("Size"), ImGuiTableColumnFlags_WidthFixed, 90.f * gUi);
             ImGui::TableSetupColumn(tr("Complete"), ImGuiTableColumnFlags_WidthFixed, 80.f * gUi);
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableHeadersRow();
-            for (size_t i = 0; i < c.files.size() && i < 2000; i++) {
-                const auto& f = c.files[i];
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                const bool sel = S.pid == c.pid && S.path == f.path;
-                if (ImGui::Selectable((f.path + "##f" + std::to_string(i)).c_str(), sel, ImGuiSelectableFlags_SpanAllColumns)) { S.pid = c.pid; S.path = f.path; S.pv.key.clear(); }
-                ImGui::TableNextColumn();
-                ImGui::Text("%llu", (unsigned long long)f.size);
-                ImGui::TableNextColumn();
-                ImGui::TextUnformatted(f.complete ? tr("yes") : tr("not yet"));
-            }
+            // the files as a tree of their folders: a broadcast carousel has a thousand files and more
+            std::vector<const dect2::DsmccFileInfo*> order;
+            for (const auto& f : c.files) order.push_back(&f);
+            std::sort(order.begin(), order.end(), [](const dect2::DsmccFileInfo* x, const dect2::DsmccFileInfo* y) { return x->path < y->path; });
+            std::function<void(size_t, size_t, size_t)> level = [&](size_t lo, size_t hi, size_t at) {   // the files [lo, hi) share the first `at` characters of their path
+                for (size_t i = lo; i < hi;) {
+                    const dect2::DsmccFileInfo& f = *order[i];
+                    const size_t slash = f.path.find('/', at);
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    if (slash == std::string::npos) {
+                        const bool sel = S.pid == c.pid && S.path == f.path;
+                        ImGui::Indent(ImGui::GetTreeNodeToLabelSpacing());   // file names under the folder names, not under their arrows
+                        if (ImGui::Selectable((f.path.substr(at) + "##" + f.path).c_str(), sel, ImGuiSelectableFlags_SpanAllColumns)) { S.pid = c.pid; S.path = f.path; S.pv.key.clear(); }
+                        ImGui::Unindent(ImGui::GetTreeNodeToLabelSpacing());
+                        if (sel && S.reveal) { ImGui::SetScrollHereY(); S.reveal = false; }
+                        ImGui::TableNextColumn();
+                        ImGui::Text("%llu", (unsigned long long)f.size);
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted(f.complete ? tr("yes") : tr("not yet"));
+                        i++;
+                        continue;
+                    }
+                    size_t j = i + 1;
+                    while (j < hi && order[j]->path.compare(0, slash + 1, f.path, 0, slash + 1) == 0) j++;
+                    if (S.reveal && S.pid == c.pid && S.path.compare(0, slash + 1, f.path, 0, slash + 1) == 0) ImGui::SetNextItemOpen(true);
+                    const bool open = ImGui::TreeNodeEx((f.path.substr(at, slash - at) + "/##" + f.path.substr(0, slash + 1)).c_str(), ImGuiTreeNodeFlags_SpanFullWidth);   // the id is the folder's path: it stays open while files arrive
+                    ImGui::TableNextColumn();
+                    ImGui::TextDisabled("%zu %s", j - i, tr("files"));
+                    if (open) { level(i, j, slash + 1); ImGui::TreePop(); }
+                    i = j;
+                }
+            };
+            level(0, order.size(), 0);
             ImGui::EndTable();
         }
         ImGui::PopID();
     }
+    S.reveal = false;   // done, or the file is not in the list (any more)
+    if (S.pid < 0 && !S.path.empty() && ts.carousels) for (const auto& c : *ts.carousels) if (shown(c.pid) && S.pid < 0) for (const auto& f : c.files) if (f.path == S.path) { S.pid = c.pid; S.reveal = true; }   // a file named at the start (--tvdata)
     if (S.pid < 0 || S.path.empty()) { ImGui::TextDisabled("%s", tr("Select a file to preview it.")); return; }
     bool complete = false;
     for (const auto& c : *ts.carousels) if (c.pid == S.pid) for (const auto& f : c.files) if (f.path == S.path) complete = f.complete;
@@ -424,18 +457,27 @@ void carouselView(App& a, const std::vector<int>* pids) {
     }
 }
 
+void carouselViewShutdown() { S.pv = Pv(); L = Live(); }
+
 // ---- the "Data / Interactive" window of one service: a data service (service_type 0x0C, e.g. the UK Freeview MHEG-5 channels) or the red button of a TV service
 namespace {
 bool gInspectorOpen = false;
 int gInspectorSid = -1;
 }
 void tvDataInspectorOpen(int serviceId) { gInspectorOpen = true; gInspectorSid = serviceId; }
+// dev (screenshots): "service id[:carousel file[:view]]", the view as the buttons of the preview (0 auto, 1 text strings, 2 hex)
+void tvDataInspectorDev(const std::string& spec) {
+    const size_t c1 = spec.find(':'), c2 = c1 == std::string::npos ? c1 : spec.find(':', c1 + 1);
+    tvDataInspectorOpen(atoi(spec.c_str()));
+    if (c1 != std::string::npos) { S.pid = -1; S.path = spec.substr(c1 + 1, c2 == std::string::npos ? c2 : c2 - c1 - 1); }
+    if (c2 != std::string::npos) S.mode = std::max(0, std::min(2, atoi(spec.c_str() + c2 + 1)));
+}
 
 void tvDataInspector(App& a) {
     static int lastFrame = -1;   // the list panel can be drawn more than once in a frame (layout probes): the window only once
     if (!gInspectorOpen || lastFrame == ImGui::GetFrameCount()) return;
     lastFrame = ImGui::GetFrameCount();
-    ImGui::SetNextWindowSize(ImVec2(760 * gUi, 620 * gUi), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(820 * gUi, std::min(900 * gUi, ImGui::GetMainViewport()->WorkSize.y * 0.9f)), ImGuiCond_FirstUseEver);   // tall: the file preview is at the bottom
     if (!ImGui::Begin(trw("Data / Interactive"), &gInspectorOpen)) { ImGui::End(); return; }
     const TsService* sv = nullptr;
     for (const TsService& s : a.ts.services) if (s.id == gInspectorSid) sv = &s;
