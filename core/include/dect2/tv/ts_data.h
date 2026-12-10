@@ -59,6 +59,7 @@ private:
     void scte(int pid, const uint8_t* s, int len);
     std::map<int, Pid> pids_;
     std::map<std::pair<int, int>, AitTable> ait_;     // by (pid, application type)
+    std::map<std::pair<int, int>, std::map<int, std::vector<AitApplication>>> aitSections_;   // the applications of each section of the table's current version
     std::map<std::pair<int, int>, Scte35Cue> scte_;   // by (pid, command)
 };
 

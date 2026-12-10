@@ -102,6 +102,8 @@ void TsDataScan::section(int pid, const uint8_t* s, int len) {
 void TsDataScan::ait(int pid, const uint8_t* s, int len) {
     const int type = (s[3] & 0x7F) << 8 | s[4];
     AitTable& t = ait_[{pid, type}];
+    auto& sections = aitSections_[{pid, type}];
+    if (t.version != ((s[5] >> 1) & 0x1F)) sections.clear();   // a new version replaces every section of the old one
     t.pid = pid; t.appType = type; t.typeName = aitAppTypeName(type); t.version = (s[5] >> 1) & 0x1F;
     const int cl = ((s[8] & 0x0F) << 8) | s[9];
     // one descriptor loop: the common loop applies to every application of the section, then each application has its own.
@@ -171,7 +173,10 @@ void TsDataScan::ait(int pid, const uint8_t* s, int len) {
         if (use) { a.baseUrl = use->baseUrl; a.componentTag = use->componentTag; }
         apps.push_back(std::move(a));
     }
-    if (!apps.empty()) t.apps = std::move(apps);
+    if (apps.empty()) return;
+    sections[s[6]] = std::move(apps);   // a table can span several sections: the list is all of them, in section order
+    t.apps.clear();
+    for (const auto& kv : sections) t.apps.insert(t.apps.end(), kv.second.begin(), kv.second.end());
 }
 
 void TsDataScan::scte(int pid, const uint8_t* s, int len) {
