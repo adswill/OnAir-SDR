@@ -133,7 +133,7 @@ void TsDataScan::ait(int pid, const uint8_t* s, int len) {
                 if (proto == 1 && n >= 5) {   // object carousel: remote flag, (component tag), ...
                     const bool remote = (b[3] & 0x80) != 0;
                     char x[64];
-                    if (!remote && n >= 5) { tp.componentTag = b[4]; snprintf(x, sizeof x, "object carousel (component tag 0x%02X)", b[4]); }
+                    if (!remote) { tp.componentTag = b[4]; snprintf(x, sizeof x, "object carousel (component tag 0x%02X)", b[4]); }
                     else snprintf(x, sizeof x, "object carousel (remote)");
                     a.transports.push_back(x);
                 } else if (proto == 3 && n >= 4) {   // HTTP: URL base
