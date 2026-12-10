@@ -211,7 +211,9 @@ const char* mhegAssetKind(const uint8_t* p, size_t n) {
     if (n >= 3 && p[0] == 0xFF && p[1] == 0xD8 && p[2] == 0xFF) return "JPEG";
     if (n >= 4 && p[0] == 0 && p[1] == 0 && p[2] == 1 && p[3] == 0xB3) return "MPEG-2 I-frame";
     {   // an H.264 still (HD profile): a start code, then an access unit delimiter or a sequence parameter set
-        const size_t sc = n >= 5 && p[0] == 0 && p[1] == 0 && p[2] == 0 && p[3] == 1 ? 4 : n >= 4 && p[0] == 0 && p[1] == 0 && p[2] == 1 ? 3 : 0;
+        size_t sc = 0;   // the length of the start code: 00 00 00 01 or 00 00 01
+        if (n >= 5 && !memcmp(p, "\0\0\0\1", 4)) sc = 4;
+        else if (n >= 4 && !memcmp(p, "\0\0\1", 3)) sc = 3;
         if (sc && !(p[sc] & 0x80) && ((p[sc] & 0x1F) == 7 || (p[sc] & 0x1F) == 9)) return "H.264 I-frame";
     }
     if (mhegLooksLikeApplication(p, n)) return "MHEG-5";
