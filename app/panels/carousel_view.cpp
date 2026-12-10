@@ -2,16 +2,17 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The Carousels view of the TV data tab (DTMB and the DVB TV modes): the DSM-CC carousels with progress, their files, "Save all files", and a preview of the selected file:
-// text as text, PNG/JPEG as a picture, MHEG-5 files as the parsed object tree and, for a Scene, a static drawing (experimental: no real broadcast stream was available;
-// nothing is executed and the interactive links are not followed).
+// text as text, PNG/JPEG/MPEG I-frames as a picture, MHEG-5 files as the parsed object tree and, for a Scene, a static drawing (experimental: no real broadcast stream
+// was available; nothing is executed and the interactive links are not followed). Any file can also be shown as its text strings or as a hex dump.
+// The "Data / Interactive" window shows this for one service: the AIT and carousel streams of its PMT, its applications with their launch addresses, its carousels.
 #include "../app.h"
-#include "dect2/common/png.h"
+#include "dect2/dab/dab_pad.h"
 #include "dect2/tv/mheg.h"
 #include "dect2/tv/mheg_engine.h"
 #include <algorithm>
 #include <chrono>
 #include <cstring>
-#include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 
@@ -35,24 +36,21 @@ struct State {
     std::string saved;
     Pv pv;
     bool showTree = false;
+    int mode = 0;   // 0 what the file is, 1 its text strings, 2 hex
+    bool reveal = false;   // the selection was not made by a click in the list: open its folders and scroll to it
 };
 State S;
 
 double nowS() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 bool decodeAny(const std::vector<uint8_t>& b, int& w, int& h, std::vector<uint32_t>& px) {
+    const std::string kind = dect2::mhegAssetKind(b.data(), b.size());
+    const int sub = kind == "PNG" ? 3 : kind == "JPEG" ? 1 : kind == "MPEG-2 I-frame" ? dect2::kStillMpeg2 : kind == "H.264 I-frame" ? dect2::kStillH264 : -1;   // decodeSlideImage: PNG by OnAir's decoder, the others by FFmpeg
     std::vector<uint8_t> rgba;
-    if (b.size() > 8 && b[0] == 0x89 && b[1] == 'P' && dect2::decodePng(b.data(), b.size(), w, h, rgba) && w > 0 && h > 0) {
-        px.resize((size_t)w * h);
-        memcpy(px.data(), rgba.data(), px.size() * 4);
-        return true;
-    }
-    if (b.size() > 4 && b[0] == 0xFF && b[1] == 0xD8) {
-        const std::string tmp = plat::cacheDir() + "/carousel_view.img";
-        { std::ofstream f(tmp, std::ios::binary | std::ios::trunc); f.write((const char*)b.data(), (std::streamsize)b.size()); }
-        return plat::decodeImage(tmp, w, h, px) && w > 0 && h > 0 && w <= 8192 && h <= 8192;
-    }
-    return false;
+    if (sub < 0 || !dect2::decodeSlideImage(b.data(), b.size(), sub, w, h, rgba) || w <= 0 || h <= 0) return false;
+    px.resize((size_t)w * h);
+    memcpy(px.data(), rgba.data(), px.size() * 4);
+    return true;
 }
 std::unique_ptr<gfx::Image> makeImage(const std::vector<uint8_t>& b, int& w, int& h) {
     std::vector<uint32_t> px;
@@ -61,11 +59,25 @@ std::unique_ptr<gfx::Image> makeImage(const std::vector<uint8_t>& b, int& w, int
     if (im) im->update(0, 0, w, h, px.data());
     return im;
 }
-bool looksText(const std::vector<uint8_t>& d) {
-    if (d.empty()) return false;
-    size_t n = std::min<size_t>(d.size(), 4096), bad = 0;
-    for (size_t i = 0; i < n; i++) if ((d[i] < 9 || (d[i] > 13 && d[i] < 32)) && d[i] != 27) bad++;
-    return bad * 50 < n;
+// offset, 16 bytes, the same bytes as text; the first 64 KB
+std::string hexDump(const std::vector<uint8_t>& d) {
+    std::string o;
+    char b[24];
+    const size_t n = std::min<size_t>(d.size(), 65536);
+    for (size_t i = 0; i < n; i += 16) {
+        snprintf(b, sizeof b, "%06zX  ", i);
+        o += b;
+        std::string asc;
+        for (size_t k = i; k < i + 16; k++) {
+            if (k >= n) { o += "   "; continue; }
+            snprintf(b, sizeof b, "%02X ", d[k]);
+            o += b;
+            asc += d[k] >= 32 && d[k] < 127 ? (char)d[k] : '.';
+        }
+        o += " " + asc + "\n";
+    }
+    if (n < d.size()) o += "...\n";
+    return o;
 }
 std::string lower(std::string s) { for (char& c : s) if (c >= 'A' && c <= 'Z') c = (char)(c + 32); return s; }
 
@@ -74,7 +86,13 @@ void buildPreview(const std::vector<dect2::DsmccFile>& all, const dect2::DsmccFi
     p = Pv();
     p.key = key;
     if (!f || !complete) { p.kind = Pv::Incomplete; return; }
-    const std::string ext = lower(f->path.substr(f->path.find_last_of('.') == std::string::npos ? f->path.size() : f->path.find_last_of('.') + 1));
+    if (S.mode == 2) { p.kind = Pv::Hex; p.text = hexDump(f->data); return; }
+    if (S.mode == 1) {
+        p.kind = Pv::Text;
+        for (const std::string& t : dect2::mhegStrings(f->data.data(), f->data.size())) { if (p.text.size() > 262144) break; p.text += t; p.text += '\n'; }
+        if (p.text.empty()) p.text = tr("no readable text in this file");
+        return;
+    }
     if (dect2::mhegLooksLikeApplication(f->data.data(), f->data.size())) {
         dect2::MhegParse r = dect2::mhegParse(f->data.data(), f->data.size());
         p.kind = Pv::Mheg;
@@ -98,19 +116,17 @@ void buildPreview(const std::vector<dect2::DsmccFile>& all, const dect2::DsmccFi
         }
         return;
     }
-    if (ext == "png" || ext == "jpg" || ext == "jpeg" || (f->data.size() > 4 && ((f->data[0] == 0x89 && f->data[1] == 'P') || (f->data[0] == 0xFF && f->data[1] == 0xD8)))) {
-        p.img = makeImage(f->data, p.iw, p.ih);
-        if (p.img) { p.kind = Pv::Image; return; }
-    }
-    if (looksText(f->data)) {
+    p.img = makeImage(f->data, p.iw, p.ih);   // PNG, JPEG or an MPEG I-frame, by what the bytes are
+    if (p.img) { p.kind = Pv::Image; return; }
+    const std::string kind = dect2::mhegAssetKind(f->data.data(), f->data.size());
+    if (kind == "text" || kind == "HTML") {
         p.kind = Pv::Text;
         p.text.assign((const char*)f->data.data(), std::min<size_t>(f->data.size(), 16384));
         for (char& c : p.text) if ((unsigned char)c < 9 || ((unsigned char)c > 13 && (unsigned char)c < 32)) c = '.';
         return;
     }
     p.kind = Pv::Hex;
-    char b[16];
-    for (size_t i = 0; i < f->data.size() && i < 512; i++) { snprintf(b, sizeof b, "%02X%s", f->data[i], (i % 16 == 15) ? "\n" : " "); p.text += b; }
+    p.text = hexDump(f->data);
 }
 
 ImU32 col(uint32_t rgba) { return IM_COL32(rgba >> 24, (rgba >> 16) & 255, (rgba >> 8) & 255, rgba & 255); }
@@ -224,9 +240,59 @@ void redButton(App& a) {
 }
 } // namespace
 
-void carouselView(App& a) {
+// The applications of one AIT with where they start: a broadband address can be opened in the system's browser (http and https only, see aitUrlIsWeb),
+// a carousel application names its file and, through the component tag of the service's PMT, the PID of its carousel.
+void aitTableView(const TsSnapshot& ts, const dect2::AitTable& t) {
+    auto carouselPid = [&](int tag) {
+        for (const TsService& sv : ts.services) {
+            bool mine = false;
+            for (const auto& d : sv.interactive) mine = mine || (d.ait && d.esPid == t.pid);
+            if (mine) for (const auto& d : sv.interactive) if (d.carousel && d.componentTag == tag) return d.esPid;
+        }
+        return -1;
+    };
+    ImGui::TextColored(pal::accent(), "AIT on PID 0x%04X: %s (type 0x%04X), version %d", t.pid, t.typeName.c_str(), t.appType, t.version);
+    ImGui::PushID(t.pid * 65536 + t.appType);
+    for (size_t i = 0; i < t.apps.size(); i++) {
+        const dect2::AitApplication& ap = t.apps[i];
+        ImGui::PushID((int)i);
+        ImGui::Text("  %s  org 0x%X app 0x%X  %s", ap.name.empty() ? "(no name)" : ap.name.c_str(), ap.orgId, ap.appId, ap.controlName.c_str());
+        for (const auto& x : ap.transports) ImGui::TextDisabled("      %s", x.c_str());
+        const std::string url = dect2::aitLaunchUrl(ap);
+        if (!ap.baseUrl.empty()) {
+            ImGui::Text("      %s", url.c_str());
+            ImGui::SameLine();
+            if (!dect2::aitUrlIsWeb(url)) ImGui::TextDisabled("%s", tr("(not a plain web address: not opened)"));
+            else {
+                if (ImGui::SmallButton(tr("Open in browser"))) dect2::openUrl(url);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Opens this address from the broadcast in your web browser. HbbTV pages are made for TV sets: many show little or nothing in a desktop browser."));
+                ImGui::SameLine();
+                if (ImGui::SmallButton(tr("Copy"))) ImGui::SetClipboardText(url.c_str());
+            }
+        } else if (!url.empty()) {
+            const int pid = carouselPid(ap.componentTag);
+            if (pid >= 0) ImGui::Text("      %s %s  (PID 0x%04X)", tr("carousel file"), url.c_str(), pid);
+            else ImGui::Text("      %s %s", tr("carousel file"), url.c_str());
+            // the file itself, once the carousel has it: selected in the file list below (the path without its query and leading slashes)
+            std::string want = url.substr(0, url.find_first_of("?#"));
+            want.erase(0, want.find_first_not_of('/'));
+            if (pid >= 0 && ts.carousels && !want.empty()) for (const auto& c : *ts.carousels) if (c.pid == pid) for (const auto& f : c.files) if (f.path == want) {
+                ImGui::SameLine();
+                if (ImGui::SmallButton(tr("Show file"))) { S.pid = pid; S.path = f.path; S.pv.key.clear(); S.reveal = true; }
+            }
+        }
+        ImGui::PopID();
+    }
+    ImGui::PopID();
+}
+
+// pids: only the carousels on these PIDs (the streams of one service's PMT); null: every carousel of the multiplex
+void carouselView(App& a, const std::vector<int>* pids) {
     const TsSnapshot& ts = a.ts;
-    if (!ts.carousels || ts.carousels->empty()) { ImGui::TextDisabled("%s", tr("no DSM-CC carousel found")); return; }
+    auto shown = [&](int pid) { return !pids || std::find(pids->begin(), pids->end(), pid) != pids->end(); };
+    bool any = false;
+    if (ts.carousels) for (const auto& c : *ts.carousels) any = any || shown(c.pid);
+    if (!any) { ImGui::TextDisabled("%s", pids ? tr("the carousel of this service has not been received yet") : tr("no DSM-CC carousel found")); return; }
     ImGui::PushTextWrapPos(0);
     ImGui::TextColored(pal::accent(), "%s", tr("Data services: the files of the data carousels are shown (name, size, save to disk, text, pictures, MHEG-5 object tree and scene drawing); interactive pages are not run, except by the limited Red Button subset below. EXPERIMENTAL: untested on a real broadcast stream, and the Hong Kong DTMB MHEG-5 profile (weather and stock pages) is not verified."));
     ImGui::PopTextWrapPos();
@@ -243,6 +309,7 @@ void carouselView(App& a) {
     const bool manual = ImGui::SmallButton(tr("Refresh preview"));
     if (manual || (sig != S.sig && nowS() - S.lastFetch > 2.0)) { S.files = a.engine.carouselFiles(); S.sig = sig; S.lastFetch = nowS(); S.pv.key.clear(); }
     for (const auto& c : *ts.carousels) {
+        if (!shown(c.pid)) continue;
         const float frac = c.bytesTotal ? (float)((double)c.bytesDone / (double)c.bytesTotal) : 0.f;
         ImGui::TextColored(pal::accent(), "PID 0x%04X  %s", c.pid, c.objectCarousel ? (c.gatewayKnown ? tr("object carousel") : tr("object carousel (gateway not yet received)")) : tr("data carousel"));
         char ov[96];
@@ -250,27 +317,52 @@ void carouselView(App& a) {
         ImGui::ProgressBar(frac, ImVec2(-1, 0), ov);
         if (c.files.empty()) continue;
         ImGui::PushID(c.pid);
-        if (ImGui::BeginTable("files", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable, ImVec2(0, std::min<float>(180.f, 24.f + 20.f * (float)c.files.size())))) {
+        if (ImGui::BeginTable("files", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable, ImVec2(0, std::min<float>(240.f * gUi, (24.f + 20.f * (float)c.files.size()) * gUi)))) {
             ImGui::TableSetupColumn(tr("Path"), ImGuiTableColumnFlags_WidthStretch);
             ImGui::TableSetupColumn(tr("Size"), ImGuiTableColumnFlags_WidthFixed, 90.f * gUi);
             ImGui::TableSetupColumn(tr("Complete"), ImGuiTableColumnFlags_WidthFixed, 80.f * gUi);
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableHeadersRow();
-            for (size_t i = 0; i < c.files.size() && i < 2000; i++) {
-                const auto& f = c.files[i];
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                const bool sel = S.pid == c.pid && S.path == f.path;
-                if (ImGui::Selectable((f.path + "##f" + std::to_string(i)).c_str(), sel, ImGuiSelectableFlags_SpanAllColumns)) { S.pid = c.pid; S.path = f.path; S.pv.key.clear(); }
-                ImGui::TableNextColumn();
-                ImGui::Text("%llu", (unsigned long long)f.size);
-                ImGui::TableNextColumn();
-                ImGui::TextUnformatted(f.complete ? tr("yes") : tr("not yet"));
-            }
+            // the files as a tree of their folders: a broadcast carousel has a thousand files and more
+            std::vector<const dect2::DsmccFileInfo*> order;
+            for (const auto& f : c.files) order.push_back(&f);
+            std::sort(order.begin(), order.end(), [](const dect2::DsmccFileInfo* x, const dect2::DsmccFileInfo* y) { return x->path < y->path; });
+            std::function<void(size_t, size_t, size_t)> level = [&](size_t lo, size_t hi, size_t at) {   // the files [lo, hi) share the first `at` characters of their path
+                for (size_t i = lo; i < hi;) {
+                    const dect2::DsmccFileInfo& f = *order[i];
+                    const size_t slash = f.path.find('/', at);
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    if (slash == std::string::npos) {
+                        const bool sel = S.pid == c.pid && S.path == f.path;
+                        ImGui::Indent(ImGui::GetTreeNodeToLabelSpacing());   // file names under the folder names, not under their arrows
+                        if (ImGui::Selectable((f.path.substr(at) + "##" + f.path).c_str(), sel, ImGuiSelectableFlags_SpanAllColumns)) { S.pid = c.pid; S.path = f.path; S.pv.key.clear(); }
+                        ImGui::Unindent(ImGui::GetTreeNodeToLabelSpacing());
+                        if (sel && S.reveal) { ImGui::SetScrollHereY(); S.reveal = false; }
+                        ImGui::TableNextColumn();
+                        ImGui::Text("%llu", (unsigned long long)f.size);
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted(f.complete ? tr("yes") : tr("not yet"));
+                        i++;
+                        continue;
+                    }
+                    size_t j = i + 1;
+                    while (j < hi && order[j]->path.compare(0, slash + 1, f.path, 0, slash + 1) == 0) j++;
+                    if (S.reveal && S.pid == c.pid && S.path.compare(0, slash + 1, f.path, 0, slash + 1) == 0) ImGui::SetNextItemOpen(true);
+                    const bool open = ImGui::TreeNodeEx((f.path.substr(at, slash - at) + "/##" + f.path.substr(0, slash + 1)).c_str(), ImGuiTreeNodeFlags_SpanFullWidth);   // the id is the folder's path: it stays open while files arrive
+                    ImGui::TableNextColumn();
+                    ImGui::TextDisabled("%zu %s", j - i, tr("files"));
+                    if (open) { level(i, j, slash + 1); ImGui::TreePop(); }
+                    i = j;
+                }
+            };
+            level(0, order.size(), 0);
             ImGui::EndTable();
         }
         ImGui::PopID();
     }
+    S.reveal = false;   // done, or the file is not in the list (any more)
+    if (S.pid < 0 && !S.path.empty() && ts.carousels) for (const auto& c : *ts.carousels) if (shown(c.pid) && S.pid < 0) for (const auto& f : c.files) if (f.path == S.path) { S.pid = c.pid; S.reveal = true; }   // a file named at the start (--tvdata)
     if (S.pid < 0 || S.path.empty()) { ImGui::TextDisabled("%s", tr("Select a file to preview it.")); return; }
     bool complete = false;
     for (const auto& c : *ts.carousels) if (c.pid == S.pid) for (const auto& f : c.files) if (f.path == S.path) complete = f.complete;
@@ -279,15 +371,33 @@ void carouselView(App& a) {
     const std::vector<dect2::DsmccFile>& all = it == S.files.end() ? empty : it->second;
     const dect2::DsmccFile* sf = nullptr;
     for (const auto& f : all) if (f.path == S.path) sf = &f;
-    const std::string key = std::to_string(S.pid) + "/" + S.path + "/" + std::to_string(sf ? sf->data.size() : 0) + (complete ? "c" : "i");
+    const std::string key = std::to_string(S.pid) + "/" + S.path + "/" + std::to_string(sf ? sf->data.size() : 0) + (complete ? "c" : "i") + std::to_string(S.mode);
     if (S.pv.key != key) buildPreview(all, sf, complete && sf, key);
     const Pv& p = S.pv;
     ImGui::Separator();
-    ImGui::TextColored(pal::accent(), "%s  (%s)", S.path.c_str(), sf ? (std::to_string(sf->data.size()) + " bytes").c_str() : "");
+    ImGui::TextColored(pal::accent(), "%s  (%s)", S.path.c_str(), sf ? (std::to_string(sf->data.size()) + " bytes, " + dect2::mhegAssetKind(sf->data.data(), sf->data.size())).c_str() : "");
+    ImGui::RadioButton(tr("Auto"), &S.mode, 0);
+    ImGui::SameLine(); ImGui::RadioButton(tr("Text strings"), &S.mode, 1);
+    ImGui::SameLine(); ImGui::RadioButton(tr("Hex"), &S.mode, 2);
+    // a page of the carousel in the system's browser: the files are saved first so the page finds its pictures and scripts. Only names the system
+    // opens with a browser: a file from the air is never handed to whatever program its extension asks for.
+    const std::string safe = dect2::dsmccSafePath(S.path), ext = lower(safe.substr(safe.find_last_of('.') == std::string::npos ? safe.size() : safe.find_last_of('.') + 1));
+    if (complete && sf && (ext == "html" || ext == "htm" || ext == "xhtml")) {
+        ImGui::SameLine();
+        if (ImGui::Button(tr("Open in browser"))) {
+            const std::string dir = plat::dataDir() + "/carousels";
+            char sub[16];
+            snprintf(sub, sizeof sub, "pid_%04X", S.pid);
+            a.engine.saveCarouselFiles(dir);
+            dect2::openUrl(dir + "/" + sub + "/" + safe);
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Saves the carousel files and opens this page in your web browser. The page comes from the broadcast: it is not checked."));
+    }
     switch (p.kind) {
     case Pv::Incomplete: ImGui::TextDisabled("%s", tr("This file is not complete yet (the carousel is still being received).")); break;
     case Pv::Image: if (p.img) ImGui::Image(p.img->texture(), ImVec2((float)p.iw, (float)p.ih)); break;
-    case Pv::Text: case Pv::Hex: ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(p.text.c_str()); ImGui::PopTextWrapPos(); break;
+    case Pv::Text: ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(p.text.c_str()); ImGui::PopTextWrapPos(); break;
+    case Pv::Hex: ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(p.text.c_str()); ImGui::PopFont(); break;
     case Pv::Mheg:
         ImGui::TextDisabled("%s", tr("MHEG-5 file (ISO/IEC 13522-5). Interactive links not followed."));
         if (p.haveRender) {
@@ -301,4 +411,57 @@ void carouselView(App& a) {
         break;
     default: break;
     }
+}
+
+void carouselViewShutdown() { S.pv = Pv(); L = Live(); }
+
+// ---- the "Data / Interactive" window of one service: a data service (service_type 0x0C, e.g. the UK Freeview MHEG-5 channels) or the red button of a TV service
+namespace {
+bool gInspectorOpen = false;
+int gInspectorSid = -1;
+}
+void tvDataInspectorOpen(int serviceId) { gInspectorOpen = true; gInspectorSid = serviceId; }
+// dev (screenshots): "service id[:carousel file[:view]]", the view as the buttons of the preview (0 auto, 1 text strings, 2 hex)
+void tvDataInspectorDev(const std::string& spec) {
+    const size_t c1 = spec.find(':'), c2 = c1 == std::string::npos ? c1 : spec.find(':', c1 + 1);
+    tvDataInspectorOpen(atoi(spec.c_str()));
+    if (c1 != std::string::npos) { S.pid = -1; S.path = spec.substr(c1 + 1, c2 == std::string::npos ? c2 : c2 - c1 - 1); }
+    if (c2 != std::string::npos) S.mode = std::max(0, std::min(2, atoi(spec.c_str() + c2 + 1)));
+}
+
+void tvDataInspector(App& a) {
+    static int lastFrame = -1;   // the list panel can be drawn more than once in a frame (layout probes): the window only once
+    if (!gInspectorOpen || lastFrame == ImGui::GetFrameCount()) return;
+    lastFrame = ImGui::GetFrameCount();
+    ImGui::SetNextWindowSize(ImVec2(820 * gUi, std::min(900 * gUi, ImGui::GetMainViewport()->WorkSize.y * 0.9f)), ImGuiCond_FirstUseEver);   // tall: the file preview is at the bottom
+    if (!ImGui::Begin(trw("Data / Interactive"), &gInspectorOpen)) { ImGui::End(); return; }
+    const TsService* sv = nullptr;
+    for (const TsService& s : a.ts.services) if (s.id == gInspectorSid) sv = &s;
+    if (!sv) { ImGui::TextDisabled("%s", tr("This service is not in the stream being received.")); ImGui::End(); return; }
+    ImGui::TextColored(pal::accent(), "%s  (%s %d, %s)", sv->name.empty() ? "?" : sv->name.c_str(), tr("service"), sv->id, sv->typeName());
+    std::vector<int> aitPids, carouselPids;
+    for (const dect2::PmtData& d : sv->interactive) {
+        if (d.ait) {
+            aitPids.push_back(d.esPid);
+            std::string types;
+            for (int t : d.appTypes) types += std::string(types.empty() ? ": " : ", ") + dect2::aitAppTypeName(t);
+            ImGui::Text("PID 0x%04X  AIT (stream type 0x05)%s", d.esPid, types.c_str());
+        } else {
+            carouselPids.push_back(d.esPid);
+            std::string l;
+            char b[80];
+            if (d.componentTag >= 0) { snprintf(b, sizeof b, ", component tag 0x%02X", d.componentTag); l += b; }
+            if (d.hasCarouselId) { snprintf(b, sizeof b, ", carousel id %u", d.carouselId); l += b; }
+            if (d.dataBroadcastId >= 0) { snprintf(b, sizeof b, ", data broadcast id 0x%04X %s", d.dataBroadcastId, dect2::dataBroadcastIdName(d.dataBroadcastId)); l += b; }
+            ImGui::Text("PID 0x%04X  DSM-CC carousel (stream type 0x0B)%s", d.esPid, l.c_str());
+        }
+    }
+    if (sv->interactive.empty()) ImGui::TextDisabled("%s", sv->havePmt ? tr("The PMT of this service announces no application table (AIT) and no DSM-CC carousel.") : tr("Waiting for the PMT of this service..."));
+    bool anyAit = false;
+    if (a.ts.data) for (const dect2::AitTable& t : a.ts.data->ait) if (std::find(aitPids.begin(), aitPids.end(), t.pid) != aitPids.end()) { if (!anyAit) ImGui::Separator(); anyAit = true; aitTableView(a.ts, t); }
+    if (!aitPids.empty() && !anyAit) ImGui::TextDisabled("%s", tr("Waiting for the application table (AIT)..."));
+    ImGui::Separator();
+    if (carouselPids.empty()) ImGui::TextDisabled("%s", tr("No carousel in the PMT of this service: every carousel of the multiplex is shown."));
+    carouselView(a, carouselPids.empty() ? nullptr : &carouselPids);
+    ImGui::End();
 }
