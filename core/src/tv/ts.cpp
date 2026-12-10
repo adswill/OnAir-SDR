@@ -307,6 +307,7 @@ void TsDemux::parsePmt(int pid, const uint8_t* s, int len) {
     parsePmtSignalling(s, len, sig);
     sv.ca = sig.ca;
     sv.ssu = sig.ssu;
+    sv.interactive = sig.data;
 }
 
 void TsDemux::parseSdt(const uint8_t* s, int len) {

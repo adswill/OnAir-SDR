@@ -1574,6 +1574,12 @@ void tvRecShutdown(App& a);         // before the engine goes: finishes the reco
 void playerTab(App& a);
 void rightPanel(App& a);
 void tvTab(App& a);
+// carousel_view.cpp: DSM-CC carousels (files, preview, MHEG-5 scene drawing; pids: only those PIDs), the applications of an AIT, and the
+// "Data / Interactive" window of one service (its AIT and carousel streams, launch addresses, carousel files)
+void carouselView(App& a, const std::vector<int>* pids);
+void aitTableView(const TsSnapshot& ts, const dect2::AitTable& t);
+void tvDataInspectorOpen(int serviceId);
+void tvDataInspector(App& a);
 void channelDashboard(App& a);
 // scan_outputs.cpp
 void scanTab(App& a);

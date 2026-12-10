@@ -844,7 +844,6 @@ static std::string fmtUtc(int64_t t) {
     return b;
 }
 
-void carouselView(App& a);   // carousel_view.cpp: carousels, files, preview, MHEG-5 scene drawing
 static void tsTablesView(App& a, int view) {
     const TsSnapshot& ts = a.ts;
     const SiSnapshot* si = ts.si.get();
@@ -920,17 +919,11 @@ static void tsTablesView(App& a, int view) {
         for (const auto& sv : ts.services) if (sv.scrambled) scr++;
         ImGui::Text("%d of %zu services arrive scrambled", scr, ts.services.size());
     } else if (view == 6) {   // carousels
-        carouselView(a);
+        carouselView(a, nullptr);
     } else if (view == 7) {   // application signalling and other payloads
         if (!ts.data) none("no private data PIDs found");
         else {
-            for (const auto& t : ts.data->ait) {
-                ImGui::TextColored(pal::accent(), "AIT on PID 0x%04X: %s (type 0x%04X), version %d", t.pid, t.typeName.c_str(), t.appType, t.version);
-                for (const auto& ap : t.apps) {
-                    ImGui::Text("  %s  org 0x%X app 0x%X  %s", ap.name.empty() ? "(no name)" : ap.name.c_str(), ap.orgId, ap.appId, ap.controlName.c_str());
-                    for (const auto& tr : ap.transports) ImGui::TextDisabled("      %s%s%s", tr.c_str(), ap.initialPath.empty() ? "" : "  start ", ap.initialPath.c_str());
-                }
-            }
+            for (const auto& t : ts.data->ait) aitTableView(ts, t);
             for (const auto& c : ts.data->scte) ImGui::Text("SCTE-35 PID 0x%04X: %s x%llu%s%s", c.pid, c.commandName.c_str(), (unsigned long long)c.count, c.outOfNetwork ? ", out of network" : "", c.durationSec > 0 ? (", break " + std::to_string((int)c.durationSec) + " s").c_str() : "");
             ImGui::Spacing();
             ImGui::TextColored(pal::accent(), "private PIDs");

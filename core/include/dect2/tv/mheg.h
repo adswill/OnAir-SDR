@@ -38,6 +38,13 @@ bool mhegLooksLikeApplication(const uint8_t* p, size_t n);   // starts with a co
 std::string mhegDump(const MhegNode& n, int maxDepth = 12);  // indented object tree, one line per node
 std::vector<uint8_t> mhegEncode(const MhegNode& n);          // definite-length BER, for test signals
 
+// What a file of a carousel is, from its first bytes: "MHEG-5" (mhegLooksLikeApplication), "PNG", "JPEG", "MPEG-2 I-frame" (a sequence header: the
+// full-screen stills of the UK profile), "HTML", "text" or "binary".
+const char* mhegAssetKind(const uint8_t* p, size_t n);
+// The readable text of a file: runs of at least minChars printable ASCII or well-formed UTF-8 characters. An MHEG-5 file is read value by value,
+// so the tag and length bytes of the encoding never end up in a string. Bounded: at most maxStrings are returned.
+std::vector<std::string> mhegStrings(const uint8_t* p, size_t n, size_t minChars = 4, size_t maxStrings = 20000);
+
 // ---- static preview of a Scene: the visible items (Rectangle, Text, Bitmap) as draw operations in scene coordinates (default 720x576), in item order (back to front).
 // Links, actions, programs and the input of the user are not run or followed ("interactive links not followed"). Items with initially-active FALSE are not drawn.
 // Colours are 0xRRGGBBAA. Absolute colours are read as R,G,B and an optional fourth byte that is the transparency (255 = invisible, UK profile); colour indexes need a palette

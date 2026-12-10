@@ -12,12 +12,13 @@ namespace dect2 {
 
 struct AitApplication {
     uint32_t orgId = 0;
-    int appId = 0, controlCode = 0;       // 1 autostart, 2 present, 3 destroy, 4 kill, 5 prefetch, 7 remote, 8 unbound
+    int appId = 0, controlCode = 0;       // 1 autostart, 2 present, 3 destroy, 4 kill, 5 prefetch, 6 remote, 7 disabled, 8 playback autostart
     std::string controlName, name, lang;
     int visibility = -1, priority = -1;
     std::vector<int> profiles;
     std::vector<std::string> transports;  // "object carousel (component 0x0A)", "HTTP https://x/", "IP multicast"
     std::string baseUrl, initialPath;
+    int componentTag = -1;                // object carousel transport: the stream_identifier of the carousel's PMT stream (-1: none, or a remote carousel)
 };
 
 struct AitTable { int pid = 0, appType = 0, version = 0; std::string typeName; std::vector<AitApplication> apps; };
@@ -38,6 +39,10 @@ struct TsDataSnapshot {
 };
 
 const char* aitAppTypeName(int t);
+// Where the application starts: the HTTP URL base with the initial path for a broadband application, the path of the file in the carousel otherwise.
+std::string aitLaunchUrl(const AitApplication& a);
+// A URL from the broadcast that may be handed to the system's browser: http or https only, printable ASCII without quotes, spaces or backslashes.
+bool aitUrlIsWeb(const std::string& url);
 const char* aitControlName(int c);
 
 class TsDataScan {

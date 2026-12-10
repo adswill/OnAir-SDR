@@ -4,6 +4,8 @@
 //  - data_broadcast_id_descriptor (tag 0x66, EN 300 468 table 32) with data_broadcast_id 0x000A: the system_software_update_info of
 //    ETSI TS 102 006 table 4 (OUI, update_type table 5, version, selector bytes whose meaning belongs to the OUI owner).
 //  - the header of an update notification table (table_id 0x4B, ETSI TS 102 006 table 11), carried on the PID of that stream.
+//  - the interactive streams: the AIT (stream_type 0x05 with an application_signalling_descriptor, tag 0x6F, ETSI TS 102 809 5.3.5.1) and DSM-CC
+//    carousels (stream_type 0x0B) with their stream_identifier (0x52), carousel_identifier (0x13) and data_broadcast_id (0x66) descriptors.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -17,7 +19,30 @@ struct PmtSsu { int esPid = 0; uint32_t oui = 0; int updateType = 0; bool versio
 
 struct PmtUnt { int actionType = 0, version = 0, section = 0, lastSection = 0; uint32_t oui = 0; };   // action 0x01 = system software update
 
-struct PmtSignalling { std::vector<PmtCaEntry> ca; std::vector<PmtSsu> ssu; };
+// One interactive stream of a service: its AIT, or a DSM-CC carousel (MHEG-5, HbbTV, MHP). -1: the descriptor was not there.
+struct PmtData {
+    int esPid = 0, streamType = 0;
+    bool ait = false, carousel = false;
+    std::vector<int> appTypes;       // AIT: application types announced (0x0010 HbbTV); empty means every type on the PID
+    int componentTag = -1;           // what the transport_protocol_descriptor of an AIT application points at
+    int dataBroadcastId = -1;        // 0x0106 MHEG-5, 0x0123 HbbTV carousel, 0x00F0 MHP object carousel, 0x0006/0x0007 data/object carousel
+    bool hasCarouselId = false;
+    uint32_t carouselId = 0;
+};
+
+struct PmtSignalling { std::vector<PmtCaEntry> ca; std::vector<PmtSsu> ssu; std::vector<PmtData> data; };
+
+inline const char* dataBroadcastIdName(int id) {
+    switch (id) {
+        case 0x0006: return "data carousel";
+        case 0x0007: return "object carousel";
+        case 0x000A: return "system software update";
+        case 0x00F0: return "MHP object carousel";
+        case 0x0106: return "MHEG-5";
+        case 0x0123: return "HbbTV carousel";
+        default: return "";
+    }
+}
 
 // update_type names of ETSI TS 102 006 table 5
 inline const char* ssuUpdateTypeName(int t) {
@@ -81,9 +106,17 @@ inline bool parsePmtSignalling(const uint8_t* s, int len, PmtSignalling& out) {
         const int d = i + 5;
         if (d + esl > end) break;
         pmtsig::caDescriptors(s + d, esl, pid, out.ca);
+        PmtData e;
+        e.esPid = pid; e.streamType = s[i];
+        bool signalled = false;   // an application_signalling_descriptor: what makes a private-sections stream the AIT
         for (int j = 0; j + 2 <= esl;) {
             const int tag = s[d + j], n = s[d + j + 1];
             if (j + 2 + n > esl) break;
+            const uint8_t* b = s + d + j + 2;
+            if (tag == 0x52 && n >= 1) e.componentTag = b[0];
+            else if (tag == 0x13 && n >= 4) { e.hasCarouselId = true; e.carouselId = (uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | b[3]; }
+            else if (tag == 0x66 && n >= 2) e.dataBroadcastId = b[0] << 8 | b[1];
+            else if (tag == 0x6F) { signalled = true; for (int k = 0; k + 3 <= n; k += 3) e.appTypes.push_back((b[k] & 0x7F) << 8 | b[k + 1]); }
             if (tag == 0x66 && n >= 3 && (s[d + j + 2] << 8 | s[d + j + 3]) == 0x000A) {   // data_broadcast_id 0x000A: system software update
                 PmtSsu u;
                 u.esPid = pid;
@@ -91,6 +124,9 @@ inline bool parsePmtSignalling(const uint8_t* s, int len, PmtSignalling& out) {
             }
             j += 2 + n;
         }
+        e.ait = e.streamType == 0x05 && signalled;
+        e.carousel = e.streamType == 0x0B;
+        if (e.ait || e.carousel) out.data.push_back(e);
         i = d + esl;
     }
     return true;

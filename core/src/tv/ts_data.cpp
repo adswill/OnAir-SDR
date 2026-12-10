@@ -12,7 +12,13 @@ const char* aitAppTypeName(int t) {
     switch (t) { case 0x0001: return "DVB-J (MHP)"; case 0x0002: return "DVB-HTML"; case 0x0010: return "HbbTV"; case 0x0011: return "OIPF DAE"; case 0x0004: return "ACAP-J"; case 0x0005: return "ACAP-X"; default: return "application"; }
 }
 const char* aitControlName(int c) {
-    switch (c) { case 1: return "autostart"; case 2: return "present"; case 3: return "destroy"; case 4: return "kill"; case 5: return "prefetch"; case 6: return "remote"; case 7: return "unbound"; case 8: return "storage"; default: return "reserved"; }
+    switch (c) { case 1: return "autostart"; case 2: return "present"; case 3: return "destroy"; case 4: return "kill"; case 5: return "prefetch"; case 6: return "remote"; case 7: return "disabled"; case 8: return "playback autostart"; default: return "reserved"; }   // ETSI TS 102 809 table 3
+}
+std::string aitLaunchUrl(const AitApplication& a) { return a.baseUrl + a.initialPath; }
+bool aitUrlIsWeb(const std::string& u) {
+    if (u.size() > 2048 || (u.compare(0, 7, "http://") != 0 && u.compare(0, 8, "https://") != 0)) return false;
+    for (unsigned char c : u) if (c <= 0x20 || c >= 0x7F || c == '"' || c == '\'' || c == '\\' || c == '`' || c == '<' || c == '>') return false;
+    return true;
 }
 
 static const char* scteCommand(int c) {
@@ -98,20 +104,12 @@ void TsDataScan::ait(int pid, const uint8_t* s, int len) {
     AitTable& t = ait_[{pid, type}];
     t.pid = pid; t.appType = type; t.typeName = aitAppTypeName(type); t.version = (s[5] >> 1) & 0x1F;
     const int cl = ((s[8] & 0x0F) << 8) | s[9];
-    int i = 10 + cl;
-    if (i + 2 > len - 4) return;
-    const int al = ((s[i] & 0x0F) << 8) | s[i + 1];
-    i += 2;
-    const int end = std::min(len - 4, i + al);
-    std::vector<AitApplication> apps;
-    while (i + 9 <= end) {
-        AitApplication a;
-        a.orgId = (uint32_t)s[i] << 24 | (uint32_t)s[i + 1] << 16 | (uint32_t)s[i + 2] << 8 | s[i + 3];
-        a.appId = s[i + 4] << 8 | s[i + 5];
-        a.controlCode = s[i + 6]; a.controlName = aitControlName(a.controlCode);
-        const int dl = ((s[i + 7] & 0x0F) << 8) | s[i + 8];
-        i += 9;
-        if (i + dl > end) break;
+    // one descriptor loop: the common loop applies to every application of the section, then each application has its own.
+    // An application names the transports it loads from by their labels, first choice first; that one gives baseUrl / componentTag.
+    struct Transport { int label = 0, componentTag = -1; std::string baseUrl; };
+    struct Entry { AitApplication a; std::vector<Transport> transports; std::vector<int> labels; };
+    auto descriptors = [&](Entry& e, int i, int dl) {
+        AitApplication& a = e.a;
         int j = i;
         while (j + 2 <= i + dl) {
             const int tag = s[j], n = s[j + 1];
@@ -121,29 +119,56 @@ void TsDataScan::ait(int pid, const uint8_t* s, int len) {
                 const int pl = b[0];
                 for (int k = 0; k + 5 <= pl && 1 + k + 5 <= n; k += 5) a.profiles.push_back(b[1 + k] << 8 | b[2 + k]);
                 if (1 + pl + 2 <= n) { a.visibility = (b[1 + pl] >> 5) & 3; a.priority = b[2 + pl]; }
+                for (int k = 3 + pl; k < n; k++) e.labels.push_back(b[k]);
             } else if (tag == 0x01 && n >= 4) {   // application name
                 a.lang.assign((const char*)b, 3);
                 const int nl = b[3];
                 if (4 + nl <= n) a.name = dvbText(b + 4, nl, textContext_.withLanguage(a.lang));
             } else if (tag == 0x02 && n >= 3) {   // transport protocol
                 const int proto = b[0] << 8 | b[1];
+                Transport tp;
+                tp.label = b[2];
                 if (proto == 1 && n >= 5) {   // object carousel: remote flag, (component tag), ...
                     const bool remote = (b[3] & 0x80) != 0;
                     char x[64];
-                    if (!remote && n >= 5) snprintf(x, sizeof x, "object carousel (component tag 0x%02X)", b[4]);
+                    if (!remote && n >= 5) { tp.componentTag = b[4]; snprintf(x, sizeof x, "object carousel (component tag 0x%02X)", b[4]); }
                     else snprintf(x, sizeof x, "object carousel (remote)");
                     a.transports.push_back(x);
                 } else if (proto == 3 && n >= 4) {   // HTTP: URL base
                     const int bl = b[3];
-                    if (4 + bl <= n) { a.baseUrl.assign((const char*)b + 4, (size_t)bl); a.transports.push_back("HTTP " + a.baseUrl); }
+                    if (4 + bl <= n) { tp.baseUrl.assign((const char*)b + 4, (size_t)bl); a.transports.push_back("HTTP " + tp.baseUrl); }
                 } else if (proto == 2) a.transports.push_back("IP multicast");
                 else a.transports.push_back("transport protocol " + std::to_string(proto));
+                e.transports.push_back(tp);
             } else if (tag == 0x15 && n >= 1) {   // simple application location: the initial path
                 a.initialPath.assign((const char*)b, (size_t)n);
             }
             j += 2 + n;
         }
+    };
+    int i = 10 + cl;
+    if (i + 2 > len - 4) return;
+    Entry common;
+    descriptors(common, 10, cl);
+    const int al = ((s[i] & 0x0F) << 8) | s[i + 1];
+    i += 2;
+    const int end = std::min(len - 4, i + al);
+    std::vector<AitApplication> apps;
+    while (i + 9 <= end) {
+        Entry e = common;
+        AitApplication& a = e.a;
+        a.orgId = (uint32_t)s[i] << 24 | (uint32_t)s[i + 1] << 16 | (uint32_t)s[i + 2] << 8 | s[i + 3];
+        a.appId = s[i + 4] << 8 | s[i + 5];
+        a.controlCode = s[i + 6]; a.controlName = aitControlName(a.controlCode);
+        const int dl = ((s[i + 7] & 0x0F) << 8) | s[i + 8];
+        i += 9;
+        if (i + dl > end) break;
+        descriptors(e, i, dl);
         i += dl;
+        const Transport* use = nullptr;
+        for (size_t l = 0; l < e.labels.size() && !use; l++) for (const Transport& tp : e.transports) if (tp.label == e.labels[l]) { use = &tp; break; }
+        if (!use && !e.transports.empty()) use = &e.transports[0];
+        if (use) { a.baseUrl = use->baseUrl; a.componentTag = use->componentTag; }
         apps.push_back(std::move(a));
     }
     if (!apps.empty()) t.apps = std::move(apps);

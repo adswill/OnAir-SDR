@@ -1544,6 +1544,9 @@ if(DECT2_BUILD_TESTS)
   target_include_directories(test_w4_dvbssu PRIVATE core/include)
   target_link_libraries(test_w4_dvbssu PRIVATE dect2core)
   add_test(NAME w4_dvbssu COMMAND test_w4_dvbssu)
+  add_executable(test_tv_interactive tests/tv/test_tv_interactive.cpp)   # interactive data services: PMT AIT / carousel streams, AIT launch URLs, carousel files and their text
+  target_link_libraries(test_tv_interactive PRIVATE dect2core)
+  add_test(NAME tv_interactive COMMAND test_tv_interactive)
   add_executable(test_mpt1327 tests/mpt1327/test_mpt1327.cpp)   # MPT1327 control channel: check code, address codewords, FFSK decoder, engine receiver
   target_link_libraries(test_mpt1327 PRIVATE dect2core)
   add_test(NAME mpt1327 COMMAND test_mpt1327)

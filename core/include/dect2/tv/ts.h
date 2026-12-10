@@ -67,6 +67,7 @@ struct TsService {
     int linkOnid = 0, linkTsid = 0, linkSid = 0;   // SDT linkage descriptor (type 0x05, service replacement): the service that replaces this one, e.g. its HD version
     std::vector<PmtCaEntry> ca;   // PMT CA_descriptors: esPid -1 is the programme loop (the service's ECM PID), others a stream loop
     std::vector<PmtSsu> ssu;      // PMT system software update selectors (data_broadcast_id 0x000A): OUI, update type, version
+    std::vector<PmtData> interactive;   // PMT interactive streams: the AIT (HbbTV) and DSM-CC carousels (MHEG-5, HbbTV)
     const char* typeName() const;
 };
 
