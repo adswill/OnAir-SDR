@@ -3,6 +3,7 @@
 
 #include "dect2/tv/mheg.h"
 #include <cstdio>
+#include <cstring>
 #include "dect2/common/diag.h"
 
 namespace dect2 {
@@ -203,6 +204,55 @@ std::string mhegDump(const MhegNode& n, int maxDepth) {
     std::string s;
     dumpRec(n, 0, maxDepth, s);
     return s;
+}
+
+const char* mhegAssetKind(const uint8_t* p, size_t n) {
+    if (n >= 8 && !memcmp(p, "\x89PNG\r\n\x1a\n", 8)) return "PNG";
+    if (n >= 3 && p[0] == 0xFF && p[1] == 0xD8 && p[2] == 0xFF) return "JPEG";
+    if (n >= 4 && p[0] == 0 && p[1] == 0 && p[2] == 1 && p[3] == 0xB3) return "MPEG-2 I-frame";
+    if (mhegLooksLikeApplication(p, n)) return "MHEG-5";
+    const size_t m = n < 4096 ? n : 4096;
+    size_t bad = 0;
+    for (size_t i = 0; i < m; i++) if ((p[i] < 9 || (p[i] > 13 && p[i] < 32)) && p[i] != 27) bad++;
+    if (!m || bad * 50 >= m) return "binary";
+    std::string head((const char*)p, m < 512 ? m : 512);
+    for (char& c : head) if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+    return head.find("<html") != std::string::npos || head.find("<!doctype html") != std::string::npos ? "HTML" : "text";
+}
+
+namespace {
+// the bytes of the printable character at p (ASCII, tab, or a well-formed UTF-8 sequence that is not a C1 control), 0 when there is none
+size_t textChar(const uint8_t* p, size_t n) {
+    const uint8_t c = p[0];
+    if (c == 9 || (c >= 0x20 && c < 0x7F)) return 1;
+    const size_t len = c >= 0xC2 && c <= 0xDF ? 2 : c >= 0xE0 && c <= 0xEF ? 3 : c >= 0xF0 && c <= 0xF4 ? 4 : 0;
+    if (!len || len > n) return 0;
+    for (size_t i = 1; i < len; i++) if ((p[i] & 0xC0) != 0x80) return 0;
+    if ((c == 0xC2 && p[1] < 0xA0) || (c == 0xE0 && p[1] < 0xA0) || (c == 0xED && p[1] > 0x9F) || (c == 0xF0 && p[1] < 0x90) || (c == 0xF4 && p[1] > 0x8F)) return 0;
+    return len;
+}
+void textRuns(const uint8_t* p, size_t n, size_t minChars, size_t maxStrings, std::vector<std::string>& out) {
+    for (size_t i = 0, start = 0, chars = 0; i <= n && out.size() < maxStrings;) {
+        const size_t k = i < n ? textChar(p + i, n - i) : 0;
+        if (k) { if (!chars) start = i; chars++; i += k; continue; }
+        if (chars >= minChars) out.emplace_back((const char*)p + start, i - start);
+        chars = 0; i++;
+    }
+}
+void leafRuns(const MhegNode& n, size_t minChars, size_t maxStrings, std::vector<std::string>& out) {
+    if (!n.constructed) textRuns(n.value.data(), n.value.size(), minChars, maxStrings, out);
+    for (const auto& k : n.kids) leafRuns(k, minChars, maxStrings, out);
+}
+} // namespace
+
+std::vector<std::string> mhegStrings(const uint8_t* p, size_t n, size_t minChars, size_t maxStrings) {
+    std::vector<std::string> out;
+    if (mhegLooksLikeApplication(p, n)) {
+        const MhegParse r = mhegParse(p, n);
+        if (r.error.empty()) { for (const auto& root : r.roots) leafRuns(root, minChars, maxStrings, out); return out; }
+    }
+    textRuns(p, n, minChars, maxStrings, out);   // not MHEG-5, or damaged: the whole file as it is
+    return out;
 }
 
 std::vector<uint8_t> mhegEncode(const MhegNode& n) {

@@ -108,7 +108,8 @@ int objectNumber(const MhegNode& item) {   // rootClass: ExternalReference SEQUE
     return 0;
 }
 bool isImage(const std::vector<uint8_t>& d) {
-    return (d.size() > 8 && d[0] == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G') || (d.size() > 4 && d[0] == 0xFF && d[1] == 0xD8);
+    const std::string k = mhegAssetKind(d.data(), d.size());   // an MPEG-2 I-frame is the full-screen still of the UK profile
+    return k == "PNG" || k == "JPEG" || k == "MPEG-2 I-frame";
 }
 } // namespace
 
@@ -162,10 +163,10 @@ MhegRender mhegRenderScene(const MhegNode& scene, const MhegResolve& resolve) {
             if (!ref.empty()) {
                 op.ref = ref;
                 std::vector<uint8_t> d;
-                if (resolve && resolve(ref, d)) { if (isImage(d)) op.image = std::move(d); else r.notes.push_back("bitmap " + ref + " is not PNG or JPEG (MPEG stills are not decoded)"); }
+                if (resolve && resolve(ref, d)) { if (isImage(d)) op.image = std::move(d); else r.notes.push_back("bitmap " + ref + " is not PNG, JPEG or an MPEG-2 still"); }
                 else op.missing = true;
             } else if (isImage(inl)) op.image = std::move(inl);
-            else if (haveContent) r.notes.push_back("an included bitmap is not PNG or JPEG");
+            else if (haveContent) r.notes.push_back("an included bitmap is not PNG, JPEG or an MPEG-2 still");
         }
         r.ops.push_back(std::move(op));
     }

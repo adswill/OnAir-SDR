@@ -105,7 +105,9 @@ private:
 // DL Plus content type names ("Title", "Artist" ...), TS 102 980 table 2
 const char* dabDlpTypeName(int type);
 
-// Decodes JPEG, PNG, GIF or BMP (MOT content subtype 1, 3, 0, 2) to RGBA.
+// Decodes JPEG, PNG, GIF or BMP (MOT content subtype 1, 3, 0, 2) to RGBA. kStillMpeg2 is not a MOT subtype: one MPEG-2 I-frame, the
+// full-screen still of an MHEG-5 carousel (UK profile).
+constexpr int kStillMpeg2 = 0x100;
 bool decodeSlideImage(const uint8_t* data, size_t n, int subtype, int& w, int& h, std::vector<uint8_t>& rgba);
 
 } // namespace dect2
