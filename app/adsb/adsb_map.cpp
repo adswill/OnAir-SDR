@@ -653,7 +653,7 @@ namespace {
 // ---------------------------------------------------------------- "download this area for offline use"
 // One thread, one tile every 0.4 s, at most dect2::kMaxDownloadTiles tiles per download, tiles already on disk skipped, stoppable.
 // The OpenStreetMap tile usage policy forbids bulk downloading: this is for the area you look at, never the world.
-std::thread dlThread;
+dect2::StaticThread dlThread;
 std::atomic<bool> dlStop{false}, dlRunning{false};
 std::atomic<int> dlDone{0}, dlTotal{0}, dlFailed{0};
 

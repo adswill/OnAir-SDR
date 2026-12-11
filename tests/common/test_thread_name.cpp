@@ -6,7 +6,12 @@
 #include <cstdio>
 #include <string>
 
+#include <chrono>
+
 static int fails = 0;
+// a worker that never ends, held in a namespace-scope variable as the app's webhook and watch-list workers are (#871):
+// a plain std::thread here ends the program with std::terminate when main returns
+static dect2::StaticThread gForever;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
 int main() {
@@ -39,6 +44,16 @@ int main() {
         std::thread b = dect2::namedThread("onair-results", [&] { ran = true; });
         b.join();
         CHECK(ran);
+    }
+    {   // StaticThread: replacing a running thread detaches it; the one still running at exit is detached by the destructor
+        auto forever = [] { for (;;) std::this_thread::sleep_for(std::chrono::seconds(1)); };
+        gForever = dect2::namedThread("onair-test-a", forever);
+        gForever = dect2::namedThread("onair-test-b", forever);
+        CHECK(gForever.joinable());
+        bool ran = false;
+        dect2::StaticThread j = dect2::namedThread("onair-test-c", [&] { ran = true; });
+        j.join();
+        CHECK(ran && !j.joinable());
     }
     if (!fails) std::printf("thread_name OK\n");
     return fails ? 1 : 0;

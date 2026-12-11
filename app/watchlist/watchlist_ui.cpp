@@ -55,7 +55,7 @@ St S;
 std::mutex gMu;
 std::condition_variable gCv;
 std::deque<wl::Request> gQ;
-std::thread gTh;
+dect2::StaticThread gTh;
 std::string gStatus;
 
 void worker() {

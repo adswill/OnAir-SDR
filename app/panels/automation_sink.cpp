@@ -49,7 +49,7 @@ dect2::AudioOut* gBeep = nullptr;
 std::mutex gHookMu;
 std::condition_variable gHookCv;
 std::deque<std::pair<std::string, std::string>> gHookQ;
-std::thread gHookTh;
+dect2::StaticThread gHookTh;
 
 double nowS() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 

@@ -92,7 +92,7 @@ std::map<int, bool> gTapOn;                   // airband tap installed, per rece
 bool gSinkOn = false;
 
 // speech engine loading, in the background
-std::thread gLoadTh;
+dect2::StaticThread gLoadTh;
 std::atomic<int> gLoadState{0};               // 0 none, 1 loading, 2 ready, 3 failed
 std::string gLoadErr, gLoadedFile, gLoadingFile;
 std::string gLoadedMoonLib, gLoadedOnnxLib, gLoadingMoonLib, gLoadingOnnxLib;

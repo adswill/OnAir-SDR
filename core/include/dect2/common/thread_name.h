@@ -146,4 +146,19 @@ std::thread namedThread(const char* name, F&& fn, A&&... args) {
     });
 }
 
+// A thread kept in a namespace-scope (static) variable. A plain std::thread that is still joinable when the program exits ends it
+// with std::terminate (#871: "terminate called without an active exception" on close, after a webhook or a watch list had started its
+// worker). This one detaches instead when it is destroyed; join() and move-assignment work as on std::thread.
+class StaticThread : public std::thread {
+public:
+    StaticThread() noexcept = default;
+    StaticThread(std::thread&& t) noexcept : std::thread(std::move(t)) {}
+    StaticThread& operator=(std::thread&& t) noexcept {
+        if (joinable()) detach();
+        std::thread::operator=(std::move(t));
+        return *this;
+    }
+    ~StaticThread() { if (joinable()) detach(); }
+};
+
 }  // namespace dect2

@@ -78,7 +78,7 @@ constexpr double kIngestMaxAdsbPosAgeSec = 30.0;   // same as adsb_map acStaleSe
 
 std::atomic<bool> gBusy{false};
 std::mutex gThMu;
-std::thread gTh;
+dect2::StaticThread gTh;
 bool gAskConsent = false;
 bool gAskConnecting = false;
 bool gPingNow = false;

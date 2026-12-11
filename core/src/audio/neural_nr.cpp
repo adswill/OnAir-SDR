@@ -19,7 +19,7 @@ constexpr int kHalfWidth = 8;   // resampling filter half-width in samples of th
 constexpr int kFifo = 4096;     // power of two
 
 double bessel0(double x) { return dect2::window::besselI0(x, 40, 0.0); }
-std::mutex gCreateMu;   // rnnoise builds shared tables the first time a state is made
+std::mutex& createMu() { static std::mutex* m = new std::mutex; return *m; }   // rnnoise builds shared tables the first time a state is made; never destroyed, so an AudioOut freed at exit can still lock it (#807)
 }
 
 struct NeuralNr::Impl {
@@ -100,7 +100,7 @@ NeuralNr::NeuralNr(int sampleRateHz) : p_(new Impl), rate_(sampleRateHz) {
     }
     m.dly.assign((size_t)m.D, 0.f);
     {
-        std::lock_guard<std::mutex> lk(gCreateMu);
+        std::lock_guard<std::mutex> lk(createMu());
         m.st = rnnoise_create(nullptr);
     }
     if (!m.st) { ok_ = false; return; }
@@ -109,7 +109,7 @@ NeuralNr::NeuralNr(int sampleRateHz) : p_(new Impl), rate_(sampleRateHz) {
 
 NeuralNr::~NeuralNr() {
     if (p_ && p_->st) {
-        std::lock_guard<std::mutex> lk(gCreateMu);
+        std::lock_guard<std::mutex> lk(createMu());
         rnnoise_destroy(p_->st);
     }
 }

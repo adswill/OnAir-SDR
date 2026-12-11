@@ -143,7 +143,7 @@ std::atomic<int64_t> gHangSince{0};
 std::atomic<bool> gStop{false};
 std::mutex gDogMu;
 std::condition_variable gDogCv;
-std::thread gDog;
+dect2::StaticThread gDog;
 std::string gHangPath;                  // <logDir>/hang.dmp (set before the thread starts)
 
 void watchdogMain() {

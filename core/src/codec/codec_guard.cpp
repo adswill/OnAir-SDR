@@ -107,10 +107,15 @@ struct Worker {
     bool dead = false;   // left behind with a call that does not return: it ends when (if) that call comes back
 };
 
-std::mutex gMu;
-std::shared_ptr<Worker> gWorker;
-std::map<std::string, std::string> gDisabled;   // id -> message
-std::deque<std::string> gNotices;
+// Never destroyed: a codec freed by a static destructor at exit (the TETRA voice sink, #889) still reaches these after this file's own
+// statics would have been destroyed, and locking a destroyed mutex ended the program with std::terminate.
+struct Globals {
+    std::mutex mu;
+    std::shared_ptr<Worker> worker;
+    std::map<std::string, std::string> disabled;   // id -> message
+    std::deque<std::string> notices;
+};
+Globals& G() { static Globals* g = new Globals; return *g; }
 
 void loop(std::shared_ptr<Worker> w) {
     for (;;) {
@@ -138,14 +143,14 @@ std::shared_ptr<Worker> startWorker() {
 
 // a call on w does not return: a new worker takes the queue (the calls of the other codecs) and w is left to its call
 void abandon(const std::shared_ptr<Worker>& w) {
-    std::lock_guard<std::mutex> lk(gMu);
-    if (gWorker != w) return;
-    gWorker = startWorker();
+    std::lock_guard<std::mutex> lk(G().mu);
+    if (G().worker != w) return;
+    G().worker = startWorker();
     std::deque<std::shared_ptr<Job>> rest;
     { std::lock_guard<std::mutex> l2(w->m); w->dead = true; rest.swap(w->q); }
     w->cv.notify_all();
-    { std::lock_guard<std::mutex> l3(gWorker->m); for (auto& j : rest) gWorker->q.push_back(j); }
-    gWorker->cv.notify_one();
+    { std::lock_guard<std::mutex> l3(G().worker->m); for (auto& j : rest) G().worker->q.push_back(j); }
+    G().worker->cv.notify_one();
 }
 
 std::string label(const std::string& id) {
@@ -158,10 +163,10 @@ void disable(const std::string& id, bool crashed) {
                             " and was disabled: it is probably built for a different library version (libmbe-neo?). "
                             "Calls and data are still shown, without sound. See Help > Voice codecs.";
     {
-        std::lock_guard<std::mutex> lk(gMu);
-        if (gDisabled.count(id)) return;
-        gDisabled[id] = msg;
-        gNotices.push_back(msg);
+        std::lock_guard<std::mutex> lk(G().mu);
+        if (G().disabled.count(id)) return;
+        G().disabled[id] = msg;
+        G().notices.push_back(msg);
     }
     fprintf(stderr, "%s\n", msg.c_str());
     fflush(stderr);
@@ -175,9 +180,9 @@ GuardResult runGuarded(const std::string& id, std::function<void()> work, int ti
     j->work = std::move(work);
     std::shared_ptr<Worker> w;
     {
-        std::lock_guard<std::mutex> lk(gMu);
-        if (!gWorker) gWorker = startWorker();
-        w = gWorker;
+        std::lock_guard<std::mutex> lk(G().mu);
+        if (!G().worker) G().worker = startWorker();
+        w = G().worker;
         std::lock_guard<std::mutex> l2(w->m);
         w->q.push_back(j);
     }
@@ -198,33 +203,33 @@ GuardResult runGuarded(const std::string& id, std::function<void()> work, int ti
 }
 
 bool guardDisabled(const std::string& id) {
-    std::lock_guard<std::mutex> lk(gMu);
-    return gDisabled.count(id) > 0;
+    std::lock_guard<std::mutex> lk(G().mu);
+    return G().disabled.count(id) > 0;
 }
 
 std::string guardMessage(const std::string& id) {
-    std::lock_guard<std::mutex> lk(gMu);
-    const auto it = gDisabled.find(id);
-    return it == gDisabled.end() ? std::string() : it->second;
+    std::lock_guard<std::mutex> lk(G().mu);
+    const auto it = G().disabled.find(id);
+    return it == G().disabled.end() ? std::string() : it->second;
 }
 
 void guardReset(const std::string& id) {
-    std::lock_guard<std::mutex> lk(gMu);
-    gDisabled.erase(id);
+    std::lock_guard<std::mutex> lk(G().mu);
+    G().disabled.erase(id);
 }
 
 std::string guardTakeNotice() {
-    std::lock_guard<std::mutex> lk(gMu);
-    if (gNotices.empty()) return {};
-    std::string s = gNotices.front();
-    gNotices.pop_front();
+    std::lock_guard<std::mutex> lk(G().mu);
+    if (G().notices.empty()) return {};
+    std::string s = G().notices.front();
+    G().notices.pop_front();
     return s;
 }
 
 std::string guardAllMessages() {
-    std::lock_guard<std::mutex> lk(gMu);
+    std::lock_guard<std::mutex> lk(G().mu);
     std::string s;
-    for (const auto& kv : gDisabled) s += (s.empty() ? "" : "\n") + kv.second;
+    for (const auto& kv : G().disabled) s += (s.empty() ? "" : "\n") + kv.second;
     return s;
 }
 
