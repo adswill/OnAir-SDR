@@ -100,6 +100,20 @@ int main() {
             }
         }
     }
+    {   // #867: a quick search that measured only gains below the remembered one must not lower the remembered gain
+        using namespace dect2::ag;
+        GainMemoryEntry old; old.plan.totalDb = 30;
+        StagePlan res; res.totalDb = 24;
+        AgTrial lo1, lo2; lo1.n = lo2.n = 5; lo1.plan.totalDb = 24; lo2.plan.totalDb = 27;
+        CHECK(!shouldRemember(&old, res, {lo1, lo2}), "a search of 24 and 27 dB must not replace a remembered 30 dB");
+        AgTrial hi = lo1; hi.plan.totalDb = 33;
+        CHECK(shouldRemember(&old, res, {lo1, lo2, hi}), "a search that measured 33 dB may lower the remembered gain");
+        AgTrial clip = lo1; clip.clipMax = 0.05;
+        CHECK(shouldRemember(&old, res, {clip, lo2}), "an overload justifies a lower gain");
+        CHECK(shouldRemember(nullptr, res, {lo1}), "nothing remembered: remember");
+        StagePlan up; up.totalDb = 33;
+        CHECK(shouldRemember(&old, up, {lo1}), "a higher result is always remembered");
+    }
     printf("%s\n", fails ? "FAILED" : "ok");
     return fails ? 1 : 0;
 }

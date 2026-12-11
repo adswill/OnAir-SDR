@@ -482,6 +482,7 @@ void fmRadioPanel(App& a) {
             if (!fm.rds.ert.empty()) row(Ic::Wave, tr("Text (eRT)"), "%s", fm.rds.ert.c_str());
         }
         if (live && fm.rbds && !fm.callSign.empty()) row(Ic::Radio, tr("Call letters"), "%s", fm.callSign.c_str());
+        if (live && fm.rdsSync && fm.piCode) row(Ic::Radio, "PI", "%04X", fm.piCode);   // the station's RDS identifier, always shown (#856)
         if (live) {
             std::string subTxt;
             for (auto& c : fm.sub.rds2) if (c.synced) { char b[64]; snprintf(b, sizeof b, "%sRDS2 %.2f kHz (%.0f %%)", subTxt.empty() ? "" : ", ", c.carrierHz / 1e3, c.okPct); subTxt += b; }
@@ -530,7 +531,7 @@ void fmRadioPanel(App& a) {
                 ImGui::Text("%s: %s MHz", tr("Also on"), af.c_str());
                 fmAfPanel(a);
             }
-            if (fm.rds.ecc >= 0) ImGui::Text("%s: %02X  PI %04X", tr("Country code (ECC)"), fm.rds.ecc, fm.piCode);
+            if (fm.rds.ecc >= 0) ImGui::Text("%s: %02X", tr("Country code (ECC)"), fm.rds.ecc);
             if (fm.rds.pinDay) ImGui::Text("%s: day %d, %02d:%02d", tr("Programme item"), fm.rds.pinDay, fm.rds.pinHour, fm.rds.pinMinute);
             if (fm.rds.language >= 0) ImGui::Text("%s: %s (%02X)", tr("Language"), rdsLanguageName(fm.rds.language), fm.rds.language);
             for (const auto& e : fm.rds.eon) {

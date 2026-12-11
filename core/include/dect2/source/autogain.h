@@ -478,6 +478,10 @@ private:
 // ============================================================================================================================ memory
 // The best gain per radio, per mode and per band, kept by the app in its settings (serialise / parse)
 struct GainMemoryEntry { StagePlan plan; double metric = 0; std::string metricName; int64_t when = 0; };
+// Whether a finished quick search may replace the remembered gain (#867). A search that measured only gains below the remembered one, and
+// saw no overload there, has no evidence that the remembered gain was too high: storing its lower result ratcheted the gain down on every
+// retune (30, 24, 18 ... 0 dB). Such a result is kept for now but not remembered. old: the entry now remembered (null: none).
+bool shouldRemember(const GainMemoryEntry* old, const StagePlan& result, const std::vector<AgTrial>& trials);
 class GainMemory {
 public:
     static std::string key(const std::string& radioKey, int stdMode, double freqMhz);   // "radio|mode|band"

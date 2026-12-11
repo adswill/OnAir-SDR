@@ -37,6 +37,16 @@ bool hfdigMultiBandActive();
 bool hfdigMbShown(const dect2::FtxDecode& d);
 int hfdigMbBandOf(const dect2::FtxDecode& d);
 
+#include "station/station_loc.h"
+// The grid GridTracker and other WSJT-X listeners show for this station (#882): the station location of Settings > Location, unless the
+// Ham screen holds a locator of its own; ham.grid alone could be an old value that the location no longer matched
+static std::string deGrid() {
+    const std::string own = plat::prefs().getS("ham.grid", "");
+    if (plat::prefs().getB("ham.gridOwn", false) && !own.empty()) return own;
+    const std::string g = stationloc::locator();
+    return g.empty() ? own : g;
+}
+
 namespace {
 
 struct State {
@@ -134,7 +144,7 @@ void udpPump(const dect2::HfdigFtxTelemetry& f) {
         if (d.dialHz > 0 && d.slotUtc != U.lastStatusSlot) {
             U.lastStatusSlot = d.slotUtc;
             w::StatusMsg st; st.dialHz = (uint64_t)d.dialHz; st.mode = d.mode == 1 ? "FT4" : "FT8"; st.trPeriod = d.mode == 1 ? 8 : 15; st.rxDf = (uint32_t)d.hz;
-            st.deCall = plat::basePrefs().getS("ham.call", ""); st.deGrid = plat::basePrefs().getS("ham.grid", "");
+            st.deCall = plat::basePrefs().getS("ham.call", ""); st.deGrid = deGrid();
             out.push_back(w::encodeStatus("OnAir", st));
         }
         w::DecodeMsg m; m.msSinceMidnight = (uint32_t)(std::fmod(d.slotUtc, 86400.0) * 1000.0); m.snr = (int)std::lround(d.snrDb); m.dt = d.dt;

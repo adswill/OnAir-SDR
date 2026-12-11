@@ -565,8 +565,13 @@ bool autogainStep(App& a) {
     if (s.run == ag::AgMode::Auto && s.c.takeBracketDone()) {   // the quick search's result is remembered for this radio, mode and band
         ag::GainMemoryEntry e;
         e.plan = s.c.current(); e.metric = s.c.bestMetric(); e.metricName = "quick search"; e.when = (int64_t)time(nullptr);
-        s.mem.put(memKey(a), e);
-        saveSettings();
+        const ag::GainMemoryEntry* old = s.mem.find(memKey(a));
+        if (ag::shouldRemember(old, e.plan, s.c.trials())) { s.mem.put(memKey(a), e); saveSettings(); }
+        else {
+            char b[160];
+            snprintf(b, sizeof b, "auto gain: the search chose %.0f dB but measured nothing at the remembered %.0f dB; %.0f dB stays remembered", e.plan.totalDb, old->plan.totalDb, old->plan.totalDb);
+            a.engine.log(b);
+        }
     }
     // a one-shot that finished: the result, undo, memory
     if (s.oneShot != ag::AgMode::Off && !s.c.active()) {

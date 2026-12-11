@@ -697,6 +697,16 @@ std::string GainMemory::key(const std::string& radioKey, int stdMode, double f) 
     return radioKey + "|" + std::to_string(stdMode) + "|" + std::to_string(band);
 }
 void GainMemory::put(const std::string& k, const GainMemoryEntry& e) { m_[k] = e; }
+bool shouldRemember(const GainMemoryEntry* old, const StagePlan& result, const std::vector<AgTrial>& trials) {
+    if (!old || result.totalDb >= old->plan.totalDb - 0.5) return true;   // nothing remembered, or not lower
+    double maxTried = -1e9, clip = 0;
+    for (const AgTrial& t : trials) {
+        if (t.n <= 0) continue;
+        maxTried = std::max(maxTried, t.plan.totalDb);
+        clip = std::max(clip, t.clipMax);
+    }
+    return maxTried >= old->plan.totalDb - 0.5 || clip > 0.001;   // the remembered gain (or more) was measured, or the radio clipped
+}
 void GainMemory::forget(const std::string& k) { m_.erase(k); }
 const GainMemoryEntry* GainMemory::find(const std::string& k) const {
     const auto it = m_.find(k);
