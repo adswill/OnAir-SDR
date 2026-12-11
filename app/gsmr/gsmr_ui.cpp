@@ -32,6 +32,30 @@ struct State {
 };
 State S;
 
+// #872: the cells of a whole band scan. The receiver reports the cells it holds; this list keeps every cell seen since the last Clear,
+// updated in place (one row per ARFCN + BSIC), so a retune never takes rows away and the export has them all.
+struct Acc { uint64_t seq = ~0ull; dect2::GsmrTelemetry t; };
+Acc gAcc;
+bool sameCell(const dect2::GsmrCell& x, const dect2::GsmrCell& y) {
+    return x.arfcn == y.arfcn && x.bsic == y.bsic && (x.arfcn >= 0 || std::fabs(x.freqHz - y.freqHz) < 60e3);
+}
+const dect2::GsmrTelemetry& cells(const App& a) {
+    const dect2::GsmrTelemetry& live = a.rx.gsmr;
+    if (live.seq == gAcc.seq) return gAcc.t;
+    gAcc.seq = live.seq;
+    std::vector<dect2::GsmrCell> keep = std::move(gAcc.t.cells);
+    for (const auto& c : live.cells) {
+        bool found = false;
+        for (auto& k : keep) if (sameCell(k, c)) { k = c; found = true; break; }
+        if (!found) keep.push_back(c);
+    }
+    std::stable_sort(keep.begin(), keep.end(), [](const dect2::GsmrCell& x, const dect2::GsmrCell& y) { return x.lastWall > y.lastWall; });
+    gAcc.t = live;
+    gAcc.t.cells = std::move(keep);
+    return gAcc.t;
+}
+void clearAcc() { gAcc.t.cells.clear(); }
+
 bool live(const App& a) { return a.rx.standard == 40; }
 
 std::string ago(int64_t t) {
@@ -84,13 +108,13 @@ void scanBar(App& a) {
         ImGui::SameLine(); ImGui::TextDisabled("%zu / %zu", S.step + 1, S.plan.size());
     }
     flowNext(10 * gUi);
-    if (ImGui::SmallButton("Clear")) a.engine.gsmr().clearCells();
+    if (ImGui::SmallButton("Clear")) { a.engine.gsmr().clearCells(); clearAcc(); }
     flowNext(10 * gUi);
     {
         static std::string note;
         resexp::Table t; t.cols = {"time", "frequency_hz", "mode", "operator", "arfcn", "bsic", "lac", "cell_id", "band", "level_db", "snr_db"};
         const std::string now = resexp::stamp();
-        for (const auto& c : a.rx.gsmr.cells)
+        for (const auto& c : cells(a).cells)
             t.add({now, resexp::num(c.freqHz, 0), c.railway ? "GSM-R" : c.freqHz > 1.7e9 ? "DCS 1800" : "GSM 900", opText(c), c.arfcn >= 0 ? std::to_string(c.arfcn) : "", std::to_string(c.ncc) + "-" + std::to_string(c.bcc),
                    c.hasLai ? std::to_string(c.lac) : "", c.hasSi3 ? std::to_string(c.cellId) : "", c.railway ? "GSM-R" : c.freqHz > 1.7e9 ? "DCS 1800" : "GSM 900",
                    resexp::num(c.levelDb, 0), resexp::num(c.snrDb, 0)});
@@ -101,7 +125,7 @@ void scanBar(App& a) {
 }
 
 void cellTable(App& a) {
-    const dect2::GsmrTelemetry& t = a.rx.gsmr;
+    const dect2::GsmrTelemetry& t = cells(a);
     const bool wide = ImGui::GetContentRegionAvail().x > 900 * gUi;
     const int nc = wide ? 10 : 6;
     const ImGuiTableFlags fl = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV;
@@ -140,7 +164,7 @@ std::string frameHex(const dect2::gsmr::Frame23& f) {
 void detail(App& a) {
     ImGui::PushTextWrapPos(0);
     struct Pop { ~Pop() { ImGui::PopTextWrapPos(); } } pop_;
-    const dect2::GsmrTelemetry& t = a.rx.gsmr;
+    const dect2::GsmrTelemetry& t = cells(a);
     if (S.sel < 0 || S.sel >= (int)t.cells.size()) { ImGui::TextDisabled("select a base station"); return; }
     const auto& c = t.cells[(size_t)S.sel];
     ImGui::Text("ARFCN %d (%.1f MHz)%s, BSIC NCC %d BCC %d, frame number %d", c.arfcn, c.freqHz / 1e6, c.railway ? ", GSM-R band" : "", c.ncc, c.bcc, c.fn);
@@ -247,7 +271,7 @@ void detail(App& a) {
 }
 
 void listsView(App& a) {
-    const dect2::GsmrTelemetry& t = a.rx.gsmr;
+    const dect2::GsmrTelemetry& t = cells(a);
     if (!ImGui::BeginChild("##glists")) { ImGui::EndChild(); return; }
     bool any = false;
     for (const auto& c : t.cells) {
@@ -274,7 +298,7 @@ void listsView(App& a) {
 
 // Cell broadcast: the public SMSCB messages of combined BCCH + SDCCH/4 cells, newest first
 void cbchView(App& a) {
-    const dect2::GsmrTelemetry& t = a.rx.gsmr;
+    const dect2::GsmrTelemetry& t = cells(a);
     struct Row { const dect2::GsmrCell* c; const dect2::gsmr::CbMessage* m; };
     std::vector<Row> rows;
     int combined = 0, other = 0;
@@ -305,7 +329,7 @@ void cbchView(App& a) {
 }
 
 void carrierView(App& a) {
-    const dect2::GsmrTelemetry& t = a.rx.gsmr;
+    const dect2::GsmrTelemetry& t = cells(a);
     if (t.carriers.empty()) { ImGui::TextDisabled("no carriers in the last block"); return; }
     for (const auto& c : t.carriers)
         ImGui::BulletText("%.2f MHz (ARFCN %d), %.0f dB over the floor, %s", c.freqHz / 1e6, dect2::gsmrHzToArfcn(c.freqHz), c.levelDb, c.synced ? "BCCH synchronised" : "no synchronisation");
@@ -348,13 +372,13 @@ void tab(App& a) {
 
 void list(App& a) {
     if (!live(a)) { ImGui::TextDisabled("%s", a.engine.running() ? "starting" : "stopped"); return; }
-    for (const auto& c : a.rx.gsmr.cells) ImGui::Text("%4d %-12s %.0f", c.arfcn, opText(c).c_str(), c.levelDb);
-    if (a.rx.gsmr.cells.empty()) ImGui::TextDisabled("none yet");
+    for (const auto& c : cells(a).cells) ImGui::Text("%4d %-12s %.0f", c.arfcn, opText(c).c_str(), c.levelDb);
+    if (cells(a).cells.empty()) ImGui::TextDisabled("none yet");
 }
 
 void receiver(App& a) {
     if (!live(a)) { ImGui::TextDisabled("%s", a.engine.running() ? "starting" : "stopped"); return; }
-    const dect2::GsmrTelemetry& t = a.rx.gsmr;
+    const dect2::GsmrTelemetry& t = cells(a);
     ImGui::Text("%s", dect2::gsmrSummary(t).c_str());
     ImGui::Text("%llu blocks searched, %llu SI messages, %llu failed", (unsigned long long)t.blocks, (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad);
     ImGui::Text("input %.2f Msps, %.1f dBFS", t.inputRate / 1e6, t.levelDb);
