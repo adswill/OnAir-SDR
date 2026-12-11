@@ -968,7 +968,8 @@ void DtmbReceiver::Impl::widthTick(const cf32* x, size_t n) {
         std::rotate(s.begin(), s.begin() + kN / 2, s.end());
         std::vector<double> sorted(s);
         std::sort(sorted.begin(), sorted.end());
-        const double fl = std::max(1e-30, sorted[kN / 10]), top = sorted[kN * 9 / 10];
+        // the floor from the quietest 1 %: a 6 MHz channel at 6.4 Msps fills ~93 % of the capture, so the 10th percentile would be inside it (#864)
+        const double fl = std::max(1e-30, sorted[kN / 100]), top = sorted[kN * 9 / 10];
         std::fill(widthPow.begin(), widthPow.end(), 0.0);
         if (top < fl * 8) { widthVotes = 0; continue; }   // nothing stands 9 dB out of the floor
         const double thr = std::sqrt(fl * top);

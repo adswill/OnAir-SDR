@@ -149,3 +149,39 @@ No TMC on this station (or FM is not running).
 Places are shown as codes: import your country's location table in the TMC panel.
 Road
 (expires in %d min)
+(not a plain web address: not opened)
+(optional: to receive at your own stations)
+Another server's address (host:port), then Enter.
+Anywhere (the place in Radio settings)
+Data / Interactive
+In your browser, approve this code:
+No carousel in the PMT of this service: every carousel of the multiplex is shown.
+Nobody transmits in SimTX right now.
+Open in browser
+Open the page again
+Opens this address from the broadcast in your web browser. HbbTV pages are made for TV sets: many show little or nothing in a desktop browser.
+Real
+Real: your own radio, and Transmit goes where you set it.
+Receive at
+Saves the carousel files and opens this page in your web browser. The page comes from the broadcast: it is not checked.
+Show file
+Sign in to SimTX
+Sign in to see the server list, or type an address below.
+Signed in to SimTX
+SimTX is made by the SimTX team. Thank you for letting OnAir join your world.
+SimTX settings
+SimTX: receive what the SimTX game world hears at your station's place, see who transmits there, and send Transmit into the SimTX app on this computer. Nothing goes on the air.
+Stop transmitting first.
+Text strings
+The PMT of this service announces no application table (AIT) and no DSM-CC carousel.
+The SimTX server, and an optional sign-in to receive at your own stations.
+This service is not in the stream being received.
+To transmit and run your own stations, get the SimTX app:
+Waiting for the PMT of this service...
+Waiting for the application table (AIT)...
+What this service carries beside picture and sound: HbbTV applications with their addresses, and the files of its data carousel (MHEG-5, pictures, pages).
+Who transmits in SimTX now: click one to tune to it.
+carousel file
+no readable text in this file
+service
+the carousel of this service has not been received yet
