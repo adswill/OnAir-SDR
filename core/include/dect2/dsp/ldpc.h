@@ -43,7 +43,7 @@ public:
     // range from their own mean (about 16); the normalisation is `alpha` rounded to 1/32 (0.5 .. 26/32). A frame it does not decode but nearly does (few
     // unsatisfied checks) goes on to decodeFast with the same alpha; a damaged frame (a gap in the samples) does not, that would cost more than the
     // frame is worth.
-    bool decodeFast8(const std::vector<float>& llr, int maxIter, std::vector<uint8_t>& hard, int* iters = nullptr, float alpha = 0.8125f, bool boxCorr = false) const;
+    bool decodeFast8(const std::vector<float>& llr, int maxIter, std::vector<uint8_t>& hard, int* iters = nullptr, float alpha = 0.8125f, bool boxCorr = false, bool floatFallback = true) const;
 
 private:
     bool decodeQ8Body(const std::vector<float>& llr, int maxIter, std::vector<uint8_t>& hard, int* iters, float alpha, int* unsat, bool boxCorr) const;
