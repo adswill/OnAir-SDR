@@ -314,6 +314,7 @@ static void shutdownApp(App& app, gfx::Backend* gfxBackend, GLFWwindow* window) 
 #endif
     ownWindowShutdown();
     popOutShutdown();   // its window and surface go before the back end
+    carouselViewShutdown();   // its preview textures too: left to the static destructors they would be freed after the back end (a crash at exit)
     a11y::treeShutdown();   // the screen reader adapter lets go of the window first
     gfxBackend->shutdown();
     ImGui_ImplGlfw_Shutdown();
