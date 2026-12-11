@@ -326,8 +326,6 @@ struct AirbandReceiver::Impl {
     int64_t settleIn = 0;
     bool learnReq = false; std::string learnIn;       // under mu: a loaded state
 
-    // #896: an auto channel on a carrier that never stops (no one talks on it) is shown, not played, unless the user asked to listen
-    static bool silentAuto(const Chan& c) { return c.autoAdded && !c.pinned && c.cont; }
     void addAuto(const AirbandChannel& cfg, bool pinned) {
         ch.emplace_back();
         initChan(ch.back(), cfg);
@@ -357,10 +355,7 @@ struct AirbandReceiver::Impl {
         autoSel.setEnabled(autoOn);
         for (auto& c : ch) {
             c.cont = autoSel.continuous(c.cfg.freqHz);
-            // #896: a carrier the scanner opened that stays on (a spur of the radio such as 120.000 MHz, a stuck carrier on guard) is marked
-            // after 20 s, not 90: it is then shown but not played (the hiss a beginner heard with Auto on)
-            const double contSec = c.autoAdded && !c.pinned ? AirbandAuto::kAutoContinuousSec : AirbandAuto::kContinuousSec;
-            if (c.active && ((double)c.nCh - c.tOpen) / fc > contSec) { autoSel.markContinuous(c.cfg.freqHz); c.cont = true; }
+            if (c.active && ((double)c.nCh - c.tOpen) / fc > AirbandAuto::kContinuousSec) { autoSel.markContinuous(c.cfg.freqHz); c.cont = true; }
         }
         // requests: loaded state, clicks on carriers
         std::vector<std::pair<double, bool>> lq;
@@ -767,7 +762,7 @@ struct AirbandReceiver::Impl {
         for (size_t i = 0; i < ch.size(); i++) {
             Chan& c = ch[i];
             if (!c.inBand) continue;
-            bool plays = !c.cfg.muted && (!anySolo || c.cfg.solo) && !silentAuto(c);
+            bool plays = !c.cfg.muted && (!anySolo || c.cfg.solo);
             if (scan) plays = plays && (int)i == scanCh;
             const float duck = (!scan && prioOpen >= 0 && (int)i != prioOpen) ? 0.25f : 1.f;
             const float g = (float)(0.7 / std::max(c.amp, 1e-9));
@@ -828,7 +823,7 @@ struct AirbandReceiver::Impl {
             s.carrierHz = (float)(tuneErr + c.pllF * fc / (2 * kPi));
             s.transmissions = c.txCount + (c.active ? 1 : 0);
             s.lastSec = c.active ? tel.timeSec : c.lastEndSec;
-            bool plays = c.active && !c.cfg.muted && (!anySolo || c.cfg.solo) && !silentAuto(c);
+            bool plays = c.active && !c.cfg.muted && (!anySolo || c.cfg.solo);
             if (scan) plays = plays && (int)i == scanCh;
             s.playing = plays;
             if (c.inBand) { any = true; best = std::max(best, s.snrDb); }
