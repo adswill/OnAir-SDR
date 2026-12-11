@@ -250,7 +250,7 @@ void refreshDevices(App& a) {
     a.hackrfErr = err;
     a.hackrfErrHidden = false;
     a.usbHints = std::vector<std::string>();
-    if (std::none_of(a.devices.begin(), a.devices.end(), [](const DeviceInfo& d) { return d.isRadio(); }))
+    if (std::none_of(a.devices.begin(), a.devices.end(), [](const DeviceInfo& d) { return d.isRadio() && d.canReceive; }))
         a.usbHints = usbRadioHints();   // sound cards do not mean a USB radio was found
     for (auto& h : sdrplayApiHints()) a.usbHints.push_back(h);
     for (auto& h : limeLibraryHints()) a.usbHints.push_back(h);

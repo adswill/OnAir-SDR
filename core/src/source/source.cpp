@@ -708,6 +708,7 @@ void setTestSourceFactory(std::function<std::unique_ptr<IqSource>(const DeviceIn
 
 std::unique_ptr<IqSource> makeSource(const DeviceInfo& d) {
     if (g_testSourceFactory) if (auto t = g_testSourceFactory(d)) return t;   // tests: a fake radio that records what it is asked for
+    if (!d.canReceive) return nullptr;
     switch (d.kind) {
     case DeviceInfo::HackRF: return std::make_unique<HackrfAuto>(d.serial);
 #ifdef DECT2_HAVE_SOAPY

@@ -145,7 +145,8 @@ double rateAtLeast(const std::vector<SoapySDR::Range>& ranges, double want) {
 // The ranges of each radio (by serial, or its arguments when it has none), read when it is started: the list is built from the enumerate
 // results alone, because opening every radio to ask makes a refresh slow and can take a radio from the program that is using it.
 struct SoapyRanges { std::vector<std::pair<double, double>> rates; double minRate = 0, maxRate = 0, gainMin = 0, gainMax = 0, minFreq = 0, maxFreq = 0; std::string biasKey; std::vector<std::string> antennas; std::vector<RadioSetting> settings;
-    bool txKnown = false, canTx = false; int nTx = 0; double txMinRate = 0, txMaxRate = 0, txGainMin = 0, txGainMax = 0; };   // transmit: known once the radio has been opened
+    bool txKnown = false, canTx = false; int nTx = 0; double txMinRate = 0, txMaxRate = 0, txGainMin = 0, txGainMax = 0;
+    bool rxKnown = false, canRx = false; int nRx = 0; };   // transmit/receive: known once the radio has been opened
 std::mutex gRangesMu;
 std::map<std::string, SoapyRanges> gRanges;
 
@@ -374,10 +375,16 @@ std::string biasSetting(SoapySDR::Device* dev) {
 void rememberRanges(const std::string& key, SoapySDR::Device* dev) {
     SoapyRanges r;
     try {
-        for (const auto& x : dev->getSampleRateRange(SOAPY_SDR_RX, 0)) { if (x.step() <= 0 || x.maximum() <= x.minimum()) r.rates.emplace_back(x.minimum(), x.maximum()); r.maxRate = std::max(r.maxRate, x.maximum()); r.minRate = r.minRate == 0 ? x.minimum() : std::min(r.minRate, x.minimum()); }
-        const auto g = effectiveGainRange(dev, 0);
-        r.gainMin = g.minimum(); r.gainMax = g.maximum();
-        for (const auto& x : dev->getFrequencyRange(SOAPY_SDR_RX, 0)) { r.maxFreq = std::max(r.maxFreq, x.maximum()); r.minFreq = r.minFreq == 0 ? x.minimum() : std::min(r.minFreq, x.minimum()); }
+        // the receive side (a radio with an RX channel)
+        r.rxKnown = true;
+        r.nRx = (int)dev->getNumChannels(SOAPY_SDR_RX);
+        r.canRx = r.nRx > 0;
+        if (r.canRx) {
+            for (const auto& x : dev->getSampleRateRange(SOAPY_SDR_RX, 0)) { if (x.step() <= 0 || x.maximum() <= x.minimum()) r.rates.emplace_back(x.minimum(), x.maximum()); r.maxRate = std::max(r.maxRate, x.maximum()); r.minRate = r.minRate == 0 ? x.minimum() : std::min(r.minRate, x.minimum()); }
+            const auto g = effectiveGainRange(dev, 0);
+            r.gainMin = g.minimum(); r.gainMax = g.maximum();
+            for (const auto& x : dev->getFrequencyRange(SOAPY_SDR_RX, 0)) { r.maxFreq = std::max(r.maxFreq, x.maximum()); r.minFreq = r.minFreq == 0 ? x.minimum() : std::min(r.minFreq, x.minimum()); }
+        }
     } catch (...) {}
     try {   // the transmit side (a radio with a TX channel), so that the list can offer Transmit for it
         r.txKnown = true;
@@ -804,18 +811,33 @@ private:
     std::atomic<uint64_t> underflows_{0};
 };
 
-// What the list says about transmitting: a radio that has been opened says so exactly; before that, the drivers known to have a transmit
-// channel (the radio is opened to find out when Transmit starts, and says "no transmit channel" if the guess was wrong)
-void applyTxInfo(DeviceInfo& d, const std::string& driver, const SoapyRanges* r) {
+// What the list says about transmitting/receiving: a radio that has been opened says so exactly; before that, the list goes by what the driver is.
+// The drivers known to have a transmit channel are offered for Transmit (the radio is opened to find out when Transmit starts, and says "no transmit
+// channel" if the guess was wrong), and the drivers with no receiver at all are kept out of the receive list.
+void applyCapabilities(DeviceInfo& d, const std::string& driver, const SoapyRanges* r) {
     static const char* const kHinted[] = {"lime", "bladerf", "uhd", "plutosdr", "xtrx", "redpitaya", "sx", "iris", "remote"};
-    bool hinted = false;
+    // Transmitters with no receiver, known without opening them: SoapyFL2K drives an FL2000 DisplayLink dongle as a DAC (one TX output, no RX
+    // channel at all) and SoapyRPITX sends from a Raspberry Pi's GPIO clock
+    static const char* const kTxOnly[] = {"fl2k", "rpitx"};
+    bool hinted = false, txOnly = false;
     for (const char* h : kHinted) if (driver == h) hinted = true;
+    for (const char* h : kTxOnly) if (driver == h) txOnly = true;
+
+    // RX capability
+    if (r && r->rxKnown) {
+        d.canReceive = r->canRx;
+        // RX rate/gain/freq ranges already populated from r
+    } else {
+        d.canReceive = !txOnly;   // most SoapySDR devices receive; the TX-only drivers have no RX channel to receive with
+    }
+
+    // TX capability
     if (r && r->txKnown) {
         d.canTransmit = r->canTx;
         d.txChannels = r->nTx > 0 ? r->nTx : 1;
         d.txMinRateHz = r->txMinRate; d.txMaxRateHz = r->txMaxRate; d.txGainMinDb = r->txGainMin; d.txGainMaxDb = r->txGainMax;
     } else {
-        d.canTransmit = hinted;
+        d.canTransmit = hinted || txOnly;
         // LimeSDR-USB, bladeRF 2.0 and a USRP often have two or more outputs; the exact count is filled in once the radio has been opened
         if (driver == "lime" || driver == "limesdr" || driver == "bladerf" || driver == "uhd" || driver == "xtrx" || driver == "iris" || driver == "redpitaya" || driver == "remote") d.txChannels = 0;
     }
@@ -873,8 +895,8 @@ std::vector<DeviceInfo> listSoapyDevices(std::string& err) {
                     d.hasBiasTee = !r.biasKey.empty();
                     antennas = r.antennas;
                     d.settings = r.settings;
-                    applyTxInfo(d, driver, &r);
-                } else applyTxInfo(d, driver, nullptr);
+                    applyCapabilities(d, driver, &r);
+                } else applyCapabilities(d, driver, nullptr);
             }
             d.settings.insert(d.settings.begin(), ppmSetting(0.01));   // the driver's own correction, or OnAir's
             if (driver == "plutosdr") {   // SoapyPlutoSDR on the USB cable (or its USB-gadget address): the same ~4 Msps of 16-bit samples
@@ -887,8 +909,11 @@ std::vector<DeviceInfo> listSoapyDevices(std::string& err) {
                                                        {"auto", "usb", "ethernet"}, {"Auto", "USB cable", "Ethernet"}, "auto"));
                 }
             }
+            // Include all SoapySDR devices in the list. RX capability is checked in makeSource() (returns nullptr if !canReceive).
+            // TX capability is checked in makeTxSink() (returns nullptr if !canTransmit).
+            // This allows TX-only devices to appear in the TX selector but not in the RX selector.
             out.push_back(d);
-            fprintf(stderr, "SoapySDR: found %s (driver %s)\n", d.name.c_str(), driver.c_str());
+            fprintf(stderr, "SoapySDR: found %s (driver %s) canRx=%d canTx=%d\n", d.name.c_str(), driver.c_str(), d.canReceive, d.canTransmit);
             // A radio with several antenna inputs: one more entry per input, after the one that leaves the driver's default (what OnAir used
             // before; its name stays the same). The inputs are those listAntennas() gave when the radio was last started, like the ranges
             if (antennas.size() > 1) {
@@ -931,8 +956,8 @@ DeviceInfo soapyDeviceFor(const std::string& args, const std::string& board, con
             d.minRateHz = r.minRate; d.maxRateHz = r.maxRate; d.rateRanges = r.rates; d.gainMinDb = r.gainMin; d.gainMaxDb = r.gainMax; d.minFreqHz = r.minFreq; d.maxFreqHz = r.maxFreq;
             d.hasBiasTee = !r.biasKey.empty();
             d.settings = r.settings;
-            applyTxInfo(d, board, &r);
-        } else applyTxInfo(d, board, nullptr);
+            applyCapabilities(d, board, &r);
+        } else applyCapabilities(d, board, nullptr);
     }
     d.settings.insert(d.settings.begin(), ppmSetting(0.01));
     return d;
