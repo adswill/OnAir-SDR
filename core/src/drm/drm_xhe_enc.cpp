@@ -35,6 +35,10 @@ extern "C" {
 
 namespace dect2 {
 
+namespace {
+std::string s8(const std::u8string& u) { return std::string(u.begin(), u.end()); }   // C++20: u8string() is char8_t
+}
+
 // ---------------------------------------------------------------- AudioSpecificConfig -> DRM static config
 
 namespace {
@@ -192,7 +196,7 @@ std::vector<std::string> libCandidates() {
         try {
             std::vector<std::string> found;
             for (const auto& f : std::filesystem::directory_iterator(std::filesystem::u8path(dir), ec)) {
-                const std::string n = f.path().filename().u8string(), l = lower(n);
+                const std::string n = s8(f.path().filename().u8string()), l = lower(n);
                 if (l.find("exhale") == std::string::npos) continue;
                 if (l.find(".dll") != std::string::npos || l.find(".dylib") != std::string::npos || l.find(".so") != std::string::npos) found.push_back(dir + n);
             }
@@ -544,7 +548,7 @@ std::unique_ptr<DrmAudioSource> makeDrmXheM4aSource(DrmTxConfig& tc, const std::
     if (!readM4a(m4aFile, asc, units, err)) return nullptr;
     if (!setTc(tc, asc, err, strip)) return nullptr;
     if (!stripAll(units, strip)) { err = "an access unit of the file could not be read"; return nullptr; }
-    return std::make_unique<XheLoopSource>(std::move(units), "xHE-AAC from " + std::filesystem::u8path(m4aFile).filename().u8string());
+    return std::make_unique<XheLoopSource>(std::move(units), "xHE-AAC from " + s8(std::filesystem::u8path(m4aFile).filename().u8string()));
 }
 
 std::unique_ptr<DrmAudioSource> makeDrmXheFileEncoded(DrmTxConfig& tc, const std::string& audioFile, int preset, int channels, std::string& err, double maxSeconds) {
@@ -555,7 +559,7 @@ std::unique_ptr<DrmAudioSource> makeDrmXheFileEncoded(DrmTxConfig& tc, const std
     std::vector<float> pcm;
     if (!decodeFile(audioFile, channels, maxSeconds, pcm, err)) { err = "the sound file: " + err; return nullptr; }
     const std::string what = std::string("xHE-AAC (exhale ") + (char)('a' + preset) + ") 48 kHz " + (channels == 2 ? "stereo" : "mono") + " of " +
-                             std::filesystem::u8path(audioFile).filename().u8string();
+                             s8(std::filesystem::u8path(audioFile).filename().u8string());
     if (st.live()) {   // the library: in this process
         ExhaleApi api;
         { std::lock_guard<std::mutex> lk(gMu); api = gApi; }
@@ -579,9 +583,9 @@ std::unique_ptr<DrmAudioSource> makeDrmXheFileEncoded(DrmTxConfig& tc, const std
     std::error_code ec;
     const std::filesystem::path dir = std::filesystem::temp_directory_path(ec) / ("onair-xhe-" + std::to_string((unsigned long long)std::hash<std::string>()(audioFile + std::to_string(std::rand()))));
     std::filesystem::create_directories(dir, ec);
-    const std::string wav = (dir / "in.wav").u8string(), m4a = (dir / "out.m4a").u8string();
+    const std::string wav = s8((dir / "in.wav").u8string()), m4a = s8((dir / "out.m4a").u8string());
     std::unique_ptr<DrmAudioSource> src;
-    if (!writeWav24(wav, pcm, channels)) err = "the sound could not be written for exhale (" + dir.u8string() + ")";
+    if (!writeWav24(wav, pcm, channels)) err = "the sound could not be written for exhale (" + s8(dir.u8string()) + ")";
     else {
         const int rc = runProgram(st.exe, {std::string(1, (char)('a' + preset)), wav, m4a});
         if (rc != 0) err = rc < 0 ? "exhale (" + st.exe + ") could not be started" : "exhale stopped with error " + std::to_string(rc);
