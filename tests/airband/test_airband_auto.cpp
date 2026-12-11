@@ -301,6 +301,22 @@ static AirbandTelemetry runRx(const AirbandGenConfig& g, double secs, const std:
     return t;
 }
 
+// #896: a carrier the scanner opened that never stops (a spur of the radio, a stuck carrier) is shown but not played after 20 s, while
+// a station that talks now still plays
+static void steadyCarrier() {
+    const std::vector<Car> cars = {
+        {-150000, false, 0, {{0.2, 60.0}}, 0},                        // 121.350: on the whole time
+        {100000, false, 0, {{3.0, 2.0}, {26.0, 4.0}}, -3}};          // 121.600: talks twice, the second time at the end
+    const AirbandTelemetry t = runRx(gcfg(1.0e6, 0, 25, cars), 28.0, [](AirbandReceiver& r) { r.setAuto(true); r.setChannels({}); });
+    const AirbandChannelState *steady = nullptr, *talk = nullptr;
+    for (const auto& c : t.channels) {
+        if (std::fabs(c.freqHz - (kDial - 150000)) < 600) steady = &c;
+        if (std::fabs(c.freqHz - (kDial + 100000)) < 600) talk = &c;
+    }
+    CHECK(steady && steady->autoAdded && steady->open && steady->continuous && !steady->playing, "steady carrier: %s", steady ? (steady->continuous ? (steady->playing ? "still plays" : "?") : "not marked continuous") : "not opened");
+    CHECK(talk && talk->open && talk->playing, "the talking station must play: %s", talk ? (talk->open ? "open, not playing" : "closed") : "not opened");
+}
+
 static void receiver() {
     // five carriers: 25 kHz and 8.33 kHz raster (two neighbours), each keyed twice with 3 s between, voice-like audio
     const std::vector<Car> cars = {
@@ -392,5 +408,6 @@ int main() {
     windows();
     hopOverList();
     receiver();
+    steadyCarrier();
     return testSummary("airband auto");
 }

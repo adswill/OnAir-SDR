@@ -69,6 +69,7 @@ public:
     bool enabled() const { return on_; }
     // Seconds a carrier is on before it is called continuous, and the quiet time before an auto channel goes
     static constexpr double kContinuousSec = 90, kKeepSec = 30, kKeepHotSec = 120;
+    static constexpr double kAutoContinuousSec = 20;   // #896: a carrier the scanner opened itself (not a listed channel) counts as continuous sooner
 private:
     AirbandLearned* find(double f);
     const AirbandLearned* find(double f) const;
