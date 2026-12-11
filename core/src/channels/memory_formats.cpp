@@ -147,8 +147,27 @@ std::string writeSdrpp(const std::vector<Memory>& v) {
             const int n = used[nm]++;
             if (n) nm += " (" + std::to_string(n + 1) + ")";   // the bookmark names are the object keys: they must be unique inside a list
             const Demod* d = demodByKey(demodOf(m));
+            std::string notes = m.notes;
+            std::string geoinfo;
+            size_t geoPos = notes.find("Geoinfo:");
+            while (geoPos != std::string::npos && geoPos != 0 && notes[geoPos - 1] != '\n')
+                geoPos = notes.find("Geoinfo:", geoPos + 1);
+            if (geoPos != std::string::npos) {
+                geoinfo = notes.substr(geoPos + 8);
+                if (!geoinfo.empty() && geoinfo[0] == ' ') geoinfo.erase(0, 1);
+                if (!geoinfo.empty()) {
+                    notes.erase(geoPos);
+                    if (!notes.empty() && notes.back() == '\n') notes.pop_back();
+                    if (!notes.empty() && notes.back() == '\r') notes.pop_back();
+                } else {
+                    geoinfo.clear();
+                }
+            }
             o += i ? ",\n        " : "\n        ";
-            o += mj::quote(nm) + ": {\"frequency\": " + num((double)m.freqHz, 0) + ", \"bandwidth\": " + num(m.bandwidthHz > 0 ? m.bandwidthHz : 12500, 0) + ", \"mode\": " + std::to_string(d ? d->sdrpp : 0) + "}";
+            o += mj::quote(nm) + ": {\"frequency\": " + num((double)m.freqHz, 0) + ", \"bandwidth\": " + num(m.bandwidthHz > 0 ? m.bandwidthHz : 12500, 0) + ", \"mode\": " + std::to_string(d ? d->sdrpp : 0);
+            if (!notes.empty()) o += ", \"notes\": " + mj::quote(notes);
+            if (!geoinfo.empty()) o += ", \"geoinfo\": " + mj::quote(geoinfo);
+            o += "}";
         }
         o += "\n      }\n    }";
     }

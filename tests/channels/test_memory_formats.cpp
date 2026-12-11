@@ -62,16 +62,19 @@ void testChirp() {
 }
 
 void testSdrpp() {
-    Memory a = mk("Airport \"ATIS\"", 118000000, "Air", "am"); a.bandwidthHz = 10000; a.options["demod"] = "am";
-    Memory b = mk("Noor FM", 93900000, "Air", "fm"); b.bandwidthHz = 180000; b.options["demod"] = "wfm";
-    Memory c = mk("Noor FM", 94000000, "Radio");
+    Memory a = mk("Airport \"ATIS\"", 118000000, "Air", "am"); a.bandwidthHz = 10000; a.options["demod"] = "am"; a.notes = "ATIS details\nGeoinfo: runway \"east\"\ncoordinates";
+    Memory b = mk("Noor FM", 93900000, "Air", "fm"); b.bandwidthHz = 180000; b.options["demod"] = "wfm"; b.notes = "news and weather";
+    Memory c = mk("Noor FM", 94000000, "Radio"); c.notes = "Geoinfo: Airport";
     const std::string j = writeList({a, b, c}, ListFormat::SdrppJson);
+    CHECK(j.find("\"notes\": \"ATIS details\", \"geoinfo\": \"runway \\\"east\\\"\\ncoordinates\"") != std::string::npos &&
+          j.find("\"notes\": \"news and weather\"") != std::string::npos && j.find("\"geoinfo\": \"Airport\"") != std::string::npos,
+          "SDR++ export writes notes and geoinfo separately");
     CHECK(detectListFormat(j) == ListFormat::SdrppJson, "detected");
     auto v = parse(j, ListFormat::SdrppJson);
     CHECK(v.size() == 3, "three bookmarks (%zu)", v.size());
-    CHECK(v[0].name == "Airport \"ATIS\"" && v[0].freqHz == 118000000 && v[0].group == "Air" && v[0].bandwidthHz == 10000 && v[0].options["demod"] == "am", "am bookmark");
-    CHECK(v[1].options["demod"] == "wfm" && v[1].mode == "fm" && v[1].bandwidthHz == 180000, "wfm bookmark");
-    CHECK(v[2].group == "Radio", "second list");
+    CHECK(v[0].name == "Airport \"ATIS\"" && v[0].freqHz == 118000000 && v[0].group == "Air" && v[0].bandwidthHz == 10000 && v[0].options["demod"] == "am" && v[0].notes == a.notes, "am bookmark and separate notes/geoinfo round trip");
+    CHECK(v[1].options["demod"] == "wfm" && v[1].mode == "fm" && v[1].bandwidthHz == 180000 && v[1].notes == b.notes, "wfm bookmark with notes");
+    CHECK(v[2].group == "Radio" && v[2].notes == c.notes, "geoinfo without other notes round trips");
     // an SDR++ file written by SDR++ itself
     const std::string real = "{\"lists\":{\"General\":{\"showOnWaterfall\":true,\"bookmarks\":{\"Wx\":{\"bandwidth\":12500.0,\"frequency\":162400000.0,\"mode\":0},\"X\":{\"mode\":1}}}},\"selectedList\":\"General\"}";
     MemoryLoadReport rep;
