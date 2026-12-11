@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // MemoryBank files: JSON (the saved file and an export), CSV (spreadsheets, other programs), the import of simple "frequency,name" lists and of
-// an SDR++ Frequency Manager export, and the atomic save. The format is documented in memory_bank.h and in app/memory/README.md.
+// an SDR++ Frequency / Bookmarks Manager export, and the atomic save. The format is documented in memory_bank.h and in app/memory/README.md.
 #include "dect2/channels/memory_bank.h"
 #include "dect2/common/u8file.h"
 #include "memory_json.h"
@@ -86,8 +86,8 @@ bool entryFrom(const Value& e, Memory& m, std::string& why) {
     return true;
 }
 
-// SDR++ Frequency Manager: {"lists":{"<list>":{"bookmarks":{"<name>":{"frequency":Hz,"bandwidth":Hz,"mode":n}}}}}. The mode number is that of
-// SDR++'s own demodulators, which OnAir's modes do not map to one-to-one, so only the frequency, bandwidth, name and list are taken over.
+// SDR++ Frequency / Bookmarks Manager: {"lists":{"<list>":{"bookmarks":{"<name>":{"frequency":Hz,"bandwidth":Hz,"mode":n,"notes":text,"geoinfo":text}}}}}. The mode number is that of
+// SDR++'s own demodulators, which OnAir's modes do not map to one-to-one; frequency, bandwidth, name, list and notes are taken over.
 size_t fromSdrpp(const Value& root, std::vector<Memory>& out, MemoryLoadReport& rep) {
     const Value* lists = root.get("lists");
     if (!lists || lists->kind != Value::Obj) return 0;
@@ -99,6 +99,13 @@ size_t fromSdrpp(const Value& root, std::vector<Memory>& out, MemoryLoadReport& 
             const double f = asNum(b.second.get("frequency"), -1);
             if (!(f >= 1 && f < 1e13)) { rep.skipped++; rep.log.push_back("skipped SDR++ bookmark \"" + b.first + "\": no frequency"); continue; }
             Memory m; m.name = b.first; m.freqHz = (uint64_t)(f + 0.5); m.group = l.first; m.bandwidthHz = std::max(0.0, asNum(b.second.get("bandwidth")));
+            const Value* notes = b.second.get("notes");
+            if (notes && notes->kind == Value::Str) m.notes = notes->str;
+            const Value* geo = b.second.get("geoinfo");
+            if (geo && geo->kind == Value::Str && !geo->str.empty()) {
+                if (!m.notes.empty()) m.notes += "\n";
+                m.notes += "Geoinfo: " + geo->str;
+            }
             out.push_back(std::move(m)); n++;
         }
     }
