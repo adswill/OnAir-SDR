@@ -66,6 +66,7 @@ struct UhdApi {
     err_t (DECT2_CALL* get_clock_sources)(usrp_t*, size_t, strvec_t**) = nullptr;
     err_t (DECT2_CALL* get_time_sources)(usrp_t*, size_t, strvec_t**) = nullptr;
     err_t (DECT2_CALL* get_mboard_sensor)(usrp_t*, const char*, size_t, void**) = nullptr;
+    err_t (DECT2_CALL* set_master_clock_rate)(usrp_t*, double, size_t) = nullptr;
     err_t (DECT2_CALL* sensor_make)(void**) = nullptr;
     err_t (DECT2_CALL* sensor_free)(void**) = nullptr;
     err_t (DECT2_CALL* sensor_to_bool)(void*, bool*) = nullptr;
@@ -111,7 +112,7 @@ struct UhdApi {
             lib.opt(set_clock_source, "uhd_usrp_set_clock_source"); lib.opt(set_time_source, "uhd_usrp_set_time_source");
             lib.opt(rx_metadata_has_time_spec, "uhd_rx_metadata_has_time_spec"); lib.opt(rx_metadata_time_spec, "uhd_rx_metadata_time_spec"); lib.opt(set_time_next_pps, "uhd_usrp_set_time_next_pps");
             lib.opt(get_clock_sources, "uhd_usrp_get_clock_sources"); lib.opt(get_time_sources, "uhd_usrp_get_time_sources");
-            lib.opt(get_mboard_sensor, "uhd_usrp_get_mboard_sensor"); lib.opt(sensor_make, "uhd_sensor_value_make");
+            lib.opt(get_mboard_sensor, "uhd_usrp_get_mboard_sensor"); lib.opt(set_master_clock_rate, "uhd_usrp_set_master_clock_rate"); lib.opt(sensor_make, "uhd_sensor_value_make");
             lib.opt(sensor_free, "uhd_sensor_value_free"); lib.opt(sensor_to_bool, "uhd_sensor_value_to_bool");
             lib.opt(set_tx_rate, "uhd_usrp_set_tx_rate"); lib.opt(get_tx_rate, "uhd_usrp_get_tx_rate"); lib.opt(set_tx_freq, "uhd_usrp_set_tx_freq");
             lib.opt(set_tx_gain, "uhd_usrp_set_tx_gain"); lib.opt(get_tx_gain_range, "uhd_usrp_get_tx_gain_range"); lib.opt(set_tx_antenna, "uhd_usrp_set_tx_antenna");
@@ -337,6 +338,12 @@ protected:
             // itself for a faster rate (b200_impl::coerce_rx_samp_rate), so a rate above the range is asked for first; the range's top
             // only when the radio refuses it
             const double want = s.rateChosen && s.sampleRate > 0 ? s.sampleRate : std::max(s.sampleRate > 0 ? s.sampleRate : 10e6, lo);   // (3.4: a chosen rate goes to UHD as it is)
+            // #880: a B2xx divides its master clock by the decimation; an odd one (0.96 Msps from 32 MHz = 33) leaves the CIC roll-off in the
+            // spectrum and a rate off by 1 %. The clock is set to the rate times a power of two (0.96 Msps: 30.72 MHz, decimation 32), within
+            // the 30.72 MHz both channels of a B210 can share
+            if (const double mcr = contains(args_, "type=b200") && uhd().set_master_clock_rate ? usrpB2xxMasterClock(want) : 0; mcr > 0) {
+                if (uhd().set_master_clock_rate(dev_, mcr, 0) != 0) DIAG_DEBUG(503917, "The USRP refused a master clock of %.0f Hz; UHD picks its own.", mcr);
+            }
             if (uhd().set_rx_rate(dev_, want, ch) != 0 && (want <= hi || uhd().set_rx_rate(dev_, hi, ch) != 0)) { DIAG_ERROR(858894, "The USRP refused a receive sample rate of %.0f Hz (UHD: %s), so the radio is not started.", (double)want, uhd().text(dev_).c_str()); err = "USRP: the sample rate was refused: " + uhd().text(dev_); return false; }
             double actual = std::min(want, hi);
             uhd().get_rx_rate(dev_, ch, &actual);
@@ -344,6 +351,11 @@ protected:
             setRxRunRate(dev_, actual);
             requested_ = s.sampleRate;
             checkRate(s.sampleRate, err);
+            if (want > 0 && std::fabs(actual - want) > want * 1e-4) {   // #880: the rate UHD actually gives, to six digits
+                char b[160];
+                snprintf(b, sizeof b, "the USRP runs at %.6f Msps (%.6f asked)", actual / 1e6, want / 1e6);
+                addNote(err, b);
+            }
             uhd().set_rx_bandwidth(dev_, std::max(0.2e6, s.basebandFilterHz > 0 ? s.basebandFilterHz : rate_ * 0.95), ch);
         }
         // UHD may clip a frequency outside the range without failing: it is asked all the same, and the actual frequency is checked below

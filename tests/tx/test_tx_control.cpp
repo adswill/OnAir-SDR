@@ -136,6 +136,16 @@ static void plutoUsrpSoapyChecks() {
         CHECK(usrpSharedTxRate(2e6, 8e6, true) == 8e6, "usrp B2xx transmit follows the running receiver rate");
         CHECK(usrpSharedTxRate(2e6, 0, true) == 2e6, "usrp B2xx without a receiver keeps the asked rate");
         CHECK(usrpSharedTxRate(2e6, 8e6, false) == 2e6, "usrp with independent rates keeps the asked rate");
+        // #880: an even decimation from the B2xx master clock
+        CHECK(std::fabs(usrpB2xxMasterClock(0.96e6) - 30.72e6) < 1, "0.96 Msps: 30.72 MHz clock (decimation 32)");
+        CHECK(std::fabs(usrpB2xxMasterClock(1e6) - 16e6) < 1, "1 Msps: 16 MHz clock");
+        CHECK(std::fabs(usrpB2xxMasterClock(0.25e6) - 16e6) < 1, "0.25 Msps: 16 MHz clock");
+        CHECK(usrpB2xxMasterClock(20e6) == 0 && usrpB2xxMasterClock(0) == 0, "fast or no rate: UHD picks");
+        for (double r : {0.048e6, 0.96e6, 1.2e6, 2.4e6, 9.14e6, 15.36e6}) {
+            const double m = usrpB2xxMasterClock(r);
+            const double d = m / r;
+            CHECK(m <= 30.72e6 + 1 && m >= 15.36e6 - 1 && std::fabs(d - std::round(d)) < 1e-6 && ((long)std::llround(d) % 2) == 0, "rate %.0f: clock %.0f, decimation %.2f", r, m, d);
+        }
         CHECK(usrpTxPlan(tune(1.2e9, 1e6, 120), 1e6, {0, 76}).gains[0].second == 76, "usrp gain clamped to the reported range only");
         TxTune t = tune(1.2e9, 4e6, 10); t.offsetHz = -2e3; t.radio["ppm"] = "-1";
         CHECK(near(usrpTxPlan(t, 4e6, {}).loHz, (1.2e9 - 2e3) / (1 - 1e-6), 1e-3), "usrp offset and ppm");

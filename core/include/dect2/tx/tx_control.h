@@ -119,6 +119,10 @@ TxHwPlan usrpTxPlan(const TxTune& t, double runRateHz, TxHwRange gain);
 // real rate (UHD re-picks the master clock), and the receiver goes on decoding with the old rate (#677: CP16 tones came back 1.12 times too high).
 // With a receiver running on a coupled radio the transmitter takes the receiver's rate; otherwise the asked rate stands.
 double usrpSharedTxRate(double askedHz, double rxRunHz, bool coupledClock);
+// #880: the B2xx master clock for a sample rate: the rate times the largest power of two that stays within 30.72 MHz (what both B210 channels
+// share), so the decimation is even and the halfband filters run (0.96 Msps from 32 MHz was decimation 33: CIC roll-off, 0.9697 Msps).
+// 0 when the rate is above 15.36 MHz (UHD picks the clock).
+double usrpB2xxMasterClock(double rateHz);
 // SoapySDR (LimeSDR, bladeRF, USRP, XTRX, ... through SoapySDR): the overall gain clamped to its range, then the typed stages clamped to theirs
 TxHwPlan soapyTxPlan(const TxTune& t, double runRateHz, TxHwRange gain, const std::map<std::string, TxHwRange>& stages);
 

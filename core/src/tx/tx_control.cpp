@@ -299,6 +299,13 @@ double usrpSharedTxRate(double askedHz, double rxRunHz, bool coupledClock) {
     return coupledClock && rxRunHz > 0 ? rxRunHz : askedHz;
 }
 
+double usrpB2xxMasterClock(double rateHz) {
+    if (!(rateHz > 0) || rateHz > 15.36e6) return 0;
+    double mcr = rateHz;
+    while (mcr * 2 <= 30.72e6 + 1) mcr *= 2;
+    return mcr;
+}
+
 TxHwPlan soapyTxPlan(const TxTune& t, double runRateHz, TxHwRange gain, const std::map<std::string, TxHwRange>& stages) {
     TxHwPlan p;
     p.channel = t.channel < 0 ? 0 : t.channel;
