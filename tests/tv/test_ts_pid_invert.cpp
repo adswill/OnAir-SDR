@@ -143,8 +143,55 @@ static void run(const char* name, const std::vector<uint8_t>& ts, const std::vec
     printf("%s: %zu packets in, %zu services\n", name, in.size() / 188, sn.services.size());
 }
 
+// #903: ISDB-T 1-seg carries its PMT on 0x1FC8 and no PAT. The service filter must write a PAT for the program, or players and recordings
+// do not find it (the player guessed MP3 for the LATM audio, VLC showed the recording as video only)
+static void oneSeg() {
+    const Svc s{0x5C1, 0x1FC8, 0x211, 0x211, 0x212, 0x211, 0x212};
+    std::vector<uint8_t> ts;
+    uint8_t ccP = 0, ccV = 0, ccA = 0;
+    for (int c = 0; c < 8; c++) {
+        psi(s.pmtPid, pmtSection(s, false), ccP, ts);
+        for (int k = 0; k < 10; k++) pes(s.vReal, 0xE0, k == 0, ccV, ts);
+        pes(s.aReal, 0xC0, true, ccA, ts);
+    }
+    TsDemux d;
+    for (size_t i = 0; i + 188 <= ts.size(); i += 188) d.feed(&ts[i]);
+    const TsSnapshot sn = d.snapshot();
+    const TsService* sv = find(sn, s.prog);
+    CHECK(sv && sv->havePmt, "1-seg: the service of the 0x1FC8 PMT is found without a PAT");
+    if (!sv) return;
+    ServiceFilter f; f.setStrict(true); f.select(s.prog);
+    std::vector<uint8_t> out; uint8_t o[376];
+    for (size_t i = 0; i + 188 <= ts.size(); i += 188) { const int k = f.processAll(&ts[i], &sn, o); out.insert(out.end(), o, o + 188 * k); }
+    int pats = 0, patProg = -1, patPmt = -1;
+    for (size_t i = 0; i + 188 <= out.size(); i += 188) {
+        const int pid = ((out[i + 1] & 0x1F) << 8) | out[i + 2];
+        if (pid != 0) continue;
+        pats++;
+        const uint8_t* sec = &out[i + 5 + out[i + 4]];
+        patProg = sec[8] << 8 | sec[9]; patPmt = (sec[10] & 0x1F) << 8 | sec[11];
+        CHECK(mpegCrc32(sec, 3 + (((sec[1] & 0x0F) << 8) | sec[2])) == 0, "1-seg: the written PAT has a valid CRC");
+    }
+    CHECK(pats >= 4, "1-seg: a PAT goes in front of the PMT (%d PATs for 8 PMTs)", pats);
+    CHECK(patProg == s.prog && patPmt == s.pmtPid, "1-seg: the PAT names program 0x%X on PMT 0x%X (got 0x%X, 0x%X)", s.prog, s.pmtPid, patProg, patPmt);
+    // a stream that has its own PAT gets no extra one
+    std::vector<Svc> normal = {{1, 0x100, 0x101, 0x101, 0x102, 0x101, 0x102}};
+    const std::vector<uint8_t> m = mux(normal, 8, false);
+    TsDemux d2; for (size_t i = 0; i + 188 <= m.size(); i += 188) d2.feed(&m[i]);
+    const TsSnapshot sn2 = d2.snapshot();
+    ServiceFilter g; g.select(1);
+    int inPat = 0, outPat = 0;
+    for (size_t i = 0; i + 188 <= m.size(); i += 188) {
+        if ((((m[i + 1] & 0x1F) << 8) | m[i + 2]) == 0) inPat++;
+        const int k = g.processAll(&m[i], &sn2, o);
+        for (int q = 0; q < k; q++) if ((((o[188 * q + 1] & 0x1F) << 8) | o[188 * q + 2]) == 0) outPat++;
+    }
+    CHECK(outPat == inPat, "a multiplex with its own PAT gets no extra one (%d in, %d out)", inPat, outPat);
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IOLBF, 0);
+    oneSeg();
     // the four services of the 554 MHz multiplex: PMT 0x1E/0x82/0xE6/0x14A, video = PCR 0xC8/0x12C/0x190/0x1F4, PMT PIDs inverted
     std::vector<Svc> dprk;
     const int pmts[4] = {0x1E, 0x82, 0xE6, 0x14A}, vids[4] = {0xC8, 0x12C, 0x190, 0x1F4};

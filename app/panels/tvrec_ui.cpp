@@ -259,9 +259,9 @@ void tap(const uint8_t* p, size_t n, const TsSnapshot* snap, double secs) {
             if (s.mode == PmNone || sid >= 0) { s.shift.clear(); s.shiftFilter.setStrict(true); s.shiftFilter.select(sid); s.shiftSid = sid; }
         }
         if (sid >= 0) {
-            uint8_t out[188];
+            uint8_t out[376];
             std::vector<uint8_t> buf;
-            for (size_t i = 0; i < n; i++) if (s.shiftFilter.process(p + i * 188, snap, out)) buf.insert(buf.end(), out, out + 188);
+            for (size_t i = 0; i < n; i++) { const int k = s.shiftFilter.processAll(p + i * 188, snap, out); buf.insert(buf.end(), out, out + 188 * k); }
             if (!buf.empty()) s.shift.push(buf.data(), buf.size() / 188);
         }
     }

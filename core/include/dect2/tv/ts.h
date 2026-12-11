@@ -164,6 +164,9 @@ public:
     int selected() const { return sid_; }
     // Returns true if the packet should be forwarded; `out` receives the (possibly rewritten) packet.
     bool process(const uint8_t* in, const TsSnapshot* snap, uint8_t* out);
+    // As process(), but `out` has room for two packets: a stream that carries no PAT (ISDB-T 1-seg, whose PMT is on 0x1FC8..0x1FCF,
+    // #903) gets one written before its PMT, so players and recordings find the program. Returns the number of packets in `out` (0..2).
+    int processAll(const uint8_t* in, const TsSnapshot* snap, uint8_t* out);
 
 private:
     int sid_ = -1;
@@ -171,6 +174,7 @@ private:
     std::vector<std::pair<int, int>> remap_;   // declared PID -> the PID the packets use (patched into the PMT)
     bool strict_ = false;
     int patCc_ = 0, patSid_ = -1, patPmt_ = 0, patTsid_ = 0;
+    int pmtSincePat_ = 0;   // PMT starts passed since the input's last PAT (2 or more: the input has none, processAll writes one)
 };
 
 uint32_t mpegCrc32(const uint8_t* p, int n);

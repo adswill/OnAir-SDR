@@ -82,15 +82,29 @@ bool ServiceFilter::process(const uint8_t* in, const TsSnapshot* snap, uint8_t* 
     const int pid = ((in[1] & 0x1F) << 8) | in[2];
     if (pid == 0) {
         if (!(in[1] & 0x40)) return false;
+        pmtSincePat_ = 0;
         buildPatPacket(patTsid_, patSid_, patPmt_, patCc_, out);
         return true;
     }
+    if (pid == patPmt_ && (in[1] & 0x40)) pmtSincePat_++;
     for (int p : pass_) if (p == pid) {
         memcpy(out, in, 188);
         if (pid == patPmt_) patchPmtPids(out, remap_);
         return true;
     }
     return false;
+}
+
+int ServiceFilter::processAll(const uint8_t* in, const TsSnapshot* snap, uint8_t* out) {
+    if (!process(in, snap, out)) return 0;
+    const int pid = ((out[1] & 0x1F) << 8) | out[2];
+    // a PMT start with no PAT from the input since the previous one: this input carries no PAT, so one goes in front
+    if (sid_ >= 0 && patSid_ >= 0 && pid == patPmt_ && (out[1] & 0x40) && pmtSincePat_ >= 2) {
+        memcpy(out + 188, out, 188);
+        buildPatPacket(patTsid_, patSid_, patPmt_, patCc_, out);
+        return 2;
+    }
+    return 1;
 }
 
 void TsDemux::reset() { const auto encoding = textEncoding_; *this = TsDemux(); setTextEncoding(encoding); }
