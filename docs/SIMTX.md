@@ -67,3 +67,8 @@ OnAir speaks SimTX protocol v25, from the [published API](https://wiki.simtx.net
 - **Receiving:** a receiver session (role 1) streams IqBlocks.
 - **Station list:** a separate control session (role 4) asks for `ListStations`.
 - **Identity:** OnAir names itself honestly in the hello, as `OnAir SDR` with its version.
+
+## Thanks
+
+SimTX is made by the SimTX team, and OnAir works with it thanks to their open API and their help. To transmit, build stations and play, **get the SimTX app from [simtx.net](https://simtx.net)**. OnAir is a companion for listening and for sending your signals into the SimTX app; the game itself is theirs. Thank you, SimTX team!
+

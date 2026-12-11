@@ -282,6 +282,12 @@ void accountPopup(App& a) {
         }
     }
     if (!msg.empty()) ImGui::TextColored(ImVec4(1.f, 0.6f, 0.4f, 1.f), "%s", msg.c_str());
+    // credit: SimTX is the SimTX team's world; their app is how players transmit
+    ImGui::Separator();
+    ImGui::TextDisabled("%s", tr("SimTX is made by the SimTX team. Thank you for letting OnAir join your world."));
+    ImGui::TextDisabled("%s", tr("To transmit and run your own stations, get the SimTX app:"));
+    ImGui::SameLine();
+    if (ImGui::SmallButton("simtx.net")) dect2::openUrl("https://simtx.net");
 }
 
 void transmittersPopup(App& a) {
