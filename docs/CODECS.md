@@ -542,6 +542,26 @@ not loaded* with the reason: on Windows "a DLL it needs is missing" (an MSYS2/Mi
 Check the licence and your local patent situation before installing it. Status: the frames and the stream configuration follow ETSI ES 201 980;
 the decoding with a real libfdk-aac against a real DRM xHE-AAC recording has not been verified yet.
 
+### Transmitting xHE-AAC on DRM (exhale)
+
+DRM transmit codes AAC with OnAir's own encoder: nothing to install. For xHE-AAC (much better sound at the same bit rate) choose
+**Audio coding: xHE-AAC (exhale)** in the DRM transmit settings. It uses **exhale**, the open xHE-AAC encoder of ecodis (BSD-style
+licence, no patent grant: xHE-AAC is patented, so OnAir never ships it). The panel says whether it was found and has **Get exhale**
+(the download page), **Open codecs folder** and **Look again**.
+
+* The **program** (`exhale`, `exhale.exe` on Windows) codes a sound file (MP3, WAV, FLAC, OGG, M4A ... up to 10 minutes) once when the
+  transmission starts. Put it in the codecs folder, on the PATH, or name it in `DECT2_EXHALE`.
+* The **library** (`exhaleLib`: `libexhaleLib.so`, `libexhaleLib.dylib`, `exhaleLib.dll`; any file with "exhale" in its name in the codecs
+  folder) also codes the microphone live. Build it from the exhale sources with `cmake -S . -B b -DBUILD_SHARED_LIBS=ON && cmake --build b`,
+  or name it in `DECT2_EXHALE_LIB`.
+* A file that is already xHE-AAC (`.m4a` / `.mp4` from exhale or another encoder) is sent as it is.
+
+OnAir picks the exhale preset (a to g, 48 kHz with eSBR) and mono or stereo from the room the channel leaves: about 21 kbit/s for mono
+(a 10 kHz channel with 64-QAM), about 55 for stereo. exhale's frames start with an AudioPreRoll element that DRM's configuration cannot
+carry; OnAir cuts it out of every frame (a receiver starts at the next independent frame, every 0.5 s). exhale's rate varies with the
+sound: a frame that comes out short is padded with zero bytes, a passage that runs over the channel for more than a super frame drops sound
+up to the next independent frame. Without exhale, or when the channel is too narrow, the panel says so and AAC is sent.
+
 ### xHE-AAC for DRM on Android (the phone's own decoder)
 On Android OnAir ships no codec for xHE-AAC either. Android 9 (API 28) and later have an xHE-AAC (USAC) decoder in MediaCodec; OnAir hands
 the DRM access units to it (the AudioSpecificConfig, audio object type 42, is built from the SDC as on the desktop) and plays the PCM that

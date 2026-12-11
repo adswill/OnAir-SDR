@@ -114,6 +114,9 @@ struct DrmTransmitter::Impl {
     bool xhe = false;                         // xHE-AAC: the audio super frame comes from the packer (hdr, nAudio and hp are 0)
     XheSuperFramePacker xhePack;
     std::vector<uint8_t> xheLast;             // the last access unit, repeated when the source has none
+    double xheClock = 0;                      // a real-time source: seconds of sound owed to the stream
+    bool xheDropping = false;                 // a real-time source ran over: access units are dropped up to the next independent one
+    uint64_t xheDropped = 0;
     // the data service (packet mode stream 1)
     int dataLen = 0;                          // bytes of its logical frame: whole packets
     std::vector<uint8_t> dataQ;               // the data unit being cut into packets
@@ -282,7 +285,22 @@ struct DrmTransmitter::Impl {
         muxMade++;
         if (!modeE || pos % 2 == 0 || secondHalf.empty()) {
             const int total = modeE ? 2 * halfBytes : halfBytes;
-            if (xhe) {
+            const double aus = xhe ? audio->accessUnitSeconds() : 0;
+            if (xhe && aus > 0) {   // a source in real time: the access units of this audio super frame's time
+                xheClock += modeE ? 0.2 : 0.4;
+                while (xheClock >= aus) {
+                    xheClock -= aus;
+                    std::vector<uint8_t> au;
+                    if (!audio->nextAccessUnit(au) || au.empty()) continue;   // nothing from the encoder: a gap the receiver conceals
+                    const bool indep = (au[0] & 0x80) != 0;                  // usacIndependencyFlag
+                    if ((int)xhePack.queuedBytes() > 2 * total) xheDropping = true;   // more than a super frame behind: drop up to an independent frame
+                    if (xheDropping && !indep) { xheDropped++; continue; }
+                    xheDropping = false;
+                    xhePack.push(au);
+                }
+                if ((int)xhePack.queuedBytes() < total) xhePack.pad(total - (int)xhePack.queuedBytes());
+                if (!xhePack.pack(total, lf)) lf.assign((size_t)total, 0);
+            } else if (xhe) {
                 while ((int)xhePack.queuedBytes() < total) {
                     std::vector<uint8_t> au;
                     if (audio->nextAccessUnit(au) && !au.empty()) xheLast = au; else au = xheLast;

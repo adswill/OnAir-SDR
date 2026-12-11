@@ -85,6 +85,15 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/linux-deps
         with: { extra: "${{ inputs.packages }}" }
+      # exhale (xHE-AAC encoder) for the DRM transmit test: users install it themselves (docs/CODECS.md), OnAir never ships it; built here only for the test
+      - name: exhale for drm_xhe_enc
+        if: runner.os == 'Linux' && contains(env.TESTS_N, 'drm_xhe_enc')
+        run: |
+          git clone --depth 1 https://github.com/dtseto/exhale.git "$RUNNER_TEMP/exhale" && cd "$RUNNER_TEMP/exhale" &&
+          cmake -S . -B b -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON > /dev/null && cmake --build b -j 4 > /dev/null &&
+          L=$(find b -name 'libexhale*.so*' | head -1) && E=$(find b -type f -name exhale -perm -u+x | head -1) &&
+          echo "DECT2_EXHALE_LIB=$RUNNER_TEMP/exhale/$L" >> "$GITHUB_ENV" && echo "DECT2_EXHALE=$RUNNER_TEMP/exhale/$E" >> "$GITHUB_ENV" &&
+          echo "exhale library $L, program $E" || echo "exhale could not be built: the test checks the config conversion only"
       - name: Install dependencies (macOS)
         if: runner.os == 'macOS'
         run: tools/release/retry.sh brew install cmake ninja pkg-config ccache hackrf soapysdr libusb ffmpeg glfw

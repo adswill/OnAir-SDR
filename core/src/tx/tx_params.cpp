@@ -116,7 +116,7 @@ std::vector<const char*> dcsNames() {
 
 // the audio input: microphone, file, test tone or silence (the panel's audio-source widget; the file name is the request's file)
 void audioSource(std::vector<D>& v) {
-    v.push_back(custom("audio.source", "Audio input", "The microphone, a WAV / MP3 file, the test tone or silence.", TxPField::File));
+    v.push_back(custom("audio.source", "Audio input", "The microphone, a sound file (MP3, WAV, FLAC, OGG, M4A and the other formats FFmpeg reads), the test tone or silence.", TxPField::File));
 }
 
 // the audio chain every analog voice shares (tx_voice.cpp AnalogVoice)
@@ -440,6 +440,10 @@ std::vector<D> build(const TxModeSpec& m, const TxParamCtx& c) {
                            {"usual", "level 0 (most robust)", "level 1", "level 2", "level 3 (most data)"}), [](TxRequest& r, double x) { r.synth.modeOpt[3] = (int)x; }), TxPGroup::Modulation),
                 A(SET(pick("drm.interleave", "Time interleaving", "Long (2 s) rides through the fades of short wave; short (400 ms) starts faster at the receiver.", 0, {"long (2 s)", "short (400 ms)"}),
                       [](TxRequest& r, double x) { r.synth.modeOpt[4] = (int)x; }), TxPGroup::Modulation),
+                S(pick("drm.codec", "Audio coding", "AAC: OnAir's own encoder, nothing to install. xHE-AAC: much better sound at the same bit rate, coded by exhale, which you get once with the button below (it is not part of OnAir). xHE-AAC needs about 21 kbit/s: a 10 kHz channel with 64-QAM, or wider.", 0,
+                       {"AAC (built in)", "xHE-AAC (exhale)"})),
+                W(custom("drm.xhe", "xHE-AAC encoder", "Whether exhale was found, and the button to get it."), "drm.codec>0"),
+                A(W(pick("drm.xhech", "xHE-AAC channels", "Auto: stereo when the channel has room for it (about 55 kbit/s), else mono.", 0, {"auto", "mono", "stereo"}), "drm.codec>0"), TxPGroup::Audio),
                 A(pick("drm.rate", "Audio sampling rate", "24 kHz sounds better; 12 kHz needs fewer bits (narrow channels, strong protection). DRM+ always uses 24 kHz.", 0, {"24 kHz", "12 kHz"}), TxPGroup::Audio),
                 A(SET(pick("drm.sound", "Test sound", "What is sent when the audio input is the test tone.", 0, {"melody", "1 kHz tone", "silence"}),
                       [](TxRequest& r, double x) { r.synth.modeOpt[5] = (int)x; }), TxPGroup::Audio),

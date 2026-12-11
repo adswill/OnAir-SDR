@@ -10,6 +10,7 @@
 #include "dect2/atv/atv_gen.h"
 #include "dect2/dab/dab_gen.h"
 #include "dect2/drm/drm_gen.h"
+#include "dect2/drm/drm_xhe_enc.h"
 #include "dect2/hdr/hdr_gen.h"
 #include <ctime>
 #include <filesystem>
@@ -796,9 +797,37 @@ std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& m, const TxReque
             } else const_cast<TxRequest&>(r).fileNote = "The slide show picture must be a JPEG or PNG of at most 50 kB: no slide show is sent.";
         }
         std::unique_ptr<DrmAudioSource> audio;
-        if (r.pullAudio && (r.audioSrc == 0 || r.audioSrc == 1)) audio = makeDrmAacPullSource(tc, r.pullAudio);
+        TxRequest& rw = const_cast<TxRequest&>(r);
+        if (r.o("drm.codec", 0) > 0.5 && (r.audioSrc == 0 || r.audioSrc == 1)) {   // xHE-AAC through a user-installed exhale
+            DrmTxConfig x = tc;
+            const double cap = drmXheCapacityKbps(x);
+            const int want = (int)r.o("drm.xhech", 0);           // 0 auto, 1 mono, 2 stereo
+            int ch = want == 2 ? 2 : 1;
+            if (want == 0 && xhePresetFor(cap, 2) >= 1) ch = 2;   // stereo only with room for at least preset b
+            int preset = xhePresetFor(cap, ch);
+            if (preset < 0 && ch == 2) { ch = 1; preset = xhePresetFor(cap, 1); }
+            std::string err;
+            const std::string f = r.file;
+            std::string ext = f.size() > 4 ? f.substr(f.size() - 4) : std::string();
+            for (char& c : ext) c = (char)std::tolower((unsigned char)c);
+            if (r.audioSrc == 1 && (ext == ".m4a" || ext == ".mp4")) audio = makeDrmXheM4aSource(x, f, err);   // already xHE-AAC: as it is
+            if (!audio && preset < 0) err = "the channel leaves " + std::to_string((int)cap) + " kbit/s, xHE-AAC needs about 21 (choose a wider channel, 64-QAM or weaker protection)";
+            else if (!audio && r.audioSrc == 1) { err.clear(); audio = makeDrmXheFileEncoded(x, f, preset, ch, err, 600); }
+            else if (!audio && r.pullAudio) { err.clear(); audio = makeDrmXheLiveSource(x, r.pullAudio, preset, ch, err); }
+            if (audio && DrmTransmitter(x, nullptr).ok()) {
+                tc = x;
+                rw.fileNote = audio->describe() + ", channel " + std::to_string((int)cap) + " kbit/s.";
+            } else {
+                audio.reset();
+                const XheEncoderStatus st = xheEncoderStatus();
+                rw.fileNote = "xHE-AAC: " + (err.empty() ? std::string("the encoder refused") : err) +
+                              (st.any() ? std::string() : std::string(" Get exhale with the button under Audio coding.")) + " Sent as AAC instead.";
+            }
+        }
+        if (audio) {}
+        else if (r.pullAudio && (r.audioSrc == 0 || r.audioSrc == 1)) audio = makeDrmAacPullSource(tc, r.pullAudio);
         else audio = makeDrmAacSource(tc, r.audioSrc == 3 ? 2 : std::max(0, std::min(2, s.modeOpt[5])));
-        if (!DrmTransmitter(tc, nullptr).ok()) {   // no room for the sound (a narrow channel with strong protection, or the slide show on top)
+        if (tc.audioCoding == 0 && !DrmTransmitter(tc, nullptr).ok()) {   // no room for the sound (a narrow channel with strong protection, or the slide show on top)
             const_cast<TxRequest&>(r).fileNote = "This bandwidth, modulation and protection leave no room for the sound" + std::string(tc.dataApp ? " and the slide show" : "") +
                                                  ": the usual signal (mode B, 10 kHz, 64-QAM) is sent. Choose a wider channel, 64-QAM or weaker protection.";
             return makeDrmSynth(tc, s, rate);   // DrmSynth falls back to the usual signal with the label and text

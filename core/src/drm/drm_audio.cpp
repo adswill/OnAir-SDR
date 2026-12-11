@@ -254,6 +254,12 @@ void XheSuperFramePacker::push(const std::vector<uint8_t>& au) {
     q_.push_back((uint8_t)(crc >> 8)); q_.push_back((uint8_t)crc);
 }
 
+void XheSuperFramePacker::pad(int n) {
+    if (n <= 0) return;
+    if (q_.empty()) { push(std::vector<uint8_t>((size_t)n, 0)); return; }
+    q_.insert(q_.end(), (size_t)n, 0);
+}
+
 bool XheSuperFramePacker::pack(int len, std::vector<uint8_t>& out, int reservoir) {
     if (len < 4 || (int)q_.size() < len) return false;
     // The directory holds one element per border, and its size takes from the payload: find the count b that matches the borders of a payload of len - 2 - 2b bytes.

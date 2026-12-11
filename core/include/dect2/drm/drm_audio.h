@@ -71,6 +71,7 @@ public:
     void reset();
     void push(const std::vector<uint8_t>& au);              // one access unit (without CRC)
     size_t queuedBytes() const { return q_.size(); }        // push until this is at least len, then pack()
+    void pad(int n);                                        // n zero bytes after the last access unit (they become its trailing fill); a frame of zeros when none is queued
     // len: bytes of the whole audio super frame (header and directory included). false: fewer than len bytes queued, or no directory fits (the frames are
     // too short for at most 15 borders, or the payload is longer than the 12 bit border index reaches); nothing is consumed then.
     bool pack(int len, std::vector<uint8_t>& out, int reservoir = 0);

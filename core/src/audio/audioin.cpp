@@ -272,7 +272,7 @@ bool AudioIn::start(Kind k, int sampleRate, const std::string& pathOrDevice, dou
     if (k == File) {
         if (!loadFfmpeg(pathOrDevice, p_->file, rate_, p_->stream) && !loadPcmWav(pathOrDevice, p_->file, rate_)) {
             DIAG(882253, "The audio file %s could not be opened as WAV or MP3, so no audio input started.", pathOrDevice.c_str());
-            err = "could not open the audio file (WAV or MP3)";
+            err = "could not open the audio file (MP3, WAV, FLAC, OGG, M4A ...)";
             kind_ = None;
             return false;
         }

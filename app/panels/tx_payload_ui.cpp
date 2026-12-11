@@ -19,6 +19,10 @@
 #include "dect2/tv/videogen.h"
 #include "dect2/tv/ts_udp_in.h"
 #include "dect2/tv/demo_ts.h"
+#include "dect2/drm/drm_xhe_enc.h"
+#include "dect2/engine/updater.h"
+#include "dect2/hfdig/hfdig_freedv.h"
+#include <filesystem>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -559,9 +563,37 @@ void dabServices(TxUi& s) {
 }
 
 // the rows the mode draws with its own widget (tx_params.h custom rows)
+// DRM xHE-AAC: is exhale there, and the one-click way to get it (it is never shipped: docs/CODECS.md)
+static void drmXheRow() {
+    const dect2::XheEncoderStatus st = dect2::xheEncoderStatus();
+    if (st.live()) ImGui::TextColored(pal::okGreen(), "exhale library found: live sound and files (%s)", st.lib.c_str());
+    else if (!st.exe.empty()) {
+        ImGui::TextColored(pal::okGreen(), "exhale program found: sound files (%s)", st.exe.c_str());
+        ImGui::TextDisabled("The microphone needs the exhale library (exhaleLib); until then it is sent as AAC.");
+    } else {
+        ImGui::TextColored(pal::warnAmber(), "exhale is not installed: DRM sends AAC until you get it.");
+        ImGui::TextWrapped("1. Get exhale (free, open source). 2. Put exhale (exhale.exe on Windows) or its library in the codecs folder. 3. Press Look again.");
+    }
+    for (const auto& f : st.failed) ImGui::TextColored(pal::warnAmber(), "%s", f.c_str());
+    if (ImGui::Button("Get exhale")) dect2::openUrl(dect2::xheEncoderGetUrl());
+    ImGui::SameLine();
+    const auto folders = dect2::codecFolderList();
+    if (!folders.empty()) {
+        if (ImGui::Button("Open codecs folder")) {
+            std::error_code ec;
+            std::filesystem::create_directories(std::filesystem::u8path(folders.back()), ec);
+            dect2::openUrl(folders.back());
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", folders.back().c_str());
+        ImGui::SameLine();
+    }
+    if (ImGui::Button("Look again")) dect2::xheEncoderRescan();
+}
+
 void customRow(TxUi& s, const TxModeSpec& mode, const PDef& d, bool running) {
     const std::string k = d.key, id = mode.id ? mode.id : "";
     if (k == "audio.source") audioSourceRow(s, running);
+    else if (k == "drm.xhe") drmXheRow();
     else if (k == "analog.voice") {
         const char* lab = id == "general" ? tr("Send the microphone or a file with the generator's modulation, instead of the test signal")
                         : txPayloadKind(id) == TxPayloadKind::VoiceDigital ? tr("Send analog NFM of the audio instead of the digital test pattern")

@@ -114,6 +114,10 @@ public:
     virtual void setHigherProtectedBytes(int) {}
     // xHE-AAC (audioCoding 3): the next access unit of the stream, without its CRC; false when there is none (the transmitter then repeats the last one)
     virtual bool nextAccessUnit(std::vector<uint8_t>&) { return false; }
+    // xHE-AAC: > 0 for a source in real time (live sound, a coded file): the seconds of sound in one access unit. The transmitter then takes the
+    // access units of each audio super frame's time (400 ms; DRM+ 200 ms), pads the super frame when they are short, and drops sound up to the
+    // next independent frame when the encoder runs over the channel for longer than a super frame. 0: take access units until the bytes are full.
+    virtual double accessUnitSeconds() const { return 0; }
 };
 
 // Frames made of a known pseudo random pattern, for tests of the channel coding: frame content = pattern(seed, super frame index)
