@@ -44,7 +44,7 @@ private:
 
 class HdcAudio {
 public:
-    enum Shape { Full, HalfFront, HalfBack };               // a packet that continues in / from the next PDU (not decoded alone, as in nrsc5)
+    enum Shape { Full, HalfFront, HalfBack };               // a packet that continues in / from the next PDU (not decoded alone)
     HdcAudio();
     ~HdcAudio();
     // Layer 2 side (receiver thread). align(): where the play position of the program's stream sits after this PDU header; push(): one packet.

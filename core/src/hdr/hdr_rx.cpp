@@ -58,13 +58,15 @@ struct HdrReceiver::Impl {
     int band = 0;                          // 0 both receivers search, 1 FM, 2 AM
     bool fmOk = true;                      // the input rate carries an FM station's digital sidebands
     bool mirror = false;                   // the input is conjugated (I and Q swapped)
-    // While no band has been found, a second AM receiver looks at the conjugated input (AM runs at 46.5 kHz: cheap): a mirrored AM station
-    // never reaches block sync in the first one. FM reaches block sync either way (its reference subcarriers are symmetric), so a mirrored
-    // FM station shows as P1 frames that all fail.
+    // Until a P1 frame is good, a second AM receiver looks at the conjugated input (AM runs at 46.5 kHz: cheap): a mirrored AM station
+    // gives the first one only short false block syncs, and the second one a sync that holds. FM reaches block sync either way (its
+    // reference subcarriers are symmetric), so a mirrored FM station shows as P1 frames that all fail.
     hdr::L2Decoder l2m;
     Sink amSinkM;
     hdr::AmRx amM{&amSinkM};
     std::vector<cf32> bbm;
+    double amHeld = 0, amMHeld = 0;        // seconds each AM receiver has been in block sync without a break
+    static constexpr double kAmHold = 2;   // longer than a false sync lasts
     double mirrorSince = 0;                // signal time of the last change of `mirror`
     static constexpr double kMirrorWait = 12;   // seconds without any P1 frame before the other side is tried
     std::vector<cf32> clean;
@@ -109,6 +111,7 @@ struct HdrReceiver::Impl {
         fmSink.badP1 = amSink.badP1 = 0;
         band = 0; lostFor = 0;
         mirror = false; mirrorSince = 0;
+        amHeld = amMHeld = 0;
         nIn = 0; now = 0; nextReport = 0; power = 0; nPower = 0; busy = 0;
         lastPids = 0; lastPidsAt = -1e9; lotVersion = 0;
     }
@@ -201,18 +204,21 @@ struct HdrReceiver::Impl {
         // the sample clock error the AM receiver measures is taken out in the resampler (FM copes with its pilots)
         double ppm;
         if (band == 2 && am.clockPpm(ppm) && std::fabs(ppm) > 0.5) rs.scaleStep(1 + ppm * 1e-6);
-        // the mirrored spectrum: AM block sync only on the conjugated input, three failed FM P1 frames and not one good one, or (the last
-        // resort) no P1 frame at all for a long time
+        // the mirrored spectrum: AM block sync holds only on the conjugated input, three failed P1 frames and not one good one, or (the
+        // last resort) no P1 frame at all for a long time
         const bool noneGood = std::max(fmSink.lastP1, amSink.lastP1) < mirrorSince;
-        if (band == 0 && noneGood) {
+        if (band != 1 && noneGood) {
             bbm.resize(bb.size());
             for (size_t i = 0; i < bb.size(); i++) bbm[i] = std::conj(bb[i]);
             amM.feed(bbm.data(), bbm.size());
-        }
-        if (noneGood && ((band == 0 && amM.state() == 2 && am.state() != 2) || (band == 1 && fmSink.badP1 >= 3) || now - mirrorSince > kMirrorWait)) {
+            amHeld = am.state() == 2 ? amHeld + dt : 0;
+            amMHeld = amM.state() == 2 ? amMHeld + dt : 0;
+        } else amHeld = amMHeld = 0;
+        if (noneGood && ((amMHeld >= kAmHold && amMHeld > amHeld) || (band == 1 && fmSink.badP1 >= 3) || (band == 2 && amSink.badP1 >= 3) || now - mirrorSince > kMirrorWait)) {
             mirror = !mirror;
             mirrorSince = now;
             band = 0; lostFor = 0; fm.reset(); am.reset(); amM.reset();
+            amHeld = amMHeld = 0;
             fmSink.badP1 = amSink.badP1 = 0;
             say(mirror ? "HD Radio: the spectrum is mirrored (I and Q swapped), turning it round" : "HD Radio: trying the spectrum the right way round");
         }

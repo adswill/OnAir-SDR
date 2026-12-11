@@ -4,7 +4,8 @@
 // HD Radio: the test signal (FM hybrid MP1, AM hybrid MA1, FM extended hybrid MP3) through noise and a carrier offset into the real
 // receiver, without the engine. Everything the signal carries must come out exactly: the station information, the program list, the program
 // service data of every program and the picture, byte for byte. FM and AM at 15 dB SNR on the (primary) digital subcarriers, offsets of
-// +-1 kHz; MP3's third program comes on the P3 channel of the extended partitions.
+// +-1 kHz; MP3's third program comes on the P3 channel of the extended partitions, MP11's fourth on P4. Reserved service mode indicators
+// are received as the mode they fall back to. AM in reduced digital bandwidth still gives all of the station information.
 #include "dect2/hdr/hdr_gen.h"
 #include "dect2/hdr/hdr_l2.h"
 #include "dect2/hdr/hdr_rx.h"
@@ -23,14 +24,18 @@ static const HdrProgram* findProg(const HdrTelemetry& t, int n) {
 }
 
 // Runs the signal until everything is in (or the time is up); returns the signal seconds it took
-static double run(const char* name, int mode, double snr, double cfo, double maxSec, uint64_t* p3 = nullptr) {
+// code: the service mode indicator sent (FM), or 1 for reduced digital bandwidth (AM)
+static double run(const char* name, int mode, double snr, double cfo, double maxSec, uint64_t* p3 = nullptr, int code = 0) {
     const bool am = mode == 1;
+    const bool extended = mode == 2 || mode == 4;
+    const std::string wantMode = am ? "MA1" : "MP" + std::to_string(code ? code : mode == 4 ? 11 : mode == 2 ? 3 : 1);
     const HdrTestContent& tc0 = hdrTestContent();
     std::vector<HdrTestContent::Prog> wantList = tc0.programs;
-    if (mode == 2) wantList.push_back(tc0.extended);
+    if (extended) wantList.push_back(tc0.extended);
+    if (mode == 4) wantList.push_back(tc0.extended2);
     const double rate = 2e6;
     SynthConfig sc;
-    sc.mode = 23; sc.modeOpt[0] = mode; sc.snrDb = snr; sc.cfoHz = cfo;
+    sc.mode = 23; sc.modeOpt[0] = mode; sc.modeOpt[1] = code; sc.snrDb = snr; sc.cfoHz = cfo;
     std::unique_ptr<ModeSynth> syn = makeHdrSynth(sc, rate);
     HdrReceiver rx;
     rx.configure(rate);
@@ -61,7 +66,7 @@ static double run(const char* name, int mode, double snr, double cfo, double max
            name, doneAt > 0 ? "complete" : "INCOMPLETE", doneAt > 0 ? doneAt : sec, wall, 100 * wall / sec, t.state, t.modeName.c_str(), t.merLower, t.merUpper, t.cfoHz, t.ber,
            (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad, (unsigned long long)t.p3Ok, (unsigned long long)t.p3Bad, (unsigned long long)t.pidsOk, (unsigned long long)t.pidsBad);
     CHECK(doneAt > 0, "%s: not everything decoded in %.0f s", name, maxSec);
-    CHECK(t.band == (am ? 2 : 1) && t.modeName == (am ? "MA1" : mode == 2 ? "MP3" : "MP1"), "%s: band %d mode %s", name, t.band, t.modeName.c_str());
+    CHECK(t.band == (am ? 2 : 1) && t.modeName == wantMode, "%s: band %d mode %s", name, t.band, t.modeName.c_str());
     CHECK(t.callSign == tc.callSign, "%s: call sign '%s'", name, t.callSign.c_str());
     CHECK(t.stationName == tc.name, "%s: name '%s'", name, t.stationName.c_str());
     CHECK(t.longName == tc.longName, "%s: long name '%s'", name, t.longName.c_str());
@@ -92,7 +97,7 @@ static double run(const char* name, int mode, double snr, double cfo, double max
     CHECK(traffic, "%s: traffic data service not listed", name);
     CHECK(std::fabs(t.cfoHz - cfo) < 10, "%s: CFO %.1f Hz, sent %.1f", name, t.cfoHz, cfo);
     CHECK(t.blocksBad == 0, "%s: %llu bad transfer frames", name, (unsigned long long)t.blocksBad);
-    if (mode == 2) CHECK(t.p3Ok > 0 && t.p3Bad == 0, "%s: P3 %llu ok %llu bad", name, (unsigned long long)t.p3Ok, (unsigned long long)t.p3Bad);
+    if (extended) CHECK(t.p3Ok > 0 && t.p3Bad == 0, "%s: P3 %llu ok %llu bad", name, (unsigned long long)t.p3Ok, (unsigned long long)t.p3Bad);
     if (p3) *p3 = t.p3Ok;
     return doneAt;
 }
@@ -107,6 +112,11 @@ int main() {
     run("AM MA1, 32 dB", 1, 32, 300, 40, &p3);
     CHECK(p3 >= 2, "AM P3: %llu frames", (unsigned long long)p3);
     run("FM MP3, 15 dB, +600 Hz", 2, 15, 600, 30);
+    run("FM MP11, 15 dB, -600 Hz", 4, 15, -600, 30);
+    run("FM reserved MP19 (as MP3)", 2, 15, 300, 30, nullptr, 19);
+    run("FM reserved MP27 (as MP11)", 4, 15, 300, 30, nullptr, 27);
+    run("AM MA1, reduced bandwidth", 1, 20, 300, 40, &p3, 1);
+    CHECK(p3 == 0, "AM reduced bandwidth: %llu P3 frames", (unsigned long long)p3);
     printf("hdr rx: %s\n", fails ? "FAILED" : "ok");
     return fails ? 1 : 0;
 }
