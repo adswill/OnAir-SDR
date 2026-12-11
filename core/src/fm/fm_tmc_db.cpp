@@ -623,6 +623,21 @@ Plain describe(const TmcMessage& m, const Database* db, const std::string& lang)
         if (sec) p.extent = "from " + locText(sec) + " (" + std::to_string(m.extent) + (m.extent == 1 ? " location)" : " locations)");
         else p.extent = "+" + std::to_string(m.extent) + (m.extent == 1 ? " location" : " locations");
     }
+    if (l) {   // #838: from, to and the places between
+        p.to = locName(*l);
+        p.from = p.to;
+        std::vector<std::string> back{p.to};
+        int c = m.location;
+        for (int i = 0; i < m.extent; i++) {
+            const int nx = db->follow(c, 1, m.negative);
+            const Location* n = nx ? db->location(nx) : nullptr;
+            if (!n) break;
+            c = nx;
+            back.push_back(locName(*n));
+            p.from = back.back();
+        }
+        for (auto it = back.rbegin(); it != back.rend(); ++it) if (!it->empty() && (p.route.empty() || p.route.back() != *it)) p.route.push_back(*it);
+    }
     p.duration = m.durationText;
     if (db && m.durationCode) {
         const Event* e = db->event(m.event);

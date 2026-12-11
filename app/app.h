@@ -1651,6 +1651,7 @@ void fmScanStep(App& a);
 bool fmFrequencyCombo(App& a);
 void fmStatus(App& a);
 void fmHistory(App& a);
+void fmTmcWindow(App& a);   // fm_tmc_ui.cpp: #838 the traffic messages in a window of their own (opened from the TMC panel)
 void fmPanels(App& a);
 void fmRadioTab(App& a);
 void fmRadioPanel(App& a);

@@ -1034,3 +1034,10 @@ Transverter offset
 The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.
 radio transmits at %.6f MHz
 The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.
+Open the traffic window
+Every message full size: time, events, road, from, to, direction and the places on the way
+Traffic messages (TMC)
+No TMC on this station (or FM is not running).
+Places are shown as codes: import your country's location table in the TMC panel.
+Road
+(expires in %d min)

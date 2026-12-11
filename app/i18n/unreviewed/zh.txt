@@ -131,3 +131,21 @@ The computer gpsd runs on (127.0.0.1 when it is this one).
 gpsd port
 2947 unless gpsd was set up otherwise.
 Reads OnAir SDR memories (JSON or CSV), SDR++ Frequency / Bookmarks Manager, SDR# frequency lists, CHIRP CSV, plain frequency CSV files or 'frequency,name' lines. SDR++ notes and geoinfo are added to memory Notes. You see what is new and what you have already before anything is added.
+Quiet: nobody is talking in the capture now
+Playing %s (off the list)
+Playing %s (%s, listed)
+no name
+Add to the list
+%zu talkgroup / frequency / slot rows since the start
+Save CSV...##dmrtgf
+Clear##dmrtgf
+private
+%llds ago
+Talkgroups by frequency and slot
+Open the traffic window
+Every message full size: time, events, road, from, to, direction and the places on the way
+Traffic messages (TMC)
+No TMC on this station (or FM is not running).
+Places are shown as codes: import your country's location table in the TMC panel.
+Road
+(expires in %d min)

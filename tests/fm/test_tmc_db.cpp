@@ -147,6 +147,9 @@ int main() {
         CHECK(p.duration == "1 hour" && p.details.size() == 3 && p.details[0] == "speed limit 60 km/h" && p.details[1] == "Straßenglätte" && p.details[2] == "diversion via Frankfurt-Niederrad (21)",
               "details (%zu) '%s'", p.details.size(), p.details.empty() ? "" : p.details[1].c_str());
         CHECK(p.eventKnown && p.locationKnown, "known flags");
+        // #838: the stretch as places, in the direction of travel
+        CHECK(p.from == "Frankfurt-Süd (20)" && p.to == "Frankfurter Kreuz (22)" && p.route.size() == 3 && p.route[1] == "Frankfurt-Niederrad (21)",
+              "route: from '%s' to '%s' (%zu places)", p.from.c_str(), p.to.c_str(), p.route.size());
         const std::string line = p.line();
         CHECK(line == "A5 Frankfurter Kreuz (22), towards Karlsruhe: Stau; speed limit 60 km/h; Straßenglätte; diversion via Frankfurt-Niederrad (21); from Frankfurt-Süd (20) (2 locations); 1 hour",
               "line '%s'", line.c_str());
@@ -163,6 +166,9 @@ int main() {
         // an extent that runs off the table
         p = describe(msg(101, 4321, 5, false, 0, false), &db, "en");
         CHECK(p.extent == "+5 locations", "broken chain '%s'", p.extent.c_str());
+        CHECK(p.to == "Frankfurter Kreuz (22)" && p.from == "Frankfurt-Süd (20)" && p.route.size() == 3, "broken chain route: the places that exist (%zu)", p.route.size());
+        p = describe(msg(101, 4321, 2, false, 0, false), nullptr, "");
+        CHECK(p.from.empty() && p.to.empty() && p.route.empty(), "no table: no places");
     }
     {   // the log
         const std::filesystem::path dir = std::filesystem::temp_directory_path() / ("onair_tmclog_" + std::to_string((long long)std::chrono::steady_clock::now().time_since_epoch().count()));

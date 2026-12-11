@@ -13,6 +13,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -23,6 +24,7 @@ td::Database gDb;
 td::Log gLog;
 bool gInit = false;
 std::string gMsg, gLang = "auto";
+bool gWin = false;   // #838: the traffic window is open
 uint64_t gSeq = 0;
 
 std::string tmcFolder() { return plat::dataDir() + "/tmc"; }
@@ -89,6 +91,40 @@ void hint() {
     ImGui::EndTooltip();
 }
 
+// #838: "automatic" follows the language OnAir is shown in, when the event list has it (else the list's own default)
+std::string evLang() {
+    if (gLang != "auto") return gLang;
+    const std::string ui = i18n::current();
+    for (const std::string& l : gDb.languages()) if (l == ui) return ui;
+    return gLang;
+}
+
+std::vector<std::string> eventsOf(const td::Plain& p) {
+    std::vector<std::string> v{p.event};
+    for (const auto& d : p.details) v.push_back(d);
+    return v;
+}
+
+void chip(const std::string& s) {
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6 * gUi, 1 * gUi));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.33f, 0.45f, 1));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.33f, 0.45f, 1));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.25f, 0.33f, 0.45f, 1));
+    ImGui::SmallButton(s.c_str());
+    ImGui::PopStyleColor(3);
+    ImGui::PopStyleVar();
+}
+
+// one labelled field; an empty value leaves no line
+void field(const char* label, const std::string& v, float labelW) {
+    if (v.empty()) return;
+    ImGui::TextDisabled("%s", label);
+    ImGui::SameLine(labelW);
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted(v.c_str());
+    ImGui::PopTextWrapPos();
+}
+
 td::Station stationOf(const App& a) {
     const FmTelemetry& fm = a.rx.fm;
     td::Station st;
@@ -103,7 +139,7 @@ void fmTmcTick(App& a) {
     const FmTelemetry& fm = a.rx.fm;
     if (!fm.tmc.seen || fm.seq == gSeq || !gLog.enabled()) return;
     gSeq = fm.seq;
-    gLog.update(fm.tmcMessages, stationOf(a), &gDb, gLang);
+    gLog.update(fm.tmcMessages, stationOf(a), &gDb, evLang());
 }
 
 void fmTmcPanel(App& a) {
@@ -120,13 +156,15 @@ void fmTmcPanel(App& a) {
     }
     if (gDb.tableNumber() >= 0 && fm.tmc.ltn >= 0 && gDb.tableNumber() != fm.tmc.ltn)
         ImGui::TextColored(ImVec4(1.f, 0.75f, 0.3f, 1.f), tr("Your location table is number %d, the station uses table %d: the names may be wrong."), gDb.tableNumber(), fm.tmc.ltn);
+    if (ImGui::Button(tr("Open the traffic window"))) gWin = true;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Every message full size: time, events, road, from, to, direction and the places on the way"));
     ImGui::PopTextWrapPos();
     ImGui::BeginChild("##fmtmc", ImVec2(0, 170 * gUi), ImGuiChildFlags_Borders);
     if (fm.tmcMessages.empty()) ImGui::TextDisabled("%s", tr("No messages yet."));
     const double now = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
     for (size_t i = 0; i < fm.tmcMessages.size(); i++) {
         const TmcMessage& m = fm.tmcMessages[i];
-        const td::Plain p = td::describe(m, haveDb ? &gDb : nullptr, gLang);
+        const td::Plain p = td::describe(m, haveDb ? &gDb : nullptr, evLang());
         ImGui::PushID((int)i);
         ImGui::PushTextWrapPos(0);
         ImGui::Text("%s", p.event.c_str());
@@ -190,4 +228,58 @@ void fmTmcPanel(App& a) {
         if (!gLog.lastError().empty()) ImGui::TextColored(ImVec4(1.f, 0.5f, 0.4f, 1.f), "%s", gLog.lastError().c_str());
         ImGui::PopTextWrapPos();
     }
+}
+
+// #838: the messages full size, one card each, in the order of the TMC log: time (UTC), events, road, from, to, direction, the route
+void fmTmcWindow(App& a) {
+    if (!gWin) return;
+    init();
+    ImGui::SetNextWindowSize(ImVec2(640 * gUi, 520 * gUi), ImGuiCond_FirstUseEver);
+    char title[96];
+    snprintf(title, sizeof title, "%s (%zu)###fmtmcwin", tr("Traffic messages (TMC)"), a.rx.fm.tmcMessages.size());
+    if (!ImGui::Begin(title, &gWin)) { ImGui::End(); return; }
+    const FmTelemetry& fm = a.rx.fm;
+    const bool haveDb = gDb.hasEvents() || gDb.hasLocations();
+    if (!fm.tmc.seen) ImGui::TextDisabled("%s", tr("No TMC on this station (or FM is not running)."));
+    else if (fm.tmcMessages.empty()) ImGui::TextDisabled("%s", tr("No messages yet."));
+    if (!gDb.hasLocations()) { ImGui::TextDisabled("%s", tr("Places are shown as codes: import your country's location table in the TMC panel.")); ImGui::SameLine(); ImGui::TextDisabled("(?)"); hint(); }
+    const float lw = ImGui::CalcTextSize(tr("Direction")).x + 16 * gUi;
+    const double now = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+    std::vector<size_t> order(fm.tmcMessages.size());
+    for (size_t i = 0; i < order.size(); i++) order[i] = i;
+    std::sort(order.begin(), order.end(), [&](size_t x, size_t y) { return fm.tmcMessages[x].received > fm.tmcMessages[y].received; });   // newest first
+    for (size_t k : order) {
+        const TmcMessage& m = fm.tmcMessages[k];
+        const td::Plain p = td::describe(m, haveDb ? &gDb : nullptr, evLang());
+        ImGui::PushID((int)k);
+        ImGui::BeginChild("##card", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+        char when[48];
+        const time_t tt = (time_t)m.received;
+        struct tm g {};
+#ifdef _WIN32
+        gmtime_s(&g, &tt);
+#else
+        gmtime_r(&tt, &g);
+#endif
+        strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S UTC", &g);
+        ImGui::TextDisabled("%s", when);
+        ImGui::SameLine();
+        ImGui::TextDisabled(tr("(expires in %d min)"), (int)std::max(0.0, (m.expires - now) / 60));
+        for (size_t i = 0; const auto& e : eventsOf(p)) { if (i++) ImGui::SameLine(); chip(e); }
+        if (!p.eventKnown) { ImGui::SameLine(); ImGui::TextDisabled("(?)"); hint(); }
+        field(tr("Road"), p.road, lw);
+        field(tr("From"), p.from.empty() ? (p.extent.empty() ? std::string() : p.extent) : p.from, lw);
+        field(tr("To"), p.to.empty() ? p.location : p.to, lw);
+        field(tr("Direction"), p.direction, lw);
+        field(tr("Duration"), p.duration, lw);
+        if (p.route.size() > 2) {
+            std::string r;
+            for (const auto& x : p.route) r += (r.empty() ? "" : "  >  ") + x;
+            field(tr("Route"), r, lw);
+        }
+        ImGui::TextDisabled("event %d, location %d, %s, extent %d", m.event, m.location, m.negative ? "negative" : "positive", m.extent);
+        ImGui::EndChild();
+        ImGui::PopID();
+    }
+    ImGui::End();
 }

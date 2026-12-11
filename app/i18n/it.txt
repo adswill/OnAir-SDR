@@ -8388,3 +8388,10 @@ Transverter offset	Offset del transverter
 The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.	La radio trasmette alla frequenza mostrata meno questo offset, per un transverter o un up-converter dopo la radio. 0: nessuna modifica.
 radio transmits at %.6f MHz	la radio trasmette a %.6f MHz
 The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.	La radio dovrebbe trasmettere a %.6f MHz, cosa non possibile. Controlla la frequenza e l'offset del transverter.
+Open the traffic window	Apri la finestra del traffico
+Every message full size: time, events, road, from, to, direction and the places on the way	Ogni messaggio a piena grandezza: ora, eventi, strada, da, a, direzione e le località lungo il percorso
+Traffic messages (TMC)	Messaggi sul traffico (TMC)
+No TMC on this station (or FM is not running).	Nessun TMC su questa stazione (o la FM non è in funzione).
+Places are shown as codes: import your country's location table in the TMC panel.	Le località sono mostrate come codici: importa la tabella delle località del tuo paese nel pannello TMC.
+Road	Strada
+(expires in %d min)	(scade tra %d min)

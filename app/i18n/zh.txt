@@ -12837,3 +12837,21 @@ gpsd host	gpsd 主机
 The computer gpsd runs on (127.0.0.1 when it is this one).	运行 gpsd 的计算机（若为本机则为 127.0.0.1）。
 gpsd port	gpsd 端口
 2947 unless gpsd was set up otherwise.	除非 gpsd 另有设置，否则为 2947。
+Quiet: nobody is talking in the capture now	安静：当前捕获范围内无人讲话
+Playing %s (off the list)	正在播放 %s（不在列表中）
+Playing %s (%s, listed)	正在播放 %s（%s，在列表中）
+no name	无名称
+Add to the list	添加到列表
+%zu talkgroup / frequency / slot rows since the start	自开始以来共 %zu 行通话组 / 频率 / 时隙
+Save CSV...##dmrtgf	保存 CSV...##dmrtgf
+Clear##dmrtgf	清除##dmrtgf
+private	个呼
+%llds ago	%lld 秒前
+Talkgroups by frequency and slot	按频率和时隙列出的通话组
+Open the traffic window	打开交通信息窗口
+Every message full size: time, events, road, from, to, direction and the places on the way	完整显示每条消息：时间、事件、道路、起点、终点、方向以及沿途地点
+Traffic messages (TMC)	交通信息 (TMC)
+No TMC on this station (or FM is not running).	此电台没有 TMC（或 FM 未运行）。
+Places are shown as codes: import your country's location table in the TMC panel.	地点以代码显示：请在 TMC 面板中导入您所在国家的位置表。
+Road	道路
+(expires in %d min)	（%d 分钟后过期）

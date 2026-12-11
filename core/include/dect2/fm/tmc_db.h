@@ -118,6 +118,10 @@ struct Plain {
     std::string extent;                            // "to Darmstadt (2 locations further)" / "+2 locations" / ""
     std::string duration;                          // "1 hour" / "" (the event's default)
     std::string diversion;                         // "diversion advised" / ""
+    // #838: the stretch as places. from: where it starts (upstream, the secondary location), to: where it ends (the primary location);
+    // route: every place from `from` to `to` in the direction of travel ("" names left out). Empty without a location table.
+    std::string from, to;
+    std::vector<std::string> route;
     bool eventKnown = false, locationKnown = false;
     std::string line() const;                      // all of it in one line: "A5 Frankfurt-West towards Basel: stationary traffic ..."
 };
