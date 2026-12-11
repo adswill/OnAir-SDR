@@ -1084,7 +1084,8 @@ std::vector<Tool> makeTools() {
         Tool t;
         t.name = "start_recording"; t.title = "Start recording";
         t.description = "Start recording the raw IQ samples or the demodulated audio. The file is kept by the program (you get its name, not a path). "
-                        "It stops by itself after max_seconds (default 60): IQ at a few Msps is tens of MB a second. stop_recording ends it earlier.";
+                        "It stops by itself after max_seconds (default 60) or at the IQ recorder's 4 GiB size cap, whichever comes first: IQ at a few Msps is tens of MB a second. "
+                        "stop_recording ends it earlier; get_recording_status says when it stopped by itself and why.";
         t.schema = Schema()
                        .add("kind", enumProp("What to record.", {"iq", "audio"}), true)
                        .add("max_seconds", prop("number", "Stop by itself after this many seconds (default 60, 1 to 3600)."))
@@ -1107,7 +1108,7 @@ std::vector<Tool> makeTools() {
     {
         Tool t;
         t.name = "stop_recording"; t.title = "Stop recording";
-        t.description = "Stop the recording that start_recording began.";
+        t.description = "Stop the recording that start_recording began. The answer's 'last' describes the file (seconds of signal, bytes, stopped_by_itself if it had already ended on its own).";
         t.schema = Schema().done();
         t.idempotent = true;
         t.fn = [](ToolCtx& c, const Json&) {
@@ -1123,7 +1124,7 @@ std::vector<Tool> makeTools() {
     {
         Tool t;
         t.name = "get_recording_status"; t.title = "Recording status";
-        t.description = "Is a recording running, which file, how long.";
+        t.description = "Is a recording running, which file, how many seconds of signal and bytes are in it. recording false with stopped_by_itself: it ended on its own (size cap, disk error) and the file holds only what is reported; 'last' describes the previous recording.";
         t.schema = Schema().done();
         t.readOnly = true; t.idempotent = true;
         t.fn = [](ToolCtx& c, const Json&) {
