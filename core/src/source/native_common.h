@@ -741,6 +741,9 @@ std::unique_ptr<IqSource> makeIqStream(const DeviceInfo& d);
 bool iqStreamProbe(const std::string& host, int port, int timeoutMs, std::string& err, bool udp = false, const std::string& raw = "");
 bool iqStreamStateOf(const std::string& addr, dect2::IqStreamState& out);
 void iqStreamSetFirstPacketMsForTest(int ms);   // how long a start waits for the first packet (5 s)
+// A SimTX game server (source_simtx.cpp): the IQ its simulated world gives at the station's place, over TLS (dect2/net/simtx.h)
+DeviceInfo simtxDevice(const std::string& host, int port);
+std::unique_ptr<IqSource> makeSimTx(const DeviceInfo& d);
 DeviceInfo kiwiSdrDevice(const std::string& host, int port);
 std::unique_ptr<IqSource> makeKiwiSdr(const DeviceInfo& d);
 bool kiwiProbe(const std::string& host, int port, int timeoutMs, std::string& err);
