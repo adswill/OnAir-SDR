@@ -34,7 +34,7 @@ struct Params {
     // (an RTL-SDR at 2.048 Msps drops ~96 samples at a time, 11.7 chips at 250 kHz, #386), then, when that finds nothing, any shift
     // (one or two jumps), because a link drops whatever count of samples it drops.
     double jumpChips = 11.7;
-    int syncBins[2] = {-1, -1};  // in RX, replace the sync word search with these two zero-based FFT bins
+    int syncBins[2] = {-1, -1};  // replace the sync word with two zero-based FFT bins in 0..2^sf-1
     bool detectSync = false;    // in RX, measure the sync symbols without requiring particular bins
 };
 

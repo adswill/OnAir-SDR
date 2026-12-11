@@ -39,6 +39,8 @@
 #include "dect2/js8/js8_proto.h"
 #include "dect2/js8/js8_rx.h"
 #include "dect2/loraraw/loraraw_gen.h"
+#include "dect2/loraraw/loraraw_bw.h"
+#include "dect2/mesh/mesh_crypto.h"
 #include "dect2/mesh/mesh_gen.h"
 #include "dect2/mesh/mesh_proto.h"
 #include "dect2/mesh/mesh_rx.h"
@@ -420,7 +422,7 @@ std::string txFtxMessage(const TxRequest& r) {
     return {};
 }
 
-std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& m, const TxRequest& r, const SynthConfig& s, double rate) {
+std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& m, const TxRequest& r, const SynthConfig& s, double rate, std::string& err) {
     const std::string id = m.id ? m.id : "";
 
     if (m.stdMode == 27) {
@@ -852,31 +854,57 @@ std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& m, const TxReque
         if (!c.frames.empty()) return std::make_unique<WrapGen<LoraRawGenerator>>(std::make_unique<LoraRawGenerator>(c), rate);
     }
 
-    if (m.stdMode == 73 && !r.text.empty()) {
+    if (m.stdMode == 73) {
+        const bool hex = r.o("lora.payloadFormat", 0) > 0.5;
+        const bool implicit = r.o("lora.header", 0) > 0.5;
+        if (!hex && r.text.empty()) {
+            if (implicit) err = "Enter a payload to generate an implicit LoRa frame.";
+            return nullptr;
+        }
+
         LoraRawGenConfig c;
         c.rate = rate;
         c.dialOffsetHz = -loraRawTuning().tuneOffsetHz;
         c.snrDb = 99;
-        auto frames = loraRawTestSchedule(0x12);
-        if (!frames.empty()) {
-            frames.resize(1);
-            frames[0].payload.assign(r.text.begin(), r.text.end());
-            if (frames[0].payload.size() > 255) frames[0].payload.resize(255);
-            frames[0].cfoHz = 0;
-            // the LoRa settings (tx_params.h), the same keys as LoRa APRS's own settings
-            static const double kBw[] = {62500, 125000, 250000, 500000};
-            LoraRawGenFrame& f = frames[0];
-            f.p.sf = std::max(6, std::min(12, (int)std::lround(r.o("lora.sf", 7))));
-            f.p.bwHz = kBw[std::max(0, std::min(3, (int)std::lround(r.o("lora.bwIdx", 1))))];
-            f.p.cr = std::max(5, std::min(8, (int)std::lround(r.o("lora.cr", 5))));
-            f.p.preamble = std::max(6, std::min(65535, (int)std::lround(r.o("lora.preamble", 8))));
-            f.p.syncWord = (uint8_t)std::max(0, std::min(255, (int)std::lround(r.o("lora.sync", 0x12))));
-            f.p.crc = r.o("lora.crc", 1) > 0.5;
-            f.p.ldro = meshLoraLdro(f.p.sf, f.p.bwHz);
-            f.gapSec = std::max(0.1, r.o("lora.gapSec", 2));
+        LoraRawGenFrame f;
+        constexpr size_t maxPayloadBytes = 255;
+        if (hex) {
+            std::string digits;
+            for (unsigned char ch : r.text) if (!std::isspace(ch) && ch != ':') digits += (char)ch;
+            if (digits.empty()) err = "Enter at least one byte in HEX Payload.";
+            else if (digits.size() > maxPayloadBytes * 2) err = "LoRa HEX Payload must be at most 255 bytes.";
+            else if (!meshcrypto::hexDecode(digits, f.payload)) err = "LoRa HEX Payload needs complete pairs of hex digits (0-9, A-F).";
+            if (!err.empty()) return nullptr;
+        } else {
+            f.payload.assign(r.text.begin(), r.text.begin() + std::min(r.text.size(), maxPayloadBytes));
         }
-        c.loop = true;
-        c.frames = std::move(frames);
+
+        // The common LoRa keys also serve LoRa APRS's own settings.
+        const int bwIndex = std::clamp((int)std::lround(r.o("lora.bwIdx", 1)), 0, (int)kLoraRawBandwidths.size() - 1);
+        f.p.sf = std::clamp((int)std::lround(r.o("lora.sf", 7)), 5, 12);
+        f.p.bwHz = kLoraRawBandwidths[(size_t)bwIndex].hz;
+        f.p.cr = std::max(5, std::min(8, (int)std::lround(r.o("lora.cr", 5))));
+        f.p.preamble = std::max(6, std::min(65535, (int)std::lround(r.o("lora.preamble", 8))));
+        if (r.o("lora.syncMode", 0) > 0.5) {
+            const int maxBin = (1 << f.p.sf) - 1;
+            const double bin1 = std::round(r.o("lora.syncBin1", 8));
+            const double bin2 = std::round(r.o("lora.syncBin2", 16));
+            if (!(bin1 >= 0 && bin1 <= maxBin && bin2 >= 0 && bin2 <= maxBin)) {
+                err = "LoRa sync bins must be in 0-" + std::to_string(maxBin) + " for SF" + std::to_string(f.p.sf);
+                return nullptr;
+            }
+            f.p.syncBins[0] = (int)bin1;
+            f.p.syncBins[1] = (int)bin2;
+        } else {
+            f.p.syncWord = (uint8_t)std::clamp((int)std::lround(r.o("lora.sync", 0x12)), 0, 255);
+        }
+        f.p.crc = r.o("lora.crc", 1) > 0.5;
+        f.p.implicitHdr = implicit;
+        if (implicit) f.p.implicitLen = (int)f.payload.size();
+        const double ldro = r.o("lora.ldro", -1);
+        f.p.ldro = ldro < 0 ? meshLoraLdro(f.p.sf, f.p.bwHz) : ldro > 0.5;
+        f.gapSec = std::max(0.1, r.o("lora.gapSec", 2));
+        c.frames.push_back(std::move(f));
         return std::make_unique<WrapGen<LoraRawGenerator>>(std::make_unique<LoraRawGenerator>(c), rate);
     }
 

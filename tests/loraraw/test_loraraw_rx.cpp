@@ -7,6 +7,7 @@
 #include "dect2/loraraw/loraraw_gen.h"
 #include "dect2/loraraw/loraraw_rx.h"
 #include "dect2/loraraw/loraraw_tel.h"
+#include "dect2/tx/tx_params.h"
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -229,6 +230,78 @@ int main(int argc, char** argv) {
         const LoraRawTelemetry manual = run(c, s, scheduleSec(c.frames) + 0.2);
         CHECK(manual.log.size() == 1 && manual.log[0].sf == 5 && manual.log[0].crcOk &&
               manual.log[0].payload == c.frames[0].payload, "Manual SF5 gave %zu frames", manual.log.size());
+    }
+    {   // Feed the configured TX generator into LoRa (raw), without a radio.
+        const TxModeSpec* mode = txModeById("loraraw");
+        CHECK(mode, "LoRa (raw) TX mode is registered");
+        if (!mode) return 1;
+        const auto& rows = txParams(*mode, {});
+        const std::string payload = "LoRa IQ loopback";
+        const std::vector<uint8_t> textBytes(payload.begin(), payload.end());
+        const std::vector<uint8_t> hexBytes{0x2C, 0x17, 0xE2, 0x43, 0x00, 0xFF, 0x80, 0x41};
+        struct Case { int sf, bin1, bin2, bwIndex, ldroChoice; bool hex, implicit; };
+        std::vector<Case> cases{{5, 8, 4, 3, 1, false, false}, {11, 40, 36, 3, 1, false, false},
+                                {11, 40, 36, 1, 2, false, false}, {11, 40, 36, 3, 1, true, false}};
+        for (size_t i = 4; i < kLoraRawBandwidths.size(); ++i) cases.push_back({7, 40, 36, (int)i, 1, true, true});
+        for (const auto& c : cases) {
+            const auto& bw = kLoraRawBandwidths[(size_t)c.bwIndex];
+            TxRequest request;
+            request.modeId = mode->id;
+            request.text = c.hex ? "2C 17:e243\r\n00 Ff\t8041" : payload;
+            txParamsApplyNumbers(rows, {{"lora.sf", c.sf}, {"lora.bwIdx", c.bwIndex}, {"lora.syncMode", 1},
+                                        {"lora.syncBin1", c.bin1}, {"lora.syncBin2", c.bin2}, {"lora.ldro", c.ldroChoice},
+                                        {"lora.payloadFormat", c.hex ? 1.0 : 0.0}, {"lora.header", c.implicit ? 1.0 : 0.0},
+                                        {"lora.cr", c.implicit ? 1.0 : 0.0}}, request);
+            std::string err;
+            auto tx = makeTxGenerator(*mode, request, 2e6, err);
+            CHECK(tx, "LoRa (raw) TX setup: %s", err.c_str());
+            if (!tx) continue;
+            LoraRawReceiver rx;
+            rx.configure(tx->sampleRate());
+            LoraRawSettings s;
+            s.autoSf = false; s.sf = c.sf; s.autoBw = false; s.bwKhz = bw.setting;
+            s.sync = kLrAutoSync; s.ldro = c.ldroChoice == 1 ? 1 : 0;
+            s.implicit = c.implicit; s.length = (int)hexBytes.size(); s.cr = c.implicit ? 6 : 5;
+            s.offsetHz = -txModeTuneOffsetHz(*mode);
+            rx.setSettings(s);
+            std::vector<cf32> iq(16384);
+            for (size_t done = 0; done < (size_t)(0.9 * tx->sampleRate()); done += iq.size()) {
+                tx->generate(iq.data(), iq.size());
+                rx.feed(iq.data(), iq.size());
+            }
+            LoraRawTelemetry t;
+            CHECK(rx.telemetry(t, 0) && t.log.size() == 1 && t.perBw[bw.counter] == 1,
+                  "TX to RX SF%d / %s gave %zu frames and %llu CRC-valid frames", c.sf, bw.label, t.log.size(),
+                  (unsigned long long)t.perBw[bw.counter]);
+            if (!t.log.empty()) {
+                const LrFrame& frame = t.log.front();
+                CHECK(frame.sf == c.sf && frame.bwHz == bw.hz && frame.implicit == c.implicit && frame.cr == s.cr &&
+                      frame.hasCrc && frame.crcOk && frame.payload == (c.hex ? hexBytes : textBytes) &&
+                      frame.syncBin1 == c.bin1 && frame.syncBin2 == c.bin2, "TX to RX SF%d / %s: sync bins %d / %d, CRC %d",
+                      c.sf, bw.label, frame.syncBin1, frame.syncBin2, frame.crcOk);
+            }
+            request.opt["lora.syncBin2"] = 1 << c.sf;
+            CHECK(!makeTxGenerator(*mode, request, 2e6, err) && err.find("sync bins") != std::string::npos,
+                  "TX rejected an out-of-range SF%d sync bin: %s", c.sf, err.c_str());
+        }
+        TxRequest hex;
+        hex.modeId = mode->id;
+        txParamsApplyNumbers(rows, {{"lora.payloadFormat", 1}}, hex);
+        const std::string oversize(512, '0');
+        for (const char* input : {"", " \t", "0", "00 G1", oversize.c_str()}) {
+            hex.text = input;
+            std::string err;
+            CHECK(!makeTxGenerator(*mode, hex, 2e6, err) && err.find("HEX Payload") != std::string::npos,
+                  "invalid HEX Payload of %zu characters: %s", hex.text.size(), err.c_str());
+        }
+        hex.text = std::string(510, '0');
+        std::string err;
+        CHECK(makeTxGenerator(*mode, hex, 2e6, err), "255-byte HEX Payload: %s", err.c_str());
+        TxRequest implicit;
+        implicit.modeId = mode->id;
+        txParamsApplyNumbers(rows, {{"lora.header", 1}}, implicit);
+        CHECK(!makeTxGenerator(*mode, implicit, 2e6, err) && err.find("implicit LoRa") != std::string::npos,
+              "empty implicit LoRa payload must not use the explicit demo");
     }
     {   // noise alone: nothing
         LoraRawGenConfig c;

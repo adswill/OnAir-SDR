@@ -4,6 +4,7 @@
 // LoRa (raw) monitor telemetry, shared by the receiver and the UI.
 // The first members are copied into RxTelemetry (history plot, top bar): keep them and their meaning.
 #pragma once
+#include "loraraw_bw.h"
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -20,7 +21,7 @@ struct LoraRawSettings {
     bool autoSf = true;            // search the configured SF range
     int sf = 7;                    // 5..12 when not auto
     bool autoBw = true;            // search 125, 250 and 500 kHz
-    int bwKhz = 125;               // 125, 250 or 500 (also 62 for 62.5 kHz)
+    int bwKhz = 125;               // manual bandwidth setting in kHz
     int cr = 5;                    // implicit header only: 5..8 for 4/5..4/8 (explicit frames carry their own)
     bool crc = true;               // implicit header only: a payload CRC follows
     bool implicit = false;         // implicit header: length, rate and CRC are not sent, the settings above and the length below apply
@@ -77,7 +78,7 @@ struct LoraRawTelemetry {
     LoraRawSettings cfg;
     uint64_t preambles = 0, headerBad = 0;
     uint64_t perSf[13] = {};       // good frames by spreading factor
-    uint64_t perBw[3] = {};        // by 125, 250, 500 kHz
+    uint64_t perBw[kLoraRawBandwidths.size()] = {}; // good frames by bandwidth counter
     std::vector<LrDecoderInfo> decoders;
     std::vector<LrFrame> log;      // newest first, at most kLrLogMax
 };
@@ -88,7 +89,7 @@ inline std::string loraRawSummary(const LoraRawTelemetry& t) {
         size_t n = 0;
         for (const auto& d : t.decoders) if (d.inBand) n++;
         if (t.cfg.autoSf || t.cfg.autoBw) snprintf(b, sizeof b, "searching %zu LoRa settings", n);
-        else snprintf(b, sizeof b, "listening SF%d %d kHz", t.cfg.sf, t.cfg.bwKhz);
+        else snprintf(b, sizeof b, "listening SF%d %s", t.cfg.sf, loraRawBandwidth(t.cfg.bwKhz).label);
         return b;
     }
     snprintf(b, sizeof b, "%llu frames, %llu CRC errors", (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad);

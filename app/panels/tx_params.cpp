@@ -147,6 +147,7 @@ void paramsApply(const TxUi& s, TxRequest& r) {
     const TxParamCtx c = paramCtx(s, *m);
     const auto& rows = txParams(*m, c);
     txParamsApplyNumbers(rows, s.pv, r);
+    if (m->stdMode == 73 && r.o("lora.payloadFormat", 0) > 0.5) r.text = s.loraHex;
     txParamsSanitize(*m, c, r);
 }
 
@@ -157,12 +158,13 @@ bool paramRow(TxUi& s, const PDef& d, bool running) {
     (void)running;
     const float labW = std::max(140.f * gUi, ImGui::GetContentRegionAvail().x * 0.38f);
     const bool isText = d.type == TxPType::Text || d.type == TxPType::File;
+    const bool loraHex = d.field == TxPField::LoraHex;
     double& v = s.pv[d.key];
     size_t cap = 0;
     char* buf = isText ? textBuf(s, d.field, cap) : nullptr;
-    if (isText && !buf) return false;
+    if (isText && !buf && !loraHex) return false;
     ImGui::AlignTextToFramePadding();
-    const bool changed0 = isText ? buf[0] != 0 : std::fabs(v - d.def) > 1e-9;
+    const bool changed0 = loraHex ? !s.loraHex.empty() : isText ? buf[0] != 0 : std::fabs(v - d.def) > 1e-9;
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(changed0 ? ImGuiCol_Text : ImGuiCol_TextDisabled));
     ImGui::TextUnformatted(tr(d.label));
     ImGui::PopStyleColor();
@@ -170,6 +172,7 @@ bool paramRow(TxUi& s, const PDef& d, bool running) {
         char def[96] = "";
         if (d.type == TxPType::Choice) snprintf(def, sizeof def, "%s", tr(d.choices[(size_t)std::max(0.0, std::min(d.hi, d.def))]));
         else if (d.type == TxPType::Bool) snprintf(def, sizeof def, "%s", d.def > 0.5 ? tr("on") : tr("off"));
+        else if (loraHex) snprintf(def, sizeof def, "%s", tr("empty"));
         else if (isText) snprintf(def, sizeof def, "%s", tr("empty: the mode's demo content"));
         else snprintf(def, sizeof def, fmtOf(d).c_str(), d.def);
         ImGui::BeginTooltip();
@@ -182,6 +185,19 @@ bool paramRow(TxUi& s, const PDef& d, bool running) {
     ImGui::SameLine(labW);
     ImGui::PushID(d.key);
     bool ch = false;
+    if (loraHex) {
+        auto resize = [](ImGuiInputTextCallbackData* data) {
+            auto& text = *static_cast<std::string*>(data->UserData);
+            text.resize((size_t)data->BufTextLen);
+            data->Buf = text.data();
+            return 0;
+        };
+        ch = ImGui::InputTextMultiline("##t", s.loraHex.data(), s.loraHex.capacity() + 1, ImVec2(-1, ImGui::GetTextLineHeight() * 3),
+                                      ImGuiInputTextFlags_CallbackResize, resize, &s.loraHex);
+        if (ch) saveStr("tx.loraHex", s.loraHex.c_str());
+        ImGui::PopID();
+        return ch;
+    }
     if (isText) {
         const bool isFile = d.type == TxPType::File;
         ImGui::SetNextItemWidth(isFile ? std::max(80.f * gUi, ImGui::GetContentRegionAvail().x - 80 * gUi) : -1);

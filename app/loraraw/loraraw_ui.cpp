@@ -30,8 +30,6 @@ const Preset kPresets[] = {
     {"433 ISM (433.175)", 433.175}, {"433 ISM (433.920)", 433.92}, {"433 ISM (434.000)", 434.0},
 };
 const char* const kCr[] = {"4/5", "4/6", "4/7", "4/8"};
-const char* const kBwName[] = {"62.5 kHz", "125 kHz", "250 kHz", "500 kHz"};
-const int kBwKhz[] = {62, 125, 250, 500};
 constexpr int kSyncWords[] = {0x12, 0x34, 0x2B, -1};
 const char* const kSyncWordNames[] = {"0x12 Private", "0x34 LoRaWAN", "0x2B Meshtastic", "Any of these"};
 
@@ -107,7 +105,7 @@ std::string settingText(const dect2::LoraRawSettings& c) {
     char sf[24], bw[24], sync[24];
     if (c.autoSf) snprintf(sf, sizeof sf, "SF%d-%d (auto)", c.autoSfMin, c.autoSfMax);
     else snprintf(sf, sizeof sf, "SF%d", c.sf);
-    if (c.autoBw) snprintf(bw, sizeof bw, "125/250/500 kHz (auto)"); else snprintf(bw, sizeof bw, "%s", c.bwKhz == 62 ? "62.5 kHz" : (std::to_string(c.bwKhz) + " kHz").c_str());
+    snprintf(bw, sizeof bw, "%s", c.autoBw ? "125/250/500 kHz (auto)" : dect2::loraRawBandwidth(c.bwKhz).label);
     if (c.sync == dect2::kLrDirectSync) snprintf(sync, sizeof sync, "bins %d, %d", c.syncBin1, c.syncBin2);
     else if (c.sync == dect2::kLrAutoSync) snprintf(sync, sizeof sync, "auto detect");
     else if (c.sync < 0) snprintf(sync, sizeof sync, "any of 0x12 0x34 0x2B");
@@ -144,7 +142,7 @@ void framesView(App& a) {
         for (size_t i : rows) {
             const auto& r = log[i];
             char b[900];
-            snprintf(b, sizeof b, "%s\tSF%d\t%.0f kHz\t4/%d\t%d\t%s\t%.1f\t%.1f\t%+.2f\t%s\t%s\n", clock(r.wallTime).c_str(), r.sf, r.bwHz / 1e3, r.cr, r.len,
+            snprintf(b, sizeof b, "%s\tSF%d\t%.5g kHz\t4/%d\t%d\t%s\t%.1f\t%.1f\t%+.2f\t%s\t%s\n", clock(r.wallTime).c_str(), r.sf, r.bwHz / 1e3, r.cr, r.len,
                      !r.hasCrc ? "none" : r.crcOk ? "ok" : "bad", r.snrDb, r.levelDb, r.cfoHz / 1e3, r.hex.c_str(), r.ascii.c_str());
             txt += b;
         }
@@ -161,7 +159,7 @@ void framesView(App& a) {
     for (size_t i : rows) {
         const auto& r = log[i];
         x.add({dect2::timefmt::format(r.wallTime, dect2::timefmt::Zone::Utc, dect2::timefmt::Style::DateClock, false), std::to_string(r.sf),
-               resexp::num(r.bwHz / 1e3, 1), std::to_string(r.cr), std::to_string(r.len), !r.hasCrc ? "none" : r.crcOk ? "ok" : "bad",
+               resexp::num(r.bwHz / 1e3, 2), std::to_string(r.cr), std::to_string(r.len), !r.hasCrc ? "none" : r.crcOk ? "ok" : "bad",
                resexp::num(r.snrDb, 2), resexp::num(r.levelDb, 1), resexp::num(r.cfoHz / 1e3, 2), r.hex, r.ascii},
               (double)r.wallTime);
     }
@@ -189,7 +187,7 @@ void framesView(App& a) {
             ImGui::SameLine(0, 0);
             ImGui::TextUnformatted(clock(r.wallTime).c_str());
             ImGui::TableNextColumn(); ImGui::Text("%d", r.sf);
-            ImGui::TableNextColumn(); ImGui::Text("%.1f", r.bwHz / 1e3);
+            ImGui::TableNextColumn(); ImGui::Text("%.2f", r.bwHz / 1e3);
             ImGui::TableNextColumn(); ImGui::Text("4/%d", r.cr);
             ImGui::TableNextColumn(); ImGui::Text("%d", r.len);
             ImGui::TableNextColumn();
@@ -224,7 +222,7 @@ void decodersView(App& a) {
     for (const auto& d : t.decoders) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn(); ImGui::Text("%d", d.sf);
-        ImGui::TableNextColumn(); ImGui::Text("%.1f kHz", d.bwHz / 1e3);
+        ImGui::TableNextColumn(); ImGui::Text("%.2f kHz", d.bwHz / 1e3);
         ImGui::TableNextColumn();
         if (d.sync == dect2::kLrDirectSync) ImGui::Text("%d, %d", t.cfg.syncBin1, t.cfg.syncBin2);
         else if (d.sync == dect2::kLrAutoSync) ImGui::TextUnformatted("Auto detect");
@@ -267,10 +265,11 @@ void settings(App& a, bool& retune) {
     if (!S.cfg.autoBw) {
         ImGui::SameLine(0, 5 * gUi);
         ImGui::SetNextItemWidth(std::min(95 * gUi, ImGui::GetContentRegionAvail().x));
-        int cur = 1;
-        for (int i = 0; i < 4; i++) if (kBwKhz[i] == S.cfg.bwKhz) cur = i;
-        if (ImGui::BeginCombo("##lrbwv", kBwName[cur])) {
-            for (int i = 0; i < 4; i++) if (ImGui::Selectable(kBwName[i], i == cur)) { S.cfg.bwKhz = kBwKhz[i]; ch = true; }
+        const auto& current = dect2::loraRawBandwidth(S.cfg.bwKhz);
+        if (ImGui::BeginCombo("##lrbwv", current.label)) {
+            for (const auto& bw : dect2::kLoraRawBandwidths) {
+                if (ImGui::Selectable(bw.label, bw.setting == current.setting)) { S.cfg.bwKhz = bw.setting; ch = true; }
+            }
             ImGui::EndCombo();
         }
     }
@@ -418,7 +417,7 @@ void tab(App& a) {
         }
         ImGui::PopID(); ImGui::Spacing();
         ImGui::PushTextWrapPos(0);
-        ImGui::TextDisabled("Auto BW searches 125, 250 and 500 kHz within the captured band. Each SF and bandwidth combination runs a demodulator. "
+        ImGui::TextDisabled("Auto BW searches 125, 250 and 500 kHz within the captured band. Turn it off to select a narrower bandwidth. "
                             "An explicit header carries the coding rate, length and CRC flag; an implicit header carries nothing, "
                             "so set them to what the link uses. Transmitters start at slightly different frequencies: the carrier offset of every frame is shown.");
         ImGui::PopTextWrapPos(); }
@@ -438,7 +437,7 @@ void list(App& a) {
         ImGui::PushFont(a.mono, 0);
         ImGui::TextColored(bad ? ImVec4(0.95f, 0.45f, 0.35f, 1) : (t.timeSec - r.sec < 3 ? pal::okGreen() : ImGui::GetStyleColorVec4(ImGuiCol_Text)), "%s", r.ascii.empty() ? "-" : r.ascii.c_str());
         ImGui::PopFont();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%d bytes, SF%d %.0f kHz 4/%d%s", r.hex.c_str(), r.len, r.sf, r.bwHz / 1e3, r.cr, bad ? ", CRC error" : "");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%d bytes, SF%d %.2f kHz 4/%d%s", r.hex.c_str(), r.len, r.sf, r.bwHz / 1e3, r.cr, bad ? ", CRC error" : "");
         ImGui::TableNextColumn(); ImGui::TextDisabled("%d", r.sf);
         ImGui::TableNextColumn(); ImGui::TextDisabled("%.0f", r.snrDb);
     }
@@ -456,7 +455,13 @@ void receiver(App& a) {
     std::string sf;
     for (int i = 5; i <= 12; i++) if (t.perSf[i]) { char b[32]; snprintf(b, sizeof b, "%sSF%d: %llu", sf.empty() ? "" : ", ", i, (unsigned long long)t.perSf[i]); sf += b; }
     kvRow(a, "by SF", "%s", sf.empty() ? "-" : sf.c_str());
-    kvRow(a, "by bandwidth", "125 kHz %llu, 250 kHz %llu, 500 kHz %llu", (unsigned long long)t.perBw[0], (unsigned long long)t.perBw[1], (unsigned long long)t.perBw[2]);
+    std::string byBw;
+    for (const auto& bw : dect2::kLoraRawBandwidths) {
+        if (!t.perBw[bw.counter]) continue;
+        if (!byBw.empty()) byBw += ", ";
+        byBw += std::string(bw.label) + " " + std::to_string(t.perBw[bw.counter]);
+    }
+    kvRow(a, "by bandwidth", "%s", byBw.empty() ? "-" : byBw.c_str());
     size_t n = 0;
     for (const auto& d : t.decoders) if (d.inBand) n++;
     kvRow(a, "demodulators", "%zu running (%zu listed)", n, t.decoders.size());

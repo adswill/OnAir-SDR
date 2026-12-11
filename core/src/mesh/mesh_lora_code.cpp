@@ -353,7 +353,9 @@ void TxFrame::render(cf32* out, size_t n, double t0, double rate) const {
     const double sfdEnd = (P + 4.25) * N;
     const double dataStart = sfdEnd + sfdExtraSymbols(p.sf) * N;
     const double total = dataStart + (double)data.size() * N;
-    const int sw1 = syncSymbol(p.syncWord, 0, p.sf), sw2 = syncSymbol(p.syncWord, 1, p.sf);
+    const bool directSync = p.syncBins[0] >= 0 && p.syncBins[0] < N && p.syncBins[1] >= 0 && p.syncBins[1] < N;
+    const int sw1 = directSync ? p.syncBins[0] : syncSymbol(p.syncWord, 0, p.sf);
+    const int sw2 = directSync ? p.syncBins[1] : syncSymbol(p.syncWord, 1, p.sf);
     // the first sample inside the frame
     size_t k0 = 0;
     if (t0 < startSec) {

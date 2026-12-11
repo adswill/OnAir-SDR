@@ -26,7 +26,7 @@ LoraRawSettings sanitize(LoraRawSettings s) {
     s.sf = std::max(5, std::min(12, s.sf));
     s.autoSfMin = std::clamp(s.autoSfMin, 5, 12);
     s.autoSfMax = std::clamp(s.autoSfMax, s.autoSfMin, 12);
-    s.bwKhz = s.bwKhz <= 62 ? 62 : s.bwKhz <= 125 ? 125 : s.bwKhz <= 250 ? 250 : 500;
+    s.bwKhz = loraRawBandwidth(s.bwKhz).setting;
     s.cr = std::max(5, std::min(8, s.cr));
     s.length = std::max(1, std::min(255, s.length));
     if (s.sync != kLrDirectSync && s.sync != kLrAutoSync) s.sync = std::clamp(s.sync, -1, 255);
@@ -44,7 +44,6 @@ std::string textOf(const std::vector<uint8_t>& p) {
     for (size_t i = 0; i < p.size() && i < 255; i++) s += (p[i] >= 32 && p[i] < 127) ? (char)p[i] : '.';
     return s;
 }
-int bwIndex(double bw) { return bw < 190e3 ? 0 : bw < 400e3 ? 1 : 2; }
 
 // Saved result files from before the measured bins were added have this field signature.
 struct LegacyLrFrame {
@@ -142,7 +141,7 @@ struct LoraRawReceiver::Impl {
         if (rate <= 0) return;
         std::vector<double> bws;
         if (cfg.autoBw) bws = {125e3, 250e3, 500e3};
-        else bws = {cfg.bwKhz == 62 ? 62500.0 : cfg.bwKhz * 1e3};
+        else bws = {loraRawBandwidth(cfg.bwKhz).hz};
         std::vector<int> sfs;
         if (cfg.autoSf) for (int s = cfg.autoSfMin; s <= cfg.autoSfMax; s++) sfs.push_back(s);
         else sfs = {cfg.sf};
@@ -200,7 +199,7 @@ struct LoraRawReceiver::Impl {
                 c->decs.push_back(std::move(dc));
             }
             char b[64];
-            snprintf(b, sizeof b, "%s%.0f kHz%s", listed.empty() ? "" : ", ", bw / 1e3, inBand ? "" : " (outside the captured band)");
+            snprintf(b, sizeof b, "%s%.5g kHz%s", listed.empty() ? "" : ", ", bw / 1e3, inBand ? "" : " (outside the captured band)");
             listed += b;
         }
         const std::string sfText = cfg.autoSf ? "SF" + std::to_string(cfg.autoSfMin) + " - SF" + std::to_string(cfg.autoSfMax) : "SF" + std::to_string(cfg.sf);
@@ -237,7 +236,9 @@ struct LoraRawReceiver::Impl {
             }
             tel.cfoHz = f.cfoHz; tel.snrDb = (float)f.snrDb;
             if (p.sf >= 5 && p.sf <= 12) tel.perSf[p.sf]++;
-            tel.perBw[bwIndex(p.bwHz)]++;
+            for (const auto& bw : kLoraRawBandwidths) {
+                if (p.bwHz == bw.hz) { tel.perBw[bw.counter]++; break; }
+            }
         } else tel.blocksBad++;
         tel.log.insert(tel.log.begin(), std::move(r));
         if (tel.log.size() > kLrLogMax) tel.log.pop_back();

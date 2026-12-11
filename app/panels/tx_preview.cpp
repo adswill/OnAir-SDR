@@ -23,8 +23,9 @@ double gWantSince = 0;
 // the settings that change the signal, as one string (a change starts a new preview)
 std::string keyOf(const TxRequest& r, double rate) {
     char b[256];
-    snprintf(b, sizeof b, "%s|%.0f|%.2f|%s|%s|%s|%s|%s|%s|%s|%s|%s|", r.modeId.c_str(), rate, r.bandwidthMhz, r.callsign.c_str(), r.grid.c_str(), r.text.c_str(), r.dest.c_str(), r.path.c_str(), r.file.c_str(), r.name.c_str(), r.provider.c_str(), r.network.c_str());
+    snprintf(b, sizeof b, "%s|%.0f|%.2f|%s|%s|%s|%s|%s|%s|%s|%s|", r.modeId.c_str(), rate, r.bandwidthMhz, r.callsign.c_str(), r.grid.c_str(), r.dest.c_str(), r.path.c_str(), r.file.c_str(), r.name.c_str(), r.provider.c_str(), r.network.c_str());
     std::string k = b;
+    k += std::to_string(r.text.size()) + ":" + r.text + "|";
     for (const auto& sv : r.services) k += sv + ",";
     snprintf(b, sizeof b, "|%d %d %d %d %d %d %d %d %u %.1f %.4f %.4f %d %.0f %.0f %d %d %d %d %d %d %d", r.kind, r.baudIdx, r.shiftIdx, r.variant, r.wpm, r.dbm, r.function, r.serviceId, r.address, r.toneHz, r.lat, r.lon, (int)r.reverse,
              r.deviationHz, r.preemphUs, r.rdsPi, r.slot, r.colorCode, r.talkgroup, (int)r.analogVoice, r.audioSrc, r.videoSrc);
