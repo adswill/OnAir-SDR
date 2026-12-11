@@ -8088,7 +8088,7 @@ Read positions and fields	读取位置和字段
 Read the legal notice	阅读法律声明
 Read the source first	先读源代码
 Read the waterfall	看瀑布图
-Reads OnAir SDR memories (JSON or CSV), SDR++ Frequency Manager, SDR# frequency lists, CHIRP CSV, plain frequency CSV files or 'frequency,name' lines. You see what is new and what you have already before anything is added.	读取 OnAir SDR 存储（JSON 或 CSV）、SDR++ Frequency Manager、SDR# 频率列表、CHIRP CSV、纯频率 CSV 文件或「frequency,name」行。添加任何东西之前你会先看到哪些是新的、哪些已有。
+Reads OnAir SDR memories (JSON or CSV), SDR++ Frequency / Bookmarks Manager, SDR# frequency lists, CHIRP CSV, plain frequency CSV files or 'frequency,name' lines. SDR++ notes and geoinfo are added to memory Notes. You see what is new and what you have already before anything is added.	读取 OnAir SDR 存储（JSON 或 CSV）、SDR++ 频率/书签管理器、SDR# 频率列表、CHIRP CSV、纯频率 CSV 文件或“频率,名称”行。SDR++ 的备注和地理信息会添加到存储的备注中。添加之前，你会看到哪些是新的、哪些已经有了。
 Reads a CSV: the RadioReference talkgroup export (Decimal, Alpha Tag, Description, Tag), or this list's own export. Names for the same number are replaced.	读取 CSV：RadioReference 通话组导出（Decimal、Alpha Tag、Description、Tag），或本列表自己的导出。相同号码的名称会被替换。
 Reads every station inside the capture at the same time, without tuning. A wider capture covers more of the band.	同时读取捕获内的每个电台，无需调谐。捕获越宽，覆盖频段越多。
 Reads the rate, format and centre from the SigMF / BLUE / WAV header, else from the file name (for example 100.5MHz_2Msps).	从 SigMF / BLUE / WAV 头部读取速率、格式和中心，否则从文件名读取（例如 100.5MHz_2Msps）。
