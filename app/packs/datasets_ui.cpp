@@ -412,6 +412,8 @@ void datasetsWindow(App& a) {
     if (!a.datasetsOpen) return;
     firstWindowSize(1100 * gUi, 620 * gUi);
     if (!ImGui::Begin(trw("Datasets"), &a.datasetsOpen)) { ImGui::End(); return; }
+    bandPlanPicker(a);   // #895: the band plan of the whole receiver (spectrum names, band edges, TV channels), not only in the TV scan tab
+    ImGui::Separator();
     body();
     ImGui::End();
 }

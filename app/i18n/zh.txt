@@ -12819,3 +12819,9 @@ Keep the radio when changing mode	切换模式时保持电台
 Changing mode keeps the radio you chose; My station does not pick another one for the new mode (the arrow beside Modes has the same checkbox).	切换模式时保持你选的电台；“我的电台”不会为新模式另选一台（“模式”旁边的箭头里有同样的复选框）。
 Delete clips shorter than N seconds (0 = keep all)	删除短于 N 秒的片段（0 = 全部保留）
 Applies to every voice mode. Starred clips are exempt from all the limits.	适用于所有语音模式。加星标的片段不受任何限制。
+Band plan files read again.	已重新读取频段规划文件。
+Band plan file not used: 	未使用的频段规划文件：
+Edit file	编辑文件
+my copy	我的副本
+Opened %s. Save it and OnAir uses the change within two seconds.	已打开 %s。保存后，OnAir 会在两秒内使用更改。
+Opens the plan's file in your text editor (a built-in plan is copied to one of your own first). When you save it, OnAir reads it again and the spectrum names, band edges and channels follow. The plan files are kept in the bandplans folder of your settings and are read at every start.	在文本编辑器中打开该规划的文件（内置规划会先复制为你自己的规划）。保存后，OnAir 会重新读取，频谱上的名称、频段边界和信道随之更新。规划文件保存在设置文件夹的 bandplans 文件夹中，每次启动时都会读取。

@@ -301,6 +301,7 @@ static void floatingWindows(App& a, ImVec2 disp) {
     integrationsWindow(a);
     txTick(a);
     autodetTick(a);
+    bandPlanTick(a);
     shareTick(a);
     midiTick(a);
     remoteApiTick(a);

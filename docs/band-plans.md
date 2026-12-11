@@ -65,6 +65,13 @@ To check or update:
 3. If rows do not fit, change the `fm-br`, `mw-r2` or `tv-br` template in `data/bandplans/builtin.json`, update the dates in this section and run `test_bandplan`.
 4. For the amateur bands, compare Tabela I of the current Ato (Anatel, Legislação, Atos de Requisitos Técnicos de Gestão do Espectro) with the `ham-br` template. A newer Ato replaces 926/2024 when the PDFF cites it for the amateur service.
 
+## Your own plan as a file you edit
+
+The band plan picker is in Tools > Datasets and on the TV scan tab. **Edit file** opens the active plan's JSON file in your text editor; a
+built-in plan is first copied to one of your own ("... (my copy)") and chosen. Your plans are the files `user-*.json` in the `bandplans`
+folder of the settings folder. OnAir reads them at every start, and again within two seconds when one is saved, added or removed, so the
+spectrum names, the band edges and the channels follow at once. A file with a mistake is left out and the message says where.
+
 ## Import and export
 
 In the Scan tab: **Import...** reads a CSV or JSON file, checks it, and keeps it in your settings folder (`bandplans/user-<name>.json`, written atomically). A plan with the same name is replaced. **Export...** saves the selected plan (JSON, or CSV when the name ends in `.csv`); a built-in plan exported this way is the easiest start for your own. **Delete** removes one of your plans (asks twice); the built-in ones cannot be deleted. A file with a mistake changes nothing; the message names the line or band and the field.

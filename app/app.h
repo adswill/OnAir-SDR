@@ -1598,6 +1598,7 @@ bool dabChannelCombo(App& a);
 // the channel list of the TV modes sets a.freqMhz; the scan ranges are the TV bands of the active plan for the mode (empty: use the built-in lists)
 struct TvRange { std::string label; double startMhz = 0, stopMhz = 0, stepMhz = 0, bwMhz = 0; };
 bool bandPlanPicker(App& a);
+void bandPlanTick(App& a);   // once a frame: user band plan files edited outside OnAir are read again (#895)
 bool bandPlanBoundsAt(const App& a, double hz, double& loMhz, double& hiMhz);
 std::string bandPlanActiveId(const App& a);   // the active plan's id ("none", or "" when nothing fits)
 std::vector<double> bandPlanChannels(const App& a, double loHz, double hiHz);   // the plan's channels of the current mode's bands in the range (whole-span priors)

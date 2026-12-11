@@ -113,3 +113,9 @@ Keep the radio when changing mode
 Changing mode keeps the radio you chose; My station does not pick another one for the new mode (the arrow beside Modes has the same checkbox).
 Delete clips shorter than N seconds (0 = keep all)
 Applies to every voice mode. Starred clips are exempt from all the limits.
+Band plan files read again.
+Band plan file not used: 
+Edit file
+my copy
+Opened %s. Save it and OnAir uses the change within two seconds.
+Opens the plan's file in your text editor (a built-in plan is copied to one of your own first). When you save it, OnAir reads it again and the spectrum names, band edges and channels follow. The plan files are kept in the bandplans folder of your settings and are read at every start.
