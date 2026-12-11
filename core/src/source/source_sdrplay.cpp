@@ -106,9 +106,12 @@ struct SdrplayApi {
     bool ensureOpen() {
         std::lock_guard<std::mutex> lk(mu);
         if (opened || !ok) return opened;
-        const sp::ErrT e = Open();
+        // #828: a service started a moment ago (or woken by the first client) may not answer at once: three tries, half a second apart
+        sp::ErrT e = Open();
+        for (int i = 0; i < 2 && e != sp::Success; i++) { std::this_thread::sleep_for(std::chrono::milliseconds(500)); e = Open(); }
         if (e != sp::Success) {
-            problem = "SDRplay API installed but its service is not running: start it, or reinstall the API";
+            // the API's own reason in the message (#828: "not running" was shown while the user had started it)
+            problem = "the SDRplay API service does not answer (" + err(e) + "): start or restart it, or reinstall the SDRplay API";   // "SDRplay API service": the fix-it entry
             if (!warnedService) fprintf(stderr, "SDRplay API found but its service is not running (sdrplay_api_Open: %s): start the \"SDRplay API\" service, or reinstall the SDRplay API from sdrplay.com\n", err(e).c_str());
             warnedService = true;
             fflush(stderr);
