@@ -19,6 +19,7 @@ constexpr size_t kMaxPacket = 1024;       // a datagram stays below this
 constexpr int kSenderTemplateId = 0x9993, kReceiverTemplateId = 0x9992;
 
 struct Receiver { std::string call, locator, software, antenna; };
+std::string softwareName();   // "OnAir SDR <version>", sent as decoderSoftware
 struct Spot {
     std::string call;         // the transmitting station
     std::string locator;      // its locator when the message has one ("" otherwise)
@@ -81,7 +82,8 @@ public:
     // what the decoders call (cheap when off). audioHz: offset from the dial; call: the sender's callsign (not the user's).
     // dialHz > 0: the dial frequency of the band the signal was heard on (multi-band / whole-span decoding: several bands at once);
     // 0: the radio's tuned frequency (setDialHz).
-    void spot(const char* mode, double audioHz, float snrDb, const std::string& call, const std::string& grid = std::string(), double dialHz = 0);
+    // startUnix: when the transmission began (the slot start of FT8 / FT4 / WSPR); 0 = now. PSK Reporter's flowStartSeconds (#890).
+    void spot(const char* mode, double audioHz, float snrDb, const std::string& call, const std::string& grid = std::string(), double dialHz = 0, int64_t startUnix = 0);
     // Tests: replace the UDP socket by a function that gets each datagram, and send what is pending right now.
     void setSenderForTest(std::function<bool(const uint8_t*, size_t)> f);
     void flushNowForTest(int64_t now);

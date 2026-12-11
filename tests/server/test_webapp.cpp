@@ -410,6 +410,13 @@ int main() {
         CHECK(countOf(texts, "\"type\":\"pong\",\"t\":7") == 1, "pong");
         r = lan.get("status");
         CHECK(has(r.body, "\"frequencyHz\":98700000"), "tune over the WebSocket: %s", r.body.c_str());
+        // #883: a demodulator button sends a tune message with a mode and no frequency; it must change the demodulator, not fail
+        ws.send("{\"type\":\"tune\",\"mode\":\"am\"}");
+        texts.clear(); bins.clear();
+        ws.collect(800, texts, bins);
+        CHECK(countOf(texts, "hz must be a number") == 0, "a mode button is not refused for its missing frequency");
+        r = lan.get("status");
+        CHECK(has(r.body, "\"demod\":\"am\"") && has(r.body, "\"frequencyHz\":98700000"), "the mode button set AM and kept the frequency: %s", r.body.c_str());
         ws.send("{\"type\":\"bye\"}");
         texts.clear(); bins.clear();
         ws.collect(500, texts, bins);

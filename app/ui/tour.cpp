@@ -202,15 +202,16 @@ void wizard(App& a, ImVec2 disp) {
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
         if (ImGui::Button(tr("Skip"), ImVec2(0, bh))) skip = true;
         ImGui::PopStyleColor();
+        if (!a.touchUi) { ImGui::SameLine(0, 4 * u); ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("Esc"); }   // #897: the key that skips, shown
     }
     hMeasured = ImGui::GetWindowHeight();
     ImGui::End();
 
-    if (!io.WantTextInput) {   // keyboard: Left / Right to move, Esc to close
+    if (!io.WantTextInput) {   // keyboard: Left / Right to move
         if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) && !first) goBack = true;
         if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) goNext = true;
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) skip = true;
     }
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) skip = true;   // Esc closes the tour even while a text field has the focus (#897: it could not be skipped)
     if (skip) { tourClose(a); return; }
     if (goBack) { const int n = tour::next(gAnchors, frame, a.wizStep, -1, T); if (n >= 0) wizEnter(a, n); }
     else if (goNext) { const int n = tour::next(gAnchors, frame, a.wizStep, +1, T); if (n >= 0) wizEnter(a, n); else tourClose(a, true); }

@@ -260,7 +260,8 @@
     const box = $("freqbox"); const old = $("freq");
     S.editingFreq = true;
     box.replaceChild(inp, old); inp.focus(); inp.select();
-    const done = (ok) => { S.editingFreq = false; box.replaceChild(old, inp); if (ok) { const hz = L.parseFreq(inp.value); if (isFinite(hz)) tune(hz, false); else toast("Type a frequency like 100.5, 145800k or 7074000", true); } };
+    let finished = false;   // Enter removes the field and some browsers then fire blur: finish once (#883)
+    const done = (ok) => { if (finished) return; finished = true; S.editingFreq = false; if (inp.parentNode === box) box.replaceChild(old, inp); if (ok) { const hz = L.parseFreq(inp.value); if (isFinite(hz)) tune(hz, false); else toast("Type a frequency like 100.5, 145800k or 7074000", true); } };
     inp.onkeydown = (ev) => { if (ev.key === "Enter") done(true); else if (ev.key === "Escape") done(false); };
     inp.onblur = () => done(false);
   };

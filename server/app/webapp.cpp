@@ -587,7 +587,19 @@ void WebApp::webSocket(onair_web::AppWs& ws) {
                 if (!sessions_.mayControl(w)) { ws.sendText(errMsg("forbidden", "watching only")); continue; }
                 std::string out;
                 int st = 200;
-                if (type == "tune") { std::map<std::string, JsonVal> b; if (numArg(j, "hz", v)) { b["hz"].kind = JsonVal::Num; b["hz"].num = v; } control("frequency", b, out, st, viewer); }
+                if (type == "tune") {
+                    // the demodulator bar sends {"type":"tune","mode":"am"} without a frequency (#883): the mode goes to the demodulator,
+                    // the frequency (when there is one) to the tuner
+                    std::string m;
+                    const bool hasMode = strArg(j, "mode", m), hasHz = numArg(j, "hz", v);
+                    if (hasMode) {
+                        // the server's demodulators: usb, lsb, nfm, am and auto (the mode's own, wide FM in FM broadcast); CW is heard on USB
+                        const std::string d = m == "cw" ? "usb" : m == "wfm" ? "auto" : m;
+                        std::map<std::string, JsonVal> b; b["demod"].kind = JsonVal::Str; b["demod"].str = d;
+                        control("demod", b, out, st, viewer);
+                    }
+                    if (hasHz || !hasMode) { std::map<std::string, JsonVal> b; if (hasHz) { b["hz"].kind = JsonVal::Num; b["hz"].num = v; } if (st == 200) control("frequency", b, out, st, viewer); }
+                }
                 else if (type == "gain") { std::map<std::string, JsonVal> b; if (numArg(j, "db", v)) { b["db"].kind = JsonVal::Num; b["db"].num = v; } control("gain", b, out, st, viewer); }
                 else {
                     std::string id;

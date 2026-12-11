@@ -13,6 +13,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <thread>
 
 using namespace dect2;
@@ -162,6 +163,26 @@ int main() {
         const int s = replay(p, info);
         printf("  wav       FM state %d (live %d)\n", s, live);
         CHECK(s == live, "the WAV plays like the live signal");
+    }
+
+    // RF64 (#899): the same WAV with the 64-bit header SDR# writes: "RF64", a ds64 chunk with the real sizes, 0xFFFFFFFF in the 32-bit fields
+    {
+        const std::string src = (dir / "rec_93.900MHz.wav").string(), p = (dir / "rf64_93.900MHz.wav").string();
+        std::ifstream in(src, std::ios::binary);
+        std::vector<char> all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const uint64_t dataLen = all.size() - 44;
+        std::ofstream o(p, std::ios::binary);
+        auto le64 = [&](uint64_t v) { for (int i = 0; i < 8; i++) { const char c = (char)(v >> (8 * i)); o.write(&c, 1); } };
+        put(o, "RF64", 4); le32(o, 0xFFFFFFFFu); put(o, "WAVE", 4);
+        put(o, "ds64", 4); le32(o, 28); le64(36 + 36 + dataLen); le64(dataLen); le64(dataLen / 4); le32(o, 0);
+        o.write(all.data() + 12, 24);   // the fmt chunk
+        put(o, "data", 4); le32(o, 0xFFFFFFFFu);
+        o.write(all.data() + 44, (std::streamsize)dataLen);
+        o.write("JUNKJUNK", 8);   // a trailing chunk the data must not run into
+        o.close();
+        IqFileInfo info; std::string err;
+        CHECK(probeIqFile(p, info, err), ("RF64 probe works: " + err).c_str());
+        CHECK(info.format == FileFormat::CI16 && std::abs(info.sampleRate - kRate) < 1 && info.offsetBytes == 80 && info.endBytes == 80 + dataLen, "RF64 format, rate, data offset and length");
     }
 
     // things that must fail with a message

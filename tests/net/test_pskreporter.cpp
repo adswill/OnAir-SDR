@@ -4,6 +4,7 @@
 // PSK Reporter: the IPFIX encoder (templates, record round trip, size limit), the batcher (dedupe, interval) and the validators.
 #include "dect2/net/map_guard.h"
 #include "dect2/net/pskreporter.h"
+#include "dect2/common/timecompat.h"
 #include <cstdio>
 #include <set>
 #include <string>
@@ -114,6 +115,16 @@ int main() {
         PskReporter::get().flushNowForTest(1700000400);
         Decoded d1;
         CHECK(sent.size() == 1 && decodePacket(sent[0].data(), sent[0].size(), d1) && d1.spots.size() == 1 && d1.spots[0].freqHz == 14075234 && d1.spots[0].snr == -3, "single band");
+        // #890: a WSPR spot carries the start of its slot, not the time it was decoded, and the name and version of the decoder
+        {
+            sent.clear();
+            const int64_t slot = (dect2::unixNow() / 120) * 120 - 120;   // the previous two-minute slot
+            PskReporter::get().spot("WSPR", 1500, -20.f, "K1JT", "FN20", 14095600, slot);
+            PskReporter::get().flushNowForTest(dect2::unixNow() + 600);
+            Decoded d2;
+            CHECK(sent.size() == 1 && decodePacket(sent[0].data(), sent[0].size(), d2) && d2.spots.size() == 1 && d2.spots[0].time == slot, "WSPR spot time is the slot start");
+            CHECK(d2.rx.software.rfind("OnAir SDR ", 0) == 0 && d2.rx.software.size() > 10, "decoderSoftware has the name and version: %s", d2.rx.software.c_str());
+        }
         dect2::mapguard::reset();
         PskReporter::get().setSenderForTest(nullptr);
         PskReporter::get().stop();

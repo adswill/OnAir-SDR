@@ -1535,7 +1535,7 @@ struct HfdigFtx::Impl {
                 for (auto it = tel.decodes.begin(); it != tel.decodes.end(); ++it)
                     if (it->early && it->mode == m && it->slotUtc == j.slotUtc && it->msg == d.msg) { tel.decodes.erase(it); wasEarly = true; break; }
                 tel.decodes.push_back(d);
-                if (!d.call.empty() && PskReporter::get().want()) PskReporter::get().spot(ftxModeName(m), d.hz, d.snrDb, d.call, d.grid, d.dialHz > 0 ? d.dialHz : 0.0);
+                if (!d.call.empty() && PskReporter::get().want()) PskReporter::get().spot(ftxModeName(m), d.hz, d.snrDb, d.call, d.grid, d.dialHz > 0 ? d.dialHz : 0.0, (int64_t)std::floor(j.slotUtc));   // the slot start (#890)
                 if (m == kWspr && !d.call.empty() && WsprNet::get().want())
                     WsprNet::get().spot(d.hz, d.snrDb, d.dt, d.call, d.grid, d.dbm, d.slotUtc, d.dialHz > 0 ? d.dialHz : 0.0);
                 if (!wasEarly) { tel.total++; tel.perMode[m]++; }
