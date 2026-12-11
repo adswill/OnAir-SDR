@@ -283,7 +283,7 @@ const char* xheEncoderGetUrl() { return "https://github.com/dtseto/exhale/releas
 
 double xhePresetKbps(int preset, int channels) { return (18.0 + 6.0 * preset) * (channels == 2 ? 2 : 1); }
 int xhePresetFor(double kbps, int channels) {
-    for (int p = 6; p >= 0; p--) if (xhePresetKbps(p, channels) * 1.15 <= kbps) return p;   // CVBR: 15 % for the loud passages
+    for (int p = 6; p >= 0; p--) if (xhePresetKbps(p, channels) * 1.05 <= kbps) return p;   // CVBR: 5 % margin; the transmitter's queue absorbs loud passages and drops to the next independent frame when it overflows
     return -1;
 }
 

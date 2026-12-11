@@ -92,16 +92,24 @@ int main() {
         W e; e.put(2, 2); e.put(1, 1); sbrBits(e); e.put(0, 2); tc.audioXheConfig = e.b;
         printf("xHE capacity of mode B 10 kHz 64-QAM: %.1f kbit/s; preset mono %d, stereo %d\n", drmXheCapacityKbps(tc), xhePresetFor(drmXheCapacityKbps(tc), 1), xhePresetFor(drmXheCapacityKbps(tc), 2));
         CHECK(xhePresetFor(drmXheCapacityKbps(tc), 1) >= 0, "a 10 kHz 64-QAM channel carries mono xHE-AAC");
-        auto src = std::make_unique<PacedPattern>();
-        PacedPattern* p = src.get();
-        SynthConfig sc; sc.snrDb = 200;
-        std::shared_ptr<ModeSynth> syn = makeDrmSynth(tc, sc, 96000, std::move(src));
-        Gen g = [syn](cf32* out, size_t n) { syn->generate(out, n); };
-        RunOpt o; o.secs = 12; o.text = tc.textMessage;
-        const Result r = runRx(g, 96000, o);
+        // the multiplexer runs ahead of the air by the interleaver depth, so the rate is the slope between two run lengths
+        auto run = [&](double secs, uint64_t& n, Result& res) {
+            auto src = std::make_unique<PacedPattern>();
+            PacedPattern* p = src.get();
+            SynthConfig sc; sc.snrDb = 200;
+            std::shared_ptr<ModeSynth> syn = makeDrmSynth(tc, sc, 96000, std::move(src));
+            Gen g = [syn](cf32* out, size_t k) { syn->generate(out, k); };
+            RunOpt o; o.secs = secs; o.text = tc.textMessage;
+            res = runRx(g, 96000, o);
+            n = p->n_;
+        };
+        uint64_t n1 = 0, n2 = 0; Result r, r2;
+        run(12, n1, r);
+        run(24, n2, r2);
         const int coding = r.tel.services.empty() ? -1 : r.tel.services[0].audioCoding;
-        const double auPerSec = (double)p->n_ / r.sigSecs;
-        printf("paced pattern: coding %d, %llu access units in %.1f s (%.2f / s, real time 23.44)\n", coding, (unsigned long long)p->n_, r.sigSecs, auPerSec);
+        const double auPerSec = (double)(n2 - n1) / (r2.sigSecs - r.sigSecs);
+        printf("paced pattern: coding %d, %llu access units in %.1f s, %llu in %.1f s (%.2f / s, real time 23.44)\n", coding,
+               (unsigned long long)n1, r.sigSecs, (unsigned long long)n2, r2.sigSecs, auPerSec);
         CHECK(coding == 3, "the receiver sees xHE-AAC");
         CHECK(std::fabs(auPerSec - 48000.0 / 2048) < 2.5, "access units are taken in real time (%.2f / s)", auPerSec);
     }

@@ -811,7 +811,7 @@ std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& m, const TxReque
             std::string ext = f.size() > 4 ? f.substr(f.size() - 4) : std::string();
             for (char& c : ext) c = (char)std::tolower((unsigned char)c);
             if (r.audioSrc == 1 && (ext == ".m4a" || ext == ".mp4")) audio = makeDrmXheM4aSource(x, f, err);   // already xHE-AAC: as it is
-            if (!audio && preset < 0) err = "the channel leaves " + std::to_string((int)cap) + " kbit/s, xHE-AAC needs about 21 (choose a wider channel, 64-QAM or weaker protection)";
+            if (!audio && preset < 0) err = "the channel leaves " + std::to_string((int)cap) + " kbit/s, xHE-AAC needs about 19 (choose a wider channel, 64-QAM or weaker protection)";
             else if (!audio && r.audioSrc == 1) { err.clear(); audio = makeDrmXheFileEncoded(x, f, preset, ch, err, 600); }
             else if (!audio && r.pullAudio) { err.clear(); audio = makeDrmXheLiveSource(x, r.pullAudio, preset, ch, err); }
             if (audio && DrmTransmitter(x, nullptr).ok()) {

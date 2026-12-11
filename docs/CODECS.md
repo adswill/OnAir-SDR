@@ -556,8 +556,8 @@ licence, no patent grant: xHE-AAC is patented, so OnAir never ships it). The pan
   or name it in `DECT2_EXHALE_LIB`.
 * A file that is already xHE-AAC (`.m4a` / `.mp4` from exhale or another encoder) is sent as it is.
 
-OnAir picks the exhale preset (a to g, 48 kHz with eSBR) and mono or stereo from the room the channel leaves: about 21 kbit/s for mono
-(a 10 kHz channel with 64-QAM), about 55 for stereo. exhale's frames start with an AudioPreRoll element that DRM's configuration cannot
+OnAir picks the exhale preset (a to g, 48 kHz with eSBR) and mono or stereo from the room the channel leaves: about 19 kbit/s for mono
+(a 10 kHz channel with 64-QAM), about 50 for stereo. exhale's frames start with an AudioPreRoll element that DRM's configuration cannot
 carry; OnAir cuts it out of every frame (a receiver starts at the next independent frame, every 0.5 s). exhale's rate varies with the
 sound: a frame that comes out short is padded with zero bytes, a passage that runs over the channel for more than a super frame drops sound
 up to the next independent frame. Without exhale, or when the channel is too narrow, the panel says so and AAC is sent.
