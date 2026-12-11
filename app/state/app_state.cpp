@@ -321,11 +321,13 @@ void syncRadioSettings(App& a) {
         const size_t eq = item.find('=');
         if (eq != std::string::npos && eq > 0) a.tune.radio[radioUnescape(item.substr(0, eq))] = radioUnescape(item.substr(eq + 1));
     }
+    a.tune.radio.erase("gainsplit");   // Auto gain's split choice is never kept between runs (#870; older versions saved it)
 }
 void saveRadioSettings(const App& a) {
     if (a.radioKey.empty()) return;
     std::string v;
-    for (const auto& kv : a.tune.radio) v += (v.empty() ? "" : ";") + radioEscape(kv.first) + "=" + radioEscape(kv.second);
+    for (const auto& kv : a.tune.radio)
+        if (kv.first != "gainsplit") v += (v.empty() ? "" : ";") + radioEscape(kv.first) + "=" + radioEscape(kv.second);   // Auto gain's split is not saved (#870)
     plat::prefs().setS(a.radioKey.c_str(), v);
     plat::prefs().flush();
 }

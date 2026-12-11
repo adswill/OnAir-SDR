@@ -264,8 +264,22 @@ static bool sdrplayIsDx(unsigned char hw) { return hw == sp::kRspDx || hw == sp:
 constexpr double kHdrBelowHz = 2e6;     // the RSPdx's HDR mode is for the bands below 2 MHz
 constexpr double kHiZTopHz = 30e6;      // the Hi-Z inputs of the RSP2 and RSPduo: 1 kHz - 30 MHz (data sheets)
 
+// The gain split in use (#870): the user's choice, else Auto gain's while Auto is on ("gainsplit", never saved), else sensitivity
+static bool sdrplayLinearity(const TuneSettings& s) {
+    const std::string m = radioOption(s, "gainsplitmode", "auto");
+    if (m == "linearity" || m == "sensitivity") return m == "linearity";
+    return radioOption(s, "gainsplit", "sensitivity") == "linearity";
+}
+
 static std::vector<RadioSetting> sdrplaySettings(unsigned char hw) {
     std::vector<RadioSetting> v = {ppmSetting(0.01)};
+    // #870: how one gain is spread over the LNA state and the IF gain. Auto: Auto gain may choose (its choice is not saved); a choice here
+    // is kept and Auto gain leaves it alone. Sensitivity: more LNA gain (weak signals, long and medium wave); linearity: less (strong signals).
+    v.push_back(choiceSetting("gainsplitmode", "Gain split",
+                              "How the one gain value is spread over the LNA state and the IF gain.\n"
+                              "Auto: Sensitivity, or what Auto gain picks while it runs. Sensitivity: more LNA gain, best for weak signals\n"
+                              "and long / medium wave. Linearity: less LNA gain, for strong signals that overload the radio.",
+                              {"auto", "sensitivity", "linearity"}, {"Auto", "Sensitivity", "Linearity"}, "auto"));
     if (sdrplayHasNotch(hw))
         v.push_back(boolSetting("rfnotch", "FM/MW notch", "The radio's notch filter for the FM broadcast band (and on most models medium wave, and the MW notch of the\nRSPduo's Hi-Z input): cuts strong broadcast stations that overload the radio elsewhere. Leave it off to receive FM or MW."));
     if (sdrplayHasDabNotch(hw))
@@ -462,7 +476,7 @@ protected:
         // scan mode hops send only the frequency: the gain stays what the radio opened with (a different LNA state per band would be a second update)
         int lna = ch.tunerParams.gain.LNAstate, gr = ch.tunerParams.gain.gRdB;
         if (fastscan::sdrplayHopUpdatesGain(live, scan_)) {
-            sdrplayGain(dev_.hwVer, f, s.gainDb, lna, gr, port_ == 2, radioOption(s, "gainsplit", "sensitivity") == "linearity");
+            sdrplayGain(dev_.hwVer, f, s.gainDb, lna, gr, port_ == 2, sdrplayLinearity(s));
             sdrplayStageOverride(dev_.hwVer, f, s, lna, gr, port_ == 2);
         }
         if (lna != ch.tunerParams.gain.LNAstate || gr != ch.tunerParams.gain.gRdB) {

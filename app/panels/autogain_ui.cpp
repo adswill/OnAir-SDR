@@ -672,7 +672,11 @@ void autogainControl(App& a, bool vertical, bool running) {
     if (ImGui::BeginCombo("##agmode", tr(kModeNames[cur]))) {   // Off / Auto; Optimise once and Safe start are in the gear popup under Advanced
         for (int i = 0; i < 2; i++) {
             if (ImGui::Selectable(tr(kModeNames[i]), i == cur)) {
-                if (i == 0) { if (s.oneShot != ag::AgMode::Off) startMode(a, ag::AgMode::Off); a.agcOn = false; agcReset(a); }
+                if (i == 0) {
+                    if (s.oneShot != ag::AgMode::Off) startMode(a, ag::AgMode::Off);
+                    a.agcOn = false; agcReset(a);
+                    if (a.tune.radio.erase("gainsplit") && a.engine.running()) a.engine.retune(a.tune);   // #870: manual gain drops Auto's split choice
+                }
                 else { if (s.oneShot != ag::AgMode::Off) startMode(a, ag::AgMode::Off); a.agcOn = true; agcReset(a); }
                 savePrefs(a);
             }

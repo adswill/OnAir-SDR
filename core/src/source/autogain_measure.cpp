@@ -258,7 +258,11 @@ static void applyBandBias(ModeTarget& t, double f) {
     if (b.empty() || t.kind == ModeKind::Pulsed || t.kind == ModeKind::Gnss) return;
     const bool narrow = t.kind == ModeKind::NarrowVoice || t.kind == ModeKind::NarrowData;
     t.bandName = b == "hf" ? "HF" : b == "fm" ? "FM broadcast" : b == "tv-vhf" || b == "tv-uhf" ? "TV broadcast" : b == "cell" ? "mobile" : b == "lband" ? "L-band" : b == "microwave" ? "microwave" : "";
-    if (b == "hf") {   // the band's own noise is far above the radio's and shortwave stations are strong: less gain, linear stages
+    if (b == "hf" && f < 3e6) {   // long and medium wave (#870): weak stations on small antennas; the LNA's gain decides the SNR, so it stays sensitive
+        t.policy = Policy::Sensitivity;
+        t.bandName = "LW/MW";
+        t.bandNote = "long / medium wave: signals are weak at the radio, so the LNA keeps its gain";
+    } else if (b == "hf") {   // the band's own noise is far above the radio's and shortwave stations are strong: less gain, linear stages
         t.headroomDb += 3; t.marginGoalDb = std::max(3.0, t.marginGoalDb - 4); t.policy = Policy::Linearity;
         t.bandNote = "HF: the band's own noise is well above the radio's, strong shortwave stations, so gain is kept low";
     } else if (b == "fm") {   // 100 dBuV stations: everything else in the band gets a linear front end

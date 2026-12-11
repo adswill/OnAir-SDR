@@ -788,7 +788,11 @@ AgRunResult autogainRun(AgRadioIo& io, const RadioProfile& r, const ModeTarget& 
 
 void applyPlan(const RadioProfile& r, const StagePlan& p, TuneSettings& tune) {
     // a driver that spreads one gain over its stages by policy (SDRplay): the LNA state is what separates sensitivity from linearity
-    if (!r.splitKey.empty()) tune.radio[r.splitKey] = p.pol == Policy::Linearity ? "linearity" : "sensitivity";
+    // ... unless the user chose the split in the radio settings (#870: "gainsplitmode" Sensitivity / Linearity); Auto gain then leaves it
+    if (!r.splitKey.empty()) {
+        const auto m = tune.radio.find("gainsplitmode");
+        if (m == tune.radio.end() || m->second == "auto") tune.radio[r.splitKey] = p.pol == Policy::Linearity ? "linearity" : "sensitivity";
+    }
     for (size_t i = 0; i < r.stages.size() && i < p.db.size(); i++) {
         const GainStage& s = r.stages[i];
         if (!s.settable) continue;

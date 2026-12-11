@@ -114,6 +114,18 @@ static void sdrplaySplit() {
     dect2::TuneSettings t2;
     applyPlan(hk, planStages(hk, 30, Policy::Linearity, 0xffffffffu, {}, false), t2);
     CHECK(t2.radio.find("gainsplit") == t2.radio.end(), "other radios get no gainsplit setting");
+    // #870: a split the user chose in the radio settings is left alone by Auto gain
+    dect2::TuneSettings t3;
+    t3.radio["gainsplitmode"] = "sensitivity";
+    applyPlan(rp, b, t3);
+    CHECK(t3.radio.find("gainsplit") == t3.radio.end(), "a chosen split was overridden by Auto gain (%s)", t3.radio["gainsplit"].c_str());
+    t3.radio["gainsplitmode"] = "auto";
+    applyPlan(rp, b, t3);
+    CHECK(t3.radio["gainsplit"] == "linearity", "Auto split: Auto gain's choice applies");
+    // #870: long and medium wave keep the LNA sensitive (AM at 225 kHz), the rest of HF stays linear
+    CHECK(modeTargetFor(11, 9e3, 2e6, 225e3).policy == Policy::Sensitivity, "AM at 225 kHz: sensitivity");
+    CHECK(modeTargetFor(11, 9e3, 2e6, 999e3).policy == Policy::Sensitivity, "AM at 999 kHz: sensitivity");
+    CHECK(modeTargetFor(11, 9e3, 2e6, 9.6e6).policy == Policy::Linearity, "AM at 9.6 MHz: linearity");
 }
 
 // the class numbers of every mode are kept except for the listed ones
