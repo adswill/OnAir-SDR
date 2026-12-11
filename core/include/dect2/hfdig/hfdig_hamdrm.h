@@ -5,17 +5,15 @@
 // a 2.3 or 2.5 kHz SSB channel carrying a file (usually a JPEG picture) in MOT-style segments, sent several times so that a receiver can
 // fill in what it missed. This header, hfdig_hamdrm*.cpp and app/hfdig/hfdig_hamdrm_ui.cpp belong to HamDRM alone.
 //
-// The modem reuses the DRM receiver's parts: the robustness mode timing (drm::modeParams), the FFT, the multilevel code and its rate
-// tables (MLC with the DRM punctured convolutional code), the QAM maps, the interleaver, the energy dispersal and the CRCs.
-//   modes        A (Tu 24 ms, Tg 2.7 ms), B (Tu 21.3 ms, Tg 5.3 ms), E (Tu 14.7 ms, Tg 5.3 ms: DRM mode C timing, the robust one)
-//   occupancy    2.3 or 2.5 kHz, centred on 1600 Hz of the audio
-//   QAM          4, 16 or 64 on the data cells, protection high or normal
-//   frame        Ns symbols (15, mode E 20): a known reference symbol, then data with scattered pilots; the frame information (mode,
-//                occupancy, QAM, protection) in 4-QAM cells of the second symbol
-//   data         one data group per frame: header (type, transport id, segment, last segment, length), the segment, CRC-16
-//   file         a header segment (size, content type, file name, callsign) and the body segments; repeated transmissions fill the gaps
-// Not tested against QSSTV or EasyPal recordings (none at hand): the cell layout and the data groups follow the description above, not
-// their exact bit layout.
+// The receiver follows the format of QSSTV 9.5.8 (hfdig_hamdrm_int.h, THIRD_PARTY.md) and is tested on audio made by QSSTV's own transmitter
+// (tests/hfdig/data/hamdrm). It reuses the DRM receiver's FFT, multilevel code, QAM maps, interleaver, energy dispersal and CRCs.
+//   modes        A (Tu 24 ms, Tg 2.7 ms), B (Tu 21.3 ms, Tg 5.3 ms), E (Tu 13.3 ms, Tg 6.7 ms, the robust one)
+//   occupancy    2.3 or 2.5 kHz, the carriers counted up from 350 Hz of the audio
+//   QAM          4, 16 or 64 on the data cells, protection high or normal, cell interleaver over 1 or 5 frames
+//   data         one packet per 400 ms frame, MOT header and body segments; the callsign comes in the FAC
+//   file         name.rs1 .. rs4 are Reed-Solomon protected and come out with their own extension
+// Not decoded: repeat requests (BSR / FIX files) are not answered or made. No off-air recordings of EasyPal itself have been tried.
+// The test transmitter writes the same format; no other receiver has been tried on it.
 //
 // Test audio (hfdig_gen.h; modeOpt[0] = 7 picks HamDRM):
 //   modeOpt[1]  mode 1 A, 2 B, 3 E (0: B)             modeOpt[2]  occupancy 1 2.3 kHz, 2 2.5 kHz (0: 2.5 kHz)

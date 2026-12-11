@@ -2938,3 +2938,7 @@ Written anew with tests: CJK sort order, preferences text, font loading, mode ac
 - Removed the online sky-wave tab and its sources, tests and strings.
 
 - Fixed the across-the-box test placement for USB data modes.
+## 2026-12-08: HamDRM receives the QSSTV / EasyPal format (fix52-hamdrm)
+- The receiver was rewritten to QSSTV 9.5.8's format (12 kHz geometry, DRM-style pilots, FAC, MLC, MOT, Reed-Solomon files); the old format was made up.
+- Checked on audio made by QSSTV's own transmitter (tests/hfdig/data/hamdrm, remade with tools/hamdrm-ref). No off-air EasyPal recording tried.
+- The test transmitter writes the same format but has not been checked against another receiver; transmit is a later job.
