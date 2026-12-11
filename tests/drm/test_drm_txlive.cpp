@@ -65,7 +65,7 @@ int main() {
         CHECK(r.tel.audioState == 2 && rms < 0.01, "a silent input sends silence (rms %.4f)", rms);
     }
     {   // live sound and a slide show beside it (4 x 45 bytes per frame)
-        DrmTxConfig tc; tc.mode = kModeA; tc.occupancy = 3;
+        DrmTxConfig tc; tc.mode = dect2::drm::kModeA; tc.occupancy = 3;
         DrmMotObject obj; obj.name = "slide.png"; obj.contentType = 2; obj.subtype = 3; obj.body = drmGenPng(64, 48, 7);
         tc.dataApp = 0x002; tc.dataPackets = 4; tc.dataSource = makeDrmMotSource({obj}, 1024, false);
         CHECK(DrmTransmitter(tc, nullptr).ok(), "mode A 10 kHz has room for sound and the slide show");
