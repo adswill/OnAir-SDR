@@ -193,8 +193,8 @@ const std::vector<PrefKey>& keyTable() {
         shared(text("uiLang", AT(a.uiLang))),
         shared(text("bandPlan", AT(a.bandPlan))),
         shared(num("uiTheme32", AT(a.uiTheme), 3, 0, 7, true)),   // 3.2: Dev A is the default look; an older "uiTheme" is carried over once in loadPrefs
-        shared(flagB("layoutUnified", AT(a.layoutUnified), false, true)), shared(flagB("sideCollapsed", AT(a.sideCollapsed), false, true)),
-        shared(num("uniSide", AT(a.uniSide), 0, 0, 2, true)), shared(text("uniSplit", AT(a.uniSplit))),
+        shared(flagB("layoutUnified", AT(a.layoutUnified), true, true)), shared(flagB("sideCollapsed", AT(a.sideCollapsed), false, true)),
+        shared(num("uniSide", AT(a.uniSide), 3, 0, 3, true)), shared(text("uniSplit", AT(a.uniSplit))),
         shared(flagB("fitPanels", AT(a.fitPanels), true, true)), shared(text("panelSizes", AT(a.panelSizes))),
         shared(num("audioIq", AT(a.audioIqMode), 0, 0, 3)),
         shared(num("audioChan", AT(a.audioChan), 0, 0, 2)), shared(dbl("audioIfHz", AT(a.audioIfHz), 0)), shared(flagI("audioInvert", AT(a.audioInvert), false)),
@@ -484,6 +484,12 @@ void loadPrefs(App& a) {
         const int t = (int)d.getI("uiTheme", 1);
         a.uiTheme = (t >= 0 && t <= 4 && t != 1) ? t : 3;
         if (t == 1 && !d.getB("lookNoticeDone", false)) a.lookNotice = true;   // not a new install: tell them once
+    }
+    if (!d.has("layout52")) {   // 5.2: every install moves once to the Receiver layout (spectrum in the middle, decoded views on the right)
+        const bool older = d.has("uiTheme32");   // an install that ran before: tell them once, with a way back
+        a.layoutUnified = true; a.uniSide = 3;
+        d.setB("layout52", true);
+        if (older) a.layoutNotice = true;
     }
     if (!a.file.path.empty()) {   // only the path is stored: without this a restored .cs16 / .cf32 was read as cs8 (#841)
         const IqFileInfo i = iqFileSettings(a.file.path);

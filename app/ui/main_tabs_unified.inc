@@ -41,7 +41,7 @@ template <class F> static void unifiedCentre(App& a, F tabs) {
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float vpW = ImGui::GetMainViewport()->Size.x;
     const bool canSide = avail.x >= 640 * gUi;
-    const bool side = a.uniSide == 2 ? canSide : a.uniSide == 1 ? false : (vpW >= 1500 && avail.x >= 900 * gUi);
+    const bool side = a.uniSide == 2 ? canSide : (a.uniSide == 1 || a.uniSide == 3) ? false : (vpW >= 1500 && avail.x >= 900 * gUi);   // 3: the Receiver layout on a window too narrow for its column
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImU32 edge = ImGui::GetColorU32(ImGuiCol_Border), dim = ImGui::GetColorU32(ImGuiCol_TextDisabled), txt = ImGui::GetColorU32(ImGuiCol_Text);
     const ImGuiIO& io = ImGui::GetIO();

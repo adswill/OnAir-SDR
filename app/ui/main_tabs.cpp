@@ -137,6 +137,17 @@ void mainTabs(App& a) {
     gMainTabBar = nullptr;
 }
 
+void decoderColumn(App& a) {
+    gTabOwner = &a;
+    gMainTabBar = nullptr;
+    const bool was = gSpectrumInShell;
+    gSpectrumInShell = true;   // the middle of the window has the spectrum: no mode tab draws a second one
+    mainTabsInner(a, true);
+    gSpectrumInShell = was;
+    gTabOwner = nullptr;
+    gMainTabBar = nullptr;
+}
+
 static void mainTabsInner(App& a, bool unified) {
     if (unified && gForceTab == "Overview") gForceTab.clear();
     // a narrow pane: the tabs get less padding (the bar takes it from the style when it begins, each tab when it is added), so that they keep

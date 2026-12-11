@@ -339,9 +339,11 @@ struct App {
     int uiTheme = 3;          // its palette: 0 terminal, 1 instrument, 2 mono, 3 Dev A (graphite), 4 Dev B (terminal green)
     int devViewMenu = 0;          // dev: --viewmenu (1) or --viewmenu2 (2, with the Layout submenu): a hidden shot with the View menu open
     bool kitGallery = false;      // dev: --kitgallery
-    bool layoutUnified = false;   // Settings > Display > Layout: Unified = spectrum and waterfall always above the decoded views (main_tabs.cpp); off = Classic tabs
+    bool layoutUnified = true;    // Settings > Display > Layout: Unified = spectrum and waterfall always above the decoded views (main_tabs.cpp); off = Classic tabs
     bool sideCollapsed = false;   // Unified layout: the left controls panel is a thin icon rail
-    int uniSide = 0;              // Unified layout on a wide window: 0 automatic, 1 spectrum above, 2 spectrum on the left
+    int uniSide = 3;              // Unified layout on a wide window: 0 automatic, 1 spectrum above, 2 spectrum on the left, 3 Receiver (5.2 default: spectrum in the
+                                  // middle, the decoded views and the mode's list in one column on the right; spectrum above on a narrow window)
+    bool layoutNotice = false;    // 5.2: an older install moved to the Receiver layout: a one-time notice with a way back (not saved; "layout52" is)
     std::string uniSplit;         // Unified layout: per mode "family=share,collapsed;..." (remembered splitter positions)
     bool fitPanels = true;        // View > Fit panels to their content: the sidebar layout sizes the list and the lower row to what they show (ui/overview_layout.h)
     std::string panelSizes;       // per mode "family=rightW,bottomH;..." in unscaled points (0 = automatic): the sizes dragged in that layout
@@ -1392,6 +1394,7 @@ void wbDevOpen(const std::string& path, double rate, int tab);
 void wbDevSelect(double t0Sec, double t1Sec, double f0Hz, double f1Hz);
 void wbDevDemod(int kind, double baud, bool runMeasure, bool runDemod);
 void mainTabs(App& a);          // the tab bar with the tabs that fit the current mode (main.cpp)
+void decoderColumn(App& a);     // 5.2 Receiver layout: the mode's tabs without the spectrum (the shell draws it), for the right column (main_tabs.cpp)
 void drawShell2(App& a, ImVec2 disp);   // ui2.cpp: the new interface (its parts: ui2_theme.cpp, ui2_widgets.cpp, ui2_shell.cpp, ui2_faces.cpp)
 void applyUiTheme(App& a);              // ui2.cpp: classic or new colours and shapes
 // ui2_dock.cpp: docking of the new interface (View > Docking; issue #242)

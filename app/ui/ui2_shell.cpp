@@ -260,12 +260,12 @@ void sideDisplayBody(App& a) {
     wfAutoButton(a);
     ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Layout")); ImGui::SameLine(col); ImGui::SetNextItemWidth(std::min(150.f * gUi, ImGui::GetContentRegionAvail().x));
     {
-        const char* lay[2] = {tr("Classic"), tr("Unified")};
-        const int cur = a.layoutUnified ? 1 : 0;
+        const char* lay[3] = {tr("Classic"), tr("Unified"), tr("Receiver")};
+        const int cur = !a.layoutUnified ? 0 : a.uniSide == 3 ? 2 : 1;
         if (ImGui::BeginCombo("##layoutsel", lay[cur])) {   // each row shows a preview of the layout when hovered (ui_preview.h)
-            for (int i = 0; i < 2; i++) {
-                if (ImGui::Selectable(lay[i], cur == i)) { a.layoutUnified = i == 1; savePrefs(a); }
-                uiprev::item(a, uiprev::Opt::Unified, i);
+            for (int i = 0; i < 3; i++) {
+                if (ImGui::Selectable(lay[i], cur == i)) { a.layoutUnified = i >= 1; if (i == 2) a.uniSide = 3; else if (a.uniSide == 3) a.uniSide = 0; savePrefs(a); }
+                if (i < 2) uiprev::item(a, uiprev::Opt::Unified, i);
             }
             ImGui::EndCombo();
         }
@@ -731,7 +731,9 @@ static void viewMenu(App& a) {
             ImGui::TextDisabled("%s", tr("Panels"));   // both switches act at once, the receiver keeps running; the same two values as Settings > Display
             if (ImGui::MenuItem(tr("Classic"), inputmap::shortcut(inputmap::Action::LayoutToggle).c_str(), !a.layoutUnified && !canvas::on())) { a.layoutUnified = false; canvas::setOn(false); savePrefs(a); }
             uiprev::item(a, uiprev::Opt::Unified, 0);
-            if (ImGui::MenuItem(tr("Unified"), inputmap::shortcut(inputmap::Action::LayoutToggle).c_str(), a.layoutUnified && !canvas::on())) { a.layoutUnified = true; canvas::setOn(false); savePrefs(a); }
+            if (ImGui::MenuItem(tr("Receiver"), nullptr, a.layoutUnified && a.uniSide == 3 && !canvas::on())) { a.layoutUnified = true; a.uniSide = 3; canvas::setOn(false); savePrefs(a); }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The spectrum and waterfall in the middle, the decoder and its list in one column on the right"));
+            if (ImGui::MenuItem(tr("Unified"), inputmap::shortcut(inputmap::Action::LayoutToggle).c_str(), a.layoutUnified && a.uniSide != 3 && !canvas::on())) { a.layoutUnified = true; if (a.uniSide == 3) a.uniSide = 0; canvas::setOn(false); savePrefs(a); }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Try the new layout: the spectrum and waterfall stay on screen above the decoded views"));
             uiprev::item(a, uiprev::Opt::Unified, 1);   // after the text tooltip: the picture goes under it
             canvas::layoutMenuItem(a);   // Workspace: blocks on a blank canvas (app/canvas)
@@ -921,7 +923,7 @@ static void menuBarRight(App& a) {
 }
 
 void restoreDefaultView(App& a) {
-    a.newUi = true; a.touchUi = false; a.layoutUnified = false; a.uiVariant = 0; a.dockOn = false;
+    a.newUi = true; a.touchUi = false; a.layoutUnified = true; a.uniSide = 3; a.uiVariant = 0; a.dockOn = false;   // 5.2: the Receiver layout is the default
     canvas::setOn(false);   // the Workspace layout off too
     savePrefs(a);
 }

@@ -399,6 +399,17 @@ void drawUI(App& a, ImVec2 disp, bool draw) {
         }
         ImGui::End();
     }
+    if (a.layoutNotice && !a.lookNotice && !a.touchUi) {   // 5.2, one-time, non-blocking: the layout changed to Receiver
+        ImGui::SetNextWindowPos(ImVec2(disp.x - 12 * gUi, disp.y - 48 * gUi), ImGuiCond_Always, ImVec2(1, 1));
+        ImGui::SetNextWindowBgAlpha(0.95f);
+        if (ImGui::Begin("##layoutnotice", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
+            ImGui::TextUnformatted(tr("New layout: the spectrum in the middle, the decoder on the right. View > Layout has the others."));
+            if (ImGui::Button(tr("Go back to the old layout"))) { a.layoutUnified = false; a.uniSide = 0; a.layoutNotice = false; savePrefs(a); }
+            ImGui::SameLine();
+            if (ImGui::Button(tr("Keep it"))) a.layoutNotice = false;
+        }
+        ImGui::End();
+    }
     floatingWindows(a, disp);
     commandPalette(a);   // Ctrl+K (ui/command_palette.h)
     modePicker(a);       // the Mode Browser: M key and the window (ui/mode_picker.cpp)
