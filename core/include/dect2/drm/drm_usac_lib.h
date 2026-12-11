@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Optional USAC (xHE-AAC) decoder that the user installs: libfdk-aac, found and loaded at run time. It is never shipped or linked.
-// Only the six C functions below are used (TT_MP4_RAW transport, the AudioSpecificConfig built from the DRM config).
+// Only the six C functions below are used (TT_DRM transport with the DRM SDC type 9 audio config, or TT_MP4_RAW with AudioSpecificConfig as fallback).
 #pragma once
 #include <cstdint>
 #include <functional>
@@ -43,14 +43,14 @@ struct UsacLib {
     static uint64_t generation();                    // bumped by rescan(): a decoder that opened before reopens to pick the new library up
 };
 
-// One decoder session on top of UsacLib: open with the ASC, feed raw access units, get 16-bit PCM.
+// One decoder session on top of UsacLib: open with the DRM type 9 audio config (TT_DRM) or ASC (TT_MP4_RAW), feed raw access units, get 16-bit PCM.
 class UsacSession {
 public:
     explicit UsacSession(const UsacLib& lib) : lib_(lib) {}
     ~UsacSession() { close(); }
     UsacSession(const UsacSession&) = delete;
     UsacSession& operator=(const UsacSession&) = delete;
-    bool open(const std::vector<uint8_t>& asc);
+    bool open(const std::vector<uint8_t>& config, int transport = 12 /* TT_DRM */);
     // Interleaved PCM of one access unit; false when the decoder gave nothing. True with lastError() != 0: libfdk-aac concealed a frame it could not parse. rate/channels as the decoder reports them.
     bool decode(const std::vector<uint8_t>& au, std::vector<int16_t>& pcm, int& rate, int& channels);
     void close();

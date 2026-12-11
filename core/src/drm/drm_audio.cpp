@@ -84,6 +84,16 @@ int asc4RateIndex(int hz) {
 
 // Clause 5.3.2, Tables 4 to 8: the DRM static config is a UsacConfig without the elements that DRM fixes; the output is the full UsacConfig of
 // ISO/IEC 23003-3 inside an AudioSpecificConfig (audio object type 42), which is what the decoder expects.
+std::vector<uint8_t> xheDrmConfigFromSdc(const SdcAudio& a) {
+    if (a.coding != 3 || a.config.empty() || a.rateHz() <= 0 || (a.mode != 0 && a.mode != 2)) return {};
+    std::vector<uint8_t> t9;
+    t9.reserve(2 + a.config.size());
+    t9.push_back((uint8_t)(((a.coding & 3) << 6) | ((a.mode & 3) << 3) | (a.rateCode & 7)));
+    t9.push_back((uint8_t)(((a.text ? 1 : 0) << 7) | ((a.enhancement ? 1 : 0) << 6) | ((a.mps & 7) << 3)));
+    t9.insert(t9.end(), a.config.begin(), a.config.end());
+    return t9;
+}
+
 std::vector<uint8_t> xheAscFromSdc(const SdcAudio& a) {
     if (a.coding != 3 || a.config.empty()) return {};
     const int rate = a.rateHz();
@@ -335,6 +345,14 @@ struct AudioDecoder::Impl {
     static UsacLib usacLib() { return UsacLib::shared(); }   // loaded once; again after UsacLib::rescan() (the DRM panel)
     uint64_t libGen = 0;                    // the UsacLib generation openXhe() saw
 
+    bool openFdkSession(const std::vector<uint8_t>& asc) {
+        if (!fdk) return false;
+        const std::vector<uint8_t> drmCfg = xheDrmConfigFromSdc(cfg);
+        if (!drmCfg.empty() && fdk->open(drmCfg, 12 /* TT_DRM */)) return true;
+        // Fallback for older/stripped libfdk-aac builds without TT_DRM support.
+        return !asc.empty() && fdk->open(asc, 0 /* TT_MP4_RAW */);
+    }
+
     bool openXhe() {
         closeCodec();
         fdkWhy.clear();
@@ -351,7 +369,7 @@ struct AudioDecoder::Impl {
         }
         if (const UsacLib lib = usacLib(); lib.ok()) {
             fdk.reset(new UsacSession(lib));
-            if (fdk->open(asc)) { open = true; info = std::string(nb) + " (libfdk-aac)"; baseInfo = info; return true; }
+            if (openFdkSession(asc)) { open = true; info = std::string(nb) + " (libfdk-aac)"; baseInfo = info; return true; }
             char eb[120];
             snprintf(eb, sizeof eb, "libfdk-aac refused the stream configuration (%s returned 0x%x, config %zu bytes: ", fdk->lastStep(), (unsigned)fdk->lastError(), asc.size());
             fdkWhy = eb;
@@ -602,7 +620,7 @@ bool AudioDecoder::decodable() const { return p_->open; }
 void AudioDecoder::reset() {
     Impl& d = *p_;
     d.xhe.reset();
-    if (d.open && d.started) { if (d.ctx) avcodec_flush_buffers(d.ctx); if (d.fdk) d.fdk->open(xheAscFromSdc(d.cfg)); if (d.xaac) d.xaac->open(xheAscFromSdc(d.cfg)); if (d.ext) d.ext->flush(); }
+    if (d.open && d.started) { if (d.ctx) avcodec_flush_buffers(d.ctx); if (d.fdk) d.openFdkSession(xheAscFromSdc(d.cfg)); if (d.xaac) d.xaac->open(xheAscFromSdc(d.cfg)); if (d.ext) d.ext->flush(); }
     d.started = false;
     if (d.aacOk) d.aac.reset();
 }

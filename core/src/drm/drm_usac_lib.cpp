@@ -126,14 +126,14 @@ void UsacLib::rescan() { gGen++; }
 void UsacLib::setSharedForTest(const UsacLib& l) { std::lock_guard<std::mutex> lk(gSharedMu); gShared = l; gSharedGen = gGen.load(); }
 uint64_t UsacLib::generation() { return gGen.load(); }
 
-bool UsacSession::open(const std::vector<uint8_t>& asc) {
+bool UsacSession::open(const std::vector<uint8_t>& config, int transport) {
     close();
     err_ = 0; step_ = "";
-    if (!lib_.ok() || asc.empty()) return false;
-    h_ = lib_.open(0 /* TT_MP4_RAW */, 1);
+    if (!lib_.ok() || config.empty()) return false;
+    h_ = lib_.open(transport, 1);
     if (!h_) { step_ = "aacDecoder_Open"; err_ = -1; DIAG_DEBUG(892325, "The libfdk-aac decoder could not create a decoder instance, so xHE-AAC is not decoded with it."); return false; }
-    uint8_t* conf[1] = {const_cast<uint8_t*>(asc.data())};
-    const unsigned len[1] = {(unsigned)asc.size()};
+    uint8_t* conf[1] = {const_cast<uint8_t*>(config.data())};
+    const unsigned len[1] = {(unsigned)config.size()};
     if (const int e = lib_.configRaw(h_, conf, len); e != 0) { step_ = "aacDecoder_ConfigRaw"; err_ = e; DIAG_DEBUG(289931, "The libfdk-aac decoder rejected the xHE-AAC stream configuration (error 0x%x), so the decoder is closed.", (unsigned)e); close(); return false; }
     return true;
 }
