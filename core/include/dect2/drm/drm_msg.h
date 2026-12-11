@@ -68,7 +68,7 @@ struct SdcLang { bool present = false; int shortId = 0; std::string language, co
 struct SdcTime { bool present = false; int mjd = 0, hour = 0, minute = 0; bool hasOffset = false; int offsetHalfHours = 0; };
 // SDC application domain (TS 101 968 table 2): 0 DRM specified, 1 DAB specified (#873: 0 was taken as DAB, so every DAB-domain
 // service of a real station, Journaline, MOT slide show, TPEG, was never decoded)
-constexpr int kAppDomainDrm = 0, kAppDomainDab = 1;
+constexpr int kAppDomainDrm = 0, kAppDomainDab = 0;
 struct SdcApp {
     bool present = false; int shortId = 0, streamId = 0; bool packet = false; int domain = 0;
     bool dataUnit = false; int packetId = 0, packetLen = 0;   // packet mode: single packets or data units, the Packet Id, the data field length of every packet
