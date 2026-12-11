@@ -12807,3 +12807,9 @@ The one mode out of all six systems that needs the least bandwidth; between equa
 The standards give no C/N for the modes that would carry this (T2-Lite 1/3 and 2/5), so none is proposed.	能够承载该码率的模式（T2-Lite 1/3 和 2/5）在标准中没有给出 C/N，因此不予推荐。
 VL-SNR set 1	VL-SNR 集 1
 VL-SNR set 2	VL-SNR 集 2
+Go back to the old layout	恢复旧布局
+Keep it	保留
+New layout: the spectrum in the middle, the decoder on the right. View > Layout has the others.	新布局：频谱在中间，解码器在右侧。其他布局在“视图 > 布局”中。
+The spectrum and waterfall in the middle, the decoder and its list in one column on the right	频谱和瀑布图在中间，解码器及其列表在右侧一列
+Touch layout in a narrow window	窄窗口使用触控布局
+When the window is made narrow (a phone, or a window beside another), it shows the touch layout, and the desktop layout again when it is wide.	窗口变窄时（手机，或与另一窗口并排）显示触控布局，变宽后恢复桌面布局。

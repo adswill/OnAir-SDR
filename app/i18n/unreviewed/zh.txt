@@ -100,3 +100,9 @@ Transverter offset
 The radio transmits at the frequency shown minus this offset, for a transverter or up-converter after the radio. 0: no change.
 radio transmits at %.6f MHz
 The radio would have to transmit at %.6f MHz, which it cannot do. Check the frequency and the transverter offset.
+Go back to the old layout
+Keep it
+New layout: the spectrum in the middle, the decoder on the right. View > Layout has the others.
+The spectrum and waterfall in the middle, the decoder and its list in one column on the right
+Touch layout in a narrow window
+When the window is made narrow (a phone, or a window beside another), it shows the touch layout, and the desktop layout again when it is wide.
