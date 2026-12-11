@@ -623,6 +623,7 @@ std::vector<DeviceInfo> listHackrfDevices(std::string& err) {
             std::string tail = d.serial.size() > 8 ? d.serial.substr(d.serial.size() - 8) : d.serial;
             d.name = d.board + " (" + tail + ")";
             d.settings = {ppmSetting(0.1), hackrfFilterSetting()};
+            d.minRateHz = 2e6; d.maxRateHz = 20e6;   // as OnAir's own USB driver lists it (hackrf_usb.cpp): hackrf_set_sample_rate takes 2 to 20 Msps
             out.push_back(d);
         }
         hackrf_device_list_free(l);
