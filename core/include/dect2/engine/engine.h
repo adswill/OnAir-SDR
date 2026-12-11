@@ -1295,7 +1295,14 @@ private:
     void bandwidthStep(const SpectrumFrame& f, const RxTelemetry& t, bool tLocked);
     void changeBandwidth(double mhz);
     void feedRx(const cf32* x, size_t n);
-    void feedReceiver(int a, const cf32* x, size_t n);   // the receiver of active standard a
+    void feedReceiver(int a, const cf32* x, size_t n);   // the receiver of active standard a; an exception in it resets the receivers (5.2)
+    void feedReceiverImpl(int a, const cf32* x, size_t n);
+public:
+    uint64_t receiverRestarts() const { return rxRestarts_.load(std::memory_order_relaxed); }   // 5.2: receivers reset after an exception (Copy diagnostics)
+private:
+    std::atomic<uint64_t> rxRestarts_{0};
+    int64_t rxRestartLogNs_ = 0;
+    void noteReceiverFault(int a, const char* what);
     void resetReceiver(int a);
     // the report of the receiver of active standard a for the modes from DVB-S on: 1 = a new one in t, 0 = none new, -1 = not one of them
     int pollMode(int a, RxTelemetry& t, uint64_t* seqs);

@@ -572,7 +572,24 @@ void Engine::vfoFeed(const cf32* x, size_t n) {
 
 void Engine::vfoCloseSound() { std::lock_guard<std::mutex> lk(vfoOutMu_); vfoOut_.reset(); }
 
+// 5.2: a receiver that throws on input it cannot handle (a bad length, an allocation that fails, an index out of range) must not end the
+// program or the sample path: the block is dropped, the receivers are reset on the analysis thread, and the log says so (at most once in 10 s).
 void Engine::feedReceiver(int a, const cf32* x, size_t n) {
+    try { feedReceiverImpl(a, x, n); return; }
+    catch (const std::exception& ex) { noteReceiverFault(a, ex.what()); }
+    catch (...) { noteReceiverFault(a, "unknown error"); }
+}
+
+void Engine::noteReceiverFault(int a, const char* what) {
+    rxRestarts_.fetch_add(1, std::memory_order_relaxed);
+    resetReq_ = true;
+    const int64_t now = steadyNs();
+    if (now - rxRestartLogNs_ < 10'000'000'000LL) return;
+    rxRestartLogNs_ = now;
+    log("The receiver (mode " + std::to_string(a) + ") stopped on input it could not handle (" + std::string(what ? what : "") + ") and was started again.");
+}
+
+void Engine::feedReceiverImpl(int a, const cf32* x, size_t n) {
     if (a >= 1001) {   // a plugin mode (mode_tuning.h kPluginStdBase): the plugin host takes the samples
         if (auto sink = std::atomic_load(&pluginSink_)) (*sink)(reinterpret_cast<const float*>(x), n, rate_.load());
         return;
