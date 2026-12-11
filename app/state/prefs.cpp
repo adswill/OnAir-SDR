@@ -552,5 +552,6 @@ void savePrefs(const App& a) {
     tvHdSave(a);
     saveWiresharkPrefs(a);
     saveFeedPrefs(a);
+    if (a.touchNarrow) d.setI("touchUi", 0);   // 5.2: the narrow-window touch interface is not the user's choice: the next start opens as before
     d.flush();
 }

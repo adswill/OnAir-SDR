@@ -395,6 +395,16 @@ static void frame(void* p) {
         webUiFrame();   // the browser build: canvas size, keys and cursor (empty elsewhere)
         ImGui_ImplGlfw_NewFrame();
         uidrive::input();   // the click-through test (ui/ui_drive.h); nothing otherwise
+        {   // 5.2: a narrow window gets the touch interface while it is narrow (Settings > Appearance: "Touch layout in a narrow window")
+            static bool declined = false;   // the user went back to the desktop interface in a narrow window: not again until the next start
+            if (app.touchNarrow && !app.touchUi) { app.touchNarrow = false; declined = true; }
+            if (!o.shotPath && !declined && plat::prefs().getB("touchNarrowAuto", true)) {
+                const float wPt = ImGui::GetIO().DisplaySize.x / std::max(0.5f, touch::dpi());
+                const bool want = touch::narrowTouch(wPt, app.touchNarrow);
+                if (want && !app.touchUi) { app.touchUi = true; app.touchNarrow = true; }
+                else if (!want && app.touchNarrow) { app.touchUi = false; app.touchNarrow = false; }
+            }
+        }
         applyDisplayScale(window, app, baseStyle);
         ImGui::NewFrame();
         textSizeKeys(app);

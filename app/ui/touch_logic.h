@@ -204,6 +204,14 @@ inline bool autoTouch(int workW, int workH, bool chosenBefore) {
     return workW <= 1100 || workH <= 560;   // 800 x 480, 1024 x 600, 720 x 720: yes; a 1280 x 720 laptop: no
 }
 
+// 5.2: a window made narrow (a phone, a side-by-side window) switches to the touch interface while it is narrow and back when it is wide again.
+// The width is in display points (the display scale taken out, the text size not); the gap between the two limits stops it flickering at the edge.
+constexpr float kNarrowOnPt = 640.f, kNarrowOffPt = 720.f;
+inline bool narrowTouch(float widthPt, bool wasNarrow) {
+    if (!(widthPt > 0)) return wasNarrow;
+    return wasNarrow ? widthPt < kNarrowOffPt : widthPt < kNarrowOnPt;
+}
+
 // ------------------------------------------------------------------------------------------------ control size (#139)
 // Settings > Touch control size (App::touchSize): Small .. Extra large scale the touch interface's button height, paddings and the top bar and
 // dock together; Default (2) is the size the touch interface always had. The 48 px target never falls under 32 px at Small: still a finger.

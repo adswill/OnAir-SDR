@@ -361,8 +361,13 @@ void sideToolsBody(App& a) {
     ImGui::SetNextItemWidth(-1);
     if (ImGui::SliderInt("##sidetxt", &pct, 80, 200, tr("Text size %d%%"))) a.uiTextScale = std::max(0.8f, std::min(2.f, pct / 100.f));
     if (ImGui::IsItemDeactivatedAfterEdit()) savePrefs(a);
-    if (ImGui::Checkbox(tr("Touch interface"), &a.touchUi)) savePrefs(a);   // big targets, a bottom dock, full-screen pickers (ui/touch.h)
+    if (ImGui::Checkbox(tr("Touch interface"), &a.touchUi)) { a.touchNarrow = false; savePrefs(a); }   // big targets, a bottom dock, full-screen pickers (ui/touch.h)
     if (ImGui::IsItemHovered()) wrapTooltip(280 * gUi, tr("For tablets and touch screens: big buttons, an on-screen keypad for the frequency, a full-screen mode picker."));
+    {   // 5.2: a narrow window gets the touch interface on its own (main.cpp)
+        bool narrowAuto = plat::prefs().getB("touchNarrowAuto", true);
+        if (ImGui::Checkbox(tr("Touch layout in a narrow window"), &narrowAuto)) plat::prefs().setB("touchNarrowAuto", narrowAuto);
+        if (ImGui::IsItemHovered()) wrapTooltip(280 * gUi, tr("When the window is made narrow (a phone, or a window beside another), it shows the touch layout, and the desktop layout again when it is wide."));
+    }
     uiprev::item(a, uiprev::Opt::Touch, a.touchUi ? 0 : 1);
 }
 

@@ -199,6 +199,16 @@ static void autoStart() {
     CHECK(touchChosen(true, false), "touch already on");
 }
 
+// 5.2: a narrow window switches to touch and back, with a gap so a width near the limit does not flicker
+static void narrowWindow() {
+    CHECK(narrowTouch(390, false) && narrowTouch(600, false), "a phone-width window goes touch");
+    CHECK(!narrowTouch(1280, false) && !narrowTouch(700, false), "a desktop window stays desktop");
+    CHECK(narrowTouch(700, true), "inside the gap it stays as it was (touch)");
+    CHECK(!narrowTouch(700, false), "inside the gap it stays as it was (desktop)");
+    CHECK(!narrowTouch(800, true), "wide again: desktop");
+    CHECK(narrowTouch(0, true) && !narrowTouch(0, false), "no size yet: no change");
+}
+
 // #139: the control size and the shell's frame (touch_logic.h shellLayout)
 static void controlSize() {
     CHECK(touchSizeFactor(kTouchSizeDefault) == 1.f, "Default is the size the touch interface always had");
@@ -262,6 +272,7 @@ static void controlSize() {
 int main() {
     controlSize();
     autoStart();
+    narrowWindow();
     keypad();
     parse();
     gestures();
