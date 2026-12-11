@@ -99,7 +99,7 @@ This list is taken from the tables in `core/src/tx/tx.cpp` (`txModes()`).
 | mt63 | MT63 | 97 | makeMt63Synth |
 | fsq | FSQ | 115 | makeFsqSynth |
 | ifkp | IFKP | 118 | makeIfkpSynth |
-| cquam | AM stereo (C-QUAM) | 109 | makeCquamSynth |
+| cquam | AM stereo (C-QUAM) | 109 | makeCquamTxSynth: microphone or file in stereo, or left / right test tones |
 | ardop | ARDOP | 109 | makeArdopSynth |
 | zwave | Z-Wave | 100 | makeZwaveSynth |
 | esubghz | Flipper Zero Sub-GHz chat | 206 | makeEsubghzTxGenerator (one plain line; encrypted lines from the mode's Chat screen) |

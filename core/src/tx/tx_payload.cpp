@@ -11,6 +11,8 @@
 #include "dect2/dab/dab_gen.h"
 #include "dect2/drm/drm_gen.h"
 #include "dect2/drm/drm_xhe_enc.h"
+#include "dect2/cquam/cquam_gen.h"
+#include "dect2/cquam/cquam_rx.h"
 #include "dect2/hdr/hdr_gen.h"
 #include <ctime>
 #include <filesystem>
@@ -833,6 +835,20 @@ std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& m, const TxReque
             return makeDrmSynth(tc, s, rate);   // DrmSynth falls back to the usual signal with the label and text
         }
         return makeDrmSynth(tc, s, rate, std::move(audio));
+    }
+
+    if (m.stdMode == 109) {   // AM stereo (C-QUAM): the microphone or a file in stereo, or the left / right test tones
+        CquamTxConfig c;
+        c.carrierHz = -cquamTuning().tuneOffsetHz;
+        if (r.pullAudio && (r.audioSrc == 0 || r.audioSrc == 1)) { auto pull = r.pullAudio; c.pull48k = [pull](float* st, int n) { pull(st, n); }; }
+        else if (r.audioSrc == 3) c.pull48k = [](float* st, int n) { std::memset(st, 0, (size_t)n * 2 * sizeof(float)); };
+        c.stereo = r.o("cquam.stereo", 0) < 0.5;
+        c.depth = r.o("cquam.depthPct", 90) / 100.0;
+        static const double bw[] = {4500, 5000, 7500, 10000};
+        c.audioBwHz = bw[std::clamp((int)r.o("cquam.bw", 1), 0, 3)];
+        c.pilotPct = r.o("cquam.pilotPct", 5);
+        c.testSound = (int)r.o("cquam.sound", 0);
+        return makeCquamTxSynth(c, rate);
     }
 
     if (m.stdMode == 15 && (!r.callsign.empty() || !r.text.empty())) {

@@ -166,6 +166,14 @@ arm / transmit / stop, and draw the flow, What to send, Advanced and the preview
 
 Simulated only. A row "changes the signal" means the generated IQ differs; whether a receiver decodes the change is the loop-back tests' job.
 
+## AM stereo transmitter (C-QUAM, 5.2)
+
+The AM stereo (C-QUAM) mode sends the microphone or a sound file in stereo, or test tones (left 440 Hz, right 660 Hz, or one side only),
+on one AM carrier. The envelope is exactly 1 + L + R, so an ordinary AM radio hears the mono sum without distortion; L - R rides in the
+carrier's phase, with the 25 Hz pilot that switches a C-QUAM receiver to stereo. Settings: stereo or plain AM, modulation depth (90 % by
+default, up to 125 % on positive peaks), audio bandwidth (4.5 kHz for 9 kHz channels, up to 10 kHz for the NRSC 10 kHz plan) and the
+pilot level (0 sends no pilot). OnAir's own C-QUAM receiver decodes it (tests/cquam/test_cquam_tx.cpp).
+
 ## DRM transmitter (5.2)
 
 DRM sends live sound: the audio input of the panel (microphone or a WAV / MP3 file) is mixed to mono, filtered and coded by OnAir's own AAC-LC

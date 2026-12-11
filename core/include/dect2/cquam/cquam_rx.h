@@ -4,10 +4,10 @@
 // AM stereo receiver (C-QUAM, Motorola; the system of most AM stereo stations: Canada, the USA, Mexico, Brazil, Japan, Australia).
 //
 // The channel (dial + channel offset) is mixed to 0 Hz and brought to exactly 48 kHz like the AM broadcast entry of the general receiver
-// (qo100::Decimator, exact resampler, a complex FIR whose cut-off is the audio bandwidth). C-QUAM sends z = (1 + L + R) + j (L - R) on the
-// carrier, with the envelope stretched by 1 / cos(phi) so that a mono envelope detector still hears L + R. A phase-locked loop on the
-// carrier (frequency first from the mean phase step, then a loop of 30 Hz that narrows to 4 Hz) brings the carrier to the real axis: the
-// real part divided by the carrier amplitude is 1 + L + R, the imaginary part is L - R. The loop is slower than the 25 Hz pilot, which is a
+// (qo100::Decimator, exact resampler, a complex FIR whose cut-off is the audio bandwidth). C-QUAM sends (1 + L + R) e^(j phi) with
+// phi = atan2(L - R + pilot, 1 + L + R): the envelope is exactly 1 + L + R, so a mono envelope detector hears L + R. A phase-locked loop on
+// the carrier (frequency first from the mean phase step, then a loop of 30 Hz that narrows to 4 Hz) brings the carrier to the real axis:
+// the envelope over the carrier amplitude is 1 + L + R, and that times tan(phi) is L - R. The loop is slower than the 25 Hz pilot, which is a
 // 5 % phase modulation in the quadrature part: a Goertzel analysis of the quadrature channel at 25 Hz against the bins beside it (every
 // half second, a Hann window of one second) finds it; two hits switch to stereo, three misses back to mono (the quadrature gain fades over
 // 40 ms). Without a pilot the output is mono (L = R). The audio has a 50 Hz high-pass (pilot and DC out), a squelch on the carrier-to-noise

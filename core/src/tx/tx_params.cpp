@@ -455,6 +455,19 @@ std::vector<D> build(const TxModeSpec& m, const TxParamCtx& c) {
                        "a file of the test machine; tests/drm/test_drm_txlive.cpp sends one"), TxPGroup::Payload),
             });
         }
+        else if (id == "cquam") {   // AM stereo: C-QUAM of the microphone or a file, or plain AM
+            audioSource(v);
+            add(v, {
+                S(pick("cquam.stereo", "Stereo", "C-QUAM stereo: left and right on one AM carrier with the 25 Hz pilot; a mono radio hears both. Mono: plain AM.", 0,
+                       {"C-QUAM stereo", "mono (plain AM)"})),
+                A(num("cquam.depthPct", "Modulation depth", "How far a full-scale sound swings the carrier. 90 % is usual; over 100 % the positive peaks go higher (C-QUAM allows 125 %), the negative ones are cut.", "%", 90, 10, 125, "%.0f"), TxPGroup::Modulation),
+                A(pick("cquam.bw", "Audio bandwidth", "How high the sound goes. 4.5 kHz fits the 9 kHz channels of Europe, Africa, Asia and Australia; 10 kHz is the NRSC limit of the 10 kHz channels of the Americas.", 1,
+                       {"4.5 kHz", "5 kHz", "7.5 kHz", "10 kHz"}), TxPGroup::Modulation),
+                A(W(num("cquam.pilotPct", "Pilot level", "The 25 Hz tone that tells a receiver the station is in stereo, in percent of the carrier. 0: no pilot, receivers stay mono.", "%", 5, 0, 10, "%.1f"), "cquam.stereo=0"), TxPGroup::Modulation),
+                A(pick("cquam.sound", "Test sound", "What is sent when the audio input is the test tone: tones on the left (440 Hz) and right (660 Hz) for a separation check.", 0,
+                       {"left 440 Hz, right 660 Hz", "left only", "right only"}), TxPGroup::Audio),
+            });
+        }
         else if (id == "hdr") add(v, {
             S(SET(pick("hdr.waveform", "Waveform", "MP1 and MP3 are the hybrid FM forms (MP3 adds a third programme); MA1 is hybrid AM, MA3 all-digital AM.", 0, {"MP1 (FM)", "MP3 (FM)", "MA1 (AM)", "MA3 (AM)"}, 0, {0, 2, 1, 3}),
                   [](TxRequest& r, double x) { r.synth.modeOpt[0] = (int)x; })),

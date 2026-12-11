@@ -264,9 +264,14 @@ struct CquamReceiver::Impl {
             noiseDb = 10 * std::log10(pnCh);
         }
 
-        // demodulation: the carrier is 1, the real part 1 + L + R, the imaginary part L - R
+        // demodulation (C-QUAM): the envelope over the carrier is 1 + L + R; the phase phi gives L - R = (1 + L + R) tan(phi). The carrier
+        // amplitude is the mean envelope (the audio averages to 0). tan(phi) is held to +-4 (76 degrees) where the envelope nears 0.
         double m, q;
-        if (locked && carA > 1e-9) { m = y.real() / carA - 1; q = y.imag() / carA; }
+        if (locked && envA > 1e-9) {
+            const double e = std::abs(y) / envA;
+            m = e - 1;
+            q = e * y.imag() / std::max(y.real(), 0.25 * std::abs(y) + 1e-12);
+        }
         else if (envA > 1e-9) { m = std::abs(y) / envA - 1; q = 0; }
         else { m = q = 0; }
         m = std::clamp(m, -2.0, 2.0); q = std::clamp(q, -2.0, 2.0);

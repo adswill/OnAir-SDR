@@ -150,7 +150,7 @@ std::vector<TxModeSpec> makeTxTable() {
         mk("mt63", "MT63", 97, "makeMt63Synth", kOpt, kUnv),
         mk("fsq", "FSQ", 115, "makeFsqSynth", kOpt, kUnv),
         mk("ifkp", "IFKP", 118, "makeIfkpSynth", kOpt, kUnv),
-        mk("cquam", "AM stereo (C-QUAM)", 109, "makeCquamSynth", kOpt, kUnv),
+        mk("cquam", "AM stereo (C-QUAM)", 109, "makeCquamTxSynth, microphone or file in stereo, or left / right test tones", kOpt, kUnv),
         mk("ardop", "ARDOP", 142, "makeArdopSynth", kOpt, kUnv),
         mk("zwave", "Z-Wave", 100, "makeZwaveSynth", kOpt, kUnv),
         mk("mscatter", "Meteor scatter", 106, "makeMscatterSynth", kOpt, kUnv),
@@ -302,7 +302,7 @@ TxPayloadKind txPayloadKind(const std::string& id) {
     if (id == "dvbt2" || id == "dvbt" || id == "atsc" || id == "atsc3" || id == "isdbt" || id == "dvbs" || id == "dtmb" || id == "dvbc" || id == "dvbc2")
         return TxPayloadKind::TvFile;
     if (id == "atv") return TxPayloadKind::AnalogTv;
-    if (id == "dab" || id == "drm" || id == "hdr" || id == "cdr") return TxPayloadKind::BroadcastAudio;
+    if (id == "dab" || id == "drm" || id == "hdr" || id == "cdr" || id == "cquam") return TxPayloadKind::BroadcastAudio;
     if (id == "ft8" || id == "ft4" || id == "wspr" || id == "ft2" || id == "jt65" || id == "jt9" || id == "q65" || id == "fst4" || id == "msk144")
         return TxPayloadKind::Ftx;
     if (id == "rtty") return TxPayloadKind::Rtty;
@@ -391,6 +391,7 @@ bool txModeNeedsAudio(const TxModeSpec& m, const TxRequest& r) {
     if (id == "fm" || id == "airband" || id == "qo100") return true;
     if (id == "atv") return r.audioSrc == 0 || r.audioSrc == 1;
     if (id == "drm") return r.audioSrc == 0 || r.audioSrc == 1;   // live sound, coded by the DRM AAC encoder
+    if (id == "cquam") return r.audioSrc == 0 || r.audioSrc == 1;   // AM stereo of the microphone or a file
     if ((id == "m17" || id == "freedv") && txCanEncodeVoice(m)) return true;
     return false;
 }
