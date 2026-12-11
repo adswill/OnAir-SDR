@@ -25,6 +25,7 @@
 #include "../general/general_names.h"
 #include "dect2/channels/freq_db.h"
 #include "dect2/specan/specan_dsp.h"
+#include "../simtx/simtx_ui.h"
 #include <ctime>
 
 // Click on the spectrum or the waterfall to tune to that frequency. Settings > Radio > Drag on spectrum: Tune (the default, like SDR++) keeps
@@ -2283,6 +2284,7 @@ static void spectrumPlot(App& a, ImVec2 size, int extraFlags) {
         multiMarkers(a);
         markerLayer(a, true);
         sharedLayer(a, true);
+        simtxLayer(a, true);   // SimTX mode: who transmits in the game
         notchLayer(a, true);
         autoLabelsDraw(a, 0, plotMin, plotSize, plt::GetPlotLimits().X.Min, plt::GetPlotLimits().X.Max);
         voiceScoutMarkerLayer(a); // labels above ordinary channel names; selectable as well as the lines
@@ -2512,6 +2514,7 @@ static void waterfallPlot(App& a, ImVec2 size, int extraFlags, bool movingView) 
         channelBand(a, false);
         markerLayer(a, false);
         sharedLayer(a, false);
+        simtxLayer(a, false);
         notchLayer(a, false);
         plotMin = plt::GetPlotPos(); plotSize = plt::GetPlotSize();
         gWaterfallRect = {plotMin, plotSize, ImGui::GetFrameCount()};

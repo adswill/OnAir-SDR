@@ -237,4 +237,7 @@ DeviceInfo simtxDevice(const std::string& host, int port) {
 std::unique_ptr<IqSource> makeSimTx(const DeviceInfo& d) { return std::make_unique<SimTxSource>(d.nativeArgs); }
 
 } // namespace native
+
+DeviceInfo simtxRadioDevice(const std::string& host, int port) { return native::simtxDevice(host, port); }
+
 } // namespace dect2

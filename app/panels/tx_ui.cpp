@@ -28,6 +28,7 @@
 using namespace dect2;
 
 #include "tx_state.h"
+#include "../simtx/simtx_ui.h"
 #include "dect2/source/rig_control.h"
 #include <ctime>
 #include "dect2/hfdig/hfdig_sstv.h"
@@ -557,10 +558,13 @@ void txTick(App& a) {
 }
 
 // The RX / TX / Ham / Scan switch at the top left. Switching the view starts and stops nothing.
-void txViewSwitch(App&) {
+void txViewSwitch(App& a) {
     TxUi& s = ui();
     const bool tx = s.session.running();
-    const float w = drawViewSwitch(tx);
+    float w = drawViewSwitch(tx);
+    const float x0 = ImGui::GetItemRectMax().x;
+    simtxSwitch(a);   // Real / SimTX (app/simtx/simtx_ui.cpp)
+    w += ImGui::GetItemRectMax().x - x0;
     if (tx && currentView() != View::Tx) { ImGui::SameLine(); ImGui::TextColored(kRed, "%s", tr("TRANSMITTING")); }
     ImGui::Dummy(ImVec2(w, 1.f));   // grow ##root so SetCursorPos of the slider does not extend past the window
 }
