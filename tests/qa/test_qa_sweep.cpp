@@ -24,6 +24,7 @@
 //
 //   test_qa_sweep --cpu      CPU only (4.1, docs/CPU-4.1.md): each mode's test signal at its default rate, then noise alone, through the Engine;
 //                            CPU s per s of signal for the whole process and for its busiest thread (steady state: after the first quarter)
+//   test_qa_sweep --hostile  every mode on broken input (zeros, clipped, NaN ...): no crash, no hang (qa_hostile.inc)
 //   test_qa_sweep --switch   one Engine, every mode in turn (start, 0.4 s, stop): no stale state, no hang, no thread or memory growth
 //   test_qa_sweep [--long] [--shard k/N] [--mode id[,id..]] [--seconds S] [--snr dB] [--out prefix] [--list] [--strict]
 #include "dect2/dsp/fftutil.h"
@@ -915,6 +916,8 @@ int cpuSweep(const std::string& self, const std::vector<const Entry*>& sel, doub
     return 0;
 }
 
+#include "qa_hostile.inc"
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -927,7 +930,8 @@ int main(int argc, char** argv) {
     int shardK = 1, shardN = 1;
     std::string modes, outPrefix, stage, stId, stFile, stCond;
     double stRate = 0, stSecs = 0;
-    bool list = false, strict = false, doSwitch = false, doCpu = false, secsSet = false, maxSet = false;
+    bool list = false, strict = false, doSwitch = false, doCpu = false, doHostile = false, secsSet = false, maxSet = false;
+    int hKind = 0;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -936,6 +940,8 @@ int main(int argc, char** argv) {
         else if (a == "--strict") strict = true;
         else if (a == "--switch") doSwitch = true;
         else if (a == "--cpu") doCpu = true;
+        else if (a == "--hostile") doHostile = true;
+        else if (a == "--hostile-run") { stage = a; stId = next(); stRate = atof(next().c_str()); hKind = atoi(next().c_str()); stFile = next(); }
         else if (a == "--sel") { if (!getenv("QA_MODES")) { printf("qa_sweep_sel: set QA_MODES to the mode ids to run\n"); return 0; } }
         else if (a == "--mode") modes = next();
         else if (a == "--seconds") { secs = atof(next().c_str()); secsSet = true; }
@@ -955,6 +961,7 @@ int main(int argc, char** argv) {
         const Entry* en = find(stId);
         if (!en) return 2;
         if (stage == "--gen" && stRate <= 0) stRate = en->rate;   // 0: the mode's default rate
+        if (stage == "--hostile-run") return hKind >= 0 && hKind < kNHostile ? hostileChild(*en, stRate, hKind, stFile) : 2;
         if (stage == "--gentx") { printf("TXRATE %.4f\n", writeTx(*en, stSecs, stFile)); fflush(stdout); _exit(0); }
         return stage == "--gen" ? genChild(*en, stRate, stSecs, snrDb, stFile) : runChild(*en, stRate, stSecs, stFile, stCond == "clean", stCond == "rate" || stCond == "rpos" || stCond == "rnoise");
     }
@@ -978,6 +985,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (doSwitch) return switchTest(sel);
+    if (doHostile) return hostileSweep(self, sel);
     if (doCpu) return cpuSweep(self, sel, secsSet ? secs : 6, maxSet ? maxSamples : 160e6, outPrefix);
     const std::string tmpDir = (std::filesystem::temp_directory_path() / ("qa_sweep_" + std::to_string(getpid()))).string();
     std::filesystem::create_directories(tmpDir);

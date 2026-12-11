@@ -1916,6 +1916,18 @@ if(DECT2_BUILD_TESTS)
       set_tests_properties(snr_threshold PROPERTIES LABELS "snr" TIMEOUT 21600 WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
       add_test(NAME qa_sweep_sel COMMAND test_qa_sweep --sel)   # the modes in the QA_MODES environment variable (quick.yml env=), no others: a way to rerun a few rows
       add_test(NAME qa_switch COMMAND test_qa_sweep --switch)   # mode switching through one Engine (4.0 QA)
+      set(QA_HOSTILE_TESTS "")   # 5.2: every mode on broken input (zeros, clipped, NaN, a gain step ...) must neither crash nor hang (tests/qa/qa_hostile.inc)
+      foreach(k RANGE 1 16)
+        string(LENGTH "${k}" kl)
+        if(kl EQUAL 1)
+          set(kn "0${k}")
+        else()
+          set(kn "${k}")
+        endif()
+        add_test(NAME qa_hostile_${kn} COMMAND test_qa_sweep --hostile --shard ${k}/16)
+        list(APPEND QA_HOSTILE_TESTS qa_hostile_${kn})
+      endforeach()
+      set_tests_properties(${QA_HOSTILE_TESTS} PROPERTIES LABELS "qa;slow" TIMEOUT 3600 PROCESSORS 2)
       set_tests_properties(qa_sweep_sel qa_switch ${QA_SWEEP_TESTS} PROPERTIES LABELS "qa;slow" TIMEOUT 1800 PROCESSORS 2)   # 5-15 min per shard on a CI runner: full scope only
       # PROCESSORS 2: two at a time on a 4-core runner. Four side by side made real-time tries miss slots (ft8 tx, ft2 false decode on
       # noise, a goesgrb abort in run 46003088536; the same modes pass alone, run 46019656537)
