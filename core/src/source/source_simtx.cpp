@@ -45,7 +45,7 @@ protected:
         std::string e;
         std::unique_ptr<TlsStream> st = tlsStreamOpen(host, port, kConnectMs, plain, e);
         if (!st) {
-            DIAG_ERROR(512730, "Connecting to the SimTX server %s failed (%s), so the source stays closed.", addr_.c_str(), e.c_str());
+            DIAG_ERROR(512739, "Connecting to the SimTX server %s failed (%s), so the source stays closed.", addr_.c_str(), e.c_str());
             err = "SimTX: " + e;
             openFailure_ = e.find("no TLS") != std::string::npos || e.find("only allowed") != std::string::npos ? OpenFailure::Final : OpenFailure::Retry;
             return false;

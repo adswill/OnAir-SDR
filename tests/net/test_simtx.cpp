@@ -266,12 +266,12 @@ static void refusedSession() {
     src->stop();
     srv.stop();
     // no TLS to another computer
-    auto far = makeSource(native::simtxDevice("192.0.2.1", 5556));
+    auto remote = makeSource(native::simtxDevice("192.0.2.1", 5556));
     s.radio["plain"] = "1";
     err.clear();
-    CHECK(!far->start(s, ring, err));
+    CHECK(!remote->start(s, ring, err));
     CHECK(err.find("only allowed") != std::string::npos);
-    far->stop();
+    remote->stop();
 }
 
 static void stationList() {
