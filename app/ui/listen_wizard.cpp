@@ -48,7 +48,7 @@ double fmMhzOf(const bp::Plan* p) {
 }
 
 // The radios, the demo signal and the IQ file: the sources a new user can pick (sound cards and network rigs are under the source list).
-bool listenSource(const DeviceInfo& d) { return d.isRadio() || d.kind == DeviceInfo::Synthetic || d.kind == DeviceInfo::File; }
+bool listenSource(const DeviceInfo& d) { return (d.isRadio() && d.canReceive) || d.kind == DeviceInfo::Synthetic || d.kind == DeviceInfo::File; }
 
 // Start on the place the app would pick anyway: the saved plan, else the one for the language and the system region.
 int defaultPlanIndex(const App& a) {

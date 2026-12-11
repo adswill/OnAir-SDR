@@ -121,7 +121,7 @@ std::vector<RigCaps> shareableRigs(const std::vector<dect2::DeviceInfo>& devices
     std::vector<RigCaps> local, net, test;
     for (const auto& d : devices) {
         if (d.kind == dect2::DeviceInfo::Synthetic) test.push_back(capsFromDevice(d));
-        else if (d.isRadio() && d.kind != dect2::DeviceInfo::Hamlib) (d.isNetwork() ? net : local).push_back(capsFromDevice(d));
+        else if (d.isRadio() && d.canReceive && d.kind != dect2::DeviceInfo::Hamlib) (d.isNetwork() ? net : local).push_back(capsFromDevice(d));
     }
     local.insert(local.end(), net.begin(), net.end());
     local.insert(local.end(), test.begin(), test.end());

@@ -216,7 +216,7 @@ static void devAutomation(App& app, DevOpts& o) {
         bool found = o.startDevice.empty() && o.startAntenna.empty();
         if (!found) {   // --device (index of --list-devices, serial, name part, or the exact name) and --antenna, among the radios
             std::vector<DeviceInfo> radios; std::vector<int> at;
-            for (int i = 0; i < (int)app.devices.size(); i++) if (app.devices[i].isRadio()) { radios.push_back(app.devices[i]); at.push_back(i); }
+            for (int i = 0; i < (int)app.devices.size(); i++) if (app.devices[i].isRadio() && app.devices[i].canReceive) { radios.push_back(app.devices[i]); at.push_back(i); }
             std::string perr;
             const int k = dect2::pickDevice(radios, o.startDevice, o.startAntenna, perr);
             if (k >= 0) { app.devIdx = at[(size_t)k]; found = true; }

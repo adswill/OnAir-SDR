@@ -41,9 +41,11 @@ static void toolbarSource(App& a, bool vertical, bool running) {
     if (ImGui::BeginCombo("##src", srcName.c_str())) {
         for (int i = 0; i < (int)a.devices.size(); i++)
         {
-            const int held = deviceHolder(a.devices[i]);   // a radio another receiver has open cannot be picked here
+            const DeviceInfo& d = a.devices[i];
+            if (!d.canReceive) continue;   // TX-only radios do not belong in the RX selector
+            const int held = deviceHolder(d);   // a radio another receiver has open cannot be picked here
             const bool other = held != 0 && held != a.rxId;
-            const std::string nm = a.devices[i].name + (other ? " (in use by " + deviceHolderText(held) + ")" : std::string());
+            const std::string nm = d.name + (other ? " (in use by " + deviceHolderText(held) + ")" : std::string());
             ImGui::BeginDisabled(other);
             if (ImGui::Selectable(nm.c_str(), i == a.devIdx) && i != a.devIdx) {
                 a.devIdx = i;
@@ -51,7 +53,7 @@ static void toolbarSource(App& a, bool vertical, bool running) {
                 switchRadio = true;
             }
             ImGui::EndDisabled();
-            if (a.devices[i].isRadio() && ImGui::BeginPopupContextItem(("##hide" + std::to_string(i)).c_str())) {
+            if (d.isRadio() && ImGui::BeginPopupContextItem(("##hide" + std::to_string(i)).c_str())) {
                 if (ImGui::MenuItem(tr("Hide this radio"))) {
                     auto h = hiddenRadios(); h.push_back(a.devices[i].name); setHiddenRadios(h);
                     a.hiddenRadios = h; a.devIdx = 0; a.devicesDirty = true; switchRadio = running;

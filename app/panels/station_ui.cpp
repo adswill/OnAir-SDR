@@ -52,7 +52,7 @@ void sync(const App& a) {
     bool added = false;
     for (st::Radio& r : S.radios) r.present = false;
     for (const DeviceInfo& d : a.devices) {
-        if (!d.isRadio()) continue;
+        if (!d.isRadio() || !d.canReceive) continue;
         const std::string key = radioKey(d);
         auto it = std::find_if(S.radios.begin(), S.radios.end(), [&](const st::Radio& r) { return r.id == key; });
         if (it == S.radios.end()) {
@@ -68,12 +68,12 @@ void sync(const App& a) {
 }
 
 int deviceOf(const App& a, const st::Radio& r) {
-    for (int i = 0; i < (int)a.devices.size(); i++) if (a.devices[(size_t)i].isRadio() && radioKey(a.devices[(size_t)i]) == r.id) return i;
+    for (int i = 0; i < (int)a.devices.size(); i++) if (a.devices[(size_t)i].isRadio() && a.devices[(size_t)i].canReceive && radioKey(a.devices[(size_t)i]) == r.id) return i;
     return -1;
 }
 
 int stationIndexOfDevice(const App& a) {
-    if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size() || !a.devices[(size_t)a.devIdx].isRadio()) return -1;
+    if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size() || !a.devices[(size_t)a.devIdx].isRadio() || !a.devices[(size_t)a.devIdx].canReceive) return -1;
     const std::string key = radioKey(a.devices[(size_t)a.devIdx]);
     for (int i = 0; i < (int)S.radios.size(); i++) if (S.radios[(size_t)i].id == key) return i;
     return -1;

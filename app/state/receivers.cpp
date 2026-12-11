@@ -85,7 +85,7 @@ App* create(int id) {
         for (int i = 2; i < (int)a.devices.size() && pick == 0; i++)
             if (!name.empty() && a.devices[i].name == name && !deviceHolder(a.devices[i])) pick = i;
         for (int i = 2; i < (int)a.devices.size() && pick == 0; i++)
-            if (a.devices[i].isRadio() && !deviceHolder(a.devices[i])) pick = i;
+            if (a.devices[i].isRadio() && a.devices[i].canReceive && !deviceHolder(a.devices[i])) pick = i;
         a.devIdx = pick;
     }
     gExtra[id - 2] = std::move(up);

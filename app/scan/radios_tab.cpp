@@ -90,7 +90,7 @@ void radiosTab(App& a) {
     std::vector<radiosvm::RadioIn> in;
     for (int i = 0; i < (int)a.devices.size(); i++) {
         const auto& d = a.devices[i];
-        if (!d.isRadio()) continue;
+        if (!d.isRadio() || !d.canReceive) continue;   // a transmit-only radio neither scans nor listens
         in.push_back({i, d.name, d.serial, d.board, d.maxRateHz, d.minFreqHz, d.maxFreqHz});
     }
     gBoard.sync(in);
