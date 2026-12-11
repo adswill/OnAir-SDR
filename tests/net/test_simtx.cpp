@@ -8,6 +8,8 @@
 #include "dect2/engine/engine.h"
 #include "dect2/net/simtx.h"
 #include "dect2/net/simtx_stations.h"
+#include "dect2/net/simtx_account.h"
+#include <map>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -312,11 +314,128 @@ static void stationList() {
     srv.stop();
 }
 
+// A fake account service (HTTP on loopback): device login that is pending once, servers, stations, tickets, refresh rotation
+static void accountService() {
+    FakeSimTx srv;
+    std::mutex mu;
+    int polls = 0, refreshes = 0;
+    std::string lastTicketBody, lastAuth;
+    srv.handler = [&](sock_t c) {
+        std::string req;
+        char b[4096];
+        size_t hdrEnd = std::string::npos, need = 0;
+        for (int i = 0; i < 50; i++) {
+            const long long k = sockRecv(c, b, sizeof b);
+            if (k > 0) req.append(b, (size_t)k);
+            if (hdrEnd == std::string::npos && (hdrEnd = req.find("\r\n\r\n")) != std::string::npos) {
+                const size_t cl = req.find("Content-Length: ");
+                need = cl != std::string::npos && cl < hdrEnd ? (size_t)atoi(req.c_str() + cl + 16) : 0;
+            }
+            if (hdrEnd != std::string::npos && req.size() >= hdrEnd + 4 + need) break;
+            if (k == 0) break;
+        }
+        if (hdrEnd == std::string::npos) return;
+        const std::string line = req.substr(0, req.find("\r\n")), body = req.substr(hdrEnd + 4);
+        std::string auth;
+        { const size_t a = req.find("Authorization: Bearer "); if (a != std::string::npos && a < hdrEnd) auth = req.substr(a + 22, req.find("\r\n", a) - a - 22); }
+        int status = 404;
+        std::string out = "{\"code\":\"not_found\"}";
+        std::lock_guard<std::mutex> lk(mu);
+        if (line.find("POST /api/v1/device/authorizations") == 0) {
+            status = 201;
+            out = "{\"deviceCode\":\"stx_dc1_x\",\"userCode\":\"QZ7K-M4TP\",\"verificationUri\":\"https://auth.simtx.net/device\",\"verificationUriComplete\":\"https://auth.simtx.net/device?code=QZ7K-M4TP\",\"expiresIn\":600,\"interval\":5}";
+        } else if (line.find("POST /api/v1/device/token") == 0) {
+            if (polls++ == 0) { status = 400; out = "{\"code\":\"slow_down\",\"fieldErrors\":{\"interval\":\"10\"}}"; }
+            else { status = 200; out = "{\"accessCredential\":\"stx_at1_a\",\"refreshCredential\":\"stx_rt1_1\",\"credentialType\":\"Bearer\",\"expiresIn\":600}"; }
+        } else if (line.find("POST /api/v1/device/refresh") == 0) {
+            refreshes++;
+            status = body.find("stx_rt1_1") != std::string::npos ? 200 : 401;
+            out = status == 200 ? "{\"accessCredential\":\"stx_at1_b\",\"refreshCredential\":\"stx_rt1_2\",\"expiresIn\":600}" : "{\"code\":\"refresh_reuse_detected\"}";
+        } else if (auth.empty()) {
+            status = 401; out = "{\"code\":\"credential_missing\"}";
+        } else if (line.find("GET /api/v1/servers") == 0) {
+            status = 200; lastAuth = auth;
+            out = "{\"servers\":[{\"serverId\":\"argon\",\"displayName\":\"Argon\",\"host\":\"argon.simtx.net\",\"port\":5556,\"description\":\"Main\",\"features\":[\"stations.v1\",\"pointing\"]},{\"serverId\":\"neon\",\"displayName\":\"Neon\",\"host\":\"neon.simtx.net\",\"port\":5557}]}";
+        } else if (line.find("GET /api/v1/stations") == 0) {
+            status = 200;
+            out = "{\"stations\":[{\"stationId\":\"3f2504e0-4f89-41d3-9a0c-0305e82c3301\",\"kind\":\"GROUND\",\"state\":\"ACTIVE\",\"name\":\"Home\",\"callsign\":\"N0CALL\",\"location\":{\"latitudeDeg\":47.4979,\"longitudeDeg\":19.0402},\"antennas\":[{\"antennaId\":\"9b2c1e47-2f0a-4c55-8d1e-6a7b8c9d0e1f\",\"name\":\"40 m dipole\",\"type\":\"DIPOLE\",\"heightMeters\":10.0},{\"antennaId\":\"9b2c1e47-2f0a-4c55-8d1e-6a7b8c9d0e20\",\"name\":\"Beam\",\"type\":\"YAGI_5EL\",\"heightMeters\":18.0}]},{\"stationId\":\"11111111-2222-3333-4444-555555555555\",\"kind\":\"SATELLITE\",\"state\":\"DEORBITED\",\"name\":\"Gone\",\"callsign\":\"X\"}]}";
+        } else if (line.find("POST /api/v1/game-tickets") == 0) {
+            status = 201; lastTicketBody = body;
+            out = "{\"ticket\":\"stx_gt1_t\",\"expiresAt\":\"2026-10-24T12:01:00Z\"}";
+        }
+        char h[256];
+        snprintf(h, sizeof h, "HTTP/1.1 %d X\r\nContent-Type: application/json\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n", status, out.size());
+        const std::string all = h + out;
+        sockSendAll(c, all.data(), all.size());
+    };
+    CHECK(srv.start());
+    simtx::Account acct;
+    acct.base = "http://127.0.0.1:" + std::to_string(srv.port);
+    std::string stored;
+    acct.loadRefresh = [&] { return stored; };
+    acct.saveRefresh = [&](const std::string& r) { stored = r; };
+    CHECK(!acct.signedIn());
+    std::string err;
+    std::vector<simtx::ServerEntry> sv;
+    CHECK(!acct.servers(sv, err));   // not signed in: no request is made
+    CHECK(err.find("not signed in") != std::string::npos);
+    simtx::DeviceAuth da;
+    CHECK(acct.startLogin(da, err));
+    CHECK(da.userCode == "QZ7K-M4TP" && da.deviceCode == "stx_dc1_x" && da.uriComplete.find("code=QZ7K-M4TP") != std::string::npos && da.intervalSec == 5);
+    CHECK(acct.pollLogin(da, err) == 0);
+    CHECK(da.intervalSec == 10);     // slow_down: the new interval is kept
+    CHECK(acct.pollLogin(da, err) == 1);
+    CHECK(acct.signedIn() && stored == "stx_rt1_1");
+    CHECK(acct.servers(sv, err));
+    CHECK(sv.size() == 2 && sv[0].id == "argon" && sv[0].host == "argon.simtx.net" && sv[0].port == 5556 && sv[0].stations && !sv[1].stations);
+    { std::lock_guard<std::mutex> lk(mu); CHECK(lastAuth == "stx_at1_a"); }
+    std::vector<simtx::StationEntry> stn;
+    CHECK(acct.stations(stn, err));
+    CHECK(stn.size() == 1);   // the deorbited satellite is left out
+    if (stn.size() == 1) CHECK(stn[0].name == "Home" && stn[0].antennas.size() == 2 && stn[0].antennas[1].type == "YAGI_5EL" && std::fabs(stn[0].antennas[1].heightM - 18) < 1e-9);
+    std::string ticket;
+    CHECK(acct.gameTicket("argon", "receiver", "3f2504e0-4f89-41d3-9a0c-0305e82c3301", "9b2c1e47-2f0a-4c55-8d1e-6a7b8c9d0e1f", ticket, err));
+    CHECK(ticket == "stx_gt1_t");
+    { std::lock_guard<std::mutex> lk(mu); CHECK(lastTicketBody.find("\"role\":\"receiver\"") != std::string::npos && lastTicketBody.find("\"antennaId\":\"9b2c1e47") != std::string::npos); }
+    // a new run: the stored refresh credential gives a new pair, and the rotated one is stored at once
+    simtx::Account again;
+    again.base = acct.base;
+    again.loadRefresh = [&] { return stored; };
+    again.saveRefresh = [&](const std::string& r) { stored = r; };
+    CHECK(again.signedIn());
+    CHECK(again.servers(sv, err));
+    CHECK(stored == "stx_rt1_2");
+    { std::lock_guard<std::mutex> lk(mu); CHECK(lastAuth == "stx_at1_b" && refreshes == 1); }
+    // a refresh that is refused signs out
+    simtx::Account third;
+    third.base = acct.base;
+    std::string old = "stx_rt1_1";
+    third.loadRefresh = [&] { return old; };
+    third.saveRefresh = [&](const std::string& r) { old = r; };
+    CHECK(!third.servers(sv, err) && old.empty() && err.find("sign in again") != std::string::npos);
+    acct.signOut();
+    CHECK(!acct.signedIn() && stored.empty());
+    // the wire side of a signed-in session: the ticket in the hello, the station binding in the start
+    CHECK(simtx::uuidBytes("3f2504e0-4f89-41d3-9a0c-0305e82c3301").size() == 16 && simtx::uuidBytes("nope").empty());
+    const std::string hello = simtx::helloFrame(simtx::RoleReceiver, "OnAir SDR", "5.2", {}, 1, "stx_gt1_t");
+    CHECK(hello.find(std::string("\x10\x01\x1a\x09stx_gt1_t", 13)) != std::string::npos);   // auth = 1, credential
+    simtx::ReceiverStart rs;
+    rs.stationId = simtx::uuidBytes("3f2504e0-4f89-41d3-9a0c-0305e82c3301");
+    rs.antennaId = simtx::uuidBytes("9b2c1e47-2f0a-4c55-8d1e-6a7b8c9d0e1f");
+    rs.callsign = "IGNORED"; rs.centerHz = 7.1e6; rs.sampleRate = 48000;
+    const std::string start = simtx::receiverStartFrame(rs);
+    CHECK(start.find(std::string("\x0a\x26\x0a\x24\x0a\x10", 6) + rs.stationId + "\x12\x10" + rs.antennaId) != std::string::npos);   // site { station { id, antenna } }
+    CHECK(start.find("IGNORED") == std::string::npos);
+    srv.stop();
+    fprintf(stderr, "account: sign-in, servers, stations, tickets, refresh: ok\n");
+}
+
 int main() {
     exampleBytes();
     receiverSession();
     refusedSession();
     stationList();
+    accountService();
     if (fails) { fprintf(stderr, "%d checks failed\n", fails); return 1; }
     fprintf(stderr, "simtx: all checks passed\n");
     return 0;

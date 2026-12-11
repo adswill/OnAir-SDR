@@ -4,6 +4,7 @@
 // See dect2/net/simtx.h. A small hand-written protobuf writer and reader: only the wire types the messages use.
 #include "dect2/net/simtx.h"
 #include <cstring>
+#include <mutex>
 #include <string>
 
 namespace dect2::simtx {
@@ -128,9 +129,11 @@ bool station(std::string_view s, Station& o) {
 
 std::string preface() { return std::string("SIMT\0\0\0\x19", 8); }
 
-std::string helloFrame(Role role, const std::string& clientName, const std::string& clientVersion, const std::vector<std::string>& features, int protocolRevision) {
+std::string helloFrame(Role role, const std::string& clientName, const std::string& clientVersion, const std::vector<std::string>& features, int protocolRevision,
+                       const std::string& ticket) {
     W h;
-    h.u(1, (uint64_t)role);                 // auth = 2 and credential = 3 left unset: anonymous
+    h.u(1, (uint64_t)role);
+    if (!ticket.empty()) { h.u(2, 1); h.str(3, ticket); }   // AUTH_KIND_GAME_TICKET; both unset: anonymous
     h.str(4, clientName);
     h.str(5, clientVersion);
     for (const auto& f : features) h.str(6, f);
@@ -141,8 +144,9 @@ std::string helloFrame(Role role, const std::string& clientName, const std::stri
 std::string receiverStartFrame(const ReceiverStart& s) {
     W gp; gp.dbl(1, s.latDeg); gp.dbl(2, s.lonDeg); gp.dbl(3, s.altM);
     W ant; ant.str(1, s.antenna); ant.flt(2, s.antennaHeightM);
-    W ad; ad.str(1, s.callsign); ad.msg(2, gp); ad.msg(3, ant);
-    W site; site.msg(2, ad);
+    W site;
+    if (!s.stationId.empty()) { W b; b.str(1, s.stationId); b.str(2, s.antennaId); site.msg(1, b); }   // StationBinding (empty antenna: the ticket's)
+    else { W ad; ad.str(1, s.callsign); ad.msg(2, gp); ad.msg(3, ant); site.msg(2, ad); }
     W rs;
     rs.msg(1, site);
     rs.dbl(3, s.centerHz);
@@ -276,6 +280,18 @@ int Framer::next(std::string& body) {
     body.assign(buf_, i, (size_t)len);
     pos_ = i + (size_t)len;
     return 1;
+}
+
+namespace {
+std::mutex gTicketMu;
+TicketProvider gTicket;
+}
+void setTicketProvider(TicketProvider p) { std::lock_guard<std::mutex> lk(gTicketMu); gTicket = std::move(p); }
+bool ticketFor(const std::string& host, int port, const std::string& stationId, const std::string& antennaId, std::string& ticket, std::string& err) {
+    TicketProvider p;
+    { std::lock_guard<std::mutex> lk(gTicketMu); p = gTicket; }
+    if (!p) { err = "sign in to SimTX first (the SimTX button, Sign in)"; return false; }
+    return p(host, port, stationId, antennaId, ticket, err);
 }
 
 std::string helloStatusText(int s) {

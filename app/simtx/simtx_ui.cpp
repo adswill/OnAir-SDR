@@ -12,6 +12,15 @@
 #include "../ui/ui_common.h"
 #include "dect2/net/netradio.h"
 #include "dect2/net/simtx.h"
+#include "dect2/net/simtx_account.h"
+#include "dect2/engine/updater.h"
+#include "dect2/common/incognito.h"
+#include "dect2/voicekeys/key_persist.h"
+#include "../platform/keychain.h"
+#include <atomic>
+#include <chrono>
+#include <mutex>
+#include <thread>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -25,8 +34,99 @@ struct State {
     bool prevSimtx = false;
     std::string prevHost;
     dect2::simtx::StationPoller poll;
+    // the SimTX account (optional): sign-in, the server directory, the user's stations
+    dect2::simtx::Account acct;
+    bool acctInit = false;
+    std::mutex mu;                                     // guards the fields below (written by the worker threads)
+    std::atomic<bool> busy{false};
+    std::string msg;                                   // the last sign-in / list message
+    dect2::simtx::DeviceAuth login;                    // a sign-in waiting for the browser (userCode not empty)
+    std::vector<dect2::simtx::ServerEntry> servers;
+    std::vector<dect2::simtx::StationEntry> stations;
+    bool listsLoaded = false;
 };
 State& st() { static State s; return s; }
+
+constexpr const char* kSecret = "simtx.refresh";
+
+void initAccount() {
+    State& s = st();
+    if (s.acctInit) return;
+    s.acctInit = true;
+    if (!dect2::incognito::active() && !dect2::voicekeys::haveSecretProvider()) plat::installKeychainProvider();
+    s.acct.loadRefresh = [] {
+        std::vector<uint8_t> v;
+        return dect2::voicekeys::secretGet(kSecret, v) ? std::string(v.begin(), v.end()) : std::string();
+    };
+    s.acct.saveRefresh = [](const std::string& r) {   // the OS keychain only; without one the sign-in lasts until OnAir closes
+        if (r.empty()) dect2::voicekeys::secretDel(kSecret);
+        else if (!dect2::incognito::active()) dect2::voicekeys::secretSet(kSecret, std::vector<uint8_t>(r.begin(), r.end()));
+    };
+    // a station-bound receiver asks for its single-use ticket when it connects
+    dect2::simtx::setTicketProvider([](const std::string& host, int port, const std::string& station, const std::string& antenna, std::string& ticket, std::string& err) {
+        State& s = st();
+        std::vector<dect2::simtx::ServerEntry> sv;
+        { std::lock_guard<std::mutex> lk(s.mu); sv = s.servers; }
+        if (sv.empty() && !s.acct.servers(sv, err)) return false;
+        for (const auto& e : sv) if (e.host == host && e.port == port) return s.acct.gameTicket(e.id, "receiver", station, antenna, ticket, err);
+        err = "the server " + host + ":" + std::to_string(port) + " is not in your SimTX server list";
+        return false;
+    });
+}
+
+void setMsg(const std::string& m) { State& s = st(); std::lock_guard<std::mutex> lk(s.mu); s.msg = m; }
+
+// the server directory and the user's stations, in the background
+void loadLists() {
+    State& s = st();
+    if (s.busy.exchange(true)) return;
+    std::thread([] {
+        State& s = st();
+        std::vector<dect2::simtx::ServerEntry> sv;
+        std::vector<dect2::simtx::StationEntry> stn;
+        std::string err;
+        const bool ok1 = s.acct.servers(sv, err);
+        const bool ok2 = ok1 && s.acct.stations(stn, err);
+        {
+            std::lock_guard<std::mutex> lk(s.mu);
+            if (ok1) s.servers = sv;
+            if (ok2) s.stations = stn;
+            s.listsLoaded = ok1;
+            s.msg = ok2 ? "" : err;
+        }
+        if (ok1 && !sv.empty() && !plat::prefs().has("simtx.host")) {   // no server chosen yet: the first one in the directory
+            plat::prefs().setS("simtx.host", sv[0].host);
+            plat::prefs().setI("simtx.port", sv[0].port);
+        }
+        s.busy = false;
+    }).detach();
+}
+
+void startLogin() {
+    State& s = st();
+    if (s.busy.exchange(true)) return;
+    std::thread([] {
+        State& s = st();
+        dect2::simtx::DeviceAuth a;
+        std::string err;
+        if (!s.acct.startLogin(a, err)) { setMsg(err); s.busy = false; return; }
+        { std::lock_guard<std::mutex> lk(s.mu); s.login = a; s.msg = ""; }
+        dect2::openUrl(a.uriComplete);
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(a.expiresInSec);
+        int r = 0;
+        while (r == 0 && std::chrono::steady_clock::now() < until) {
+            for (int i = 0; i < a.intervalSec * 10; i++) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                std::lock_guard<std::mutex> lk(s.mu);
+                if (s.login.userCode.empty()) { s.busy = false; return; }   // cancelled
+            }
+            r = s.acct.pollLogin(a, err);
+        }
+        { std::lock_guard<std::mutex> lk(s.mu); s.login = {}; s.msg = r == 1 ? "" : r < 0 ? err : "the sign-in code expired: start again"; }
+        s.busy = false;
+        if (r == 1) loadLists();
+    }).detach();
+}
 
 std::string serverHost() { return plat::prefs().getS("simtx.host", dect2::simtx::kDefaultHost); }
 int serverPort() { return (int)plat::prefs().getI("simtx.port", dect2::simtx::kDefaultPort); }
@@ -36,21 +136,9 @@ int simtxIndex(const App& a) {
     return -1;
 }
 
-// the receiver's place in the game: the station's callsign and position unless the radio settings say otherwise
-void fillSite(App& a) {
-    auto& r = a.tune.radio;
-    const auto& p = plat::prefs();
-    if (r.find("call") == r.end() || r["call"].empty()) {
-        const std::string c = p.getS("ham.call", "");
-        if (!c.empty()) r["call"] = c;
-    }
-    const bool noPos = (r.find("lat") == r.end() || atof(r["lat"].c_str()) == 0) && (r.find("lon") == r.end() || atof(r["lon"].c_str()) == 0);
-    if (noPos && p.has("adsbLat") && p.has("adsbLon")) {
-        char b[32];
-        snprintf(b, sizeof b, "%.5f", p.getD("adsbLat", 0)); r["lat"] = b;
-        snprintf(b, sizeof b, "%.5f", p.getD("adsbLon", 0)); r["lon"] = b;
-    }
-}
+// The receiver's place in the game is what the user typed under Radio settings, else the centre of Budapest (source_simtx.cpp).
+// The user's own location and callsign are never taken from the other settings.
+void restartRx(App& a) { if (a.engine.running()) { a.engine.stop(); startReceiver(a); } }
 
 void turnOn(App& a) {
     State& s = st();
@@ -62,8 +150,9 @@ void turnOn(App& a) {
     if (running) a.engine.stop();
     a.devIdx = idx;
     a.tune.biasTee = false;
-    fillSite(a);
     if (running) startReceiver(a);
+    initAccount();
+    if (s.acct.signedIn()) loadLists();
     // Transmit goes into the SimTX app on this computer (its GNU Radio IQ input)
     s.prevDest = t.destKind; s.prevSimtx = t.netSimtx; s.prevHost = t.netHost;
     t.destKind = 2; t.netSimtx = true; t.netUdp = false;
@@ -86,6 +175,113 @@ void turnOff(App& a) {
     a.devicesDirty = true;   // the list is made again, without the SimTX entry
     if (running && idx >= 0) startReceiver(a);
     s.on = false;
+}
+
+void accountPopup(App& a) {
+    State& s = st();
+    initAccount();
+    std::string msg;
+    dect2::simtx::DeviceAuth login;
+    std::vector<dect2::simtx::ServerEntry> sv;
+    std::vector<dect2::simtx::StationEntry> stn;
+    { std::lock_guard<std::mutex> lk(s.mu); msg = s.msg; login = s.login; sv = s.servers; stn = s.stations; }
+    const bool signedIn = s.acct.signedIn();
+    // the server
+    const std::string host = serverHost();
+    const int port = serverPort();
+    ImGui::TextUnformatted(tr("Server"));
+    ImGui::SameLine(90 * gUi);
+    ImGui::SetNextItemWidth(260 * gUi);
+    std::string cur = host + ":" + std::to_string(port);
+    for (const auto& e : sv) if (e.host == host && e.port == port) cur = e.name;
+    bool moved = false;
+    if (ImGui::BeginCombo("##stxsrv", cur.c_str())) {
+        for (const auto& e : sv)
+            if (ImGui::Selectable(e.name.c_str(), e.host == host && e.port == port)) { plat::prefs().setS("simtx.host", e.host); plat::prefs().setI("simtx.port", e.port); moved = true; }
+        if (sv.empty()) ImGui::TextDisabled("%s", tr("Sign in to see the server list, or type an address below."));
+        ImGui::EndCombo();
+    }
+    static char typed[128] = {};
+    if (!typed[0]) snprintf(typed, sizeof typed, "%s:%d", host.c_str(), port);
+    ImGui::SetNextItemWidth(260 * gUi);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 90 * gUi);
+    if (ImGui::InputText("##stxaddr", typed, sizeof typed, ImGuiInputTextFlags_EnterReturnsTrue)) {
+        std::string t = typed; const size_t c = t.rfind(':');
+        const int p2 = c == std::string::npos ? dect2::simtx::kDefaultPort : atoi(t.c_str() + c + 1);
+        if (c != std::string::npos) t.resize(c);
+        if (!t.empty() && p2 > 0 && p2 < 65536) { plat::prefs().setS("simtx.host", t); plat::prefs().setI("simtx.port", p2); moved = true; }
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Another server's address (host:port), then Enter."));
+    if (moved) {   // the receiver and the transmitter list follow the new server
+        typed[0] = 0;
+        const int idx = simtxIndex(a);
+        if (idx >= 0) a.devices[idx] = dect2::simtxRadioDevice(serverHost(), serverPort());
+        s.poll.start(serverHost(), serverPort(), 10);
+        restartRx(a);
+    }
+    ImGui::Separator();
+    // the account
+    if (!login.userCode.empty()) {
+        ImGui::TextUnformatted(tr("In your browser, approve this code:"));
+        ImGui::Text("   %s", login.userCode.c_str());
+        if (ImGui::SmallButton(tr("Open the page again"))) dect2::openUrl(login.uriComplete);
+        ImGui::SameLine();
+        if (ImGui::SmallButton(tr("Cancel"))) { std::lock_guard<std::mutex> lk(s.mu); s.login = {}; }
+    } else if (!signedIn) {
+        ImGui::BeginDisabled(s.busy.load());
+        if (ImGui::Button(tr("Sign in to SimTX"))) startLogin();
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", tr("(optional: to receive at your own stations)"));
+    } else {
+        ImGui::TextUnformatted(tr("Signed in to SimTX"));
+        ImGui::SameLine();
+        if (ImGui::SmallButton(tr("Refresh"))) loadLists();
+        ImGui::SameLine();
+        if (ImGui::SmallButton(tr("Sign out"))) {
+            s.acct.signOut();
+            { std::lock_guard<std::mutex> lk(s.mu); s.stations.clear(); s.servers.clear(); }
+            if (a.tune.radio.erase("station")) { a.tune.radio.erase("antennaId"); restartRx(a); }
+        }
+        if (!s.listsLoaded && !s.busy) loadLists();
+        // where the receiver stands: anywhere (ad-hoc) or one of the user's stations, with one of its antennas
+        const std::string curSt = a.tune.radio.count("station") ? a.tune.radio["station"] : "";
+        std::string curName = tr("Anywhere (the place in Radio settings)");
+        const dect2::simtx::StationEntry* chosen = nullptr;
+        for (const auto& e : stn) if (e.id == curSt) { curName = e.name + " (" + e.callsign + ")"; chosen = &e; }
+        ImGui::TextUnformatted(tr("Receive at"));
+        ImGui::SameLine(90 * gUi);
+        ImGui::SetNextItemWidth(260 * gUi);
+        if (ImGui::BeginCombo("##stxst", curName.c_str())) {
+            if (ImGui::Selectable(tr("Anywhere (the place in Radio settings)"), curSt.empty()) && !curSt.empty()) { a.tune.radio.erase("station"); a.tune.radio.erase("antennaId"); restartRx(a); }
+            for (const auto& e : stn) {
+                const std::string nm = e.name + " (" + e.callsign + ")" + (e.kind == "SATELLITE" ? " - satellite" : "");
+                if (ImGui::Selectable(nm.c_str(), e.id == curSt) && e.id != curSt) {
+                    a.tune.radio["station"] = e.id;
+                    a.tune.radio["antennaId"] = e.antennas.empty() ? "" : e.antennas[0].id;
+                    restartRx(a);
+                }
+            }
+            ImGui::EndCombo();
+        }
+        if (chosen && !chosen->antennas.empty()) {
+            const std::string curAnt = a.tune.radio.count("antennaId") ? a.tune.radio["antennaId"] : "";
+            std::string an = chosen->antennas[0].name;
+            for (const auto& n : chosen->antennas) if (n.id == curAnt) an = n.name;
+            ImGui::TextUnformatted(tr("Antenna"));
+            ImGui::SameLine(90 * gUi);
+            ImGui::SetNextItemWidth(260 * gUi);
+            if (ImGui::BeginCombo("##stxant", an.c_str())) {
+                for (const auto& n : chosen->antennas) {
+                    char b[160];
+                    snprintf(b, sizeof b, "%s (%s, %.0f m)", n.name.c_str(), n.type.c_str(), n.heightM);
+                    if (ImGui::Selectable(b, n.id == curAnt) && n.id != curAnt) { a.tune.radio["antennaId"] = n.id; restartRx(a); }
+                }
+                ImGui::EndCombo();
+            }
+        }
+    }
+    if (!msg.empty()) ImGui::TextColored(ImVec4(1.f, 0.6f, 0.4f, 1.f), "%s", msg.c_str());
 }
 
 void transmittersPopup(App& a) {
@@ -114,8 +310,7 @@ void simtxSwitch(App& a) {
     if (s.on) {
         const int idx = simtxIndex(a);
         if (idx < 0 && !a.devicesDirty) a.devices.push_back(dect2::simtxRadioDevice(serverHost(), serverPort()));   // a rescan dropped it
-        if (idx >= 0 && a.devIdx == idx) fillSite(a);
-        else if (idx >= 0 && a.devIdx != idx) { s.on = false; s.poll.stop(); }   // another radio was picked by hand: back to Real
+        if (idx >= 0 && a.devIdx != idx) { s.on = false; s.poll.stop(); }   // another radio was picked by hand: back to Real
     }
     const bool txBusy = ui().session.running();
     ImGui::SameLine(0, 10 * gUi);
@@ -144,6 +339,10 @@ void simtxSwitch(App& a) {
         if (ImGui::Button(b, ImVec2(0, h))) ImGui::OpenPopup("##simtxtx");
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Who transmits in SimTX now: click one to tune to it."));
         if (ImGui::BeginPopup("##simtxtx")) { transmittersPopup(a); ImGui::EndPopup(); }
+        ImGui::SameLine(0, 4 * gUi);
+        if (ImGui::Button(tr("SimTX settings"), ImVec2(0, h))) ImGui::OpenPopup("##simtxacct");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The SimTX server, and an optional sign-in to receive at your own stations."));
+        if (ImGui::BeginPopup("##simtxacct")) { accountPopup(a); ImGui::EndPopup(); }
     }
     ImGui::EndGroup();
 }

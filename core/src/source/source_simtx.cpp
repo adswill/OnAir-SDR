@@ -7,6 +7,7 @@
 #include "../net/tls_stream.h"
 #include "dect2/common/diag.h"
 #include "dect2/net/simtx.h"
+#include "dect2/net/simtx_account.h"
 #include "dect2/net/net_proto.h"
 #include "native_common.h"
 #include <algorithm>
@@ -59,13 +60,24 @@ protected:
         rs.callsign = radioOption(s, "call", "");
         rs.latDeg = radioNumber(s, "lat", 0);
         rs.lonDeg = radioNumber(s, "lon", 0);
+        if (rs.latDeg == 0 && rs.lonDeg == 0) { rs.latDeg = simtx::kDefaultLat; rs.lonDeg = simtx::kDefaultLon; }   // never the user's own location
         rs.antenna = radioOption(s, "antenna", "DIPOLE");
         rs.antennaHeightM = (float)radioNumber(s, "height", 10);
         rs.centerHz = std::max(s.centerHz, 0.0);
         rs.sampleRate = simtxRate(s.sampleRate);
         rs.bandwidthHz = (float)rs.sampleRate;
         rs.format = simtx::Int16;
-        const std::string hello = simtx::preface() + simtx::helloFrame(simtx::RoleReceiver, "OnAir SDR", ONAIR_VERSION);
+        // one of the user's own stations (signed in): a single-use ticket for it, minted just now (it lasts 60 s)
+        std::string ticket;
+        const std::string station = radioOption(s, "station", ""), antenna = radioOption(s, "antennaId", "");
+        if (!station.empty()) {
+            rs.stationId = simtx::uuidBytes(station);
+            rs.antennaId = simtx::uuidBytes(antenna);
+            std::string te;
+            if (rs.stationId.empty()) { err = "SimTX: the chosen station id is not valid"; openFailure_ = OpenFailure::Final; return false; }
+            if (!simtx::ticketFor(host, port, station, antenna, ticket, te)) { err = "SimTX: " + te; openFailure_ = OpenFailure::Final; return false; }
+        }
+        const std::string hello = simtx::preface() + simtx::helloFrame(simtx::RoleReceiver, "OnAir SDR", ONAIR_VERSION, {}, simtx::kProtocolRevision, ticket);
         if (!send(hello + simtx::receiverStartFrame(rs))) { err = "SimTX: the connection to " + addr_ + " dropped"; openFailure_ = OpenFailure::Retry; return false; }
         // the hello result, then the session status and the stream descriptor (the start may follow the hello at once)
         bool accepted = false, bound = false, described = false;
@@ -221,9 +233,9 @@ DeviceInfo simtxDevice(const std::string& host, int port) {
     d.maxRateHz = simtx::kMaxRate;
     d.gainMinDb = 0; d.gainMaxDb = 0;
     RadioSetting call; call.type = RadioSetting::Text; call.key = "call"; call.label = "Callsign"; call.restart = true;
-    call.help = "Shown to other SimTX players for your receiver. Empty: Settings > Ham callsign.";
+    call.help = "Shown to other SimTX players for your receiver. Empty: none.";
     RadioSetting lat; lat.type = RadioSetting::Number; lat.key = "lat"; lat.label = "Latitude"; lat.minV = -90; lat.maxV = 90; lat.step = 0.01; lat.unit = "deg"; lat.def = "0"; lat.restart = true;
-    lat.help = "Where your receiver stands in the SimTX world. 0 and 0: Settings > Location.";
+    lat.help = "Where your receiver stands in the SimTX world. 0 and 0: the centre of Budapest. Your own location is never sent.";
     RadioSetting lon = lat; lon.key = "lon"; lon.label = "Longitude"; lon.minV = -180; lon.maxV = 180;
     RadioSetting h; h.type = RadioSetting::Number; h.key = "height"; h.label = "Antenna height"; h.minV = 1; h.maxV = 300; h.step = 1; h.unit = "m"; h.def = "10"; h.restart = true;
     h.help = "The height of the simulated antenna above the ground.";

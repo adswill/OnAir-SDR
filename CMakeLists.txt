@@ -425,7 +425,7 @@ target_sources(dect2core PRIVATE core/src/ros/ros_detect.cpp)   # ROS identifier
 option(DECT2_WITH_TLS "Serve the remote-control API over HTTPS / wss (links OpenSSL)" OFF)
 target_sources(dect2core PRIVATE core/src/net/tls_conn.cpp core/src/net/remote_json.cpp)
 target_sources(dect2core PRIVATE core/src/net/sonde_upload.cpp)
-target_sources(dect2core PRIVATE core/src/net/tls_stream.cpp core/src/net/simtx.cpp core/src/net/simtx_stations.cpp core/src/source/source_simtx.cpp)   # SimTX game servers: TLS through the system, the protocol, the receiver and the station list   # radiosonde upload to APRS-IS aggregators
+target_sources(dect2core PRIVATE core/src/net/tls_stream.cpp core/src/net/simtx.cpp core/src/net/simtx_stations.cpp core/src/net/simtx_account.cpp core/src/source/source_simtx.cpp)   # SimTX game servers: TLS through the system, the protocol, the receiver and the station list   # radiosonde upload to APRS-IS aggregators
 target_sources(dect2core PRIVATE core/src/net/h2_client.cpp core/src/net/felinet.cpp)   # minimal HTTP/2 client over tls_conn (gRPC upload to FELiNET)
 target_sources(dect2core PRIVATE core/src/net/sondehub.cpp)   # radiosonde upload to SondeHub (docs/SONDEHUB-4.0.md)
 target_sources(dect2core PRIVATE core/src/integrations/mqtt.cpp core/src/integrations/integrations.cpp core/src/integrations/msg_archive.cpp core/src/integrations/commands.cpp)   # Integrations: MQTT client, webhook and JSON-lines sinks (docs/INTEGRATIONS.md)

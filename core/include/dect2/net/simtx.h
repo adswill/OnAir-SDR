@@ -8,6 +8,7 @@
 #pragma once
 #include <complex>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,6 +21,7 @@ constexpr const char* kDefaultHost = "argon.simtx.net";
 constexpr int kDefaultPort = 5556;
 constexpr size_t kMaxFrame = 16u << 20;
 constexpr int kMinRate = 24000, kMaxRate = 2400000;   // narrowband receiver sessions
+constexpr double kDefaultLat = 47.4979, kDefaultLon = 19.0402;   // an anonymous receiver with no place typed: the centre of Budapest (never the user's own location)
 
 enum Role { RoleReceiver = 1, RoleControl = 4 };
 enum SampleFormat { Int16 = 0, Int8 = 1 };
@@ -27,9 +29,11 @@ enum SessionState { StateUnknown = 0, Bound = 1, Rejected = 2, Ended = 3, Update
 
 // ---- client messages (each returns one whole frame: length prefix included) ----
 std::string preface();   // 53 49 4D 54 00 00 00 19
+// ticket: a game ticket (stx_gt1_...) for a signed-in session; empty = anonymous
 std::string helloFrame(Role role, const std::string& clientName, const std::string& clientVersion,
-                       const std::vector<std::string>& features = {}, int protocolRevision = kProtocolRevision);
+                       const std::vector<std::string>& features = {}, int protocolRevision = kProtocolRevision, const std::string& ticket = {});
 struct ReceiverStart {
+    std::string stationId, antennaId;   // 16-byte UUIDs: one of the account's stations (needs a ticket for it); empty: the ad-hoc site below
     std::string callsign;               // shown to other players; empty: none
     double latDeg = 0, lonDeg = 0, altM = 0;
     std::string antenna = "DIPOLE";
@@ -89,6 +93,13 @@ private:
     std::string buf_;
     size_t pos_ = 0;
 };
+
+// A signed-in session's game ticket (installed by the app when the user is signed in to SimTX): for the server at host:port, bound to the
+// station and antenna (UUID text; antenna may be empty). false with err when there is no sign-in or no ticket.
+using TicketProvider = std::function<bool(const std::string& host, int port, const std::string& stationId, const std::string& antennaId,
+                                          std::string& ticket, std::string& err)>;
+void setTicketProvider(TicketProvider p);
+bool ticketFor(const std::string& host, int port, const std::string& stationId, const std::string& antennaId, std::string& ticket, std::string& err);
 
 // Human words for a HelloStatus / ErrorCode, for the status line
 std::string helloStatusText(int status);
