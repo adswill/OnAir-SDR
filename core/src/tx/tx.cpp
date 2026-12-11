@@ -390,6 +390,7 @@ bool txModeNeedsAudio(const TxModeSpec& m, const TxRequest& r) {
     if (id == "qo100" && r.variant == 1) return false;
     if (id == "fm" || id == "airband" || id == "qo100") return true;
     if (id == "atv") return r.audioSrc == 0 || r.audioSrc == 1;
+    if (id == "drm") return r.audioSrc == 0 || r.audioSrc == 1;   // live sound, coded by the DRM AAC encoder
     if ((id == "m17" || id == "freedv") && txCanEncodeVoice(m)) return true;
     return false;
 }

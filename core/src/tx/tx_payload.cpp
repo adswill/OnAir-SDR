@@ -11,6 +11,7 @@
 #include "dect2/dab/dab_gen.h"
 #include "dect2/drm/drm_gen.h"
 #include "dect2/hdr/hdr_gen.h"
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include "dect2/ais/ais_proto.h"
@@ -753,12 +754,56 @@ std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& m, const TxReque
         return makeHdrSynth(s, rate, c);
     }
 
-    if (m.stdMode == 12) {   // DRM station label and text
+    if (m.stdMode == 12) {   // DRM: the channel coding from the panel, the SDC, live sound or the test sound, a slide show
         DrmTxConfig tc = drmTxConfigFromSynth(s);
         if (!r.name.empty()) tc.label = r.name;
         if (!r.text.empty()) tc.text = r.text;
         if (!r.callsign.empty() && r.name.empty()) tc.label = r.callsign;
-        return makeDrmSynth(tc, s, rate);
+        if (tc.label.size() > 16) tc.label.resize(16);
+        tc.audioRateHz = tc.mode == drm::kModeE || r.o("drm.rate", 0) < 0.5 ? 24000 : 12000;
+        tc.serviceId = (uint32_t)r.o("drm.sid", 0xE12345) & 0xFFFFFF;
+        if (tc.serviceId == 0) tc.serviceId = 0xE12345;
+        static const char* kLang3[16] = {"und", "ara", "ben", "zho", "nld", "eng", "fra", "deu", "hin", "jpn", "jav", "kor", "por", "rus", "spa", "mul"};
+        tc.language = std::max(0, std::min(15, (int)r.o("drm.lang", 5)));
+        tc.language3 = kLang3[tc.language];
+        tc.programmeType = std::max(0, std::min(15, (int)r.o("drm.ptype", 10)));
+        {   // the clock of SDC type 8: now, in UTC
+            const std::time_t now = std::time(nullptr);
+            std::tm u{};
+#ifdef _WIN32
+            gmtime_s(&u, &now);
+#else
+            gmtime_r(&now, &u);
+#endif
+            tc.year = u.tm_year + 1900; tc.month = u.tm_mon + 1; tc.day = u.tm_mday; tc.hour = u.tm_hour; tc.minute = u.tm_min;
+        }
+        if (!r.path.empty() && tc.mode != drm::kModeE) {   // the slide show: one picture as a MOT object, again and again
+            std::ifstream in(std::filesystem::u8path(r.path), std::ios::binary);
+            std::vector<uint8_t> b(50 * 1024 + 1);
+            in.read(reinterpret_cast<char*>(b.data()), (std::streamsize)b.size());
+            b.resize((size_t)in.gcount());
+            const bool png = b.size() > 8 && b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
+            const bool jpeg = b.size() > 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF;
+            if ((png || jpeg) && b.size() <= 50 * 1024) {
+                DrmMotObject o;
+                o.name = png ? "slide.png" : "slide.jpg";
+                o.contentType = 2; o.subtype = png ? 3 : 1;
+                o.body = std::move(b);
+                tc.dataApp = 0x002;
+                tc.dataPackets = 4;   // 4 x 45 bytes every 400 ms: 3.6 kbit/s next to the sound
+                tc.dataLabel = tc.label;
+                tc.dataSource = makeDrmMotSource({o}, 1024, false);
+            } else const_cast<TxRequest&>(r).fileNote = "The slide show picture must be a JPEG or PNG of at most 50 kB: no slide show is sent.";
+        }
+        std::unique_ptr<DrmAudioSource> audio;
+        if (r.pullAudio && (r.audioSrc == 0 || r.audioSrc == 1)) audio = makeDrmAacPullSource(tc, r.pullAudio);
+        else audio = makeDrmAacSource(tc, r.audioSrc == 3 ? 2 : std::max(0, std::min(2, s.modeOpt[5])));
+        if (!DrmTransmitter(tc, nullptr).ok()) {   // no room for the sound (a narrow channel with strong protection, or the slide show on top)
+            const_cast<TxRequest&>(r).fileNote = "This bandwidth, modulation and protection leave no room for the sound" + std::string(tc.dataApp ? " and the slide show" : "") +
+                                                 ": the usual signal (mode B, 10 kHz, 64-QAM) is sent. Choose a wider channel, 64-QAM or weaker protection.";
+            return makeDrmSynth(tc, s, rate);   // DrmSynth falls back to the usual signal with the label and text
+        }
+        return makeDrmSynth(tc, s, rate, std::move(audio));
     }
 
     if (m.stdMode == 15 && (!r.callsign.empty() || !r.text.empty())) {

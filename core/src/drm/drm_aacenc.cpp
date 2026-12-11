@@ -413,11 +413,70 @@ private:
 
 } // namespace
 
+// live sound: 48 kHz stereo pulled in, mono, a windowed-sinc low-pass at 0.45 of the AAC rate, every D-th sample kept (D = 48000 / rate)
+class DrmAacPullSource : public DrmAudioSource {
+public:
+    DrmAacPullSource(int rateHz, std::function<int(float*, int)> pull, float level) : enc_(rateHz), rate_(rateHz), d_(48000 / rateHz), pull_(std::move(pull)), level_(level) {
+        const int nt = 24 * d_ + 1;   // 49 taps for 24 kHz, 97 for 12 kHz
+        const double fc = 0.45 * rateHz / 48000.0;
+        taps_.resize((size_t)nt);
+        double sum = 0;
+        for (int i = 0; i < nt; i++) {
+            const double x = i - (nt - 1) / 2.0;
+            const double sinc = x == 0 ? 2 * fc : std::sin(2 * M_PI * fc * x) / (M_PI * x);
+            const double w = 0.42 - 0.5 * std::cos(2 * M_PI * i / (nt - 1)) + 0.08 * std::cos(4 * M_PI * i / (nt - 1));   // Blackman
+            taps_[(size_t)i] = (float)(sinc * w); sum += sinc * w;
+        }
+        for (float& t : taps_) t = (float)(t / sum);
+        hist_.assign(taps_.size(), 0.f);
+    }
+    void nextSuperFrame(int numFrames, int payload, std::vector<std::vector<uint8_t>>& frames, std::vector<uint8_t>& crc) override {
+        frames.assign((size_t)numFrames, {});
+        crc.assign((size_t)numFrames, 0);
+        const int base = payload / numFrames, extra = payload - base * numFrames;
+        float pcm[aac::kFrame];
+        std::vector<float> st((size_t)aac::kFrame * (size_t)d_ * 2);
+        for (int f = 0; f < numFrames; f++) {
+            const int want = aac::kFrame * d_;
+            const int got = pull_ ? std::max(0, std::min(want, pull_(st.data(), want))) : 0;
+            std::fill(st.begin() + 2 * (size_t)got, st.end(), 0.f);
+            for (int i = 0; i < want; i++) {
+                const float mono = 0.5f * (st[2 * (size_t)i] + st[2 * (size_t)i + 1]) * level_;
+                hist_[hp_] = mono;
+                hp_ = (hp_ + 1) % hist_.size();
+                if (i % d_ != d_ - 1) continue;
+                float acc = 0;   // the filter over the last taps (hp_ is the oldest now)
+                for (size_t k = 0; k < taps_.size(); k++) acc += taps_[k] * hist_[(hp_ + k) % hist_.size()];
+                pcm[i / d_] = 0.95f * std::tanh(acc / 0.95f);   // a soft limit below full scale: the encoder must not clip
+            }
+            int si = 0;
+            enc_.encode(pcm, base + (f < extra ? 1 : 0), frames[(size_t)f], &si);
+            std::vector<uint8_t> bits((size_t)si);
+            for (int i = 0; i < si; i++) bits[(size_t)i] = (uint8_t)((frames[(size_t)f][(size_t)i >> 3] >> (7 - (i & 7))) & 1);
+            crc[(size_t)f] = (uint8_t)crc8(bits.data(), bits.size());
+        }
+    }
+    std::string describe() const override { return std::string("AAC-LC ") + (rate_ == 12000 ? "12" : "24") + " kHz mono, live sound"; }
+private:
+    AacFrameEncoder enc_;
+    int rate_, d_;
+    std::function<int(float*, int)> pull_;
+    float level_;
+    std::vector<float> taps_, hist_;
+    size_t hp_ = 0;
+};
+
 std::unique_ptr<DrmAudioSource> makeDrmAacSource(const DrmTxConfig& cfg, int kind) {
     if (cfg.audioCoding != 0 || cfg.audioSbr != 0 || cfg.audioMode != 0) return nullptr;
     if (cfg.audioRateHz != 12000 && cfg.audioRateHz != 24000) return nullptr;
     if (kind < 0 || kind > 3) return nullptr;
     return std::make_unique<DrmAacSource>(cfg.audioRateHz, (DrmTestSound)kind, cfg.seed);
+}
+
+std::unique_ptr<DrmAudioSource> makeDrmAacPullSource(const DrmTxConfig& cfg, std::function<int(float*, int)> pull48k, float level) {
+    if (cfg.audioCoding != 0 || cfg.audioSbr != 0 || cfg.audioMode != 0) return nullptr;
+    if (cfg.audioRateHz != 12000 && cfg.audioRateHz != 24000) return nullptr;
+    return std::make_unique<DrmAacPullSource>(cfg.audioRateHz, std::move(pull48k), level > 0 ? level : 1.f);
 }
 
 } // namespace dect2

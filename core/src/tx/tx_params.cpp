@@ -417,10 +417,40 @@ std::vector<D> build(const TxModeSpec& m, const TxParamCtx& c) {
             TT(text("dab.ensemble", "Ensemble name", "The ensemble label (up to 16 characters) in the FIC.", TxPField::Network), "ONAIR ENS"),
             custom("dab.services", "Service names", "Up to four service labels in the FIC.", TxPField::Name),
         });
-        else if (id == "drm") add(v, {
-            TT(text("drm.label", "Station label", "The station label in the SDC (up to 16 characters).", TxPField::Name), "ONAIR DRM"),
-            text("drm.text", "Text message", "The text message the receiver shows.", TxPField::Text),
-        });
+        else if (id == "drm") {   // a full DRM transmitter: live sound (our own AAC-LC encoder), the whole channel coding, the SDC, a slide show
+            add(v, {
+                TT(text("drm.label", "Station label", "The station label in the SDC (up to 16 characters).", TxPField::Name), "ONAIR DRM"),
+                text("drm.text", "Text message", "The text message the receiver shows.", TxPField::Text),
+            });
+            audioSource(v);
+            D width = SET(pick("drm.width", "Bandwidth", "The channel the signal fills: 9 or 10 kHz are the usual short wave channels, 18 or 20 kHz double ones. DRM+ (mode E) is always 100 kHz.", 3,
+                               {"4.5 kHz", "5 kHz", "9 kHz", "10 kHz", "18 kHz", "20 kHz"}), [](TxRequest& r, double x) { r.synth.modeOpt[1] = (int)x + 1; });
+            width.block = [](const std::map<std::string, double>& n, int idx) -> const char* {
+                const auto it = n.find("drm.mode");
+                const int m = it == n.end() ? 1 : (int)it->second;
+                return (m == 2 || m == 3) && idx != 3 && idx != 5 ? "Robustness modes C and D have only 10 and 20 kHz (ES 201 980, table 48)." : nullptr;
+            };
+            add(v, {
+                S(SET(pick("drm.mode", "Robustness mode", "B is the usual one for short wave (sky wave). A: ground wave and local short wave, the most data. C and D: hard paths (long distance, near vertical incidence). E: DRM+ for the VHF bands, 100 kHz wide.", 1,
+                           {"A", "B", "C", "D", "E (DRM+, VHF)"}), [](TxRequest& r, double x) { r.synth.modeOpt[0] = (int)x + 1; })),
+                A(W(width, "drm.mode<4"), TxPGroup::Modulation),
+                A(SET(pick("drm.qam", "Modulation", "The data carriers (MSC): 64-QAM carries the most, 16-QAM is more robust. DRM+: 16-QAM or 4-QAM.", 0, {"64-QAM (DRM+: 16-QAM)", "16-QAM (DRM+: 4-QAM)"}),
+                      [](TxRequest& r, double x) { r.synth.modeOpt[2] = (int)x; }), TxPGroup::Modulation),
+                A(SET(pick("drm.prot", "Protection", "The error correction of the data carriers. Usual: level 1 (64-QAM) or 0 (16-QAM). Level 0 is the most robust, level 3 carries the most; 16-QAM has levels 0 and 1 only.", 0,
+                           {"usual", "level 0 (most robust)", "level 1", "level 2", "level 3 (most data)"}), [](TxRequest& r, double x) { r.synth.modeOpt[3] = (int)x; }), TxPGroup::Modulation),
+                A(SET(pick("drm.interleave", "Time interleaving", "Long (2 s) rides through the fades of short wave; short (400 ms) starts faster at the receiver.", 0, {"long (2 s)", "short (400 ms)"}),
+                      [](TxRequest& r, double x) { r.synth.modeOpt[4] = (int)x; }), TxPGroup::Modulation),
+                A(pick("drm.rate", "Audio sampling rate", "24 kHz sounds better; 12 kHz needs fewer bits (narrow channels, strong protection). DRM+ always uses 24 kHz.", 0, {"24 kHz", "12 kHz"}), TxPGroup::Audio),
+                A(SET(pick("drm.sound", "Test sound", "What is sent when the audio input is the test tone.", 0, {"melody", "1 kHz tone", "silence"}),
+                      [](TxRequest& r, double x) { r.synth.modeOpt[5] = (int)x; }), TxPGroup::Audio),
+                A(hexr("drm.sid", "Service ID", "The 24 bit service identifier: receivers keep the station under it. Use your own, not a broadcaster's.", 0xE12345, 1, 0xFFFFFF, "%06X"), TxPGroup::Payload),
+                A(pick("drm.lang", "Language", "The language of the programme (SDC).", 5, {"none", "Arabic", "Bengali", "Chinese", "Dutch", "English", "French", "German", "Hindi", "Japanese", "Javanese", "Korean", "Portuguese", "Russian", "Spanish", "other"}), TxPGroup::Payload),
+                A(pick("drm.ptype", "Programme type", "What the station carries (SDC), like the RDS programme type.", 10,
+                       {"none", "news", "current affairs", "information", "sport", "education", "drama", "culture", "science", "varied", "pop music", "rock music", "easy listening", "light classical", "serious classical", "other music"}), TxPGroup::Payload),
+                A(META(FLD(file("drm.slides", "Slide show picture", "A JPEG or PNG of at most 50 kB, sent again and again as a MOT slide show next to the sound (modes A to D). Empty: no slide show."), TxPField::Path),
+                       "a file of the test machine; tests/drm/test_drm_txlive.cpp sends one"), TxPGroup::Payload),
+            });
+        }
         else if (id == "hdr") add(v, {
             S(SET(pick("hdr.waveform", "Waveform", "MP1 and MP3 are the hybrid FM forms (MP3 adds a third programme); MA1 is hybrid AM, MA3 all-digital AM.", 0, {"MP1 (FM)", "MP3 (FM)", "MA1 (AM)", "MA3 (AM)"}, 0, {0, 2, 1, 3}),
                   [](TxRequest& r, double x) { r.synth.modeOpt[0] = (int)x; })),

@@ -24,6 +24,7 @@
 #include "drm_defs.h"
 #include "drm_msg.h"
 #include "dect2/engine/mode_synth.h"
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -130,6 +131,11 @@ private:
 // Audio frames from our own AAC-LC encoder (drm_aacenc.h): kind 0 a melody, 1 a 1 kHz tone, 2 silence, 3 noise-like test sound (no two frames alike). nullptr for a
 // configuration that is not mono AAC at 12 or 24 kHz.
 std::unique_ptr<DrmAudioSource> makeDrmAacSource(const DrmTxConfig& cfg, int kind);
+// Live sound for a real transmission: 48 kHz interleaved stereo from pull48k (the microphone or a file of the transmit panel; it returns the frames it
+// gave, the rest is silence), mixed to mono, low-pass filtered and taken down to the AAC rate (12 or 24 kHz), then coded by our own AAC-LC encoder.
+// level: the gain applied before the encoder (1 = as it comes); the sound is limited softly below full scale. nullptr for a configuration that is
+// not mono AAC at 12 or 24 kHz.
+std::unique_ptr<DrmAudioSource> makeDrmAacPullSource(const DrmTxConfig& cfg, std::function<int(float* stereo, int frames)> pull48k, float level = 1.f);
 
 // xHE-AAC access units for a transmitter: a file of access units, each as a 2 byte big endian length and the bytes (the raw output of an encoder such as
 // exhale, cut at the access unit borders); it starts over at the end. nullptr when the file cannot be read or holds no access unit.
@@ -180,6 +186,8 @@ private:
 
 std::unique_ptr<ModeSynth> makeDrmSynth(const SynthConfig& cfg, double sampleRate);
 std::unique_ptr<ModeSynth> makeDrmSynth(const DrmTxConfig& tc, const SynthConfig& cfg, double sampleRate);
+// The same with the audio given (live sound, a file of xHE-AAC access units); nullptr audio: the test sound of the SynthConfig
+std::unique_ptr<ModeSynth> makeDrmSynth(const DrmTxConfig& tc, const SynthConfig& cfg, double sampleRate, std::unique_ptr<DrmAudioSource> audio);
 // The transmitter configuration and audio source that the synthetic source builds from a SynthConfig (the receiver tests build the same to know what was sent)
 DrmTxConfig drmTxConfigFromSynth(const SynthConfig& sc);
 std::unique_ptr<DrmAudioSource> drmAudioFromSynth(const SynthConfig& sc, const DrmTxConfig& tc);

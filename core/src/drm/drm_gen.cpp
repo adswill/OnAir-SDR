@@ -657,8 +657,8 @@ namespace {
 class DrmSynth : public ModeSynth {
 public:
     DrmSynth(const SynthConfig& sc, double rate) : DrmSynth(drmTxConfigFromSynth(sc), sc, rate) {}
-    DrmSynth(DrmTxConfig tc, const SynthConfig& sc, double rate) : sc_(sc), rate_(rate), rng_(4242) {
-        tx_ = std::make_unique<DrmTransmitter>(tc, drmAudioFromSynth(sc, tc));
+    DrmSynth(DrmTxConfig tc, const SynthConfig& sc, double rate, std::unique_ptr<DrmAudioSource> audio = nullptr) : sc_(sc), rate_(rate), rng_(4242) {
+        tx_ = std::make_unique<DrmTransmitter>(tc, audio ? std::move(audio) : drmAudioFromSynth(sc, tc));
         if (!tx_->ok()) {   // a combination with no room for the audio: the usual signal (mode B, 10 kHz, 64-QAM, protection 1) instead
             const std::string label = tc.label, text = tc.text;
             tc = DrmTxConfig{};
@@ -817,6 +817,11 @@ std::unique_ptr<ModeSynth> makeDrmSynth(const SynthConfig& cfg, double sampleRat
 std::unique_ptr<ModeSynth> makeDrmSynth(const DrmTxConfig& tc, const SynthConfig& cfg, double sampleRate) {
     if (sampleRate < 48000.0 || sampleRate > 40e6) return nullptr;
     return std::make_unique<DrmSynth>(tc, cfg, sampleRate);
+}
+
+std::unique_ptr<ModeSynth> makeDrmSynth(const DrmTxConfig& tc, const SynthConfig& cfg, double sampleRate, std::unique_ptr<DrmAudioSource> audio) {
+    if (sampleRate < 48000.0 || sampleRate > 40e6) return nullptr;
+    return std::make_unique<DrmSynth>(tc, cfg, sampleRate, std::move(audio));
 }
 
 } // namespace dect2

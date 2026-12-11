@@ -71,7 +71,7 @@ values remembered per mode and the hand-over to the generator need no per-mode c
 | ATSC 3.0, HD Radio, CDR, TETRA, NFC | nothing to type (note); output rows |
 | Analog TV | S picture source, ident (ONAIR TEST), sound carrier; A system (B/G), colour (usual), test picture (card) |
 | DAB | S ensemble name, service names |
-| DRM | S station label, text message |
+| DRM | S station label, text message, audio input (microphone, WAV / MP3 file, test sound, silence), robustness mode A-E; A bandwidth 4.5-20 kHz (C and D: 10 or 20 kHz), 64 / 16-QAM, protection level, long / short interleaving, audio rate 24 / 12 kHz, test sound, service ID, language, programme type, slide show picture (5.2) |
 | FT8, FT4, FT2, JT65, JT9, Q65, FST4, MSK144 | S callsign, grid, message (CQ / report / free text), to (report), text (free text, 13 characters); A audio frequency (1500 Hz), sideband (USB) |
 | WSPR | S callsign, grid, power (37 dBm); A audio frequency, sideband |
 | RTTY | S text; A speed (45.45 Bd), shift (170 Hz), mark tone (2125 Hz), reverse (off), sideband (USB) |
@@ -165,3 +165,14 @@ arm / transmit / stop, and draw the flow, What to send, Advanced and the preview
 - The existing `tx` round trips (sessions, fake Pluto and Soapy radios) still pass.
 
 Simulated only. A row "changes the signal" means the generated IQ differs; whether a receiver decodes the change is the loop-back tests' job.
+
+## DRM transmitter (5.2)
+
+DRM sends live sound: the audio input of the panel (microphone or a WAV / MP3 file) is mixed to mono, filtered and coded by OnAir's own AAC-LC
+encoder (`core/src/drm/drm_aacenc.cpp`, 12 or 24 kHz, the 960 transform of DRM), so no codec has to be installed. The test tone setting
+sends the built-in melody, a 1 kHz tone or silence. The whole channel coding of ES 201 980 is in the rows: robustness mode A to D and E
+(DRM+, 100 kHz, VHF), the bandwidth, 64 or 16-QAM (DRM+ 16 or 4-QAM), the protection level and the time interleaving. The SDC carries
+the label, the service ID, the language, the programme type and the time (UTC). A JPEG or PNG of up to 50 kB goes out again and again as a
+MOT slide show beside the sound (modes A to D, 3.6 kbit/s). A combination with no room for the sound sends the usual signal (mode B, 10 kHz,
+64-QAM) and the panel says why. xHE-AAC is not made here: OnAir ships no xHE-AAC encoder. Test: `tests/drm/test_drm_txlive.cpp` (a tone through
+the encoder, transmitter and receiver comes out as the same tone; the slide show is announced).
