@@ -15,6 +15,10 @@
 #include "platform/platform.h"
 #include <algorithm>
 #include "dect2/drm/drm_schedule.h"
+#include "dect2/drm/drm_stream_rec.h"
+#include "state/recdir.h"
+#include "dect2/audio/audio_rec.h"
+#include <ctime>
 #include "ui/kit/kit.h"
 #include "dect2/common/thread_name.h"
 #include <atomic>
@@ -280,6 +284,57 @@ void dataPanel(App& a, float w, float h, const DrmService& s) {
     ImGui::EndChild();
 }
 
+// #893: recording the service being heard. The decoded sound: "Record audio" (WAV, FLAC or MP3, every mode). As broadcast: the xHE-AAC
+// stream itself in an .m4a file, not encoded again (the AAC of DRM is a variant that other programs cannot play, so only xHE-AAC).
+static void drmRecording(App& a, const DrmService& s, bool playing) {
+    sectionHeader(Ic::Record, "Recording");
+    kit::recordingsButton("drm", "drm-recordings");
+    auto name = [&](const char* ext) {
+        std::string n = s.label.empty() ? std::string("drm") : s.label;
+        for (char& c : n) if (!(std::isalnum((unsigned char)c) || c == '-' || c == '_' || (unsigned char)c >= 0x80)) c = '_';
+        const std::time_t now = std::time(nullptr);
+        char ts[32];
+        std::strftime(ts, sizeof ts, "%Y%m%d_%H%M%S", std::localtime(&now));
+        std::error_code ec;
+        const std::string dir = recordingsSub("drm-recordings");
+        std::filesystem::create_directories(dir, ec);
+        return dir + "/" + n + "_" + ts + ext;
+    };
+    static std::string err;
+    dect2::AudioRecorder& ar = dect2::AudioRecorder::instance();
+    if (!ar.active()) {
+        ImGui::BeginDisabled(!playing);
+        if (ImGui::Button("Record sound (WAV)")) {
+            dect2::AudioRecOptions o; o.tag = "DRM " + s.label;
+            if (!ar.start(name(".wav"), o, err)) a.engine.log("DRM recording: " + err); else err.clear();
+        }
+        ImGui::EndDisabled();
+    } else {
+        if (ImGui::Button("Stop sound##drmwav")) ar.stop();
+        const auto st = ar.stats();
+        ImGui::SameLine(); ImGui::Text("%02d:%02d", (int)st.seconds / 60, (int)st.seconds % 60);
+    }
+    ImGui::SameLine();
+    dect2::drm::XheRecorder& xr = dect2::drm::XheRecorder::instance();
+    const bool xhe = s.codecText.find("xHE") != std::string::npos;
+    const dect2::drm::StreamRecStats xs = xr.stats();
+    if (!xs.active) {
+        ImGui::BeginDisabled(!xhe);
+        if (ImGui::Button("Record as broadcast (xHE-AAC .m4a)")) { if (!xr.start(name(".m4a"), err)) a.engine.log("DRM recording: " + err); else err.clear(); }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", xhe ? "Saves the xHE-AAC stream as received, not encoded again, in an .m4a file (players need an xHE-AAC decoder, e.g. VLC with FFmpeg 7 or newer)."
+                                        : "Only xHE-AAC services: the AAC of DRM is a variant other programs cannot play. Record sound saves it as WAV.");
+    } else {
+        if (ImGui::Button("Stop##drmxhe")) xr.stop();
+        ImGui::SameLine();
+        ImGui::Text("%02d:%02d   %.2f MB%s", (int)xs.seconds / 60, (int)xs.seconds % 60, (double)xs.bytes / 1e6, xs.writing ? "" : "   waiting for the stream");
+    }
+    if (!xs.active && !xs.error.empty()) kit::warnLine(3, ("The stream recording ended: " + xs.error).c_str(), true);
+    if (!err.empty()) kit::warnLine(3, err.c_str(), true);
+    ImGui::Spacing();
+}
+
 void nowPlaying(App& a, float w, float h) {
     const DrmTelemetry& t = a.rx.drm;
     const bool on = live(a);
@@ -320,6 +375,7 @@ void nowPlaying(App& a, float w, float h) {
     if (s->conditionalAccess) ImGui::TextColored(kWarn, "Conditional access is flagged: the stream may be scrambled.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
+    drmRecording(a, *s, t.audioState == 2);
     sectionHeader(Ic::Radio, "Text message");
     ImGui::PushTextWrapPos(0);
     if (!s->textMessage) ImGui::TextDisabled("this service sends none");

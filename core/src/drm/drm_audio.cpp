@@ -8,6 +8,7 @@
 #include "dect2/drm/drm_usac_lib.h"
 #include "dect2/drm/xaac_lib.h"
 #include "dect2/drm/drm_usac_ext.h"
+#include "dect2/drm/drm_stream_rec.h"
 #include "dect2/common/diag.h"
 #include "dect2/dsp/exact_resampler.h"
 extern "C" {
@@ -342,11 +343,13 @@ struct AudioDecoder::Impl {
     }
     static UsacLib usacLib() { return UsacLib::shared(); }   // loaded once; again after UsacLib::rescan() (the DRM panel)
     uint64_t libGen = 0;                    // the UsacLib generation openXhe() saw
+    std::vector<uint8_t> recAsc;            // the AudioSpecificConfig of the stream, for the "as broadcast" recording (drm_stream_rec.h, #893)
 
     bool openXhe() {
         closeCodec();
         fdkWhy.clear(); xaacWhy.clear(); extWhy.clear();
         const std::vector<uint8_t> asc = xheAscFromSdc(cfg);
+        recAsc = asc;
         if (asc.empty()) { DIAG_DEBUG(524791, "The xHE-AAC configuration in the DRM SDC could not be turned into an audio specific config, so this service stays silent."); info = "xHE-AAC: the configuration in the SDC cannot be read"; return false; }
         char nb[160];
         snprintf(nb, sizeof nb, "xHE-AAC, %.1f kHz %s", cfg.rateHz() / 1000.0, cfg.mode == 2 ? "stereo" : "mono");
@@ -529,7 +532,10 @@ struct AudioDecoder::Impl {
         for (const XheFrame& f : frames) {
             if (!f.crcOk) { DIAG_DEBUG_EVERY(862713, 5, "An xHE-AAC audio frame failed its CRC-16, so it is replaced by a gap and the decoder waits for the next independent frame."); bad++; lostFrame(); gap(out, auOut); continue; }
             ok++;
+            const uint64_t s0 = samples;
             decodeAu(f.au, out);
+            XheRecorder& rec = XheRecorder::instance();
+            if (rec.active()) rec.offer(recAsc, cfg.rateHz(), cfg.mode == 2 ? 2 : 1, f.au.data(), f.au.size(), (int)(samples - s0));
         }
         // the frames are good (CRC); whether sound comes out depends on the decoder
         if (samples > before) { state = 2; info = baseInfo; }
