@@ -49,6 +49,7 @@ struct S2Stats {
     int modcod = -1, mod = -1, rate = -1;
     bool shortFrame = false, pilots = false, vcm = false;
     int isi = -1;
+    int plScramblingCode = 0;                  // active physical layer scrambling Gold code (configured or auto-detected)
     int roSignalled = -1;                      // RO field of the last good BBHEADER (0: 0.35, 1: 0.25, 2: 0.20; 3, 4, 5: 0.15, 0.10, 0.05 once an 11 was seen), -1 not seen
     bool sis = true;
     int tsGs = -1;

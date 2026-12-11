@@ -723,28 +723,181 @@ float s2PlsScore(const cf32* sym, int modcod, bool shortFrame, bool pilots) {
 }
 
 // ============================================================================ PL scrambling
-const std::vector<uint8_t>& s2ScramblingRn(int n) {
-    static std::mutex mu;
-    static std::map<int, std::vector<uint8_t>*> cache;   // never freed: callers keep references
-    static std::vector<uint8_t> xs, ys;
-    std::lock_guard<std::mutex> lk(mu);
-    const int N = (1 << 18) - 1;
-    if (xs.empty()) {
-        xs.assign(N, 0); ys.assign(N, 0);
+namespace {
+constexpr int kPlGoldN = (1 << 18) - 1;   // 262143
+
+struct PlGoldTables {
+    std::vector<uint8_t> xs, ys;
+    std::vector<uint32_t> xStatePos;       // lazily built on first non-zero Gold code search
+    std::mutex mu;
+
+    void ensureXy() {
+        if (!xs.empty()) return;
+        xs.assign(kPlGoldN, 0); ys.assign(kPlGoldN, 0);
         xs[0] = 1;                                           // x(0) = 1, x(1..17) = 0
         for (int i = 0; i < 18; i++) ys[i] = 1;              // y(0..17) = 1
-        for (int i = 0; i + 18 < N; i++) {
+        for (int i = 0; i + 18 < kPlGoldN; i++) {
             xs[i + 18] = xs[i + 7] ^ xs[i];
             ys[i + 18] = ys[i + 10] ^ ys[i + 7] ^ ys[i + 5] ^ ys[i];
         }
     }
+
+    void ensureStatePos() {
+        ensureXy();
+        if (!xStatePos.empty()) return;
+        xStatePos.assign(1u << 18, 0);
+        uint32_t state = 0;
+        for (int m = 0; m < 18; m++) state |= (uint32_t)xs[(size_t)m] << m;
+        for (int pos = 0; pos < kPlGoldN; pos++) {
+            xStatePos[state] = (uint32_t)pos;
+            state = (state >> 1) | ((uint32_t)xs[(size_t)((pos + 18) % kPlGoldN)] << 17);
+        }
+    }
+};
+
+PlGoldTables& plGoldTables() {
+    static PlGoldTables t;
+    return t;
+}
+} // namespace
+
+const std::vector<uint8_t>& s2ScramblingRn(int n) {
+    static std::map<int, std::vector<uint8_t>*> cache;   // never freed: callers keep references
+    auto& tbl = plGoldTables();
+    std::lock_guard<std::mutex> lk(tbl.mu);
+    tbl.ensureXy();
     auto it = cache.find(n);
     if (it != cache.end()) return *it->second;
     auto* v = new std::vector<uint8_t>(66420);
-    auto z = [&](long i) { return (uint8_t)(xs[(size_t)((i + n) % N)] ^ ys[(size_t)(i % N)]); };
-    for (long i = 0; i < 66420; i++) (*v)[i] = (uint8_t)(2 * z((i + 131072) % N) + z(i));
+    auto z = [&](long i) { return (uint8_t)(tbl.xs[(size_t)((i + n) % kPlGoldN)] ^ tbl.ys[(size_t)(i % kPlGoldN)]); };
+    for (long i = 0; i < 66420; i++) (*v)[i] = (uint8_t)(2 * z((i + 131072) % kPlGoldN) + z(i));
     cache[n] = v;
     return *v;
+}
+
+int s2DetectPlCodeFromPilots(const cf32* frame, int frameLen, double w) {
+    if (!frame || frameLen < 90 + 1440 + 36) return -1;
+    int nBlocks = 0;
+    while (90 + 1440 + nBlocks * 1476 + 36 <= frameLen) nBlocks++;
+    if (nBlocks <= 0) return -1;
+
+    // Pre-derotate each 36-symbol pilot block by w*k and conj(kPilot) = (1 - j) / sqrt(2).
+    const cf32 conjPilot(dect2::math::k1OverSqrt2f, -dect2::math::k1OverSqrt2f);
+    cf32 rot[36];
+    for (int k = 0; k < 36; k++) rot[k] = std::polar(1.0f, (float)(-w * k)) * conjPilot;
+    std::vector<std::array<cf32, 36>> u((size_t)nBlocks);
+    std::vector<double> normSum((size_t)nBlocks, 0.0);
+    for (int b = 0; b < nBlocks; b++) {
+        const int off = 90 + 1440 + b * 1476;
+        double ns = 0.0;
+        for (int k = 0; k < 36; k++) {
+            const cf32 v = frame[off + k] * rot[k];
+            u[(size_t)b][(size_t)k] = v;
+            ns += (double)std::abs(v);
+        }
+        normSum[(size_t)b] = ns;
+    }
+
+    auto& tbl = plGoldTables();
+    {
+        std::lock_guard<std::mutex> lk(tbl.mu);
+        tbl.ensureXy();
+    }
+    const uint8_t* xs = tbl.xs.data();
+    const uint8_t* ys = tbl.ys.data();
+
+    auto evalCode = [&](int cand) -> double {
+        double num = 0.0, den = 0.0;
+        for (int b = 0; b < nBlocks; b++) {
+            const int base = 1440 + b * 1476;
+            cf32 acc(0.f, 0.f);
+            for (int k = 0; k < 36; k++) {
+                const int idx = base + k;
+                const int r0 = xs[(idx + cand) % kPlGoldN] ^ ys[idx % kPlGoldN];
+                const int r1 = xs[(idx + 131072 + cand) % kPlGoldN] ^ ys[(idx + 131072) % kPlGoldN];
+                const int r = (r1 << 1) | r0;
+                acc += s2RotateByR(u[(size_t)b][(size_t)k], (4 - r) & 3);
+            }
+            num += (double)std::abs(acc);
+            den += normSum[(size_t)b];
+        }
+        return den > 0.0 ? num / den : 0.0;
+    };
+
+    // Fast path for the default Gold code n = 0.
+    const double score0 = evalCode(0);
+    if (score0 > 0.55) return 0;
+
+    {
+        std::lock_guard<std::mutex> lk(tbl.mu);
+        tbl.ensureStatePos();
+    }
+    const uint32_t* xStatePos = tbl.xStatePos.data();
+
+    // Recover candidate Gold codes from 18-bit x-LFSR windows across pilot blocks.
+    const int useBlocks = std::min(nBlocks, 12);
+    std::vector<int> votes;
+    votes.reserve((size_t)useBlocks * 4 * 2 * 19);
+    for (int b = 0; b < useBlocks; b++) {
+        const auto& ub = u[(size_t)b];
+        cf32 p4(0.f, 0.f);
+        for (int k = 0; k < 36; k++) { const cf32 z2 = ub[(size_t)k] * ub[(size_t)k]; p4 += z2 * z2; }
+        const float phi = std::abs(p4) > 1e-12f ? 0.25f * std::arg(p4) : 0.f;
+        const cf32 derot = std::polar(1.0f, -phi);
+        int rRaw[36];
+        for (int k = 0; k < 36; k++) {
+            const cf32 v = ub[(size_t)k] * derot;
+            const float re = v.real(), im = v.imag();
+            if (std::fabs(re) >= std::fabs(im)) rRaw[k] = re >= 0.f ? 0 : 2;
+            else                                rRaw[k] = im >= 0.f ? 1 : 3;
+        }
+        const int base = 1440 + b * 1476;
+        for (int q = 0; q < 4; q++) {
+            uint8_t x0[36], x1[36];
+            for (int k = 0; k < 36; k++) {
+                const int r = (rRaw[k] + q) & 3;
+                const int idx = base + k;
+                x0[k] = (uint8_t)((r & 1) ^ ys[idx % kPlGoldN]);
+                x1[k] = (uint8_t)(((r >> 1) & 1) ^ ys[(idx + 131072) % kPlGoldN]);
+            }
+            for (int half = 0; half < 2; half++) {
+                const uint8_t* xh = half == 0 ? x0 : x1;
+                const int baseOff = half == 0 ? base : (base + 131072) % kPlGoldN;
+                uint32_t st = 0;
+                for (int m = 0; m < 18; m++) st |= (uint32_t)xh[m] << m;
+                for (int k = 0; k <= 18; k++) {
+                    if (st != 0) {
+                        const int pos = (int)xStatePos[st];
+                        int cand = (pos - ((baseOff + k) % kPlGoldN) + kPlGoldN) % kPlGoldN;
+                        if (cand < kPlGoldN - 1) votes.push_back(cand);   // valid Gold code 0..262141
+                    }
+                    if (k < 18) st = (st >> 1) | ((uint32_t)xh[k + 18] << 17);
+                }
+            }
+        }
+    }
+    if (votes.empty()) return -1;
+    std::sort(votes.begin(), votes.end());
+    std::vector<std::pair<int, int>> ranked;
+    for (size_t i = 0; i < votes.size(); ) {
+        size_t j = i + 1;
+        while (j < votes.size() && votes[j] == votes[i]) j++;
+        ranked.push_back({(int)(j - i), votes[i]});
+        i = j;
+    }
+    std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+
+    int bestCand = -1;
+    double bestScore = score0;
+    const size_t nCheck = std::min<size_t>(ranked.size(), 16);
+    for (size_t i = 0; i < nCheck; i++) {
+        const int cand = ranked[i].second;
+        if (cand == 0) continue;
+        const double sc = evalCode(cand);
+        if (sc > bestScore) { bestScore = sc; bestCand = cand; }
+    }
+    if (bestCand >= 0 && bestScore > 0.55 && bestScore > score0 + 0.15) return bestCand;
+    return -1;
 }
 
 } // namespace dvbs
