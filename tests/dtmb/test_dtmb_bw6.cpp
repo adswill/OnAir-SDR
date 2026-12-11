@@ -13,12 +13,13 @@ using namespace dect2::dtmb;
 static int failures = 0;
 #define CHECK(c, ...) do { if (!(c)) { failures++; printf("FAIL line %d: %s  ", __LINE__, #c); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-static kit::Result go(const char* name, double bwSignal, double bwRx, double rate, Header h, Mapping m, Rate rt) {
+static kit::Result go(const char* name, double bwSignal, double bwRx, double rate, Header h, Mapping m, Rate rt, bool autoWidth = false, double seconds = 3.0) {
     kit::Scenario o;
     o.sc = kit::makeSignal(h, m, rt, false, rate, 30);
     o.sc.symbolRate = symbolRateFor(bwSignal);
     o.rxBwMhz = bwRx;
-    o.seconds = 3.0;
+    o.seconds = seconds;
+    o.autoWidth = autoWidth;
     o.threads = 0;   // deterministic
     const kit::Result r = kit::run(o);
     printf("  %-40s first packet %.2f s, %llu good, %llu wrong, state %d, %.2f Mbit/s\n", name, r.firstGoodSec, (unsigned long long)r.good, (unsigned long long)r.wrong,
@@ -48,6 +49,17 @@ int main() {
     {
         const kit::Result r = go("8 MHz, PN945 64QAM 0.6 at 10 Msps", 8, 8, 10e6, Header::Pn945, Mapping::Qam64, Rate::R06);
         CHECK(r.good > 1000 && r.wrong == 0, "8 MHz: %llu good", (unsigned long long)r.good);
+    }
+    // #864: Auto (starting at 8 MHz) finds a 6 MHz channel in a capture slower than 8.5 Msps (an IQ file at 6.4 or 8 Msps), and still
+    // finds 8 MHz channels at 10 Msps
+    for (double rate : {6.4e6, 8e6, 10e6}) {
+        char n[64]; snprintf(n, sizeof n, "Auto: 6 MHz channel at %.1f Msps", rate / 1e6);
+        const kit::Result r = go(n, 6, 8, rate, Header::Pn945, Mapping::Qam64, Rate::R06, true, 5.0);
+        CHECK(r.good > 500 && r.wrong == 0 && r.tel.autoWidthMhz == 6, "%s: %llu good, %llu wrong, width %.0f", n, (unsigned long long)r.good, (unsigned long long)r.wrong, r.tel.autoWidthMhz);
+    }
+    {
+        const kit::Result r = go("Auto: 8 MHz channel at 10 Msps", 8, 8, 10e6, Header::Pn945, Mapping::Qam64, Rate::R06, true);
+        CHECK(r.good > 1000 && r.wrong == 0, "Auto, 8 MHz: %llu good", (unsigned long long)r.good);
     }
     {   // 6 Msps is too slow for an 8 MHz channel
         DtmbReceiver rx;

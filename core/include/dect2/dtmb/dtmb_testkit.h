@@ -37,6 +37,7 @@ struct Scenario {
     uint32_t seed = 1;           // seed of the numbered packets
     uint64_t rngSeed = 12;
     double rxBwMhz = 0;          // the channel width the receiver is set to; 0 = the signal's (sc.symbolRate)
+    bool autoWidth = false;      // Auto: the receiver measures the width (setAutoWidth), starting at rxBwMhz
 };
 
 struct Result {
@@ -71,6 +72,7 @@ inline Result run(const Scenario& o, bool verbose = false) {
     Signal sig(o.sc, testPacketSource(o.seed));
     DtmbReceiver rx;
     rx.configure(o.sc.rate, o.rxBwMhz > 0 ? o.rxBwMhz : (o.sc.symbolRate < 7e6 ? 6.0 : 8.0));
+    rx.setAutoWidth(o.autoWidth);
     rx.setDecoderThreads(o.threads);
     uint32_t expect = 0xFFFFFFFFu;
     double now = 0;
