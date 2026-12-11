@@ -238,7 +238,6 @@ static void classicShell(App& a, ImVec2 disp) {
 // the windows over the interface (passes, images, scanner, tours, feeds, map, rotator) and the per-frame ticks of the shared services
 static void floatingWindows(App& a, ImVec2 disp) {
     ui::closeStrayModals();   // #590: a modal drawn at a few pixels would swallow every click behind it (the wizard "reacts to hover, ignores clicks")
-    skyTick(a);
     passesWindow(a);
     soundCuesTick(a);
     schedulerWindow(a);
