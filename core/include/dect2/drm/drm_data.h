@@ -16,7 +16,7 @@
 
 namespace dect2 {
 
-// The name of an application: domain 0 (DAB specified) with its 11 bit user application type, TS 101 756 table 16
+// The name of an application: domain 1 (DAB specified) with its 11 bit user application type, TS 101 756 table 16
 const char* drmAppName(int domain, int userApp);
 
 struct DrmSlide {

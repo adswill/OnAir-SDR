@@ -381,7 +381,7 @@ struct DrmTransmitter::Impl {
         sdcPutEntity(field, 9, 0, sdcEntityAudio(a));
         if (hasData()) {
             SdcApp ap;
-            ap.present = true; ap.shortId = df ? 0 : 1; ap.streamId = df ? 0 : 1; ap.packet = true; ap.domain = 0; ap.dataUnit = cfg.dataUnitMode;
+            ap.present = true; ap.shortId = df ? 0 : 1; ap.streamId = df ? 0 : 1; ap.packet = true; ap.domain = drm::kAppDomainDab; ap.dataUnit = cfg.dataUnitMode;
             ap.packetId = cfg.dataPacketId; ap.packetLen = cfg.dataPacketLen;
             ap.appData = {(uint8_t)((cfg.dataApp >> 8) & 7), (uint8_t)(cfg.dataApp & 0xFF)};
             sdcPutEntity(field, 5, 0, sdcEntityApp(ap));

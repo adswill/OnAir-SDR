@@ -98,7 +98,8 @@ fn super_frame_and_tables() {
     assert_eq!(data::date_to_mjd(2026, 10, 17), 61330);
     assert_eq!(data::mjd_to_date(61330), (2026, 10, 17));
     assert_eq!(names::language_name(5), b"English");
-    assert_eq!(names::app_name(0, 0x44A), b"Journaline");
+    assert_eq!(names::app_name(1, 0x44A), b"Journaline");   // TS 101 968 table 2: 1 is the DAB domain
+    assert_eq!(names::app_name(0, 0x44A), b"DRM domain application");
     assert_eq!((names::fac_audio_services(5), names::fac_data_services(15)), (1, 4));
 }
 

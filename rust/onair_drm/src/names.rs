@@ -107,10 +107,10 @@ pub fn occupancy_name(mode_e: bool, o: i32) -> &'static [u8] {
     }
 }
 
-/// Name of an application: domain 0 (DAB specified) with its 11 bit user application type.
+/// Name of an application: domain 1 (DAB specified, TS 101 968 table 2) with its 11 bit user application type; domain 0 is DRM specified.
 pub fn app_name(domain: i32, app: i32) -> &'static [u8] {
-    if domain != 0 {
-        return if domain == 1 { b"DRM domain application" } else { b"application of another domain" };
+    if domain != 1 {
+        return if domain == 0 { b"DRM domain application" } else { b"application of another domain" };
     }
     match app {
         0x001 => b"dynamic labels",

@@ -71,7 +71,7 @@ void DrmDataService::configure(const drm::SdcApp& a) {
     v.shortId = a.shortId; v.domain = a.domain; v.userApp = app;
     v.appName = drmAppName(a.domain, app);
     v.packet = a.packet; v.dataUnit = a.dataUnit; v.streamId = a.streamId; v.packetId = a.packetId; v.packetLen = a.packetLen;
-    v.journaline = a.domain == 0 && app == 0x44A;
+    v.journaline = a.domain == drm::kAppDomainDab && app == 0x44A;
     char b[160];
     if (!a.packet) {
         v.modeText = "stream mode data, not decoded";
@@ -80,8 +80,8 @@ void DrmDataService::configure(const drm::SdcApp& a) {
         v.modeText = b;
         if (a.packetLen > 0) demux_.configure(a.packetLen, a.packetId);
     }
-    const bool mot = a.domain == 0 && (app == 0x002 || app == 0x003 || app == 0x007);
-    const bool tpeg = a.domain == 0 && app == 0x004;
+    const bool mot = a.domain == drm::kAppDomainDab && (app == 0x002 || app == 0x003 || app == 0x007);
+    const bool tpeg = a.domain == drm::kAppDomainDab && app == 0x004;
     v.decoded = a.packet && a.dataUnit && a.packetLen > 0 && (mot || tpeg || v.journaline);
     if (a.packet && !a.dataUnit && (mot || tpeg)) v.modeText += " (single packets: not decoded)";
 }
@@ -89,7 +89,7 @@ void DrmDataService::configure(const drm::SdcApp& a) {
 void DrmDataService::feed(const uint8_t* d, size_t n) {
     if (!view_.packet || !view_.dataUnit || view_.packetLen <= 0 || view_.journaline) return;
     const int app = view_.userApp;
-    if (view_.domain != 0 || (app != 0x002 && app != 0x003 && app != 0x007 && app != 0x004)) return;
+    if (view_.domain != drm::kAppDomainDab || (app != 0x002 && app != 0x003 && app != 0x007 && app != 0x004)) return;
     demux_.feed(d, n, [this](const uint8_t* g, size_t m) { unit(g, m); });
     view_.seq++;
 }
