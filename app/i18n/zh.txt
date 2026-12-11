@@ -5097,7 +5097,6 @@ Append each new message to %s (a new file each day: name-YYYY-MM-DD).	将每条�
 Append every event to a JSON-lines file	将每个事件追加到 JSON-lines 文件
 Appends every message to hrdcp.csv in the data folder, also when nobody watches the screen.	将每条消息追加到数据文件夹中的 hrdcp.csv，即使无人查看屏幕。
 Applied. Press Check again to see if it helped.	已应用。再次点击“检查”看是否有改善。
-Applies to every voice mode. Starred clips are exempt from all three limits.	适用于所有语音模式。加星标的片段不受这三项限制。
 Apply %+.2f ppm to this radio	将 %+.2f ppm 应用到此无线电
 Apply address / port / TTL	应用地址 / 端口 / TTL
 Apply changes by themselves and restart the web server if it stops	自动应用更改，并在网页服务器停止时重启
@@ -12813,3 +12812,10 @@ New layout: the spectrum in the middle, the decoder on the right. View > Layout 
 The spectrum and waterfall in the middle, the decoder and its list in one column on the right	频谱和瀑布图在中间，解码器及其列表在右侧一列
 Touch layout in a narrow window	窄窗口使用触控布局
 When the window is made narrow (a phone, or a window beside another), it shows the touch layout, and the desktop layout again when it is wide.	窗口变窄时（手机，或与另一窗口并排）显示触控布局，变宽后恢复桌面布局。
+Keep radio	保持电台
+Picking a mode keeps the radio you chose: My station does not switch to another one (useful when another program uses one of your radios)	选择模式时保持你选的电台：“我的电台”不会切换到另一台（当其他程序正在使用你的某台电台时很有用）
+What a mode change keeps: the frequency, the radio	切换模式时保持的内容：频率、电台
+Keep the radio when changing mode	切换模式时保持电台
+Changing mode keeps the radio you chose; My station does not pick another one for the new mode (the arrow beside Modes has the same checkbox).	切换模式时保持你选的电台；“我的电台”不会为新模式另选一台（“模式”旁边的箭头里有同样的复选框）。
+Delete clips shorter than N seconds (0 = keep all)	删除短于 N 秒的片段（0 = 全部保留）
+Applies to every voice mode. Starred clips are exempt from all the limits.	适用于所有语音模式。加星标的片段不受任何限制。

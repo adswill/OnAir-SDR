@@ -77,7 +77,7 @@ void selectMode(App& a, int fam, const char* subId) {
     presetsapp::applyModeDefault(a);   // the mode's default preset, when the user set one
     firstBandPick(a);                 // E9: a shortwave mode's first opening goes to a band that is open now
     if (keepFreq && fam >= 6 && keepMhz > 0) a.freqMhz = keepMhz;   // before My station picks a radio: it judges the frequency kept
-    stationAutoPick(a);                // My station: a better free radio when this one cannot do the mode
+    if (!plat::prefs().getB("modeKeepRadio", false)) stationAutoPick(a);   // My station: a better free radio when this one cannot do the mode (#868: not when the radio is kept)
     const bool live = maybeLive && modeSwitchKeepsRadio(a, oldFam, oldDev);
     if (maybeLive && !live) { tunework::discard(a.engine); a.engine.stop(); }
     savePrefs(a);

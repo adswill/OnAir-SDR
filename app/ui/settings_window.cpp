@@ -124,7 +124,7 @@ const std::map<std::string, Bind>& binds() {
         PS("staleVdl2", -1); PS("staleAcars", -1); PS("staleHfdl", -1); PS("staleAdsb", -1); PS("staleAis", -1); PS("staleUat", -1); PS("staleInmsat", -1); PS("staleCustomMin", 120);
         SB("udpHost", std::string(a.udpHost)); NB("udpPort", a.out.port); NB("udpRtp", a.out.rtp);
         // rows read straight from the preferences by the code that uses them (#744: a row with no entry here is not shown)
-        SW_PB("modeKeepFreq", false); SW_PI("modeRowText", 0);
+        SW_PB("modeKeepFreq", false); SW_PB("modeKeepRadio", false); SW_PI("modeRowText", 0);
         SW_PB("audioMirrorOn", false); SW_PT("audioMirrorDev"); SW_PF("audioMirrorVol", 100); SW_PB("audioMirrorMuteSpk", false);   // applied each frame by audioControlTick
         SW_PB("mapMyLoc", true); SW_PB("mapMyLocRings", false);
         m["mapMyLocRingList"] = Bind{nullptr, nullptr, [](App&) -> std::string { return plat::prefs().getS("mapMyLocRingList", "50,100,200"); },

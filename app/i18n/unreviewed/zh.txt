@@ -106,3 +106,10 @@ New layout: the spectrum in the middle, the decoder on the right. View > Layout 
 The spectrum and waterfall in the middle, the decoder and its list in one column on the right
 Touch layout in a narrow window
 When the window is made narrow (a phone, or a window beside another), it shows the touch layout, and the desktop layout again when it is wide.
+Keep radio
+Picking a mode keeps the radio you chose: My station does not switch to another one (useful when another program uses one of your radios)
+What a mode change keeps: the frequency, the radio
+Keep the radio when changing mode
+Changing mode keeps the radio you chose; My station does not pick another one for the new mode (the arrow beside Modes has the same checkbox).
+Delete clips shorter than N seconds (0 = keep all)
+Applies to every voice mode. Starred clips are exempt from all the limits.

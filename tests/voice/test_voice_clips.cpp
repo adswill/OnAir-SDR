@@ -48,6 +48,22 @@ int main() {
         d = clipsToDelete(u, p, now);
         CHECK(d.size() == 2 && !has(d, 1), "newest kept on unsorted input");
     }
+    // #865: clips shorter than minSec are deleted and take no place in keepLast; unknown length and pinned ones stay
+    {
+        std::vector<Clip> c;
+        for (int i = 0; i < 6; i++) { c.push_back(mk(i, now - i * 100, 1000)); c.back().seconds = (i % 2) ? 1.5 : 20; }   // 0,2,4 long; 1,3,5 short
+        ClipPolicy p; p.keepLast = 3; p.minSec = 3;
+        auto d = clipsToDelete(c, p, now);
+        CHECK(d.size() == 3 && has(d, 1) && has(d, 3) && has(d, 5), "minSec 3: the short ones go, all three long ones stay (deleted %zu)", d.size());
+        c[3].pinned = true; c[5].seconds = 0; p.keepLast = 0;
+        d = clipsToDelete(c, p, now);
+        CHECK(d.size() == 1 && has(d, 1), "a pinned short clip and one of unknown length stay (deleted %zu)", d.size());
+        p.minSec = 0;
+        c[5].seconds = 1.5;
+        d = clipsToDelete(c, p, now);
+        CHECK(!has(d, 1), "minSec 0 keeps short clips");
+        CHECK(ClipPolicy::clamped(ClipPolicy{20, 0, 0, 5000}).minSec == 600, "minSec is clamped to 600");
+    }
     // age
     {
         std::vector<Clip> c = {mk(0, now - 86400 * 1, 1), mk(1, now - 86400 * 5, 1), mk(2, now - 86400 * 20, 1, true), mk(3, now - 86400 * 9, 1)};

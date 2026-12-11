@@ -135,10 +135,29 @@ void modeRecordRecent(App& a, int family, const char* subId) {
 void modePickerOpen(App&) { S.want = true; }
 bool modePickerWantsKeys() { return S.open; }
 
+// the two "what a mode change keeps" options: the Mode Browser, and the small arrow beside every Modes button (#894, #868)
+static void modeKeepChecks(bool row) {
+    bool keep = plat::prefs().getB("modeKeepFreq", false);
+    if (ImGui::Checkbox(tr("Keep frequency"), &keep)) plat::prefs().setB("modeKeepFreq", keep);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Picking a mode leaves the radio on the frequency it is on now (Shift-click does this for one pick)"));
+    if (row) ImGui::SameLine();
+    bool radio = plat::prefs().getB("modeKeepRadio", false);
+    if (ImGui::Checkbox(tr("Keep radio"), &radio)) plat::prefs().setB("modeKeepRadio", radio);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Picking a mode keeps the radio you chose: My station does not switch to another one (useful when another program uses one of your radios)"));
+}
+
 void modePickerButton(App& a, const char* id) {
     const std::string lbl = std::string(tr("Modes")) + id;
     if (ImGui::Button(lbl.c_str())) modePickerOpen(a);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Browse all modes as buttons (M)"));
+    ImGui::SameLine(0, 1);
+    const std::string arrow = std::string("##keepopt") + id, pop = std::string("##keeppop") + id;
+    const bool on = plat::prefs().getB("modeKeepFreq", false) || plat::prefs().getB("modeKeepRadio", false);
+    if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+    if (ImGui::ArrowButton(arrow.c_str(), ImGuiDir_Down)) ImGui::OpenPopup(pop.c_str());
+    if (on) ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("What a mode change keeps: the frequency, the radio"));
+    if (ImGui::BeginPopup(pop.c_str())) { modeKeepChecks(false); ImGui::EndPopup(); }
 }
 
 void modePicker(App& a) {
@@ -242,10 +261,8 @@ void modePicker(App& a) {
         if (ImGui::Checkbox(tr("Only my region"), &only)) plat::prefs().setB("modesOnlyMyRegion", only);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Hide the modes that are used only in other countries than the one in the setup (for example DTMB or DVB-T2 when you are in North America). Show hidden lists them again."));
     }
-    {   // #651: choose the decoder for the signal you are on, without the radio jumping to the mode's usual frequency
-        bool keep = plat::prefs().getB("modeKeepFreq", false);
-        if (ImGui::Checkbox(tr("Keep frequency"), &keep)) plat::prefs().setB("modeKeepFreq", keep);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Picking a mode leaves the radio on the frequency it is on now (Shift-click does this for one pick)"));
+    {   // #651: choose the decoder for the signal you are on, without the radio jumping to the mode's usual frequency; #868: nor to another radio
+        modeKeepChecks(true);
     }
 
     // ---- tabs ----

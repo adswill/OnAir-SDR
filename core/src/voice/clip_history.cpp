@@ -18,6 +18,7 @@ ClipPolicy ClipPolicy::clamped(ClipPolicy p) {
     p.keepLast = p.keepLast <= 0 ? 0 : std::min(p.keepLast, 1000);
     p.maxAgeDays = std::max(0, std::min(p.maxAgeDays, 3650));
     p.maxMB = std::max(0, std::min(p.maxMB, 100000));
+    p.minSec = std::max(0, std::min(p.minSec, 600));
     return p;
 }
 
@@ -29,10 +30,13 @@ std::vector<size_t> clipsToDelete(const std::vector<Clip>& clips, const ClipPoli
     std::vector<size_t> del;
     uint64_t sum = 0;
     const uint64_t cap = uint64_t(p.maxMB) * 1024 * 1024;
+    size_t rank = 0;   // the kept clips so far, newest first (a too short clip takes no place in the count)
     for (size_t r = 0; r < order.size(); r++) {
         const Clip& c = clips[order[r]];
+        if (p.minSec > 0 && c.seconds > 0 && c.seconds < p.minSec) { del.push_back(order[r]); continue; }   // length unknown (0): kept
         sum += c.bytes;
-        const bool tooMany = p.keepLast > 0 && r >= size_t(p.keepLast);
+        const bool tooMany = p.keepLast > 0 && rank >= size_t(p.keepLast);
+        rank++;
         const bool tooOld = p.maxAgeDays > 0 && c.wallStart > 0 && now - c.wallStart > int64_t(p.maxAgeDays) * 86400;
         const bool tooBig = p.maxMB > 0 && sum > cap;
         if (tooMany || tooOld || tooBig) { del.push_back(order[r]); sum -= c.bytes; }   // a deleted clip no longer counts against the cap

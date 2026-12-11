@@ -29,7 +29,8 @@ struct ClipPolicy {
     int keepLast = 20;     // 0 = keep all (no count limit); range 1..1000 otherwise
     int maxAgeDays = 0;    // 0 = never by age
     int maxMB = 0;         // 0 = no size cap
-    static ClipPolicy clamped(ClipPolicy p);   // keepLast 0 or 1..1000, days 0..3650, MB 0..100000
+    int minSec = 0;        // 0 = off; clips shorter than this are deleted and do not count towards keepLast (#865: short bursts pushed good calls out)
+    static ClipPolicy clamped(ClipPolicy p);   // keepLast 0 or 1..1000, days 0..3650, MB 0..100000, minSec 0..600
 };
 
 // Which clips the policy deletes (indexes into `clips`, any order). Pure: touches nothing.
