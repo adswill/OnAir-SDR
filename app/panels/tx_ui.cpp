@@ -134,6 +134,7 @@ void loadPayloadPrefs(TxUi& s) {
     snprintf(s.callsign, sizeof s.callsign, "%s", p.getS("tx.callsign", "").c_str());
     snprintf(s.grid, sizeof s.grid, "%s", p.getS("tx.grid", "").c_str());
     snprintf(s.text, sizeof s.text, "%s", p.getS("tx.text", "").c_str());
+    s.loraHex = p.getS("tx.loraHex", "");
     snprintf(s.meshLong, sizeof s.meshLong, "%s", p.getS("tx.meshLong", "OnAir").c_str());
     snprintf(s.meshShort, sizeof s.meshShort, "%s", p.getS("tx.meshShort", "ONAR").c_str());
     snprintf(s.meshNode, sizeof s.meshNode, "%s", p.getS("tx.meshNode", "").c_str());

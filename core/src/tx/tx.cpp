@@ -253,7 +253,7 @@ const TxModeSpec* txModeById(const std::string& id) {
     return nullptr;
 }
 
-std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& mode, const TxRequest& r, const SynthConfig& clean, double rateHz);
+std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& mode, const TxRequest& r, const SynthConfig& clean, double rateHz, std::string& err);
 
 const TxModeSpec* txModeFor(int stdMode, int dvbVariant) {
     if (stdMode == 1) return txModeById("dvbt2");
@@ -998,7 +998,9 @@ std::unique_ptr<TxGenerator> makeTxGenerator(const TxModeSpec& m, const TxReques
     } else {
         const double rr = rateHz > 0 ? rateHz : m.nominalRateHz;
         if (const double need = txMinRateHz(m, r, r.basebandSink); need > 0 && rr < need) { char b[160]; snprintf(b, sizeof b, "%s needs at least %.3g Msps; the radio runs %.3g Msps", m.name, need / 1e6, rr / 1e6); err = b; return nullptr; }
-        auto ms = makeTxPayloadSynth(m, r, s, rr);
+        std::string payloadError;
+        auto ms = makeTxPayloadSynth(m, r, s, rr, payloadError);
+        if (!payloadError.empty()) { err = std::move(payloadError); return nullptr; }
         if (!ms && m.stdMode == 27 && txPayloadKind(m.id) == TxPayloadKind::Ftx && !txFtxMessage(r).empty()) {
             err = std::string("the message \"") + txFtxMessage(r) + "\" cannot be sent as " + m.name +
                   ": a standard callsign is a prefix, one digit and at most three letters (N0ABC, LY2XYZ), a grid has four characters (KO24), free text is at most 13 characters";

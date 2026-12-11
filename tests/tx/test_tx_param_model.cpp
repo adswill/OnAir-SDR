@@ -27,6 +27,7 @@ static const char* sample(TxPField f, bool alt) {
     case TxPField::Callsign: return alt ? "SV1ABC" : "LY2XYZ";
     case TxPField::Grid: return alt ? "KN00" : "KO24";
     case TxPField::Text: return alt ? "TEST 456" : "HELLO 123";
+    case TxPField::LoraHex: return alt ? "CA FE 00 FF" : "DE AD BE EF";
     case TxPField::Dest: return alt ? "SV1ABC" : "A61AB";
     case TxPField::Path: return alt ? "WIDE2-2" : "WIDE1-1";
     case TxPField::Name: return alt ? "TESTNAME" : "ONAIR";
@@ -89,7 +90,7 @@ static bool make(const TxModeSpec& m, const TxParamCtx& c, const std::vector<TxP
     r.audioSrc = 2;
     r.loop = true;
     txParamsApplyNumbers(rows, v.num, r);
-    for (const auto& d : rows) if (d.type == TxPType::Text || d.type == TxPType::File) {
+    for (const auto& d : rows) if ((d.type == TxPType::Text || d.type == TxPType::File) && txParamShown(d, rows, v.num)) {
         const auto it = v.txt.find(d.key);
         if (it != v.txt.end()) txParamApply(d, 0, it->second, r);
     }

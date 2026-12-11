@@ -51,10 +51,12 @@ bool selectMode(App& a, const std::string& id) {
 std::string modeId() { return ui().modeId; }
 
 void setText(dect2::TxPField f, const std::string& v) {
+    if (f == dect2::TxPField::LoraHex) { ui().loraHex = v; return; }
     size_t cap = 0;
     if (char* b = buf(ui(), f, cap)) snprintf(b, cap, "%s", v.c_str());
 }
 std::string text(dect2::TxPField f) {
+    if (f == dect2::TxPField::LoraHex) return ui().loraHex;
     size_t cap = 0;
     const char* b = buf(ui(), f, cap);
     return b ? std::string(b) : std::string();

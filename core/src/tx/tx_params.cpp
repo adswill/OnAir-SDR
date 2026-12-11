@@ -7,6 +7,7 @@
 #include "dect2/audio/audio_control.h"
 #include "dect2/engine/mode_tuning.h"
 #include "dect2/hfdig/hfdig_kbd.h"
+#include "dect2/loraraw/loraraw_bw.h"
 #include "dect2/mesh/mesh_rx.h"
 #include "dect2/hfdig/hfdig_sstv.h"
 #include "dect2/pager/pager_tel.h"
@@ -740,19 +741,34 @@ std::vector<D> build(const TxModeSpec& m, const TxParamCtx& c) {
         });
         for (auto& d : v) d.probeSec = 2.0;
         break;
-    case TxPayloadKind::LoraRaw:
+    case TxPayloadKind::LoraRaw: {
+        std::vector<const char*> bandwidths;
+        for (const auto& bw : kLoraRawBandwidths) bandwidths.push_back(bw.label);
         add(v, {
-            text("loraraw.text", "Payload", "The bytes of one LoRa frame (as text).", TxPField::Text),
-            A(intr("lora.sf", "Spreading factor", "SF7 to SF12: each step up doubles the time on air and reaches further.", "", 7, 6, 12), TxPGroup::Modulation),
-            A(pick("lora.bwIdx", "Bandwidth", "The LoRa bandwidth.", 1, {"62.5 kHz", "125 kHz", "250 kHz", "500 kHz"}), TxPGroup::Modulation),
+            META(S(G(pick("lora.payloadFormat", "Payload format", "Enter the frame payload as text or hexadecimal bytes.", 0,
+                          {"Text", "HEX"}), TxPGroup::Payload)), "both formats can represent the same payload bytes"),
+            W(text("loraraw.text", "Payload", "The bytes of one LoRa frame as text.", TxPField::Text), "lora.payloadFormat=0"),
+            W(text("loraraw.hex", "HEX Payload", "Up to 255 bytes as pairs of hex digits, for example 00 41 FF. Spaces and colons are optional.",
+                   TxPField::LoraHex), "lora.payloadFormat=1"),
+            A(intr("lora.sf", "Spreading factor", "SF5 to SF12. Each step doubles the symbol duration.", "", 7, 5, 12), TxPGroup::Modulation),
+            A(pick("lora.bwIdx", "Bandwidth", "The LoRa bandwidth.", 1, std::move(bandwidths)), TxPGroup::Modulation),
             A(pick("lora.cr", "Coding rate", "The forward error correction: 4/5 is the least, 4/8 the most.", 0, {"4/5", "4/6", "4/7", "4/8"}, 5), TxPGroup::Modulation),
             A(intr("lora.preamble", "Preamble", "The up-chirps before the sync word.", "", 8, 6, 64), TxPGroup::Framing),
-            A(hexr("lora.sync", "Sync word", "The sync word (0x12 private, 0x34 LoRaWAN, 0x2B Meshtastic).", 0x12, 0, 255, "0x%02X"), TxPGroup::Framing),
+            A(pick("lora.header", "Header", "Implicit uses the payload length and the selected coding rate and CRC. Set the same values in the receiver.",
+                   0, {"Explicit", "Implicit"}), TxPGroup::Framing),
+            META(A(pick("lora.syncMode", "Sync", "Use a sync word or enter the two sync chirp bins directly.", 0, {"Sync word", "FFT bins"}), TxPGroup::Framing),
+                 "the two input forms can specify the same sync bins; the bin rows test direct input"),
+            W(A(hexr("lora.sync", "Sync word", "The sync word (0x12 private, 0x34 LoRaWAN, 0x2B Meshtastic).", 0x12, 0, 255, "0x%02X"), TxPGroup::Framing), "lora.syncMode=0"),
+            TV(W(A(intr("lora.syncBin1", "Sync bin 1", "First sync chirp bin, from 0 to 2^SF - 1.", "", 8, 0, 4095), TxPGroup::Framing), "lora.syncMode=1"), 9),
+            TV(W(A(intr("lora.syncBin2", "Sync bin 2", "Second sync chirp bin, from 0 to 2^SF - 1.", "", 16, 0, 4095), TxPGroup::Framing), "lora.syncMode=1"), 17),
+            A(pick("lora.ldro", "LDRO", "Low data rate optimisation. Auto enables it for symbols at least 16 ms long.", 0,
+                   {"Auto", "On", "Off"}, 0, {-1, 1, 0}), TxPGroup::Framing),
             A(flag("lora.crc", "CRC", "A checksum after the payload.", true), TxPGroup::Framing),
             TV(A(num("lora.gapSec", "Pause between frames", "The frame is sent again after this pause.", "s", 2, 0.1, 600, "%.1f"), TxPGroup::Timing), 0.1),
         });
         for (auto& d : v) d.probeSec = 0.4;
         break;
+    }
     case TxPayloadKind::Dect:
         v.push_back(S(FLD(TV(hexr("dect.rfpi", "RFPI", "The base station's identity (40 bits, here up to 32).", 0, 0, 0xFFFFFFFF, "%08X"), 0x12345678), TxPField::Address)));
         v.back().group = TxPGroup::Payload;
@@ -921,7 +937,7 @@ void txParamApply(const TxParamDef& d, double v, const std::string& txt, TxReque
         switch (d.field) {
         case TxPField::Callsign: r.callsign = txt; break;
         case TxPField::Grid: r.grid = txt; break;
-        case TxPField::Text: r.text = txt; break;
+        case TxPField::Text: case TxPField::LoraHex: r.text = txt; break;
         case TxPField::Dest: r.dest = txt; break;
         case TxPField::Path: r.path = txt; break;
         case TxPField::File: r.file = txt; break;

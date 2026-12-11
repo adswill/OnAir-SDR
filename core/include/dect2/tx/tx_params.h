@@ -22,7 +22,7 @@ enum class TxPLevel { Simple, Advanced };
 // A request field a row writes (the numbers and texts of TxRequest that are not keys of TxRequest::opt). None: the row writes opt[key], or uses `set`.
 enum class TxPField {
     None, Callsign, Grid, Text, Dest, Path, File, Name, Network, Address, Lat, Lon, ToneHz, Variant, Kind, BaudIdx, ShiftIdx, Wpm, Dbm, Function,
-    Reverse, RdsPi, Slot, ColorCode, Talkgroup, BandwidthMhz, Deviation, Preemph
+    Reverse, RdsPi, Slot, ColorCode, Talkgroup, BandwidthMhz, Deviation, Preemph, LoraHex
 };
 
 struct TxParamDef {
