@@ -163,9 +163,9 @@ int main() {
     // SDR++ frequency manager export
     {
         MemoryBank b;
-        const char* sdrpp = "{\"bookmarkDisplayMode\":0,\"lists\":{\"General\":{\"showOnWaterfall\":true,\"bookmarks\":{\"Radio Test\":{\"bandwidth\":15000.0,\"frequency\":100100000.0,\"mode\":0},\"Bad\":{\"mode\":1}}},\"Air\":{\"bookmarks\":{\"Tower\":{\"bandwidth\":10000,\"frequency\":118100000,\"mode\":2}}}}}";
+        const char* sdrpp = "{\"bookmarkDisplayMode\":0,\"lists\":{\"General\":{\"showOnWaterfall\":true,\"bookmarks\":{\"Radio Test\":{\"bandwidth\":15000.0,\"frequency\":100100000.0,\"mode\":0,\"notes\":\"ATIS\",\"geoinfo\":\"Heathrow\"},\"Bad\":{\"mode\":1}}},\"Air\":{\"bookmarks\":{\"Tower\":{\"bandwidth\":10000,\"frequency\":118100000,\"mode\":2}}}}}";
         auto r = b.importText(sdrpp);
-        CHECK(r.ok && r.loaded == 2 && r.skipped == 1 && b.all()[0].name == "Radio Test" && b.all()[0].freqHz == 100100000 && b.all()[0].bandwidthHz == 15000 && b.all()[0].group == "General" && b.all()[1].group == "Air", "sdr++ import");
+        CHECK(r.ok && r.loaded == 2 && r.skipped == 1 && b.all()[0].name == "Radio Test" && b.all()[0].freqHz == 100100000 && b.all()[0].bandwidthHz == 15000 && b.all()[0].group == "General" && b.all()[0].notes == "ATIS\nGeoinfo: Heathrow" && b.all()[1].group == "Air", "sdr++ import");
     }
     // damaged files
     {

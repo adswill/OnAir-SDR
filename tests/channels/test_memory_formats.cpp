@@ -77,6 +77,10 @@ void testSdrpp() {
     MemoryLoadReport rep;
     auto r = parse(real, ListFormat::Unknown, &rep);
     CHECK(r.size() == 1 && rep.skipped == 1 && r[0].freqHz == 162400000 && r[0].options["demod"] == "nfm", "SDR++ file read, bookmark without frequency skipped");
+    const std::string bookmarks = "{\"lists\":{\"General\":{\"bookmarks\":{\"Tower\":{\"frequency\":118000000,\"bandwidth\":12500,\"mode\":2,\"notes\":\"ATIS\",\"geoinfo\":\"Heathrow\"},\"Geo only\":{\"frequency\":119000000,\"geoinfo\":\"Airport\"}}}}}";
+    auto imported = parse(bookmarks, ListFormat::Unknown);
+    CHECK(imported.size() == 2 && imported[0].notes == "ATIS\nGeoinfo: Heathrow" &&
+          imported[1].notes == "Geoinfo: Airport", "SDR++ bookmark notes and geoinfo go to memory Notes");
     // the same name twice in one list stays two bookmarks
     Memory d = mk("Same", 100000000, "L"), e = mk("Same", 101000000, "L");
     CHECK(parse(writeList({d, e}, ListFormat::SdrppJson), ListFormat::SdrppJson).size() == 2, "equal names kept apart");

@@ -101,7 +101,7 @@ void importButton(MemoryBank& b) {
             else beginPreview(b, t, p, "");
         }
     }
-    if (ImGui::IsItemHovered()) wrapTooltip(380 * gUi, tr("Reads OnAir SDR memories (JSON or CSV), SDR++ Frequency Manager, SDR# frequency lists, CHIRP CSV, plain frequency CSV files or 'frequency,name' lines. You see what is new and what you have already before anything is added."));
+    if (ImGui::IsItemHovered()) wrapTooltip(380 * gUi, tr("Reads OnAir SDR memories (JSON or CSV), SDR++ Frequency / Bookmarks Manager, SDR# frequency lists, CHIRP CSV, plain frequency CSV files or 'frequency,name' lines. SDR++ notes and geoinfo are added to memory Notes. You see what is new and what you have already before anything is added."));
 }
 
 void previewMemories(const MemoryBank& b, const std::vector<Memory>& v, const std::string& name) {
