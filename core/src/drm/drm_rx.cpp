@@ -1694,7 +1694,7 @@ struct DrmReceiver::Impl {
                 else snprintf(mb, sizeof mb, "stream mode data, not decoded");
                 s.appMode = mb;
                 const int app = a.dabUserApp();
-                s.appDecoded = a.packet && a.dataUnit && a.packetLen > 0 && a.domain == 0 && (app == 0x002 || app == 0x003 || app == 0x004 || app == 0x007 || app == 0x44A);
+                s.appDecoded = a.packet && a.dataUnit && a.packetLen > 0 && a.domain == drm::kAppDomainDab && (app == 0x002 || app == 0x003 || app == 0x004 || app == 0x007 || app == 0x44A);
                 if (a.streamId < sd.mux.nStreams)
                     s.bitrateBps = (int)((sd.mux.stream[a.streamId].lenA + sd.mux.stream[a.streamId].lenB) * 8 / (modeParams(be.mode() >= 0 ? be.mode() : 1).frameMs() / 1000.0));
             }

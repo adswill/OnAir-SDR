@@ -8092,7 +8092,6 @@ Read positions and fields	读取位置和字段
 Read the legal notice	阅读法律声明
 Read the source first	请先阅读源码
 Read the waterfall	读懂瀑布图
-Reads OnAir SDR memories (JSON or CSV), SDR++ Frequency Manager, SDR# frequency lists, CHIRP CSV, plain frequency CSV files or 'frequency,name' lines. You see what is new and what you have already before anything is added.	读取 OnAir SDR 存储（JSON 或 CSV）、SDR++ Frequency Manager、SDR# 频率列表、CHIRP CSV、纯频率 CSV 文件或「frequency,name」行。添加任何东西之前你会先看到哪些是新的、哪些已有。
 Reads a CSV: the RadioReference talkgroup export (Decimal, Alpha Tag, Description, Tag), or this list's own export. Names for the same number are replaced.	读取 CSV：RadioReference 通话组导出文件（Decimal、Alpha Tag、Description、Tag），或本列表自己的导出文件。相同号码的名称会被替换。
 Reads every station inside the capture at the same time, without tuning. A wider capture covers more of the band.	无需调谐，同时读取采集范围内的所有电台。采集带宽越宽，覆盖的频段越多。
 Reads the rate, format and centre from the SigMF / BLUE / WAV header, else from the file name (for example 100.5MHz_2Msps).	从 SigMF / BLUE / WAV 文件头读取速率、格式和中心频率，否则从文件名读取（例如 100.5MHz_2Msps）。
@@ -12863,3 +12862,39 @@ No TMC on this station (or FM is not running).	此电台没有 TMC（或 FM 未�
 Places are shown as codes: import your country's location table in the TMC panel.	地点以代码显示：请在 TMC 面板中导入您所在国家的位置表。
 Road	道路
 (expires in %d min)	（%d 分钟后过期）
+(not a plain web address: not opened)	（不是普通网址：未打开）
+(optional: to receive at your own stations)	（可选：在您自己的站点接收）
+Another server's address (host:port), then Enter.	另一台服务器的地址（主机:端口），然后按 Enter。
+Anywhere (the place in Radio settings)	任意位置（电台设置中的位置）
+Data / Interactive	数据 / 互动
+In your browser, approve this code:	请在浏览器中批准此代码：
+No carousel in the PMT of this service: every carousel of the multiplex is shown.	此服务的 PMT 中没有轮播：显示复用中的所有轮播。
+Nobody transmits in SimTX right now.	目前 SimTX 中没有人在发射。
+Open in browser	在浏览器中打开
+Open the page again	再次打开页面
+Opens this address from the broadcast in your web browser. HbbTV pages are made for TV sets: many show little or nothing in a desktop browser.	在网页浏览器中打开广播中的此地址。HbbTV 页面是为电视机设计的：许多页面在桌面浏览器中显示很少内容或什么都不显示。
+Real	真实
+Real: your own radio, and Transmit goes where you set it.	真实：使用您自己的无线电，发射发送到您设置的位置。
+Receive at	接收位置
+Saves the carousel files and opens this page in your web browser. The page comes from the broadcast: it is not checked.	保存轮播文件并在网页浏览器中打开此页面。页面来自广播：未经检查。
+Show file	显示文件
+Sign in to SimTX	登录 SimTX
+Sign in to see the server list, or type an address below.	登录以查看服务器列表，或在下方输入地址。
+Signed in to SimTX	已登录 SimTX
+SimTX is made by the SimTX team. Thank you for letting OnAir join your world.	SimTX 由 SimTX 团队制作。感谢你们让 OnAir 加入你们的世界。
+SimTX settings	SimTX 设置
+SimTX: receive what the SimTX game world hears at your station's place, see who transmits there, and send Transmit into the SimTX app on this computer. Nothing goes on the air.	SimTX：接收 SimTX 游戏世界在您站点位置听到的内容，查看谁在那里发射，并将发射信号送入本机的 SimTX 应用。不会真正发射到空中。
+Stop transmitting first.	请先停止发射。
+Text strings	文本字符串
+The PMT of this service announces no application table (AIT) and no DSM-CC carousel.	此服务的 PMT 未声明应用表 (AIT) 和 DSM-CC 轮播。
+The SimTX server, and an optional sign-in to receive at your own stations.	SimTX 服务器，以及可选的登录以在您自己的站点接收。
+This service is not in the stream being received.	此服务不在正在接收的码流中。
+To transmit and run your own stations, get the SimTX app:	要发射并运行您自己的站点，请获取 SimTX 应用：
+Waiting for the PMT of this service...	正在等待此服务的 PMT...
+Waiting for the application table (AIT)...	正在等待应用表 (AIT)...
+What this service carries beside picture and sound: HbbTV applications with their addresses, and the files of its data carousel (MHEG-5, pictures, pages).	此服务在图像和声音之外携带的内容：HbbTV 应用及其地址，以及数据轮播中的文件（MHEG-5、图片、页面）。
+Who transmits in SimTX now: click one to tune to it.	现在谁在 SimTX 中发射：点击即可调谐到该信号。
+carousel file	轮播文件
+no readable text in this file	此文件中没有可读文本
+service	服务
+the carousel of this service has not been received yet	尚未收到此服务的轮播

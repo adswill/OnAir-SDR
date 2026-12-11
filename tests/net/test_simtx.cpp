@@ -349,7 +349,10 @@ static void accountService() {
             else { status = 200; out = "{\"accessCredential\":\"stx_at1_a\",\"refreshCredential\":\"stx_rt1_1\",\"credentialType\":\"Bearer\",\"expiresIn\":600}"; }
         } else if (line.find("POST /api/v1/device/refresh") == 0) {
             refreshes++;
-            status = body.find("stx_rt1_1") != std::string::npos ? 200 : 401;
+            // the credential rotates: only the newest one is good, a used one is refused (refresh_reuse_detected) like the real service
+            static std::string current = "stx_rt1_1";
+            status = !current.empty() && body.find("\"" + current + "\"") != std::string::npos ? 200 : 401;
+            if (status == 200) current = "stx_rt1_2";
             out = status == 200 ? "{\"accessCredential\":\"stx_at1_b\",\"refreshCredential\":\"stx_rt1_2\",\"expiresIn\":600}" : "{\"code\":\"refresh_reuse_detected\"}";
         } else if (auth.empty()) {
             status = 401; out = "{\"code\":\"credential_missing\"}";

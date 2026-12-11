@@ -211,5 +211,6 @@ int main() {
     testTables();
     for (long i = 0; i < iters; i++) { testFac(); testSdc(); testAac(); testMisc(); }
     printf("drm proto: ok: fac %ld sdc %ld sdc-other %ld sdc-crc %ld aac bad %ld good %ld group %ld text %ld segment %ld\n", okc[0], okc[1], okc[2], okc[3], okc[4], okc[5], okc[6], okc[7], okc[8]);
-    return golden::check("drm_proto_rs", dig, 0x9214822683311cdfull, !getenv("ONAIR_DIFF_ITERS"));
+    // 0x37989ea077a240ff since #873: application domain 1 is DAB, 0 is DRM (TS 101 968 table 2); the names of domains 0 and 1 swapped
+    return golden::check("drm_proto_rs", dig, 0x37989ea077a240ffull, !getenv("ONAIR_DIFF_ITERS"));
 }
