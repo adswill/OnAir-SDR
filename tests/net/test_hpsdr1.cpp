@@ -12,13 +12,18 @@ using namespace dect2;
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 static void nap(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+// waits until cond() holds, up to limitMs: the outcome is what is checked, never how long a loaded machine took to get there
+template <class F> static bool waitFor(F cond, int limitMs = 30000) {
+    for (int t = 0; t < limitMs && !cond(); t += 20) nap(20);
+    return cond();
+}
 
 // Receiver k (from 0) sends first word (k+1)/128, second word (k+1)/64: the driver's I is the second one.
 struct FakeRadio {
     sock_t s = kBadSock;
     int port = 0, boardId = 6;
     std::atomic<bool> run{true}, mute{false};
-    std::atomic<int> starts{0}, stops{0}, ep2{0}, skip{0}, sent{0};
+    std::atomic<int> starts{0}, stops{0}, ep2{0}, skip{0}, sent{0}, resumeDelay{0};   // resumeDelay: ms of silence after mute ends
     std::mutex mu;
     std::map<int, uint32_t> regs;
     std::thread th;
@@ -43,6 +48,7 @@ struct FakeRadio {
         bool streaming = false;
         uint32_t seq = 0;
         int layout = 1, stale = 0;
+        bool wasMuted = false;
         while (run) {
             uint8_t b[2048];
             for (int got = 0; got < 32 && sockWait(s, false, got ? 0 : 1) > 0; got++) {
@@ -67,7 +73,9 @@ struct FakeRadio {
                     }
                 }
             }
-            if (!streaming || mute) continue;
+            if (mute) { wasMuted = true; continue; }
+            if (wasMuted) { wasMuted = false; if (resumeDelay) nap(resumeDelay); }   // a stalled or starved radio
+            if (!streaming) continue;
             int want = layout;
             { std::lock_guard<std::mutex> lk(mu); if (regs.count(0)) want = (int)((regs[0] >> 3) & 15) + 1; }
             if (want != layout && ++stale > 4) { layout = want; stale = 0; }
@@ -157,18 +165,24 @@ int main() {
     nap(200);
     CHECK(r1.lostAtSource() - before == 10u * 2u * (504 / 14));
 
-    // silence: start is sent again, after 3 s the link is replaced and the outage is counted
-    const int starts = radio.starts, stops = radio.stops;
-    const uint64_t lost = r1.lostAtSource();
-    radio.mute = true;
-    nap(3800);
-    CHECK(radio.starts > starts + 3);
-    radio.mute = false;
-    nap(3000);
-    CHECK(r1.lostAtSource() > lost + 192000u * 2);
-    CHECK(drainIs(r1, 0));
-    CHECK(drainIs(r2, 1));
-    CHECK(radio.stops == stops);   // a lost link sends no stop
+    // silence: start is sent again, after 3 s the link is replaced and the outage is counted. Repeated with the radio staying
+    // silent for a varying time after the mute ends, as on a starved machine: the outage is counted when the link is back.
+    const int stops0 = radio.stops;
+    for (int round = 0; round < 3; round++) {
+        const int starts = radio.starts;
+        const uint64_t lost = r1.lostAtSource();
+        radio.resumeDelay = round * 150;   // stays inside the 1.5 s a reopening link waits for samples
+        radio.mute = true;
+        CHECK(waitFor([&] { return radio.starts > starts + 3; }));
+        nap(1600);   // quiet for over 3 s by now, whatever the load: the link has been given up on
+        radio.mute = false;
+        CHECK(waitFor([&] { return r1.lostAtSource() > lost + 192000u * 2; }));
+        CHECK(drainIs(r1, 0));
+        CHECK(drainIs(r2, 1));
+        CHECK(radio.stops == stops0);   // a lost link sends no stop
+    }
+    radio.resumeDelay = 0;
+    const int stops = stops0;
 
     s2->stop();
     nap(200);
@@ -176,8 +190,7 @@ int main() {
     CHECK(drainIs(r1, 0));
     CHECK(radio.stops == stops);
     s1->stop();
-    nap(200);
-    CHECK(radio.stops == stops + 1);
+    CHECK(waitFor([&] { return radio.stops == stops + 1; }));
 
     FakeRadio pitaya(1);
     CHECK(native::redPitayaProbe("127.0.0.1", pitaya.port, 500, err));
