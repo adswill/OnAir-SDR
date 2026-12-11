@@ -19,10 +19,14 @@ using namespace dect2::drm;
 
 #include "../common/test_util.h"
 
-static int gOpen = 0, gClose = 0, gFill = 0, gAscLen = 0;
+static int gOpen = 0, gClose = 0, gFill = 0, gAscLen = 0, gLastTransport = -1;
 static int gInfo[10] = {48000, 4, 2};
-static void* stubOpen(int tt, unsigned layers) { if (tt != 0 || layers != 1) return nullptr; gOpen++; return &gInfo; }
-static int stubConfig(void*, uint8_t** conf, const unsigned* len) { gAscLen = (int)len[0]; return (conf[0][0] & 0xF8) == 0xF8 ? 0 : 1; }   // the ASC starts with the escape audio object type
+static void* stubOpen(int tt, unsigned layers) { if ((tt != 12 && tt != 0) || layers != 1) return nullptr; gLastTransport = tt; gOpen++; return &gInfo; }
+static int stubConfig(void*, uint8_t** conf, const unsigned* len) {
+    gAscLen = (int)len[0];
+    if (gLastTransport == 12) return (len[0] >= 3 && (conf[0][0] >> 6) == 3) ? 0 : 1;   // DRM SDC type 9 header: audio coding = 3 (xHE-AAC)
+    return (conf[0][0] & 0xF8) == 0xF8 ? 0 : 1;                                         // TT_MP4_RAW ASC starts with the escape audio object type
+}
 static int stubFill(void*, uint8_t**, const unsigned* size, unsigned* valid) { gFill++; *valid = size[0]; return 0; }
 static int gDecodeRet = 0, gDecoded = 0;
 static int stubDecode(void*, int16_t* pcm, int n, unsigned) { gDecoded++; for (int i = 0; i < n && i < 8; i++) pcm[i] = (int16_t)(i * 1000); return gDecodeRet; }
@@ -40,8 +44,8 @@ static void testLoader() {
     (void)UsacLib::load("/nonexistent/libfdk-aac-none.so");   // a missing library must not crash
 
     UsacSession s(l);
-    std::vector<uint8_t> asc = {0xF9, 0x01, 0x02};
-    CHECK(s.open(asc) && s.isOpen() && gOpen == 1 && gAscLen == 3, "session opens with the ASC");
+    const std::vector<uint8_t> drmCfg = {0xC6, 0x00, 0x01};
+    CHECK(s.open(drmCfg) && s.isOpen() && gOpen == 1 && gLastTransport == 12 && gAscLen == 3, "session opens with TT_DRM and raw SDC type 9 config");
     std::vector<int16_t> pcm; int rate = 0, ch = 0;
     CHECK(s.decode({0x80, 1, 2}, pcm, rate, ch) && gFill == 1, "decode ok");
     CHECK(rate == 48000 && ch == 2 && pcm.size() == 8 && pcm[3] == 3000, "pcm %zu rate %d ch %d", pcm.size(), rate, ch);
@@ -60,6 +64,8 @@ static void testLoader() {
     CHECK(gClose == 1 && !s.isOpen(), "closed");
     CHECK(!s.decode({0x80}, pcm, rate, ch), "no decode when closed");
     CHECK(!s.open({0x00}), "the library refusing the config fails open");
+    UsacSession sRaw(l);
+    CHECK(sRaw.open({0xF9, 0x01, 0x02}, 0) && sRaw.isOpen() && gLastTransport == 0 && gAscLen == 3, "explicit TT_MP4_RAW opens with ASC");
 }
 
 static void testParser() {
@@ -80,6 +86,10 @@ static void testParser() {
     CHECK(!p.parse(broken.data(), (int)broken.size(), f), "a bad header CRC is refused");
     SdcAudio s; s.coding = 3; s.mode = 0;
     CHECK(xheAscFromSdc(s).empty(), "no config -> no ASC");
+    CHECK(xheDrmConfigFromSdc(s).empty(), "no config -> no DRM type 9 config");
+    s.rateCode = 6; s.text = true; s.enhancement = false; s.mps = 2; s.config = {0xAA, 0x55};
+    const std::vector<uint8_t> t9 = xheDrmConfigFromSdc(s);
+    CHECK(t9 == (std::vector<uint8_t>{0xC6, 0x90, 0xAA, 0x55}), "DRM type 9 config packs coding, mode, rateCode, flags and static config");
 }
 
 // issue 266: a libfdk-aac put in the OnAir codecs folder (any usual or odd name) must be among the places tried
@@ -111,6 +121,9 @@ static void testCodecFolder() {
 #else
     const std::string bad = d + "libfdk-aac.so.2";
 #endif
+    const char* prevEnv = std::getenv("DECT2_FDKAAC_LIB");
+    const std::string savedFdk = prevEnv ? prevEnv : "";
+    unsetenv("DECT2_FDKAAC_LIB");
     { FILE* f = fopen(bad.c_str(), "w"); if (f) { fputs("not a library", f); fclose(f); } }
     (void)UsacLib::load();
     const UsacLib::Report r = UsacLib::lastReport();
@@ -121,6 +134,7 @@ static void testCodecFolder() {
     UsacLib::rescan();
     CHECK(UsacLib::generation() == g + 1, "rescan bumps the generation");
     fs::remove_all(root);
+    if (!savedFdk.empty()) setenv("DECT2_FDKAAC_LIB", savedFdk.c_str(), 1);
 #endif
 }
 
@@ -142,7 +156,8 @@ static void testAscExtension() {
     const UsacLib l = UsacLib::load();
     if (l.ok()) {
         UsacSession s(l);
-        CHECK(s.open(asc), "real libfdk-aac accepts the config (%s 0x%x)", s.lastStep(), (unsigned)s.lastError());
+        const std::vector<uint8_t> drmCfg = xheDrmConfigFromSdc(a);
+        CHECK(!drmCfg.empty() && s.open(drmCfg), "real libfdk-aac accepts the TT_DRM config (%s 0x%x)", s.lastStep(), (unsigned)s.lastError());
     }
 }
 
@@ -195,11 +210,41 @@ static void testLossKeepsDecoderOpen() {
     UsacLib::rescan();
 }
 
+static int gFbOpenDrm = 0, gFbOpenRaw = 0, gFbTransport = -1;
+static int gFbInfo[10] = {48000, 4, 2};
+static void* fbOpen(int tt, unsigned layers) {
+    if (layers != 1) return nullptr;
+    if (tt == 12) { gFbOpenDrm++; return nullptr; }
+    if (tt == 0) { gFbOpenRaw++; gFbTransport = 0; return &gFbInfo; }
+    return nullptr;
+}
+static int fbConfig(void*, uint8_t** conf, const unsigned* len) { return (gFbTransport == 0 && len[0] > 0 && (conf[0][0] & 0xF8) == 0xF8) ? 0 : 1; }
+static int fbFill(void*, uint8_t**, const unsigned* size, unsigned* valid) { *valid = size[0]; return 0; }
+static int fbDecode(void*, int16_t*, int, unsigned) { return 0; }
+static const int* fbInfo(void*) { return gFbInfo; }
+static void fbClose(void*) {}
+
+static void testFallbackToMp4Raw() {
+    gFbOpenDrm = 0; gFbOpenRaw = 0; gFbTransport = -1;
+    std::map<std::string, void*> m = {{"aacDecoder_Open", (void*)&fbOpen}, {"aacDecoder_ConfigRaw", (void*)&fbConfig}, {"aacDecoder_Fill", (void*)&fbFill},
+        {"aacDecoder_DecodeFrame", (void*)&fbDecode}, {"aacDecoder_GetStreamInfo", (void*)&fbInfo}, {"aacDecoder_Close", (void*)&fbClose}};
+    UsacLib::setSharedForTest(UsacLib::fromResolver([&](const char* n) -> void* { auto it = m.find(n); return it == m.end() ? nullptr : it->second; }));
+    SdcAudio a; a.coding = 3; a.mode = 0; a.rateCode = 6;
+    CfgBits c;
+    c.put(2, 2); c.put(1, 1); c.put(0, 3); c.put(5, 4); c.put(9, 4); c.put(0, 2); c.put(0, 2);
+    a.config = c.b;
+    AudioDecoder d;
+    CHECK(d.configure(a, false) && d.decodable(), "AudioDecoder falls back to TT_MP4_RAW when TT_DRM open is refused");
+    CHECK(gFbOpenDrm == 1 && gFbOpenRaw == 1, "tried TT_DRM once then fell back to TT_MP4_RAW (drm=%d raw=%d)", gFbOpenDrm, gFbOpenRaw);
+    UsacLib::rescan();
+}
+
 int main() {
     testAscExtension();
     testLoader();
     testDamagedDirectory();
     testLossKeepsDecoderOpen();
+    testFallbackToMp4Raw();
     testCodecFolder();
     testParser();
     return testSummary("drm_xhe_lib");

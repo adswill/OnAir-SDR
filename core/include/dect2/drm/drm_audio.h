@@ -45,6 +45,8 @@ private:
 // xHE-AAC: the AudioSpecificConfig (audio object type 42) that libavcodec takes as extradata, built from the SDC entity: the sampling rate and audio mode
 // fields and the xHE-AAC static config (clause 5.3.2, a compact UsacConfig). Empty when the config cannot be read.
 std::vector<uint8_t> xheAscFromSdc(const SdcAudio& a);
+// xHE-AAC: the raw SDC data entity type 9 audio parameters + xHE-AAC static config bytes for libfdk-aac's TT_DRM transport.
+std::vector<uint8_t> xheDrmConfigFromSdc(const SdcAudio& a);
 
 // xHE-AAC audio super frame (clause 5.3.1): the frames it completes, each with its CRC checked. The parser keeps the bytes of the frame in progress.
 struct XheFrame { std::vector<uint8_t> au; bool crcOk = false; };
