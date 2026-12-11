@@ -45,10 +45,10 @@ inline Palette rawPalette(int n) {
         p.bg = {0.075f, 0.075f, 0.075f}; p.rail = {0.055f, 0.055f, 0.055f}; p.edge = {0.22f, 0.22f, 0.22f};
         p.text = {0.84f, 0.84f, 0.84f}; p.dim = {0.50f, 0.50f, 0.50f}; p.bright = {1, 1, 1}; p.accent = {0.92f, 0.92f, 0.92f};
         p.frame = {0.045f, 0.045f, 0.045f}; p.button = {0.115f, 0.115f, 0.115f}; p.plotBg = {0.03f, 0.03f, 0.03f};
-    } else if (n == 3) {   // Dev A (graphite, after a dark code editor)
-        p.bg = c8(30, 30, 30); p.rail = c8(37, 37, 38); p.edge = c8(60, 60, 60);
-        p.text = c8(204, 204, 204); p.dim = c8(133, 133, 133); p.bright = c8(240, 240, 240); p.accent = c8(59, 130, 196);
-        p.frame = c8(24, 24, 24); p.button = c8(51, 51, 52); p.plotBg = c8(18, 18, 18);
+    } else if (n == 3) {   // Dev A (graphite with a slight cool tint; 5.2: softer greys, raised buttons, brighter text)
+        p.bg = c8(32, 33, 36); p.rail = c8(39, 40, 44); p.edge = c8(62, 64, 69);
+        p.text = c8(214, 215, 218); p.dim = c8(140, 142, 148); p.bright = c8(244, 245, 247); p.accent = c8(59, 130, 196);
+        p.frame = c8(24, 25, 28); p.button = c8(56, 58, 63); p.plotBg = c8(17, 18, 20);
     } else if (n == 4) {   // Dev B (terminal)
         p.bg = c8(12, 12, 12); p.rail = c8(26, 26, 26); p.edge = c8(51, 51, 51);
         p.text = c8(200, 200, 200); p.dim = c8(120, 120, 120); p.bright = c8(235, 235, 235); p.accent = c8(127, 217, 98);
@@ -91,7 +91,8 @@ inline Metrics metrics(int n) {
     if (n == 5) return {3, 8, 3.5f, 8, 5};
     if (n == 6) return {0, 4, 1, 5, 2};
     if (n == 7) return {5, 8, 4, 8, 5};
-    if (n == 3 || n == 4) return {0, 5, 2, 6, 3};
+    if (n == 3) return {2.5f, 7, 3, 7, 4};   // 5.2: softly rounded, a little more air
+    if (n == 4) return {0, 5, 2, 6, 3};
     return {1, 5, 1.5f, 6, 2.5f};
 }
 

@@ -312,8 +312,16 @@ static void applyUiThemeBase(App& a) {
     if (devLook) {   // Dev A / Dev B: tool-window look, flat fills, 1 px lines, tight rows, the accent marks the selection only
         auto fade = [](const ImVec4& v, float al) { return ImVec4(v.x, v.y, v.z, al); };
         auto mixc = [](const ImVec4& a, const ImVec4& b, float t) { return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, 1); };
-        s.FrameRounding = 0; s.GrabRounding = 0; s.ScrollbarSize = 11 * gUi; s.GrabMinSize = 3 * gUi;
-        s.FramePadding = ImVec2(5 * gUi, 2 * gUi); s.ItemSpacing = ImVec2(6 * gUi, 3 * gUi); s.TabBarOverlineSize = 2 * gUi; s.TabBarBorderSize = 1;
+        if (a.uiTheme == 3) {   // Dev A (5.2): softly rounded controls and a little more air; the panes stay square so they meet cleanly
+            const uipal::Metrics m = uipal::metrics(3);
+            s.FrameRounding = m.frameRounding * gUi; s.GrabRounding = m.frameRounding * gUi; s.PopupRounding = 4 * gUi; s.TabRounding = 3 * gUi; s.ScrollbarRounding = 6 * gUi;
+            s.ScrollbarSize = 11 * gUi; s.GrabMinSize = 6 * gUi;
+            s.FramePadding = ImVec2(m.padX * gUi, m.padY * gUi); s.ItemSpacing = ImVec2(m.spaceX * gUi, m.spaceY * gUi); s.CellPadding = ImVec2(5 * gUi, 2 * gUi);
+        } else {
+            s.FrameRounding = 0; s.GrabRounding = 0; s.ScrollbarSize = 11 * gUi; s.GrabMinSize = 3 * gUi;
+            s.FramePadding = ImVec2(5 * gUi, 2 * gUi); s.ItemSpacing = ImVec2(6 * gUi, 3 * gUi);
+        }
+        s.TabBarOverlineSize = 2 * gUi; s.TabBarBorderSize = 1;
         c[ImGuiCol_PopupBg] = T.rail; c[ImGuiCol_MenuBarBg] = T.rail; c[ImGuiCol_WindowBg] = T.bg;
         c[ImGuiCol_TitleBg] = T.rail; c[ImGuiCol_TitleBgActive] = T.rail; c[ImGuiCol_TitleBgCollapsed] = T.rail;
         const ImVec4 hov = mixc(T.button, T.bright, 0.10f), sel = mixc(T.bg, T.accent, 0.22f);
@@ -322,7 +330,8 @@ static void applyUiThemeBase(App& a) {
         c[ImGuiCol_Header] = fade(T.accent, 0.20f); c[ImGuiCol_HeaderHovered] = fade(T.bright, 0.08f); c[ImGuiCol_HeaderActive] = fade(T.accent, 0.35f);
         c[ImGuiCol_Tab] = T.rail; c[ImGuiCol_TabHovered] = hov; c[ImGuiCol_TabSelected] = sel;   // editor tabs: flat, the selected one filled
         c[ImGuiCol_TabDimmed] = T.rail; c[ImGuiCol_TabDimmedSelected] = sel; c[ImGuiCol_TabSelectedOverline] = T.accent; c[ImGuiCol_TabDimmedSelectedOverline] = T.edge;
-        c[ImGuiCol_SliderGrab] = mixc(T.frame, T.dim, 0.7f);   // the value text is drawn over the grab: a grab near the text colour hid it ("6|aircraft", "0.00|kHz") c[ImGuiCol_SliderGrabActive] = T.accent; c[ImGuiCol_CheckMark] = T.accent;
+        c[ImGuiCol_SliderGrab] = mixc(T.frame, T.dim, 0.7f);   // the value text is drawn over the grab: a grab near the text colour hid it ("6|aircraft", "0.00|kHz")
+        c[ImGuiCol_SliderGrabActive] = T.accent; c[ImGuiCol_CheckMark] = T.accent;
         c[ImGuiCol_ScrollbarBg] = T.bg; c[ImGuiCol_ScrollbarGrab] = T.button; c[ImGuiCol_ScrollbarGrabHovered] = hov; c[ImGuiCol_ScrollbarGrabActive] = T.accent;
         c[ImGuiCol_SeparatorHovered] = T.accent; c[ImGuiCol_SeparatorActive] = T.accent;
         c[ImGuiCol_TextSelectedBg] = fade(T.accent, 0.35f); c[ImGuiCol_TableRowBgAlt] = ImVec4(0, 0, 0, 0); c[ImGuiCol_TableHeaderBg] = T.rail;
