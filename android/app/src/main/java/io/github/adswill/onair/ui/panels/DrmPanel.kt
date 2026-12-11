@@ -58,6 +58,7 @@ object DrmPanel : ModePanel {
         Column(modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
             AlertLine(vm)
             ServiceList(vm)
+            TextMessage(vm)
             Spacer(Modifier.height(12.dp))
             SectionLabel(stringResource(R.string.drm_slideshow))
             SlideCard(vm)
@@ -75,6 +76,18 @@ private fun AlertLine(vm: ReceiverViewModel) {
     LaunchedEffect(vm) { while (true) { line = runCatching { vm.drmAlert() }.getOrNull().orEmpty(); delay(2000) } }
     if (line.isEmpty()) return
     Text(line, Modifier.fillMaxWidth().padding(bottom = 10.dp), color = androidx.compose.ui.graphics.Color(0xFFFF5A4D), fontFamily = Mono, fontSize = 15.sp)
+}
+
+/** #904: the text message of the service that plays, as on the desktop; nothing until the station sends one. */
+@Composable
+private fun TextMessage(vm: ReceiverViewModel) {
+    var text by remember { mutableStateOf("") }
+    LaunchedEffect(vm) { while (true) { text = runCatching { vm.drmText() }.getOrNull().orEmpty(); delay(1000) } }
+    if (text.isBlank()) return
+    val p = LocalPalette.current
+    Spacer(Modifier.height(12.dp))
+    SectionLabel(stringResource(R.string.drm_text))
+    Text(text.trim(), Modifier.fillMaxWidth().padding(vertical = 4.dp), color = p.text, fontFamily = Mono, fontSize = 15.sp)
 }
 
 /** The services of the multiplex as chips (#795 #516): audio services only, tap one to play it. Hidden while the multiplex lists fewer than two. */

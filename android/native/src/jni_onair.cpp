@@ -519,6 +519,14 @@ FN(jstring, nativeDrmAlert)(JNIEnv* e, jobject) {
     }
     return mk(e, s);
 }
+// #904: the text message of the service that plays ("" when none yet), as the desktop shows it
+FN(jstring, nativeDrmText)(JNIEnv* e, jobject) {
+    if (!gB) return mk(e, "");
+    dect2::DrmTelemetry t;
+    std::string s;
+    if (gB->eng.drm().telemetry(t, 0)) s = t.textMessage;
+    return mk(e, s);
+}
 FN(void, nativeDrmSelect)(JNIEnv*, jobject, jint shortId) { if (!gB) return; gB->eng.drm().selectService(shortId); }
 // The app's codecs folder (files/codecs: the add-ons the user imported, docs/CODECS.md) and a new look for the DRA+ add-on.
 // Returns "found\tpath\tproblem" (found 1 or 0; problem empty when no library was found at all).

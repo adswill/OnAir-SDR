@@ -218,6 +218,7 @@ class ReceiverViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun drmJournaline(id: Int) = repo.drmJournaline(id)
     suspend fun drmServices() = repo.drmServices()
     suspend fun drmAlert() = repo.drmAlert()
+    suspend fun drmText() = repo.drmText()
     suspend fun drmSelect(id: Int) = repo.drmSelect(id)
     fun setGeneral(demod: Demod, squelch: Boolean, squelchAuto: Boolean, squelchDb: Float) = repo.setGeneral(demod, squelch, squelchAuto, squelchDb)
 
