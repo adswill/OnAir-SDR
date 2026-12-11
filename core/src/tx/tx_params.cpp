@@ -15,7 +15,6 @@
 #include "dect2/t2/t2gen.h"
 #include "dect2/t2/t2profile.h"
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -181,78 +180,80 @@ void hfAudioPos(std::vector<D>& v, double def, const char* label, const char* ls
 
 // ---------------------------------------------------------------- the DVB / ISDB / DVB-S rows
 
-// ---- DVB-T2: T2-Base or T2-Lite (EN 302 755 annex I). The rules are in t2profile.h; the rows forbid what annex I forbids for T2-Lite (the
-// panel greys those choices out, with the clause as the tooltip). T2-Base keeps the old behaviour: a pilot pattern its table does not allow
-// is a warning (txParamWarnings), not a block. The choice orders: t2.fft 1K 2K 4K 8K 16K 32K, t2.gi as TxParams::giIdx, t2.pp PP1..PP8,
-// t2.plpMod and t2.plpCod as PLP_MOD / PLP_COD.
-int t2v(const std::map<std::string, double>& n, const char* k) {
-    const auto it = n.find(k);
-    return it == n.end() ? 0 : (int)std::lround(it->second);
-}
-bool t2Lite(const std::map<std::string, double>& n) { return t2v(n, "t2.profile") == 1; }
-bool t2Miso(const std::map<std::string, double>& n) { return t2v(n, "t2.miso") == 1; }
-int t2FftN(int choice) { return choice >= 0 && choice < 6 ? 1024 << choice : 0; }
-// s1 (TxParams::s1, the P1 S1 field): 0 T2_SISO, 1 T2_MISO, 3 T2_LITE_SISO, 4 T2_LITE_MISO (table 18). Each row keeps the other's half.
-int t2S1(bool lite, bool miso) { return lite ? (miso ? 4 : 3) : (miso ? 1 : 0); }
 
-const char* t2BlockFft(const std::map<std::string, double>& n, int i) {
-    return t2Lite(n) && !t2LiteFft(t2FftN(i)) ? "T2-Lite has no 1K or 32K FFT (EN 302 755 annex I.7.1)." : nullptr;
+// DVB-T2: what the standard forbids with the other values (EN 302 755, annex I for T2-Lite). The values in the map are choice indices.
+using Values = std::map<std::string, double>;
+
+int valueOf(const Values& v, const char* key) {
+    const auto it = v.find(key);
+    return it == v.end() ? 0 : (int)std::lround(it->second);
 }
-const char* t2BlockGi(const std::map<std::string, double>& n, int i) {
-    if (!t2Lite(n) || t2PilotMask(t2FftN(t2v(n, "t2.fft")), i, t2Miso(n), true)) return nullptr;
-    return t2Miso(n) ? "T2-Lite does not allow this guard interval with this FFT size in MISO (EN 302 755 annex I.7.3, table I.6)."
-                     : "T2-Lite does not allow this guard interval with this FFT size (EN 302 755 annex I.7.3, table I.5).";
-}
-const char* t2BlockPp(const std::map<std::string, double>& n, int i) {
-    if (!t2Lite(n)) return nullptr;
-    if (i == 7) return "T2-Lite does not use pilot pattern PP8 (EN 302 755 annex I.7.2).";
-    if ((t2PilotMask(t2FftN(t2v(n, "t2.fft")), t2v(n, "t2.gi"), t2Miso(n), true) >> i) & 1) return nullptr;
-    return t2Miso(n) ? "T2-Lite does not allow this pilot pattern with this FFT size and guard interval in MISO (EN 302 755 annex I.7.3, table I.6)."
-                     : "T2-Lite does not allow this pilot pattern with this FFT size and guard interval (EN 302 755 annex I.7.3, table I.5).";
-}
-const char* t2BlockMod(const std::map<std::string, double>& n, int i) {
-    return t2Lite(n) && !t2ModCodAllowed(i, t2v(n, "t2.plpCod"), true) && t2CodeRateAllowed(t2v(n, "t2.plpCod"), true)
-               ? "T2-Lite does not use 256-QAM with code rate 2/3 or 3/4 (EN 302 755 annex I.5, table I.4)." : nullptr;
-}
-const char* t2BlockCod(const std::map<std::string, double>& n, int i) {
-    const bool lite = t2Lite(n);
-    if (!t2CodeRateAllowed(i, lite))
-        return lite ? "T2-Lite has no code rate 4/5 or 5/6 (EN 302 755 annex I.3, table I.1)." : "1/3 and 2/5 are code rates of T2-Lite only (EN 302 755 annex I.3, table I.1): choose the T2-Lite profile.";
-    if (!t2ModCodAllowed(t2v(n, "t2.plpMod"), i, lite)) return "T2-Lite does not use 256-QAM with code rate 2/3 or 3/4 (EN 302 755 annex I.5, table I.4).";
+bool isLite(const Values& v) { return valueOf(v, "t2.profile") == 1; }
+int fftSize(const Values& v) { return 1024 << std::max(0, std::min(5, valueOf(v, "t2.fft"))); }
+int pilotMask(const Values& v, int gi) { return t2PilotMask(fftSize(v), gi, valueOf(v, "t2.miso") == 1, true); }
+
+const char* const kLite256 = "T2-Lite does not use 256-QAM with code rate 2/3 or 3/4 (EN 302 755 annex I.5, table I.4).";
+
+const char* blockFft(const Values& v, int i) {
+    if (isLite(v) && !t2LiteFft(1024 << i)) return "T2-Lite has no 1K or 32K FFT (EN 302 755 annex I.7.1).";
     return nullptr;
 }
-const char* t2BlockRot(const std::map<std::string, double>& n, int i) {
-    return i == 1 && !t2RotationAllowed(t2v(n, "t2.plpMod"), t2Lite(n)) ? "T2-Lite never rotates 256-QAM (EN 302 755 annex I.5, table I.4)." : nullptr;
+const char* blockGi(const Values& v, int i) {
+    if (!isLite(v) || pilotMask(v, i)) return nullptr;
+    return valueOf(v, "t2.miso") == 1 ? "T2-Lite does not allow this guard interval with this FFT size in MISO (EN 302 755 annex I.7.3, table I.6)."
+                                      : "T2-Lite does not allow this guard interval with this FFT size (EN 302 755 annex I.7.3, table I.5).";
 }
-const char* t2BlockShort(const std::map<std::string, double>& n, int i) {
-    return i == 0 && t2Lite(n) ? "T2-Lite uses only short 16200-bit FEC frames (EN 302 755 annex I.3): always on." : nullptr;
+const char* blockPp(const Values& v, int i) {
+    if (!isLite(v)) return nullptr;
+    if (i == 7) return "T2-Lite does not use pilot pattern PP8 (EN 302 755 annex I.7.2).";
+    if (pilotMask(v, valueOf(v, "t2.gi")) >> i & 1) return nullptr;
+    return valueOf(v, "t2.miso") == 1
+               ? "T2-Lite does not allow this pilot pattern with this FFT size and guard interval in MISO (EN 302 755 annex I.7.3, table I.6)."
+               : "T2-Lite does not allow this pilot pattern with this FFT size and guard interval (EN 302 755 annex I.7.3, table I.5).";
 }
-D BLK(D d, const char* (*f)(const std::map<std::string, double>&, int)) { d.block = f; return d; }
+const char* blockMod(const Values& v, int i) {
+    const int cod = valueOf(v, "t2.plpCod");
+    if (isLite(v) && t2CodeRateAllowed(cod, true) && !t2ModCodAllowed(i, cod, true)) return kLite256;
+    return nullptr;
+}
+const char* blockCod(const Values& v, int i) {
+    const bool lite = isLite(v);
+    if (!t2CodeRateAllowed(i, lite))
+        return lite ? "T2-Lite has no code rate 4/5 or 5/6 (EN 302 755 annex I.3, table I.1)."
+                    : "1/3 and 2/5 are code rates of T2-Lite only (EN 302 755 annex I.3, table I.1): choose the T2-Lite profile.";
+    if (!t2ModCodAllowed(valueOf(v, "t2.plpMod"), i, lite)) return kLite256;
+    return nullptr;
+}
+const char* blockRot(const Values& v, int i) {
+    if (i == 1 && !t2RotationAllowed(valueOf(v, "t2.plpMod"), isLite(v))) return "T2-Lite never rotates 256-QAM (EN 302 755 annex I.5, table I.4).";
+    return nullptr;
+}
+const char* blockShort(const Values& v, int i) {
+    if (i == 0 && isLite(v)) return "T2-Lite uses only short 16200-bit FEC frames (EN 302 755 annex I.3): always on.";
+    return nullptr;
+}
+D BLK(D d, const char* (*f)(const Values&, int)) { d.block = f; return d; }
 
 void dvbt2Rows(std::vector<D>& v) {
     add(v, {
-        PROBE(S(SET(pick("t2.profile", "Profile",
-                         "T2-Base, or T2-Lite for simple mobile and handheld receivers (EN 302 755 annex I): no 1K / 32K FFT, no PP8, short FEC frames only, the extra code rates 1/3 and 2/5, at most 4 Mbit/s for the programme. Choices T2-Lite does not allow are greyed out. A T2-Base signal that keeps to every T2-Lite rule tells T2-Lite receivers so (T2_BASE_LITE).",
-                         0, {"T2-Base", "T2-Lite"}),
-                    [](TxRequest& r, double x) { r.synth.tx.s1 = t2S1(x > 0.5, r.synth.tx.s1 == 1 || r.synth.tx.s1 == 4); })), 0.12),
-        PROBE(A(SET(pick("t2.miso", "Transmitter groups",
-                         "SISO: one transmitter. MISO: the Alamouti code for two transmitter groups of a single-frequency network (EN 302 755 cl. 9.1); this transmitter sends group 1, which a receiver decodes on its own.",
-                         0, {"SISO", "MISO"}),
-                    [](TxRequest& r, double x) { r.synth.tx.s1 = t2S1(r.synth.tx.s1 >= 3, x > 0.5); }), TxPGroup::Modulation), 0.12),
-        PROBE(A(SET(BLK(TV(pick("t2.fft", "FFT size", "More carriers are more robust against echoes, fewer against movement.", 3, {"1K", "2K", "4K", "8K", "16K", "32K"}, 0, {3, 0, 2, 1, 4, 5}), 4), t2BlockFft),
+        PROBE(S(G(SET(pick("t2.profile", "Profile", "T2-Base, or T2-Lite for simple mobile and handheld receivers (EN 302 755 annex I): no 1K / 32K FFT, no PP8, short FEC frames only, the extra code rates 1/3 and 2/5, at most 4 Mbit/s for the programme. Choices T2-Lite does not allow are greyed out. A T2-Base signal that keeps to every T2-Lite rule tells T2-Lite receivers so (T2_BASE_LITE).", 0, {"T2-Base", "T2-Lite"}),
+                      [](TxRequest& r, double x) { const int s1 = r.synth.tx.s1; r.synth.tx.s1 = (x > 0.5 ? 3 : 0) + (s1 == 1 || s1 == 4 ? 1 : 0); }), TxPGroup::Modulation)), 0.12),
+        PROBE(A(SET(pick("t2.miso", "Transmitter groups", "SISO: one transmitter. MISO: the Alamouti code for two transmitter groups of a single-frequency network (EN 302 755 cl. 9.1); this transmitter sends group 1, which a receiver decodes on its own.", 0, {"SISO", "MISO"}),
+                    [](TxRequest& r, double x) { r.synth.tx.s1 = (r.synth.tx.s1 >= 3 ? 3 : 0) + (x > 0.5 ? 1 : 0); }), TxPGroup::Modulation), 0.12),
+        PROBE(A(SET(BLK(pick("t2.fft", "FFT size", "The number of carriers: larger sizes carry more and stand longer echoes, smaller ones cope better with movement.", 3, {"1K", "2K", "4K", "8K", "16K", "32K"}, 0,
+                             {(double)fftModeFromSize(1024)->code, (double)fftModeFromSize(2048)->code, (double)fftModeFromSize(4096)->code, (double)fftModeFromSize(8192)->code, (double)fftModeFromSize(16384)->code, (double)fftModeFromSize(32768)->code}), blockFft),
                     [](TxRequest& r, double x) { r.synth.tx.s2field1 = (int)x; }), TxPGroup::Modulation), 0.12),
-        PROBE(A(SET(BLK(pick("t2.gi", "Guard interval", "The pause before each symbol that absorbs echoes. Not every pilot pattern is allowed with every guard (EN 302 755 tables 58 and 59; T2-Lite tables I.5 and I.6).", 4,
-                             {"1/32", "1/16", "1/8", "1/4", "1/128", "19/128", "19/256"}), t2BlockGi),
+        PROBE(A(SET(BLK(pick("t2.gi", "Guard interval", "The pause before each symbol that absorbs echoes. Not every pilot pattern is allowed with every guard (EN 302 755 tables 58 and 59; T2-Lite tables I.5 and I.6).", 4, {"1/32", "1/16", "1/8", "1/4", "1/128", "19/128", "19/256"}), blockGi),
                     [](TxRequest& r, double x) { r.synth.tx.giIdx = (int)x; }), TxPGroup::Modulation), 0.12),
-        PROBE(A(SET(BLK(pick("t2.pp", "Pilot pattern", "PP1 to PP8: denser pilots follow faster channels; the allowed ones depend on the FFT size and guard.", 6, {"PP1", "PP2", "PP3", "PP4", "PP5", "PP6", "PP7", "PP8"}), t2BlockPp),
+        PROBE(A(SET(BLK(pick("t2.pp", "Pilot pattern", "How densely the reference carriers are spread: denser patterns follow a changing channel better and carry less.", 6, {"PP1", "PP2", "PP3", "PP4", "PP5", "PP6", "PP7", "PP8"}), blockPp),
                     [](TxRequest& r, double x) { r.synth.tx.pp = (int)x; }), TxPGroup::Modulation), 0.12),
-        PROBE(A(SET(BLK(pick("t2.plpMod", "Constellation", "The modulation of the data PLP.", 2, {"QPSK", "16-QAM", "64-QAM", "256-QAM"}), t2BlockMod),
+        PROBE(A(SET(BLK(pick("t2.plpMod", "Constellation", "The modulation of the data PLP: more points carry more and need a stronger signal.", 2, {"QPSK", "16-QAM", "64-QAM", "256-QAM"}), blockMod),
                     [](TxRequest& r, double x) { r.synth.tx.plpMod = (int)x; }), TxPGroup::Modulation), 0.12),
-        PROBE(A(SET(BLK(pick("t2.plpCod", "Code rate (FEC)", "The LDPC code rate of the data PLP. 1/3 and 2/5 are T2-Lite only; T2-Lite has no 4/5 and 5/6.", 2, {"1/2", "3/5", "2/3", "3/4", "4/5", "5/6", "1/3", "2/5"}), t2BlockCod),
+        PROBE(A(SET(BLK(pick("t2.plpCod", "Code rate", "The LDPC code rate of the data PLP. 1/3 and 2/5 are T2-Lite only; T2-Lite has no 4/5 and 5/6.", 2, {"1/2", "3/5", "2/3", "3/4", "4/5", "5/6", "1/3", "2/5"}), blockCod),
                     [](TxRequest& r, double x) { r.synth.tx.plpCod = (int)x; }), TxPGroup::Modulation), 0.12),
-        PROBE(A(SET(BLK(flag("t2.rot", "Rotated constellation", "Rotates and delays the constellation so a faded carrier can still be recovered.", true), t2BlockRot),
+        PROBE(A(SET(BLK(flag("t2.rot", "Rotated constellation", "Turns the constellation so each point is spread over both axes, which helps against deep fades.", true), blockRot),
                     [](TxRequest& r, double x) { r.synth.tx.plpRot = x > 0.5; }), TxPGroup::Modulation), 0.12),
-        PROBE(A(SET(BLK(flag("t2.short", "Short FEC frames", "16200-bit FEC frames instead of 64800: lower latency, a little less efficient. T2-Lite always uses them.", false), t2BlockShort),
+        PROBE(A(SET(BLK(flag("t2.short", "Short FEC frames", "16200-bit FEC frames instead of 64800: lower latency, a little less efficient. T2-Lite always uses them.", false), blockShort),
                     [](TxRequest& r, double x) { r.synth.tx.plpShort = x > 0.5; }), TxPGroup::Framing), 0.12),
         PROBE(A(SET(flag("t2.ext", "Extended carriers", "More carriers at the band edges (8K, 16K and 32K only).", false),
                     [](TxRequest& r, double x) { r.synth.tx.ext = x > 0.5; }), TxPGroup::Modulation), 0.12),
@@ -260,7 +261,7 @@ void dvbt2Rows(std::vector<D>& v) {
                     [](TxRequest& r, double x) { r.synth.tx.tr = x > 0.5; }), TxPGroup::Modulation), 0.12),
         PROBE(A(SET(TV(intr("t2.frameSyms", "Frame length", "OFDM symbols in a T2 frame including the P2 symbols (0 = about 60 ms). EN 302 755 allows a frame up to 250 ms; a longer one is sent as asked.", "symbols", 0, 0, 250), 40),
                     [](TxRequest& r, double x) { r.synth.tx.dataSymbols = x <= 0 ? 0 : std::max(18, (int)x); }), TxPGroup::Framing), 0.25),
-        PROBE(A(SET(intr("t2.ti", "Time-interleaver blocks", "Time-interleaver blocks per frame (0 = none). More spreads a burst error wider. T2-Lite: each block holds at most 2^18 cells (annex I.8); fewer FEC blocks are sent when they would not fit.", "", 3, 0, 8),
+        PROBE(A(SET(TV(intr("t2.ti", "Time-interleaver blocks", "Time-interleaver blocks per frame (0 = none). More spreads a burst error wider. T2-Lite: each block holds at most 2^18 cells (annex I.8); fewer FEC blocks are sent when they would not fit.", "", 3, 0, 255), 1),
                     [](TxRequest& r, double x) { r.synth.tx.plpTi = (int)x; }), TxPGroup::Framing), 0.12),
         PROBE(A(SET(pick("t2.l1Mod", "L1 signalling modulation", "The modulation of the L1-post signalling.", 1, {"BPSK", "QPSK", "16-QAM", "64-QAM"}),
                     [](TxRequest& r, double x) { r.synth.tx.l1Mod = (int)x; }), TxPGroup::Framing), 0.12),
@@ -379,9 +380,8 @@ std::vector<D> build(const TxModeSpec& m, const TxParamCtx& c) {
     switch (k) {
     case TxPayloadKind::TvFile:
         if (id == "dvbt2" || id == "dvbt") {
-            if (id == "dvbt2")   // DVB-T2 also has the 1.7 MHz channel (EN 302 755 table 65: T = 71/131 µs), for T2-Base and T2-Lite; DVB-T has not
-                v.push_back(S(FLD(pick("dvb.bw", "Channel width", "The width of the channel the multiplex is sent in. 1.7 MHz is the narrow DVB-T2 channel (Band III, L-band, amateur TV).", 0,
-                                       {"8 MHz", "7 MHz", "6 MHz", "5 MHz", "1.7 MHz"}, 0, {8, 7, 6, 5, 1.7}), TxPField::BandwidthMhz)));
+            if (id == "dvbt2")
+                v.push_back(S(FLD(pick("dvb.bw", "Channel width", "The width of the channel the multiplex is sent in. 1.7 MHz is the narrow DVB-T2 channel (Band III, L-band, amateur TV).", 0, {"8 MHz", "7 MHz", "6 MHz", "5 MHz", "1.7 MHz"}, 0, {8, 7, 6, 5, 1.7}), TxPField::BandwidthMhz)));
             else
                 v.push_back(S(FLD(pick("dvb.bw", "Channel width", "The width of the channel the multiplex is sent in.", 0, {"8 MHz", "7 MHz", "6 MHz", "5 MHz"}, 0, {8, 7, 6, 5}), TxPField::BandwidthMhz)));
             v.back().probeSec = 0.05;
@@ -1044,38 +1044,36 @@ void txParamApply(const TxParamDef& d, double v, const std::string& txt, TxReque
 
 const char* txParamBlocked(const TxParamDef& d, const std::vector<TxParamDef>& rows, const std::map<std::string, double>& num, int idx) {
     if (!d.block) return nullptr;
-    std::map<std::string, double> full = num;
-    for (const auto& x : rows) if (!x.custom && x.type != TxPType::Text && x.type != TxPType::File) full.emplace(x.key, x.def);
-    return d.block(full, idx);
+    std::map<std::string, double> all = num;
+    for (const auto& r : rows)
+        if (!r.custom && r.type != TxPType::Text && r.type != TxPType::File) all.emplace(r.key, r.def);   // keeps what `num` has
+    return d.block(all, idx);
 }
 
 bool txParamsFix(const std::vector<TxParamDef>& rows, std::map<std::string, double>& num) {
     bool any = false;
-    for (int pass = 0, changed = 1; pass < 4 && changed; pass++) {   // a rule may also depend on a row below it: again until nothing moves
-    changed = 0;
-    for (const auto& d : rows) {
-        if (!d.block || (d.type != TxPType::Choice && d.type != TxPType::Bool)) continue;
-        const int n = d.type == TxPType::Bool ? 2 : (int)d.choices.size();
-        const auto it = num.find(d.key);
-        const int cur = (int)std::lround(it == num.end() ? d.def : it->second);
-        if (!txParamBlocked(d, rows, num, cur)) continue;
-        int to = (int)std::lround(d.def);
-        if (txParamBlocked(d, rows, num, to)) {
-            to = -1;
-            for (int i = 0; i < n && to < 0; i++) if (!txParamBlocked(d, rows, num, i)) to = i;
+    for (int pass = 0; pass < 4; pass++) {
+        bool changed = false;
+        for (const auto& d : rows) {
+            if (!d.block) continue;
+            const auto it = num.find(d.key);
+            if (!txParamBlocked(d, rows, num, (int)std::lround(it == num.end() ? d.def : it->second))) continue;
+            const int n = d.type == TxPType::Bool ? 2 : (int)d.choices.size();
+            int to = (int)std::lround(d.def);
+            if (txParamBlocked(d, rows, num, to))
+                for (to = 0; to < n && txParamBlocked(d, rows, num, to); to++) {}
+            if (to >= n) continue;   // nothing is allowed: left as it is
+            num[d.key] = to;
+            changed = any = true;
         }
-        if (to < 0) continue;   // nothing allowed: left as it is (a rule that blocks every value is a table error, see test_tx_t2lite)
-        num[d.key] = to;
-        any = true;
-        changed = 1;
-    }
+        if (!changed) break;
     }
     return any;
 }
 
-void txParamsApplyNumbers(const std::vector<TxParamDef>& rows, const std::map<std::string, double>& num0, TxRequest& r) {
-    std::map<std::string, double> num = num0;
-    txParamsFix(rows, num);   // never a combination the standard forbids (the panel shows the same, it fixes its own values the same way)
+void txParamsApplyNumbers(const std::vector<TxParamDef>& rows, const std::map<std::string, double>& values, TxRequest& r) {
+    std::map<std::string, double> num = values;
+    txParamsFix(rows, num);
     for (const auto& d : rows) {
         if (d.type == TxPType::Text || d.type == TxPType::File || d.custom) continue;
         // a row that is not shown (its condition is false, or a hidden row whose own widget sets it) is not applied: two rows may share one
@@ -1129,52 +1127,66 @@ const char* txParamGroupName(TxPGroup g) {
     return "";
 }
 
+namespace {
+
+// t2TxPlan builds the frame, which is too much to do on every frame of the window: kept for unchanged settings
+T2TxPlan cachedPlan(TxParams p, double bw) {
+    p.payload = true;
+    char key[160];
+    snprintf(key, sizeof key, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %.4f", p.s1, p.s2field1, (int)p.mixed, p.giIdx, (int)p.ext, p.pp,
+             (int)p.tr, p.dataSymbols, p.l1Mod, p.t2Version, (int)p.plpShort, p.plpMod, p.plpCod, (int)p.plpRot, p.plpTi, p.plpBlocksMax, p.plpId, bw);
+    static std::mutex mu;
+    static std::string last;
+    static T2TxPlan plan;
+    std::lock_guard<std::mutex> lk(mu);
+    if (last != key) {
+        plan = t2TxPlan(p, bw);
+        last = key;
+    }
+    return plan;
+}
+
+void dvbt2Warnings(const TxRequest& r, std::vector<std::string>& w) {
+    const TxParams& p = r.synth.tx;
+    const bool lite = p.s1 == 3 || p.s1 == 4, miso = p.s1 == 1 || p.s1 == 4;
+    const FftMode* f = fftModeFromS2(p.s2field1);
+    if (!f) return;
+    char b[640];
+    const int mask = t2PilotMask(f->n, p.giIdx, miso, lite);
+    if (!mask) {
+        snprintf(b, sizeof b, "this guard interval is not allowed with this FFT size (EN 302 755 %s); receivers may not lock", t2PilotTable(miso, lite));
+        w.push_back(b);
+    } else if (!(mask >> p.pp & 1)) {
+        std::string allowed;
+        for (int i = 0; i < 8; i++)
+            if (mask >> i & 1) allowed += " PP" + std::to_string(i + 1);
+        snprintf(b, sizeof b, "PP%d is not allowed with this FFT size and guard interval (EN 302 755 %s, allowed:%s); receivers may not lock",
+                 p.pp + 1, t2PilotTable(miso, lite), allowed.c_str());
+        w.push_back(b);
+    }
+    if (p.ext && f->n < 8192) w.push_back("extended carriers exist only in 8K, 16K and 32K: the setting is ignored");
+    if (!lite) return;
+    const T2TxPlan plan = cachedPlan(p, r.bandwidthMhz > 0 ? r.bandwidthMhz : 8);
+    if (plan.capped) {
+        snprintf(b, sizeof b,
+                 "T2-Lite carries at most 4 Mbit/s for the programme (EN 302 755 annex I.10, I.8); this channel would carry %.2f Mbit/s. "
+                 "%d of %d FEC blocks a frame are sent, the rest is filler: the transport stream runs at %.2f Mbit/s. "
+                 "Set the video generator's TS mux rate to at most %.2f Mbit/s.",
+                 plan.fitBps / 1e6, plan.blocks, plan.blocksFit, plan.tsBps / 1e6, plan.tsBps / 1e6);
+        w.push_back(b);
+    }
+    if (p.plpMod > 0 && p.plpTi > 1)
+        w.push_back("T2-Lite with 16-QAM or more and several time-interleaver blocks a frame is likely to overflow a T2-Lite receiver's "
+                    "de-interleaver (EN 302 755 annex I.11, note 2): use 0 or 1 time-interleaver blocks");
+}
+
+} // namespace
+
 std::vector<std::string> txParamWarnings(const TxModeSpec& m, const TxRequest& r) {
     std::vector<std::string> w;
     const std::string id = m.id ? m.id : "";
     if (id == "dvbt2") {
-        const TxParams& t = r.synth.tx;
-        const FftMode* fm = fftModeFromS2(t.s2field1);
-        const int fft = fm ? fm->n : 0, gi = t.giIdx, pp = t.pp;
-        const bool miso = t.s1 == 1 || t.s1 == 4, lite = t.s1 == 3 || t.s1 == 4;
-        // EN 302 755 tables 58 (SISO) and 59 (MISO); T2-Lite I.5 / I.6 (the panel already keeps T2-Lite inside them, so this is T2-Base)
-        if (fft > 0 && gi >= 0 && gi < 7 && pp >= 0 && pp < 8) {
-            const int mask = t2PilotMask(fft, gi, miso, lite);
-            const std::string table = std::string("EN 302 755 ") + t2PilotTable(miso, lite);
-            std::string allowed;
-            for (int i = 0; i < 8; i++) if ((mask >> i) & 1) allowed += (allowed.empty() ? "PP" : " PP") + std::to_string(i + 1);
-            if (!mask) w.push_back("this guard interval is not allowed with this FFT size (" + table + "); receivers may not lock");
-            else if (!((mask >> pp) & 1)) w.push_back("PP" + std::to_string(pp + 1) + " is not allowed with this FFT size and guard interval (" + table + ", allowed: " + allowed + "); receivers may not lock");
-        }
-        if (t.ext && fft > 0 && fft < 8192) w.push_back("extended carriers exist only in 8K, 16K and 32K: the setting is ignored");
-        if (lite) {
-            // the plan the transmitter will use (t2TxPlan builds a generator twice: kept for the last parameters, as the panel asks every frame)
-            static std::mutex mu;
-            static std::string lastKey;
-            static T2TxPlan last;
-            const double bw = r.bandwidthMhz > 0 ? r.bandwidthMhz : 8;
-            std::array<char, 160> key{};
-            snprintf(key.data(), key.size(), "%d %d %d %d %d %d %d %d %d %d %d %.3f", t.s1, t.s2field1, t.giIdx, (int)t.ext, t.pp, t.plpMod, t.plpCod, (int)t.plpRot,
-                     (int)t.plpShort, t.plpTi, t.l1Mod, bw);
-            T2TxPlan plan;
-            {
-                std::lock_guard<std::mutex> lk(mu);
-                if (lastKey != key.data()) { last = t2TxPlan(t, bw); lastKey = key.data(); }
-                plan = last;
-            }
-            if (plan.capped) {
-                std::array<char, 400> b{};
-                snprintf(b.data(), b.size(),
-                         "T2-Lite carries at most 4 Mbit/s for the programme (EN 302 755 annex I.10, I.8); this channel would carry %.2f Mbit/s. "
-                         "%d of %d FEC blocks a frame are sent, the rest is filler: the transport stream runs at %.2f Mbit/s. "
-                         "Set the video generator's TS mux rate to at most %.2f Mbit/s.",
-                         plan.fitBps / 1e6, plan.blocks, plan.blocksFit, plan.tsBps / 1e6, plan.tsBps / 1e6);
-                w.push_back(b.data());
-            }
-            if (t.plpMod > 0 && t.plpTi > 1)
-                w.push_back("T2-Lite with 16-QAM or more and several time-interleaver blocks a frame is likely to overflow a T2-Lite receiver's "
-                            "de-interleaver (EN 302 755 annex I.11, note 2): use 0 or 1 time-interleaver blocks");
-        }
+        dvbt2Warnings(r, w);
     }
     if (txPayloadKind(id) == TxPayloadKind::Ftx && r.kind == 2 && r.text.size() > 13) w.push_back("free text longer than 13 characters cannot be sent");
     if (id == "fm" && r.name.size() > 8) w.push_back("the station name has 8 characters: the rest is cut");

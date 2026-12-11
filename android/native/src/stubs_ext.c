@@ -96,6 +96,7 @@ KEEP void* avio_enum_protocols(void) { return NULL; }
 KEEP const char* avformat_configuration(void) { return ""; }
 KEEP long avio_flush(void) { return -1; }
 KEEP long avio_open(void) { return -1; }
+KEEP long avio_open2(void) { return -1; }
 KEEP long avio_open_dyn_buf(void) { return -1; }
 KEEP long avsubtitle_free(void) { return -1; }
 KEEP long hackrf_board_id_read(void) { return -1; }

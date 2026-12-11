@@ -1,282 +1,299 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Several single-programme transport streams into one multiplex (see ts_remux.h, issue #492).
 #include "dect2/tv/ts_remux.h"
+
 #include "dect2/tv/ts_proto.h"
+
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 
 namespace dect2 {
-
 namespace {
 
-constexpr int kPmtMaxLen = 183;   // a rewritten PMT must fit one packet (pointer field + section)
+constexpr size_t kPsiCap = 64;      // own PSI packets that may wait for a free slot
 constexpr size_t kNameMax = 60;
 
-void nullPacket(uint8_t* pk) {
-    pk[0] = 0x47; pk[1] = 0x1F; pk[2] = 0xFF; pk[3] = 0x10;
-    std::fill(pk + 4, pk + 188, uint8_t(0xFF));
+int get12(const uint8_t* p) { return ((p[0] & 0x0F) << 8) | p[1]; }
+int get13(const uint8_t* p) { return ((p[0] & 0x1F) << 8) | p[1]; }
+int get16(const uint8_t* p) { return (p[0] << 8) | p[1]; }
+
+void put13(uint8_t* p, int v) {     // keeps the three bits above the PID
+    p[0] = uint8_t((p[0] & 0xE0) | ((v >> 8) & 0x1F));
+    p[1] = uint8_t(v);
 }
 
-int pidOf(const uint8_t* pk) { return ((pk[1] & 0x1F) << 8) | pk[2]; }
-
-// The section that starts in this packet, when it is whole in it: its offset and its length (header and CRC included). False otherwise.
-bool sectionIn(const uint8_t* pk, size_t& at, size_t& len) {
-    if (!(pk[1] & 0x40)) return false;
-    const int afc = (pk[3] >> 4) & 3;
-    if (afc == 0 || afc == 2) return false;
-    size_t off = 4;
-    if (afc == 3) off = 5 + (size_t)pk[4];
-    if (off >= 188) return false;
-    const size_t s = off + 1 + (size_t)pk[off];
-    if (s + 3 > 188) return false;
-    const size_t n = 3 + ((((size_t)pk[s + 1] & 0x0F) << 8) | pk[s + 2]);
-    if (n < 12 || s + n > 188) return false;
-    at = s; len = n;
-    return true;
+void push16(std::vector<uint8_t>& s, int v) {
+    s.push_back(uint8_t(v >> 8));
+    s.push_back(uint8_t(v));
 }
 
-void putCrc(std::vector<uint8_t>& s) {
-    const uint32_t c = tsp::crc32(s.data(), (int)s.size());
-    s.push_back((uint8_t)(c >> 24)); s.push_back((uint8_t)(c >> 16)); s.push_back((uint8_t)(c >> 8)); s.push_back((uint8_t)c);
+// A section that starts and ends inside this packet and has a good CRC.
+const uint8_t* wholeSection(const uint8_t* pk, int& len) {
+    if (!(pk[1] & 0x40) || !(pk[3] & 0x10)) return nullptr;
+    int off = 4;
+    if (pk[3] & 0x20) off += 1 + pk[4];
+    if (off >= 188) return nullptr;
+    off += 1 + pk[off];             // pointer_field
+    if (off + 3 > 188) return nullptr;
+    len = 3 + get12(pk + off + 1);
+    if (len < 8 || off + len > 188 || tsp::crc32(pk + off, len) != 0) return nullptr;
+    return pk + off;
 }
 
-void setSectionLength(std::vector<uint8_t>& s) {   // before the CRC is added: the length counts it
-    const size_t n = s.size() + 4 - 3;
-    s[1] = (uint8_t)((s[1] & 0xF0) | ((n >> 8) & 0x0F));
-    s[2] = (uint8_t)(n & 0xFF);
+// section_length and CRC of a section built without them.
+void finishSection(std::vector<uint8_t>& s) {
+    const int n = int(s.size()) - 3 + 4;
+    s[1] = uint8_t((s[1] & 0xF0) | ((n >> 8) & 0x0F));
+    s[2] = uint8_t(n);
+    const uint32_t c = tsp::crc32(s.data(), int(s.size()));
+    push16(s, int(c >> 16));
+    push16(s, int(c & 0xFFFF));
 }
 
-// A version that moves on when the table changes (the version byte and CRC are left out of the comparison)
-void bumpIfChanged(const std::vector<uint8_t>& s, size_t verAt, std::vector<uint8_t>& last, int& version) {
-    std::vector<uint8_t> k(s);
-    k[verAt] = 0;
-    if (!last.empty() && k != last) version = (version + 1) & 31;
-    last = std::move(k);
+std::string cut(const std::string& s) {
+    if (s.size() <= kNameMax) return s;
+    size_t n = kNameMax;
+    while (n > 0 && (uint8_t(s[n]) & 0xC0) == 0x80) n--;   // not inside a UTF-8 character
+    return s.substr(0, n);
 }
 
-std::string dvbName(const std::string& utf8) {   // a UTF-8 name gets the DVB prefix 0x15 when it is not plain ASCII
-    std::string s = utf8.substr(0, kNameMax);
-    for (unsigned char c : s) if (c >= 0x80) return std::string(1, '\x15') + s;
-    return s;
+// A configured text is UTF-8; DVB marks that with a leading 0x15.
+std::string dvbText(const std::string& s) {
+    std::string t = cut(s);
+    if (std::any_of(t.begin(), t.end(), [](char c) { return uint8_t(c) >= 0x80; })) t.insert(t.begin(), char(0x15));
+    return t;
 }
 
 } // namespace
 
-TsRemux::TsRemux(std::vector<TsRemuxInput> in, const TsRemuxConfig& c) : cfg_(c) {
-    for (auto& s : in) { In x; x.src = std::move(s); in_.push_back(std::move(x)); }
-    const double pps = std::max(1.0, cfg_.outBitrate / (188.0 * 8.0));
-    patEvery_ = std::max<uint64_t>(1, (uint64_t)(pps * 0.1));   // PAT 10 times a second, SDT twice (as the generator itself)
-    sdtEvery_ = std::max<uint64_t>(1, (uint64_t)(pps * 0.5));
+int TsRemux::Table::update(const std::vector<uint8_t>& now) {
+    if (!body.empty() && body != now) version = (version + 1) & 31;
+    body = now;
+    return version;
+}
+
+TsRemux::TsRemux(std::vector<TsRemuxInput> inputs, const TsRemuxConfig& config)
+    : in_(std::move(inputs)), st_(in_.size()), cfg_(config) {
+    const double perSec = (cfg_.outBitrate > 0 ? cfg_.outBitrate : 1e6) / (188 * 8);
+    patEvery_ = std::max(1L, std::lround(perSec * 0.1));
+    sdtEvery_ = std::max(1L, std::lround(perSec * 0.5));
+}
+
+void TsRemux::forget(State& s) {
+    s.credit = 0;
+    s.programme = 0;
+    s.pmtInPid = -1;
+    s.havePmt = false;
+    s.pids.clear();
+    s.serviceType = 1;
+    s.name.clear();
+    s.provider.clear();
+}
+
+void TsRemux::updateShares() {
+    double sum = 0;
+    for (size_t k = 0; k < in_.size(); k++) {
+        State& s = st_[k];
+        const double rate = in_[k].rate ? in_[k].rate() : 0.0;
+        const bool running = rate > 0;
+        if (running != s.running) {
+            forget(s);
+            s.running = running;
+            if (running && in_[k].flush) in_[k].flush();
+        }
+        s.share = 0;
+        if (!running) continue;
+        s.share = rate * 1.005 / (cfg_.outBitrate > 0 ? cfg_.outBitrate : 1.0);
+        if (in_[k].queued && double(in_[k].queued()) * 188 * 8 > 0.3 * rate) s.share *= 1.1;
+        sum += s.share;
+    }
+    if (sum > 0.98)
+        for (State& s : st_) s.share *= 0.98 / sum;
 }
 
 void TsRemux::next(uint8_t* pk) {
-    count_++;
-    const double out = std::max(1.0, cfg_.outBitrate);
-    std::vector<double> share(in_.size(), 0.0);
-    double total = 0;
-    for (size_t k = 0; k < in_.size(); k++) {
-        In& x = in_[k];
-        const double r = x.src.rate ? x.src.rate() : 0.0;
-        const bool act = r > 0;
-        if (act != x.active) {   // started or stopped: learn its tables again; a fresh start drops what queued before the transmitter took it
-            x.active = act;
-            x.pmtIn = -1; x.pmtSeen = false; x.map.clear(); x.credit = 0;
-            if (act && x.src.flush) x.src.flush();
-        }
-        if (!act) continue;
-        double s = r * 1.005 / out;   // a little faster than the input, so its queue stays short
-        if (x.src.queued && (double)x.src.queued() * 1504.0 > r * 0.3) s *= 1.1;   // over 0.3 s waiting: catch up
-        share[k] = s;
-        total += s;
+    updateShares();
+    if (patIn_-- <= 0) { queuePat(); patIn_ = patEvery_ - 1; }
+    if (sdtIn_-- <= 0) { queueSdt(); sdtIn_ = sdtEvery_ - 1; }
+
+    std::vector<int> due;
+    for (size_t k = 0; k < st_.size(); k++) {
+        State& s = st_[k];
+        if (!s.running) continue;
+        s.credit = std::min(2.0, s.credit + s.share);
+        if (s.credit >= 1.0) due.push_back(int(k));
     }
-    const double scale = total > 0.98 ? 0.98 / total : 1.0;   // never all of it: the PAT and SDT need free slots
-    int best = -1;
-    for (size_t k = 0; k < in_.size(); k++) {
-        In& x = in_[k];
-        if (!x.active) continue;
-        x.credit = std::min(x.credit + share[k] * scale, 2.0);
-        if (x.credit >= 1.0 && (best < 0 || x.credit > in_[(size_t)best].credit)) best = (int)k;
-    }
-    if (count_ >= nextPat_ || count_ >= nextSdt_) queueTables();
-    if (best >= 0) {
-        in_[(size_t)best].credit -= 1.0;
-        if (fromInput(in_[(size_t)best], best, pk)) return;
+    std::stable_sort(due.begin(), due.end(), [this](int a, int b) { return st_[a].credit > st_[b].credit; });
+
+    uint8_t got[188];
+    for (int k : due) {
+        if (!in_[k].pop || !in_[k].pop(got)) continue;     // keeps its (capped) credit
+        st_[k].credit -= 1.0;
+        if (take(k, got, pk)) return;
+        break;                                             // its slot is free for our tables
     }
     if (!psi_.empty()) {
-        std::copy(psi_.front().begin(), psi_.front().end(), pk);
+        std::memcpy(pk, psi_.front().data(), 188);
         psi_.pop_front();
         return;
     }
-    nullPacket(pk);
-}
-
-bool TsRemux::fromInput(In& x, int k, uint8_t* pk) {
-    if (!x.src.pop || !x.src.pop(pk)) return false;
-    if (pk[0] != 0x47) return false;
-    const int pid = pidOf(pk);
-    size_t at = 0, len = 0;
-    if (pid == 0x1FFF) return false;
-    if (pid == 0) {   // its PAT: where its PMT is
-        if (sectionIn(pk, at, len) && pk[at] == 0x00)
-            for (size_t p = at + 8; p + 4 <= at + len - 4; p += 4) {
-                const int prog = (pk[p] << 8) | pk[p + 1];
-                if (prog != 0) { x.pmtIn = ((pk[p + 2] & 0x1F) << 8) | pk[p + 3]; break; }
-            }
-        return false;
-    }
-    if (pid == 0x11) {   // its SDT: its own names
-        if (sectionIn(pk, at, len)) readSdt(x, pk + at, (int)len);
-        return false;
-    }
-    if (pid < 0x20) return false;   // other SI of its own (NIT, EIT, TDT ...): the multiplex does not carry them
-    if (pid == x.pmtIn) {
-        if (!sectionIn(pk, at, len) || pk[at] != 0x02) return false;
-        const std::vector<uint8_t> sec(pk + at, pk + at + len);
-        return rewritePmt(x, k, sec.data(), (int)len, pk, pk[3] & 0x0F);
-    }
-    for (const auto& m : x.map)
-        if (m.first == pid) {
-            pk[1] = (uint8_t)((pk[1] & 0xE0) | ((m.second >> 8) & 0x1F));
-            pk[2] = (uint8_t)(m.second & 0xFF);
-            return true;
-        }
-    return false;   // a PID its PMT does not name (or no PMT yet)
-}
-
-bool TsRemux::rewritePmt(In& x, int k, const uint8_t* sec, int len, uint8_t* pk, int cc) {
-    if (len < 16 || len > kPmtMaxLen) return false;
-    std::vector<uint8_t> o(sec, sec + len - 4);   // without its CRC
-    const int base = esPidBase(k);
-    std::vector<std::pair<int, int>> map;
-    const int pil = ((o[10] & 0x0F) << 8) | o[11];
-    size_t p = 12 + (size_t)pil;
-    while (p + 5 <= o.size()) {
-        const int pidIn = ((o[p + 1] & 0x1F) << 8) | o[p + 2];
-        const size_t eil = (((size_t)o[p + 3] & 0x0F) << 8) | o[p + 4];
-        const int pidOut = base + (int)map.size();
-        if (map.size() >= 0xF0) return false;
-        map.emplace_back(pidIn, pidOut);
-        o[p + 1] = (uint8_t)((o[p + 1] & 0xE0) | (pidOut >> 8));
-        o[p + 2] = (uint8_t)(pidOut & 0xFF);
-        p += 5 + eil;
-    }
-    if (p != o.size() || map.empty()) return false;   // a malformed PMT: keep the last good one
-    const int pcrIn = ((o[8] & 0x1F) << 8) | o[9];
-    int pcrOut = 0x1FFF;
-    if (pcrIn != 0x1FFF) {
-        for (const auto& m : map) if (m.first == pcrIn) pcrOut = m.second;
-        if (pcrOut == 0x1FFF) { pcrOut = base + 0xFF; map.emplace_back(pcrIn, pcrOut); }   // PCR on a PID of its own
-    }
-    o[8] = (uint8_t)((o[8] & 0xE0) | (pcrOut >> 8));
-    o[9] = (uint8_t)(pcrOut & 0xFF);
-    const int sid = (cfg_.firstServiceId + k) & 0xFFFF;
-    o[3] = (uint8_t)(sid >> 8);
-    o[4] = (uint8_t)(sid & 0xFF);
-    bumpIfChanged(o, 5, x.lastPmt, x.pmtVersion);
-    o[5] = (uint8_t)(0xC1 | (x.pmtVersion << 1));
-    putCrc(o);
-    x.map = std::move(map);
-    x.pmtSeen = true;
-    const int pid = pmtPid(k);
+    std::memset(pk, 0xFF, 188);
     pk[0] = 0x47;
-    pk[1] = (uint8_t)(0x40 | (pid >> 8));
-    pk[2] = (uint8_t)(pid & 0xFF);
-    pk[3] = (uint8_t)(0x10 | (cc & 0x0F));
-    pk[4] = 0;
-    std::copy(o.begin(), o.end(), pk + 5);
-    std::fill(pk + 5 + o.size(), pk + 188, uint8_t(0xFF));
+    pk[1] = 0x1F;
+    pk[2] = 0xFF;
+    pk[3] = 0x10;
+}
+
+bool TsRemux::take(int k, const uint8_t* in, uint8_t* out) {
+    State& s = st_[k];
+    if (in[0] != 0x47) return false;
+    const int pid = get13(in + 1);
+    int len = 0;
+    if (pid == 0) {
+        const uint8_t* sec = wholeSection(in, len);
+        if (!sec || sec[0] != 0x00) return false;
+        for (int i = 8; i + 4 <= len - 4; i += 4) {
+            const int programme = get16(sec + i);
+            if (programme == 0) continue;
+            s.programme = programme;
+            s.pmtInPid = get13(sec + i + 2);
+            break;
+        }
+        return false;
+    }
+    if (pid == 0x11) {
+        const uint8_t* sec = wholeSection(in, len);
+        if (!sec || sec[0] != 0x42 || len < 20) return false;
+        const int end = std::min(16 + get12(sec + 14), len - 4);   // first service's descriptors
+        for (int i = 16; i + 2 <= end; i += 2 + sec[i + 1]) {
+            const int n = sec[i + 1];
+            if (sec[i] != 0x48 || n < 3 || i + 2 + n > end) continue;
+            const uint8_t* d = sec + i + 2;
+            const int np = d[1];
+            if (3 + np > n) break;
+            const int nn = d[2 + np];
+            if (3 + np + nn > n) break;
+            s.serviceType = d[0];
+            s.provider.assign(reinterpret_cast<const char*>(d + 2), size_t(np));
+            s.name.assign(reinterpret_cast<const char*>(d + 3 + np), size_t(nn));
+            break;
+        }
+        return false;
+    }
+    if (pid < 0x20 || pid == 0x1FFF) return false;
+    if (pid == s.pmtInPid) return takePmt(k, in, out);
+    const auto it = s.pids.find(pid);
+    if (it == s.pids.end()) return false;
+    std::memcpy(out, in, 188);
+    put13(out + 1, it->second);
     return true;
 }
 
-void TsRemux::readSdt(In& x, const uint8_t* s, int len) {
-    if (s[0] != 0x42 || len < 15) return;
+bool TsRemux::takePmt(int k, const uint8_t* in, uint8_t* out) {
+    State& s = st_[k];
+    int len = 0;
+    const uint8_t* sec = wholeSection(in, len);
+    if (!sec || sec[0] != 0x02 || len < 16 || len > 183 || get16(sec + 3) != s.programme) return false;
+
+    std::vector<uint8_t> m(sec, sec + len - 4);
+    std::map<int, int> pids;
     const int end = len - 4;
-    int p = 11;
-    if (p + 5 > end) return;
-    const int dl = ((s[p + 3] & 0x0F) << 8) | s[p + 4];
-    int d = p + 5;
-    const int dend = std::min(end, d + dl);
-    while (d + 2 <= dend) {
-        const int tag = s[d], n = s[d + 1];
-        if (d + 2 + n > dend) break;
-        if (tag == 0x48 && n >= 3) {
-            const uint8_t* q = s + d + 2;
-            const int pl = q[1];
-            if (2 + pl + 1 > n) break;
-            const int nl = q[2 + pl];
-            if (3 + pl + nl > n) break;
-            x.serviceType = q[0];
-            x.sdtProvider.assign((const char*)q + 2, (size_t)pl);
-            x.sdtName.assign((const char*)q + 3 + pl, (size_t)nl);
-            return;
-        }
-        d += 2 + n;
+    int i = 12 + get12(sec + 10);
+    int streams = 0;
+    while (i + 5 <= end && streams < 240) {
+        const int outPid = esPidBase(k) + streams;
+        pids[get13(sec + i + 1)] = outPid;
+        put13(m.data() + i + 1, outPid);
+        i += 5 + get12(sec + i + 3);
+        streams++;
     }
+    if (i != end || streams == 0 || streams >= 240) return false;
+
+    const int pcr = get13(sec + 8);
+    if (pcr != 0x1FFF) {
+        const auto it = pids.emplace(pcr, esPidBase(k) + 0xFF).first;
+        put13(m.data() + 8, it->second);
+    }
+    const int programme = cfg_.firstServiceId + k;
+    m[3] = uint8_t(programme >> 8);
+    m[4] = uint8_t(programme);
+    m[5] = 0xC1;                                    // version 0 while comparing
+    const int version = s.pmt.update(m);
+    m[5] = uint8_t(0xC1 | (version << 1));
+    finishSection(m);
+
+    s.pids = std::move(pids);
+    s.havePmt = true;
+    std::memset(out, 0xFF, 188);
+    out[0] = 0x47;
+    out[1] = uint8_t(0x40 | (pmtPid(k) >> 8));
+    out[2] = uint8_t(pmtPid(k));
+    out[3] = uint8_t(0x10 | (in[3] & 0x0F));
+    out[4] = 0;
+    std::memcpy(out + 5, m.data(), m.size());
+    return true;
 }
 
-void TsRemux::queueTables() {
-    if (count_ >= nextPat_) {
-        nextPat_ = count_ + patEvery_;
-        std::vector<uint8_t> s = {0x00, 0xB0, 0, (uint8_t)(cfg_.tsid >> 8), (uint8_t)cfg_.tsid, 0, 0, 0};
-        for (size_t k = 0; k < in_.size(); k++) {
-            if (!in_[k].active || !in_[k].pmtSeen) continue;   // a programme is in the PAT once its PMT is
-            const int sid = (cfg_.firstServiceId + (int)k) & 0xFFFF, pid = pmtPid((int)k);
-            s.push_back((uint8_t)(sid >> 8)); s.push_back((uint8_t)sid);
-            s.push_back((uint8_t)(0xE0 | (pid >> 8))); s.push_back((uint8_t)pid);
-        }
-        setSectionLength(s);
-        bumpIfChanged(s, 5, lastPat_, patVersion_);
-        s[5] = (uint8_t)(0xC1 | (patVersion_ << 1));
-        putCrc(s);
-        queueSection(0, s, patCc_);
+void TsRemux::queuePat() {
+    std::vector<uint8_t> s = {0x00, 0xB0, 0};
+    push16(s, cfg_.tsid);
+    s.insert(s.end(), {0xC1, 0, 0});
+    for (size_t k = 0; k < st_.size(); k++) {
+        if (!st_[k].running || !st_[k].havePmt) continue;
+        push16(s, cfg_.firstServiceId + int(k));
+        push16(s, 0xE000 | pmtPid(int(k)));
     }
-    if (count_ >= nextSdt_) {
-        nextSdt_ = count_ + sdtEvery_;
-        std::vector<uint8_t> s = {0x42, 0xF0, 0, (uint8_t)(cfg_.tsid >> 8), (uint8_t)cfg_.tsid, 0, 0, 0, (uint8_t)(cfg_.onid >> 8), (uint8_t)cfg_.onid, 0xFF};
-        for (size_t k = 0; k < in_.size(); k++) {
-            const In& x = in_[k];
-            if (!x.active || !x.pmtSeen) continue;
-            const std::string name = !x.src.name.empty() ? dvbName(x.src.name) : !x.sdtName.empty() ? x.sdtName.substr(0, kNameMax) : "Generator " + std::to_string(k + 1);
-            const std::string prov = !x.src.provider.empty() ? dvbName(x.src.provider) : x.sdtProvider.substr(0, kNameMax);
-            const int sid = (cfg_.firstServiceId + (int)k) & 0xFFFF;
-            const size_t dlen = 2 + 3 + prov.size() + name.size();
-            s.push_back((uint8_t)(sid >> 8)); s.push_back((uint8_t)sid);
-            s.push_back(0xFC);                                    // no EIT
-            s.push_back((uint8_t)(0x80 | ((dlen >> 8) & 0x0F)));  // running, free to air
-            s.push_back((uint8_t)dlen);
-            s.push_back(0x48); s.push_back((uint8_t)(dlen - 2));
-            s.push_back((uint8_t)x.serviceType);
-            s.push_back((uint8_t)prov.size()); s.insert(s.end(), prov.begin(), prov.end());
-            s.push_back((uint8_t)name.size()); s.insert(s.end(), name.begin(), name.end());
-        }
-        setSectionLength(s);
-        bumpIfChanged(s, 5, lastSdt_, sdtVersion_);
-        s[5] = (uint8_t)(0xC1 | (sdtVersion_ << 1));
-        putCrc(s);
-        queueSection(0x11, s, sdtCc_);
-    }
+    s[5] = uint8_t(0xC1 | (pat_.update(s) << 1));
+    finishSection(s);
+    queueSection(s, 0, patCc_);
 }
 
-void TsRemux::queueSection(int pid, const std::vector<uint8_t>& sec, int& cc) {
-    if (psi_.size() > 64) return;   // no free slots for a long while: do not pile up old tables
+void TsRemux::queueSdt() {
+    std::vector<uint8_t> s = {0x42, 0xF0, 0};
+    push16(s, cfg_.tsid);
+    s.insert(s.end(), {0xC1, 0, 0});
+    push16(s, cfg_.onid);
+    s.push_back(0xFF);
+    for (size_t k = 0; k < st_.size(); k++) {
+        const State& st = st_[k];
+        if (!st.running || !st.havePmt) continue;
+        std::string name = !in_[k].name.empty() ? dvbText(in_[k].name) : cut(st.name);
+        if (name.empty()) name = "Generator " + std::to_string(k + 1);
+        const std::string provider = !in_[k].provider.empty() ? dvbText(in_[k].provider) : cut(st.provider);
+        const int desc = int(3 + provider.size() + name.size());
+        push16(s, cfg_.firstServiceId + int(k));
+        s.push_back(0xFC);                          // no EIT
+        push16(s, 0x8000 | (desc + 2));             // running, free to air, loop length
+        s.insert(s.end(), {0x48, uint8_t(desc), uint8_t(st.serviceType), uint8_t(provider.size())});
+        s.insert(s.end(), provider.begin(), provider.end());
+        s.push_back(uint8_t(name.size()));
+        s.insert(s.end(), name.begin(), name.end());
+    }
+    s[5] = uint8_t(0xC1 | (sdt_.update(s) << 1));
+    finishSection(s);
+    queueSection(s, 0x11, sdtCc_);
+}
+
+void TsRemux::queueSection(const std::vector<uint8_t>& section, int pid, int& cc) {
+    const size_t packets = (section.size() + 1 + 183) / 184;
+    if (psi_.size() + packets > kPsiCap) return;
     size_t at = 0;
-    bool first = true;
-    while (at < sec.size()) {
-        std::array<uint8_t, 188> pk{};
-        pk.fill(0xFF);
-        pk[0] = 0x47;
-        pk[1] = (uint8_t)((first ? 0x40 : 0) | ((pid >> 8) & 0x1F));
-        pk[2] = (uint8_t)(pid & 0xFF);
-        pk[3] = (uint8_t)(0x10 | (cc & 0x0F));
+    while (at < section.size()) {
+        Packet p;
+        p.fill(0xFF);
+        p[0] = 0x47;
+        p[1] = uint8_t((at == 0 ? 0x40 : 0) | (pid >> 8));
+        p[2] = uint8_t(pid);
+        p[3] = uint8_t(0x10 | cc);
         cc = (cc + 1) & 0x0F;
-        size_t o = 4;
-        if (first) pk[o++] = 0;   // pointer field
-        const size_t n = std::min(sec.size() - at, (size_t)188 - o);
-        std::copy_n(sec.begin() + (std::ptrdiff_t)at, n, pk.begin() + (std::ptrdiff_t)o);
+        size_t off = 4;
+        if (at == 0) p[off++] = 0;                  // pointer_field
+        const size_t n = std::min(section.size() - at, size_t(188) - off);
+        std::memcpy(p.data() + off, section.data() + at, n);
         at += n;
-        first = false;
-        psi_.push_back(pk);
+        psi_.push_back(p);
     }
 }
 

@@ -135,7 +135,7 @@ void paramsEnter(TxUi& s, const TxModeSpec& m) {
     paramsFor(s, m);
     defaults(s);
     unpack(s, plat::basePrefs().getS(lastKey(s).c_str(), ""));
-    txParamsFix(s.params, s.pv);   // values saved by an older version may break a rule of the table
+    txParamsFix(s.params, s.pv);   // saved values a standard does not allow together
     s.pvMode = s.modeId;
 }
 
@@ -223,8 +223,7 @@ bool paramRow(TxUi& s, const PDef& d, bool running) {
         }
     } else if (d.type == TxPType::Bool) {
         bool b = v > 0.5;
-        // the other value forbidden by the row's rule (a standard's "shall not", e.g. T2-Lite): the tick is fixed, the reason is its tooltip
-        const char* why = txParamBlocked(d, s.params, s.pv, b ? 0 : 1);
+        const char* why = txParamBlocked(d, s.params, s.pv, b ? 0 : 1);   // the other state
         ImGui::BeginDisabled(why != nullptr);
         if (ImGui::Checkbox("##v", &b)) { v = b ? 1 : 0; ch = true; }
         ImGui::EndDisabled();
@@ -233,7 +232,7 @@ bool paramRow(TxUi& s, const PDef& d, bool running) {
         const int cur = std::max(0, std::min((int)d.choices.size() - 1, (int)std::lround(v)));
         if (ImGui::BeginCombo("##v", tr(d.choices[(size_t)cur]))) {
             for (int i = 0; i < (int)d.choices.size(); i++) {
-                const char* why = txParamBlocked(d, s.params, s.pv, i);   // greyed out, with the clause that forbids it
+                const char* why = txParamBlocked(d, s.params, s.pv, i);
                 ImGui::BeginDisabled(why != nullptr);
                 if (ImGui::Selectable(tr(d.choices[(size_t)i]), i == cur)) { v = i; ch = true; }
                 ImGui::EndDisabled();
@@ -250,9 +249,9 @@ bool paramRow(TxUi& s, const PDef& d, bool running) {
 bool drawRow(TxUi& s, const TxModeSpec& mode, const PDef& d, bool running) {
     if (!txParamShown(d, s.params, s.pv)) return false;
     if (d.custom) { ImGui::PushID(d.key); customRow(s, mode, d, running); ImGui::PopID(); return false; }
-    const bool ch = paramRow(s, d, running);
-    if (ch) txParamsFix(s.params, s.pv);   // a change may forbid other values (T2-Lite): they move to allowed ones, so the panel never holds a forbidden set
-    return ch;
+    const bool changed = paramRow(s, d, running);
+    if (changed) txParamsFix(s.params, s.pv);
+    return changed;
 }
 } // namespace
 
@@ -372,14 +371,16 @@ void advancedPanel(TxUi& s, const TxModeSpec& mode, bool running) {
             }
             if (!s.autoSampleRate) {
                 ImGui::SameLine();
-                ImGui::SetNextItemWidth(140 * gUi);
+                ImGui::SetNextItemWidth(-1);
                 ImGui::InputDouble("##txfs", &s.sampleRateMsps, 0, 0, "%.6f Msps");
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Requested transmit IQ sample rate. For a shared RX/TX radio, set the same hardware rate on both sides. Stop transmitting before changing it."));
             }
         }
     }
     ImGui::EndDisabled();
-    if (changed) { txParamsFix(s.params, s.pv); plat::basePrefs().setS(lastKey(s).c_str(), pack(s)); }   // (a preset or Reset too)
+    if (changed) {
+        txParamsFix(s.params, s.pv);   // a preset or Reset
+        plat::basePrefs().setS(lastKey(s).c_str(), pack(s));
+    }
 }
 
 } // namespace txui
