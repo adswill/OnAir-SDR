@@ -5,9 +5,9 @@
 #include "dect2/drm/drm_xhe_enc.h"
 #include "../source/native_common.h"
 #include "dect2/common/diag.h"
-#include "drm_defs.h"
+#include "dect2/drm/drm_defs.h"
 #include <algorithm>
-#include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
