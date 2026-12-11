@@ -8090,6 +8090,7 @@ Reads every station inside the capture at the same time, without tuning. A wider
 Reads the rate, format and centre from the SigMF / BLUE / WAV header, else from the file name (for example 100.5MHz_2Msps).	从 SigMF / BLUE / WAV 文件头读取速率、格式和中心频率，否则从文件名读取（例如 100.5MHz_2Msps）。
 Reads the same with the common colour blindnesses	常见色觉障碍下读数相同
 Really reset	确认重置
+Reads OnAir SDR memories (JSON or CSV), SDR++ Frequency / Bookmarks Manager, SDR# frequency lists, CHIRP CSV, plain frequency CSV files or 'frequency,name' lines. SDR++ notes and geoinfo are added to memory Notes. You see what is new and what you have already before anything is added.	读取 OnAir SDR 存储（JSON 或 CSV）、SDR++ 频率/书签管理器、SDR# 频率列表、CHIRP CSV、纯频率 CSV 文件或“频率,名称”行。SDR++ 的备注和地理信息会添加到存储的备注中。添加之前，你会看到哪些是新的、哪些已经有了。
 Rebuild index	重建索引
 Rec	录制
 Rec on	录制开

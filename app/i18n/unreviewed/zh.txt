@@ -130,3 +130,4 @@ gpsd host
 The computer gpsd runs on (127.0.0.1 when it is this one).
 gpsd port
 2947 unless gpsd was set up otherwise.
+Reads OnAir SDR memories (JSON or CSV), SDR++ Frequency / Bookmarks Manager, SDR# frequency lists, CHIRP CSV, plain frequency CSV files or 'frequency,name' lines. SDR++ notes and geoinfo are added to memory Notes. You see what is new and what you have already before anything is added.

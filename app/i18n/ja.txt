@@ -6873,7 +6873,6 @@ Skip the ones I have	既に持っているものを飛ばす
 Replace mine with the file's	自分のものをファイルのもので置き換える
 Fill in what mine is missing	自分のものに不足している分を補う
 Could not read 	読み込めませんでした 
-Reads OnAir SDR memories (JSON or CSV), SDR++ Frequency Manager, SDR# frequency lists, CHIRP CSV, plain frequency CSV files or 'frequency,name' lines. You see what is new and what you have already before anything is added.	OnAir SDR のメモリー（JSON または CSV）、SDR++ の周波数マネージャー、SDR# の周波数リスト、CHIRP の CSV、単純な周波数の CSV、または 'frequency,name' 形式の行を読み込みます。追加する前に、新しいものと既に持っているものが表示されます。
 Export as...	形式を選んで書き出す...
 Writes the memories of the lists that are switched on. CHIRP and SDR# files keep repeater offsets, tones and the demodulator; OnAir SDR files keep everything.	オンになっているリストのメモリーを書き出します。CHIRP と SDR# のファイルではリピーターのオフセット、トーン、復調方式が保持されます。OnAir SDR のファイルではすべて保持されます。
 lines had no frequency and are left out	周波数のない行があったため除外されました

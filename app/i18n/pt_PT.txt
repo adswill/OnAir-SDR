@@ -6830,7 +6830,6 @@ Add all (keep both)	Adicionar tudo (manter ambos)
 Skip the ones I have	Ignorar os que já tenho
 Replace mine with the file's	Substituir os meus pelos do ficheiro
 Fill in what mine is missing	Preencher o que me falta
-Reads OnAir SDR memories (JSON or CSV), SDR++ Frequency Manager, SDR# frequency lists, CHIRP CSV, plain frequency CSV files or 'frequency,name' lines. You see what is new and what you have already before anything is added.	Lê memórias do OnAir SDR (JSON ou CSV), o Frequency Manager do SDR++, listas de frequências do SDR#, CSV do CHIRP, ficheiros CSV de frequências simples ou linhas 'frequência,nome'. Vê o que é novo e o que já tem antes de adicionar seja o que for.
 Export as...	Exportar como...
 Writes the memories of the lists that are switched on. CHIRP and SDR# files keep repeater offsets, tones and the demodulator; OnAir SDR files keep everything.	Escreve as memórias das listas que estão ativadas. Os ficheiros CHIRP e SDR# mantêm os desvios de repetidor, tons e o desmodulador; os ficheiros do OnAir SDR mantêm tudo.
 lines had no frequency and are left out	linhas sem frequência, que ficam de fora

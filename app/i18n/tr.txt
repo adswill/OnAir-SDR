@@ -7118,7 +7118,6 @@ Skip the ones I have	Sahip olduklarımı atla
 Replace mine with the file's	Benimkini dosyadakiyle değiştir
 Fill in what mine is missing	Benimkinde eksik olanları doldur
 Could not read 	Okunamadı 
-Reads OnAir SDR memories (JSON or CSV), SDR++ Frequency Manager, SDR# frequency lists, CHIRP CSV, plain frequency CSV files or 'frequency,name' lines. You see what is new and what you have already before anything is added.	OnAir SDR bellekleri (JSON veya CSV), SDR++ Frequency Manager, SDR# frekans listeleri, CHIRP CSV, düz frekans CSV dosyaları ya da 'frequency,name' satırlarını okur. Bir şey eklenmeden önce yeni olanı ve zaten sahip olduklarınızı görürsünüz.
 Export as...	Şu biçimde dışa aktar...
 Writes the memories of the lists that are switched on. CHIRP and SDR# files keep repeater offsets, tones and the demodulator; OnAir SDR files keep everything.	Açık olan listelerin belleklerini yazar. CHIRP ve SDR# dosyaları tekrarlayıcı kaymalarını, tonları ve demodülatörü korur; OnAir SDR dosyaları her şeyi korur.
 lines had no frequency and are left out	satırların frekansı yoktu ve dışarıda bırakıldı

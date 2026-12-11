@@ -477,7 +477,7 @@ void tvDataInspector(App& a) {
     static int lastFrame = -1;   // the list panel can be drawn more than once in a frame (layout probes): the window only once
     if (!gInspectorOpen || lastFrame == ImGui::GetFrameCount()) return;
     lastFrame = ImGui::GetFrameCount();
-    ImGui::SetNextWindowSize(ImVec2(820 * gUi, std::min(900 * gUi, ImGui::GetMainViewport()->WorkSize.y * 0.9f)), ImGuiCond_FirstUseEver);   // tall: the file preview is at the bottom
+    firstWindowSize(820 * gUi, std::min(900 * gUi, ImGui::GetMainViewport()->WorkSize.y * 0.9f));   // tall: the file preview is at the bottom
     if (!ImGui::Begin(trw("Data / Interactive"), &gInspectorOpen)) { ImGui::End(); return; }
     const TsService* sv = nullptr;
     for (const TsService& s : a.ts.services) if (s.id == gInspectorSid) sv = &s;

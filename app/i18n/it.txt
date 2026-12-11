@@ -6867,7 +6867,6 @@ Skip the ones I have	Salta quelli che ho
 Replace mine with the file's	Sostituisci i miei con quelli del file
 Fill in what mine is missing	Completa ciò che manca nei miei
 Could not read 	Impossibile leggere 
-Reads OnAir SDR memories (JSON or CSV), SDR++ Frequency Manager, SDR# frequency lists, CHIRP CSV, plain frequency CSV files or 'frequency,name' lines. You see what is new and what you have already before anything is added.	Legge le memorie di OnAir SDR (JSON o CSV), SDR++ Frequency Manager, elenchi di frequenze SDR#, CSV CHIRP, file CSV di sole frequenze o righe 'frequenza,nome'. Vedi cosa è nuovo e cosa hai già prima che venga aggiunto qualsiasi elemento.
 Export as...	Esporta come...
 Writes the memories of the lists that are switched on. CHIRP and SDR# files keep repeater offsets, tones and the demodulator; OnAir SDR files keep everything.	Scrive le memorie degli elenchi attivi. I file CHIRP e SDR# mantengono scostamenti dei ripetitori, toni e demodulatore; i file OnAir SDR mantengono tutto.
 lines had no frequency and are left out	righe senza frequenza, escluse

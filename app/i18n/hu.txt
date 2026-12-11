@@ -6861,7 +6861,6 @@ Skip the ones I have	Azok kihagyása, amelyek már megvannak
 Replace mine with the file's	Sajátjaim cseréje a fájlban lévőkre
 Fill in what mine is missing	Ami hiányzik a sajátjaimból, azt kitöltöm
 Could not read 	Nem sikerült olvasni 
-Reads OnAir SDR memories (JSON or CSV), SDR++ Frequency Manager, SDR# frequency lists, CHIRP CSV, plain frequency CSV files or 'frequency,name' lines. You see what is new and what you have already before anything is added.	Beolvassa az OnAir-memóriákat (JSON vagy CSV), az SDR++ Frequency Managert, az SDR# frekvencialistákat, a CHIRP CSV-t, a sima frekvencia-CSV-fájlokat vagy a „frequency,name” sorokat. Mielőtt bármi hozzáadódik, látod, mi az új és mi van már meg.
 Export as...	Exportálás...
 Writes the memories of the lists that are switched on. CHIRP and SDR# files keep repeater offsets, tones and the demodulator; OnAir SDR files keep everything.	A bekapcsolt listák memóriáit írja ki. A CHIRP- és SDR#-fájlok megőrzik az ismétlő-eltolásokat, a hangokat és a demodulátort; az OnAir-fájlok mindent megőrznek.
 lines had no frequency and are left out	sorban nem volt frekvencia, ezeket kihagyjuk
