@@ -311,11 +311,17 @@ bool runButton(bool running, float size, const char* tip) {
     const bool hov = ImGui::IsItemHovered();
     const ImVec2 p0 = ImGui::GetItemRectMin(), p1 = ImGui::GetItemRectMax();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (hov) dl->AddRectFilled(p0, p1, IM_COL32(255, 255, 255, 16));
-    dl->AddRect(p0, p1, u32(running ? pal::badRed() : T.edge));
-    const float m = size * 0.28f;
-    if (running) dl->AddRectFilled(ImVec2(p0.x + m, p0.y + m), ImVec2(p1.x - m, p1.y - m), u32(pal::badRed()));
-    else dl->AddTriangleFilled(ImVec2(p0.x + m + 2 * gUi, p0.y + m), ImVec2(p0.x + m + 2 * gUi, p1.y - m), ImVec2(p1.x - m + 1 * gUi, (p0.y + p1.y) * 0.5f), u32(pal::okGreen()));
+    // 5.2: a filled key, as on a hardware receiver: red with a white stop square while running, green with a white play triangle when stopped
+    const ImVec4 base = running ? pal::badRed() : pal::okGreen();
+    const float k = ImGui::IsItemActive() ? 0.78f : hov ? 1.08f : 0.92f;
+    const ImVec4 fill(std::min(1.f, base.x * k), std::min(1.f, base.y * k), std::min(1.f, base.z * k), 1.f);
+    const float rad = std::max(3.f * gUi, size * 0.16f);
+    dl->AddRectFilled(p0, p1, u32(fill), rad);
+    const ImU32 glyph = IM_COL32(255, 255, 255, 240);
+    const float m = size * 0.32f;
+    if (running) dl->AddRectFilled(ImVec2(p0.x + m, p0.y + m), ImVec2(p1.x - m, p1.y - m), glyph, 2 * gUi);
+    else dl->AddTriangleFilled(ImVec2(p0.x + m + 2 * gUi, p0.y + m - 1 * gUi), ImVec2(p0.x + m + 2 * gUi, p1.y - m + 1 * gUi), ImVec2(p1.x - m + 2 * gUi, (p0.y + p1.y) * 0.5f), glyph);
+    if (ImGui::IsItemFocused()) dl->AddRect(ImVec2(p0.x - 2 * gUi, p0.y - 2 * gUi), ImVec2(p1.x + 2 * gUi, p1.y + 2 * gUi), u32(T.text), rad + 2 * gUi, 0, 1.5f * gUi);
     if (hov) ImGui::SetTooltip(tr("%s (space)"), tip ? tip : tr(running ? "Stop the receiver" : "Start the receiver"));
     return clicked;
 }
