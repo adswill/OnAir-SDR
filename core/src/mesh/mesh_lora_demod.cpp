@@ -252,6 +252,7 @@ struct Demod::Impl {
     double snrLin = 0, levelLin = 0, sigPw = 0;   // sigPw: a preamble peak's power in the spectrum's units (soft decoding)
     double frameStart = 0;
     uint8_t syncSeen = 0;
+    int syncBin1Seen = -1, syncBin2Seen = -1;
     FrameDecoder fd;
     void startFd() { if (p.implicitHdr) fd.startImplicit(sf, p.ldro, p.implicitLen, p.cr, p.crc); else fd.start(sf, p.ldro); }
 
@@ -500,12 +501,18 @@ bool Demod::Impl::sfd(const ChanBuf& b) {
     int taus[10]; int nt = 0;
     for (int d = -2; d <= 2; d++) { taus[nt++] = wrap(diff / 2 + d); taus[nt++] = wrap(diff / 2 + d + N / 2); }
     std::vector<uint8_t> syncs{p.syncWord};
-    for (uint8_t s : p.moreSync) if (std::find(syncs.begin(), syncs.end(), s) == syncs.end()) syncs.push_back(s);
+    const bool directSync = p.syncBins[0] >= 0 && p.syncBins[1] >= 0 && p.syncBins[0] < N && p.syncBins[1] < N;
+    if (!p.detectSync && !directSync)
+        for (uint8_t s : p.moreSync) if (std::find(syncs.begin(), syncs.end(), s) == syncs.end()) syncs.push_back(s);
+    auto expectedSync = [&](size_t index, int symbol) {
+        return directSync ? p.syncBins[symbol] : syncSymbol(syncs[index], symbol, sf);
+    };
     // Every candidate (tau, m) is scored first on the cheap windows (cached per tau: 9 up and 6 down windows serve all m),
     // the three best again on windows resampled with their carrier offset mixed out (full sensitivity).
     struct Cand { double score; int tau, m, cfoC, si; };
     std::vector<Cand> cands;
     std::vector<std::vector<float>> upW(9, std::vector<float>(N)), dnW(6, std::vector<float>(N));
+    float upPeak[9] = {};
     std::vector<int> upOk(9), dnOk(6);
     for (int ti = 0; ti < nt; ti++) {
         const int tau = taus[ti];
@@ -516,6 +523,7 @@ bool Demod::Impl::sfd(const ChanBuf& b) {
             if (!upOk[(size_t)(j + 4)]) continue;
             const float m = spectrum(true);
             for (int k = 0; k < N; k++) upW[(size_t)(j + 4)][(size_t)k] = pw[(size_t)k] / m;
+            if (p.detectSync) upPeak[j + 4] = *std::max_element(pw.begin(), pw.end()) / m;
         }
         for (int j = -1; j <= 4; j++) {
             dnOk[(size_t)(j + 1)] = fetch(ochip + (e + j) * N + tau, -1);
@@ -527,8 +535,10 @@ bool Demod::Impl::sfd(const ChanBuf& b) {
             // first down-chirp at (e + m) N + tau: up windows at m-3, m-2, m-1, down windows at m, m+1
             if (!upOk[(size_t)(m + 1)] || !upOk[(size_t)(m + 2)] || !upOk[(size_t)(m + 3)] || !dnOk[(size_t)(m + 1)] || !dnOk[(size_t)(m + 2)]) continue;
             for (size_t si = 0; si < syncs.size(); si++) {
-                const int sw1 = syncSymbol(syncs[si], 0, sf), sw2 = syncSymbol(syncs[si], 1, sf);
-                const double sc = near3(upW[(size_t)(m + 1)], cfoC) + near3(upW[(size_t)(m + 2)], cfoC + sw1) + near3(upW[(size_t)(m + 3)], cfoC + sw2) +
+                const int sw1 = expectedSync(si, 0), sw2 = expectedSync(si, 1);
+                const double syncScore = p.detectSync ? upPeak[m + 2] + upPeak[m + 3]
+                    : near3(upW[(size_t)(m + 2)], cfoC + sw1) + near3(upW[(size_t)(m + 3)], cfoC + sw2);
+                const double sc = near3(upW[(size_t)(m + 1)], cfoC) + syncScore +
                                   near3(dnW[(size_t)(m + 1)], cfoC) + near3(dnW[(size_t)(m + 2)], cfoC);
                 cands.push_back({sc, tau, m, cfoC, (int)si});
             }
@@ -538,32 +548,35 @@ bool Demod::Impl::sfd(const ChanBuf& b) {
     if (cands.size() > 2 + syncs.size()) cands.resize(2 + syncs.size());
     std::vector<float> w0(N), w1(N), w2(N), w3(N), w4(N);
     double cfoMix = 0;
+    double syncChip = rho;
     auto norm = [&](bool up, double t0, std::vector<float>& o) {
-        if (!extract(b, t0, rho, cfoMix)) return false;
+        if (!extract(b, t0, syncChip, cfoMix)) return false;
         const float m = spectrum(up);
         for (int k = 0; k < N; k++) o[k] = pw[k] / m;
         return true;
     };
     double bestScore = 0; int64_t bestS = 0; int bestCfo = 0, bestV1 = 0, bestV2 = 0, sw1 = 0, sw2 = 0;
     for (const auto& c : cands) {
-        const int cw1 = syncSymbol(syncs[(size_t)c.si], 0, sf), cw2 = syncSymbol(syncs[(size_t)c.si], 1, sf);
+        const int cw1 = expectedSync((size_t)c.si, 0), cw2 = expectedSync((size_t)c.si, 1);
         cfoMix = c.cfoC >= N / 2 ? c.cfoC - N : c.cfoC;     // after mixing, the expected bins are relative to it
         const int64_t s = (e + c.m) * N + c.tau;
         const double t = origin;
         if (!norm(true, t + (double)(s - 3 * N) * rho, w0) || !norm(true, t + (double)(s - 2 * N) * rho, w1) ||
             !norm(true, t + (double)(s - N) * rho, w2) || !norm(false, t + (double)s * rho, w3) || !norm(false, t + (double)(s + N) * rho, w4))
             continue;
-        const double score = near3(w0, 0) + near3(w1, cw1) + near3(w2, cw2) + near3(w3, 0) + near3(w4, 0);
+        const auto peak1 = std::max_element(w1.begin(), w1.end()), peak2 = std::max_element(w2.begin(), w2.end());
+        const double syncScore = p.detectSync ? *peak1 + *peak2 : near3(w1, cw1) + near3(w2, cw2);
+        const double score = near3(w0, 0) + syncScore + near3(w3, 0) + near3(w4, 0);
         if (score > bestScore) {
             bestScore = score; bestS = s; bestCfo = c.cfoC; sw1 = cw1; sw2 = cw2;
-            bestV1 = (int)(std::max_element(w1.begin(), w1.end()) - w1.begin());
-            bestV2 = (int)(std::max_element(w2.begin(), w2.end()) - w2.begin());
+            bestV1 = (int)(peak1 - w1.begin());
+            bestV2 = (int)(peak2 - w2.begin());
         }
     }
     if (bestScore < 15) return false;
     auto close = [&](int v, int want) { const int d = wrap(v - want); return d <= 2 || d >= N - 2; };
-    if (!close(bestV1, sw1) || !close(bestV2, sw2)) return false;
-    syncSeen = (uint8_t)(((bestV1 + 4) >> 3) << 4 | (((bestV2 + 4) >> 3) & 0xF));
+    if (!p.detectSync && (!close(bestV1, sw1) || !close(bestV2, sw2))) return false;
+    syncSeen = directSync || p.detectSync ? p.syncWord : (uint8_t)(((bestV1 + 4) >> 3) << 4 | (((bestV2 + 4) >> 3) & 0xF));
 
     // fine estimates on accurately resampled windows, twice
     double s = (double)bestS;                          // chips from the origin
@@ -661,6 +674,18 @@ bool Demod::Impl::sfd(const ChanBuf& b) {
     }
     chipS = rho * (1 + drift / N);
     perS = N * chipS;
+    if (p.detectSync) {
+        // Require two sync chirps and two down-chirps on the corrected symbol grid.
+        cfoMix = cfo;
+        syncChip = chipS;
+        const double firstDown = origin + s * rho;
+        if (!norm(true, firstDown - 2 * perS, w1) || !norm(true, firstDown - perS, w2) ||
+            !norm(false, firstDown, w3) || !norm(false, firstDown + perS, w4)) return false;
+        const auto k1 = std::max_element(w1.begin(), w1.end()), k2 = std::max_element(w2.begin(), w2.end());
+        if (std::min({*k1, *k2, near3(w3, 0), near3(w4, 0)}) < 8.f) return false;
+        syncBin1Seen = (int)(k1 - w1.begin());
+        syncBin2Seen = (int)(k2 - w2.begin());
+    }
     // the data start 2.25 symbols after the first down-chirp (and the clock error of 2.25 symbols later)
     posS = origin + (s + (2.25 + sfdExtraSymbols(sf)) * (N + drift)) * rho;
     frameStart = origin + (s - (2.0 + p.preamble) * N) * rho;   // the first up-chirp of the preamble (of the configured length)
@@ -783,6 +808,7 @@ void Demod::Impl::dataSymbol(const ChanBuf& b, std::vector<RxFrame>& out) {
         f.startSample = frameStart;
         f.endSample = posS;
         f.syncWord = syncSeen;
+        f.syncBin1 = syncBin1Seen; f.syncBin2 = syncBin2Seen;
         st.frames++;
         if (f.hdr.crc && !f.crcOk) st.crcBad++;
         out.push_back(std::move(f));
