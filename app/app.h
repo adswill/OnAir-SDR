@@ -1606,6 +1606,7 @@ bool dabChannelCombo(App& a);
 struct TvRange { std::string label; double startMhz = 0, stopMhz = 0, stepMhz = 0, bwMhz = 0; };
 bool bandPlanPicker(App& a);
 bool bandPlanBoundsAt(const App& a, double hz, double& loMhz, double& hiMhz);
+std::string bandPlanActiveId(const App& a);   // the active plan's id ("none", or "" when nothing fits): what the AI assistant's band plan answers follow
 std::vector<double> bandPlanChannels(const App& a, double loHz, double hiHz);   // the plan's channels of the current mode's bands in the range (whole-span priors)
 bool tvChannelCombo(App& a);   // tvchan_ui.cpp: the Channel selector (previous / next, plan list, region) of every TV mode; true when it changed the frequency
 void tvPlanFollowLocation();     // tvchan_ui.cpp: the setup wizard set a country: the TV channel plans follow it again

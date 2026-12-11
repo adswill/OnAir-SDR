@@ -570,6 +570,11 @@ std::string ServerHost::devicesJson() {
     return o + "]";
 }
 
+std::string ServerHost::bandPlanId() {
+    std::lock_guard<std::mutex> lk(mu_);
+    return cfg_.get("band_plan");
+}
+
 std::string ServerHost::modesJson() {
     std::string o = "[";
     for (size_t i = 0; i < modes_.size(); i++) {

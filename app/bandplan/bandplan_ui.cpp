@@ -28,6 +28,13 @@ const bp::Plan* activePlan(const App& a) {
 }
 }  // namespace
 
+// The active plan's id for the AI assistant (RemoteApiHost::bandPlanId): "none" when the user chose none, "" when nothing fits automatically.
+std::string bandPlanActiveId(const App& a) {
+    if (a.bandPlan == "none") return a.bandPlan;
+    const bp::Plan* p = activePlan(a);
+    return p ? p->id : std::string();
+}
+
 // Bounds of the band currently under the tuning cursor. Prefer the smallest
 // matching allocation when plans contain overlapping ranges.
 bool bandPlanBoundsAt(const App& a, double hz, double& loMhz, double& hiMhz) {

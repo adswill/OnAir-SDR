@@ -754,6 +754,70 @@ static void testChannelLevel() {
     CHECK(!err && !r.has("channel") && txt.find("own channel") == std::string::npos, "no channel at the edge of the window: %s", txt.substr(0, 300).c_str());
 }
 
+// A band plan answer follows the user's plan: in Poland (ITU region 1) 70 cm is 430-440 MHz and 429.52 MHz is no ham band; the US plan (region 2)
+// says 420-450 MHz. Before, every country's entry came in one list with no region, and the US one could be read as the answer.
+struct PlanHost : DcHost {
+    std::string plan;
+    std::string bandPlanId() override { return plan; }
+};
+
+static const Json* bandNamed(const Json* arr, const std::string& name, double startMhz) {
+    if (!arr || !arr->isArr()) return nullptr;
+    for (const Json& b : arr->arr)
+        if (b.strOr("band") == name && std::fabs(b.numOr("start_mhz", 0) - startMhz) < 1e-6) return &b;
+    return nullptr;
+}
+
+static void testBandPlan() {
+    PlanHost h;
+    Server s(h, nullptr);
+    Client c{s};
+    bool err = false;
+    std::string txt;
+    h.plan = "pl";
+    Json r = c.call("get_band_plan", obj().setNum("frequency_mhz", 429.52), &err, &txt);
+    const Json* plan = r.get("plan");
+    CHECK(!err && plan && plan->strOr("id") == "pl" && plan->numOr("itu_region", 0) == 1 && plan->strOr("chosen_by") == "settings",
+          "the user's plan is named: %s", txt.substr(0, 300).c_str());
+    CHECK(r.get("bands") && r.get("bands")->arr.empty() && !r.strOr("note").empty(), "429.52 MHz is in no band of the Polish plan, and the answer says so: %s",
+          txt.substr(0, 400).c_str());
+    const Json* us = bandNamed(r.get("other_plans"), "70 cm", 420);
+    CHECK(us && us->numOr("itu_region", 0) == 2, "the region 2 70 cm band is listed apart, with its region: %s", txt.substr(0, 600).c_str());
+    bool mixed = false;
+    if (const Json* o = r.get("other_plans"))
+        for (const Json& b : o->arr)
+            if (const Json* ids = b.get("plan_ids"))
+                for (const Json& i : ids->arr) if (i.str == "au" && b.numOr("itu_region", 0) != 3) mixed = true;
+    CHECK(!mixed, "a folded entry holds plans of one ITU region only: %s", txt.substr(0, 600).c_str());
+
+    r = c.call("get_band_plan", obj().setNum("frequency_mhz", 435.0), &err, &txt);
+    CHECK(!err && bandNamed(r.get("bands"), "70 cm", 430), "435 MHz is 70 cm (430-440) in the Polish plan: %s", txt.substr(0, 400).c_str());
+    CHECK(!bandNamed(r.get("other_plans"), "70 cm", 430) && bandNamed(r.get("other_plans"), "70 cm", 420),
+          "other_plans leaves out what the user's plan already says: %s", txt.substr(0, 800).c_str());
+
+    r = c.call("get_band_plan", obj().setNum("frequency_mhz", 429.52).setStr("plan", "us"), &err, &txt);
+    CHECK(!err && r.get("plan") && r.get("plan")->strOr("chosen_by") == "argument" && bandNamed(r.get("bands"), "70 cm", 420),
+          "plan picks another country's plan: %s", txt.substr(0, 400).c_str());
+    r = c.call("get_band_plan", obj().setNum("frequency_mhz", 100.0).setStr("plan", "GB"), &err, &txt);
+    CHECK(!err && r.get("plan") && r.get("plan")->strOr("id") == "gb", "a country code finds its plan: %s", txt.substr(0, 300).c_str());
+
+    h.plan = "none";
+    r = c.call("get_band_plan", obj().setNum("frequency_mhz", 435.0), &err, &txt);
+    const Json* r1 = bandNamed(r.get("bands"), "70 cm", 430);
+    CHECK(!err && !r.has("plan") && r1 && r1->numOr("itu_region", 0) == 1 && bandNamed(r.get("bands"), "70 cm", 420) && r.strOr("note").find("region") != std::string::npos,
+          "with no plan every plan's entry comes, each with its region: %s", txt.substr(0, 600).c_str());
+    CHECK(r1 && r1->get("plan_ids") && r1->get("plan_ids")->arr.size() > 5, "one band shared by many plans is one entry: %s", txt.substr(0, 600).c_str());
+    r = c.call("get_band_plan", obj().setNum("frequency_mhz", 435.0).setStr("plan", "xx"), &err, &txt);
+    CHECK(!err && r.strOr("note").find("not a built-in band plan") != std::string::npos, "an unknown plan is said so: %s", txt.substr(0, 400).c_str());
+
+    Json p = Json::object();
+    p.setStr("uri", "onair://bandplan/435");
+    h.plan = "pl";
+    r = c.rpc("resources/read", p);
+    const Json* ct = r.get("result") ? r.get("result")->get("contents") : nullptr;
+    CHECK(ct && ct->arr[0].strOr("text").find("\"chosen_by\":\"settings\"") != std::string::npos, "the band plan resource follows the user's plan too");
+}
+
 static void testSnippets() {
     const std::string d = snippetClaudeDesktop("/Applications/OnAir.app/Contents/MacOS/onair-server", "", "");
     Json j;
@@ -773,6 +837,7 @@ int main() {
     testDcSpike();
     testHackrfAmp();
     testChannelLevel();
+    testBandPlan();
     ConfigFile cfg;
     cfg.set("device", "test");
     cfg.set("mode", "fm");
