@@ -12825,3 +12825,14 @@ Edit file	编辑文件
 my copy	我的副本
 Opened %s. Save it and OnAir uses the change within two seconds.	已打开 %s。保存后，OnAir 会在两秒内使用更改。
 Opens the plan's file in your text editor (a built-in plan is copied to one of your own first). When you save it, OnAir reads it again and the spectrum names, band edges and channels follow. The plan files are kept in the bandplans folder of your settings and are read at every start.	在文本编辑器中打开该规划的文件（内置规划会先复制为你自己的规划）。保存后，OnAir 会重新读取，频谱上的名称、频段边界和信道随之更新。规划文件保存在设置文件夹的 bandplans 文件夹中，每次启动时都会读取。
+Follow a GPS receiver	跟随 GPS 接收机
+The station position follows a GPS receiver while it has a fix, for portable, field day, vehicle or boat use: the maps, ADS-B, AIS, FT8, WSPR and every screen that uses the station location follow it (a move of more than 100 m). Choose the GPS below.	GPS 接收机有定位时，电台位置随之更新，适用于便携、野外日、车载或船载使用：地图、ADS-B、AIS、FT8、WSPR 以及所有使用电台位置的界面都会跟随（移动超过 100 米时）。在下方选择 GPS。
+GPS receiver	GPS 接收机
+Where the GPS position comes from: a serial NMEA GPS (or an NMEA log file) or gpsd. The radiosonde chase uses the same GPS.	GPS 位置的来源：串口 NMEA GPS（或 NMEA 日志文件）或 gpsd。探空仪追踪使用同一个 GPS。
+None|Serial NMEA|gpsd	无|串口 NMEA|gpsd
+GPS serial port or NMEA file	GPS 串口或 NMEA 文件
+macOS /dev/cu.usbmodem..., Linux /dev/ttyACM0 or /dev/ttyUSB0, Windows \\\\.\\COM3 (9600 baud), or an NMEA log file.	macOS /dev/cu.usbmodem...，Linux /dev/ttyACM0 或 /dev/ttyUSB0，Windows \\\\.\\COM3（9600 波特），或 NMEA 日志文件。
+gpsd host	gpsd 主机
+The computer gpsd runs on (127.0.0.1 when it is this one).	运行 gpsd 的计算机（若为本机则为 127.0.0.1）。
+gpsd port	gpsd 端口
+2947 unless gpsd was set up otherwise.	除非 gpsd 另有设置，否则为 2947。

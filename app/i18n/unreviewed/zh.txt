@@ -119,3 +119,14 @@ Edit file
 my copy
 Opened %s. Save it and OnAir uses the change within two seconds.
 Opens the plan's file in your text editor (a built-in plan is copied to one of your own first). When you save it, OnAir reads it again and the spectrum names, band edges and channels follow. The plan files are kept in the bandplans folder of your settings and are read at every start.
+Follow a GPS receiver
+The station position follows a GPS receiver while it has a fix, for portable, field day, vehicle or boat use: the maps, ADS-B, AIS, FT8, WSPR and every screen that uses the station location follow it (a move of more than 100 m). Choose the GPS below.
+GPS receiver
+Where the GPS position comes from: a serial NMEA GPS (or an NMEA log file) or gpsd. The radiosonde chase uses the same GPS.
+None|Serial NMEA|gpsd
+GPS serial port or NMEA file
+macOS /dev/cu.usbmodem..., Linux /dev/ttyACM0 or /dev/ttyUSB0, Windows \\\\.\\COM3 (9600 baud), or an NMEA log file.
+gpsd host
+The computer gpsd runs on (127.0.0.1 when it is this one).
+gpsd port
+2947 unless gpsd was set up otherwise.

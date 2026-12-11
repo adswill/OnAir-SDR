@@ -7,6 +7,8 @@
 #include "state/receivers.h"
 #include "dect2/sonde/sonde_chase.h"
 #include "dect2/sonde/sonde_map_overlay.h"
+#include "station/station_loc.h"
+#include <cmath>
 #include <cstdio>
 
 void sondeChaseControls(App& a);
@@ -41,6 +43,38 @@ void restart() {
     save();
 }
 }  // namespace
+
+// #831: Settings > Location can follow this GPS. Every 2 s: a source changed in Settings (same preferences as the chase controls) restarts
+// the GPS; with "Follow a GPS receiver" on and a fix, a move of more than 100 m sets the station position, and every screen that follows
+// it gets the new locator (maps, ADS-B, AIS, FT8, WSPR, PSK Reporter ...).
+void stationGpsTick(App& a) {
+    static double next = 0;
+    const double now = ImGui::GetTime();
+    if (now < next) return;
+    next = now + 2;
+    load();
+    Cs& c = C();
+    plat::Prefs& p = plat::prefs();
+    const int src = std::max(0, std::min(2, (int)p.getI("sondeChaseSrc", 0)));
+    const std::string path = p.getS("sondeChasePath", ""), host0 = p.getS("sondeChaseHost", "127.0.0.1");
+    const std::string host = host0.empty() ? std::string("127.0.0.1") : host0;
+    const int port = (int)p.getI("sondeChasePort", 2947);
+    if (src != c.src || path != c.path || host != c.host || port != c.port) {
+        c.src = src; std::snprintf(c.path, sizeof c.path, "%s", path.c_str()); std::snprintf(c.host, sizeof c.host, "%s", host.c_str()); c.port = port;
+        if (c.src == 1) c.gps.start(dect2::ChaseGps::Nmea, c.path);
+        else if (c.src == 2) c.gps.start(dect2::ChaseGps::Gpsd, c.host, c.port);
+        else c.gps.stop();
+    }
+    if (!p.getB("stationFollowGps", false)) return;
+    dect2::ChaseFix f;
+    if (!c.gps.fix(f)) return;
+    double lat = 0, lon = 0;
+    receiverLocation(lat, lon);
+    const double kx = std::cos(f.lat * M_PI / 180) * 111320.0, dx = (f.lon - lon) * kx, dy = (f.lat - lat) * 110540.0;
+    if (receiverLocationSet() && dx * dx + dy * dy < 100.0 * 100.0) return;
+    setReceiverLocation(a, f.lat, f.lon);
+    stationloc::propagate(a);
+}
 
 bool sondeChasePosition(double& lat, double& lon, double& altM) {
     load();

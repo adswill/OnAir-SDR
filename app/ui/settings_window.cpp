@@ -115,7 +115,7 @@ const std::map<std::string, Bind>& binds() {
                                    [](App& a, const std::string& v) { stationloc::setFromText(a, v); }};
         m["rxAltM"] = Bind{[](App&) -> double { return plat::prefs().getD("rxAltM", 0); },
                            [](App&, double v) { plat::prefs().setD("rxAltM", dect2::station::clampHeightM(v)); }, nullptr, nullptr};
-        SW_PT("stationName");
+        SW_PT("stationName"); SW_PB("stationFollowGps", false); SW_PI("sondeChaseSrc", 0); SW_PT("sondeChasePath"); SW_PT("sondeChaseHost"); SW_PI("sondeChasePort", 2947);
         SW_PB("midiOn", false); SW_PT("midiPort"); SW_PI("midiChannel", 0); SW_PI("midiCcLna", -1); SW_PI("midiCcVga", -1); SW_PI("midiCcGain", -1); SW_PI("midiCcBias", -1); SW_PB("midiBiasNote", false);   // #543, app/midi
         SW_PI("threads", -1);   // #372: read in main.cpp before the first thread pool use, so a restart applies it
         PD("rxThread");   // 4.0: Engine::setRxThreadMode at the next Start (toolbar_source.cpp)
