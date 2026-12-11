@@ -116,6 +116,7 @@ public:
         c.pattern = s.modeOpt[1] == 1 ? 1 : 0;
         c.sound = s.modeOpt[2] == 2 ? 0 : s.modeOpt[2] == 1 ? 2 : 1;
         c.off = s.modeOpt[3] == 1;
+        if (s.modeVal[1] > 0) c.devHz = std::min(20.0, std::max(1.0, s.modeVal[1])) * 1e6;   // #869: the FM deviation (MHz, sync tip to white is +-dev), 8 when not set
         gen_ = std::make_unique<FpvGenerator>(c);
     }
     double sampleRate() const override { return rate_; }

@@ -4,6 +4,10 @@
 // The advanced transmit parameters (TxRequest::opt): the sideband and the carrier injection of SSB, the AM depth, the speech compressor, the VOX gate, the FM broadcast
 // level and the shared output stage (trim, mirrored spectrum). Everything is generated into memory; NOTHING is transmitted.
 #include "dect2/tx/tx.h"
+#include "dect2/tx/tx_params.h"
+#include <algorithm>
+#include <map>
+#include <string>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -190,6 +194,30 @@ int main() {
             if (pick == 3) CHECK(up > down + 30, "general USB pick: the tone above the dial (%.1f / %.1f dB)", up, down);
             if (pick == 4) CHECK(down > up + 30, "general LSB pick: the tone below the dial (%.1f / %.1f dB)", up, down);
         }
+    }
+    {   // #869: FPV and MAC send video, not NFM: their own rows, no "send analog voice" switch; the FPV deviation row sets the swing
+        for (const char* id : {"fpv", "mac"}) {
+            const auto& rows = txParams(*txModeById(id), TxParamCtx{});
+            CHECK(!txParamFind(rows, "analog.voice"), "%s: offers the analog NFM switch", id);
+        }
+        const auto& fr = txParams(*txModeById("fpv"), TxParamCtx{});
+        CHECK(txParamFind(fr, "fpv.system") && txParamFind(fr, "fpv.sound") && txParamFind(fr, "fpv.devMhz"), "fpv: system, sound and deviation rows");
+        CHECK(txParamFind(txParams(*txModeById("mac"), TxParamCtx{}), "mac.variant"), "mac: the D2-MAC / D-MAC row");
+        auto swing = [&](double devMhz) {   // the 99th percentile of the instantaneous frequency, MHz
+            TxRequest r;
+            std::map<std::string, double> num{{"fpv.devMhz", devMhz}, {"fpv.sound", 2}};
+            txParamsApplyNumbers(fr, num, r);
+            const double fs = 20e6;
+            const std::vector<cf32> x = make("fpv", r, fs, 400000);
+            std::vector<double> f;
+            for (size_t i = 1; i < x.size(); i++) f.push_back(std::fabs(std::arg(std::complex<double>(x[i]) * std::conj(std::complex<double>(x[i - 1])))) * fs / (2 * M_PI) / 1e6);
+            if (f.empty()) return 0.0;
+            std::nth_element(f.begin(), f.begin() + (long)(f.size() * 99 / 100), f.end());
+            return f[f.size() * 99 / 100];
+        };
+        const double s4 = swing(3), s12 = swing(7);   // inside +-10 MHz at 20 Msps
+        printf("  fpv swing: 3 MHz row %.2f MHz, 7 MHz row %.2f MHz\n", s4, s12);
+        CHECK(s4 > 1.5 && s4 < 4.5 && s12 > 1.8 * s4, "fpv deviation: %.2f / %.2f MHz", s4, s12);
     }
     printf(fails ? "%d failure(s)\n" : "all passed\n", fails);
     return fails ? 1 : 0;

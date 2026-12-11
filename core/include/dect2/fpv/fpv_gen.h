@@ -9,6 +9,7 @@
 // SynthConfig (makeFpvSynth): snrDb (carrier to noise in 17 MHz; 100 and above: no noise), cfoHz (the transmitter's frequency error);
 //   modeOpt[0] system 0 PAL 625 lines, 1 NTSC 525 lines, modeOpt[1] picture 0 test card, 1 colour bars,
 //   modeOpt[2] sound 0 subcarrier 6.5 MHz, 1 subcarrier 6.0 MHz, 2 none, modeOpt[3] 1 = no transmitter (noise only),
+//   modeVal[1] the FM deviation in MHz (0: 8 MHz, the video swings +-dev; 1 to 20),
 //   modeVal[0] where the capture is centred, in MHz from the transmitter (default 0: the transmitter is on the centre; the receiver takes the
 //   channel of the plans nearest to the radio's centre, so the test signal is a transmitter on whatever channel the radio is tuned to).
 #pragma once

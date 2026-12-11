@@ -903,6 +903,34 @@ std::vector<D> build(const TxModeSpec& m, const TxParamCtx& c) {
             break;
         }
         if (id == "nfc") break;   // the reader frames are fixed
+        if (id == "fpv") {   // #869: real FM video (PAL or NTSC composite, sound subcarrier), not NFM: its own rows, no analog voice switch
+            add(v, {
+                A(SET(pick("fpv.system", "System", "The video standard: PAL 625 lines or NTSC 525 lines.", 0, {"PAL", "NTSC"}),
+                      [](TxRequest& r, double x) { r.synth.modeOpt[0] = (int)x; }), TxPGroup::Modulation),
+                A(SET(pick("fpv.picture", "Picture", "What the video shows: a test card with a clock, or colour bars.", 0, {"Test card", "Colour bars"}),
+                      [](TxRequest& r, double x) { r.synth.modeOpt[1] = (int)x; }), TxPGroup::Modulation),
+                A(SET(pick("fpv.sound", "Sound subcarrier", "The sound carrier added to the video, as FPV and 1.2 / 5.8 GHz links carry it (FM, a 1 kHz tone).", 0, {"6.5 MHz", "6.0 MHz", "None"}),
+                      [](TxRequest& r, double x) { r.synth.modeOpt[2] = (int)x; }), TxPGroup::Modulation),
+                A(SET(num("fpv.devMhz", "Deviation", "How far the video swings the frequency, sync tip to white is plus and minus this. Analog FPV transmitters use about 8 MHz.", "MHz", 8, 1, 20, "%.1f"),
+                      [](TxRequest& r, double x) { r.synth.modeVal[1] = x; }), TxPGroup::Modulation),
+            });
+            v.push_back(A(custom("video.rate", "Sample rate", "FM video is about 17 MHz wide: the radio must run at 16 Msps or more (a HackRF at 20 Msps)."), TxPGroup::Output));
+            break;
+        }
+        if (id == "mac") {   // #869: D2-MAC / D-MAC packet over FM as a satellite sends it: its own rows, no analog voice switch
+            add(v, {
+                A(SET(pick("mac.variant", "System", "D2-MAC (the duobinary sound and data burst at 10.125 Mbit/s) or D-MAC (20.25 Mbit/s).", 0, {"D2-MAC", "D-MAC"}),
+                      [](TxRequest& r, double x) { r.synth.modeOpt[0] = (int)x; r.synth.modeOpt[1] = 0; }), TxPGroup::Modulation),
+                A(SET(pick("mac.aspect", "Aspect", "The picture shape signalled in line 625.", 0, {"4:3", "16:9"}),
+                      [](TxRequest& r, double x) { r.synth.modeOpt[2] = (int)x; }), TxPGroup::Modulation),
+                A(SET(pick("mac.picture", "Picture", "What the vision shows.", 0, {"Test card", "Colour bars", "Grey ramp"}),
+                      [](TxRequest& r, double x) { r.synth.modeOpt[3] = (int)x; }), TxPGroup::Modulation),
+                A(SET(num("mac.toneHz", "Sound tone", "The tone in the 32 kHz sound channel.", "Hz", 1000, 100, 10000, "%.0f"),
+                      [](TxRequest& r, double x) { r.synth.modeVal[0] = x; }), TxPGroup::Modulation),
+            });
+            v.push_back(A(custom("video.rate", "Sample rate", "MAC over FM is about 27 MHz wide: run the radio at 20 Msps or more (8 Msps is the least the generator accepts, and the picture is then cut)."), TxPGroup::Output));
+            break;
+        }
         if (id == "general")   // issue #660: the modulation is a row of its own (it was only in the test scene settings, and an NFM default)
             v.push_back(META(A(SET(pick("general.mod", "Modulation", "How the signal is modulated. The first choice follows the receiver's demodulator (AM broadcast sends AM, the General receiver the one set there); the others fix it.", 0,
                                         {"Same as the receiver", "NFM", "WFM", "AM", "USB", "LSB", "CW", "DSB", "RAW", "CW-L"}),

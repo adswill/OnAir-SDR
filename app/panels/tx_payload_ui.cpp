@@ -625,6 +625,7 @@ void customRow(TxUi& s, const TxModeSpec& mode, const PDef& d, bool running) {
     else if (k == "kaft.panel") kaftPanel(s, running);
     else if (k == "kaws.panel") kawsPanel(s, running);
     else if (k == "winlink.session") ImGui::TextDisabled("%s", tr("The Winlink screen fills this transmission with its session's frames. From here: one test frame."));
+    else if (k == "video.rate") { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr(d.help)); ImGui::PopTextWrapPos(); }   // #869: FPV and MAC need a wide radio
     // scene.options is drawn by stepSettings (it needs the receiver's own options widget)
 }
 
