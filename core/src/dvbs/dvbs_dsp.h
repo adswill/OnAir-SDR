@@ -30,6 +30,11 @@ public:
     void reset() { phase_ = 0; dcRe_ = dcIm_ = 0; dcInit_ = false; }
     void process(const cf32* x, size_t n, SplitBuf& out);   // appends
 private:
+    using BlockMix = void (*)(const float*, size_t, float*, float*, float, float, bool,
+                              float, float, const float*, const float*, float&, float&);
+    void processBody(const cf32* x, size_t n, SplitBuf& out, BlockMix mix);
+    void processAvx2(const cf32* x, size_t n, SplitBuf& out);
+    void processAvx512(const cf32* x, size_t n, SplitBuf& out);
     static constexpr int kBlock = 64;
     void makeTable();
     double fs_ = 1, step_ = 0, phase_ = 0;
@@ -59,10 +64,18 @@ public:
     double ratio() const { return ratio_; }
     void reset();
     void process(const SplitBuf& in, size_t n, SplitBuf& out);   // consumes the first n samples of `in`
+    // Split-range API for parallel execution over immutable history/bank.
+    size_t prepare(const SplitBuf& in, size_t n, SplitBuf& out, double& pos0, size_t& base);
+    void computeRange(size_t kBegin, size_t kEnd, double pos0, SplitBuf& out, size_t base) const;
+    void finish(double posEnd);
 private:
+    using Dot = void (*)(const float*, const float*, const float*, int, float*);
+    void computeRangeBody(size_t kBegin, size_t kEnd, double pos0, SplitBuf& out, size_t base, Dot dot) const;
+    void computeRangeAvx2(size_t kBegin, size_t kEnd, double pos0, SplitBuf& out, size_t base) const;
+    void computeRangeAvx512(size_t kBegin, size_t kEnd, double pos0, SplitBuf& out, size_t base) const;
     void design(double ratio);
     double ratio_ = 1;
-    int taps_ = 16, phases_ = 1024;
+    int taps_ = 16, phases_ = 256;
     std::vector<float> bank_;        // phases x taps, each phase normalised to unit DC gain
     SplitBuf hist_;
     double pos_ = 0;                 // position of the next output relative to hist_[0]
@@ -73,8 +86,9 @@ private:
 class SymbolTimer {
 public:
     void configure(double rollOff, int halfSpanSymbols = 10);
+    void setRollOff(double rollOff) { design(rollOff); }
     void reset();
-    void setLoop(double bnT, double zeta);
+    void setLoop(double bnT, double zeta, bool decimate = false);
     // consumes all of `in` that can be used, appends symbols to out
     void process(SplitBuf& in, std::vector<cf32>& out);
     void shiftIntegrator(double by) { integ_ -= by; }   // the resampler took `by` of the offset over
@@ -83,9 +97,15 @@ public:
     double timingPhase() const { return t_; }
     uint64_t symbols() const { return count_; }
 private:
+    using Dot = void (*)(const float*, const float*, const float*, const float*, const float*, int, float*);
+    using Dot2 = void (*)(const float*, const float*, const float*, int, float*);
+    void processBody(SplitBuf& in, std::vector<cf32>& out, Dot dot, Dot2 dot2fn);
+    void processAvx2(SplitBuf& in, std::vector<cf32>& out);
+    void processAvx512(SplitBuf& in, std::vector<cf32>& out);
+    void processAvx512Fma(SplitBuf& in, std::vector<cf32>& out);
     void design(double alpha);
     double alpha_ = 0.35;
-    int hs_ = 10, m_ = 20, phases_ = 512;
+    int hs_ = 10, m_ = 20, phases_ = 128;
     std::vector<float> bank_;
     std::vector<float> mfRe_, mfIm_;
     SplitBuf buf_;
@@ -93,12 +113,58 @@ private:
     double integ_ = 0, kp_ = 0, ki_ = 0;
     double zeta_ = 0.7, bnt_ = 0.01;
     float prevRe_ = 0, prevIm_ = 0;
-    bool havePrev_ = false;
+    bool havePrev_ = false, decimate_ = false;
     float power_ = 1, invPower_ = 1, gain_ = 1;
     double corr_ = 0;
     float errRms_ = 0, errMs_ = 0;
     uint64_t count_ = 0;
     double kd_ = 1;
+};
+
+// Blind T-spaced Constant Modulus Algorithm (CMA) / Pilot-MMSE linear equalizer (9 taps).
+// Compensates residual fractional timing bias, passband tilt, and group-delay ISI in-place after SymbolTimer.
+class CmaEqualizer {
+public:
+    static constexpr int kTaps = 9;
+    static constexpr int kHalf = kTaps / 2;
+    static constexpr int kBlock = 64;
+
+    CmaEqualizer() { reset(); }
+    void reset();
+    void restartAcquisition() { syms_ = 0; frozen_ = false; }
+    void setEnabled(bool on) { enabled_ = on; }
+    bool enabled() const { return enabled_; }
+    void setFrozen(bool on) { frozen_ = on; }
+    void getTaps(float wr[kTaps], float wi[kTaps]) const {
+        for (int j = 0; j < kTaps; j++) { wr[j] = wr_[j]; wi[j] = wi_[j]; }
+    }
+    void setTaps(const float wr[kTaps], const float wi[kTaps], bool freeze) {
+        float energy = 0.f;
+        for (int j = 0; j < kTaps; j++) {
+            if (!std::isfinite(wr[j]) || !std::isfinite(wi[j])) return;
+            energy += wr[j] * wr[j] + wi[j] * wi[j];
+        }
+        const float c2 = wr[kHalf] * wr[kHalf] + wi[kHalf] * wi[kHalf];
+        if (!(c2 >= 0.0625f && energy <= 4.0f)) return;
+        for (int j = 0; j < kTaps; j++) { wr_[j] = wr[j]; wi_[j] = wi[j]; }
+        frozen_ = freeze;
+    }
+    void process(cf32* data, size_t n);
+
+private:
+    using FirBlock = void (*)(const float*, const float*, const float*, const float*, float*, float*);
+    void processBody(cf32* data, size_t n, FirBlock fir);
+    void processAvx2(cf32* data, size_t n);
+    void processAvx512(cf32* data, size_t n);
+    void resetTaps();
+    bool enabled_ = true;
+    bool frozen_ = false;
+    uint64_t syms_ = 0;
+    float wr_[kTaps]{};
+    float wi_[kTaps]{};
+    float histRe_[kTaps - 1]{};
+    float histIm_[kTaps - 1]{};
+    std::vector<float> xr_, xi_;
 };
 
 } // namespace dvbs
