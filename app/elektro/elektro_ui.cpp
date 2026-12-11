@@ -225,6 +225,9 @@ void ggakTab(App& a) {
     ImGui::PopTextWrapPos();
     if (!live(a)) { ImGui::TextDisabled("%s", a.engine.running() ? "starting" : "stopped"); return; }
     ImGui::TextUnformatted(dect2::elektroSummary(a.rx.elektro).c_str());
+    static bool logging = false;
+    if (ImGui::Checkbox(tr("Log every frame to a file"), &logging)) a.engine.elektro().ggak().setLogFile(logging ? plat::dataDir() + "/elektro_ggak.csv" : std::string());
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("elektro_ggak.csv in the data folder: the time and the bytes of every frame, to work out the format from."));
     if (t.magOk) ImGui::Text("B  %.0f  %.0f  %.0f nT   |B| %.0f nT  (first int16 triple after the header; unverified mapping)", t.bx, t.by, t.bz, t.bmag);
     if (!ImGui::BeginTable("##ggakf", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY)) return;
     ImGui::TableSetupColumn("Marker");

@@ -137,8 +137,8 @@ int main() {
         CHECK(idle > 0.6, "MPT noise: only %.0f %% of the input let go by", 100 * idle);
         CHECK(maxGap <= (uint64_t)(0.5 * fs), "MPT noise: %.2f s without a report", maxGap / fs);
     }
-    {   // a weak signal (5 dB, the code needs about 3) is never taken for noise: every sample is demodulated
-        Case k = {"AHRPT 5 dB", 0, 8e6, 2.6e6, 5, 8000, 0, 0, 0, 1.5, false, false, 2, 0, 0.5, 0};
+    {   // a weak signal (6 dB; the code punctured to 3/4 needs about 4.5) is never taken for noise: every sample is demodulated
+        Case k = {"AHRPT 6 dB", 0, 8e6, 2.6e6, 6, 8000, 0, 0, 0, 1.5, false, false, 2, 0, 0.5, 0};
         Fy3GenConfig g; g.rate = k.rate; g.symbolRate = k.rs; g.snrDb = k.snr; g.cfoHz = k.cfo; g.seed = 6;
         Fy3Generator gen(g);
         Fy3Receiver rx(0); rx.configure(k.rate);

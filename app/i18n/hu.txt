@@ -7813,7 +7813,6 @@ Country not recognised	Az ország nem ismert
 Decode ham radio modes	Amatőr rádiós módok dekódolása
 Diversity pair running	Diverzitáspár fut
 Elektro-L RDAS, X-band	Elektro-L RDAS, X-sáv
-GOES GVAR (recordings)	GOES GVAR (felvételek)
 Good. AIS is selected.	Rendben. Az AIS ki van választva.
 Good. The map is open.	Rendben. A térkép meg van nyitva.
 IoT mesh, headers only	IoT-háló, csak fejlécek

@@ -178,6 +178,7 @@ geoscan	--mode geoscan	Overview|Frames|Receiver|History
 lucky7	--mode lucky7	Overview|Frames|Receiver|History
 spino	--mode spino	Overview|Frames|Receiver|History
 erminaz	--mode erminaz	Overview|Frames|Receiver|History
+goessd	--mode goessd	Overview|Frames|Receiver|History
 fy3ahrpt	--mode fy3ahrpt	Overview|Picture|Receiver|History
 fy3mpt	--mode fy3mpt	Overview|Picture|Receiver|History
 pskd	--mode pskd	Overview|PSK|Receiver|History

@@ -51,7 +51,7 @@ static void run(const Case& k) {
         CHECK(t.vcidFrames[5] > 20 && t.lines == 0 && t.blocksBad < 3, "%s: %llu frames on VC 5, %llu lines, %llu bad", k.name, (unsigned long long)t.vcidFrames[5], (unsigned long long)t.lines, (unsigned long long)t.blocksBad);
         return;
     }
-    if (k.variant == 1) CHECK(t.rotation == 4 || t.rotation == 5 || t.rotation == 6 || t.rotation == 7, "%s: rotation %d (G2 is inverted, so a mirrored one)", k.name, t.rotation);
+    if (k.variant == 1) CHECK(t.rotation == 0 || t.rotation == 1, "%s: rotation %d (G2 is not inverted, so no mirrored one)", k.name, t.rotation);
     CHECK(t.image && (int)t.lines >= k.minLines, "%s: %llu lines", k.name, (unsigned long long)t.lines);
     if (!t.image) return;
     int exact = 0, seen = 0, badPx = 0;
@@ -82,9 +82,9 @@ int main() {
     run({"MetOp, 8 Msps, Es/N0 14 dB, +30 kHz, 40 ppm", 1, 8e6, 14, 30e3, 40, 0, 0, 0.7, false, 5});
     run({"MetOp, 8 Msps, Es/N0 10 dB, -45 kHz, carrier phase 200 deg", 1, 8e6, 10, -45e3, -30, 200, 0, 0.7, false, 5});
     run({"MetOp, 8 Msps, Es/N0 12 dB, +10 kHz and a Doppler ramp of -400 Hz/s", 1, 8e6, 12, 10e3, 0, 100, -400, 0.8, false, 5});
-    run({"MetOp, 8 Msps, Es/N0 2.5 dB, +30 kHz (the threshold; ~4 dB before 2026-10)", 1, 8e6, 2.5, 30e3, 10, 0, 0, 1.5, false, 5});
-    // 3.9 (fourth-power coarse carrier, loop held near it while it settles, ambiguity searched again after a slip): 2 dB at the mode's 6 Msps
-    run({"MetOp, 6 Msps, Es/N0 2 dB, -35 kHz, 50 ppm (3.9 threshold; 4 dB before)", 1, 6e6, 2.0, -35e3, 50, 30, 0, 1.5, false, 25});   // before: 21 lines, 78 bad frames
+    // 5.2: the downlink is the code punctured to 3/4, which needs about 2.4 dB more Es/N0 than the rate 1/2 these two were set with
+    run({"MetOp, 8 Msps, Es/N0 5 dB, +30 kHz", 1, 8e6, 5.0, 30e3, 10, 0, 0, 1.5, false, 5});
+    run({"MetOp, 6 Msps, Es/N0 4.5 dB, -35 kHz, 50 ppm", 1, 6e6, 4.5, -35e3, 50, 30, 0, 1.5, false, 25});
     run({"MetOp, 5 Msps, Es/N0 12 dB, +20 kHz", 1, 5e6, 12, 20e3, 0, 300, 0, 0.7, false, 5});
     run({"MetOp, 10 Msps, on the dial (the app's test signal), no noise", 1, 10e6, 99, 0, 0, 0, 0, 0.6, false, 5});
     // FY-3 AHRPT: frames only

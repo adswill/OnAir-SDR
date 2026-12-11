@@ -113,6 +113,23 @@ int main(int argc, char** argv) {
     // RDAS
     { Case k{kWxElektroRdas, 45e6, 0.5, 18, 300e3, 0, 30, 2, 400}; WxsatTelemetry t = run(k); CHECK(t.blocksOk >= 400, "rdas"); CHECK(t.packets >= 50, "rdas packets %llu", (unsigned long long)t.packets); }
     { Case k{kWxArktikaRdas, 45e6, 0.4, 18, -200e3, 0, -20, 1, 200}; expect(k); }
+    // Meteor HRPT and GAC on noise: no frames (a 32 bit sync word turns up by chance a few times a second)
+    for (int prof : {(int)kWxMeteorHrpt, (int)kWxNoaaGac}) {
+        const double fs = prof == (int)kWxMeteorHrpt ? 4e6 : 8e6;
+        WxsatReceiver rx(prof);
+        rx.configure(fs);
+        std::mt19937 rng(7);
+        std::normal_distribution<float> nd(0.f, 0.35f);
+        std::vector<cf32> buf(1 << 16);
+        WxsatTelemetry t;
+        uint64_t seq = 0;
+        for (double fed = 0; fed < 6 * fs; fed += (double)buf.size()) {
+            for (auto& v : buf) v = cf32(nd(rng), nd(rng));
+            rx.feed(buf.data(), buf.size());
+            if (rx.telemetry(t, seq)) seq = t.seq;
+        }
+        CHECK(t.blocksOk == 0, "profile %d on noise: %llu frames", prof, (unsigned long long)t.blocksOk);
+    }
     {   // RDAS on noise: no frames (the sync word has no check of its own), the demodulator off for most of it, a report every 0.1 s;
         // then the signal comes up and is decoded
         const double fs = 45e6;

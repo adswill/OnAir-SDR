@@ -20,6 +20,16 @@ void CcsdsEncoder::push(int bit, uint8_t& a, uint8_t& b) {
     b = (uint8_t)(parity7(sr & 0x6D) ^ 1);    // G2 = 133 octal, inverted
 }
 
+int Puncture34::push(int bit, uint8_t* out) {
+    sr = (uint8_t)(((sr << 1) | (bit & 1)) & 0x7F);
+    const uint8_t c1 = (uint8_t)parity7(sr & 0x4F), c2 = (uint8_t)parity7(sr & 0x6D);
+    const int k = at;
+    at = (at + 1) % 3;
+    if (k == 0) { out[0] = c1; out[1] = c2; return 2; }
+    out[0] = k == 1 ? c2 : c1;
+    return 1;
+}
+
 void packWords(const uint16_t* w, size_t n, uint8_t* out) {
     for (size_t i = 0; i < n; i++)
         for (int k = 9; k >= 0; k--) {

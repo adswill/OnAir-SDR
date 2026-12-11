@@ -3,6 +3,7 @@
 
 // GOES DCS message format: the BCH (31,21) address code against the JMA annex example, error correction, frame bits and report parsing (ASCII and pseudo-binary B).
 #include "dect2/goesdcs/goesdcs_proto.h"
+#include <cmath>
 #include <cstdio>
 #include <string>
 using namespace dect2;
@@ -81,5 +82,12 @@ int main() {
     DcsMessage mb;
     dcs::parseBody(after, true, mb);
     CHECK(mb.parityErrors == 1, "parity error counted (%d)", mb.parityErrors);
+    // the relay downlinks count channels as the uplink does
+    CHECK(std::fabs(dcs::uplinkHz(1679.85e6) - 401.85e6) < 1, "GOES-R relay pilot");
+    CHECK(std::fabs(dcs::uplinkHz(1694.4474e6) - 401.85e6) < 1, "GOES-N relay pilot");
+    CHECK(dcs::uplinkHz(401.9e6) == 401.9e6 && dcs::relayPilotHz(401.85e6) == 0, "the uplink is left alone");
+    CHECK(dcs::channelOf(dcs::channelHz(100) + dcs::kRelayNShiftHz, dcs::Plan::Goes) == 100, "channel 100 on the EWS-G relay");
+    CHECK(dcs::channelOf(dcs::channelHz(100) + dcs::kRelayRShiftHz) == 100, "channel 100 on the GOES-R relay");
+    CHECK(dcs::planForCentre(1694.45e6) == dcs::Plan::Goes && dcs::planForCentre(1679.85e6) == dcs::Plan::Goes, "relay: the GOES plan");
     return testSummary("goesdcs proto");
 }

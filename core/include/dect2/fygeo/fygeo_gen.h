@@ -17,6 +17,7 @@
 #include "dect2/engine/mode_synth.h"
 #include "dect2/fygeo/fygeo_proto.h"
 #include <memory>
+#include <functional>
 #include <vector>
 
 namespace dect2 {
@@ -77,6 +78,8 @@ struct SvissrGenConfig {
     int lines = 8;                 // scan lines of one picture; the counter then starts again from firstLine
     double gapSec = 0;             // silence-less pause between pictures is not modelled: frames follow each other
     uint32_t seed = 1;
+    // the picture of one scan line (ir1..4: kSvissrIrWidth bytes each, vis4: four lines of kSvissrVisWidth); empty: the built-in test picture
+    std::function<void(int line, uint8_t* ir1, uint8_t* ir2, uint8_t* ir3, uint8_t* ir4, uint8_t* vis4)> picture;
 };
 class SvissrGenerator {
 public:

@@ -223,7 +223,8 @@ struct SvissrGenerator::Impl {
         for (auto& v : ir) v.resize(fygeo::kSvissrIrWidth);
         vis.resize((size_t)4 * fygeo::kSvissrVisWidth);
         const int ln = line;
-        svissrTestLine(ln, ir[0].data(), ir[1].data(), ir[2].data(), ir[3].data(), vis.data());
+        if (c.picture) c.picture(ln, ir[0].data(), ir[1].data(), ir[2].data(), ir[3].data(), vis.data());
+        else svissrTestLine(ln, ir[0].data(), ir[1].data(), ir[2].data(), ir[3].data(), vis.data());
         fygeo::svissrPack(f, ln, ir[0].data(), ir[1].data(), ir[2].data(), ir[3].data(), vis.data());
         fygeo::svissrScramble(f);
         if (++line >= c.firstLine + std::max(1, c.lines)) line = c.firstLine;

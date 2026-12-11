@@ -1,5 +1,6 @@
 // See sd3_gen.h. Formats from SatDump (GPL-3.0, Copyright Aang23 and contributors); code written for OnAir.
 #include "dect2/sd3/sd3_gen.h"
+#include "dect2/sd3/sd3_goessd.h"
 #include "dect2/sd3/sd3_proto.h"
 #include "dect2/sd3/sd3_rx.h"
 #include "dect2/common/mathconst.h"
@@ -140,11 +141,43 @@ struct Sd3Generator::Impl {
         std::vector<uint8_t> f((size_t)kGvarBytes);
         for (int id : order) {
             auto pix = [](int ch, int y, int x) -> uint16_t { return (uint16_t)((((x / (ch == 4 ? 80 : 20)) ^ (y / (ch == 4 ? 8 : 2))) * 7 + ch * 31) & 0x3FF); };
-            gvarBuildFrame(id, line, pix, 90, f.data());
-            auto b = bitsOf(f, kGvarBytes * 8);
+            if (c.gvarPicture) gvarBuildFrame(id, line, c.gvarPicture, 90, f.data()); else gvarBuildFrame(id, line, pix, 90, f.data());
+            // as on the air: 10032 bits of the synchronisation PN sequence lead every block; its last 64 are the frame's first 8 bytes
+            auto b = gvarPreambleBits();
+            b.resize(b.size() - 64);
+            const auto d8 = bitsOf(f, kGvarBytes * 8);
+            b.insert(b.end(), d8.begin(), d8.end());
             for (auto d : b) { const int cur = (d ^ 1) ^ nrz; nrz = cur; pushSym(cur ? 1.f : -1.f, 0); }
         }
         line = (line + 1) % 1300;
+    }
+
+    // GOES sensor data: a scan of picture frames, a quiet stretch with the end-of-scan frame in it, then the next scan the other way
+    int sdAt = 0, sdScan = 0;
+    void nextGoesSd() {
+        constexpr int kRun = kSdLastIr + 1, kGap = 41, kEnd = 20;
+        auto pic = [this](int ch, int y, int x) -> uint16_t {
+            if (c.gvarPicture) return c.gvarPicture(ch, y, x);
+            return (uint16_t)((((x / (ch == 4 ? 80 : 20)) ^ (y / (ch == 4 ? 8 : 2))) * 7 + ch * 31) & 0x3FF);
+        };
+        const bool reverse = (sdScan & 1) != 0;
+        uint16_t w[kSdWords] = {};
+        const int j = sdAt, i = j - kSdLead;
+        const int type = j < kRun ? kSdImager : (j == kRun + kEnd ? kSdScanEnd : kSdIdle);
+        w[1] = (uint16_t)type;
+        if (type == kSdScanEnd && reverse) w[3] |= 1 << 6;
+        if (i >= 0 && i < kRun) {
+            const int x = reverse ? kSdLastIr - i : i;
+            for (int b = 0; b < 4; b++) {
+                const int px = x * 4 + (reverse ? 3 - b : b);
+                for (int line8 = 0; line8 < 8; line8++) w[b * 12 + 9 - line8] = (uint16_t)(pic(4, sdScan * 8 + line8, px) & 0x3FF);
+                for (int l2 = 0; l2 < 2; l2++) w[b * 12 + 11 - l2] = (uint16_t)(1023 - (pic(b, sdScan * 2 + l2, x) & 0x3FF));
+            }
+        }
+        std::vector<uint8_t> bits(kSdFrameBits);
+        sdFrameBits(w, bits.data());
+        sendBits(bits);
+        if (++sdAt >= kRun + kGap) { sdAt = 0; sdScan++; }
     }
 
     void burstGap() {
@@ -263,6 +296,7 @@ struct Sd3Generator::Impl {
         case kSd3Grb: case kSd3Uhrit: s2Symbols(); break;
         case kSd3Gvar: nextGvar(); break;
         case kSd3Mdl: nextMdl(); break;
+        case kSd3GoesSd: nextGoesSd(); break;
         case kSd3Geoscan: case kSd3Lucky7: case kSd3Spino: case kSd3Erminaz: nextCubesat(); break;
         default: nextTableFrame(); break;
         }

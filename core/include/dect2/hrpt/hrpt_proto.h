@@ -3,7 +3,8 @@
 
 // HRPT / AHRPT, the layers above the demodulator (both directions: the test signal is built with the same code it is checked by).
 //
-// MetOp AHRPT and FY-3 AHRPT: QPSK, CCSDS convolutional code (K = 7, r = 1/2, G1 = 171, G2 = 133 octal, G2 inverted), 1024-byte CADUs
+// MetOp AHRPT and this module's FY-3 variant: QPSK, CCSDS convolutional code (K = 7, G1 = 171, G2 = 133 octal; MetOp punctured to rate 3/4,
+// see Puncture34; the FY-3 variant rate 1/2 with G2 inverted - the real FY-3 downlink has two rails, which the FY-3 mode decodes), 1024-byte CADUs
 // with the sync word 0x1ACFFC1D, CCSDS randomiser and Reed-Solomon (255,223) interleave 4: the layers meteor_proto.h already has.
 // MetOp AVHRR/3 lines are CCSDS source packets of APID 103 (channel 3A) or 104 (3B): 12960 bytes of user data, a CDS time stamp
 // (days since 1958, ms of day, us), and from byte 14 on 10-bit words (MSB first); the line's five channels, interleaved, start at word 55.
@@ -49,6 +50,28 @@ uint64_t noaaSync60();                                                 // the 60
 struct CcsdsEncoder {
     uint8_t sr = 0;
     void push(int bit, uint8_t& a, uint8_t& b);
+};
+
+// MetOp AHRPT sends the CCSDS code punctured to rate 3/4, G2 not inverted: of the six code bits of three data bits go out C1 and C2 of the
+// first, C2 of the second and C1 of the third, as two QPSK symbols, and on the second of those two the I and Q rails change places (as
+// SatDump's decoder has it).
+struct Puncture34 {
+    uint8_t sr = 0;
+    int at = 0;
+    int push(int bit, uint8_t* out);   // one data bit in; 2, 1 or 1 code bits out
+};
+struct Depuncture34 {
+    int at = 0, held = 0;
+    void reset() { at = 0; }
+    // one soft code bit in, in the order they were sent; true when it completes a step of the trellis (0 where a bit was not sent)
+    bool push(int s, int& a, int& b) {
+        switch (at) {
+        case 0: held = s; at = 1; return false;
+        case 1: a = held; b = s; at = 2; return true;
+        case 2: a = 0; b = s; at = 3; return true;
+        default: a = s; b = 0; at = 0; return true;
+        }
+    }
 };
 
 // Soft-decision Viterbi for the same code as meteor::Viterbi27 (polynomials 0x4F / 0x6D, soft values > 0 are a 1), made for 2 - 3 Msym/s:

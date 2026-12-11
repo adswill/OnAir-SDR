@@ -448,8 +448,9 @@ struct WxsatReceiver::Impl {
         switch (P) {
         case kWxNoaaHrpt: for (int k = 0; k < 2; k++) def[k].configure(hrpt::noaaSync60(), 60, hrpt::kNoaaWords * 10, 8, 14); break;
         case kWxNoaaDsb: for (int k = 0; k < 2; k++) def[k].configure(wxsat::kDsbSync, 16, wxsat::kDsbBytes * 8, 0, 4); break;
-        case kWxMeteorHrpt: for (int k = 0; k < 2; k++) def[k].configure(meteor::kAsm, 32, wxsat::kCadu * 8, 3, 10); break;
-        case kWxNoaaGac: def[0].configure(wxsat::kGacSync, 32, wxsat::kGacBits, 3, 10); break;
+        // these two have no check of their own: a frame counts when the next sync word follows it, with few enough errors that noise does not
+        case kWxMeteorHrpt: for (int k = 0; k < 2; k++) { def[k].configure(meteor::kAsm, 32, wxsat::kCadu * 8, 3, 5); def[k].setConfirm(true); } break;
+        case kWxNoaaGac: def[0].configure(wxsat::kGacSync, 32, wxsat::kGacBits, 3, 5); def[0].setConfirm(true); break;
         case kWxElektroRdas: case kWxArktikaRdas: def[0].configure(meteor::kAsm, 32, wxsat::kCadu * 8, 2, 8); break;
         case kWxAws: case kWxMsgRaw: defCcsds.configure(meteor::kAsm, 32, wxsat::kAwsCadu * 8, 3, 10); break;
         default: break;

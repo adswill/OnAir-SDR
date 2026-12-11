@@ -2,7 +2,7 @@
 
 Every mode in OnAir's mode list, grouped as in the app. Generated from `app/ui/mode_table.cpp` by `tools/gen_modes_list.py`; don't edit by hand. The quick gate fails when this file is out of date.
 
-**411 modes.**
+**412 modes.**
 
 ## TV (20)
 
@@ -172,7 +172,7 @@ Every mode in OnAir's mode list, grouped as in the app. Generated from `app/ui/m
 - **Arktika-M RDAS** - Arktika-M RDAS: MSU-GS discs at X-band (dish, 40 Msps)
 - **Arktika-M GGAK** - Arktika-M GGAK (experimental): space-weather telemetry on 1703 MHz
 
-## Weather Sats - High Rate (37)
+## Weather Sats - High Rate (38)
 
 - **HRPT / AHRPT** - HRPT / AHRPT: MetOp AVHRR pictures at 1.7 GHz (needs a dish and a fast radio)
 - **NOAA HRPT** - NOAA HRPT: AVHRR pictures at 1.7 GHz (retired 2025, recordings)
@@ -183,7 +183,7 @@ Every mode in OnAir's mode list, grouped as in the app. Generated from `app/ui/m
 - **HimawariCast** - HimawariCast: Himawari full-disc pictures by C-band DVB-S2 (needs a dish)
 - **GeoNetCast** - GeoNetCast: weather product files by C-band DVB-S2 (needs a dish and 52 Msps)
 - **GOES GRB** - GOES GRB: ABI / SUVI / GLM rebroadcast (needs a dish, 12 Msps)
-- **GOES GVAR** - GOES GVAR: imager broadcast (retired, recordings)
+- **GOES GVAR** - GOES GVAR: imager broadcast of EWS-G2 (needs a dish)
 - **GOES CDA** - GOES CDA: telemetry frames at 1693 MHz (needs a dish)
 - **GOES MDL** - GOES MDL: multi-use data link frames (needs a dish)
 - **GK-2A UHRIT** - GK-2A UHRIT: xRIT files at X-band (dish, 28 Msps)
@@ -211,6 +211,7 @@ Every mode in OnAir's mode list, grouped as in the app. Generated from `app/ui/m
 - **DMSP RTD** - DMSP RTD: satellite direct downlink, needs a dish; recordings
 - **FY-3 AHRPT** - FY-3 AHRPT: Fengyun-3 VIRR / MERSI pictures at 1.7 GHz (needs a dish and a fast radio)
 - **FY-3 MPT** - FY-3 MPT: Fengyun-3 MERSI pictures in X-band (needs a dish, a down-converter and a very fast radio)
+- **GOES SD** - GOES SD: raw imager data of EWS-G2 on 1676 MHz (needs a dish)
 
 ## Weather & Sondes (6)
 

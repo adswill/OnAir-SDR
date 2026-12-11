@@ -364,6 +364,7 @@ list(APPEND DECT2_MODES pactor)   # PACTOR-I monitor (family 203): core/src/pact
   list(APPEND DECT2_MODES hamsci)   # ham science (families 460 - 465 and 500 - 502, docs/HAM-SCIENCE-3.8.md): QRSS, DFCW, FSK441, ISCAT, PI4, Throb, SuperSID, riometer, pulsar: core/src/hamsci, app/hamsci, tests/hamsci
   list(APPEND DECT2_MODES sferics)   # Sferics / lightning (family 243): core/src/sferics, app/sferics, tests/sferics
   list(APPEND DECT2_MODES btc)   # Bluetooth Classic discovery (family 380, docs/IOT-3.8.md): core/src/btc, app/btc, tests/btc
+  list(APPEND DECT2_MODES satweak)   # weak-signal satellite reception: soft sync, soft picture reconstruction, concatenated decoding (docs/SAT-WEAK-5.2.md): core/src/satweak, tests/satweak
   list(APPEND DECT2_MODES fygeo)   # FengYun geostationary: FY-4A / FY-4B LRIT, FY-4A HRIT (DVB-S2) and FY-2 S-VISSR (families 232 - 235, docs/FENGYUN-GEO.md): core/src/fygeo, app/fygeo, tests/fygeo
   list(APPEND DECT2_MODES chanvoice)   # channelised analog voice (families 340 - 346: CB, FRS / GMRS, PMR446, ham FM repeaters, HFGCS / HF voice, MDC-1200, wireless mic finder): core/src/chanvoice, app/chanvoice, tests/chanvoice (docs/CHANNELS-3.8.md)
   list(APPEND DECT2_MODES winlink)   # Winlink email (3.9, docs/WINLINK-3.9.md): B2F, LZHUF, AX.25 / ARDOP links, Telnet off by default: core/src/winlink, app/winlink, tests/winlink

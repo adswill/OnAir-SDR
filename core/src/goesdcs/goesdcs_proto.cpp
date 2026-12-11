@@ -71,7 +71,20 @@ bool addressDecode(uint32_t w, uint32_t& corrected, int& nerr) {
 std::string addressHex(uint32_t w) { char b[16]; snprintf(b, sizeof b, "%08X", (unsigned)((w & 0x7FFFFFFFu) << 1)); return b; }
 
 double channelHz(int ch) { return kChannel1Hz + (ch - 1) * kChannelStepHz; }
-int channelOf(double f) {
+
+static double relayShift(double f) {
+    if (f > 1679.0e6 && f < 1681.5e6) return kRelayRShiftHz;
+    if (f > 1693.8e6 && f < 1695.1e6) return kRelayNShiftHz;
+    return 0.0;
+}
+double uplinkHz(double f) { return f - relayShift(f); }
+double relayPilotHz(double c) {
+    const double s = relayShift(c);
+    return s > 0 ? kPilotUplinkHz + s : 0.0;
+}
+
+int channelOf(double absHz) {
+    const double f = uplinkHz(absHz);
     const int ch = (int)std::lround((f - kChannel1Hz) / kChannelStepHz) + 1;
     return (ch >= 1 && ch <= 267) ? ch : 0;
 }
@@ -87,7 +100,8 @@ double channelHz(int ch, Plan plan) {
     }
     return 0.0;
 }
-int channelOf(double f, Plan plan) {
+int channelOf(double absHz, Plan plan) {
+    const double f = uplinkHz(absHz);
     switch (plan) {
     case Plan::Goes: return channelOf(f);
     case Plan::Meteosat: {
@@ -101,7 +115,7 @@ int channelOf(double f, Plan plan) {
     return 0;
 }
 const char* planName(Plan plan) { return plan == Plan::Meteosat ? "Meteosat" : plan == Plan::Himawari ? "Himawari" : "GOES"; }
-Plan planForCentre(double c) { return c > 0 && c < 402.0e6 ? Plan::Goes : (c > 0 ? Plan::Meteosat : Plan::Goes); }
+Plan planForCentre(double centre) { const double c = uplinkHz(centre); return c > 0 && c < 402.0e6 ? Plan::Goes : (c > 0 ? Plan::Meteosat : Plan::Goes); }
 
 uint8_t withParity(uint8_t c7) {
     c7 &= 0x7F;

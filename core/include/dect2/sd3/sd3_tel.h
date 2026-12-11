@@ -15,7 +15,7 @@
 
 namespace dect2 {
 
-enum Sd3Profile { kSd3Grb = 0, kSd3Gvar, kSd3Cda, kSd3Mdl, kSd3Uhrit, kSd3Cdas, kSd3Sband, kSd3Geoscan, kSd3Lucky7, kSd3Spino, kSd3Erminaz, kSd3NumProfiles };
+enum Sd3Profile { kSd3Grb = 0, kSd3Gvar, kSd3Cda, kSd3Mdl, kSd3Uhrit, kSd3Cdas, kSd3Sband, kSd3Geoscan, kSd3Lucky7, kSd3Spino, kSd3Erminaz, kSd3GoesSd, kSd3NumProfiles };
 
 enum Sd3Mod { kSd3Bpsk = 0, kSd3Qpsk = 1, kSd3Oqpsk = 2, kSd3Pm = 3, kSd3Fsk = 4 };
 
@@ -43,8 +43,8 @@ struct Sd3ProfileInfo {
     double minRate;
 };
 const Sd3ProfileInfo& sd3Profile(int p);
-inline constexpr int kSd3Families[kSd3NumProfiles] = {290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 510};
-inline constexpr int kSd3PollSlots[kSd3NumProfiles] = {290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 510};
+inline constexpr int kSd3Families[kSd3NumProfiles] = {290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 510, 913};
+inline constexpr int kSd3PollSlots[kSd3NumProfiles] = {290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 510, 913};
 // the profile of an active standard (family + 1), or -1
 inline int sd3ProfileOfActive(int active) { for (int i = 0; i < kSd3NumProfiles; i++) if (kSd3Families[i] + 1 == active) return i; return -1; }
 

@@ -34,7 +34,8 @@ using dect2::Fy3Row;
 using dect2::Fy3Telemetry;
 namespace fs = std::filesystem;
 
-constexpr float kNeedDb = 2.2f;   // Es/N0 at which this receiver decodes 99% of the frames on the test signal (docs/fy3.md)
+// Es/N0 at which this receiver decodes 99% of the frames on the test signal (docs/fy3.md): AHRPT (code rate 3/4), then MPT (rate 1/2)
+constexpr float kNeedDb[2] = {5.0f, 2.2f};
 
 struct State {
     bool loaded = false;
@@ -377,8 +378,8 @@ template <int P> void receiver(App& a) {
     if (!t.hint.empty()) kvRow(a, "why not yet", "%s", t.hint.c_str());
     kvRow(a, "symbol rate", "%.4f Msym/s%s", t.symbolRate / 1e6, t.rateMeasured > 0 ? " (measured from the signal)" : t.satSetting ? " (the preset's)" : " (the first that fits)");
     kvRow(a, "carrier", "offset %+.2f kHz, lock %.2f", t.cfoHz / 1e3, t.carrierLock);
-    const float margin = t.snrDb - kNeedDb;
-    kvRow(a, "Es/N0", "%.1f dB (the decoder needs %.1f dB: %s%.1f dB %s)", t.snrDb, kNeedDb, margin >= 0 ? "+" : "", margin, margin >= 3 ? "to spare" : margin >= 0 ? "margin, a fade may cost frames" : "short, the dish or the LNA is too small");
+    const float margin = t.snrDb - kNeedDb[P];
+    kvRow(a, "Es/N0", "%.1f dB (the decoder needs %.1f dB: %s%.1f dB %s)", t.snrDb, kNeedDb[P], margin >= 0 ? "+" : "", margin, margin >= 3 ? "to spare" : margin >= 0 ? "margin, a fade may cost frames" : "short, the dish or the LNA is too small");
     kvRow(a, "symbol clock", "%+.0f ppm", t.clockPpm);
     kvRow(a, "convolutional codes", "%s (metrics %.2f / %.2f%s)", t.railLock ? "locked" : "searching", t.railMetric[0], t.railMetric[1], t.diffMode >= 0 ? ", arrangement of the rails found" : "");
     kvRow(a, "frames", "%llu good, %llu failed, %llu bytes corrected, %llu sync words%s", (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad, (unsigned long long)t.rsCorrected,
@@ -467,8 +468,9 @@ template <int P> void tuner(App& a, bool& retune) {
     ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled("%s", passText(s, P).c_str());
     const bool xband = P || (s.preset >= 3);
-    ImGui::TextDisabled("%s", xband ? "Dish: 1.2 m or larger with an X-band feed and a low-noise down-converter; the decoder needs an Es/N0 of about 2.2 dB."
-                                    : "Dish: 1 m or more, tracking the satellite, with an LNA (NF under 1 dB) at the feed and a short cable; the decoder needs an Es/N0 of about 2.2 dB (a 1 m dish with a good LNA gives 6 - 9 dB at 30 degrees elevation).");
+    ImGui::TextDisabled("%s; the decoder needs an Es/N0 of about %.1f dB%s.", xband ? "Dish: 1.2 m or larger with an X-band feed and a low-noise down-converter"
+                                                                                : "Dish: 1 m or more, tracking the satellite, with an LNA (NF under 1 dB) at the feed and a short cable",
+                        kNeedDb[P], xband ? "" : " (a 1 m dish with a good LNA gives 6 - 9 dB at 30 degrees elevation)");
     ImGui::PopTextWrapPos();
 }
 
@@ -488,7 +490,7 @@ template <int P> void synth(App& a, bool& changed) {
 
 template <int P> void meters(const App& a, std::vector<ModeMeter>& out) {
     const Fy3Telemetry& t = tel(a, P);
-    out.push_back({"Es/N0  dB", "%.0f", t.snrDb, 0, 15, t.snrDb >= kNeedDb + 3 ? 1 : t.snrDb >= kNeedDb ? 2 : 3});
+    out.push_back({"Es/N0  dB", "%.0f", t.snrDb, 0, 15, t.snrDb >= kNeedDb[P] + 3 ? 1 : t.snrDb >= kNeedDb[P] ? 2 : 3});
     out.push_back({"ROWS", "%.0f", (double)t.lines, 0, 4000, t.state >= 3 ? 1 : 0});
 }
 

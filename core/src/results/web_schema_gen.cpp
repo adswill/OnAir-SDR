@@ -17842,6 +17842,7 @@ static bool put_910(const RxTelemetry& rx, std::string& s) { ev_dect2__P3iTeleme
 static bool put_911(const RxTelemetry& rx, std::string& s) { ev_dect2__MobitexTelemetry(s, rx.mobitexTel); return true; }
 static bool put_912(const RxTelemetry& rx, std::string& s) { ev_dect2__ThurayaTelemetry(s, rx.thuraya); return true; }
 static bool put_913(const RxTelemetry& rx, std::string& s) { ev_dect2__DtrTelemetry(s, rx.dtr); return true; }
+static bool put_914(const RxTelemetry& rx, std::string& s) { ev_dect2__Sd3Telemetry(s, rx.sd3); return true; }
 static const StdEntry kStd[] = {
     {7, "dvbs", "dect2::DvbsTelemetry", kSchema_dect2__DvbsTelemetry, put_7},
     {8, "dtmb", "dect2::DtmbTelemetry", kSchema_dect2__DtmbTelemetry, put_8},
@@ -18202,6 +18203,7 @@ static const StdEntry kStd[] = {
     {911, "mobitexTel", "dect2::MobitexTelemetry", kSchema_dect2__MobitexTelemetry, put_911},
     {912, "thuraya", "dect2::ThurayaTelemetry", kSchema_dect2__ThurayaTelemetry, put_912},
     {913, "dtr", "dect2::DtrTelemetry", kSchema_dect2__DtrTelemetry, put_913},
+    {914, "sd3", "dect2::Sd3Telemetry", kSchema_dect2__Sd3Telemetry, put_914},
 };
 static const char* const kGroups[] = {"TV", "BROADCAST RADIO", "AIRCRAFT DATALINKS", "NAVAIDS & RADAR", "RADAR", "DRONES & LIGHT AVIATION", "MARITIME", "NAVIGATION", "MOBILE & DATA SATELLITES", "CUBESATS & SMALL SATS", "RESCUE & TRACKING", "WEATHER SATS - LOW RATE", "WEATHER SATS - HIGH RATE", "WEATHER & SONDES", "SCIENCE & SENSING", "TWO-WAY RADIO", "CELLULAR & RAIL", "PAGERS", "SMART DEVICES & RFID", "MESH & LORA", "RADIO CONTROL & DRONES", "WIRELESS NETWORKS", "VEHICLES & ROADS", "AMATEUR - WEAK SIGNAL", "AMATEUR - TEXT MODES", "AMATEUR - IMAGES & DATA", "AMATEUR - VOICE & PACKET", "HF DATA", "HF TELEGRAPH & FSK", "HF MONITORING", "RECEIVERS & ANALYSERS", "METERS", "INTERFERENCE HUNTING", "PLUGINS", "Kris custom modes", "CUSTOM MODES"};
 static const WebModeRow kRows[] = {
@@ -18282,7 +18284,7 @@ static const WebModeRow kRows[] = {
     {270, "HimawariCast", 12, "HimawariCast: Himawari full-disc pictures by C-band DVB-S2 (needs a dish)", "", 272, 271, "wxsat"},
     {271, "GeoNetCast", 12, "GeoNetCast: weather product files by C-band DVB-S2 (needs a dish and 52 Msps)", "", 273, 272, "wxsat"},
     {290, "GOES GRB", 12, "GOES GRB: ABI / SUVI / GLM rebroadcast (needs a dish, 12 Msps)", "", 292, 291, "sd3"},
-    {291, "GOES GVAR", 12, "GOES GVAR: imager broadcast (retired, recordings)", "", 293, 292, "sd3"},
+    {291, "GOES GVAR", 12, "GOES GVAR: imager broadcast of EWS-G2 (needs a dish)", "", 293, 292, "sd3"},
     {292, "GOES CDA", 12, "GOES CDA: telemetry frames at 1693 MHz (needs a dish)", "", 294, 293, "sd3"},
     {293, "GOES MDL", 12, "GOES MDL: multi-use data link frames (needs a dish)", "", 295, 294, "sd3"},
     {294, "GK-2A UHRIT", 12, "GK-2A UHRIT: xRIT files at X-band (dish, 28 Msps)", "", 296, 295, "sd3"},
@@ -18394,6 +18396,7 @@ static const WebModeRow kRows[] = {
     {909, "PilotAware P3i", 5, "PilotAware P3i aircraft on 869.525 MHz", "", 911, 910, "p3i"},
     {911, "Thuraya", 8, "Thuraya: spot beams, system information, paging, assignments, calls (receive only)", "", 913, 912, "thuraya"},
     {912, "Motorola DTR (900 MHz FHSS)", 20, "DTR 900 MHz hopsets, dwell and hop map", "", 914, 913, "dtr"},
+    {913, "GOES SD", 12, "GOES SD: raw imager data of EWS-G2 on 1676 MHz (needs a dish)", "", 915, 914, "sd3"},
     {910, "MOBITEX", 17, "MOBITEX: packet data frames from base stations (receive only)", "", 912, 911, "mobitexTel"},
     {68, "DJI drones", 5, "DJI drones: OcuSync / Lightbridge-like signals by shape, and DroneID packets decoded", "", 70, 69, "dji"},
     {61, "CubeSat telemetry", 9, "CubeSat telemetry: frames from amateur satellites, named and dumped", "", 63, 62, "cube"},

@@ -59,7 +59,7 @@ uint8_t polyEval(const uint8_t* p, int deg, uint8_t x) {   // p[0] constant term
     return r;
 }
 
-int rsDecodeConv(uint8_t c[255]) {
+int rsDecodeConv(uint8_t c[255], const int* eras, int ne) {
     const Gf& G = gf();
     uint8_t S[32];
     bool any = false;
@@ -72,31 +72,36 @@ int rsDecodeConv(uint8_t c[255]) {
     if (!any) return 0;
     // Berlekamp - Massey
     uint8_t C[33] = {1}, B[33] = {1}, T[33];
-    int L = 0, m = 1;
+    int L = ne, m = 1;
     uint8_t bb = 1;
-    for (int n = 0; n < 32; n++) {
+    for (int k = 0; k < ne; k++) {   // start from the erasure locator
+        const uint8_t X = G.pw(11 * (254 - eras[k]));
+        for (int i = k + 1; i > 0; i--) C[i] ^= G.mul(X, C[i - 1]);
+    }
+    std::memcpy(B, C, sizeof B);
+    for (int n = ne; n < 32; n++) {
         uint8_t d = S[n];
         for (int i = 1; i <= L; i++) d ^= G.mul(C[i], S[n - i]);
         if (!d) { m++; continue; }
         const uint8_t coef = G.div(d, bb);
         std::memcpy(T, C, sizeof T);
         for (int i = 0; i + m <= 32; i++) C[i + m] ^= G.mul(coef, B[i]);
-        if (2 * L <= n) { L = n + 1 - L; std::memcpy(B, T, sizeof B); bb = d; m = 1; }
+        if (2 * L <= n + ne) { L = n + 1 + ne - L; std::memcpy(B, T, sizeof B); bb = d; m = 1; }
         else m++;
     }
-    if (L > 16) return -1;
+    if (L < ne || 2 * L - ne > (ne ? 28 : 32)) return -1;
     // Omega = S * Lambda mod x^32
     uint8_t Om[32] = {};
     for (int i = 0; i < 32; i++)
         for (int k = 0; k <= std::min(i, L); k++) Om[i] ^= G.mul(C[k], S[i - k]);
     int found = 0;
-    int pos[16];
-    uint8_t val[16];
+    int pos[32];
+    uint8_t val[32];
     for (int i = 0; i < 255 && found <= L; i++) {
         const int lx = (11 * (254 - i)) % 255;   // log of X for position i
         const uint8_t xinv = G.pw(-lx);
         if (polyEval(C, L, xinv)) continue;
-        if (found == 16) return -1;
+        if (found == 32) return -1;
         uint8_t dl = 0;   // Lambda'(xinv): odd terms
         for (int k = 1; k <= L; k += 2) dl ^= G.mul(C[k], G.pw(G.log[xinv] * (k - 1)));
         if (!dl) return -1;
@@ -105,8 +110,9 @@ int rsDecodeConv(uint8_t c[255]) {
         pos[found] = i; val[found] = e; found++;
     }
     if (found != L) return -1;
-    for (int k = 0; k < found; k++) c[pos[k]] ^= val[k];
-    return found;
+    int changed = 0;
+    for (int k = 0; k < found; k++) { c[pos[k]] ^= val[k]; changed += val[k] != 0; }
+    return changed;
 }
 
 // --- PN ------------------------------------------------------------------------------------------------------------------------------
@@ -294,12 +300,12 @@ void rsEncode(const uint8_t data[223], uint8_t parity[32], bool dual) {
     for (int j = 0; j < 32; j++) parity[j] = dual ? G.tal[r[j]] : r[j];
 }
 
-int rsDecode(uint8_t cw[255], bool dual) {
-    if (!dual) return rsDecodeConv(cw);
+int rsDecode(uint8_t cw[255], bool dual, const int* erasures, int nErasures) {
+    if (!dual) return rsDecodeConv(cw, erasures, nErasures);
     const Gf& G = gf();
     uint8_t c[255];
     for (int i = 0; i < 255; i++) c[i] = G.tal1[cw[i]];
-    const int e = rsDecodeConv(c);
+    const int e = rsDecodeConv(c, erasures, nErasures);
     if (e > 0) for (int i = 0; i < 255; i++) cw[i] = G.tal[c[i]];
     return e;
 }

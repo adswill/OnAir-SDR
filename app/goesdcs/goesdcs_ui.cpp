@@ -307,14 +307,15 @@ void tuner(App& a, bool& retune) {
     }
     ImGui::TextDisabled("%s", tr("Band"));
     ImGui::SetNextItemWidth(std::min(230 * gUi, ImGui::GetContentRegionAvail().x));
-    const bool down = std::fabs(a.freqMhz - 1679.85) < 0.5, eu = !down && a.freqMhz >= 402.0 && a.freqMhz < 403.0;
-    if (ImGui::BeginCombo("##goesband", down ? tr("Relay downlink 1679.85 MHz") : eu ? tr("Meteosat / Himawari 402.22 MHz") : tr("Uplink 401.85 MHz"))) {
-        if (ImGui::Selectable(tr("Uplink 401.85 MHz"), !down && !eu)) { a.freqMhz = 401.85; retune = true; }
+    const bool down = std::fabs(a.freqMhz - 1679.85) < 0.5, ews = std::fabs(a.freqMhz - 1694.45) < 0.5, eu = !down && !ews && a.freqMhz >= 402.0 && a.freqMhz < 403.0;
+    if (ImGui::BeginCombo("##goesband", down ? tr("Relay downlink 1679.85 MHz") : ews ? tr("EWS-G2 relay 1694.45 MHz") : eu ? tr("Meteosat / Himawari 402.22 MHz") : tr("Uplink 401.85 MHz"))) {
+        if (ImGui::Selectable(tr("Uplink 401.85 MHz"), !down && !ews && !eu)) { a.freqMhz = 401.85; retune = true; }
+        if (ImGui::Selectable(tr("EWS-G2 relay 1694.45 MHz"), ews)) { a.freqMhz = 1694.45; retune = true; }
         if (ImGui::Selectable(tr("Meteosat / Himawari 402.22 MHz"), eu)) { a.freqMhz = 402.22; retune = true; }
         if (ImGui::Selectable(tr("Relay downlink 1679.85 MHz"), down)) { a.freqMhz = 1679.85; retune = true; }
         ImGui::EndCombo();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The satellite retransmits the uplink carriers around 1679.85 MHz: one dish hears a hemisphere of platforms. Tested on simulated signals only."));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s", tr("The satellite retransmits the uplink carriers around 1679.85 MHz: one dish hears a hemisphere of platforms. Tested on simulated signals only."), tr("EWS-G2 (the former GOES-15, over the Indian Ocean) does the same around 1694.45 MHz."));
     ImGui::TextDisabled("%s", tr("Channel plan"));
     const char* plans[4] = {tr("Auto (from the band)"), "GOES", "Meteosat", "Himawari"};
     int sel = S.plan + 1;

@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Elektro-L / Arktika-M GGAK (heliogeophysical) L-band downlink: PCM/PM, 5 ksym/s, 1693 MHz.
-// 224-byte CADU, CCSDS ASM 0x1ACFFC1D, no convolutional code and no Reed-Solomon (the frame is sent twice).
+// 224-byte CADU, CCSDS ASM 0x1ACFFC1D, no convolutional code and no Reed-Solomon (the frame is sent twice). The bits are split-phase
+// coded and phase modulate a carrier that stays partly in the signal. None of this has been checked against a recording here.
 // Format from the public GGAK-Worky notes (SatDump / amateur reverse engineering). Receive only.
 #pragma once
 #include "dect2/common/ring.h"
@@ -73,6 +74,7 @@ public:
     std::string saveResults() const;
     bool loadResults(const std::string& blob);
     void setLogCallback(std::function<void(const std::string&)> cb);
+    void setLogFile(const std::string& path);   // every frame appended as CSV with its time and bytes, for working out the format; "" off
 
 private:
     struct Impl;
@@ -85,7 +87,8 @@ struct GgakGenConfig {
     double snrDb = 20;
     double cfoHz = 0;
     double sroPpm = 0;
-    double rolloff = 0.5;
+    double modIndex = 1.1;           // peak phase deviation in radians: what is left of the carrier is its cosine
+    double driftHzPerS = 0;
     double amplitude = 0.2;
     uint32_t seed = 1;
 };

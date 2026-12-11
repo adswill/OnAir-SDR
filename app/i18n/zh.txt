@@ -6382,6 +6382,14 @@ GOES CDA telemetry	GOES CDA 遥测
 GOES GRB pictures, 1.7 GHz	GOES GRB 图像，1.7 GHz
 GOES GVAR (recordings)	GOES GVAR（录音）
 GOES GVAR on 1685.7 MHz: BPSK 2.11 Msym/s. The GOES-N satellites have been retired, so this mode opens recordings.	GOES GVAR，1685.7 MHz：BPSK 2.11 Msym/s。GOES-N 系列卫星已退役，此模式用于打开录音。
+EWS-G2 (the former GOES-15, over the Indian Ocean) does the same around 1694.45 MHz.	EWS-G2（原 GOES-15，位于印度洋上空）在 1694.45 MHz 附近做同样的转发。
+EWS-G2 relay 1694.45 MHz	EWS-G2 转发 1694.45 MHz
+GOES GVAR on 1685.7 MHz: BPSK 2.11 Msym/s. EWS-G2, the former GOES-15 over the Indian Ocean, still sends it. Needs a dish, an LNA and 6 Msps.	GOES GVAR，1685.7 MHz：BPSK 2.11 Msym/s。位于印度洋上空的 EWS-G2（原 GOES-15）仍在发送。需要抛物面天线、LNA 和 6 Msps。
+GOES GVAR pictures, 1.7 GHz	GOES GVAR 图像，1.7 GHz
+GOES imager sensor data on 1676 MHz: BPSK 2.621 Msym/s, from EWS-G2 (the former GOES-15). Needs a dish, an LNA and 6 Msps. Tested on simulated signals only.	GOES 成像仪原始传感器数据，1676 MHz：BPSK 2.621 Msym/s，来自 EWS-G2（原 GOES-15）。需要抛物面天线、LNA 和 6 Msps。仅用模拟信号测试过。
+GOES sensor data, 1.7 GHz	GOES 传感器数据，1.7 GHz
+Log every frame to a file	将每个帧记录到文件
+elektro_ggak.csv in the data folder: the time and the bytes of every frame, to work out the format from.	数据文件夹中的 elektro_ggak.csv：每个帧的时间和字节，用于推断格式。
 GOES MDL frames	GOES MDL 帧
 GOES-16 / 18 / 19 HRIT and EMWIN (BPSK 927 ksym/s). Point a dish (about 1 m, or a grid antenna) at the satellite with an LNA and a 1.7 GHz filter at the feed; the signal is far below the noise of a plain antenna.	GOES-16 / 18 / 19 HRIT 和 EMWIN（BPSK 927 ksym/s）。将天线锅（约 1 m，或栅格天线）对准卫星，馈源处加 LNA 和 1.7 GHz 滤波器；信号远低于普通天线的噪声。
 GOES-N / O / P LRIT (BPSK 293.883 ksym/s): the older series, now retired or stored; recordings and spare satellites.	GOES-N / O / P LRIT（BPSK 293.883 ksym/s）：较早系列，现已退役或在轨备份；用于录音和备份星。

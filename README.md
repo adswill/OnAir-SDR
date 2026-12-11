@@ -2,7 +2,7 @@
 
 <h1 align="center">OnAir SDR</h1>
 
-<p align="center"><b>Receive TV, radio, aircraft, ships, satellites, two-way radio, pagers, time signals and more: <!-- modecount -->411<!-- /modecount --> modes with one software-defined radio.</b><br>
+<p align="center"><b>Receive TV, radio, aircraft, ships, satellites, two-way radio, pagers, time signals and more: <!-- modecount -->412<!-- /modecount --> modes with one software-defined radio.</b><br>
 Free and open source, for macOS, Windows, Linux and Android.</p>
 
 <p align="center">
@@ -35,7 +35,7 @@ Free and open source, for macOS, Windows, Linux and Android.</p>
 
 OnAir turns a low-cost software-defined radio (a HackRF, an RTL-SDR, an Airspy and many others) into a receiver for most of what is on the air. Plug in an antenna, pick a mode, and watch the spectrum, the sync, the error correction and the decoded data.
 
-- <!-- modecount -->411<!-- /modecount --> modes in 36 groups, from TV and DAB to aircraft, ships, satellites, two-way radio, pagers and sensors.
+- <!-- modecount -->412<!-- /modecount --> modes in 36 groups, from TV and DAB to aircraft, ships, satellites, two-way radio, pagers and sensors.
 - Works with HackRF, RTL-SDR, Airspy, SDRplay, BladeRF, LimeSDR, USRP, Pluto and more, plus network radios, sound cards and Hamlib rigs.
 - Runs on macOS, Windows, Linux and Android. Free and open source (GPL-3.0-or-later).
 - A receiver first. It can also send test signals through a transmit-capable radio into a dummy load (off by default, behind a licence notice; see [Transmit](docs/TRANSMIT.md)).
@@ -79,7 +79,7 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 ## Modes
 
 <!-- MODES:START -->
-411 modes in 36 groups. Open a group to see every mode in it.
+412 modes in 36 groups. Open a group to see every mode in it.
 
 <details><summary><b>TV</b> (20 modes)</summary>
 
@@ -273,7 +273,7 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 
 </details>
 
-<details><summary><b>Weather Sats - High Rate</b> (37 modes)</summary>
+<details><summary><b>Weather Sats - High Rate</b> (38 modes)</summary>
 
 - **HRPT / AHRPT** - HRPT / AHRPT: MetOp AVHRR pictures at 1.7 GHz (needs a dish and a fast radio)
 - **NOAA HRPT** - NOAA HRPT: AVHRR pictures at 1.7 GHz (retired 2025, recordings)
@@ -284,7 +284,7 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 - **HimawariCast** - HimawariCast: Himawari full-disc pictures by C-band DVB-S2 (needs a dish)
 - **GeoNetCast** - GeoNetCast: weather product files by C-band DVB-S2 (needs a dish and 52 Msps)
 - **GOES GRB** - GOES GRB: ABI / SUVI / GLM rebroadcast (needs a dish, 12 Msps)
-- **GOES GVAR** - GOES GVAR: imager broadcast (retired, recordings)
+- **GOES GVAR** - GOES GVAR: imager broadcast of EWS-G2 (needs a dish)
 - **GOES CDA** - GOES CDA: telemetry frames at 1693 MHz (needs a dish)
 - **GOES MDL** - GOES MDL: multi-use data link frames (needs a dish)
 - **GK-2A UHRIT** - GK-2A UHRIT: xRIT files at X-band (dish, 28 Msps)
@@ -312,6 +312,7 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 - **DMSP RTD** - DMSP RTD: satellite direct downlink, needs a dish; recordings
 - **FY-3 AHRPT** - FY-3 AHRPT: Fengyun-3 VIRR / MERSI pictures at 1.7 GHz (needs a dish and a fast radio)
 - **FY-3 MPT** - FY-3 MPT: Fengyun-3 MERSI pictures in X-band (needs a dish, a down-converter and a very fast radio)
+- **GOES SD** - GOES SD: raw imager data of EWS-G2 on 1676 MHz (needs a dish)
 
 </details>
 

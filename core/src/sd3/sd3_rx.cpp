@@ -1,14 +1,17 @@
 // See sd3_rx.h. Link parameters from SatDump (GPL-3.0, Copyright Aang23 and contributors); code written for OnAir.
 #include "dect2/common/incognito.h"
 #include "dect2/sd3/sd3_rx.h"
+#include "dect2/sd3/sd3_goessd.h"
 #include "dect2/sd3/sd3_proto.h"
 #include "sd3_demod.h"
 #include "dect2/dvbs/dvbs_rx.h"
 #include "dect2/dvbs/dvbs_tel.h"
 #include "dect2/hrpt/hrpt_proto.h"
 #include "dect2/meteor/meteor_proto.h"
+#include "dect2/satweak/satweak_soft.h"
 #include "dect2/wxsat/wxsat_proto.h"
 #include <atomic>
+#include <deque>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -221,6 +224,21 @@ struct Sd3Receiver::Impl {
     bool imgDirty[2] = {false, false};
     uint64_t imgId = 0;
     std::vector<uint16_t> visPx, ir0, ir1, ir2, ir3;
+    // GVAR from soft values: every block is found by its 10032 bit synchronisation code (satweak_soft.h)
+    satweak::SoftStream gSoft;
+    satweak::SoftSync gSync;
+    std::vector<satweak::SoftSync::Hit> gHits;
+    std::deque<satweak::SoftSync::Hit> gPending;
+    int64_t gLastHit = -1, gScan = 0;
+    int gLastId = -1;
+    float gWords[13] = {};
+    satweak::CounterTracker gCounter;
+    satweak::SoftPlane gIr[4], gVis;
+    satweak::Reducer gIrRed[4], gVisRed;
+    std::vector<uint8_t> gMask;                       // per bit of a block: the scrambler, and the code's inversion (NRZ-S)
+    bool sensor = false;                              // GOES sensor data (sd3_goessd.h)
+    GoesSdDecoder sdDec;
+    uint64_t sdScans = 0;
     double lastGood = 0, lastAcq = 0, tStart = 0, statStart = 0;
     int64_t nIn = 0, nextPub = 0;
     float levelAcc = 0;
@@ -239,6 +257,7 @@ struct Sd3Receiver::Impl {
     void initImages() {
         im[0].reset(); im[1].reset();
         if (P == kSd3Gvar) { im[0] = mk(kGvarIrWidth, 1, "Imager visible (reduced)"); im[1] = mk(kGvarIrWidth / 2, 4, "Imager infrared"); }
+        if (P == kSd3GoesSd) { im[0] = mk(kSdIrWidth, 1, "Imager visible (reduced)"); im[1] = mk(kSdIrWidth / 2, 4, "Imager infrared"); }
         grbImg.clear(); grbName.clear(); grbTouched.clear();
         tel.lines = 0;
     }
@@ -269,8 +288,17 @@ struct Sd3Receiver::Impl {
         auto frameCb = [this](const uint8_t* f) { onFrame(f); };
         for (auto& d : def) { d.onFrame = frameCb; d.configure(link.sync, 32, link.frameBits, 3, 9); d.hits = 0; }
         defUse = -1;
-        if (mdl) for (auto& d : def) d.configure(0x0BEBCC80u, 32, 464 * 8, 3, 9);
-        if (gvar) { def[0].configure(kGvarSync, 64, kGvarBytes * 8, 6, 14, false); }
+        // MDL frames carry no check of their own and a 32 bit word within three errors turns up in noise several times a second: a frame
+        // counts only when the next sync word follows it where it should
+        if (mdl) for (auto& d : def) { d.configure(0x0BEBCC80u, 32, 464 * 8, 3, 5); d.setConfirm(true); }
+        if (gvar) { def[0].configure(kGvarSync, 64, kGvarBytes * 8, 6, 14, false); gvarSoftSetup(); }
+        sensor = P == kSd3GoesSd;
+        if (sensor) {
+            sdDec.reset();
+            sdDec.onLine = [this](int ch, int row, const uint8_t* px) { if (ch == 0) setLineChan(0, row, 0, px); else setLineChan(1, row, ch - 1, px); };
+            sdDec.onNewImage = [this]() { initImages(); };
+            sdDec.onScan = [this](const uint8_t* f, int n) { logFrame(f, (size_t)n, true); };
+        }
         if (geoscan) def[0].configure(0x930B51DEu, 32, (kGeoscanData + 4) * 8, 4, 8, true);
         burstLink = geoscan || P == kSd3Erminaz;
         if (burstLink) { burst.onFrame = frameCb; burst.configure(link.sync, link.frameBits, 4); }
@@ -376,6 +404,8 @@ struct Sd3Receiver::Impl {
     void markGood() { lastGood = nowSec(); tel.frameLock = true; }
 
     void onFrame(const uint8_t* f) {
+        // GVAR: the 64 bit search is only the fallback for a signal in which the long synchronisation code is not found
+        if (gvar && (!gPending.empty() || (gLastHit >= 0 && gSoft.end() - gLastHit < 4 * (int64_t)(kGvarBytes * 8)))) return;
         tel.asmHits++;
         if (gvar) { gvarFrame(f); return; }
         if (mdl) { std::vector<uint8_t> v(f, f + 464); for (auto& b : v) b ^= 0xFF; tel.blocksOk++; logFrame(v.data(), v.size(), true); markGood(); return; }
@@ -429,12 +459,129 @@ struct Sd3Receiver::Impl {
         }
     }
 
+    void gvarSoftSetup() {
+        if (gMask.empty()) {
+            std::vector<uint8_t> z((size_t)kGvarBytes, 0);
+            gvarScramble(z.data());
+            gMask.resize((size_t)kGvarBytes * 8);
+            for (size_t i = 0; i < gMask.size(); i++) gMask[i] = (uint8_t)((z[i >> 3] >> (7 - (i & 7)) & 1) ^ 1);
+            gSync.configure(satweak::differentialPattern(gvarPreambleBits(), true));
+        }
+        gSoft.clear(); gSync.reset(); gPending.clear();
+        gLastHit = -1; gScan = 0; gLastId = -1;
+        for (float& v : gWords) v = 0;
+        gCounter.configure(11, kGvarLines + 1);
+        gvarSoftPlanesReset();
+    }
+    void gvarSoftPlanesReset() {
+        for (auto& q : gIr) q.reset();
+        for (auto& q : gIrRed) q.configure(2, 2);
+        gVis.reset();
+        gVisRed.configure(4, 4);
+    }
+
+    void gvarProcess() {
+        gHits.clear();
+        gSync.scan(gSoft, gHits);
+        for (const auto& h : gHits) { tel.asmHits++; gPending.push_back(h); }
+        const int64_t lead = kGvarPreambleBits - 64, full = (int64_t)kGvarBytes * 8;
+        while (!gPending.empty()) {
+            // Blocks are scrambled with the register the long code comes from, so their fill can match half of it, and before the first
+            // real code nothing tells how a real one scores. Each hit therefore waits a block's length and gives way to a far stronger one.
+            const auto& first = gPending.front();
+            if (gSoft.end() < first.at + full) break;
+            bool outdone = false;
+            for (const auto& o : gPending) outdone = outdone || (o.at - first.at < full && 0.72f * o.score > first.score);
+            if (outdone) { gPending.pop_front(); continue; }
+            const int64_t start = first.at + lead;
+            int64_t n = full;
+            if (gPending.size() > 1) n = std::min(n, gPending[1].at - start);    // blocks differ in length: the next code ends this one
+            if (gSoft.end() < start + n) break;
+            const auto h = gPending.front();
+            gPending.pop_front();
+            if (h.at >= gSoft.begin() && n > 2000) gvarSoftBlock(h, (size_t)n);
+        }
+        const int64_t keep = gPending.empty() ? gSoft.end() - 65536 : std::min(gPending.front().at, gSoft.end() - 65536);
+        gSoft.trim(keep - 8);
+    }
+
+    void gvarSoftBlock(const satweak::SoftSync::Hit& h, size_t n) {
+        const float* sym = gSoft.at(h.at + kGvarPreambleBits - 64);
+        const float scale = h.scale();
+        std::vector<uint8_t> f((size_t)kGvarBytes, 0);
+        for (size_t i = 0; i < n; i++)
+            if (((sym[i] < 0) != (sym[(ptrdiff_t)i - 1] < 0)) != (gMask[i] != 0)) f[i >> 3] |= (uint8_t)(0x80 >> (i & 7));
+        // the header is sent three times: the soft values of the three are added before anything is decided
+        for (int i = 0; i < 240; i++) {
+            float v = 0;
+            for (int c = 0; c < 3; c++) {
+                const size_t b = 64 + (size_t)(c * 240 + i);
+                if (b < n) v += satweak::diffBit(sym + b, scale, gMask[b] != 0);
+            }
+            for (int c = 0; c < 3; c++) {
+                const size_t b = 64 + (size_t)(c * 240 + i);
+                if (v > 0) f[b >> 3] |= (uint8_t)(0x80 >> (b & 7)); else f[b >> 3] &= (uint8_t)~(0x80 >> (b & 7));
+            }
+        }
+        const GvarBlock blk = gvarHeader(f.data());
+        int id = blk.id;
+        const bool close = gLastHit >= 0 && h.at - gLastHit < 2 * (int64_t)(kGvarBytes * 8);
+        if (!blk.crcOk && close && gLastId >= 0 && gLastId < 11) id = gLastId + 1;   // blocks 0 - 11 come in order; after 11 anything may
+        gLastHit = h.at;
+        if (id < 0 || id > 11) { tel.blocksBad++; gLastId = -1; return; }
+        if (id < gLastId || gLastId < 0) gScan++;
+        gLastId = id;
+        tel.blocksOk++;
+        markGood();
+        logFrame(f.data(), 64, blk.crcOk);
+        if (id < 1 || id > 10) return;
+
+        // the scan line counter and the length of an infrared line, read from every picture block together
+        const size_t doc = 98 * 8;
+        auto bit = [&](size_t b) { return b < n ? satweak::diffBit(sym + b, scale, gMask[b] != 0) : 0.f; };
+        float c[11];
+        c[0] = bit(doc + 59);
+        for (int i = 0; i < 10; i++) c[i + 1] = bit(doc + 60 + (size_t)i);
+        const int counter = gCounter.update(gScan, c);
+        if (counter > kGvarLines) return;
+        int words = 0;
+        for (int i = 0; i < 13; i++) {
+            gWords[i] = 0.8f * gWords[i] + bit(i < 3 ? doc + 117 + (size_t)i : doc + 120 + (size_t)(i - 3));
+            words = words << 1 | (gWords[i] > 0);
+        }
+        if (words > 6565 || words < kGvarIrWidth) words = 6530;
+
+        std::vector<uint8_t> half;
+        if (id <= 2) {
+            std::vector<uint8_t> prevRow;
+            for (int k = 0; k < 4; k++) {
+                const int ch = (id - 1) * 2 + k / 2;
+                satweak::SoftRow r;
+                const int width = k == 3 ? 5206 - 60 : kGvarIrWidth;   // the last channel's line is shorter
+                satweak::fillRow(r, sym, n, gMask.data(), doc + (size_t)(16 + words * k) * 10, 10, width, 8, scale);
+                for (auto& o : gIr[ch].push(counter * 2 + k % 2, std::move(r))) {
+                    o.pix.resize((size_t)kGvarIrWidth, o.pix.empty() ? 0 : o.pix.back());
+                    const int row = gIrRed[ch].push(o.y, o.pix, half);
+                    setLineChan(1, row, ch, half.data());
+                }
+            }
+        } else {
+            satweak::SoftRow r;
+            satweak::fillRow(r, sym, n, gMask.data(), 116 * 8 + 6 + 10, 10, kGvarVisWidth, 6, scale);
+            for (auto& o : gVis.push(counter * 8 + id - 3, std::move(r))) {
+                const int row = gVisRed.push(o.y, o.pix, half);
+                setLineChan(0, row, 0, half.data());
+            }
+        }
+    }
+
     void handleSym(float I, float Q) {
         const float sc = 60.f;
         const int8_t si = sat8(I * sc), sq = sat8(Q * sc);
         const int mod = link.mod;
         if (spino) { spinoDef[0].push(si > 0); spinoDef[1].push(si <= 0); return; }
-        if (gvar) { int b = si > 0; const int d = (b ^ nrzPrev) ^ 1; nrzPrev = b; def[0].push(d); return; }
+        if (gvar) { gSoft.push(I); int b = si > 0; const int d = (b ^ nrzPrev) ^ 1; nrzPrev = b; def[0].push(d); return; }
+        if (sensor) { sdDec.push(I); return; }
         if (burstLink) { burst.push(si > 0); return; }
         if (mdl || simpleQpsk) { qpskSimple(si > 0, sq > 0); return; }
         if (link.conv) { convSym(si, sq); return; }
@@ -555,6 +702,11 @@ struct Sd3Receiver::Impl {
         if (rate <= 0) return;
         if (s2) { if (dvb) dvb->feed(x, n); }
         else dem.feed(x, n, [this](float I, float Q) { handleSym(I, Q); });
+        if (gvar) gvarProcess();
+        if (sensor) {
+            tel.blocksOk = sdDec.frames();
+            if (sdDec.locked()) markGood();
+        }
         nIn += (int64_t)n;
         for (size_t i = 0; i < n; i += std::max<size_t>(1, n / 64)) levelAcc += x[i].real() * x[i].real() + x[i].imag() * x[i].imag(), levelN++;
     }
@@ -648,7 +800,7 @@ void Sd3Receiver::feed(const cf32* x, size_t n) {
         I.tel.asmHits = 0; I.tel.blocksOk = I.tel.blocksBad = 0; I.tel.packets = 0; I.tel.files = 0; I.tel.rsCorrected = 0;
         I.tel.frames.clear();
     }
-    if (I.clearReq.exchange(false)) I.initImages();
+    if (I.clearReq.exchange(false)) { I.initImages(); if (I.gvar) I.gvarSoftPlanesReset(); if (I.sensor) I.sdDec.resetPicture(); }
     I.process(x, n);
     I.publish(false);
 }
@@ -682,7 +834,7 @@ ModeTuning sd3Tuning(int p) {
     t.sampleRate = i.sampleRate; t.basebandHz = 0;
     t.bandwidthMhz = (l.sym / 1e6) * 1.5 + 0.02;
     t.minSampleRate = i.minRate;
-    t.tuneOffsetHz = (p >= kSd3Geoscan) ? 50000 : 0;
+    t.tuneOffsetHz = (p >= kSd3Geoscan && p <= kSd3Erminaz) ? 50000 : 0;
     t.carrierAtCentre = l.mod == kSd3Pm;
     return t;
 }

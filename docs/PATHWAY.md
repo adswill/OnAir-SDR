@@ -2942,3 +2942,9 @@ Written anew with tests: CJK sort order, preferences text, font loading, mode ac
 - The receiver was rewritten to QSSTV 9.5.8's format (12 kHz geometry, DRM-style pilots, FAC, MLC, MOT, Reed-Solomon files); the old format was made up.
 - Checked on audio made by QSSTV's own transmitter (tests/hfdig/data/hamdrm, remade with tools/hamdrm-ref). No off-air EasyPal recording tried.
 - The test transmitter writes the same format but has not been checked against another receiver; transmit is a later job.
+## 2026-12-08: weak-signal satellite reception (feat52-satweak)
+- FY-2 S-VISSR and GOES GVAR: long-code frame search and soft pixel estimates; GOES sensor data (1676 MHz) and an EWS-G2 DCS preset added.
+- MetOp and FY-3 AHRPT were decoded at rate 1/2; both are rate 3/4. Test signals had the same fault. Unconfirmed on a real pass.
+- Elektro-L GGAK demodulator did not match the modulation; replaced. Frame format not worked out.
+- Not done: Elektro-L DCP, FY-2 LRIT and raw data. S-band unchanged: the modes already cover what a beginners' guide lists. Figures: docs/SAT-WEAK-5.2.md. Wants recordings.
+

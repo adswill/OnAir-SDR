@@ -11,6 +11,7 @@
 #include "dect2/fygeo/fygeo_proto.h"
 #include "dect2/fygeo/fygeo_tel.h"
 #include "dect2/results/results_io.h"
+#include "dect2/satweak/satweak_soft.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -155,16 +156,17 @@ struct FygeoReceiver::Impl {
     double levelAcc = 0;
     int64_t levelN = 0;
     std::deque<cf32> constel;
-    // bits
-    float prevRe = 0;
-    bool havePrev = false;
-    std::vector<uint8_t> hist = std::vector<uint8_t>(fygeo::kSvissrPreamble, 0);
-    size_t histPos = 0;
-    uint64_t pn = 0, rawSh = 0;
-    int pnCount = 0;
-    bool collecting = false;
-    int collected = 0;
-    std::vector<uint8_t> frame = std::vector<uint8_t>((size_t)fygeo::kSvissrFrameBytes + 8, 0);
+    // the symbols, the 10000 bit preamble found in them by correlation, and the picture rows put together from soft values
+    satweak::SoftStream soft;
+    satweak::SoftSync svSync;
+    std::vector<satweak::SoftSync::Hit> hits;
+    std::deque<satweak::SoftSync::Hit> pending;     // preambles whose frame has not arrived whole yet
+    int64_t lastHit = -1, frameNo = 0;
+    double framePeriod = fygeo::kSvissrPreamble + fygeo::kSvissrFrameBits;
+    satweak::CounterTracker counter;
+    satweak::SoftPlane planeIr[4], planeVis;
+    satweak::Reducer visRed;
+    std::vector<uint8_t> maskBits;                  // the scrambler, one element per bit of a frame
     std::vector<uint8_t> preamble;
     uint64_t svOk = 0, svBad = 0, svSyncs = 0, svRej = 0, lastOk = 0, svUsable = 0;
     double berPre = -1, berData = -1;
@@ -182,6 +184,13 @@ struct FygeoReceiver::Impl {
         asmb.onLog = [this](const std::string& s) { addLog(s, false); };
         asmb.onFile = [this](const std::vector<uint8_t>& f, int vc, int ap) { onFile(f, vc, ap); };
         preamble = fygeo::svissrPreambleBits();
+        std::vector<uint8_t> m((size_t)fygeo::kSvissrFrameBytes, 0);
+        fygeo::svissrDescramble(m.data());          // a frame of zeros becomes the mask
+        maskBits.resize((size_t)fygeo::kSvissrFrameBits);
+        for (size_t i = 0; i < maskBits.size(); i++) maskBits[i] = (uint8_t)(m[i >> 3] >> (7 - (i & 7)) & 1);
+        svSync.configure(satweak::differentialPattern(preamble, false));
+        counter.configure(12, fygeo::kSvissrMaxLines);
+        visRed.configure(2, 2);
     }
 
     // ------------------------------------------------------------ logging
@@ -391,7 +400,7 @@ struct FygeoReceiver::Impl {
             { std::lock_guard<std::mutex> lk(mu); if (inbox.empty()) return; d = std::move(inbox.front()); inbox.pop_front(); }
             if (link.load() == kFy2Svissr) {
                 size_t n = 0;
-                for (size_t o = 0; o + fygeo::kSvissrFrameBytes <= d.size(); o += fygeo::kSvissrFrameBytes, n++) svFrame(d.data() + o, true);
+                for (size_t o = 0; o + fygeo::kSvissrFrameBytes <= d.size(); o += fygeo::kSvissrFrameBytes, n++) svFrame(d.data() + o);
                 char b[96]; snprintf(b, sizeof b, "S-VISSR: file with %zu frames", n);
                 addLog(b, true);
             } else {
@@ -414,9 +423,18 @@ struct FygeoReceiver::Impl {
     void setRot() { const double w = -2 * kPi * (appliedOffset + cfo) / rate; rot = std::complex<double>(std::cos(w), std::sin(w)); }
     void resetCarrier() { cPhase = 0; cFreq = 0; lockM = 0; double a, b; loopGains(0.01, 0.707, a, b); cAlpha = a; cBeta = b; }
     void resetBits() {
-        havePrev = false; prevRe = 0;
-        std::fill(hist.begin(), hist.end(), 0); histPos = 0;
-        pn = 0; rawSh = 0; pnCount = 0; collecting = false; collected = 0; bitsLocked = 0;
+        soft.clear();
+        svSync.reset();
+        pending.clear();
+        lastHit = -1;
+        framePeriod = fygeo::kSvissrPreamble + fygeo::kSvissrFrameBits;
+        counter.reset();
+        resetPlanes();
+    }
+    void resetPlanes() {
+        for (auto& q : planeIr) q.reset();
+        planeVis.reset();
+        visRed.reset();
     }
     void svSetup(double r) {
         rate = r;
@@ -512,65 +530,120 @@ struct FygeoReceiver::Impl {
         if (constel.size() > 512) constel.pop_front();
         if (!acq) {
             sinceAcq++;
-            if (sinceAcq == 20000) { double a, b; loopGains(0.004, 0.707, a, b); cAlpha = a; cBeta = b; }
+            if (sinceAcq == 20000) { double a, b; loopGains(0.002, 0.707, a, b); cAlpha = a; cBeta = b; }
             if (sinceAcq > 30000) {
-                const bool l = lockM > 0.15f;
+                const bool synced = lastHit >= 0 && soft.end() - lastHit < (int64_t)(2.5 * framePeriod);
+                const bool l = lockM > 0.08f || synced;
                 if (l != carrierLock) {
                     carrierLock = l;
                     if (l && !carrierReported) { carrierReported = true; char b[96]; snprintf(b, sizeof b, "S-VISSR: carrier locked, offset %.1f kHz", carrierHz() / 1000); addLog(b, true); }
                 }
-                lowLock = lockM < 0.05f ? lowLock + 1 : 0;
-                if (lowLock > 150000) { acq = true; carrierLock = false; lowLock = 0; resetBits(); }
+                lowLock = lockM < 0.03f && !synced ? lowLock + 1 : 0;
+                if (lowLock > 600000) { acq = true; carrierLock = false; lowLock = 0; resetBits(); }
                 // never found a frame behind this line: try another (a DC spike or a symbol rate line)
-                if (!carrierLock && svSyncs == okAtAcq && sinceAcq > 600000) { rejected.push_back(cfo); acq = true; resetBits(); }
+                if (!acq && svSyncs == okAtAcq && sinceAcq > 1800000) { rejected.push_back(cfo); acq = true; carrierLock = false; resetBits(); }
             }
         }
-        // NRZ-M: a bit is 1 when the level changed
-        if (acq || sinceAcq < 3000) bitsLocked = 0; else bitsLocked++;
-        if (havePrev) svBit((uint8_t)((re >= 0) != (prevRe >= 0)));
-        prevRe = re;
-        havePrev = true;
+        if (!acq) soft.push(re);
     }
 
-    // one decoded bit: the PN sequence follower (a free running copy of the preamble's generator that joins the stream when the stream stops
-    // agreeing with it), the sync window, and the 354848 bits of a frame behind it
-    void svBit(uint8_t bit) {
-        hist[histPos] = bit;
-        histPos = histPos + 1 == hist.size() ? 0 : histPos + 1;
-        rawSh = rawSh << 1 | bit;
-        const uint8_t pb = (uint8_t)(((pn >> 14) ^ (pn >> 13)) & 1);
-        pn = pn << 1 | pb;
-        if (bit == pb) { if (pnCount < 25000) pnCount += 5; }
-        else { pnCount -= 6; if (pnCount <= 0) { pnCount = 5; pn = rawSh; } }   // a follower in step stays in step up to a channel bit error ratio of 45 %; noise alone (50 %) loses it
-        if (collecting) {
-            frame[(size_t)(collected >> 3)] = (uint8_t)((frame[(size_t)(collected >> 3)] << 1) | bit);
-            if (++collected == fygeo::kSvissrFrameBits) { collecting = false; collected = 0; svFrame(frame.data(), false); }
-            return;
+    // preambles in what has arrived, then every frame that is whole
+    void svProcess() {
+        hits.clear();
+        svSync.scan(soft, hits);
+        for (const auto& h : hits) { svSyncs++; pending.push_back(h); }
+        const int64_t need = fygeo::kSvissrPreamble + fygeo::kSvissrFrameBits;
+        while (!pending.empty() && soft.end() >= pending.front().at + need) {
+            const auto h = pending.front();
+            pending.pop_front();
+            if (h.at >= soft.begin()) svSoftFrame(h);
         }
-        if (pn != fygeo::kSvissrMarker || pnCount <= 4000) return;
-        // a candidate: compare the 10000 bits behind it with the known preamble
-        // (only the bits since the carrier loop had settled count: a frame that starts while it was still pulling in must not count its first bits)
-        const size_t nb = std::min<size_t>(hist.size(), (size_t)std::max<int64_t>(0, bitsLocked));
-        if (nb < 1000) { pnCount = 0; return; }
+        const int64_t keep = pending.empty() ? soft.end() - 65536 : std::min(pending.front().at, soft.end() - 65536);
+        soft.trim(keep - 8);
+    }
+
+    // one frame from the air: the bytes as the hard decisions give them, and the pictures from the soft values
+    void svSoftFrame(const satweak::SoftSync::Hit& h) {
+        const float* pre = soft.at(h.at);
         size_t mism = 0;
-        for (size_t i = hist.size() - nb; i < hist.size(); i++) mism += hist[(histPos + i) % hist.size()] != preamble[i];
-        const double ber = (double)mism / (double)nb;
-        pnCount = 0;
-        svSyncs++;
-        if (ber > 0.42) { svRej++; svBad++; return; }
+        for (int i = 1; i < fygeo::kSvissrPreamble; i++) mism += (uint8_t)((pre[i] < 0) != (pre[i - 1] < 0)) != preamble[(size_t)i];
+        const double ber = (double)mism / (fygeo::kSvissrPreamble - 1);
+        if (ber > 0.46) { svRej++; svBad++; return; }
         berPre = berPre < 0 ? ber : 0.7 * berPre + 0.3 * ber;
         lastPreBer = ber;
-        collecting = true; collected = 0;
-        memset(frame.data(), 0, frame.size());
         if (!svLockReported) { svLockReported = true; addLog("S-VISSR: frame sync found", true); }
+
+        const float* sym = pre + fygeo::kSvissrPreamble;
+        uint8_t f[fygeo::kSvissrFrameBytes] = {};
+        for (int i = 0; i < fygeo::kSvissrFrameBits; i++)
+            if ((sym[i] < 0) != (sym[i - 1] < 0)) f[i >> 3] |= (uint8_t)(0x80 >> (i & 7));
+        fygeo::svissrDescramble(f);
+        std::function<void(const uint8_t*)> cb;
+        { std::lock_guard<std::mutex> lk(mu); cb = frameCb; }
+        if (cb) cb(f);
+        int tot = 0;
+        const int se = fygeo::svissrSpareErrors(f, &tot);
+        const double dber = (double)se / std::max(1, tot);
+        berData = berData < 0 ? dber : 0.8 * berData + 0.2 * dber;
+
+        // which frame this is, then its line counter (one a frame, 12 bits, read together with the frames before it)
+        if (lastHit >= 0) {
+            const double d = (double)(h.at - lastHit);
+            const int64_t k = std::max<int64_t>(1, std::llround(d / framePeriod));
+            if (k == 1 && d < 1.3 * (fygeo::kSvissrPreamble + fygeo::kSvissrFrameBits)) framePeriod = d;
+            frameNo += k;
+        } else {
+            frameNo++;
+        }
+        lastHit = h.at;
+        const float scale = h.scale();
+        float llr[12];
+        for (int i = 0; i < 12; i++) {
+            const size_t bit = 67 * 8 + 4 + (size_t)i;
+            llr[i] = satweak::diffBit(sym + bit, scale, maskBits[bit] != 0);
+        }
+        int c = counter.update(frameNo, llr);
+        if (c >= fygeo::kSvissrMaxLines) { svBad++; return; }
+        svOk++;
+        if (ber < 0.02) svUsable++;
+        svLine = c;
+
+        svPlace(c);
+        const auto lay = fygeo::svissrLayout();
+        for (int k = 0; k < 4; k++) {
+            satweak::SoftRow r;
+            satweak::fillRow(r, sym, fygeo::kSvissrFrameBits, maskBits.data(), lay.irBit[k], (size_t)lay.irStride[k], fygeo::kSvissrIrWidth, 8, scale, true);
+            for (auto& o : planeIr[k].push(c, std::move(r))) svPutRow(k, o.y, o.pix);
+        }
+        std::vector<uint8_t> half;
+        for (int v = 0; v < 4; v++) {
+            satweak::SoftRow r;
+            satweak::fillRow(r, sym, fygeo::kSvissrFrameBits, maskBits.data(), lay.visBit[v], 6, fygeo::kSvissrVisWidth, 6, scale);
+            for (auto& o : planeVis.push(4 * c + v, std::move(r))) {
+                const int row = visRed.push(o.y, o.pix, half);
+                svPutRow(4, row, half);
+            }
+        }
+    }
+    void svPutRow(int k, int y, const std::vector<uint8_t>& px) {
+        auto& p = cur.p[k];
+        if (!p) return;
+        std::lock_guard<std::mutex> lk(p->mu);
+        if (y < 0 || y >= p->h || (int)px.size() < p->w) return;
+        memcpy(p->pix.data() + (size_t)y * p->w, px.data(), (size_t)p->w);
+        if (!p->rowDone[(size_t)y]) { p->rowDone[(size_t)y] = 1; p->rowsDone++; }
+        p->version++;
+    }
+    void svPlace(int c) {
+        const double now = (double)nIn / std::max(1.0, rate);
+        if (!cur.p[0] || (cur.lastLine >= 0 && c + 100 < cur.lastLine) || (lastFrameSec >= 0 && now - lastFrameSec > 300 && c < cur.lastLine)) startImage(now);
+        lastFrameSec = now;
+        cur.lastLine = c;
     }
     double lastPreBer = 0;
-    int64_t bitsLocked = 0;           // decoded bits since the carrier loop settled
 
-    void svFrame(const uint8_t* rx, bool descrambled) {
-        uint8_t f[fygeo::kSvissrFrameBytes];
-        memcpy(f, rx, sizeof f);
-        if (!descrambled) fygeo::svissrDescramble(f);
+    // a frame from a .svissr file: already descrambled, no soft values
+    void svFrame(const uint8_t* f) {
         std::function<void(const uint8_t*)> cb;
         { std::lock_guard<std::mutex> lk(mu); cb = frameCb; }
         if (cb) cb(f);
@@ -579,18 +652,15 @@ struct FygeoReceiver::Impl {
         const int se = fygeo::svissrSpareErrors(f, &tot);
         const double dber = (double)se / std::max(1, tot);
         berData = berData < 0 ? dber : 0.8 * berData + 0.2 * dber;
-        if (c >= fygeo::kSvissrMaxLines || (descrambled ? false : lastPreBer > 0.42)) { svBad++; return; }
+        if (c >= fygeo::kSvissrMaxLines) { svBad++; return; }
         svOk++;
-        if (descrambled || lastPreBer < 0.02) svUsable++;
+        svUsable++;
         svLine = c;
-        if (descrambled || lastPreBer < 0.25) svLine2(f, c);   // above that the line counter is noise and the picture would get lines at random places
+        svLine2(f, c);
     }
 
     void svLine2(const uint8_t* f, int c) {
-        const double now = (double)nIn / std::max(1.0, rate);
-        if (!cur.p[0] || (cur.lastLine >= 0 && c + 100 < cur.lastLine) || (lastFrameSec >= 0 && now - lastFrameSec > 300 && c < cur.lastLine)) startImage(now);
-        lastFrameSec = now;
-        cur.lastLine = c;
+        svPlace(c);
         static thread_local std::vector<uint8_t> ir[4], vis;
         for (auto& v : ir) v.resize(fygeo::kSvissrIrWidth);
         vis.resize((size_t)4 * fygeo::kSvissrVisWidth);
@@ -641,6 +711,7 @@ struct FygeoReceiver::Impl {
             cur.p[k]->hdr.compression = 0;
         }
         cur.lastLine = -1;
+        resetPlanes();
         addLog("S-VISSR: a new picture starts", true);
     }
 
@@ -690,6 +761,7 @@ struct FygeoReceiver::Impl {
             if (acq) acquire(o * (1.f / std::sqrt(std::max(1e-12f, agc))));
         }
         timing();
+        svProcess();
     }
 
     // ------------------------------------------------------------ reporting
@@ -703,8 +775,8 @@ struct FygeoReceiver::Impl {
         if (t.state == 0)
             return "No carrier yet. Point a dish (about 1 m or more) at the satellite, check the LNA / filter power and the 1.7 GHz band, and tune to the link's frequency.";
         if (l == kFy2Svissr) {
-            if (t.state == 1) return "Carrier found but no frame sync: the signal is too weak (Es/N0 below about 3 dB) or this is not S-VISSR (660 ksym/s BPSK). Dish too small or mispointed?";
-            if (t.svPreambleBer > 0.12) return "Frames are found but the bit error ratio is high (the pictures will be noisy): more dish gain, a better LNA or a re-pointed dish would help.";
+            if (t.state == 1) return "Carrier found but no frame sync: the signal is too weak (Es/N0 below about -5 dB) or this is not S-VISSR (660 ksym/s BPSK). Dish too small or mispointed?";
+            if (t.svPreambleBer > 0.12) return "Frames are found but many bits arrive wrong, so the pictures are noisy or soft: more dish gain, a better LNA or a re-pointed dish would help.";
             return "";
         }
         if (t.state == 1) return "Carrier found but no DVB-S2 frames: wrong symbol rate for this link (try another FengYun-4 entry) or the signal is too weak.";
@@ -725,7 +797,7 @@ struct FygeoReceiver::Impl {
         bool rateOk = true;
         if (l == kFy2Svissr) {
             const bool decoding = svOk > 0 && collectedRecent();
-            t.state = decoding ? 3 : (collecting || svSyncs > svRej) ? 2 : carrierLock ? 1 : 0;
+            t.state = decoding ? 3 : (!pending.empty() || svSyncs > svRej) ? 2 : carrierLock ? 1 : 0;
             t.cfoHz = carrierHz();
             const float a2 = std::max(1e-9f, meanRe2 - meanIm2);
             t.snrDb = (float)(10 * std::log10(std::max(1e-6f, a2 / (2 * std::max(1e-9f, meanIm2)))));
@@ -801,7 +873,7 @@ struct FygeoReceiver::Impl {
     void feed(const cf32* x, size_t n) {
         if (rateSet <= 0 || n == 0) return;
         if (resetReq.exchange(false)) doReset();
-        if (clearCur.exchange(false)) cur = SvImage();
+        if (clearCur.exchange(false)) { cur = SvImage(); resetPlanes(); }
         drainInbox();
         const int l = link.load();
         if (l == kFy2Svissr) svFeed(x, n);

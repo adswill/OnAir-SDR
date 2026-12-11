@@ -3,6 +3,7 @@
 
 // HRPT / AHRPT receiver (see hrpt_rx.h). The demodulator follows the Meteor LRPT one; the code layers are meteor_proto.h's.
 #include "dect2/common/bits.h"
+#include "dect2/satweak/satweak_fec.h"
 #include "dect2/hrpt/hrpt_rx.h"
 #include "dect2/results/results_io.h"
 #include "dect2/hrpt/hrpt_tel.h"
@@ -13,6 +14,7 @@
 #include <atomic>
 #include <cmath>
 #include <complex>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <mutex>
@@ -152,6 +154,10 @@ struct HrptReceiver::Impl {
     bool searchLock = false;
     int xt = -1;
     hrpt::Viterbi vit;
+    hrpt::Depuncture34 depunct;          // MetOp
+    int pairPhase = 0;                   // MetOp: which symbol of two comes next (0: the first, rails as sent)
+    satweak::CaduRetry retry{0.5};         // second chance for failed frames: passes earned a frame
+    int64_t vitBits = 0;                 // decoder output bits since its reset
     uint32_t sr = 0;
     int64_t bitCount = 0;
     bool inFrame = false, inv = false, frameLock = false;
@@ -504,16 +510,83 @@ struct HrptReceiver::Impl {
             if (searchLock) { searchLock = false; frameLock = false; resetSearch(); tel.rotation = -1; say("no sync word: searching the ambiguity again"); }
         }
         if (searchLock) {
-            int oa, ob;
-            xform(xt, a, b, oa, ob);
-            vitPush(oa, ob);
+            lockedPair(a, b);
             return;
         }
         pairs.push_back(a); pairs.push_back(b);
         const int64_t i = pairN++;
         const int64_t need = 8192 * 2 + 64;
         if ((int64_t)pairs.size() / 2 > 2 * need) pairs.erase(pairs.begin(), pairs.begin() + (std::ptrdiff_t)(pairs.size() - (size_t)need * 2));
-        ambiguityStep(a, b, i);
+        if (var != 1) ambiguityStep(a, b, i);
+        else if ((pairN & 8191) == 2048) probeMetop();
+    }
+
+    void lockedPair(int8_t a, int8_t b) {
+        int oa, ob;
+        xform(xt, a, b, oa, ob);
+        if (var != 1) { vitPush(oa, ob); return; }
+        int x, y;
+        const int first = pairPhase ? ob : oa, second = pairPhase ? oa : ob;
+        if (depunct.push(first, x, y)) vitPush(x, y);
+        if (depunct.push(second, x, y)) vitPush(x, y);
+        pairPhase ^= 1;
+    }
+
+    // MetOp's punctured code leaves too little of the sync word to find it among the symbols. Instead each way the symbols can lie (four
+    // turns or mirrorings of the constellation - the other four only invert the data, which the sync word shows - and which symbol of two
+    // is the first) is decoded over a short piece and the decoded bits are encoded again: the right way agrees with what came far better.
+    static constexpr int kProbePairs = 1536;
+    static int probeTurn(int h) { static const int t[4] = {0, 1, 4, 5}; return t[h >> 1]; }
+    float probe(int h, size_t from, int64_t base) const {
+        const int t = probeTurn(h);
+        size_t k = from;
+        if (((base + (int64_t)k) & 1) != (h & 1)) k++;
+        hrpt::Viterbi v;
+        hrpt::Depuncture34 d;
+        std::vector<std::pair<int8_t, int8_t>> steps;
+        steps.reserve(kProbePairs * 2);
+        const size_t np = pairs.size() / 2;
+        for (int phase = 0; k < np; k++, phase ^= 1) {
+            int oa, ob, x, y;
+            xform(t, pairs[k * 2], pairs[k * 2 + 1], oa, ob);
+            for (int s : {phase ? ob : oa, phase ? oa : ob})
+                if (d.push(s, x, y)) { v.push(x, y); steps.push_back({(int8_t)x, (int8_t)y}); }
+        }
+        v.flush();
+        const std::vector<uint8_t>& bits = v.out();
+        int64_t agree = 0, total = 0;
+        unsigned sr = 0;
+        for (size_t i = 0; i < bits.size() && i < steps.size(); i++) {
+            sr = (sr << 1 | bits[i]) & 0x7F;
+            if (i < 32 || i + 32 > bits.size()) continue;
+            agree += steps[i].first * (::dect2::bits::popcount((uint32_t)(sr & 0x4F)) & 1 ? 1 : -1);
+            agree += steps[i].second * (::dect2::bits::popcount((uint32_t)(sr & 0x6D)) & 1 ? 1 : -1);
+            total += std::abs((int)steps[i].first) + std::abs((int)steps[i].second);
+        }
+        return total > 0 ? (float)((double)agree / (double)total) : 0.f;
+    }
+    void probeMetop() {
+        const size_t np = pairs.size() / 2;
+        if (np < (size_t)kProbePairs) return;
+        const int64_t base = pairN - (int64_t)np;
+        float score[8], sum = 0;
+        int best = 0;
+        for (int h = 0; h < 8; h++) {
+            score[h] = probe(h, np - kProbePairs, base);
+            sum += score[h];
+            if (score[h] > score[best]) best = h;
+        }
+        if (score[best] - (sum - score[best]) / 7.f < 0.035f) return;   // noise: all eight alike
+        searchLock = true; xt = probeTurn(best); sinceFrame = 0; dropSearch = false; badRun = 0;
+        tel.rotation = xt;
+        lastAsmSec = nowSec();
+        vit.reset(); retry.reset(); vitBits = 0; depunct.reset(); pairPhase = 0;
+        sr = 0; inFrame = false; frameLock = false;
+        size_t k = 0;
+        if (((base + (int64_t)k) & 1) != (best & 1)) k++;
+        for (; k < np; k++) lockedPair(pairs[k * 2], pairs[k * 2 + 1]);
+        resetSearch();
+        say("code found (MetOp AHRPT, ambiguity " + std::to_string(xt) + ")");
     }
 
     // The encoded sync word in the hard decisions, per ambiguity; two hits a frame apart settle it, then the Viterbi decoder takes over.
@@ -544,7 +617,7 @@ struct HrptReceiver::Impl {
         searchLock = true; xt = t; sinceFrame = 0; dropSearch = false; badRun = 0;
         tel.rotation = t;
         lastAsmSec = nowSec();
-        vit.reset();
+        vit.reset(); retry.reset(); vitBits = 0; depunct.reset(); pairPhase = 0;
         sr = 0; inFrame = false; frameLock = false;
         const int np = (int)(pairs.size() / 2);
         const int64_t base = pairN - np;   // the pair index of pairs[0]
@@ -560,6 +633,7 @@ struct HrptReceiver::Impl {
 
     void vitPush(int a, int b) {
         vit.push(a, b);
+        retry.push(a, b);
         auto& o = vit.out();
         for (uint8_t bit : o) frameBit(bit);
         o.clear();
@@ -568,6 +642,7 @@ struct HrptReceiver::Impl {
     void frameBit(uint8_t bit) {
         sr = sr << 1 | bit;
         sinceFrame++;
+        vitBits++;
         if (inFrame) {
             const uint8_t v = (uint8_t)(bit ^ (inv ? 1 : 0));
             uint8_t& by = frame[frameBits >> 3];
@@ -592,10 +667,12 @@ struct HrptReceiver::Impl {
 
     void gotFrame() {
         uint8_t v[meteor::kVcduBytes];
-        const int e = meteor::decodeCadu(frame, v);
+        const int e = retry.decode(frame, v, true, vitBits, inv, false);
         if (e < 0) {
             tel.blocksBad++;
-            if (++badRun >= 3) dropSearch = true;   // three in a row: a lock taken while the loops settled, or one that slipped since (as Meteor)
+            // a codeword that corrects shows the lock is right and the signal only weak
+            if (retry.goodWords() > 0) badRun = 0;
+            else if (++badRun >= 3) dropSearch = true;   // three in a row: a lock taken while the loops settled, or one that slipped since (as Meteor)
             return;
         }
         badRun = 0;

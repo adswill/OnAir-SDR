@@ -388,6 +388,7 @@ int Engine::pollMode(int a, RxTelemetry& t, uint64_t* seqs) {
     case 299: return pollStd(rxSd3_[8], 299, t, seqs[298], &RxTelemetry::sd3);
     case 300: return pollStd(rxSd3_[9], 300, t, seqs[299], &RxTelemetry::sd3);
     case 511: return pollStd(rxSd3_[10], 511, t, seqs[510], &RxTelemetry::sd3);
+    case 914: return pollStd(rxSd3_[11], 914, t, seqs[913], &RxTelemetry::sd3);
     case 461: return pollStd(rxHs_[0], 461, t, seqs[461], &RxTelemetry::hamsci);   // QRSS (slot 461)
     case 462: return pollStd(rxHs_[1], 462, t, seqs[462], &RxTelemetry::hamsci);   // DFCW (slot 462)
     case 463: return pollStd(rxHs_[2], 463, t, seqs[463], &RxTelemetry::hamsci);   // FSK441 (slot 463)

@@ -400,6 +400,15 @@ void svissrScramble(uint8_t* f) {
 }
 std::vector<uint8_t> svissrPreambleBits() { return pnBits(0, kSvissrPreamble); }
 
+SvissrLayout svissrLayout() {
+    SvissrLayout l{};
+    for (int k = 0; k < 3; k++) { l.irBit[k] = ((size_t)(kIrBlockBits / 8) * (size_t)(k + 1) + 2) * 8; l.irStride[k] = 8; }
+    l.irBit[3] = kIr4Bit;
+    l.irStride[3] = 10;
+    for (int r = 0; r < 4; r++) l.visBit[r] = kVisBase + kVisBlockBits * (size_t)r + 24;
+    return l;
+}
+
 int svissrLineCounter(const uint8_t* f) { return (f[67] << 8 | f[68]) & 0x0FFF; }
 
 void svissrUnpack(const uint8_t* f, uint8_t* ir1, uint8_t* ir2, uint8_t* ir3, uint8_t* ir4, uint8_t* vis4) {

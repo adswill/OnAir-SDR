@@ -3,6 +3,7 @@
 
 // GOES HRIT receiver (goes_rx.h).
 #include "dect2/common/bits.h"
+#include "dect2/satweak/satweak_fec.h"
 #include "dect2/goes/goes_rx.h"
 #include "dect2/dsp/rrc.h"
 #include "dect2/results/results_io.h"
@@ -116,6 +117,8 @@ struct GoesReceiver::Impl {
     int alignParity = 0;
     float firstOfPair = 0;
     hrpt::Viterbi vit;                    // fast 16 bit butterflies: 3 Msym/s QPSK (GK-2A HRIT) needs it
+    satweak::CaduRetry retry{1};         // second chance for failed frames: passes earned a frame
+    int64_t vitBits = 0;                 // decoder output bits since its reset
     bool oqpsk = false;                   // Elektro HRIT 1.15 Msym/s: the Q rail starts half a symbol later (SatDump pipeline elektro_hrit); Q is taken half a symbol after I, after the carrier loop (timing())
     bool qpsk = false;                    // GK-2A HRIT: QPSK, G1 on I and G2 on Q; the receiver turns the serial order and polarity up in the sync search
     bool swapIQ = false;
@@ -415,6 +418,7 @@ struct GoesReceiver::Impl {
                 int b = (int)std::max(-127.f, std::min(127.f, live * sc));
                 if (g2inv) b = -b;
                 vit.push(a, b);
+                retry.push(a, b);
                 auto& o = vit.out();
                 if (!o.empty()) { for (uint8_t bit : o) frameBit(bit); o.clear(); }
             }
@@ -474,7 +478,7 @@ struct GoesReceiver::Impl {
         if (nrzm != (bg >= 2)) { nrzm = bg >= 2; addLog(nrzm ? (tag + ": differential (NRZ-M) coded frames") : (tag + ": frames coded without NRZ-M"), true); }
         nrzPrev = 0;
         alignParity = (int)(start & 1);
-        vit.reset(); vit.out().clear();
+        vit.reset(); vit.out().clear(); retry.reset(); vitBits = 0;
         fstate = 0; reg = 0; regBits = 0;
         // run the Viterbi decoder over what is buffered from a little before the newest sync word on, so this frame is not lost
         const int64_t from = std::max(syncBase, start + (int64_t)(kSyncFrames - 1) * kFrameSyms - 256);
@@ -486,6 +490,7 @@ struct GoesReceiver::Impl {
             int ia = (int)std::max(-127.f, std::min(127.f, a * sc)), ib = (int)std::max(-127.f, std::min(127.f, b * sc));
             if (g2inv) ib = -ib;
             vit.push(ia, ib);
+            retry.push(ia, ib);
         }
         if (k < symIdx) firstOfPair = sb[(size_t)(k - syncBase)];
         auto& o = vit.out();
@@ -495,6 +500,7 @@ struct GoesReceiver::Impl {
 
     // ---- decoded bits: the sync word and the 1020 bytes behind it
     void frameBit(uint8_t bit) {
+        vitBits++;
         if (nrzm) { const uint8_t d = (uint8_t)(bit ^ nrzPrev); nrzPrev = bit; bit = d; }
         if (fstate == 0) {
             reg = reg << 1 | bit;
@@ -526,11 +532,15 @@ struct GoesReceiver::Impl {
         int r = meteor::decodeCadu(frame, v, rsDual);
         if (r < 0) {
             const int r2 = meteor::decodeCadu(frame, v, !rsDual);
-            if (r2 < 0) { bad++; return; }
+            if (r2 < 0) {
+                r = retry.decode(frame, v, rsDual, vitBits, invBits, nrzm);
+                if (r < 0) { bad++; return; }
+            } else {
             rsDual = !rsDual; rsSwitches++;
             char b[96]; snprintf(b, sizeof b, "%s: Reed-Solomon symbols are in the %s basis", tag.c_str(), rsDual ? "dual (CCSDS)" : "conventional");
             addLog(b, true);
             r = r2;
+            }
         }
         {
             std::function<void(const uint8_t*)> cb;
