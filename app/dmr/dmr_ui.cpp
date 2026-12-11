@@ -23,6 +23,9 @@
 #include "../voice/watch_ui.h"
 #include "dect2/codec/codec_registry.h"
 #include "dect2/dmr/dmr_proto.h"
+#include "dect2/dmr/dmr_tgfreq.h"
+#include "dect2/common/incognito.h"
+#include <filesystem>
 #include <algorithm>
 #include <cmath>
 #include <deque>
@@ -35,6 +38,8 @@ struct State {
     int view = 0;                    // 0 calls, 1 map, 2 table
     uint64_t lastSeq = 0;
     std::deque<float> snr, ber;      // a point per report (about four a second)
+    dect2::DmrTgFreqLog tgFreq;      // #892: talkgroup / frequency / slot, kept until Clear
+    std::string tgFreqNote;
 };
 State S;
 
@@ -57,6 +62,7 @@ void tick(App& a) {
     if (live(a) && a.rx.seq != S.lastSeq) {
         S.lastSeq = a.rx.seq;
         const DmrTelemetry& t = a.rx.dmr;
+        S.tgFreq.add(t.callLog, wideActive(a) ? radioCenterMhz(a) * 1e6 : a.freqMhz * 1e6, (int64_t)time(nullptr));
         if (t.dataValid) {
             S.snr.push_back(t.snrDb); if (S.snr.size() > 240) S.snr.pop_front();
             S.ber.push_back(t.ber * 100.f); if (S.ber.size() > 240) S.ber.pop_front();
@@ -197,11 +203,12 @@ void callTable(App& a, float h) {
     }
     {
         static std::string note;
-        resexp::Table x; x.cols = {"start_s", "slot", "type", "source", "target", "duration_s", "voice_frames", "fec_errors", "alias", "flags"};
+        resexp::Table x; x.cols = {"start_s", "frequency_mhz", "slot", "type", "source", "target", "duration_s", "voice_frames", "fec_errors", "alias", "flags"};
         if (on) for (const DmrCall* pc : sortedCalls(t)) {
             const DmrCall& c = *pc;
             if (!dmrfilter::shown(filter, c.kind)) continue;
-            x.add({resexp::num(c.startSec, 1), c.slot ? std::to_string(c.slot) : "", kindName(c.kind), idText(c.src, c.idsKnown), targetText(c),
+            const double fMhz = c.carrierId > 0 ? radioCenterMhz(a) + c.carrierHz / 1e6 : a.freqMhz;   // #892
+            x.add({resexp::num(c.startSec, 1), resexp::num(fMhz, 5), c.slot ? std::to_string(c.slot) : "", kindName(c.kind), idText(c.src, c.idsKnown), targetText(c),
                    c.kind <= 2 || c.endSec > c.startSec ? resexp::num(duration(c), 1) : "", c.kind <= 2 ? std::to_string(c.voiceFrames) : "", std::to_string(c.fecErrors),
                    !c.alias.empty() ? c.alias : c.note, flagsText(c)});
         }
@@ -328,6 +335,43 @@ void tgActivity(const DmrTelemetry& t) {
     }
 }
 
+// #892: every talkgroup heard, on which frequency and slot, kept beyond the 100-call log until Clear; CSV for analysis elsewhere
+void tgFreqTable(App& a) {
+    const auto rows = S.tgFreq.rows();
+    ImGui::TextDisabled(tr("%zu talkgroup / frequency / slot rows since the start"), rows.size());
+    ImGui::SameLine();
+    if (ImGui::SmallButton(tr("Save CSV...##dmrtgf"))) {
+        const std::string p = saveFileDialog("dmr-talkgroups.csv");
+        if (!p.empty()) {
+            dect2::SaveStream o(std::filesystem::path(reinterpret_cast<const char8_t*>(p.c_str())), std::ios::binary);
+            o << S.tgFreq.csv();
+            S.tgFreqNote = o ? tr("saved") : tr("could not write the file");
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton(tr("Clear##dmrtgf"))) { S.tgFreq.clear(); S.tgFreqNote.clear(); }
+    if (!S.tgFreqNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", S.tgFreqNote.c_str()); }
+    if (rows.empty()) return;
+    const float h = std::min(220.f * gUi, ImGui::GetTextLineHeightWithSpacing() * (float)(rows.size() + 2));
+    if (!ImGui::BeginTable("##dmrtgf", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit, ImVec2(0, h))) return;
+    ImGui::TableSetupScrollFreeze(0, 1);
+    ImGui::TableSetupColumn(tr("Talkgroup")); ImGui::TableSetupColumn(tr("MHz")); ImGui::TableSetupColumn(tr("Slot")); ImGui::TableSetupColumn(tr("Calls"));
+    ImGui::TableSetupColumn(tr("Airtime s")); ImGui::TableSetupColumn(tr("Radios")); ImGui::TableSetupColumn(tr("Last heard"), ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableHeadersRow();
+    const int64_t now = (int64_t)time(nullptr);
+    for (const auto* r : rows) {
+        ImGui::TableNextRow(); ImGui::TableNextColumn();
+        if (r->privateCall) ImGui::Text("%u (%s)", r->tg, tr("private")); else ImGui::Text("%u", r->tg);
+        ImGui::TableNextColumn(); if (r->freqHz > 0) ImGui::Text("%.5f", r->freqHz / 1e6); else ImGui::TextDisabled("-");
+        ImGui::TableNextColumn(); if (r->slot) ImGui::Text("%d", r->slot); else ImGui::TextDisabled("-");
+        ImGui::TableNextColumn(); ImGui::Text("%d", r->calls);
+        ImGui::TableNextColumn(); ImGui::Text("%.0f", r->airtimeSec);
+        ImGui::TableNextColumn(); ImGui::Text("%zu", r->radios.size());
+        ImGui::TableNextColumn(); ImGui::Text(tr("%llds ago"), (long long)std::max<int64_t>(0, now - r->lastWall));
+    }
+    ImGui::EndTable();
+}
+
 void callsView(App& a) {
     const DmrTelemetry& t = a.rx.dmr;
     const bool on = live(a);
@@ -394,6 +438,7 @@ void callsView(App& a) {
     const float lh = ImGui::GetTextLineHeightWithSpacing();
     const float msgH = std::max(70.f * gUi, std::min(rest * 0.34f, 150.f * gUi));
     if (on && ImGui::TreeNode(trw("Talkgroup activity"))) { tgActivity(t); ImGui::TreePop(); }
+    if (ImGui::TreeNode(trw("Talkgroups by frequency and slot"))) { tgFreqTable(a); ImGui::TreePop(); }
     ImGui::TextDisabled("Call log (%zu)", on ? t.callLog.size() : (size_t)0);
     callTable(a, std::max(60.f * gUi, rest - msgH - 2 * lh - 8 * gUi));
     { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("Text messages (%zu)", on ? t.messages.size() : (size_t)0); ImGui::PopTextWrapPos(); }
