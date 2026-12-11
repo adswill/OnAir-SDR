@@ -333,22 +333,6 @@ SPDX-FileCopyrightText = [
 ]
 SPDX-License-Identifier = "GPL-3.0-only"
 
-# dump978 uat_decode.c by Oliver Jowett (GPL-2.0-or-later) and its Rust port
-[[annotations]]
-path = [
-  "core/src/uat/uat_decode.c",
-  "core/include/dect2/uat/uat_decode_c.h",
-  "rust/onair_uat/src/downlink.rs",
-  "rust/onair_uat/src/uplink.rs",
-  "rust/onair_uat/src/lib.rs",
-]
-precedence = "closest"
-SPDX-FileCopyrightText = [
-  "Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors",
-  "Copyright 2015, Oliver Jowett <oliver@mutability.co.uk>",
-]
-SPDX-License-Identifier = "GPL-2.0-or-later"
-
 # librtlsdr (RTL-SDR Blog fork 1.4.0, osmocom rtl-sdr), translated to Rust
 [[annotations]]
 path = [

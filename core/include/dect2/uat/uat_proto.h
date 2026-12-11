@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// UAT message decode: ADS-B reports, FIS-B text, TIS-B relay (C decode from dump978).
+// UAT message decode: ADS-B reports, FIS-B text, TIS-B relay (fields: uat_msg.h).
 #pragma once
-#include "dect2/uat/uat_nexrad.h"
+#include "dect2/uat/uat_radar.h"
 #include "dect2/uat/uat_twgo.h"
 #include "uat_tel.h"
-#include "uat_demod.h"
+#include "uat_burst.h"
 #include <string>
 
 namespace dect2 {

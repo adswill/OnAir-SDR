@@ -64,7 +64,6 @@ The frame, packet and file-format layers listed below are written in Rust (the w
 | VDL2, HFDL (`onair_vdl2`, `onair_hfdl`) | `vdl2/vdl2_proto.h`, `hfdl/hfdl_proto.h`, `*_rs.cpp` | burst / PDU builders for the test signal, ACARS readers, demodulators |
 | Mesh (`onair_mesh`) | `mesh/mesh_proto.h`, `mesh_pb.h`, `mesh_proto_rs.cpp`, `mesh_proto_lora_rs.cpp`, `mesh_pb_rs.cpp` | crypto, builders, settings tables, LoRa PHY |
 | Wi-SUN (`onair_wisun`) | `wisun/wisun_proto.h`, `wisun_proto_rs.cpp` | channel plans, MPDU builder, receiver |
-| UAT (`onair_uat`) | `uat/uat_decode_c.h`, `uat_decode_rs.cpp` | dump978 display functions (`uat_decode.c`), FEC, receiver |
 | MPEG-TS (`onair_ts`) | `tv/ts_proto.h`, `ts_proto_rs.cpp` | demux state, EPG store (`ts.cpp`) |
 | DVB service information (`onair_dvbsi`) | `common/text_charset.h`, `tv/dvb_text.h`, `teletext.h`, `dvbsub.h`, `*_rs.cpp` | decoder classes, iconv wrapper |
 | DAB, DRM data (`onair_dab`, `onair_drm`) | `dab/dab_proto.h`, `drm/drm_proto.h`, `*_rs.cpp` | the decoder classes with their state |

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #pragma once
-#include "dect2/uat/uat_nexrad.h"
+#include "dect2/uat/uat_radar.h"
 #include "uat_proto.h"
 #include "uat_tel.h"
 #include <deque>

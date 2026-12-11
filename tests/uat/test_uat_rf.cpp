@@ -3,12 +3,12 @@
 
 // UAT through the radio: the DO-282 test frame as binary CPFSK at the real 1.041667 Mbit/s (uat_gen.cpp), at the sample rates radios give,
 // with carrier offsets, a weak input level and white noise, into UatDemod. Simulated signals only.
-// Checks: every rate from 2 to 10 Msps decodes (3.8 needed exactly 2 samples a bit); a signal at 1e-3 of full scale decodes (the 8-bit phase
-// table lost it); the 3-tap low-pass and the erasures decode far more frames at low SNR than 3.8's slicer; noise alone gives nothing.
+// Checks: every rate from 2 to 10 Msps decodes ; a signal at 1e-3 of full scale decodes; the low-pass, 5-bit detection and erasures decode far more frames at low SNR than the plain discriminator; noise alone gives nothing.
 // ONAIR_TEST_LONG=1 prints the success curves.
-#include "dect2/uat/uat_demod.h"
+#include "dect2/uat/uat_burst.h"
 #include "dect2/uat/uat_gen.h"
 #include "dect2/uat/uat_frame.h"
+#include "dect2/uat/uat_fec.h"
 #include "dect2/dsp/gen_util.h"
 #include <cmath>
 #include <cstdio>
@@ -65,7 +65,7 @@ int main() {
             CHECK(got == n, "%.3f Msps carrier %+.0f kHz: %d of %d frames", rate / 1e6, cfo / 1e3, got, n);
         }
     }
-    {   // a weak input: 1e-3 of full scale (the old 8-bit phase table had about 1/128 per step), 20 dB SNR
+    {   // a weak input: 1e-3 of full scale, 20 dB SNR
         const int got = run(2e6, n, 10e3, 20, 1e-3f, true, 2);
         CHECK(got >= n - 1, "weak input level 1e-3: %d of %d", got, n);
     }
@@ -74,7 +74,50 @@ int main() {
         printf("noise only, %s: %d frames\n", soft ? "soft erasures" : "hard", f);
         CHECK(f == 0, "noise only gave %d frames (%s)", f, soft ? "soft" : "hard");
     }
-    // 3.8's slicer (no low-pass, hard decisions) against 3.9's (3-tap low-pass, erasures), near the threshold, summed over seeds
+    {   // uplink: six interleaved RS(92,72) blocks after the complemented sync word, plain CPFSK with a carrier offset
+        uint8_t want[UAT_UPLINK_FRAME_DATA_BYTES], sent[UAT_UPLINK_FRAME_BYTES];
+        for (int b = 0; b < UAT_UPLINK_FRAME_BLOCKS; b++) {
+            uint8_t cw[UAT_UPLINK_BLOCK_BYTES];
+            for (int i = 0; i < UAT_UPLINK_BLOCK_DATA_BYTES; i++) cw[i] = want[b * UAT_UPLINK_BLOCK_DATA_BYTES + i] = (uint8_t)(i * 7 + b * 31 + 5);
+            uat_fec_parity(cw, UAT_UPLINK_BLOCK_DATA_BYTES, cw + UAT_UPLINK_BLOCK_DATA_BYTES);
+            for (int i = 0; i < UAT_UPLINK_BLOCK_BYTES; i++) sent[i * UAT_UPLINK_FRAME_BLOCKS + b] = cw[i];
+        }
+        std::vector<int> bits;
+        for (int i = 35; i >= 0; i--) bits.push_back((int)((0x153225B1DULL >> i) & 1));
+        for (uint8_t v : sent) for (int i = 7; i >= 0; i--) bits.push_back((v >> i) & 1);
+        for (double rate : {2.083333e6, 8e6}) {
+            std::vector<cf32> x((size_t)(rate * 0.012));
+            double ph = 0;
+            for (size_t i = 0; i < x.size(); i++) {
+                const double bit = ((double)i / rate - 0.001) * UatDemod::kBitRate;
+                if (bit < 0 || bit >= (double)bits.size()) continue;
+                ph += 2 * 3.14159265358979323846 * ((bits[(size_t)bit] ? 312500.0 : -312500.0) + 15e3) / rate;
+                x[i] = cf32((float)(0.2 * std::cos(ph)), (float)(0.2 * std::sin(ph)));
+            }
+            UatDemod d;
+            d.configure(rate);
+            int got = 0, other = 0;
+            d.setSink([&](UatRawFrame& f) { if (f.uplink && f.dataBytes == UAT_UPLINK_FRAME_DATA_BYTES && std::memcmp(f.data, want, sizeof want) == 0) got++; else other++; });
+            for (size_t o = 0; o < x.size(); o += 1000) d.feed(x.data() + o, std::min<size_t>(1000, x.size() - o));
+            CHECK(got == 1 && other == 0, "uplink at %.3f Msps: %d right, %d other", rate / 1e6, got, other);
+        }
+    }
+    {   // several seconds of noise: no frames
+        UatDemod d;
+        d.configure(2.083333e6);
+        int got = 0;
+        d.setSink([&](UatRawFrame&) { got++; });
+        std::mt19937 rng(11);
+        std::normal_distribution<float> N(0.f, 0.05f);
+        std::vector<cf32> x(65536);
+        for (int k = 0; k < 160; k++) {   // 5 s
+            for (auto& v : x) v = cf32(N(rng), N(rng));
+            d.feed(x.data(), x.size());
+        }
+        printf("5 s of noise: %d frames, %llu sync candidates\n", got, (unsigned long long)d.candidates());
+        CHECK(got == 0, "5 s of noise gave %d frames", got);
+    }
+    // the plain discriminator with hard decisions against low-pass, 5-bit detection and erasures, near the threshold, summed over seeds
     const bool full = std::getenv("ONAIR_TEST_LONG") != nullptr;
     int oldAt = 0, newAt = 0;
     for (double snr = full ? 14 : 8; snr >= (full ? 4 : 8); snr -= 1) {

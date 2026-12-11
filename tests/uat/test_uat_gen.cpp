@@ -5,7 +5,7 @@
 #include "dect2/uat/uat_rx.h"
 #include "dect2/engine/modes.h"
 #include "dect2/uat/uat_frame.h"
-#include "dect2/uat/uat_demod.h"
+#include "dect2/uat/uat_burst.h"
 #include "dect2/uat/uat_proto.h"
 #include <algorithm>
 #include <cmath>

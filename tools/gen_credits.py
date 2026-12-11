@@ -126,9 +126,9 @@ Sean Barrett and contributors; the notices are in the headers `third_party/imgui
 
 Copyright David Rowe and the codec2 contributors. The licence text is `third_party/codec2/COPYING` (also `LICENSES/LGPL-2.1.txt`). The sources of the release OnAir ships are in `third_party/codec2/src`; replace the shared library with your own build as described in [docs/CODECS.md](docs/CODECS.md).
 
-### dump978 (GPL-2.0-or-later)
+### dump978 (thanks)
 
-Copyright 2015 Oliver Jowett. The headers stay in `core/src/uat/uat_decode.c`; the GPL-2.0 text is `LICENSES/GPL-2.0.txt`. As "version 2 or (at your option) any later version", it is combined here under GPL-3.0-or-later. Thanks also to Phil Karn, KA9Q, whose Reed-Solomon routines (libfec) the UAT mode used first.
+Thanks to Oliver Jowett (dump978) and Phil Karn, KA9Q (libfec), whose demodulator and Reed-Solomon routines the UAT mode used first.
 
 ### libhackrf (BSD-3-Clause)
 

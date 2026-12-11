@@ -3,7 +3,7 @@
 
 // Seeded mutation run of the UAT message decoder, meant for DECT2_SANITIZE=ON: downlink and uplink decodes of any bytes
 // (full-size buffers, as the callers have) must never crash or hang. Also a libFuzzer target with -DONAIR_LIBFUZZER.
-#include "dect2/uat/uat_decode_c.h"
+#include "dect2/uat/uat_msg.h"
 #include "dect2/uat/uat_frame.h"
 #include <cstdio>
 #include <cstdlib>
@@ -15,17 +15,13 @@ static void one(const uint8_t* d, size_t n) {
     uint8_t f[UAT_UPLINK_FRAME_BYTES];
     memset(f, 0, sizeof f);
     memcpy(f, d, n < sizeof f ? n : sizeof f);
-    uat_adsb_mdb a;
-    uat_decode_adsb_mdb(f, &a);
-    static uat_uplink_mdb u;
-    memset(&u, 0, sizeof u);
-    uat_decode_uplink_mdb(f, &u);
-    if (u.app_data_valid) {
-        for (unsigned i = 0; i < u.num_info_frames; i++) {
-            const auto& fr = u.info_frames[i];
-            if (fr.data < u.app_data || fr.data + fr.length > u.app_data + sizeof u.app_data) abort();
-            if (fr.is_fisb && (fr.fisb.data < u.app_data || fr.fisb.data + fr.fisb.length > u.app_data + sizeof u.app_data)) abort();
-        }
+    dect2::UatDownlink a;
+    dect2::uatDecodeDownlink(f, a);
+    dect2::UatUplink u;
+    dect2::uatDecodeUplink(f, u);
+    for (const auto& fr : u.frames) {
+        if (fr.offset < 0 || fr.length < 0 || fr.offset + fr.length > dect2::kUatAppDataBytes) abort();
+        if (fr.fisb && (fr.payloadOffset < fr.offset || fr.payloadLength < 0 || fr.payloadOffset + fr.payloadLength > fr.offset + fr.length)) abort();
     }
 }
 

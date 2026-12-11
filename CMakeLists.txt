@@ -460,13 +460,11 @@ target_sources(dect2core PRIVATE core/src/mobitex/mobitex_fec.cpp core/src/mobit
 if(NOT MSVC)
   set_source_files_properties(${DECT2_KAALVOICE_SRC} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
-target_sources(dect2core PRIVATE core/src/uat/uat_decode.c)
 # Tools > Digital video generator (docs in videogen.h): encoder settings and estimate, overlay (stb_truetype from Dear ImGui), engine
 target_sources(dect2core PRIVATE core/src/tv/media_probe.cpp core/src/tv/videogen_params.cpp core/src/tv/videogen_overlay.cpp core/src/tv/videogen.cpp core/src/tv/videogen_hub.cpp core/src/tv/videogen_rtmp.cpp core/src/tv/ts_remux.cpp
                                  core/src/tv/dvb_modes.cpp core/src/tv/ts_udp_in.cpp)   # live UDP transport-stream input of the transmitters (ts_udp_in.h); its tab "Digital Television Mode Selector" (dvb_modes.h)
 set_source_files_properties(core/src/tv/videogen_overlay.cpp PROPERTIES INCLUDE_DIRECTORIES "${ONAIR_ROOT}/third_party/imgui")
 set_source_files_properties(core/src/ham/ham_sstv_editor.cpp PROPERTIES INCLUDE_DIRECTORIES "${ONAIR_ROOT}/third_party/imgui")
-set_source_files_properties(core/src/uat/uat_decode.c PROPERTIES LANGUAGE C)
 file(GLOB DECT2_ATSC3_SYNTH_SRC CONFIGURE_DEPENDS core/src/atsc3/atsc3_synth*.cpp)
 target_sources(dect2core PRIVATE ${DECT2_ATSC3_SYNTH_SRC})
 target_include_directories(dect2core PUBLIC core/include)
@@ -3946,7 +3944,10 @@ if(DECT2_BUILD_TESTS)
 
   onair_rust_golden_tests(hfdl core/src/hfdl ${ONAIR_ROOT}/core/include/dect2/hfdl)
 
-  onair_rust_golden_tests(uat)   # the decode functions of dump978 uat_decode.c, now Rust (uat_decode_rs.cpp)
+  # seeded mutation run of the UAT message decoder
+  add_executable(fuzz_uat_proto tests/uat/fuzz_uat_proto.cpp)
+  target_link_libraries(fuzz_uat_proto PRIVATE dect2core)
+  add_test(NAME fuzz_uat_proto COMMAND fuzz_uat_proto)
 
   # seeded mutation runs of the AIS and ANT frame layers (also libFuzzer targets with -DONAIR_LIBFUZZER); meant for DECT2_SANITIZE=ON
   foreach(f ais ant)

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // FIS-B NEXRAD blocks: RLE round trip, geographic placement, empty-block bitmap, garbage. Simulated data only.
-#include "dect2/uat/uat_nexrad.h"
+#include "dect2/uat/uat_radar.h"
 #include <cmath>
 #include <cstdio>
 #include <random>
