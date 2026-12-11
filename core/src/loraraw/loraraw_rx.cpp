@@ -25,9 +25,13 @@ constexpr size_t kBlock = 4096;
 LoraRawSettings sanitize(LoraRawSettings s) {
     s.sf = std::max(5, std::min(12, s.sf));
     s.bwKhz = loraRawBwCode(std::max(1, std::min(2000, s.bwKhz)));
+    s.autoSfMin = std::clamp(s.autoSfMin, 5, 12);
+    s.autoSfMax = std::clamp(s.autoSfMax, s.autoSfMin, 12);
     s.cr = std::max(5, std::min(8, s.cr));
     s.length = std::max(1, std::min(255, s.length));
-    s.sync = s.sync < 0 ? -1 : std::min(255, s.sync);
+    if (s.sync != kLrDirectSync && s.sync != kLrAutoSync) s.sync = std::clamp(s.sync, -1, 255);
+    s.syncBin1 = std::clamp(s.syncBin1, 0, 4095);
+    s.syncBin2 = std::clamp(s.syncBin2, 0, 4095);
     s.preamble = std::max(6, std::min(65, s.preamble));
     s.ldro = std::max(-1, std::min(1, s.ldro));
     s.offsetHz = std::max(-1e6, std::min(1e6, s.offsetHz));
@@ -40,6 +44,25 @@ std::string textOf(const std::vector<uint8_t>& p) {
     for (size_t i = 0; i < p.size() && i < 255; i++) s += (p[i] >= 32 && p[i] < 127) ? (char)p[i] : '.';
     return s;
 }
+// Saved result files from before the measured bins were added have this field signature.
+struct LegacyLrFrame {
+    int64_t wallTime = 0;
+    double sec = 0;
+    int sf = 0;
+    double bwHz = 0;
+    int cr = 0;
+    bool hasCrc = false, crcOk = false, implicit = false;
+    int sync = 0, len = 0, corrected = 0;
+    float snrDb = 0, levelDb = 0;
+    double cfoHz = 0, freqHz = 0;
+    std::vector<uint8_t> payload;
+    std::string hex, ascii;
+
+    LrFrame frame() && {
+        return {wallTime, sec, sf, bwHz, cr, hasCrc, crcOk, implicit, sync, len, corrected, snrDb, levelDb, cfoHz, freqHz,
+                std::move(payload), std::move(hex), std::move(ascii)};
+    }
+};
 } // namespace
 
 struct LoraRawReceiver::Impl {
@@ -121,10 +144,11 @@ struct LoraRawReceiver::Impl {
             if (cfg.autoNarrow) for (int c : {41, 31, 20, 15, 10, 8}) bws.push_back(loraRawBwHz(c));
         } else bws = {loraRawBwHz(cfg.bwKhz)};
         std::vector<int> sfs;
-        if (cfg.autoSf) for (int s = 7; s <= 12; s++) sfs.push_back(s);
+        if (cfg.autoSf) for (int s = cfg.autoSfMin; s <= cfg.autoSfMax; s++) sfs.push_back(s);
         else sfs = {cfg.sf};
         std::vector<int> syncs;
-        if (cfg.sync < 0) syncs = {0x12, 0x34, 0x2B};
+        const bool directSync = cfg.sync == kLrDirectSync;
+        if (cfg.sync == -1) syncs = {0x12, 0x34, 0x2B};
         else syncs = {cfg.sync};
         const double inOff = cfg.offsetHz + offset;       // where the channel sits in the input
         std::string listed;
@@ -138,6 +162,7 @@ struct LoraRawReceiver::Impl {
             const bool inBand = std::fabs(inOff) + 0.5 * bw + 25e3 < 0.45 * rate && rate >= 2.2 * bw;
             Chan* c = nullptr;
             for (int sf : sfs) {
+                if (directSync && std::max(cfg.syncBin1, cfg.syncBin2) >= (1 << sf)) continue;
                 Dec dc;
                 for (int sw : syncs) {
                     LrDecoderInfo d;
@@ -161,7 +186,12 @@ struct LoraRawReceiver::Impl {
                     c->cs = std::make_shared<lora::ChipStream>(c->outRate / bw);
                 }
                 lora::Params p;
-                p.sf = sf; p.bwHz = bw; p.syncWord = (uint8_t)syncs[0]; p.preamble = cfg.preamble;
+                p.sf = sf; p.bwHz = bw; p.preamble = cfg.preamble;
+                p.detectSync = cfg.sync == kLrAutoSync;
+                if (directSync) {
+                    p.syncBins[0] = cfg.syncBin1;
+                    p.syncBins[1] = cfg.syncBin2;
+                } else if (!p.detectSync) p.syncWord = (uint8_t)syncs[0];
                 for (size_t si = 1; si < syncs.size(); si++) p.moreSync.push_back((uint8_t)syncs[si]);
                 p.ldro = cfg.ldro < 0 ? lora::autoLdro(sf, bw) : cfg.ldro == 1;
                 if (cfg.implicit) { p.implicitHdr = true; p.implicitLen = cfg.length; p.cr = cfg.cr; p.crc = cfg.crc; }
@@ -173,7 +203,8 @@ struct LoraRawReceiver::Impl {
             snprintf(b, sizeof b, "%s%.0f kHz%s", listed.empty() ? "" : ", ", bw / 1e3, inBand ? "" : " (outside the captured band)");
             listed += b;
         }
-        logf("LoRa (raw): searching " + std::string(cfg.autoSf ? "SF7 - SF12" : "SF" + std::to_string(cfg.sf)) + ", " + listed + (cfg.implicit ? ", implicit header" : ", explicit header"));
+        const std::string sfText = cfg.autoSf ? "SF" + std::to_string(cfg.autoSfMin) + " - SF" + std::to_string(cfg.autoSfMax) : "SF" + std::to_string(cfg.sf);
+        logf("LoRa (raw): searching " + sfText + ", " + listed + (cfg.implicit ? ", implicit header" : ", explicit header"));
     }
 
     void onFrame(size_t ci, size_t di, Chan& c, Dec& d, const lora::RxFrame& f) {
@@ -192,6 +223,7 @@ struct LoraRawReceiver::Impl {
         r.wallTime = (int64_t)std::time(nullptr);
         r.sec = t; r.sf = p.sf; r.bwHz = p.bwHz; r.cr = f.hdr.cr; r.hasCrc = f.hdr.crc; r.crcOk = f.crcOk; r.implicit = p.implicitHdr;
         r.sync = d.syncs[row]; r.len = (int)f.payload.size(); r.corrected = f.corrected;
+        r.syncBin1 = f.syncBin1; r.syncBin2 = f.syncBin2;
         r.snrDb = (float)f.snrDb; r.levelDb = (float)f.levelDb; r.cfoHz = f.cfoHz; r.freqHz = c.offHz + f.cfoHz;
         r.payload = f.payload; r.hex = hexOf(f.payload); r.ascii = textOf(f.payload);
         if (good) {
@@ -331,7 +363,12 @@ std::string LoraRawReceiver::saveResults() const {
 bool LoraRawReceiver::loadResults(const std::string& blob) {
     double t0 = 0;
     LoraRawTelemetry l;
-    if (!results::unpack(blob, t0, l.log)) return false;
+    if (!results::unpack(blob, t0, l.log)) {
+        std::vector<LegacyLrFrame> old;
+        if (!results::unpack(blob, t0, old)) return false;
+        l.log.reserve(old.size());
+        for (auto& frame : old) l.log.push_back(std::move(frame).frame());
+    }
     std::lock_guard<std::mutex> lk(p_->mu);
     Impl::shiftTimes(l, p_->pub.timeSec - t0);
     LoraRawTelemetry c;

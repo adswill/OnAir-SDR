@@ -34,12 +34,14 @@ const char* const kBwName[] = {"7.8 kHz", "10.4 kHz", "15.6 kHz", "20.8 kHz", "3
                                "203 kHz (2.4 GHz)", "406 kHz (2.4 GHz)", "812 kHz (2.4 GHz)", "1625 kHz (2.4 GHz)"};
 const int kBwKhz[] = {8, 10, 15, 20, 31, 41, 62, 125, 250, 500, 203, 406, 812, 1625};
 const int kBwN = (int)(sizeof kBwKhz / sizeof kBwKhz[0]);
+constexpr int kSyncWords[] = {0x12, 0x34, 0x2B, -1};
+const char* const kSyncWordNames[] = {"0x12 Private", "0x34 LoRaWAN", "0x2B Meshtastic", "Any of these"};
 
 struct State {
     bool loaded = false;
     dect2::LoraRawSettings cfg;
-    int syncChoice = 0;                  // 0 0x12, 1 0x34, 2 0x2B, 3 any of the three, 4 custom
-    char syncHex[8] = "12";
+    int syncWord = 0x12;
+    char syncHex[3] = "12";
     int view = 0;                        // 0 frames, 1 decoders
     bool hideBad = false;
     char filter[64] = "";
@@ -50,14 +52,12 @@ State S;
 void saveState() {
     auto& p = plat::prefs();
     p.setB("lrAutoSf", S.cfg.autoSf); p.setI("lrSf", S.cfg.sf); p.setB("lrAutoBw", S.cfg.autoBw); p.setB("lrAutoNarrow", S.cfg.autoNarrow); p.setI("lrBw", S.cfg.bwKhz);
+    p.setI("lrAutoSfMin", S.cfg.autoSfMin); p.setI("lrAutoSfMax", S.cfg.autoSfMax);
     p.setI("lrCr", S.cfg.cr); p.setB("lrCrc", S.cfg.crc); p.setB("lrImplicit", S.cfg.implicit); p.setI("lrLen", S.cfg.length);
     p.setI("lrSync", S.cfg.sync); p.setI("lrPre", S.cfg.preamble); p.setI("lrLdro", S.cfg.ldro);
+    p.setI("lrSyncWord", S.syncWord);
+    p.setI("lrSyncBin1", S.cfg.syncBin1); p.setI("lrSyncBin2", S.cfg.syncBin2);
     p.flush();
-}
-
-void syncChoiceFromCfg() {
-    S.syncChoice = S.cfg.sync == 0x12 ? 0 : S.cfg.sync == 0x34 ? 1 : S.cfg.sync == 0x2B ? 2 : S.cfg.sync < 0 ? 3 : 4;
-    if (S.syncChoice == 4) snprintf(S.syncHex, sizeof S.syncHex, "%02X", S.cfg.sync);
 }
 
 void loadState(App& a) {
@@ -65,10 +65,15 @@ void loadState(App& a) {
     S.loaded = true;
     auto& p = plat::prefs();
     S.cfg.autoSf = p.getB("lrAutoSf", true); S.cfg.sf = (int)p.getI("lrSf", 7); S.cfg.autoBw = p.getB("lrAutoBw", true); S.cfg.autoNarrow = p.getB("lrAutoNarrow", false); S.cfg.bwKhz = (int)p.getI("lrBw", 125);
+    S.cfg.autoSfMin = (int)std::clamp(p.getI("lrAutoSfMin", 7), 5L, 12L);
+    S.cfg.autoSfMax = (int)std::clamp(p.getI("lrAutoSfMax", 12), (long)S.cfg.autoSfMin, 12L);
     S.cfg.cr = (int)p.getI("lrCr", 5); S.cfg.crc = p.getB("lrCrc", true); S.cfg.implicit = p.getB("lrImplicit", false); S.cfg.length = (int)p.getI("lrLen", 16);
     S.cfg.sync = (int)p.getI("lrSync", 0x12); S.cfg.preamble = (int)p.getI("lrPre", 8); S.cfg.ldro = (int)p.getI("lrLdro", -1);
+    S.syncWord = S.cfg.sync >= -1 ? std::clamp(S.cfg.sync, -1, 255) : std::clamp((int)p.getI("lrSyncWord", 0x12), -1, 255);
+    if (S.cfg.sync != dect2::kLrAutoSync && S.cfg.sync != dect2::kLrDirectSync) S.cfg.sync = S.syncWord;
+    S.cfg.syncBin1 = std::clamp((int)p.getI("lrSyncBin1", 8), 0, 4095);
+    S.cfg.syncBin2 = std::clamp((int)p.getI("lrSyncBin2", 16), 0, 4095);
     S.cfg.sf = std::max(5, std::min(12, S.cfg.sf));
-    syncChoiceFromCfg();
     a.engine.loraraw().setSettings(S.cfg);
 }
 
@@ -102,9 +107,13 @@ void receiveNote() {
 std::string settingText(const dect2::LoraRawSettings& c) {
     char b[200];
     char sf[24], bw[24], sync[24];
-    if (c.autoSf) snprintf(sf, sizeof sf, "SF7-12 (auto)"); else snprintf(sf, sizeof sf, "SF%d", c.sf);
+    if (c.autoSf) snprintf(sf, sizeof sf, "SF%d-%d (auto)", c.autoSfMin, c.autoSfMax);
+    else snprintf(sf, sizeof sf, "SF%d", c.sf);
     if (c.autoBw) snprintf(bw, sizeof bw, c.autoNarrow ? "7.8 - 500 kHz (auto)" : "62.5 - 500 kHz (auto)"); else snprintf(bw, sizeof bw, "%.4g kHz", dect2::loraRawBwHz(c.bwKhz) / 1e3);
-    if (c.sync < 0) snprintf(sync, sizeof sync, "any of 0x12 0x34 0x2B"); else snprintf(sync, sizeof sync, "0x%02X", c.sync);
+    if (c.sync == dect2::kLrDirectSync) snprintf(sync, sizeof sync, "bins %d, %d", c.syncBin1, c.syncBin2);
+    else if (c.sync == dect2::kLrAutoSync) snprintf(sync, sizeof sync, "auto detect");
+    else if (c.sync < 0) snprintf(sync, sizeof sync, "any of 0x12 0x34 0x2B");
+    else snprintf(sync, sizeof sync, "0x%02X", c.sync);
     if (c.implicit) snprintf(b, sizeof b, "%s, %s, implicit header: %d bytes, CR 4/%d, %s, sync %s", sf, bw, c.length, c.cr, c.crc ? "CRC" : "no CRC", sync);
     else snprintf(b, sizeof b, "%s, %s, explicit header, sync %s", sf, bw, sync);
     return b;
@@ -160,12 +169,14 @@ void framesView(App& a) {
     }
     resexp::saveButton(x, "loraraw_frames", saveNote, "svlrraw");
     if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", saveNote.c_str()); }
-    if (!ImGui::BeginTable("##lrlog", 11, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollX,
+    const bool showSync = t.cfg.sync == dect2::kLrAutoSync || std::any_of(log.begin(), log.end(), [](const dect2::LrFrame& r) { return r.syncBin1 >= 0; });
+    if (!ImGui::BeginTable("##lrlog", showSync ? 12 : 11, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollX,
                            ImVec2(0, ImGui::GetContentRegionAvail().y)))
         return;
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableSetupColumn(dect2::timefmt::headTime()); ImGui::TableSetupColumn("SF"); ImGui::TableSetupColumn("BW"); ImGui::TableSetupColumn("CR"); ImGui::TableSetupColumn("Len");
     ImGui::TableSetupColumn("CRC"); ImGui::TableSetupColumn("SNR dB"); ImGui::TableSetupColumn("Level"); ImGui::TableSetupColumn("Offset kHz");
+    if (showSync) ImGui::TableSetupColumn("Sync bins", ImGuiTableColumnFlags_WidthFixed);
     ImGui::TableSetupColumn("Payload hex"); ImGui::TableSetupColumn("Text", ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableHeadersRow();
     ImGuiListClipper clip;
@@ -184,10 +195,15 @@ void framesView(App& a) {
             ImGui::TableNextColumn(); ImGui::Text("4/%d", r.cr);
             ImGui::TableNextColumn(); ImGui::Text("%d", r.len);
             ImGui::TableNextColumn();
-            if (!r.hasCrc) ImGui::TextDisabled("none"); else if (r.crcOk) ImGui::TextColored(pal::okGreen(), "ok"); else ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.35f, 1), "bad");
+            if (!r.hasCrc) ImGui::TextDisabled("No CRC"); else if (r.crcOk) ImGui::TextColored(pal::okGreen(), "ok"); else ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.35f, 1), "bad");
             ImGui::TableNextColumn(); ImGui::Text("%.1f", r.snrDb);
             ImGui::TableNextColumn(); ImGui::Text("%.0f", r.levelDb);
             ImGui::TableNextColumn(); ImGui::Text("%+.2f", r.cfoHz / 1e3);
+            if (showSync) {
+                ImGui::TableNextColumn();
+                if (r.syncBin1 >= 0) ImGui::Text("%d / %d", r.syncBin1, r.syncBin2);
+                else ImGui::TextDisabled("-");
+            }
             ImGui::TableNextColumn(); ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(r.hex.c_str()); ImGui::PopFont();
             ImGui::TableNextColumn(); ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(r.ascii.c_str()); ImGui::PopFont();
             ImGui::PopID();
@@ -211,7 +227,10 @@ void decodersView(App& a) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn(); ImGui::Text("%d", d.sf);
         ImGui::TableNextColumn(); ImGui::Text("%.1f kHz", d.bwHz / 1e3);
-        ImGui::TableNextColumn(); ImGui::Text("0x%02X", d.sync);
+        ImGui::TableNextColumn();
+        if (d.sync == dect2::kLrDirectSync) ImGui::Text("%d, %d", t.cfg.syncBin1, t.cfg.syncBin2);
+        else if (d.sync == dect2::kLrAutoSync) ImGui::TextUnformatted("Auto detect");
+        else ImGui::Text("0x%02X", d.sync);
         ImGui::TableNextColumn(); if (d.inBand) ImGui::TextColored(pal::okGreen(), "yes"); else ImGui::TextDisabled("no");
         ImGui::TableNextColumn(); ImGui::Text("%llu", (unsigned long long)d.preambles);
         ImGui::TableNextColumn(); ImGui::Text("%llu", (unsigned long long)d.frames);
@@ -231,7 +250,7 @@ void settings(App& a, bool& retune) {
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("SF"); ImGui::SameLine(0, 5 * gUi);
     ch |= ImGui::Checkbox("Auto##lrsf", &S.cfg.autoSf);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Search SF7 - SF12 at once (more CPU). Off: only the spreading factor chosen here.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Search the Auto SF range set in LoRa Settings. Off: use one spreading factor.");
     if (!S.cfg.autoSf) {
         ImGui::SameLine(0, 5 * gUi);
         ImGui::SetNextItemWidth(std::min(70 * gUi, ImGui::GetContentRegionAvail().x));
@@ -240,7 +259,7 @@ void settings(App& a, bool& retune) {
             for (int s = 5; s <= 12; s++) { snprintf(l, sizeof l, "SF%d", s); if (ImGui::Selectable(l, s == S.cfg.sf)) { S.cfg.sf = s; ch = true; } }
             ImGui::EndCombo();
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("SF5 and SF6 as on the SX126x chips (not checked against a real radio)");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("SF5 and SF6 use the SX126x frame format.");
     }
     flowNext(10 * gUi);
     ImGui::AlignTextToFramePadding();
@@ -295,24 +314,54 @@ void settings(App& a, bool& retune) {
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("Sync"); ImGui::SameLine(0, 5 * gUi);
     ImGui::SetNextItemWidth(std::min(150 * gUi, ImGui::GetContentRegionAvail().x));
-    static const char* const kSyncName[] = {"0x12 private", "0x34 LoRaWAN", "0x2B Meshtastic", "any of these", "custom"};
-    if (ImGui::BeginCombo("##lrsync", kSyncName[S.syncChoice])) {
-        for (int i = 0; i < 5; i++) if (ImGui::Selectable(kSyncName[i], i == S.syncChoice)) {
-            S.syncChoice = i;
-            if (i == 0) S.cfg.sync = 0x12; else if (i == 1) S.cfg.sync = 0x34; else if (i == 2) S.cfg.sync = 0x2B; else if (i == 3) S.cfg.sync = -1;
-            else S.cfg.sync = (int)strtol(S.syncHex, nullptr, 16) & 0xFF;
+    const char* const syncModes[] = {"Auto detect", "Sync word", "FFT bins"};
+    const int syncValues[] = {dect2::kLrAutoSync, S.syncWord, dect2::kLrDirectSync};
+    const int syncMode = S.cfg.sync == dect2::kLrAutoSync ? 0 : S.cfg.sync == dect2::kLrDirectSync ? 2 : 1;
+    if (ImGui::BeginCombo("##lrsync", syncModes[syncMode])) {
+        for (int i = 0; i < IM_ARRAYSIZE(syncModes); i++) if (ImGui::Selectable(syncModes[i], i == syncMode)) {
+            S.cfg.sync = syncValues[i];
             ch = true;
         }
         ImGui::EndCombo();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The sync word the transmitter's radio is set to: 0x12 is the default of private LoRa links, 0x34 is LoRaWAN, 0x2B Meshtastic.\n"
-                                                  "\"any of these\" searches all three (three times the CPU).");
-    if (S.syncChoice == 4) {
-        ImGui::SameLine(0, 5 * gUi);
-        ImGui::SetNextItemWidth(std::min(40 * gUi, ImGui::GetContentRegionAvail().x));
-        if (ImGui::InputText("##lrsyncx", S.syncHex, sizeof S.syncHex, ImGuiInputTextFlags_CharsHexadecimal | ImGuiInputTextFlags_CharsUppercase)) {
-            S.cfg.sync = (int)strtol(S.syncHex, nullptr, 16) & 0xFF;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Auto detect measures the two sync bins and shows them in the frame list.");
+    if (S.cfg.sync >= -1) {
+        flowNext(10 * gUi);
+        char hex[3]; snprintf(hex, sizeof hex, "%02X", S.syncWord & 0xFF);
+        const char* name = hex;
+        for (int i = 0; i < IM_ARRAYSIZE(kSyncWords); i++) if (S.syncWord == kSyncWords[i]) name = kSyncWordNames[i];
+        ImGui::SetNextItemWidth(std::min(145 * gUi, ImGui::GetContentRegionAvail().x));
+        if (ImGui::BeginCombo("##lrsyncword", name)) {
+            if (ImGui::IsWindowAppearing()) snprintf(S.syncHex, sizeof S.syncHex, "%02X", S.syncWord < 0 ? 0x12 : S.syncWord);
+            for (int i = 0; i < IM_ARRAYSIZE(kSyncWords); i++) if (ImGui::Selectable(kSyncWordNames[i], S.syncWord == kSyncWords[i])) {
+                S.cfg.sync = S.syncWord = kSyncWords[i];
+                ch = true;
+            }
+            ImGui::SetNextItemWidth(std::min(65 * gUi, ImGui::GetContentRegionAvail().x));
+            if (ImGui::InputText("Hex##lrsyncx", S.syncHex, sizeof S.syncHex, ImGuiInputTextFlags_CharsHexadecimal |
+                                 ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_EnterReturnsTrue) && S.syncHex[0]) {
+                S.cfg.sync = S.syncWord = (int)strtoul(S.syncHex, nullptr, 16);
+                ImGui::CloseCurrentPopup();
+                ch = true;
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Enter a hexadecimal sync word, then press Enter to apply.");
+            ImGui::EndCombo();
+        }
+    }
+    if (S.cfg.sync == dect2::kLrDirectSync) {
+        flowNext(10 * gUi);
+        const int maxBin = (1 << (S.cfg.autoSf ? S.cfg.autoSfMax : S.cfg.sf)) - 1;
+        int bins[2] = {S.cfg.syncBin1, S.cfg.syncBin2};
+        ImGui::SetNextItemWidth(std::min(132 * gUi, ImGui::GetContentRegionAvail().x));
+        if (ImGui::InputInt2("Bin 1 / Bin 2", bins, ImGuiInputTextFlags_EnterReturnsTrue)) {
+            S.cfg.syncBin1 = std::clamp(bins[0], 0, maxBin);
+            S.cfg.syncBin2 = std::clamp(bins[1], 0, maxBin);
             ch = true;
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Zero-based bins relative to the preamble peak. Press Enter to apply. Range 0-%d.", maxBin);
+        if (std::max(S.cfg.syncBin1, S.cfg.syncBin2) > maxBin) {
+            flowNext(10 * gUi);
+            ImGui::TextDisabled("Sync bins are outside the selected SF range (0-%d)", maxBin);
         }
     }
     flowNext(10 * gUi);
@@ -329,6 +378,20 @@ void settings(App& a, bool& retune) {
                                                   "Auto does the same; set it by hand when the link's radios were set otherwise.");
     flowBreak();
     if (ch) apply(a);
+}
+
+bool sfRangeEnd(const char* id, int& sf, int low, int high) {
+    bool changed = false;
+    char label[8]; snprintf(label, sizeof label, "SF%d", sf);
+    ImGui::SetNextItemWidth(72 * gUi);
+    if (ImGui::BeginCombo(id, label)) {
+        for (int n = low; n <= high; n++) {
+            snprintf(label, sizeof label, "SF%d", n);
+            if (ImGui::Selectable(label, sf == n)) { sf = n; changed = true; }
+        }
+        ImGui::EndCombo();
+    }
+    return changed;
 }
 
 void tuner(App& a, bool& retune) {
@@ -350,9 +413,19 @@ void tab(App& a) {
     loadState(a);
     subNav("lrv", S.view, {"Frames", "Settings", "Decoders"});
     if (S.view == 0) { receiveNote(); framesView(a); }
-    else if (S.view == 1) { bool rt = false; receiveNote(); ImGui::Spacing(); ImGui::PushID("lrtab"); settings(a, rt); ImGui::PopID(); ImGui::Spacing();
+    else if (S.view == 1) { bool rt = false; receiveNote(); ImGui::Spacing(); ImGui::PushID("lrtab"); settings(a, rt);
+        if (S.cfg.autoSf) {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("Auto SF range"); ImGui::SameLine(0, 5 * gUi);
+            bool changed = sfRangeEnd("##lrSfMin", S.cfg.autoSfMin, 5, S.cfg.autoSfMax);
+            ImGui::SameLine(0, 5 * gUi);
+            ImGui::TextUnformatted("to"); ImGui::SameLine(0, 5 * gUi);
+            changed |= sfRangeEnd("##lrSfMax", S.cfg.autoSfMax, S.cfg.autoSfMin, 12);
+            if (changed) apply(a);
+        }
+        ImGui::PopID(); ImGui::Spacing();
         ImGui::PushTextWrapPos(0);
-        ImGui::TextDisabled("Auto searches every spreading factor (SF7 - SF12) at every bandwidth (62.5, 125, 250, 500 kHz; 7.8 - 41.7 kHz with \"+ narrow\") that fits the captured band, one demodulator each. "
+        ImGui::TextDisabled("Auto searches the chosen spreading factors (SF7 - SF12 unless changed) at every bandwidth (62.5, 125, 250, 500 kHz; 7.8 - 41.7 kHz with \"+ narrow\") that fits the captured band, one demodulator each. "
                             "Fixing one narrows the search and saves CPU. An explicit header carries the coding rate, length and CRC flag; an implicit header carries nothing, "
                             "so set them to what the link uses. Transmitters start at slightly different frequencies: the carrier offset of every frame is shown.");
         ImGui::PopTextWrapPos(); }

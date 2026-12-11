@@ -13,6 +13,8 @@
 namespace dect2 {
 
 constexpr size_t kLrLogMax = 500;
+constexpr int kLrAutoSync = -3;
+constexpr int kLrDirectSync = -2;
 
 // Every standard LoRa bandwidth: the code is the kHz rounded down (7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5 kHz, the SX127x set; 125 / 250 / 500 kHz;
 // 203.125, 406.25, 812.5, 1625 kHz of the 2.4 GHz SX128x chips). bwKhz of the settings holds one of these codes.
@@ -47,7 +49,7 @@ inline int loraRawBwIndex(double bwHz) {
 
 // What the user sets (plain LoRa between two radios: nothing is assumed about the payload)
 struct LoraRawSettings {
-    bool autoSf = true;            // search SF7 - SF12
+    bool autoSf = true;            // search the configured SF range
     int sf = 7;                    // 5..12 when not auto
     bool autoBw = true;            // search 62.5, 125, 250 and 500 kHz
     bool autoNarrow = false;       // with autoBw: also search 7.8, 10.4, 15.6, 20.8, 31.25 and 41.7 kHz (six more channel filters)
@@ -56,10 +58,14 @@ struct LoraRawSettings {
     bool crc = true;               // implicit header only: a payload CRC follows
     bool implicit = false;         // implicit header: length, rate and CRC are not sent, the settings above and the length below apply
     int length = 16;               // implicit header only: payload bytes
-    int sync = 0x12;               // sync word (0x12 private networks, 0x34 LoRaWAN, 0x2B Meshtastic ...), -1: try 0x12, 0x34 and 0x2B
+    int sync = 0x12;               // sync word, -1: try 0x12, 0x34 and 0x2B, -2: manual bins, -3: measure bins
     int preamble = 8;              // symbols (only places the frame start)
     int ldro = -1;                 // low data rate optimisation: -1 automatic (symbol >= 16 ms), 0 off, 1 on
     double offsetHz = 0;           // the channel's offset from the tuned frequency
+    int syncBin1 = 8;
+    int syncBin2 = 16;
+    int autoSfMin = 7;             // lowest SF in automatic search (5 and 6 on request: more demodulators)
+    int autoSfMax = 12;            // highest SF in automatic search
 };
 
 struct LrFrame {
@@ -79,6 +85,7 @@ struct LrFrame {
     double freqHz = 0;             // the channel centre plus the offset, offset from the tuned frequency
     std::vector<uint8_t> payload;
     std::string hex, ascii;
+    int syncBin1 = -1, syncBin2 = -1;   // measured bins, or -1 when unavailable
 };
 
 struct LrDecoderInfo {

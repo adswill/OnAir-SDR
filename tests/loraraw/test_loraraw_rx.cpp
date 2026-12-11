@@ -164,11 +164,82 @@ int main(int argc, char** argv) {
         const LrFrame* f = a.log.empty() ? nullptr : &a.log[0];
         CHECK(f && f->sync == 0x34, "sync word reported %02X", f ? f->sync : 0);
     }
+    {   // direct sync bins with LDRO forced on at a symbol duration below the automatic threshold
+        LoraRawGenConfig c;
+        c.snrDb = 30; c.loop = false;
+        LoraRawGenFrame f;
+        f.p.sf = 11; f.p.bwHz = 500e3; f.p.syncWord = 0x54; f.p.ldro = true;
+        f.payload = {0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02, 0x03, 0x04};
+        c.frames.push_back(f);
+        const double secs = scheduleSec(c.frames) + 0.2;
+        LoraRawSettings s;
+        s.autoSf = false; s.sf = f.p.sf;
+        s.autoBw = false; s.bwKhz = 500;
+        s.sync = kLrDirectSync; s.syncBin1 = 40; s.syncBin2 = 32;
+        s.ldro = 1;
+        const LoraRawTelemetry t = run(c, s, secs);
+        CHECK(t.blocksOk == 1 && t.blocksBad == 0 && !t.log.empty() && t.log[0].hasCrc && t.log[0].crcOk &&
+              t.log[0].payload == f.payload && t.log[0].sync == kLrDirectSync, "direct sync and LDRO: %llu good, %llu bad",
+              (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad);
+        s.ldro = 0;
+        CHECK(run(c, s, secs).blocksOk == 0, "direct sync with LDRO off gave a valid frame");
+        s.ldro = 1;
+        s.syncBin2 = 36;
+        const LoraRawTelemetry wrong = run(c, s, secs);
+        CHECK(wrong.preambles > 0 && wrong.log.empty(), "wrong second sync bin gave %zu frames", wrong.log.size());
+
+        LoraRawGenFrame next = f;
+        next.p.syncWord = 0xA7;
+        next.p.crc = false;
+        next.payload = {0x10, 0x20, 0x30, 0x40};
+        c.frames.push_back(next);
+        s.sync = kLrAutoSync;
+        const LoraRawTelemetry detected = run(c, s, scheduleSec(c.frames) + 0.2);
+        CHECK(detected.blocksOk == 2 && detected.blocksBad == 0 && detected.log.size() == 2, "automatic sync gave %zu frames", detected.log.size());
+        if (detected.log.size() == 2) {
+            const LrFrame& first = detected.log[1];
+            const LrFrame& second = detected.log[0];
+            CHECK(first.payload == f.payload && first.hasCrc && first.crcOk && first.syncBin1 == 40 && first.syncBin2 == 32, "first detected sync pair: %d / %d", first.syncBin1, first.syncBin2);
+            CHECK(second.payload == next.payload && !second.hasCrc && second.syncBin1 == 2000 && second.syncBin2 == 56, "second detected sync pair: %d / %d", second.syncBin1, second.syncBin2);
+        }
+    }
+    {   // Auto SF must include the two short-symbol SX126x modes.
+        LoraRawGenConfig c;
+        c.snrDb = 30; c.loop = false;
+        for (int sf : {5, 6}) {
+            LoraRawGenFrame f;
+            f.p.sf = sf; f.p.bwHz = 500e3;
+            f.payload = {0xDE, 0xAD, 0xBE, 0xEF, (uint8_t)sf};
+            c.frames.push_back(f);
+        }
+        LoraRawSettings s;
+        s.sync = kLrAutoSync;
+        s.autoSfMin = 5;   // the default Auto search starts at SF7; SF5 and SF6 are on request
+        const LoraRawTelemetry t = run(c, s, scheduleSec(c.frames) + 0.2);
+        for (const auto& f : c.frames) {
+            bool decoded = false;
+            for (const auto& r : t.log) decoded |= r.sf == f.p.sf && r.crcOk && r.payload == f.payload;
+            CHECK(decoded, "Auto SF missed SF%d / 500 kHz", f.p.sf);
+        }
+        s.autoSfMin = 6; s.autoSfMax = 6;
+        const LoraRawTelemetry limited = run(c, s, scheduleSec(c.frames) + 0.2);
+        CHECK(limited.log.size() == 1 && limited.log[0].sf == 6 && limited.log[0].crcOk &&
+              limited.log[0].payload == c.frames[1].payload, "Auto SF6 range gave %zu frames", limited.log.size());
+        CHECK(limited.decoders.size() == 4, "Auto SF6 should run one decoder per bandwidth (62.5, 125, 250, 500 kHz), got %zu", limited.decoders.size());
+        s.autoSf = false; s.sf = 5;
+        const LoraRawTelemetry manual = run(c, s, scheduleSec(c.frames) + 0.2);
+        CHECK(manual.log.size() == 1 && manual.log[0].sf == 5 && manual.log[0].crcOk &&
+              manual.log[0].payload == c.frames[0].payload, "Manual SF5 gave %zu frames", manual.log.size());
+    }
     {   // noise alone: nothing
         LoraRawGenConfig c;
         c.snrDb = 5; c.loop = false;
-        const LoraRawTelemetry t = run(c, autoSet, 3.0);
-        CHECK(t.blocksOk == 0 && t.log.empty(), "noise alone gave %llu frames", (unsigned long long)t.blocksOk);
+        for (const int sync : {autoSet.sync, kLrAutoSync}) {
+            LoraRawSettings s = autoSet;
+            s.sync = sync;
+            const LoraRawTelemetry t = run(c, s, 3.0);
+            CHECK(t.blocksOk == 0 && t.log.empty(), "noise alone gave %llu frames for sync %d", (unsigned long long)t.blocksOk, sync);
+        }
     }
     {   // the results file: save, load into a new receiver
         LoraRawGenConfig c;
@@ -177,13 +248,18 @@ int main(int argc, char** argv) {
         LoraRawGenerator g(c);
         LoraRawReceiver r;
         r.configure(c.rate);
-        r.setSettings(autoSet);
+        LoraRawSettings s = autoSet;
+        s.sync = kLrAutoSync;
+        r.setSettings(s);
         std::vector<cf32> buf(16384);
         for (size_t done = 0; done < (size_t)((scheduleSec(c.frames) + 0.6) * c.rate); done += buf.size()) { g.generate(buf.data(), buf.size()); r.feed(buf.data(), buf.size()); }
         const std::string blob = r.saveResults();
         LoraRawReceiver r2;
         r2.configure(c.rate);
         CHECK(!blob.empty() && r2.loadResults(blob) && !r2.loadResults("junk"), "results file");
+        LoraRawTelemetry restored;
+        CHECK(r2.telemetry(restored, 0) && !restored.log.empty() && restored.log[0].syncBin1 == 8 && restored.log[0].syncBin2 == 16,
+              "saved results retain the measured sync bins");
     }
     printf(fails ? "loraraw rx: %d FAILED\n" : "loraraw rx: all passed\n", fails);
     return fails ? 1 : 0;

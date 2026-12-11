@@ -34,6 +34,8 @@ struct Params {
     // (an RTL-SDR at 2.048 Msps drops ~96 samples at a time, 11.7 chips at 250 kHz, #386), then, when that finds nothing, any shift
     // (one or two jumps), because a link drops whatever count of samples it drops.
     double jumpChips = 11.7;
+    int syncBins[2] = {-1, -1};  // in RX, replace the sync word search with these two zero-based FFT bins
+    bool detectSync = false;    // in RX, measure the sync symbols without requiring particular bins
 };
 
 // RadioLib turns the low data rate optimisation on when a symbol lasts 16 ms or more (SX126x::setSpreadingFactor, autoLDRO)
@@ -139,6 +141,7 @@ struct RxFrame {
     double startSample = 0;      // start of the frame (its preamble of the configured length), channel samples since the start
     double endSample = 0;
     uint8_t syncWord = 0;
+    int syncBin1 = -1, syncBin2 = -1;
 };
 
 // Events of the demodulator for the receiver's statistics
