@@ -119,6 +119,13 @@ void parseSdrpp(const Value& root, std::vector<Memory>& out, MemoryLoadReport& r
             if (bw && bw->kind == Value::Num && bw->num > 0) m.bandwidthHz = bw->num;
             const Value* md = b.second.get("mode");
             if (md && md->kind == Value::Num) for (const Demod& d : kDemods) if (d.sdrpp == (int)md->num) { setDemod(m, d.key); break; }
+            const Value* notes = b.second.get("notes");
+            if (notes && notes->kind == Value::Str) m.notes = notes->str;
+            const Value* geo = b.second.get("geoinfo");
+            if (geo && geo->kind == Value::Str && !geo->str.empty()) {
+                if (!m.notes.empty()) m.notes += "\n";
+                m.notes += "Geoinfo: " + geo->str;
+            }
             out.push_back(std::move(m));
         }
     }
@@ -303,7 +310,7 @@ bool sameKey(const Memory& a, const Memory& b) { return a.freqHz == b.freqHz && 
 
 const char* listFormatName(ListFormat f) {
     switch (f) {
-        case ListFormat::OnAirJson: return "OnAir SDR JSON"; case ListFormat::OnAirCsv: return "OnAir SDR CSV"; case ListFormat::SdrppJson: return "SDR++ Frequency Manager JSON";
+        case ListFormat::OnAirJson: return "OnAir SDR JSON"; case ListFormat::OnAirCsv: return "OnAir SDR CSV"; case ListFormat::SdrppJson: return "SDR++ Frequency / Bookmarks Manager JSON";
         case ListFormat::SdrSharpXml: return "SDR# frequency list (XML)"; case ListFormat::SdrCsv: return "Frequency list CSV (SDRangel / SDR#)"; case ListFormat::ChirpCsv: return "CHIRP CSV";
         default: return "Unknown";
     }

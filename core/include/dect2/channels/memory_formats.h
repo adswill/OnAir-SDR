@@ -8,7 +8,7 @@
 // Formats read and written (all public and simple):
 //   OnAirJson    {"format":"onair-memories",...}          everything a memory holds
 //   OnAirCsv     the column list of memoryCsvColumns()    everything a memory holds
-//   SdrppJson    SDR++ Frequency Manager {"lists":{name:{"bookmarks":{name:{frequency,bandwidth,mode}}}}}   mode: 0 NFM 1 WFM 2 AM 3 DSB 4 USB 5 CW 6 LSB 7 RAW
+//   SdrppJson    SDR++ Frequency / Bookmarks Manager {"lists":{name:{"bookmarks":{name:{frequency,bandwidth,mode,notes,geoinfo:string}}}}}; notes and geoinfo go into Memory::notes. mode: 0 NFM 1 WFM 2 AM 3 DSB 4 USB 5 CW 6 LSB 7 RAW
 //   SdrSharpXml  SDR# frequency manager (frequencies.xml): <MemoryEntry> with IsFavourite, Name, Frequency (Hz), DetectorType, FilterBandwidth, GroupName, Notes
 //   SdrCsv       a plain frequency CSV with the columns Group,Name,Frequency (Hz),Mode,Bandwidth (Hz),Comment (the layout SDRangel and SDR# users
 //                keep their lists in; on reading the columns are found by name, in any order, and MHz columns are understood)
