@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Synthetic transport tests. No external decoder or numpy needed."""
 import binascii
+import importlib.util
 import unittest
 
 from worker import Groups, unpack
@@ -41,6 +42,18 @@ class Transport(unittest.TestCase):
         groups.push(frame(0))
         groups.push(frame(1))
         self.assertEqual(groups.push(frame(2)), [unpack(frame(i)) for i in range(3)])
+
+
+@unittest.skipUnless(importlib.util.find_spec('_kcbs_evs'), 'optional EVS module not built')
+class NativeDecoder(unittest.TestCase):
+    def test_contract(self):
+        import _kcbs_evs
+        for words, flags in [(bytes(33), bytes(1)), (bytes(60*33 - 1), bytes(60)),
+                             (bytes(60*33), bytes([2])*60), (bytes(121*33), bytes(121))]:
+            with self.assertRaises(ValueError):
+                _kcbs_evs.decode(words, flags)
+        for n in (60, 120):
+            self.assertIsNone(_kcbs_evs.decode(bytes(n*33), bytes(n)))
 
 
 if __name__ == '__main__':

@@ -1,9 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """KCBS receiver helper. Fixed-size binary stdin/stdout, no radio text is executed."""
 import binascii
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -49,16 +47,17 @@ class Groups:
 
 
 class Decoder:
-    def __init__(self, directory):
+    def __init__(self):
         import numpy as np
+        sys.path.insert(0, str(ROOT))
+        import _kcbs_evs
         sys.path.insert(0, str(ROOT/'scripts'))
         import keyed_listen as api
         from group_text_keys import TextModel, solve_group, units_of
         self.np, self.api = np, api
         self.solve, self.units = solve_group, units_of
         self.model = TextModel.load(ROOT/'models/kcbs-text-keys-v1.npz')
-        self.exe = ROOT/'EVS_dec.exe'
-        self.directory = Path(directory)
+        self.decode = _kcbs_evs.decode
         self.previous = self.context = None
 
     def hint(self, group):
@@ -93,47 +92,33 @@ class Decoder:
         current = (frames, keep)
         if self.previous is not None:
             frames, keep = [np.concatenate(pair) for pair in zip(self.previous, current)]
-        bitstream = self.directory/'speech.g192'
-        raw = self.directory/'speech.pcm'
-        self.api.write_g192(bitstream, frames, keep)
-        try:
-            result = subprocess.run([self.exe, '-q', '-no_delay_cmp', '16', bitstream, raw],
-                                    capture_output=True, timeout=2, check=True)
-            trace = [line.split(b',') for line in result.stderr.splitlines() if line.startswith(b'TRACE,')]
-            if len(trace) != len(keep) or any(row[2:4] != [b'0', b'0']
-                    for row, role in zip(trace[-60:], kind) if role == 1):
-                self.previous = self.context = None
-                return silence
-            audio = np.fromfile(raw, '<i2').reshape(-1, 3, 6400)[-1]
-            audio[~valid] = 0
-            self.previous = current
-            return bytes([int(valid.sum())]) + audio.tobytes()
-        except (subprocess.SubprocessError, ValueError):
+        pcm = self.decode(frames.tobytes(), keep.tobytes())
+        if pcm is None or len(pcm) != 2*SAMPLES:
             self.previous = self.context = None
             return silence
-        finally:
-            bitstream.unlink(missing_ok=True)
-            raw.unlink(missing_ok=True)
+        audio = np.frombuffer(pcm, '<i2').reshape(3, 6400).copy()
+        audio[~valid] = 0
+        self.previous = current
+        return bytes([int(valid.sum())]) + audio.tobytes()
 
 
 def main():
-    with tempfile.TemporaryDirectory() as directory:
-        decoder = Decoder(directory)
-        groups = Groups()
-        pending = None
-        while True:
-            frame = sys.stdin.buffer.read(728)
-            if len(frame) != 728:
-                return
-            group = groups.push(frame)
-            # Acknowledge every input, even before phase acquisition.
-            reply = b'\xff'
-            if group is not None:
-                if pending is not None:
-                    reply = decoder.render(pending, group)
-                pending = group
-            sys.stdout.buffer.write(reply)
-            sys.stdout.buffer.flush()
+    decoder = Decoder()
+    groups = Groups()
+    pending = None
+    while True:
+        frame = sys.stdin.buffer.read(728)
+        if len(frame) != 728:
+            return
+        group = groups.push(frame)
+        # Acknowledge every input, even before phase acquisition.
+        reply = b'\xff'
+        if group is not None:
+            if pending is not None:
+                reply = decoder.render(pending, group)
+            pending = group
+        sys.stdout.buffer.write(reply)
+        sys.stdout.buffer.flush()
 
 
 if __name__ == '__main__':
