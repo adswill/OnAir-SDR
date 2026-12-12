@@ -5,6 +5,8 @@
 #include "dect2/drm/drm_xhe_enc.h"
 #include "../source/native_common.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/incognito.h"
+#include "dect2/net/netgate.h"
 #include "dect2/drm/drm_defs.h"
 #include <algorithm>
 #include <cctype>
@@ -455,7 +457,7 @@ bool decodeFile(const std::string& path, int ch, double maxSec, std::vector<floa
 }
 
 bool writeWav24(const std::string& path, const std::vector<float>& s, int ch) {
-    FILE* f = std::fopen(path.c_str(), "wb");
+    FILE* f = saveFopen(path.c_str(), "wb");
     if (!f) return false;
     const uint32_t frames = (uint32_t)(s.size() / (size_t)ch), data = frames * (uint32_t)ch * 3;
     auto u32 = [&](uint32_t v) { uint8_t b[4] = {(uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24)}; std::fwrite(b, 1, 4, f); };
@@ -470,6 +472,7 @@ bool writeWav24(const std::string& path, const std::vector<float>& s, int ch) {
 
 // runs exe with args and waits; the exit code, -1 when it could not start
 int runProgram(const std::string& exe, const std::vector<std::string>& args) {
+    if (!netgate::programAllowed()) return -2;   // incognito starts no other program
 #ifdef _WIN32
     auto q = [](const std::string& s) { return "\"" + s + "\""; };
     std::string cl = q(exe);
@@ -588,7 +591,7 @@ std::unique_ptr<DrmAudioSource> makeDrmXheFileEncoded(DrmTxConfig& tc, const std
     if (!writeWav24(wav, pcm, channels)) err = "the sound could not be written for exhale (" + s8(dir.u8string()) + ")";
     else {
         const int rc = runProgram(st.exe, {std::string(1, (char)('a' + preset)), wav, m4a});
-        if (rc != 0) err = rc < 0 ? "exhale (" + st.exe + ") could not be started" : "exhale stopped with error " + std::to_string(rc);
+        if (rc != 0) err = rc == -2 ? std::string(netgate::kNoProgram) : rc < 0 ? "exhale (" + st.exe + ") could not be started" : "exhale stopped with error " + std::to_string(rc);
         else {
             std::vector<uint8_t> asc;
             std::vector<std::vector<uint8_t>> units;
@@ -596,7 +599,7 @@ std::unique_ptr<DrmAudioSource> makeDrmXheFileEncoded(DrmTxConfig& tc, const std
             if (readM4a(m4a, asc, units, err) && setTc(tc, asc, err, strip) && stripAll(units, strip)) src = std::make_unique<XheLoopSource>(std::move(units), what);
         }
     }
-    std::filesystem::remove_all(dir, ec);
+    saveRemoveAll(dir, ec);
     return src;
 }
 

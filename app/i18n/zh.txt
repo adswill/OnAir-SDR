@@ -2540,7 +2540,6 @@ no transmitter (noise only)	无发射机（仅噪声）
 The test signal is a transmitter on the channel the radio is tuned to: FM video with a 1 kHz tone on the sound subcarrier.	测试信号是电台所调谐信道上的发射机：调频视频，伴音副载波上带 1 kHz 音调。
 5.8 / 1.2 GHz video	5.8 / 1.2 GHz 视频
 TX sample rate	TX 采样率
-Requested transmit IQ sample rate. For a shared RX/TX radio, set the same hardware rate on both sides. Stop transmitting before changing it.	请求的发射 IQ 采样率。对于 RX/TX 共用的电台，两侧设置相同的硬件采样率。更改前先停止发射。
 Manual TX sample rate must be greater than zero.	手动 TX 采样率必须大于零。
 Data (off)	数据（关）
 Generic	通用

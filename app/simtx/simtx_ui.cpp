@@ -281,7 +281,7 @@ void accountPopup(App& a) {
             }
         }
     }
-    if (!msg.empty()) ImGui::TextColored(ImVec4(1.f, 0.6f, 0.4f, 1.f), "%s", msg.c_str());
+    if (!msg.empty()) ImGui::TextColored(pal::badRed(), "%s", msg.c_str());
     // credit: SimTX is the SimTX team's world; their app is how players transmit
     ImGui::Separator();
     ImGui::TextDisabled("%s", tr("SimTX is made by the SimTX team. Thank you for letting OnAir join your world."));
@@ -362,7 +362,7 @@ void simtxLayer(App& a, bool labels) {
     std::vector<double> xs;
     for (const auto& m : marks) { const double f = m.frequencyHz / 1e6; if (f >= lim.X.Min && f <= lim.X.Max) xs.push_back(f); }
     if (xs.empty()) return;
-    plt::Spec ms; ms.LineColor = ImVec4(1.f, 0.62f, 0.2f, labels ? 0.7f : 0.4f); ms.LineWeight = 1.5f;
+    plt::Spec ms; ms.LineColor = pal::warnAmber(); ms.LineColor.w = labels ? 0.7f : 0.4f; ms.LineWeight = 1.5f;
     plt::PlotInfLines("##simtxmarks", xs.data(), (int)xs.size(), ms);
     if (!labels) return;
     size_t i = 0;

@@ -50,3 +50,4 @@
 239153 retired: the openHPSDR and HydraSDR drivers were written again
 138478 retired: the openHPSDR and HydraSDR drivers were written again
 390204 retired: the openHPSDR and HydraSDR drivers were written again
+512730 retired: the SimTX connect error took 512739 (512730 was not a valid code)

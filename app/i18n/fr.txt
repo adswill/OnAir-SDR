@@ -2569,7 +2569,6 @@ no transmitter (noise only)	pas d'émetteur (bruit seul)
 The test signal is a transmitter on the channel the radio is tuned to: FM video with a 1 kHz tone on the sound subcarrier.	Le signal de test est un émetteur sur le canal où la radio est réglée : vidéo FM avec un son de 1 kHz sur la sous-porteuse son.
 5.8 / 1.2 GHz video	Vidéo 5,8 / 1,2 GHz
 TX sample rate	Fréq. d'échantillonnage TX
-Requested transmit IQ sample rate. For a shared RX/TX radio, set the same hardware rate on both sides. Stop transmitting before changing it.	Fréquence d'échantillonnage IQ d'émission demandée. Pour une radio partagée RX/TX, réglez la même fréquence matérielle des deux côtés. Arrêtez l'émission avant de la modifier.
 Manual TX sample rate must be greater than zero.	La fréquence d'échantillonnage TX manuelle doit être supérieure à zéro.
 Data (off)	Données (désactivé)
 Generic	Général

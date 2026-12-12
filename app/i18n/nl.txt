@@ -2569,7 +2569,6 @@ no transmitter (noise only)	geen zender (alleen ruis)
 The test signal is a transmitter on the channel the radio is tuned to: FM video with a 1 kHz tone on the sound subcarrier.	Het testsignaal is een zender op het kanaal waarop de radio is afgestemd: FM-video met een 1 kHz-toon op de geluidsdraaggolf.
 5.8 / 1.2 GHz video	5,8 / 1,2 GHz video
 TX sample rate	TX-samplefrequentie
-Requested transmit IQ sample rate. For a shared RX/TX radio, set the same hardware rate on both sides. Stop transmitting before changing it.	Gevraagde IQ-samplefrequentie voor zenden. Stel bij een gedeelde RX/TX-radio aan beide kanten dezelfde hardwarefrequentie in. Stop het zenden voordat u dit wijzigt.
 Manual TX sample rate must be greater than zero.	De handmatige TX-samplefrequentie moet groter zijn dan nul.
 Data (off)	Data (uit)
 Generic	Algemeen

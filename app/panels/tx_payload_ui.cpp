@@ -572,7 +572,7 @@ static void drmXheRow() {
         ImGui::TextDisabled("The microphone needs the exhale library (exhaleLib); until then it is sent as AAC.");
     } else {
         ImGui::TextColored(pal::warnAmber(), "exhale is not installed: DRM sends AAC until you get it.");
-        ImGui::TextWrapped("1. Get exhale (free, open source). 2. Put exhale (exhale.exe on Windows) or its library in the codecs folder. 3. Press Look again.");
+        helpHint("How to add exhale", "1. Get exhale (free, open source). 2. Put exhale (exhale.exe on Windows) or its library in the codecs folder. 3. Press Look again.");
     }
     for (const auto& f : st.failed) ImGui::TextColored(pal::warnAmber(), "%s", f.c_str());
     if (ImGui::Button("Get exhale")) dect2::openUrl(dect2::xheEncoderGetUrl());

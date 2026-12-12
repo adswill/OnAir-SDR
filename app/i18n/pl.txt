@@ -2569,7 +2569,6 @@ no transmitter (noise only)	brak nadajnika (tylko szum)
 The test signal is a transmitter on the channel the radio is tuned to: FM video with a 1 kHz tone on the sound subcarrier.	Sygnał testowy to nadajnik na kanale, na który nastrojone jest radio: wideo FM z tonem 1 kHz na podnośnej dźwięku.
 5.8 / 1.2 GHz video	Wideo 5,8 / 1,2 GHz
 TX sample rate	Próbkowanie TX
-Requested transmit IQ sample rate. For a shared RX/TX radio, set the same hardware rate on both sides. Stop transmitting before changing it.	Żądana częstotliwość próbkowania IQ przy nadawaniu. Dla radia współdzielonego RX/TX ustaw po obu stronach tę samą częstotliwość sprzętową. Przed zmianą zatrzymaj nadawanie.
 Manual TX sample rate must be greater than zero.	Ręczna częstotliwość próbkowania TX musi być większa od zera.
 Data (off)	Dane (wył.)
 Generic	Ogólny

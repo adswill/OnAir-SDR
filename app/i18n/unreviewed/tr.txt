@@ -2667,7 +2667,6 @@ no transmitter (noise only)
 The test signal is a transmitter on the channel the radio is tuned to: FM video with a 1 kHz tone on the sound subcarrier.
 5.8 / 1.2 GHz video
 TX sample rate
-Requested transmit IQ sample rate. For a shared RX/TX radio, set the same hardware rate on both sides. Stop transmitting before changing it.
 Manual TX sample rate must be greater than zero.
 Data (off)
 Generic

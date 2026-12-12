@@ -2569,7 +2569,6 @@ no transmitter (noise only)	kein Sender (nur Rauschen)
 The test signal is a transmitter on the channel the radio is tuned to: FM video with a 1 kHz tone on the sound subcarrier.	Das Testsignal ist ein Sender auf dem Kanal, auf den das Radio abgestimmt ist: FM-Video mit einem 1-kHz-Ton auf dem Tonträger.
 5.8 / 1.2 GHz video	5,8 / 1,2 GHz Video
 TX sample rate	TX-Abtastrate
-Requested transmit IQ sample rate. For a shared RX/TX radio, set the same hardware rate on both sides. Stop transmitting before changing it.	Angeforderte IQ-Abtastrate beim Senden. Bei einem gemeinsam für RX/TX genutzten Funkgerät auf beiden Seiten dieselbe Hardwarerate einstellen. Vor dem Ändern das Senden beenden.
 Manual TX sample rate must be greater than zero.	Die manuelle TX-Abtastrate muss größer als null sein.
 Data (off)	Daten (aus)
 Generic	Allgemein

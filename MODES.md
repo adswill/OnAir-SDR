@@ -34,7 +34,7 @@ Every mode in OnAir's mode list, grouped as in the app. Generated from `app/ui/m
 - **DRM** - DRM digital radio: DRM30 below 30 MHz, DRM+ in the VHF bands
 - **HD Radio** - HD Radio: the digital part of hybrid FM and AM stations
 - **AM broadcast** - AM broadcast: medium wave 531 - 1602 kHz and the shortwave broadcast bands, in the general receiver (AM mode)
-- **AM stereo (C-QUAM)** - AM stereo: C-QUAM on medium wave, stereo found by its 25 Hz pilot; transmits the microphone or a file in stereo
+- **AM stereo (C-QUAM)** - AM stereo: C-QUAM on medium wave, stereo found by its 25 Hz pilot
 - **CDR** - CDR: China's digital radio in the FM band
 - **FM modulation monitor** - FM monitor: deviation, pilot, RDS, MPX power
 - **STL link (studio-to-transmitter)** - STL link: composite or mono analogue studio-to-transmitter audio

@@ -2518,7 +2518,6 @@ no transmitter (noise only)	verici yok (yalnızca gürültü)
 The test signal is a transmitter on the channel the radio is tuned to: FM video with a 1 kHz tone on the sound subcarrier.	Test sinyali, radyonun ayarlı olduğu kanaldaki bir vericidir: ses alt taşıyıcısında 1 kHz tonlu FM video.
 5.8 / 1.2 GHz video	5.8 / 1.2 GHz video
 TX sample rate	TX örnekleme hızı
-Requested transmit IQ sample rate. For a shared RX/TX radio, set the same hardware rate on both sides. Stop transmitting before changing it.	İstenen gönderme IQ örnekleme hızı. Ortak RX/TX radyoda iki tarafta aynı donanım hızını ayarlayın. Değiştirmeden önce göndermeyi durdurun.
 Manual TX sample rate must be greater than zero.	Elle girilen TX örnekleme hızı sıfırdan büyük olmalı.
 Data (off)	Veri (kapalı)
 Generic	Genel

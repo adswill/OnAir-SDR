@@ -6,6 +6,7 @@
 // OnAir: without the files the messages keep their codes, with a "?" that says how to import them.
 #include "dect2/common/incognito.h"
 #include "app.h"
+#include "../ui/theme.h"
 #include "../ui/typography.h"
 #include "dect2/common/u8file.h"
 #include "dect2/fm/tmc_db.h"
@@ -107,9 +108,9 @@ std::vector<std::string> eventsOf(const td::Plain& p) {
 
 void chip(const std::string& s) {
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6 * gUi, 1 * gUi));
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.33f, 0.45f, 1));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.33f, 0.45f, 1));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.25f, 0.33f, 0.45f, 1));
+    ImGui::PushStyleColor(ImGuiCol_Button, pal::accent(0.35f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal::accent(0.35f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal::accent(0.35f));
     ImGui::SmallButton(s.c_str());
     ImGui::PopStyleColor(3);
     ImGui::PopStyleVar();
@@ -234,7 +235,7 @@ void fmTmcPanel(App& a) {
 void fmTmcWindow(App& a) {
     if (!gWin) return;
     init();
-    ImGui::SetNextWindowSize(ImVec2(640 * gUi, 520 * gUi), ImGuiCond_FirstUseEver);
+    firstWindowSize(640 * gUi, 520 * gUi);
     char title[96];
     snprintf(title, sizeof title, "%s (%zu)###fmtmcwin", tr("Traffic messages (TMC)"), a.rx.fm.tmcMessages.size());
     if (!ImGui::Begin(title, &gWin)) { ImGui::End(); return; }

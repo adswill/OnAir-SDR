@@ -2555,7 +2555,6 @@ no transmitter (noise only)	nincs adó (csak zaj)
 The test signal is a transmitter on the channel the radio is tuned to: FM video with a 1 kHz tone on the sound subcarrier.	A tesztjel egy adó azon a csatornán, amelyre a rádió hangolva van: FM videó 1 kHz-es hanggal a hang-segédvivőn.
 5.8 / 1.2 GHz video	5,8 / 1,2 GHz videó
 TX sample rate	TX mintavételi frekvencia
-Requested transmit IQ sample rate. For a shared RX/TX radio, set the same hardware rate on both sides. Stop transmitting before changing it.	A kért adási IQ mintavételi frekvencia. Közös RX/TX rádiónál mindkét oldalon ugyanazt a hardveres értéket állítsa be. Módosítás előtt állítsa le az adást.
 Manual TX sample rate must be greater than zero.	A kézi TX mintavételi frekvenciának nullánál nagyobbnak kell lennie.
 Data (off)	Adat (ki)
 Generic	Általános
