@@ -6379,8 +6379,6 @@ GMR-2 class carriers	GMR-2 类载波
 GNSS	GNSS
 GOES CDA telemetry	GOES CDA 遥测
 GOES GRB pictures, 1.7 GHz	GOES GRB 图像，1.7 GHz
-GOES GVAR (recordings)	GOES GVAR（录音）
-GOES GVAR on 1685.7 MHz: BPSK 2.11 Msym/s. The GOES-N satellites have been retired, so this mode opens recordings.	GOES GVAR，1685.7 MHz：BPSK 2.11 Msym/s。GOES-N 系列卫星已退役，此模式用于打开录音。
 EWS-G2 (the former GOES-15, over the Indian Ocean) does the same around 1694.45 MHz.	EWS-G2（原 GOES-15，位于印度洋上空）在 1694.45 MHz 附近做同样的转发。
 EWS-G2 relay 1694.45 MHz	EWS-G2 转发 1694.45 MHz
 GOES GVAR on 1685.7 MHz: BPSK 2.11 Msym/s. EWS-G2, the former GOES-15 over the Indian Ocean, still sends it. Needs a dish, an LNA and 6 Msps.	GOES GVAR，1685.7 MHz：BPSK 2.11 Msym/s。位于印度洋上空的 EWS-G2（原 GOES-15）仍在发送。需要抛物面天线、LNA 和 6 Msps。
