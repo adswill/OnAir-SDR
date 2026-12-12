@@ -22,6 +22,9 @@
 #include "dect2/drm/drm_fft.h"
 #include "dect2/drm/drm_playout.h"
 #include "drm_front.h"
+#ifdef _WIN32
+#include "drm_kcbs.h"
+#endif
 #include "dect2/channels/channel_find.h"
 #include "drm_internal.h"
 #include "dect2/common/diag.h"
@@ -316,6 +319,9 @@ struct DrmReceiver::Impl {
         buf.clear(); base = 0; total = 0; lastSearch = 0;
         other.front.reset(); other.buf.clear(); other.base = 0; other.total = 0; lastSearchE = 0;
         pendE.clear(); pendHave = false;
+#ifdef _WIN32
+        resetKcbs();
+#endif
         phase = kSearch;
         mirror = false;
         blockedMode = -1; blockedUntil = 0;
@@ -1191,6 +1197,9 @@ struct DrmReceiver::Impl {
         snprintf(b, sizeof b, "DRM: signal lost (%s)", why);
         log(b);
         if (facOkSince == 0) { blockedMode = mode; blockedShift = trackShift; blockedUntil = inCount + (uint64_t)(inRate * 6); toggleMirror(); }
+#ifdef _WIN32
+        resetKcbs();
+#endif
         phase = kSearch;
         frameSync = false;
         be.frameLost();
@@ -1218,12 +1227,99 @@ struct DrmReceiver::Impl {
         return h | 1;
     }
 
+#ifdef _WIN32
+    kcbs::Bridge kcbsWorker;
+    uint64_t kcbsSamples = 0;
+    int kcbsService = -1;
+    float kcbsPrev = 0;
+    void resetKcbs() {
+        if (kcbsService >= 0) {
+            playout.reset();
+            playout.setSlackSecs(0);
+            if (audioOut) audioOut->flush();
+            audioStateNow = 0;
+            audioInfoText.clear();
+            adecShort = -1;
+        }
+        kcbsService = -1;
+        kcbsSamples = 0;
+        kcbsPrev = 0;
+        kcbsWorker.reset();
+    }
+    void kcbsFrame(const LogicalFrame& f, const SdcInfo& sd) {
+        if (f.afterGap) resetKcbs();
+        int service = -1;
+        if (!f.lenA && be.mode() != kModeE && sd.mux.nStreams == 1) {
+            for (int i = 0; i < 4; ++i) {
+                const auto& a = sd.app[i];
+                if (a.present && sd.label[i].present && a.streamId == f.stream && a.packet && a.dataUnit
+                    && a.packetId == 0 && a.packetLen == 179
+                    && kcbs::matches(sd.label[i].text, f.stream, f.lenB)) {
+                    service = i;
+                    break;
+                }
+            }
+        }
+        if (kcbsService >= 0 && service != kcbsService) resetKcbs();
+        if (service < 0) return;
+        // Explicit local opt-in only. No discovery on PATH or in the recording directory.
+        static const std::filesystem::path root = [] {
+            std::vector<wchar_t> b(32768);
+            auto n = GetEnvironmentVariableW(L"ONAIR_KCBS_DIR", b.data(), (DWORD)b.size());
+            return n && n < b.size() ? std::filesystem::path(b.data()) : std::filesystem::path();
+        }();
+        if (root.empty()) return;
+        kcbsService = adecShort = service;
+        if (!kcbsWorker.send(root, f.data, f.lenB)) {
+            audioStateNow = 1;
+            audioInfoText = "KCBS helper unavailable";
+        } else if (!audioStateNow) {
+            audioStateNow = 1;
+            audioInfoText = "KCBS: checking data packets";
+        }
+    }
+    void pollKcbs() {
+        if (!kcbsWorker.active()) return;
+        std::array<int16_t, 19200> mono;
+        int accepted;
+        while ((accepted = kcbsWorker.poll(mono)) >= 0) {
+            audioOk += accepted;
+            audioBad += 3 - accepted;
+            if (!accepted && !kcbsSamples) continue;
+            audioStateNow = 2;
+            audioInfoText = "KCBS EVS (experimental, partial audio)";
+            pcm.clear();
+            for (auto sample : mono) {
+                float x = sample / 32768.f;
+                for (int j = 1; j <= 3; ++j) {
+                    float v = kcbsPrev + (x - kcbsPrev) * (j / 3.f);
+                    pcm.push_back(v);
+                    pcm.push_back(v);
+                }
+                kcbsPrev = x;
+            }
+            kcbsSamples += accepted * 19200;
+            playout.setSuperFrameSecs(1.2);
+            playout.setSlackSecs(0.35);   // absorb variation in subprocess response time
+            playout.decoded(pcm.data(), pcm.size() / 2, {});
+        }
+        if (kcbsWorker.error()) {
+            audioStateNow = 1;
+            audioInfoText = "KCBS helper stopped";
+        }
+    }
+#endif
+
     void onLogical(const LogicalFrame& f) {
         const SdcInfo& sd = be.sdc();
         if (streamCb) streamCb(f.stream, f.data, f.lenA + f.lenB, f.lenA, tel);
         journaline(f, sd);
         dataServices(f, sd);
         const SdcAudio* au = chooseAudio(sd);
+#ifdef _WIN32
+        if (!au) kcbsFrame(f, sd);
+        else if (kcbsService >= 0) resetKcbs();
+#endif
         if (!au || au->streamId != f.stream) return;
         const int len = f.lenA + f.lenB;
         int audioLen = len;
@@ -1371,6 +1467,9 @@ struct DrmReceiver::Impl {
         }
         inSamples += n; sincePub += n; inCount += n;
         run();
+#ifdef _WIN32
+        pollKcbs();
+#endif
         playAudio();
         // keep the stream bounded
         const double sc = fs / kFs;
@@ -1564,8 +1663,14 @@ struct DrmReceiver::Impl {
         t.cirDb = cirDb; t.cirStartMs = cirStartMs; t.cirStepMs = cirStepMs;
         t.facConst = be.facConst; t.sdcConst = be.sdcConst; t.mscConst = be.mscConst;
         t.audioState = (!sd.audio[0].present && !sd.audio[1].present && !sd.audio[2].present && !sd.audio[3].present) ? 0 : (audioStateNow == 2 ? 2 : 1);
+#ifdef _WIN32
+        if (kcbsService >= 0) t.audioState = audioStateNow;
+#endif
         t.audioInfo = t.audioState == 0 ? "no audio service" : audioInfoText.empty() ? "waiting for audio frames" : audioInfoText;
         t.audioSamples = adec.samples();
+#ifdef _WIN32
+        if (kcbsService >= 0) t.audioSamples = kcbsSamples;
+#endif
         t.serviceAudioSelected = adecShort;
         t.audioConcealedSecs = playout.concealedSecs();
         t.audioMutedSecs = playout.mutedSecs();
