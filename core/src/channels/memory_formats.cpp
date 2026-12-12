@@ -119,6 +119,13 @@ void parseSdrpp(const Value& root, std::vector<Memory>& out, MemoryLoadReport& r
             if (bw && bw->kind == Value::Num && bw->num > 0) m.bandwidthHz = bw->num;
             const Value* md = b.second.get("mode");
             if (md && md->kind == Value::Num) for (const Demod& d : kDemods) if (d.sdrpp == (int)md->num) { setDemod(m, d.key); break; }
+            const Value* notes = b.second.get("notes");
+            if (notes && notes->kind == Value::Str) m.notes = notes->str;
+            const Value* geo = b.second.get("geoinfo");
+            if (geo && geo->kind == Value::Str && !geo->str.empty()) {
+                if (!m.notes.empty()) m.notes += "\n";
+                m.notes += "Geoinfo: " + geo->str;
+            }
             out.push_back(std::move(m));
         }
     }
@@ -140,8 +147,27 @@ std::string writeSdrpp(const std::vector<Memory>& v) {
             const int n = used[nm]++;
             if (n) nm += " (" + std::to_string(n + 1) + ")";   // the bookmark names are the object keys: they must be unique inside a list
             const Demod* d = demodByKey(demodOf(m));
+            std::string notes = m.notes;
+            std::string geoinfo;
+            size_t geoPos = notes.find("Geoinfo:");
+            while (geoPos != std::string::npos && geoPos != 0 && notes[geoPos - 1] != '\n')
+                geoPos = notes.find("Geoinfo:", geoPos + 1);
+            if (geoPos != std::string::npos) {
+                geoinfo = notes.substr(geoPos + 8);
+                if (!geoinfo.empty() && geoinfo[0] == ' ') geoinfo.erase(0, 1);
+                if (!geoinfo.empty()) {
+                    notes.erase(geoPos);
+                    if (!notes.empty() && notes.back() == '\n') notes.pop_back();
+                    if (!notes.empty() && notes.back() == '\r') notes.pop_back();
+                } else {
+                    geoinfo.clear();
+                }
+            }
             o += i ? ",\n        " : "\n        ";
-            o += mj::quote(nm) + ": {\"frequency\": " + num((double)m.freqHz, 0) + ", \"bandwidth\": " + num(m.bandwidthHz > 0 ? m.bandwidthHz : 12500, 0) + ", \"mode\": " + std::to_string(d ? d->sdrpp : 0) + "}";
+            o += mj::quote(nm) + ": {\"frequency\": " + num((double)m.freqHz, 0) + ", \"bandwidth\": " + num(m.bandwidthHz > 0 ? m.bandwidthHz : 12500, 0) + ", \"mode\": " + std::to_string(d ? d->sdrpp : 0);
+            if (!notes.empty()) o += ", \"notes\": " + mj::quote(notes);
+            if (!geoinfo.empty()) o += ", \"geoinfo\": " + mj::quote(geoinfo);
+            o += "}";
         }
         o += "\n      }\n    }";
     }
@@ -303,7 +329,7 @@ bool sameKey(const Memory& a, const Memory& b) { return a.freqHz == b.freqHz && 
 
 const char* listFormatName(ListFormat f) {
     switch (f) {
-        case ListFormat::OnAirJson: return "OnAir SDR JSON"; case ListFormat::OnAirCsv: return "OnAir SDR CSV"; case ListFormat::SdrppJson: return "SDR++ Frequency Manager JSON";
+        case ListFormat::OnAirJson: return "OnAir SDR JSON"; case ListFormat::OnAirCsv: return "OnAir SDR CSV"; case ListFormat::SdrppJson: return "SDR++ Frequency / Bookmarks Manager JSON";
         case ListFormat::SdrSharpXml: return "SDR# frequency list (XML)"; case ListFormat::SdrCsv: return "Frequency list CSV (SDRangel / SDR#)"; case ListFormat::ChirpCsv: return "CHIRP CSV";
         default: return "Unknown";
     }
