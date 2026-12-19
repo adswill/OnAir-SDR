@@ -79,7 +79,7 @@ class OnAirCore internal constructor() {
     fun drmSlide(lastSeq: Long): DrmSlide? = DrmSlide.parse(OnAirNative.nativeDrmSlide(lastSeq))
     fun drmEpg(lastLogoHash: Long): DrmEpg? = DrmEpg.parse(OnAirNative.nativeDrmEpg(lastLogoHash))
     /** DRM services of the multiplex (#795 #516). */
-    fun drmServices(): List<DrmSvc> = DrmSvc.parse(OnAirNative.nativeDrmServices())
+    fun drmServices(): DrmServices = DrmServices.parse(OnAirNative.nativeDrmServices())
     /** The DRM alarm or announcement line, empty when there is none. */
     fun drmAlert(): String = OnAirNative.nativeDrmAlert()
     /** #904: the text message of the playing service, empty when none. */
@@ -111,6 +111,17 @@ data class RecStats(val active: Boolean, val seconds: Double, val bytes: Long, v
             val p = s.split('\t')
             if (p.size < 7) return idle
             return RecStats(p[0] == "1", p[1].toDoubleOrNull() ?: 0.0, p[2].toLongOrNull() ?: 0L, p[3].toLongOrNull() ?: 0L, p[4] == "1", p[5], p[6])
+        }
+    }
+}
+
+/** The optional apps line precedes the service rows, including on a single audio service. */
+data class DrmServices(val audio: List<DrmSvc> = emptyList(), val apps: List<String> = emptyList()) {
+    companion object {
+        fun parse(text: String): DrmServices {
+            val first = text.substringBefore('\n')
+            val apps = if (first.startsWith("apps\t")) first.split('\t').drop(1) else emptyList()
+            return DrmServices(DrmSvc.parse(text).filter { it.audio }, apps)
         }
     }
 }

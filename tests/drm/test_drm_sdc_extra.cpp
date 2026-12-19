@@ -10,7 +10,38 @@
 using namespace dect2::drm;
 static int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); fails++; } } while (0)
+// An audio service can announce EPG and Journaline in different SDC blocks.
+static void testAnnouncedApps() {
+    SdcInfo sd;
+    sd.audio[0].present = true;
+    auto signal = [&](int packetId, int type, int domain = kAppDomainDab) {
+        SdcApp a;
+        a.present = a.packet = a.dataUnit = true;
+        a.streamId = 1; a.packetId = packetId; a.packetLen = 45; a.domain = domain;
+        a.appData = {static_cast<uint8_t>(type >> 8), static_cast<uint8_t>(type)};
+        std::vector<uint8_t> field;
+        sdcPutEntity(field, 5, 0, sdcEntityApp(a));
+        CHECK(sdcParse(field.data(), (int)field.size(), sd) == 1, "application information");
+    };
+    signal(0, 0x007, kAppDomainDrm);
+    signal(1, 0x5e0);
+    CHECK(!dect2::drmAnnouncedApps(sd).any(), "wrong domain or unknown type");
+    signal(0, 0x44A);
+    signal(1, 0x007);
+    auto apps = dect2::drmAnnouncedApps(sd);
+    CHECK(apps.epg && apps.journaline && !apps.slides, "applications sharing an audio short id");
+    signal(2, 0x002);
+    signal(3, 0x003);
+    apps = dect2::drmAnnouncedApps(sd);
+    CHECK(apps.slides && apps.website && !apps.tpeg, "MOT applications");
+    signal(3, 0x004);
+    apps = dect2::drmAnnouncedApps(sd);
+    CHECK(apps.tpeg && !apps.website, "replaced packet application");
+    CHECK(!dect2::drmAnnouncedApps(SdcInfo()).any(), "no stale indicators");
+}
+
 int main() {
+    testAnnouncedApps();
     std::vector<uint8_t> f;
     sdcPutEntity(f, 4, 0, {0x30, 0xD0 >> 0, 0x40, 0x00, 0x3C});                 // schedule 3: day code, start and duration
     sdcPutEntity(f, 7, 0, {0x20, 0x31, 0x08, 0x80 | 10, 20, 45, 46});           // region 2 at 49 N, 17 E, extents 10, 20, CIRAF 45 46

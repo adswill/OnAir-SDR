@@ -1757,6 +1757,7 @@ struct DrmReceiver::Impl {
         const bool mscFlowing = be.mscOk != lastMscOk;
         if (mscFlowing) { sinceMsc = 0; lastMscOk = be.mscOk; } else sinceMsc += 1;
         t.state = !tracking ? 0 : (facRecent ? ((be.sdcValid() && be.mscReady() && sinceMsc < 12) ? 2 : 1) : 0);
+        if (t.state > 0 && be.sdcValid()) t.announcedApps = drmAnnouncedApps(sd);
         t.dataValid = t.state == 2 && audioOk > 0;
         // quality: FAC and audio success weighted by the SNR
         {

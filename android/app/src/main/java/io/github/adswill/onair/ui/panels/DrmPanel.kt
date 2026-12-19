@@ -31,6 +31,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.adswill.onair.Label
 import io.github.adswill.onair.LocalPalette
 import io.github.adswill.onair.Mono
@@ -39,7 +40,7 @@ import io.github.adswill.onair.R
 import io.github.adswill.onair.SectionLabel
 import io.github.adswill.onair.engine.DrmEpg
 import io.github.adswill.onair.engine.DrmSlide
-import io.github.adswill.onair.engine.DrmSvc
+import io.github.adswill.onair.engine.DrmServices
 import io.github.adswill.onair.engine.JlPage
 import io.github.adswill.onair.ui.ReceiverViewModel
 import java.time.Instant
@@ -163,15 +164,26 @@ private fun TextMessage(vm: ReceiverViewModel) {
     Text(text.trim(), Modifier.fillMaxWidth().padding(vertical = 4.dp), color = p.text, fontFamily = Mono, fontSize = 15.sp)
 }
 
-/** The services of the multiplex as chips (#795 #516): audio services only, tap one to play it. Hidden while the multiplex lists fewer than two. */
+/** SDC applications belong to the multiplex, even when there is no audio service to choose. */
 @Composable
 private fun ServiceList(vm: ReceiverViewModel) {
     val p = LocalPalette.current
-    var list by remember { mutableStateOf<List<DrmSvc>>(emptyList()) }
-    var chosen by remember { mutableStateOf(-1) }
-    LaunchedEffect(vm) {
-        while (true) { list = runCatching { vm.drmServices() }.getOrNull().orEmpty().filter { it.audio }; delay(2000) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    if (!state.running) return
+    var services by remember(state.freqMhz) { mutableStateOf(DrmServices()) }
+    var chosen by remember(state.freqMhz) { mutableStateOf(-1) }
+    LaunchedEffect(vm, state.freqMhz) {
+        while (true) {
+            services = runCatching { vm.drmServices() }.getOrNull() ?: DrmServices()
+            delay(2000)
+        }
     }
+    if (services.apps.isNotEmpty()) {
+        val slides = stringResource(R.string.drm_slideshow)
+        val names = services.apps.joinToString("   ● ") { if (it == "SLS") slides else it }
+        Text(stringResource(R.string.drm_signalled, names), color = p.accent, modifier = Modifier.padding(bottom = 6.dp))
+    }
+    val list = services.audio
     if (list.size < 2) return
     SectionLabel(stringResource(R.string.drm_services))
     Column(Modifier.fillMaxWidth().background(p.panel).padding(10.dp)) {

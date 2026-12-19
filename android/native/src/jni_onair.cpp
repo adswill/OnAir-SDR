@@ -558,17 +558,28 @@ FN(jstring, nativeDrmJournaline)(JNIEnv* e, jobject, jint objectId) {
     for (const auto& it : o.items) s += "\nT\t" + clean(it);
     return mk(e, s);
 }
-// DRM services of the multiplex (#795 #516): one line per service "shortId\taudio(1/0)\tlabel\tcodec", and the one that plays is chosen with nativeDrmSelect.
+// Optional "apps" line for the whole multiplex, then one line per service (#795 #516).
+// The tags come from the SDC, never from service names or received file types.
 FN(jstring, nativeDrmServices)(JNIEnv* e, jobject) {
-    if (!gB) return mk(e, "");
+    if (!gB || !gB->eng.running()) return mk(e, "");
     dect2::DrmTelemetry t;
     std::string s;
-    if (gB->eng.drm().telemetry(t, 0))
+    if (gB->eng.drm().telemetry(t, 0)) {
+        const auto& apps = t.announcedApps;
+        if (apps.any()) {
+            s = "apps";
+            if (apps.epg) s += "\tEPG";
+            if (apps.slides) s += "\tSLS";
+            if (apps.journaline) s += "\tJournaline";
+            if (apps.website) s += "\tBWS";
+            if (apps.tpeg) s += "\tTPEG";
+        }
         for (const auto& v : t.services) {
             auto clean = [](std::string x) { for (char& c : x) if (c == '\t' || c == '\n' || c == '\r') c = ' '; return x; };
             if (!s.empty()) s += "\n";
             s += std::to_string(v.shortId) + "\t" + (v.audio ? "1" : "0") + "\t" + clean(v.label) + "\t" + clean(v.codecText);
         }
+    }
     return mk(e, s);
 }
 // The DRM alarm / announcement line: "" when none (FAC alarm, SDC announcements switched on).

@@ -965,6 +965,23 @@ void panels(App& a) {
 
 // ---------------------------------------------------------------- status bar and summary
 
+void announcedApps(const dect2::DrmDataApps& apps) {
+    if (!apps.any()) return;
+    ImGui::TextDisabled("|"); flowNext(10 * gUi);
+    ImGui::TextDisabled("Signalled");
+    flowNext(8 * gUi);
+    auto indicator = [](const char* label) {
+        lamp(label, 1);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The station signals this service in the SDC. Its content may take several minutes to arrive.");
+        flowNext(10 * gUi);
+    };
+    if (apps.epg) indicator("EPG");
+    if (apps.slides) indicator("Slides");
+    if (apps.journaline) indicator("Journaline");
+    if (apps.website) indicator("Website");
+    if (apps.tpeg) indicator("TPEG");
+}
+
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const DrmTelemetry& t = a.rx.drm;
@@ -978,6 +995,7 @@ void status(App& a) {
     lamp("FAC", !on ? 0 : blockLamp(S.facOkAt, S.facBadAt, 3.0, now)); flowNext(12 * gUi);
     lamp("SDC", !on ? 0 : blockLamp(S.sdcOkAt, S.sdcBadAt, 6.0, now)); flowNext(12 * gUi);
     lamp("Audio", !on ? 0 : t.audioState == 2 ? blockLamp(S.audOkAt, S.audBadAt, 3.0, now) : t.audioState == 1 ? 2 : 0); flowNext(10 * gUi);
+    if (run && on) announcedApps(t.announcedApps);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);
     auto ro = [&](const char* label, const std::string& val) {
         ImGui::AlignTextToFramePadding();

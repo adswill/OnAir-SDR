@@ -44,6 +44,31 @@ struct DrmService {
     bool appDecoded = false;       // this receiver decodes the application
 };
 
+// SDC type 5 identifies applications before any MSC objects arrive. An audio
+// service may share its short id with several packet applications.
+struct DrmDataApps {
+    bool epg = false, slides = false, journaline = false, website = false, tpeg = false;
+    bool any() const { return epg || slides || journaline || website || tpeg; }
+};
+
+inline DrmDataApps drmAnnouncedApps(const drm::SdcInfo& sd) {
+    DrmDataApps apps;
+    for (const auto& stream : sd.packetApps) {
+        for (const auto& a : stream) {
+            if (!a.present || !a.packet || !a.dataUnit || a.packetLen <= 0) continue;
+            switch (a.dabUserApp()) {
+                case 0x002: apps.slides = true; break;
+                case 0x003: apps.website = true; break;
+                case 0x004: apps.tpeg = true; break;
+                case 0x007: apps.epg = true; break;
+                case 0x44A: apps.journaline = true; break;
+                default: break;
+            }
+        }
+    }
+    return apps;
+}
+
 struct DrmTelemetry {
     drm::SdcExtra sdcExtra;           // schedules, regions, announcements, alternative frequencies, CA, packet FEC (SDC types 2, 3, 4, 6, 7, 14)
     // ---- the part every mode has: the engine copies it into RxTelemetry; keep these members and what they mean
@@ -70,6 +95,7 @@ struct DrmTelemetry {
     int identity = -1;           // FAC identity of the frame being received (0 first of the super frame)
     int reconfiguration = 0;
     bool hierarchicalUnsupported = false;   // the FAC asks for a mapping this receiver does not decode
+    DrmDataApps announcedApps;   // whole multiplex, independent of the playing service
     std::vector<DrmService> services;
     int serviceAudioSelected = -1;   // short id of the service that is played, -1 none
     // time and date (SDC type 8)
