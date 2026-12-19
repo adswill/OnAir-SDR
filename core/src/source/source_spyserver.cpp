@@ -31,7 +31,7 @@ namespace {
 enum : uint32_t { kCmdHello = 0, kCmdSetSetting = 2 };
 enum : uint32_t {
     kSetStreamingMode = 0, kSetStreamingEnabled = 1, kSetGain = 2,
-    kSetIqFormat = 100, kSetIqFrequency = 101, kSetIqDecimation = 102,
+    kSetIqFormat = 100, kSetIqFrequency = 101, kSetIqDecimation = 102, kSetIqDigitalGain = 103,
 };
 enum : uint32_t { kStreamIq = 1, kModeIqOnly = kStreamIq };
 enum : uint32_t { kFmtUint8 = 1, kFmtInt16 = 2, kFmtInt24 = 3, kFmtFloat = 4 };
@@ -229,7 +229,7 @@ protected:
         // the wire format: 8-bit (the least network) or 16-bit; a server that forces one gets that
         uint32_t fmt = radioOption(s, "format", "8") == "16" ? kFmtInt16 : kFmtUint8;
         if (i.forcedFormat == kFmtUint8 || i.forcedFormat == kFmtInt16 || i.forcedFormat == kFmtFloat) fmt = i.forcedFormat;
-        if (fmt != sentFmt_) { ok = ok && setting(kSetIqFormat, fmt); sentFmt_ = fmt; }
+        if (fmt != sentFmt_) ok = setting(kSetIqFormat, fmt);
         if (dec != sentDec_) { ok = ok && setting(kSetIqDecimation, dec); sentDec_ = dec; }
         rate_ = (double)i.maxRate / (double)(1u << dec);
         requested_ = s.sampleRate;
@@ -252,7 +252,13 @@ protected:
             const uint32_t g = (uint32_t)std::lround(std::min(std::max(s.gainDb, 0.0), (double)i.maxGainIndex));
             if (g != sentGain_) { ok = ok && setting(kSetGain, g); sentGain_ = g; }
         }
+        // Scale before 8-bit quantisation, even on a read-only connection. This setting is per IQ stream.
+        // UINT32_MAX asks SpyServer to choose the gain. streamLoop removes the dB value in each packet.
+        if (fmt != sentFmt_ && (fmt == kFmtUint8 || sentFmt_ == kFmtUint8)) {
+            ok = ok && setting(kSetIqDigitalGain, fmt == kFmtUint8 ? UINT32_MAX : 0);
+        }
         if (!ok) { err = "SpyServer: the connection to " + addr_ + " dropped"; return false; }
+        sentFmt_ = fmt;
         if (!warn.empty()) err = warn;
         else checkRate(s.sampleRate, err);
         return true;
@@ -358,9 +364,9 @@ DeviceInfo spyServerDevice(const std::string& host, int port) {
     d.name = "SpyServer " + d.nativeArgs + " (network)";
     setCaps(d, i);
     d.settings = {choiceSetting("format", "Wire format",
-                                "The sample format the server sends. 8-bit needs the least network (2 bytes a sample); 16-bit keeps weak signals\n"
-                                "next to strong ones apart better, at twice the bandwidth.",
-                                {"8", "16"}, {"8-bit (low bandwidth)", "16-bit"}, "8")};
+                                "8-bit asks the server to scale the IQ samples automatically before transmission. 16-bit preserves more detail\n"
+                                "for weak signals next to strong ones and uses twice the bandwidth.",
+                                {"8", "16"}, {"8-bit (auto digital gain)", "16-bit"}, "8")};
     return d;
 }
 

@@ -498,7 +498,7 @@ struct FakeSpy {
             connections++;
             std::vector<unsigned char> pend;
             bool streaming = false;
-            uint32_t fmt = 1, seq = 0;
+            uint32_t fmt = 1, seq = 0, gainDb = 0;
             uint64_t iqCount = 0;
             std::vector<unsigned char> syncBody;
             while (run && !dropNow) {
@@ -523,6 +523,7 @@ struct FakeSpy {
                             { std::lock_guard<std::mutex> lk(mu); sets.push_back({id, v}); }
                             if (id == 1) streaming = v != 0;
                             if (id == 100) fmt = v;
+                            if (id == 103) gainDb = v == UINT32_MAX ? 20 : v;
                         }
                         pend.erase(pend.begin(), pend.begin() + 8 + n);
                     }
@@ -537,7 +538,7 @@ struct FakeSpy {
                     const int se = syncEvery.load(), ke = skipEvery.load();
                     if (se > 0 && iqCount % (uint64_t)se == 0 && !syncBody.empty()) message(c, 1, seq++, syncBody);   // shares the counter, not IQ
                     if (ke > 0 && iqCount % (uint64_t)ke == 0) { seq++; skipped++; }   // a server that could not send it in time: the number is gone
-                    else if (!message(c, fmt == 2 ? 101 : 100, seq++, body)) break;
+                    else if (!message(c, (fmt == 2 ? 101u : 100u) | (gainDb << 16), seq++, body)) break;
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
@@ -688,6 +689,7 @@ static void testSpyServer() {
     CHECK(src->start(s, ring, err));
     CHECK(srv.waitFor(0, 1));             // IQ only
     CHECK(srv.waitFor(100, 1));           // 8-bit, the default
+    CHECK(srv.waitFor(103, UINT32_MAX));  // automatic digital gain
     CHECK(srv.waitFor(102, 2));           // decimation
     CHECK(srv.waitFor(101, 100000000));   // frequency
     CHECK(srv.waitFor(2, 10));            // gain index
@@ -696,7 +698,8 @@ static void testSpyServer() {
     std::vector<cf32> buf(4096);
     CHECK(readIq(ring, buf));
     bool okVals = true;
-    for (auto& v : buf) if (std::fabs(v.real() - 72 / 128.f) > 1e-5f || std::fabs(v.imag() + 78 / 128.f) > 1e-5f) okVals = false;
+    // The server used 20 dB of digital gain, so the stream must be scaled back by 10.
+    for (const auto& v : buf) if (std::abs(v - cf32(72, -78) / 1280.f) > 1e-5f) okVals = false;
     CHECK(okVals);
 
     // live changes: 16-bit, another frequency and rate
@@ -704,6 +707,7 @@ static void testSpyServer() {
     s.centerHz = 433.92e6; s.sampleRate = 10e6; s.gainDb = 30;   // a gain above the server's steps: its top one
     CHECK(src->retune(s, err));
     CHECK(srv.waitFor(100, 2));
+    CHECK(srv.waitFor(103, 0));   // do not carry the 8-bit gain into the 16-bit stream
     CHECK(srv.waitFor(101, 433920000));
     CHECK(srv.waitFor(102, 0));
     CHECK(srv.waitFor(2, 21));
@@ -757,6 +761,10 @@ static void testSpyServer() {
     CHECK(back);
     CHECK(srv.waitFor(100, 2));
     CHECK(srv.waitFor(1, 1));
+    CHECK(!srv.hasId(103));   // a fresh 16-bit connection keeps the server default
+    s.radio["format"] = "8";
+    CHECK(src->retune(s, err));
+    CHECK(srv.waitFor(103, UINT32_MAX));
     src->stop();
 
     // read only: the frequency stays within the band the server's radio receives, the gain is left alone, and the app is told
@@ -771,6 +779,7 @@ static void testSpyServer() {
     CHECK(srv.waitFor(101, 200000000));   // as asked: the read-only server decides, the note says so
     CHECK(srv.waitFor(1, 1));
     CHECK(!srv.hasId(2));
+    CHECK(srv.waitFor(103, UINT32_MAX));   // per-client IQ scaling is independent of hardware gain
     s.centerHz = 99.5e6;
     err.clear();
     CHECK(ro->retune(s, err) && err.empty());
