@@ -87,6 +87,7 @@ public:
     double phaseRms() const;                       // rms of the phase error on known symbols, radians
     bool carrierLocked() const;
     bool inverted() const { return inverted_.load(); }
+    bool takePilotEqUpdate(float wr[9], float wi[9]);
 
 private:
     struct Impl;

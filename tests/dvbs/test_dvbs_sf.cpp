@@ -92,10 +92,20 @@ int main() {
         const auto x = superframed(0, false, 4 * (size_t)kSfl, 0.0, 12.0, -1);
         SfStripper st;
         std::vector<cf32> out;
-        runStripper(x, st, out);
+        bool bypassed = false;
+        for (size_t i = 0; i < x.size(); i += 16384) {
+            const size_t n = std::min<size_t>(16384, x.size() - i);
+            if (st.passthrough()) {
+                CHECK(out.size() == i, "pass-through starts only after all buffered symbols were released");
+                out.insert(out.end(), x.data() + i, x.data() + i + n);
+                bypassed = true;
+            } else st.push(x.data() + i, n, out);
+        }
         const SfView v = st.view();
-        CHECK(!v.locked && v.noneFound, "a carrier without super-frames: none found");
+        CHECK(!v.locked && v.noneFound && bypassed, "a carrier without super-frames: pass-through reached");
         CHECK(out.size() == x.size() && memcmp(out.data(), x.data(), x.size() * sizeof(cf32)) == 0, "passed through unchanged");
+        st.reset();
+        CHECK(!st.passthrough(), "reset re-enables super-frame acquisition");
     }
     // super-frames that begin after the first search ended are still found
     {
