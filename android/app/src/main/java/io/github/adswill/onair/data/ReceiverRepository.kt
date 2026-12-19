@@ -72,7 +72,10 @@ data class ReceiverState(
     fun tuningFor(m: ModeDef): Tuning? = (m.subId?.let { modeTable.bySub[it] }) ?: modeTable.byStd[stdOf(m.family)]
 
     /** True when the mode needs a higher sample rate than [source] gives (the note in the mode list). */
-    fun needsWideRadio(m: ModeDef, source: SourceKind): Boolean = (tuningFor(m)?.minRate ?: 0.0) > source.maxRateHz
+    fun needsWideRadio(m: ModeDef, source: SourceKind): Boolean {
+        val limit = caps.sampleRates?.lastOrNull() ?: source.maxRateHz
+        return (tuningFor(m)?.minRate ?: 0.0) > limit
+    }
 
     /** The tuned channel's width in Hz, for the band on the spectrum; 0 when the mode has none worth drawing. */
     fun channelHz(m: ModeDef = mode, maxMhz: Double = 1e9): Double =
@@ -287,13 +290,14 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
         val (host, port) = endpoint(s)
         radios.activeUsbKey = if (s.source == SourceKind.USB) host else ""
         val cfg = StartConfig(
-            s.source, host, port, st.file?.path ?: "", s.fileFormat, s.fileRateHz, st.freqMhz * 1e6, s.rateHz, s.gainDb, s.agc, s.biasTee,
+            s.source, host, port, st.file?.path ?: "", s.fileFormat, s.fileRateHz, st.freqMhz * 1e6, s.requestedRate, s.requestedGain, s.agc, s.biasTee,
             s.radioFor(s.source),
         )
         AppLog.i("engine", "start ${s.source} ${"%.6f".format(st.freqMhz)} MHz, mode ${st.modeIndex}")
         val err = try { engine.call("start") { it.dtmbWidth(s.dtmbBwMhz); it.start(cfg) } } catch (e: Throwable) { "Start failed: ${e.message ?: e.javaClass.simpleName}" }
         val running = err.isEmpty() && try { engine.call("running") { it.running() } } catch (_: Throwable) { false }
         if (running) {
+            if (s.source == SourceKind.SPYSERVER) refreshCaps(s)
             engine.agc = s.agc
             engine.polling = true
             applySound(s)
@@ -376,7 +380,8 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
         if (!engine.ready) return
         val (h, p) = endpoint(s)
         val caps = try { engine.call("deviceInfo") { it.deviceInfo(s.source, h, p) } } catch (_: Throwable) { DeviceCaps.none }
-        _state.update { it.copy(caps = caps) }
+        val current = _settings.value
+        if (s.source == current.source && endpoint(current) == (h to p)) _state.update { it.copy(caps = caps) }
     }
 
     private fun endpoint(s: Settings): Pair<String, Int> = when (s.source) {
@@ -401,7 +406,10 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
     }
 
     fun setGain(db: Double, agc: Boolean) {
-        updateSettings { it.copy(gainDb = db, agc = agc) }
+        updateSettings {
+            if (it.source == SourceKind.SPYSERVER) it.copy(spyGainIndex = db.toInt(), agc = agc)
+            else it.copy(gainDb = db, agc = agc)
+        }
         engine.agc = agc
         if (engine.ready) engine.post("setGain") { if (it.running()) it.setGain(db, agc) }
     }
@@ -419,7 +427,9 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
         if (engine.ready) engine.post("setRadio") { if (it.running()) it.setRadio(s.radioFor(kind).encoded, s.biasTee) }
     }
 
-    fun setRate(hz: Double) = updateSettings { it.copy(rateHz = hz) }
+    fun setRate(hz: Double) = updateSettings {
+        if (it.source == SourceKind.SPYSERVER) it.copy(spyRateHz = hz) else it.copy(rateHz = hz)
+    }
 
     // ---- sound, general receiver, display -------------------------------------------------------------------------------------
     fun setSound(volume: Float, muted: Boolean) {

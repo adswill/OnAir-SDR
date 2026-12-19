@@ -352,4 +352,12 @@
     <string name="fox_no_compass">此手机没有指南针：箭头和方位功能不可用。</string>
     <string name="fox_no_gps">GPS 不可用：%1$s</string>
     <string name="fox_save_kml">保存 KML</string>
+    <string name="spy_query">查询 SpyServer 参数</string>
+    <string name="spy_gain">增益档位</string>
+    <string name="spy_read_only">%1$d（只读）</string>
+    <string name="rate_next">下次启动采样率</string>
+    <string name="rate_actual">当前采样率</string>
+    <string name="spy_rate">IQ 流采样率</string>
+    <string name="spy_rate_next">IQ 流采样率（下次启动）</string>
+    <string name="spy_rate_actual">当前 IQ 流采样率</string>
 </resources>

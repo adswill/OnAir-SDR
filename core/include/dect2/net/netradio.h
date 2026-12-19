@@ -20,6 +20,13 @@ struct NetRadio {
     bool operator==(const NetRadio& o) const { return type == o.type && host == o.host && port == o.port && remote == o.remote; }
 };
 
+// Last CLIENT_SYNC for this address. Reading it never opens a second connection.
+struct SpyServerStatus {
+    bool known = false, canControl = false;
+    uint32_t gainIndex = 0, maxGainIndex = 0;
+};
+SpyServerStatus spyServerStatus(const DeviceInfo& d);
+
 // What an rtl_tcp stream measured over its last second (valid = a window completed), for the status line
 struct RtlTcpThroughput { bool valid = false; double mbitPerSec = 0, achievedHz = 0, askedHz = 0; uint64_t bytes = 0, lostBytes = 0; };
 bool rtlTcpThroughput(const std::string& addr, RtlTcpThroughput& out);   // addr = DeviceInfo::nativeArgs of the rtl_tcp radio

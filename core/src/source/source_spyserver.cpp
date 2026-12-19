@@ -18,6 +18,7 @@
 #include "dect2/net/netradio.h"
 #include "dect2/net/net_proto.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <map>
 #include <mutex>
@@ -121,7 +122,12 @@ bool handshake(sock_t s, SpyInfo& info, const std::string& addr, std::string& er
 }
 
 // the rates the server offers: its radio's full rate / 2^n for its decimation stages, the fastest first
-std::vector<double> ratesOf(const SpyInfo& i) { return netp::spyRates(i.maxRate, i.decStages, i.minDec); }
+std::vector<double> ratesOf(const SpyInfo& i) {
+    // DEVICE_INFO gives the last decimation index, including it (768 ksps at index 8 gives 3 ksps).
+    // spyRates takes a count and supports indices 0..19.
+    const uint32_t count = i.known ? std::min<uint32_t>(i.decStages, 19) + 1 : i.decStages;
+    return netp::spyRates(i.maxRate, count, i.minDec);
+}
 
 // an unknown server is listed as an Airspy R2 (10 Msps, 9 decimation stages, 24 to 1800 MHz, 21 gains) until it has been seen
 SpyInfo orDefault(SpyInfo i) {
@@ -248,7 +254,7 @@ protected:
         }
         const uint32_t hz = (uint32_t)std::llround(std::min(f, 4.29e9));
         if (hz != sentFreq_) { ok = ok && setting(kSetIqFrequency, hz); sentFreq_ = hz; }
-        if (i.canControl) {
+        if (i.canControl && i.maxGainIndex > 0) {
             const uint32_t g = (uint32_t)std::lround(std::min(std::max(s.gainDb, 0.0), (double)i.maxGainIndex));
             if (g != sentGain_) { ok = ok && setting(kSetGain, g); sentGain_ = g; }
         }
@@ -320,6 +326,8 @@ protected:
                 std::lock_guard<std::mutex> lk(infoMu_);
                 const bool was = info_.canControl;
                 parseClientSync(b, (uint32_t)n, info_);
+                if (!info_.canControl) sentGain_ = UINT32_MAX;   // the other client may have moved the gain
+                noteInfo(addr_, info_);
                 if (was != info_.canControl) { fprintf(stderr, "SpyServer: %s\n", info_.canControl ? "now in control" : "now read only"); fflush(stderr); }
             }
         }
@@ -342,7 +350,8 @@ private:
     sock_t sock_ = kBadSock;
     std::mutex sendMu_, infoMu_;
     SpyInfo info_;
-    uint32_t sentDec_ = UINT32_MAX, sentFreq_ = UINT32_MAX, sentGain_ = UINT32_MAX, sentFmt_ = UINT32_MAX;
+    uint32_t sentDec_ = UINT32_MAX, sentFreq_ = UINT32_MAX, sentFmt_ = UINT32_MAX;
+    std::atomic<uint32_t> sentGain_{UINT32_MAX};
     std::chrono::steady_clock::time_point lostAt_{};
     std::vector<cf32> zeros_;     // the silence that stands in for IQ messages the server dropped
 };
@@ -369,4 +378,11 @@ void spyServerCaps(DeviceInfo& d) { setCaps(d, infoFor(d.nativeArgs)); }
 std::unique_ptr<IqSource> makeSpyServer(const DeviceInfo& d) { return std::make_unique<SpyServerSource>(d.nativeArgs); }
 
 } // namespace native
+
+SpyServerStatus spyServerStatus(const DeviceInfo& d) {
+    if (d.board != "spyserver") return {};
+    const auto i = native::infoFor(d.nativeArgs);
+    return {i.known && i.synced, i.canControl, i.gain, i.maxGainIndex};
+}
+
 } // namespace dect2

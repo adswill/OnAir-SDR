@@ -177,6 +177,12 @@ class ReceiverViewModel(app: Application) : AndroidViewModel(app) {
     fun chooseSource(kind: SourceKind) = repo.chooseSource(kind)
     fun setEndpoint(kind: SourceKind, host: String, port: Int) = repo.setEndpoint(kind, host, port)
     fun refreshCaps() = repo.refreshCaps()
+    suspend fun probeSpyServer(host: String, port: Int): String {
+        val radio = io.github.adswill.onair.netradio.NetworkRadio(io.github.adswill.onair.netradio.NetRadioType.SPYSERVER, host, port)
+        val error = repo.radios.probe(radio)
+        if (error.isEmpty()) repo.refreshCaps()
+        return error
+    }
     fun openFile(uri: Uri) = repo.openFile(uri)
     /** DTMB channel width (0 automatic, 6, 8 MHz); takes effect at the next start. */
     fun setDtmbWidth(mhz: Int) = repo.updateSettings { it.copy(dtmbBwMhz = mhz) }
@@ -195,8 +201,10 @@ class ReceiverViewModel(app: Application) : AndroidViewModel(app) {
             if (settings.value.source != SourceKind.NETWORK) repo.chooseSource(SourceKind.NETWORK) else repo.refreshCaps()
             return
         }
+        val old = settings.value
+        val changedSpy = r.kind == SourceKind.SPYSERVER && (r.host != old.spyHost || r.port != old.spyPort)
         repo.setEndpoint(r.kind, r.host, r.port)
-        if (settings.value.source != r.kind) repo.chooseSource(r.kind) else repo.refreshCaps()
+        if (old.source != r.kind || changedSpy) repo.chooseSource(r.kind) else repo.refreshCaps()
     }
     fun addNetworkRadio(r: NetworkRadio) = uiStore.update { u -> u.copy(networkRadios = u.networkRadios.filter { it.id != r.id } + r) }
     fun removeNetworkRadio(r: NetworkRadio) = uiStore.update { u -> u.copy(networkRadios = u.networkRadios.filter { it.id != r.id }) }

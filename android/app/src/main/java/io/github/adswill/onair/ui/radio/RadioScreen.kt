@@ -30,10 +30,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +80,9 @@ import io.github.adswill.onair.ui.ReceiverViewModel
 import io.github.adswill.onair.ui.UiHooks
 import io.github.adswill.onair.ui.receiver.stepText
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 const val DRIVER_PACKAGE = "marto.rtl_tcp_andro"
 
@@ -92,7 +96,12 @@ private fun openDriver(ctx: Context, port: Int): Boolean = try {
     ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("iqsrc://-a 127.0.0.1 -p $port -n 1")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
 } catch (_: ActivityNotFoundException) { false }
 
-private fun rateText(hz: Double) = String.format(Locale.US, "%.3f", hz / 1e6).trimEnd('0').trimEnd('.') + " Msps"
+private fun rateText(hz: Double): String {
+    val kilo = hz < 1e6
+    val divisor = if (kilo) 1e3 else 1e6
+    val value = String.format(Locale.US, "%.6f", hz / divisor).trimEnd('0').trimEnd('.')
+    return value + if (kilo) " ksps" else " Msps"
+}
 
 /** One entry of the Device list. */
 private class Device(val label: String, val selected: Boolean, val use: () -> Unit)
@@ -156,7 +165,11 @@ private fun SourceSection(vm: ReceiverViewModel, pickFile: () -> Unit, onAdd: ()
                     DriverButtons(s.rtlPort)
                 }
             }
-            SourceKind.SPYSERVER -> Endpoint(vm, SourceKind.SPYSERVER, s.spyHost, s.spyPort)
+            SourceKind.SPYSERVER -> if (st.active) {
+                ValueRow(stringResource(R.string.host), "${s.spyHost}:${s.spyPort}")
+            } else {
+                Endpoint(vm, SourceKind.SPYSERVER, s.spyHost, s.spyPort)
+            }
             SourceKind.IQ_FILE -> {
                 ToolRow {
                     Text(st.file?.name ?: stringResource(R.string.no_file), Modifier.weight(1f), color = p.text, fontFamily = Mono, fontSize = TypeScale.SMALL.sp)
@@ -179,28 +192,84 @@ private fun SourceSection(vm: ReceiverViewModel, pickFile: () -> Unit, onAdd: ()
 @Composable
 private fun TunerRows(vm: ReceiverViewModel, s: Settings) {
     val st by vm.state.collectAsStateWithLifecycle()
-    val rates = remember(s.source) {
-        when (s.source) {
-            SourceKind.RTL_TCP -> listOf(0.25e6, 0.9e6, 1.024e6, 1.4e6, 1.8e6, 2.048e6, 2.4e6, 2.56e6)
-            SourceKind.SPYSERVER -> listOf(0.5e6, 1e6, 2e6, 4e6, 6e6, 10e6)
-            else -> listOf(0.5e6, 1e6, 2e6, 2.4e6, 4e6, 8e6, 10e6, 20e6)
+    // A running server can hand control to another listener. Only read the local cache.
+    if (s.source == SourceKind.SPYSERVER && st.running) LaunchedEffect(s.spyHost, s.spyPort) {
+        while (true) {
+            vm.refreshCaps()
+            delay(1500)
         }
     }
-    val sel = if (s.rateHz <= 0) 0 else rates.indexOfFirst { it == s.rateHz } + 1
-    Dropdown(listOf(stringResource(R.string.rate_auto)) + rates.map { rateText(it) }, sel.coerceAtLeast(0), { i -> vm.setRate(if (i == 0) 0.0 else rates[i - 1]) }, label = stringResource(R.string.rate))
-    val agcGain by vm.agcGain.collectAsStateWithLifecycle()
-    val gmax = if (st.caps.gainMax > 0) st.caps.gainMax else 50.0
-    // the slider moves a local value; the gain is set when the finger lifts. With AGC on it follows the AGC's choice.
-    val shown = if (s.agc && !agcGain.isNaN()) agcGain else s.gainDb
-    var gain by remember(shown) { mutableFloatStateOf(shown.toFloat()) }
-    SliderRow(
-        stringResource(R.string.gain), gain.coerceIn(0f, gmax.toFloat()), 0f..gmax.toFloat(), stringResource(R.string.gain_db, String.format(Locale.US, "%.0f", gain)),
-        { gain = it }, { vm.setGain(gain.toDouble(), s.agc) }, enabled = !s.agc,
-    )
-    CheckRow(stringResource(R.string.agc), s.agc, { vm.setGain(gain.toDouble(), it) })
+    RateRow(vm, s, st)
+    GainRows(vm, s, st)
     if (st.caps.biasTee) CheckRow(stringResource(R.string.bias_tee), s.biasTee, { vm.setBiasTee(it) })
     val radio = s.radioFor(s.source)
     for (rs in st.caps.settings) SettingRow(vm, s.source, radio, rs)
+}
+
+@Composable
+private fun SpyServerQuery(vm: ReceiverViewModel, host: String, port: Int, ready: Boolean) {
+    val scope = rememberCoroutineScope()
+    var probing by remember(host, port) { mutableStateOf(false) }
+    var error by remember(host, port) { mutableStateOf("") }
+    PanelButton(stringResource(R.string.spy_query), enabled = ready && !probing) {
+        probing = true
+        scope.launch {
+            error = vm.probeSpyServer(host, port)
+            probing = false
+        }
+    }
+    if (ready && error.isNotEmpty()) Label(error)
+}
+
+@Composable
+private fun RateRow(vm: ReceiverViewModel, s: Settings, st: ReceiverState) {
+    val spy = s.source == SourceKind.SPYSERVER
+    val rates = remember(s.source, st.caps.sampleRates) {
+        when {
+            spy -> st.caps.sampleRates.orEmpty()
+            s.source == SourceKind.USB && st.caps.sampleRates != null -> st.caps.sampleRates
+            s.source == SourceKind.RTL_TCP -> listOf(0.25e6, 0.9e6, 1.024e6, 1.4e6, 1.8e6, 2.048e6, 2.4e6, 2.56e6)
+            else -> listOf(0.5e6, 1e6, 2e6, 2.4e6, 4e6, 8e6, 10e6, 20e6)
+        }
+    }
+    if (rates.isEmpty()) return
+    val label = when {
+        spy && st.running -> R.string.spy_rate_next
+        spy -> R.string.spy_rate
+        st.running -> R.string.rate_next
+        else -> R.string.rate
+    }
+    val sel = if (st.caps.sampleRates == null) rates.indexOf(s.requestedRate) + 1 else st.caps.rateIndex(s.requestedRate)
+    Dropdown(listOf(stringResource(R.string.rate_auto)) + rates.map { rateText(it) }, sel,
+        { i -> vm.setRate(if (i == 0) 0.0 else rates[i - 1]) }, label = stringResource(label))
+    if (st.running) {
+        val frame = vm.frame.collectAsStateWithLifecycle()
+        val actual by remember(frame) { derivedStateOf { frame.value.spanHz } }
+        if (actual > 0) ValueRow(stringResource(if (spy) R.string.spy_rate_actual else R.string.rate_actual), rateText(actual))
+    }
+}
+
+@Composable
+private fun GainRows(vm: ReceiverViewModel, s: Settings, st: ReceiverState) {
+    val caps = st.caps
+    val spy = s.source == SourceKind.SPYSERVER
+    if (spy) {
+        val index = caps.gainIndex ?: return
+        if (!caps.canControl || caps.gainMax <= 0) {
+            ValueRow(stringResource(R.string.spy_gain), stringResource(R.string.spy_read_only, index))
+            return
+        }
+    }
+    val agcGain by vm.agcGain.collectAsStateWithLifecycle()
+    val gmax = if (caps.gainMax > 0) caps.gainMax.toFloat() else 50f
+    val shown = if (s.agc && !agcGain.isNaN()) agcGain else s.requestedGain
+    var gain by remember(shown, gmax, s.source) { mutableFloatStateOf(shown.toFloat().coerceIn(0f, gmax)) }
+    SliderRow(
+        stringResource(if (spy) R.string.spy_gain else R.string.gain), gain, 0f..gmax,
+        if (spy) "${gain.roundToInt()} / ${gmax.roundToInt()}" else stringResource(R.string.gain_db, String.format(Locale.US, "%.0f", gain)),
+        { gain = if (spy) it.roundToInt().toFloat() else it }, { vm.setGain(gain.toDouble(), s.agc) }, enabled = !s.agc,
+    )
+    CheckRow(stringResource(R.string.agc), s.agc, { vm.setGain(gain.toDouble(), it) })
 }
 
 /** How hard the radio's input is driven: the number to watch while setting the gain. A composable of its own, so its updates redraw one row. */
@@ -299,8 +368,8 @@ private fun DriverButtons(port: Int) {
 /** Host and port of a network source. Typed text is UI state; it is stored (and the source asked again) a moment after typing stops. */
 @Composable
 private fun Endpoint(vm: ReceiverViewModel, kind: SourceKind, host: String, port: Int) {
-    var h by remember(kind) { mutableStateOf(host) }
-    var pt by remember(kind) { mutableStateOf(port.toString()) }
+    var h by remember(kind, host) { mutableStateOf(host) }
+    var pt by remember(kind, port) { mutableStateOf(port.toString()) }
     LaunchedEffect(kind, h, pt) {
         val pn = pt.toIntOrNull() ?: return@LaunchedEffect
         if (h == host && pn == port) return@LaunchedEffect
@@ -311,6 +380,11 @@ private fun Endpoint(vm: ReceiverViewModel, kind: SourceKind, host: String, port
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextBox(h, { h = it }, Modifier.weight(2f), label = stringResource(R.string.host))
         TextBox(pt, { pt = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f).widthIn(min = 72.dp), numeric = true, label = stringResource(R.string.port))
+    }
+    if (kind == SourceKind.SPYSERVER) {
+        // Do not probe the previous server while the address edit is pending.
+        val ready = host.isNotBlank() && h.trim() == host && pt.toIntOrNull() == port && port in 1..65535
+        SpyServerQuery(vm, host, port, ready)
     }
 }
 

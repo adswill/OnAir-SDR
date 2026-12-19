@@ -389,4 +389,12 @@
     <string name="fox_no_compass">This phone has no compass: the arrow and the bearings are off.</string>
     <string name="fox_no_gps">GPS is not available: %1$s</string>
     <string name="fox_save_kml">Save KML</string>
+    <string name="spy_query">Query SpyServer</string>
+    <string name="spy_gain">Gain index</string>
+    <string name="spy_read_only">%1$d (read only)</string>
+    <string name="rate_next">Rate on next start</string>
+    <string name="rate_actual">Current rate</string>
+    <string name="spy_rate">IQ stream sample rate</string>
+    <string name="spy_rate_next">IQ stream sample rate (next start)</string>
+    <string name="spy_rate_actual">Current IQ stream sample rate</string>
 </resources>

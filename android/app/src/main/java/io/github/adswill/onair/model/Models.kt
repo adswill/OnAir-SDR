@@ -88,19 +88,34 @@ data class RadioSetting(
 )
 
 /** What the selected source can do (nativeDeviceInfo). */
-data class DeviceCaps(val gainMin: Double, val gainMax: Double, val maxRate: Double, val biasTee: Boolean, val settings: List<RadioSetting>) {
+data class DeviceCaps(
+    val gainMin: Double, val gainMax: Double, val maxRate: Double, val biasTee: Boolean, val settings: List<RadioSetting>,
+    // null uses the generic presets. An empty list means the driver has no rates to offer.
+    val sampleRates: List<Double>? = null, val gainIndex: Int? = null, val canControl: Boolean = false,
+) {
+    /** Display the rate the driver picks for a saved request, including old fixed presets. */
+    fun rateIndex(request: Double): Int {
+        if (request <= 0 || sampleRates.isNullOrEmpty()) return 0
+        val tolerance = if (gainIndex == null) 0.999 else 0.9999
+        val i = sampleRates.indexOfFirst { it >= request * tolerance }
+        return if (i < 0) sampleRates.size else i + 1
+    }
+
     companion object {
         val none = DeviceCaps(0.0, 0.0, 0.0, false, emptyList())
         fun parse(j: String): DeviceCaps = try {
             val o = JSONObject(j)
             val st = o.optJSONArray("settings") ?: JSONArray()
+            val rates = o.optJSONArray("sampleRates")
             DeviceCaps(o.optDouble("gainMin"), o.optDouble("gainMax"), o.optDouble("maxRate"), o.optBoolean("biasTee"),
                 (0 until st.length()).map { i ->
                     val s = st.getJSONObject(i)
                     fun list(k: String) = s.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
                     RadioSetting(s.optString("key"), s.optString("label"), s.optString("help"), s.optString("type"), s.optString("def"),
                         s.optDouble("min"), s.optDouble("max"), s.optDouble("step"), s.optString("unit"), list("values"), list("names"))
-                })
+                },
+                rates?.let { a -> (0 until a.length()).map { a.getDouble(it) }.distinct().sorted() },
+                o.optInt("gainIndex", -1).takeIf { it >= 0 }, o.optBoolean("canControl"))
         } catch (_: Exception) { none }
     }
 }

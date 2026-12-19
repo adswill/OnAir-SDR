@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -35,6 +36,8 @@ data class Settings(
     val rtlPort: Int = 1234,
     val spyHost: String = "",
     val spyPort: Int = 5555,
+    val spyGainIndex: Int = 30,
+    val spyRateHz: Double = 0.0,
     val fileFormat: FileFormat = FileFormat.CU8,
     val fileRateHz: Double = 2.4e6,
     /** DTMB channel width: 0 automatic, 6 or 8 MHz. */
@@ -91,6 +94,9 @@ data class Settings(
     val watchQuietStart: Int = 22 * 60,
     val watchQuietEnd: Int = 7 * 60,
 ) {
+    // A network gain index and decimated IQ rate must not carry over to a USB receiver.
+    val requestedGain: Double get() = if (source == SourceKind.SPYSERVER) spyGainIndex.toDouble() else gainDb
+    val requestedRate: Double get() = if (source == SourceKind.SPYSERVER) spyRateHz else rateHz
     fun freqFor(modeIndex: Int, def: Double): Double = freqMhz[modeIndex]?.takeIf { it > 0 } ?: def
     fun radioFor(kind: Int): RadioOptions = radio[SourceKind.of(kind)] ?: RadioOptions("")
     fun radioFor(kind: SourceKind): RadioOptions = radio[kind] ?: RadioOptions("")
@@ -112,6 +118,8 @@ class SettingsStore(ctx: Context) {
         val rtlPort = intPreferencesKey("rtlPort")
         val spyHost = stringPreferencesKey("spyHost")
         val spyPort = intPreferencesKey("spyPort")
+        val spyGainIndex = intPreferencesKey("spyGainIndex")
+        val spyRate = doublePreferencesKey("spyRate")
         val fileFormat = intPreferencesKey("fileFormat")
         val fileRate = floatPreferencesKey("fileRate")
         val dtmbBw = intPreferencesKey("dtmbBwMhz")
@@ -173,6 +181,8 @@ class SettingsStore(ctx: Context) {
             rtlPort = p[K.rtlPort] ?: d.rtlPort,
             spyHost = p[K.spyHost] ?: d.spyHost,
             spyPort = p[K.spyPort] ?: d.spyPort,
+            spyGainIndex = p[K.spyGainIndex] ?: d.spyGainIndex,
+            spyRateHz = p[K.spyRate] ?: d.spyRateHz,
             fileFormat = FileFormat.of(p[K.fileFormat] ?: d.fileFormat.code),
             fileRateHz = p[K.fileRate]?.toDouble() ?: d.fileRateHz,
             dtmbBwMhz = p[K.dtmbBw] ?: d.dtmbBwMhz,
@@ -230,6 +240,8 @@ class SettingsStore(ctx: Context) {
         put(K.rtlPort, s.rtlPort, old.rtlPort)
         put(K.spyHost, s.spyHost, old.spyHost)
         put(K.spyPort, s.spyPort, old.spyPort)
+        put(K.spyGainIndex, s.spyGainIndex, old.spyGainIndex)
+        put(K.spyRate, s.spyRateHz, old.spyRateHz)
         put(K.fileFormat, s.fileFormat.code, old.fileFormat.code)
         put(K.fileRate, s.fileRateHz.toFloat(), old.fileRateHz.toFloat())
         put(K.dtmbBw, s.dtmbBwMhz, old.dtmbBwMhz)
