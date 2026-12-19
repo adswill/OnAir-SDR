@@ -4,6 +4,7 @@
 // DRM receiver: generator -> receiver on clean and noisy signals. Checks what the receiver reports (mode, occupancy, services, label, text, time) and that
 // the logical frames of the audio stream come out bit-exact, for every robustness mode, occupancy and constellation, at many input rates and chunk sizes.
 #include "../data/drm/testkit.h"
+#include "../../core/src/drm/drm_kcbs.h"
 #include "../common/jobs.h"
 #include <atomic>
 #include <cstdio>
@@ -130,6 +131,27 @@ static void testChunks() {
 }
 
 int main() {
+    using dect2::kcbs::matches;
+    CHECK(matches("조선중앙제2라지오방송", 0, 728), "KCBS label");
+    CHECK(matches("조선중앙제１라지오방송", 0, 728), "KCBS full-width digit");
+    CHECK(!matches("조선중앙제2라지오방송", 1, 728), "unrelated stream");
+    CHECK(!matches("조선중앙제2라지오방송", 0, 727), "short logical frame");
+    CHECK(!matches("조선중앙제X라지오방송", 0, 728), "unrelated label");
+    CHECK(!matches("조선중앙제2라지오방송 FM", 0, 728), "label suffix");
+#ifdef _WIN32
+    {
+        const bool previous = dect2::netgate::active();
+        const auto refused = dect2::netgate::refusedPrograms();
+        dect2::netgate::set(true);
+        dect2::kcbs::Bridge bridge;
+        const uint8_t packet[728] = {};
+        const auto root = std::filesystem::current_path();
+        CHECK(!bridge.send(root, packet, sizeof(packet)) && !bridge.active(), "KCBS helper denied in incognito");
+        CHECK(!bridge.send(root, packet, sizeof(packet)), "KCBS stays disabled until reset");
+        CHECK(dect2::netgate::refusedPrograms() == refused + 1, "KCBS reports the denied launch once");
+        dect2::netgate::set(previous);
+    }
+#endif
     testRoundTrip();
     testModes();
     testRates();
