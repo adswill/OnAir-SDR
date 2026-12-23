@@ -134,6 +134,19 @@ int main() {
         char b[64]; snprintf(b, sizeof b, "FM, a station on both sides, +%.0f dB", jamDb);
         check(b, 0, x);
     });
+    for (int ms : {120, 500}) jobs.add([=] {   // the station gone for a moment (a bridge, a building) in every P1 frame of 1.5 s, only noise there
+        auto x = clean(0, fmSecs);
+        std::mt19937 rng(13);
+        dect2::normal_distribution<float> g(0.f, 1.f);
+        double p = 0;
+        for (const cf32& v : x) p += std::norm(v);
+        const float level = (float)std::sqrt(p / (double)x.size() / 2 * 1e-3);
+        const size_t every = (size_t)(1.7 * kRate), len = (size_t)(ms * 1e-3 * kRate);
+        for (size_t at = (size_t)(0.9 * kRate); at < x.size(); at += every)
+            for (size_t i = at; i < std::min(at + len, x.size()); i++) x[i] = level * cf32(g(rng), g(rng));
+        char b[64]; snprintf(b, sizeof b, "FM, dropouts of %d ms", ms);
+        check(b, 0, x);
+    });
     jobs.add([=] {
         auto x = clean(0, fmSecs);
         for (size_t i = 0; i < 4000; i++) x[(size_t)(3 * kRate) + i] = cf32(std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity());

@@ -5,6 +5,7 @@
 - **PortaPack**: a HackRF with a PortaPack screen is recognised while it runs its own menu. One button (a tap on Android) switches it to HackRF mode, and OnAir uses it as a radio.
 - **SDRplay RSP1A clones**: listed and driven by OnAir's own driver, also on Android. Not tested on the hardware yet: please tell us how it goes.
 - **HD Radio FM between strong neighbours**: FM stations 200 kHz away on both sides are taken off the digital sidebands, so a station that was not received at all between them can now decode.
+- **HD Radio FM through dropouts**: a gap of up to about half a second in every 1.5 seconds no longer costs any data, and the sound starts with the first partly received frame.
 
 ## Fixed
 
