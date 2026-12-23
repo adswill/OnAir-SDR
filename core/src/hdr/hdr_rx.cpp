@@ -2,6 +2,7 @@
 // telemetry for the interface.
 #include "dect2/hdr/hdr_rx.h"
 #include "dect2/dsp/exact_resampler.h"
+#include "dect2/hdr/hdr_adjacent.h"
 #include "dect2/hdr/hdr_fec.h"
 #include "dect2/hdr/hdr_hdc.h"
 #include "dect2/hdr/hdr_l2.h"
@@ -53,6 +54,8 @@ struct HdrReceiver::Impl {
     hdr::HdcAudio audio;                   // HDC sound (its own lock): the controls reach it from any thread
     hdr::L2Decoder l2;
     Sink fmSink, amSink;
+    hdr::AdjacentCanceller adjacent;       // in front of the FM receiver only; its 3 ms of delay do not matter to anything here
+    std::vector<cf32> fmIn;
     hdr::FmRx fm{&fmSink};
     hdr::AmRx am{&amSink};
     int band = 0;                          // 0 both receivers search, 1 FM, 2 AM
@@ -89,6 +92,8 @@ struct HdrReceiver::Impl {
         amSinkM.l2 = &l2m; amSinkM.now = &now;
     }
 
+    void resetFm() { fm.reset(); adjacent.reset(); }
+
     void resetState() {
         std::function<void(const std::string&)> cb;
         { std::lock_guard<std::mutex> lk(mu); curRate = rate; cb = log; pubLots.clear(); }
@@ -103,7 +108,7 @@ struct HdrReceiver::Impl {
         audio.reset();
         hdcSaid = false;
         l2.setLog(cb);
-        fm.reset();
+        resetFm();
         am.reset();
         amM.reset();
         l2m.reset();
@@ -190,7 +195,11 @@ struct HdrReceiver::Impl {
         bb.clear();
         rs.process(x, n, bb);
         // FM or AM: until one of them has block sync, both search
-        if (band != 2 && fmOk) fm.feed(bb.data(), bb.size());
+        if (band != 2 && fmOk) {
+            fmIn.clear();
+            adjacent.process(bb.data(), bb.size(), fmIn);
+            if (!fmIn.empty()) fm.feed(fmIn.data(), fmIn.size());
+        }
         // FM block sync alone does not prove FM: the far spectrum of a strong, clean AM signal can hold it too. Until a P1 frame is good the
         // AM receiver goes on, its frames kept apart; the AM block sync that holds then wins.
         const bool fmDoubt = band == 1 && fmSink.lastP1 < mirrorSince;
@@ -200,18 +209,18 @@ struct HdrReceiver::Impl {
         const double dt = (double)n / curRate;
         amHeld = (band != 1 || fmDoubt) && am.state() == 2 ? amHeld + dt : 0;
         if (fmDoubt && amHeld >= kAmHold) {
-            band = 2; lostFor = 0; fm.reset();
+            band = 2; lostFor = 0; resetFm();
             amSink.l2 = &l2; amSink.badP1 = 0;
             l2.reset();
             say("HD Radio: the AM signal holds and no FM frame was good, so this is an AM station");
         }
         if (band == 0) {
             if (fm.state() == 2) { band = 1; fmSink.badP1 = 0; say("HD Radio: FM hybrid signal found"); }
-            else if (am.state() == 2) { band = 2; fm.reset(); say(am.stats().mode == 2 ? "HD Radio: AM all-digital (MA3) signal found" : "HD Radio: AM hybrid signal found"); }
+            else if (am.state() == 2) { band = 2; resetFm(); say(am.stats().mode == 2 ? "HD Radio: AM all-digital (MA3) signal found" : "HD Radio: AM hybrid signal found"); }
         } else {
             const int st = band == 1 ? fm.state() : am.state();
             lostFor = st == 2 ? 0 : lostFor + dt;
-            if (lostFor > 8) { band = 0; lostFor = 0; fm.reset(); am.reset(); }
+            if (lostFor > 8) { band = 0; lostFor = 0; resetFm(); am.reset(); }
         }
         // the sample clock error the AM receiver measures is taken out in the resampler (FM copes with its pilots)
         double ppm;
@@ -228,7 +237,7 @@ struct HdrReceiver::Impl {
         if (noneGood && ((amMHeld >= kAmHold && amMHeld > amHeld) || (band == 1 && fmSink.badP1 >= 3) || (band == 2 && amSink.badP1 >= 3) || now - mirrorSince > kMirrorWait)) {
             mirror = !mirror;
             mirrorSince = now;
-            band = 0; lostFor = 0; fm.reset(); am.reset(); amM.reset();
+            band = 0; lostFor = 0; resetFm(); am.reset(); amM.reset();
             amHeld = amMHeld = 0;
             fmSink.badP1 = amSink.badP1 = 0;
             say(mirror ? "HD Radio: the spectrum is mirrored (I and Q swapped), turning it round" : "HD Radio: trying the spectrum the right way round");

@@ -9,6 +9,7 @@
 #include "dect2/hdr/hdr_rx.h"
 #include "../common/impair.h"
 #include "../common/jobs.h"
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -110,6 +111,27 @@ int main() {
         const float k = (float)std::sqrt(std::pow(10.0, jamDb / 10) * ps / pj);
         for (size_t i = 0; i < x.size(); i++) x[i] += k * z[i];
         char b[64]; snprintf(b, sizeof b, "FM, upper sideband under a neighbour +%.0f dB", jamDb);
+        check(b, 0, x);
+    });
+    for (double jamDb : {6.0, 15.0, 25.0}) jobs.add([=] {   // FM stations on both neighbouring channels, each this much above the digital sideband under it
+        auto x = clean(0, fmSecs);
+        const auto up = band(x, 129000, 199000);
+        double ps = 0;
+        for (const cf32& v : up) ps += std::norm(v);
+        const float level = (float)std::sqrt(std::pow(10.0, jamDb / 10) * ps / (double)x.size());
+        std::mt19937 rng(11);
+        dect2::normal_distribution<float> g(0.f, 1.f);
+        for (double off : {200000.0, -200000.0}) {
+            double phase = 0, sound = 0;
+            for (size_t i = 0; i < x.size(); i++) {
+                const double t = (double)i / kRate;
+                sound += 0.09 * (g(rng) - sound);
+                const double m = std::max(-1.0, std::min(1.0, 0.45 * std::sin(2 * M_PI * 900 * t) + 0.8 * sound + 0.1 * std::sin(2 * M_PI * 19000 * t)));
+                phase = std::fmod(phase + 2 * M_PI * (off + 75000 * m) / kRate, 2 * M_PI);
+                x[i] += level * cf32((float)std::cos(phase), (float)std::sin(phase));
+            }
+        }
+        char b[64]; snprintf(b, sizeof b, "FM, a station on both sides, +%.0f dB", jamDb);
         check(b, 0, x);
     });
     jobs.add([=] {
