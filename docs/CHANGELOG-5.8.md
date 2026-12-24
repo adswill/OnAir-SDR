@@ -6,8 +6,16 @@
 - **SDRplay RSP1A clones**: listed and driven by OnAir's own driver, also on Android. Not tested on the hardware yet: please tell us how it goes.
 - **HD Radio FM between strong neighbours**: FM stations 200 kHz away on both sides are taken off the digital sidebands, so a station that was not received at all between them can now decode.
 - **HD Radio FM through dropouts**: a gap of up to about half a second in every 1.5 seconds no longer costs any data, and the sound starts with the first partly received frame.
+- **A new top of the window**: the frequency is large, with the menus and the controls beside it, and the signal meters use the space that was empty.
+- **A large TV picture above the spectrum**: TV, camera and DAB video can fill the middle of the window with the spectrum and waterfall under it. The player's controls are in tidy rows.
+- **New level meters and tabs**, and the empty lines and strips across the window are gone.
 
 ## Fixed
+
+- **HackRF pulled out while running**: OnAir no longer closes with an error; it says that the radio is gone.
+- **The gain changes while you drag its slider**, not only when you let go.
+- **TV channel width is found on signals with strong echoes**, where automatic used to pick a wrong width and never locked.
+- **Much less memory**: the fonts for Chinese, Japanese and Korean are read from their file instead of being copied.
 
 - TETRAPOL: the sound no longer breaks up when a call carries signalling between the speech, and no longer jumps to full loudness after a pause.
 - Every mode: the sound comes back at the same level after a pause.
