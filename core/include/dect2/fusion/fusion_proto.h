@@ -50,7 +50,8 @@ struct Fich {
     int mr = 0;      // message routing: 0 direct, 1 downlink (uplink idle), 2 downlink (uplink busy)
     int voip = 0;    // 0 local, 1 via internet
     int dt = 0;      // data type: 0 V/D mode 1, 1 data FR, 2 V/D mode 2, 3 voice FR
-    int sqlOff = 0;  // 0 squelch code enabled, 1 disabled
+    int dev = 0;     // 1 narrow deviation
+    int sqlOn = 0;   // 1 a squelch code is in use
     int sqlCode = 0; // 0 none, 1..126, 127 break-out
 };
 uint32_t fichPack(const Fich& f);

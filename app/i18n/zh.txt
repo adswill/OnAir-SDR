@@ -16739,3 +16739,4 @@ Switch to HackRF mode	切换到 HackRF 模式
 The PortaPack's screen says HackRF mode. To get its own menu back, press its reset button.	PortaPack 的屏幕会显示 HackRF 模式。要恢复它自己的菜单，请按其复位按钮。
 OnAir SDR may not use the PortaPack's USB port (%s). Close other programs that use it, or tap HackRF on its own screen.	OnAir SDR 无法使用 PortaPack 的 USB 端口（%s）。请关闭正在使用它的其他程序，或在它自己的屏幕上点按 HackRF。
 The PortaPack did not switch. Tap HackRF on its own screen, then press the refresh button next to the radio list.	PortaPack 没有切换。请在它自己的屏幕上点按 HackRF，然后按无线电列表旁边的刷新按钮。
+Narrow deviation	窄频偏

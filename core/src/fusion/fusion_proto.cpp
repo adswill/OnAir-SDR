@@ -174,14 +174,14 @@ void whiten(uint8_t* bits, int n) {
 
 uint32_t fichPack(const Fich& f) {
     return ((uint32_t)(f.fi & 3) << 30) | ((uint32_t)(f.cs & 3) << 28) | ((uint32_t)(f.cm & 3) << 26) | ((uint32_t)(f.bn & 3) << 24) |
-           ((uint32_t)(f.bt & 3) << 22) | ((uint32_t)(f.fn & 7) << 19) | ((uint32_t)(f.ft & 7) << 16) | ((uint32_t)(f.mr & 7) << 11) |
-           ((uint32_t)(f.voip & 1) << 10) | ((uint32_t)(f.dt & 3) << 8) | ((uint32_t)(f.sqlOff & 1) << 7) | (uint32_t)(f.sqlCode & 127);
+           ((uint32_t)(f.bt & 3) << 22) | ((uint32_t)(f.fn & 7) << 19) | ((uint32_t)(f.ft & 7) << 16) | ((uint32_t)(f.dev & 1) << 14) | ((uint32_t)(f.mr & 7) << 11) |
+           ((uint32_t)(f.voip & 1) << 10) | ((uint32_t)(f.dt & 3) << 8) | ((uint32_t)(f.sqlOn & 1) << 7) | (uint32_t)(f.sqlCode & 127);
 }
 Fich fichUnpack(uint32_t w) {
     Fich f;
     f.fi = (w >> 30) & 3; f.cs = (w >> 28) & 3; f.cm = (w >> 26) & 3; f.bn = (w >> 24) & 3; f.bt = (w >> 22) & 3;
     f.fn = (w >> 19) & 7; f.ft = (w >> 16) & 7; f.mr = (w >> 11) & 7; f.voip = (w >> 10) & 1; f.dt = (w >> 8) & 3;
-    f.sqlOff = (w >> 7) & 1; f.sqlCode = w & 127;
+    f.dev = (w >> 14) & 1; f.sqlOn = (w >> 7) & 1; f.sqlCode = w & 127;
     return f;
 }
 

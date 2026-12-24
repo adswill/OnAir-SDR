@@ -10560,6 +10560,7 @@ void rd(const JN& j, dect2::FusionTelemetry& v, int) {
     if ((x = j.get("callMode"))) rd(*x, v.callMode, 0);
     if ((x = j.get("routing"))) rd(*x, v.routing, 0);
     if ((x = j.get("voip"))) rd(*x, v.voip, 0);
+    if ((x = j.get("narrow"))) rd(*x, v.narrow, 0);
     if ((x = j.get("squelch"))) rd(*x, v.squelch, 0);
     if ((x = j.get("fn"))) rd(*x, v.fn, 0);
     if ((x = j.get("ft"))) rd(*x, v.ft, 0);

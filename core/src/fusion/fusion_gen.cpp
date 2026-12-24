@@ -44,7 +44,7 @@ bool genTransmissionBits(const GenParams& p, std::vector<uint8_t>& bits, std::ve
         return true;
     };
     Fich f;
-    f.cm = p.cm; f.mr = p.mr; f.voip = p.voip; f.dt = p.dt; f.sqlOff = p.sqlOff; f.sqlCode = p.sqlCode;
+    f.cm = p.cm; f.mr = p.mr; f.voip = p.voip; f.dt = p.dt; f.dev = p.dev; f.sqlOn = p.sqlOn; f.sqlCode = p.sqlCode;
     f.cs = 2;
 
     FrameContent h;

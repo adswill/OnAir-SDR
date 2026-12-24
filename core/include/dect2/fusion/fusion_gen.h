@@ -19,7 +19,7 @@ struct GenParams {
     int dt = 0;                    // 0 V/D mode 1, 1 data FR, 2 V/D mode 2, 3 voice FR
     int commFrames = 8;            // communication frames between the header and the terminator
     int cm = 0, mr = 0, voip = 0;
-    int sqlOff = 1, sqlCode = 0;
+    int dev = 0, sqlOn = 0, sqlCode = 0;
     uint32_t seed = 1;
 };
 

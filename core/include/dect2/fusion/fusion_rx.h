@@ -56,6 +56,7 @@ struct FusionTelemetry {
     int callMode = -1;              // CM: 0 group / CQ, 3 individual
     int routing = -1;               // MR: 0 direct, 1 downlink (uplink idle), 2 downlink (uplink busy)
     int voip = -1;                  // 0 local, 1 via internet
+    int narrow = -1;                // 1 narrow deviation, 0 normal
     int squelch = -1;               // 0 off, 1..126 code, 127 break-out
     int fn = 0, ft = 0, bn = 0, bt = 0;
     std::string dest, src, down, up;            // the callsign fields (empty: not received yet)

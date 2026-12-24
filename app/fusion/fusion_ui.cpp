@@ -188,6 +188,7 @@ void tab(App& a) {
     ImGui::Text(tr("Last frame: %s, %s, frame %d of %d"), frameName(t.frameType), dataName(t.dataType), t.fn + 1, t.ft + 1);
     ImGui::Text(tr("Call mode: %s"), callName(t.callMode));
     ImGui::Text(tr("Routing: %s%s"), routeName(t.routing), t.voip == 1 ? ", via internet" : "");
+    if (t.narrow == 1) ImGui::TextUnformatted(tr("Narrow deviation"));
     if (t.squelch > 0) ImGui::Text(tr("Squelch code: %d"), t.squelch);
     ImGui::Spacing();
     field("Source", t.src);

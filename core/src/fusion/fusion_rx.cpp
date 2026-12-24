@@ -406,7 +406,7 @@ struct FusionReceiver::Impl {
     void onFrame(const fusion::FrameContent& c) {
         const fusion::Fich& f = c.fich;
         tel.frameType = f.fi; tel.dataType = f.dt; tel.callMode = f.cm; tel.routing = f.mr; tel.voip = f.voip;
-        tel.squelch = f.sqlOff ? 0 : f.sqlCode;
+        tel.squelch = f.sqlOn ? f.sqlCode : 0; tel.narrow = f.dev;
         tel.fn = f.fn; tel.ft = f.ft; tel.bn = f.bn; tel.bt = f.bt;
         if (f.fi == 3) { tel.tests++; dirty = true; return; }
         if (f.fi == 0) { if (txOn) endTx(); beginTx(); tel.headers++; }
