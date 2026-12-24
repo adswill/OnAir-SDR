@@ -4932,7 +4932,6 @@ Audio recording carries on when you change the mode or the frequency, or stop th
 Audio recording writes to the file only while there is sound, like a squelch: the silent parts are left out, with a short lead-in and tail kept around each burst of sound.	录音仅在有声音时写入文件，类似静噪：静音部分被略去，每段声音前后保留少量引入和尾音。
 Audio track n uses the audio PID + n, up to	音轨 n 使用音频 PID + n，最多
 Audio tracks	音轨
-Audio##tvaudio	音频##tvaudio
 Austria	奥地利
 Authentication	认证
 Auto (from the band)	自动（按频段）
@@ -13587,7 +13586,6 @@ Browse...##kavbfile	浏览...##kavbfile
 Browse...##kavbout	浏览...##kavbout
 BS channel	BS 信道
 Buffer	缓冲
-buffer##tvbuf	缓冲##tvbuf
 Build plug-ins for %s (uname -m in a Terminal shows the Mac's own), or universal: add -arch arm64 -arch x86_64 to the cc line.	为 %s 构建插件（在终端中运行 uname -m 可显示 Mac 自身的架构），或构建通用版本：在 cc 命令行中添加 -arch arm64 -arch x86_64。
 Build steps	构建步骤
 built for %s	为 %s 构建
@@ -14678,7 +14676,6 @@ landing (estimate)	着陆 (估计)
 landing average	着陆平均值
 landing from you	着陆点距你
 landing spread	落点散布
-language	语言
 LAP, address, class	LAP、地址、类别
 Largest	最大值
 Last (s)	最后（s）

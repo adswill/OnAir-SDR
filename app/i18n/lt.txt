@@ -8036,7 +8036,6 @@ Video fills the screen (press F or Esc to leave)	Vaizdas užpildo ekraną (F arb
 Deinterlace##tvdeint	Deinterliacija##tvdeint
 Removes the comb lines of an interlaced picture (576i, 1080i); a progressive picture is shown as it is	Pašalina šukų linijas įterptinio vaizdo (576i, 1080i); progresyvus vaizdas rodomas kaip yra
 Picture shape: Fit keeps the shape, Stretch widens a 4:3 picture to 16:9, Zoom fills the window and crops the edges, Fill stretches to the window	Vaizdo forma: Pritaikyti išlaiko formą, Ištempti 4:3 vaizdą padaro 16:9, Priartinti užpildo langą ir apkerpa kraštus, Užpildyti ištempia į langą
-Audio##tvaudio	Garsas##tvaudio
 no programme information is broadcast for this service	šiai paslaugai programos informacija neperduodama
 Msym/s	Msym/s
 stopped - showing saved results	sustabdyta – rodomi išsaugoti rezultatai

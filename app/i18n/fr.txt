@@ -8025,7 +8025,6 @@ Video fills the screen (press F or Esc to leave)	La vidéo remplit l'écran (app
 Deinterlace##tvdeint	Désentrelacer##tvdeint
 Removes the comb lines of an interlaced picture (576i, 1080i); a progressive picture is shown as it is	Supprime les lignes en peigne d'une image entrelacée (576i, 1080i) ; une image progressive s'affiche telle quelle
 Picture shape: Fit keeps the shape, Stretch widens a 4:3 picture to 16:9, Zoom fills the window and crops the edges, Fill stretches to the window	Forme de l'image : Ajuster garde la forme, Étirer élargit une image 4:3 en 16:9, Zoom remplit la fenêtre et rogne les bords, Remplir étire à la fenêtre
-Audio##tvaudio	Audio##tvaudio
 no programme information is broadcast for this service	aucune information de programme n'est diffusée pour ce service
 Msym/s	Msym/s
 stopped - showing saved results	arrêté - affichage des résultats enregistrés

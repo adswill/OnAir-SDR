@@ -8010,7 +8010,6 @@ Video fills the screen (press F or Esc to leave)	O vídeo preenche o ecrã (prim
 Deinterlace##tvdeint	Desentrelaçar##tvdeint
 Removes the comb lines of an interlaced picture (576i, 1080i); a progressive picture is shown as it is	Remove as linhas de pente de uma imagem entrelaçada (576i, 1080i); uma imagem progressiva é mostrada como está
 Picture shape: Fit keeps the shape, Stretch widens a 4:3 picture to 16:9, Zoom fills the window and crops the edges, Fill stretches to the window	Formato da imagem: Ajustar mantém a forma, Esticar alarga uma imagem 4:3 para 16:9, Zoom preenche a janela e corta as bordas, Preencher estica para a janela
-Audio##tvaudio	Áudio##tvaudio
 no programme information is broadcast for this service	não há informação de programação transmitida para este serviço
 Msym/s	Msím/s
 stopped - showing saved results	parado - a mostrar os resultados guardados
