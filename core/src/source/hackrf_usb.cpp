@@ -256,6 +256,7 @@ public:
         if (!openDevice(err)) { releaseContext(); ctx_ = nullptr; return false; }
         ring_ = &ring;
         bias_ = false;
+        sent_ = {};
         hasBiasTee_ = boardHasBiasTee(boardId());
         if (!apply(s, err, false)) { dev_.close(); releaseContext(); ctx_ = nullptr; return false; }
         rate_ = s.sampleRate;
@@ -285,7 +286,11 @@ public:
         finish();
     }
 
-    bool retune(const TuneSettings& s, std::string& err) override { return dev_.h ? apply(s, err, true) : false; }
+    bool retune(const TuneSettings& s, std::string& err) override {
+        if (dev_.h && !lost_) return apply(s, err, true);
+        err = "the HackRF is no longer connected";
+        return false;
+    }
     double sampleRate() const override { return rate_; }
     bool realtimeHardware() const override { return true; }
 
@@ -320,7 +325,12 @@ private:
         return found;
     }
 
+    // What the radio was last told, so that a retune sends only what changed: every request takes the radio a moment, and while a gain slider is
+    // dragged the frequency must not be set again and again. A failed request leaves its old value here, so the next retune sends it.
+    struct Sent { int64_t filter = -1, hz = -1, lna = -1, vga = -1, amp = -1; };
+
     bool apply(const TuneSettings& s, std::string& err, bool live) {
+        const auto same = [live](int64_t was, int64_t now) { return live && was == now; };
         auto fail = [&](const char* what, int r) { DIAG_ERROR(276444, "The HackRF refused a setting for %s (%s), so the setting is not applied.", what, r < 0 ? libusb_error_name(r) : "refused by the radio"); err = std::string(what) + ": " + (r < 0 ? libusb_error_name(r) : "the radio refused it"); return false; };
         if (!live || s.sampleRate != rate_) {
             // a sample rate is a frequency and a divider; whole rates need no divider
@@ -338,30 +348,35 @@ private:
         const uint32_t bw = hackrfFilterFor(s);
         const uint32_t bwHz = bw;   // a width given in the settings is used as given
         {
-            int r = dev_.out(kBasebandFilterSet, (uint16_t)(bwHz & 0xffff), (uint16_t)(bwHz >> 16));
+            int r = same(sent_.filter, bwHz) ? 0 : dev_.out(kBasebandFilterSet, (uint16_t)(bwHz & 0xffff), (uint16_t)(bwHz >> 16));
             if (r < 0) return fail("set baseband filter", r);
+            sent_.filter = bwHz;
         }
         {   // the HackRF has no frequency correction of its own: the clock error (TuneSettings "ppm") is taken out of the frequency asked for
             const uint64_t f = (uint64_t)std::max(ppmCorrectedHz(s.centerHz, radioPpm(s)), 0.0);   // (a negative frequency cannot be sent)
             uint8_t d[8]; le32(d, (uint32_t)(f / 1000000)); le32(d + 4, (uint32_t)(f % 1000000));
-            int r = dev_.out(kSetFreq, 0, 0, d, sizeof d);
+            int r = same(sent_.hz, (int64_t)f) ? 0 : dev_.out(kSetFreq, 0, 0, d, sizeof d);
             if (r < 0) return fail("set frequency", r);
+            sent_.hz = (int64_t)f;
         }
         {
             const uint16_t lna = (uint16_t)(std::min(40, std::max(0, (int)s.lnaDb)) & ~7);
-            uint8_t ok = 0;
-            int r = dev_.in(kSetLnaGain, 0, lna, &ok, 1);
+            uint8_t ok = 1;
+            int r = same(sent_.lna, lna) ? 0 : (ok = 0, dev_.in(kSetLnaGain, 0, lna, &ok, 1));
             if (r < 0 || !ok) return fail("set LNA gain", r);
+            sent_.lna = lna;
         }
         {
             const uint16_t vga = (uint16_t)(std::min(62, std::max(0, (int)s.vgaDb)) & ~1);
-            uint8_t ok = 0;
-            int r = dev_.in(kSetVgaGain, 0, vga, &ok, 1);
+            uint8_t ok = 1;
+            int r = same(sent_.vga, vga) ? 0 : (ok = 0, dev_.in(kSetVgaGain, 0, vga, &ok, 1));
             if (r < 0 || !ok) return fail("set VGA gain", r);
+            sent_.vga = vga;
         }
         {
-            int r = dev_.out(kAmpEnable, s.ampOn ? 1 : 0, 0);
+            int r = same(sent_.amp, s.ampOn) ? 0 : dev_.out(kAmpEnable, s.ampOn ? 1 : 0, 0);
             if (r < 0) return fail("set amplifier", r);
+            sent_.amp = s.ampOn;
         }
         // antenna power: the same request as hackrf_set_antenna_enable() sends (value 1 = on); only the One and Pro have the circuit
         if (hasBiasTee_ && (!live || s.biasTee != bias_)) {
@@ -402,7 +417,7 @@ private:
     }
 
     void finish() {
-        bool flying = false;
+        bool flying = lost_;   // unplugged: see below
 #ifdef __EMSCRIPTEN__
         // WebUSB cannot cancel a transfer that waits for data: the radio keeps sending until every transfer has come back (onTransfer
         // no longer resubmits), and only then is it stopped. Freeing a transfer still in flight broke the next open (stop, then start).
@@ -418,12 +433,23 @@ private:
         if (events_.joinable()) events_.join();
         // transfers that were cancelled still need their completion events
         timeval tv{0, 50000};
-        for (int i = 0; i < 100 && inflight_ > 0 && ctx_; i++) libusb_handle_events_timeout_completed(ctx_, &tv, nullptr);
-        if (flying) {   // (browser) a transfer still waits for the radio: its memory is left alone rather than freed under it
-            DIAG(530771, "%d HackRF transfers had not come back when the radio was stopped, so their buffers are kept until OnAir SDR is closed.", inflight_.load());
-            new std::vector<std::vector<uint8_t>>(std::move(bufs_));   // and the device stays open: closing it walks the transfers in flight
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (inflight_ > 0 && ctx_ && std::chrono::steady_clock::now() < until) libusb_handle_events_timeout_completed(ctx_, &tv, nullptr);
+        flying = flying || inflight_ > 0;
+        if (flying) {
+            // When the radio is unplugged libusb ends every transfer itself, without waiting for the system. The system still reports them later, to
+            // the memory of the transfer, its device and its context: freeing those crashed the app after a HackRF dropped off the bus. So they are
+            // left alone until the program ends (2 MB for each time), and a report that comes now goes to a function that does nothing. In a
+            // browser the same holds for a transfer that still waits for the radio.
+            DIAG(530771, "The HackRF went away while its USB transfers were open (%d still waiting), so their memory is kept until OnAir SDR is closed.", inflight_.load());
+            for (auto* t : xfers_) if (t) { t->callback = [](libusb_transfer*) {}; t->user_data = nullptr; }
+            struct Kept { std::vector<libusb_transfer*> xfers; std::vector<std::vector<uint8_t>> bufs; libusb_device_handle* h; };
+            static std::mutex mu;
+            static auto* kept = new std::vector<Kept>;   // never freed, and still reachable for the leak checker
+            { std::lock_guard<std::mutex> lk(mu); kept->push_back({std::move(xfers_), std::move(bufs_), dev_.h}); }
             xfers_.clear(); bufs_.clear();
-            dev_.h = nullptr;
+            dev_.h = nullptr; dev_.claimed = false;
+            ctx_ = nullptr;   // its reference is not given back: the context lives on
         } else {
         for (auto*& t : xfers_) if (t) { libusb_free_transfer(t); t = nullptr; }
         xfers_.clear(); bufs_.clear();
@@ -445,6 +471,7 @@ private:
     std::atomic<bool> lost_{false};
     std::atomic<int> inflight_{0};
     std::atomic<uint64_t> errors_{0};
+    Sent sent_;
     bool hasBiasTee_ = false, bias_ = false;   // the board has antenna power; it is on
 };
 
