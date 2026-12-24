@@ -20,3 +20,4 @@
 - **Red Button TV:** a broken or hostile broadcast could stop the program with one special division. It is caught now.
 - **HD Radio transmit:** every programme (HD2 to HD4) can have its own name, song and picture now, and the station its own logo. Before, only HD1 had a picture.
 - **HD Radio through clicks:** power lines, ignition and switching noise on FM are taken out, and a symbol that was hit counts less. Clicks 20 to 30 dB above the station, which stopped the digital sound completely, no longer lose a frame.
+- **PI4 beacons:** fixed. The mode had the wrong symbol time and tone spacing and could not read a real beacon; it now follows the published description, down to about -20 dB.

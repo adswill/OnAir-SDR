@@ -144,7 +144,7 @@ private:
 };
 
 // ------------------------------------------------------------------------------------------------------------------ PI4
-// 4-FSK, 146 symbols of 185.76 ms (2048 samples at 11025 Hz), tone spacing 5.383 Hz, 8 characters of a 38-character set in 42 bits, rate 1/2 K=32
+// 4-FSK, 146 symbols of 1/6 s (2000 samples at 12000 Hz), tone spacing 234.375 Hz (40 * 12000 / 2048), tone 0 at 682.8125 Hz of audio, 8 characters of a 38-character set in 42 bits, rate 1/2 K=32
 // convolutional code, bit-reversal interleaver, a fixed sync vector in the low bit of the tone number.
 struct Pi4Result {
     std::string text;
@@ -158,12 +158,14 @@ bool pi4Pack(const std::string& msg, uint8_t bits42[6]);          // upper-cases
 std::string pi4Unpack(const uint8_t bits42[6]);
 bool pi4Decode(const float* x, size_t n, double fs, Pi4Result& out, double fLoHz = 400, double fHiHz = 2600);
 constexpr int kPi4Symbols = 146;
-constexpr double kPi4SymbolSec = 2048.0 / 11025.0;
+constexpr double kPi4SymbolSec = 2000.0 / 12000.0;
+constexpr double kPi4Spacing = 40 * 12000.0 / 2048.0;
+constexpr double kPi4Tone0 = 682.8125;
 class Pi4Decoder {
 public:
     explicit Pi4Decoder(double fs = kAudioRate);
     void reset();
-    void feed(const float* x, size_t n);      // decodes whenever 32 s are there (the transmission is 27.1 s long, slots 30 s)
+    void feed(const float* x, size_t n);      // decodes whenever 32 s are there (the transmission is 24.3 s long, from the full minute)
     std::vector<Pi4Result> take();
     double levelDb() const { return level_; }
 private:

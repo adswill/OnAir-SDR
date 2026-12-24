@@ -19175,7 +19175,7 @@ static const WebModeRow kRows[] = {
     {832, "e-CALLISTO solar bursts", 14, "e-CALLISTO style solar bursts: spectrogram, burst list with drift rate, CSV (one capture of the radio, no frequency sweep)", "", 834, 833, "hamsci"},
     {835, "Aurora / Es / TEP beacons", 23, "Beacon events: openings of a VHF beacon logged with time, S/N, Doppler width and a character class (aurora / TEP / sporadic-E like)", "", 837, 836, "hamsci"},
     {463, "ISCAT", 23, "ISCAT: 42-tone scatter mode, A and B found automatically, receive only", "", 465, 464, "hamsci"},
-    {464, "PI4", 23, "PI4: microwave beacon mode, 27 s frames with an 8 character message, receive only", "", 466, 465, "hamsci"},
+    {464, "PI4", 23, "PI4: beacon mode of 50 MHz and up, 24 s frames with an 8 character message, receive only", "", 466, 465, "hamsci"},
     {465, "Throb", 24, "Throb: two-tone keyboard mode, six variants found automatically, receive only", "", 467, 466, "hamsci"},
     {500, "SuperSID (VLF)", 14, "SuperSID: VLF station levels and the sudden changes of solar flares, receive only", "", 502, 501, "hamsci"},
     {501, "Riometer", 14, "Riometer: ionospheric absorption from the cosmic noise level, receive only", "", 503, 502, "hamsci"},

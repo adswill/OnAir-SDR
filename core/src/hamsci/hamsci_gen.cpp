@@ -71,7 +71,7 @@ private:
             break;
         }
         case kHsIscat: audio_ = hamsci::iscatGenerate("CQ DX K1JT FN20", std::clamp(cfg_.modeOpt[0], 0, 1), fs, 30.0, off, 0.3, 0.0); break;
-        case kHsPi4: { audio_ = hamsci::pi4Generate("PI4ABC", fs, 1200 + off, 0.3, 0.0, 30.0); break; }
+        case kHsPi4: { audio_ = hamsci::pi4Generate("PI4ABC", fs, hamsci::kPi4Tone0 + off, 0.3, 0.0, 30.0); break; }
         case kHsThrob: audio_ = hamsci::throbGenerate("CQ CQ DE W1AW K", std::clamp(cfg_.modeOpt[0], 0, 5), fs, 1500 + off, 0.3, 4); break;
         case kHsJt6m: {   // three pings of 0.6 to 1.6 s in 24 s of noise, then the loop repeats
             audio_.assign((size_t)(24 * fs), 0.f);

@@ -107,7 +107,7 @@ void intro(int K) {
         "DFCW: slow Morse where all elements are the same length: dots on one frequency, dashes a little higher, a gap between letters. The spectrogram shows both. Receive only.",
         "FSK441: meteor scatter pings, 441 baud 4-FSK. The receiver finds the bursts above the noise and reads the call signs in them. Receive only.",
         "ISCAT: weak-signal 42-tone scatter mode (ISCAT-A and B), found and decoded automatically. Receive only.",
-        "PI4: 4-FSK beacon mode of the microwave bands, 27 s frames with an 8 character message. Receive only.",
+        "PI4: 4-FSK beacon mode from 50 MHz to the microwave bands, 24 s frames with an 8 character message. Receive only.",
         "Throb and ThrobX: one or two tones at a time, one symbol per second or faster. Variant and tone comb are found automatically. Receive only.",
         "SuperSID: the strength of VLF navy transmitters (15 to 30 kHz) follows the ionosphere. A solar flare shows as a sudden step in a signal. It needs a VLF-capable radio and a loop or whip antenna, and the step must be checked against the GOES X-ray flux before you call it a flare.",
         "Riometer: the cosmic radio noise (about 30 MHz) shrinks when the ionosphere absorbs it during a geomagnetic or solar particle event. The receiver measures a rejected-interference noise power and compares it with a quiet-day curve per sidereal hour. The curve needs one to two days and a receiver gain that never changes.",

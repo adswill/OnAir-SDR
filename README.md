@@ -491,7 +491,7 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 - **Moon echo (EME) test** - Moon echo test: delay, Doppler shift, level and spread of your own signal reflected from the Moon
 - **Aurora / Es / TEP beacons** - Beacon events: openings of a VHF beacon logged with time, S/N, Doppler width and a character class
 - **ISCAT** - ISCAT: 42-tone scatter mode, A and B found automatically, receive only
-- **PI4** - PI4: microwave beacon mode, 27 s frames with an 8 character message, receive only
+- **PI4** - PI4: beacon mode of 50 MHz and up, 24 s frames with an 8 character message, receive only
 - **FT8** - FT8: weak-signal amateur contacts
 - **FT4** - FT4: fast weak-signal amateur contacts
 - **FT2** - FT2: the fastest of the FT modes

@@ -7,8 +7,43 @@
 #include "hamsci_testutil.h"
 using namespace dect2::hamsci;
 
+// A beacon written from the published numbers alone, not from OnAir's constants: 146 symbols of 1/6 s, tones 234.375 Hz apart, tone 0 at 682.8125 Hz.
+// Only the tone numbers come from OnAir: they are read out of its generator.
+static std::vector<float> beacon(const char* msg, double fs, double start, double total) {
+    const auto own = pi4Generate(msg, fs, kPi4Tone0, 0.5, 0, 30);
+    std::vector<float> y((size_t)(total * fs), 0.f);
+    double ph = 0;
+    const size_t len = (size_t)std::llround(fs / 6);
+    for (int j = 0; j < 146; j++) {
+        const size_t a = (size_t)std::llround(j * kPi4SymbolSec * fs), m = (size_t)(kPi4SymbolSec * fs);
+        int best = 0;
+        double top = -1;
+        for (int k = 0; k < 4; k++) {
+            double re = 0, im = 0;
+            for (size_t i = 0; i < m; i++) { const double w = 2 * M_PI * (kPi4Tone0 + k * kPi4Spacing) / fs * (double)i; re += own[a + i] * std::cos(w); im += own[a + i] * std::sin(w); }
+            if (re * re + im * im > top) { top = re * re + im * im; best = k; }
+        }
+        for (size_t i = 0; i < len; i++) { ph += 2 * M_PI * (682.8125 + best * 234.375) / fs; y[(size_t)(start * fs) + (size_t)j * len + i] = (float)(0.5 * std::sin(ph)); }
+    }
+    return y;
+}
+
 int main() {
     const double fs = 12000;
+    for (double snr : {10.0, -15.0, -20.0}) {
+        auto x = beacon("OZ7IGY", fs, 1.2, 32);
+        addNoiseSnr(x, fs, snr, 2500, 11, 0.125);
+        Pi4Result r;
+        const bool ok = pi4Decode(x.data(), x.size(), fs, r);
+        CHECK(ok && r.text == "OZ7IGY" && std::fabs(r.freqHz - 682.8) < 3 && std::fabs(r.startSec - 1.2) < 0.1, "a beacon by the published numbers at %.0f dB: '%s' at %.1f Hz", snr, ok ? r.text.c_str() : "", r.freqHz);
+    }
+    for (double hz : {700.0, 1500.0}) {   // a carrier is no message
+        std::vector<float> x((size_t)(32 * fs));
+        for (size_t i = 0; i < x.size(); i++) x[i] = (float)(0.5 * std::sin(2 * M_PI * hz * (double)i / fs));
+        addNoiseSnr(x, fs, 0, 2500, 5, 0.125);
+        Pi4Result r;
+        CHECK(!pi4Decode(x.data(), x.size(), fs, r), "a carrier at %.0f Hz read as '%s'", hz, r.text.c_str());
+    }
     {   // packing
         uint8_t b[6];
         CHECK(pi4Pack("PI4ABC/P", b) && pi4Unpack(b) == "PI4ABC/P", "pack/unpack");
@@ -32,7 +67,7 @@ int main() {
         for (int si = 0; si < 6; si++)
             for (uint32_t seed = 1; seed <= 6; seed++) {
                 auto x = pi4Generate("PI4ABC", fs, 1234.5, 0.5, 1.7, 32.0);
-                // the signal exists only during 27 s: compute noise from the signal power during it
+                // the signal exists only during 24 s: compute noise from the signal power during it
                 addNoiseSnr(x, fs, snrs[si], 2500, seed, 0.125);
                 Pi4Result r;
                 if (pi4Decode(x.data(), x.size(), fs, r) && r.text == "PI4ABC") okAt[si]++;

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// PI4 (PA0NHC, 4-FSK, a JT4 / WSPR relative for 10 GHz and microwave beacons): 8 characters of "0-9 A-Z space /" packed as a base 38 number into 42 bits, 31
-// zero tail bits, the WSPR rate 1/2 K = 32 convolutional code (146 bits), the 8 bit bit-reversal interleaver, and 146 symbols of 2048 samples at 11025 Hz
-// (185.76 ms). The tone number of a symbol is the sync bit (a fixed 146 bit vector) plus 2 times the coded bit; tones are 5.383 Hz apart.
-// Layout read from MSHV (LZ2HV, GPL-3.0). The receiver finds the frequency and the start by correlating with the sync vector, then a Fano decoder reads the bits.
+// PI4 (PharusIgnis4, OZ2M and the OZ7IGY beacon group, 4-FSK, a JT4 relative for beacons from 50 MHz to the microwave bands): 8 characters of "0-9 A-Z space /" packed as a base 38 number into 42 bits, 31
+// zero tail bits, the WSPR rate 1/2 K = 32 convolutional code (146 bits), the 8 bit bit-reversal interleaver, and 146 symbols of 2000 samples at 12000 Hz
+// (1/6 s). The tone number of a symbol is the sync bit (a fixed 146 bit vector) plus 2 times the coded bit; tones are 234.375 Hz apart.
+// Layout read from MSHV (LZ2HV, GPL-3.0); symbol time and tones also from OZ2M's description, rudius.net/oz2m/ngnb/pi4.htm. The receiver finds the frequency and the start by correlating with the sync vector, then a Fano decoder reads the bits.
 // There is no checksum in PI4: a decode is accepted only when re-encoding it agrees with at least 70 % of the received symbols.
 #include "dect2/hamsci/hamsci_dsp.h"
 #include "hamsci_int.h"
@@ -25,7 +25,7 @@ const int kSync[146] = {
     0, 1, 1, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1};
 const char kSet[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ /";   // 38
 constexpr uint32_t kP1 = 0xF2D05351u, kP2 = 0xE4613C47u;
-constexpr double kDf = 11025.0 / 2048.0;
+constexpr double kDf = kPi4Spacing;
 
 int rev8(int v) { int r = 0; for (int i = 0; i < 8; i++) if (v & (1 << i)) r |= 1 << (7 - i); return r; }
 const std::vector<int>& j0() {
@@ -114,7 +114,7 @@ bool pi4Decode(const float* x, size_t n, double fs, Pi4Result& out, double fLoHz
     std::vector<float> E(nh * (size_t)nb);
     std::vector<cd> a(N);
     std::vector<double> win(wlen);
-    for (size_t i = 0; i < wlen; i++) win[i] = 1.0;   // rectangular: the tones are orthogonal over one symbol (spacing = 1 / symbol time)
+    for (size_t i = 0; i < wlen; i++) win[i] = 1.0;   // rectangular: the tones are many bins apart
     for (size_t h = 0; h < nh; h++) {
         const size_t st = (size_t)std::floor((double)h * hop);
         for (size_t i = 0; i < N; i++) a[i] = i < wlen ? cd((double)x[st + i] * win[i], 0) : cd(0, 0);
@@ -142,6 +142,22 @@ bool pi4Decode(const float* x, size_t n, double fs, Pi4Result& out, double fLoHz
             const double c = (A - B) / (A + B + T + 1e-30);
             if (c > best) { best = c; bestB = b; bestH = h; }
         }
+    // the ratio is as good a few bins beside a strong tone: of the places around the lock take the one with the most energy in the right tones
+    {
+        const int b0 = bestB;
+        const size_t h0 = bestH;
+        double top = 0;
+        for (int b = std::max(0, b0 - 6); b <= std::min(b0hi - b0lo, b0 + 6); b++)
+            for (size_t h = h0 > 3 ? h0 - 3 : 0; h <= std::min(hMax, h0 + 3); h++) {
+                double c = 0;
+                for (int j = 0; j < 146; j++) {
+                    const float* r = &E[(h + (size_t)(4 * j)) * (size_t)nb + (size_t)b];
+                    const int s = kSync[j];
+                    c += r[toneOff[s]] + r[toneOff[s + 2]] - r[toneOff[1 - s]] - r[toneOff[3 - s]];
+                }
+                if (c > top) { top = c; bestB = b; bestH = h; }
+            }
+    }
     // noise level of the band for an S/N figure: the median energy of the spectrogram bins near the signal
     std::vector<float> med;
     for (size_t h = 0; h < nh; h += 4) for (int b = 0; b < nb; b += 3) med.push_back(E[h * (size_t)nb + (size_t)b]);
@@ -188,6 +204,7 @@ bool pi4Decode(const float* x, size_t n, double fs, Pi4Result& out, double fLoHz
                 if (txBit / 2 == rxBit) match++;
             }
             const double frac = match / 146.0;
+            if (std::all_of(pk, pk + 6, [](uint8_t v) { return v == 0; })) continue;   // "00000000", what a carrier or silence reads as
             if (frac >= 0.70 && frac > bestMatch) {
                 bestMatch = frac;
                 text = pi4Unpack(pk);
