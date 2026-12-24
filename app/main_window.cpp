@@ -8,6 +8,8 @@
 #include <unistd.h>
 #endif
 #include "app.h"
+#include "ui/font_file.h"
+#include <climits>
 #include "dect2/power/power.h"
 #include "ui/typography.h"
 #include "ui/contrast.h"
@@ -264,7 +266,11 @@ static void mergeCjk(ImGuiIO& io, ImFont* dst) {
         // Hiragino looks larger than Latin text, so it is scaled down; the other CJK fonts keep the size of the font they join
         float size = dst->Sources[0]->SizePixels;
         if (f.find("Hiragino") != std::string::npos || f.find("\xE3\x83\x92\xE3\x83\xA9\xE3\x82\xAE\xE3\x83\x8E") != std::string::npos) size *= 0.9f;
-        io.Fonts->AddFontFromFileTTF(f.c_str(), size, &mc);
+        const fontfile::View v = fontfile::map(f);   // shared by all the text fonts
+        if (!v || v.size <= 100 || v.size > (size_t)INT_MAX) continue;
+        mc.FontDataOwnedByAtlas = false;
+        snprintf(mc.Name, sizeof mc.Name, "%s", f.substr(f.find_last_of("/\\") + 1).c_str());
+        io.Fonts->AddFontFromMemoryTTF(const_cast<void*>(v.data), (int)v.size, size, &mc);
     }
 }
 

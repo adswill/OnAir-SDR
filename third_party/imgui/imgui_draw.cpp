@@ -3036,11 +3036,8 @@ ImFont* ImFontAtlas::AddFont(const ImFontConfig* font_cfg_in)
     font->Sources.push_back(font_cfg);
     ImFontAtlasBuildUpdatePointers(this); // Pointers to Sources are otherwise dangling after we called Sources.push_back().
 
-    if (font_cfg->FontDataOwnedByAtlas == false)
-    {
-        font_cfg->FontDataOwnedByAtlas = true;
-        font_cfg->FontData = ImMemdup(font_cfg->FontData, (size_t)font_cfg->FontDataSize);
-    }
+    // OnAir: the data of a font added with FontDataOwnedByAtlas = false is used where it is (upstream copies it); every caller keeps it as
+    // long as the atlas has the font. The system CJK fonts are mapped files of up to 60 MB that all the text fonts share (app/ui/font_file.h).
 
     // Sanity check
     // We don't round cfg.SizePixels yet as relative size of merged fonts are used afterwards.
