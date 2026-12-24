@@ -50,7 +50,7 @@ private:
     uint64_t base_ = 0, total_ = 0;     // sample index of buf_[0]; samples seen
     std::vector<float> noise_;          // recent frame band powers
     struct Run { bool on = false; size_t start = 0, scan = 0; int below = 0; } run_;
-    double thr_ = 6.0, level_ = -120;
+    double thr_ = 4.0, level_ = -120;
     int nBursts_ = 0;
     std::vector<Fsk441Burst> out_;
 };

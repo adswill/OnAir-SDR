@@ -50,6 +50,31 @@ int main() {
             CHECK(std::fabs(r[0].startSec - 5.0) < 0.3, "ping start %.2f", r[0].startSec);
         }
     }
+    // 3b. pings of 200 ms at +10 dB and signals of 1.7 s: every character shown must be one that was sent, and nearly every signal read
+    for (double sec : {0.2, 1.7}) {
+        const std::string sent = "W9XYZ K1JT 26  W9XYZ K1JT 26 W9XYZ";
+        int read = 0, wrong = 0;
+        for (uint32_t seed = 1; seed <= 20; seed++) {
+            auto sig = fsk441Generate(msg, kFs, 8, -150.0 + 15.0 * seed, 0.5);
+            sig.erase(sig.begin(), sig.begin() + 97 * (long)seed);
+            sig.resize((size_t)(sec * kFs));
+            std::vector<float> stream((size_t)(8 * kFs), 0.f);
+            std::copy(sig.begin(), sig.end(), stream.begin() + (long)(4.0 * kFs) + 37 * (long)seed);
+            addNoiseSnr(stream, kFs, 10, 2500, 100 + seed, 0.125);
+            Fsk441Decoder d(kFs);
+            for (size_t i = 0; i < stream.size(); i += 2048) d.feed(stream.data() + i, std::min<size_t>(2048, stream.size() - i));
+            const auto r = d.take();
+            bool ok = false;
+            for (const auto& b : r) {
+                ok |= b.text.find("W9XYZ K1JT") != std::string::npos || b.text.find("K1JT 26 W9XYZ") != std::string::npos || b.text.find("26 W9XYZ") != std::string::npos;
+                // the first and last character may be cut by the end of the signal
+                for (size_t i = 1; i + 4 < b.text.size(); i += 3) wrong += sent.find(b.text.substr(i, 3)) == std::string::npos;
+            }
+            read += ok;
+        }
+        std::printf("FSK441 %.1f s at +10 dB: %d of 20 read, %d wrong pieces\n", sec, read, wrong);
+        CHECK(read >= 18 && wrong <= 1, "%.1f s: %d of 20 read, %d wrong pieces", sec, read, wrong);
+    }
     // 4. noise alone, 60 s: no burst, and a pure carrier and an FM-like tone sweep are not FSK441
     {
         auto stream = noiseOnly((size_t)(60 * kFs), 0.12, 9);
