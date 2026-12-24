@@ -6,6 +6,7 @@
 // start-up and the developer flags in main_start.cpp, the main layout in ui/draw_ui.cpp and ui/main_tabs.cpp.
 #include "ui/text_overlap.h"
 #include "ui/kit/anim.h"
+#include "ui/hot_reload.h"
 #ifdef __linux__
 #include <unistd.h>
 #endif
@@ -156,6 +157,7 @@ static bool minimisedFrame(GLFWwindow* window, App& app, const DevOpts& o, int& 
 #endif
     glfwGetFramebufferSize(window, &w, &h);
     // Remote Desktop disconnected or screen locked: no window is drawn (any GL call can crash the driver) until the desktop is back (#783)
+    hotreload::tick();   // development: changed interface code goes into the running program (ui_live.sh)
     if (!o.shotPath && !uidrive::active() && ::power::sessionAway()) { receiversBackground(app); glfwWaitEventsTimeout(0.25); return true; }
     if (gGfx) gGfx->recover();   // back from a Remote Desktop disconnect: the context and its pictures are made again (#783)
     const bool skipDraw = !o.shotPath && !uidrive::active() && !gNoOsWindows && app.reduceCpuHidden && !glfwGetWindowAttrib(window, GLFW_VISIBLE);
