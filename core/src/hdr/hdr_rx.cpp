@@ -57,6 +57,7 @@ struct HdrReceiver::Impl {
     Sink fmSink, amSink;
     hdr::ClickRemover clicks;              // in front of it, as its filters would make a click longer
     hdr::AdjacentCanceller adjacent;       // in front of the FM receiver only; its 3 ms of delay do not matter to anything here
+    hdr::ClickRemover amClicks{5.f};
     std::vector<cf32> fmBb, fmIn;
     hdr::FmRx fm{&fmSink};
     hdr::AmRx am{&amSink};
@@ -111,6 +112,7 @@ struct HdrReceiver::Impl {
         hdcSaid = false;
         l2.setLog(cb);
         resetFm();
+        amClicks.reset();
         am.reset();
         amM.reset();
         l2m.reset();
@@ -204,6 +206,7 @@ struct HdrReceiver::Impl {
             adjacent.process(fmBb.data(), fmBb.size(), fmIn);
             if (!fmIn.empty()) fm.feed(fmIn.data(), fmIn.size());
         }
+        amClicks.process(bb);
         // FM block sync alone does not prove FM: the far spectrum of a strong, clean AM signal can hold it too. Until a P1 frame is good the
         // AM receiver goes on, its frames kept apart; the AM block sync that holds then wins.
         const bool fmDoubt = band == 1 && fmSink.lastP1 < mirrorSince;

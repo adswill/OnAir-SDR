@@ -197,6 +197,31 @@ int main() {
         char b[64]; snprintf(b, sizeof b, "FM, %.0f clicks a second of %.0f us, +%.0f dB", c.perSec, c.us, c.db);
         check(b, 0, x);
     });
+    jobs.add([=] {   // AM: a power line, 100 clicks a second of 50 us, 30 dB above the station
+        auto x = clean(1, amSecs);
+        std::mt19937 rng(19);
+        dect2::normal_distribution<float> g(0.f, 1.f);
+        double p = 0;
+        for (const cf32& v : x) p += std::norm(v);
+        const float level = (float)std::sqrt(p / (double)x.size() / 2 * 1e3);
+        for (size_t at = 13000; at + 50 < x.size(); at += 10000)
+            for (int i = 0; i < 50; i++) x[at + (size_t)i] += level * std::exp(-0.06f * (float)i) * cf32(g(rng), g(rng));
+        check("AM, 100 clicks a second of 50 us, +30 dB", 1, x);
+    });
+    jobs.add([=] {   // AM: 20 other stations as strong on the band, whose sum has peaks of its own
+        auto x = clean(1, amSecs);
+        double p = 0;
+        for (const cf32& v : x) p += std::norm(v);
+        const double level = std::sqrt(p / (double)x.size());
+        for (int k = 0; k < 20; k++) {
+            const double hz = (k < 10 ? -1 : 1) * (40e3 + 30e3 * (k % 10)) + 3 * k, tone = 300 + 110 * k;
+            for (size_t i = 0; i < x.size(); i++) {
+                const double t = (double)i / kRate;
+                x[i] += cf32(std::polar(level * (1 + 0.6 * std::sin(2 * M_PI * tone * t)), std::fmod(2 * M_PI * hz * t, 2 * M_PI)));
+            }
+        }
+        check("AM, among 20 stations as strong", 1, x);
+    });
     jobs.add([=] {
         auto x = clean(0, fmSecs);
         for (size_t i = 0; i < 4000; i++) x[(size_t)(3 * kRate) + i] = cf32(std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity());
