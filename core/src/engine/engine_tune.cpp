@@ -87,7 +87,11 @@ bool Engine::retune(const TuneSettings& tune) {
     }
     if (!src_) { DIAG_DEBUG(913103, "A retune was requested while no radio is open, so it is ignored."); return false; }
     std::string err;
-    holdDelivery(300);
+    {   // a gain alone does not make the radio pause: while a slider is dragged the check for lost samples goes on
+        bool pause;
+        { std::lock_guard<std::mutex> lk(tuneMu_); pause = std::fabs(lastTune_.centerHz - tune.centerHz) > 0.5 || lastTune_.sampleRate != tune.sampleRate || lastTune_.bandwidthMhz != tune.bandwidthMhz; }
+        if (pause) holdDelivery(300);
+    }
     if (!src_->retune(hwTune(tune), err)) {
         log("retune failed: " + err);
         DIAG(903454, "The radio refused the new tuning (%s), so it stays on the previous frequency and rate.", err.c_str());

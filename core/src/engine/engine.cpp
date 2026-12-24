@@ -785,8 +785,9 @@ void Engine::bandwidthStep(const SpectrumFrame& f, const RxTelemetry& t, bool tL
     if (bwDet_.frames() < 12) return;
     const BandwidthEstimate e = bwDet_.estimate();
     if (e.valid) {
-        bwVote_ = e.bwMhz == bwVote_ ? bwVote_ : e.bwMhz;
-        if (e.bwMhz == bwVote_ && bwDet_.frames() >= 20) {
+        if (bwDet_.frames() == 12 || bwVote_ == 0) bwVote_ = e.bwMhz;   // the first answer; the average has to say the same some frames later
+        else if (e.bwMhz != bwVote_) { bwVote_ = e.bwMhz; bwDet_.reset(); return; }
+        if (bwDet_.frames() >= 20) {
             bwDetected_ = e.bwMhz;
             if (e.bwMhz != bwMhz_) { char b[160]; snprintf(b, sizeof b, "signal is %.2f MHz wide: %.4g MHz channel", e.occupiedMhz, e.bwMhz); log(b); changeBandwidth(e.bwMhz); }
             bwDet_.reset(); bwMark_ = now;
