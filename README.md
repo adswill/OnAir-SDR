@@ -31,7 +31,7 @@ Free and open source, for macOS, Windows, Linux and Android.</p>
 
 <p align="center"><a href="https://ko-fi.com/adswill"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support OnAir on Ko-fi" height="36"></a></p>
 
-<p align="center"><a href="docs/img/main.jpg"><img src="docs/img/main.jpg" width="640" alt="Spectrum, waterfall and DVB-T constellations"></a><br><sub>Spectrum, waterfall and DVB-T constellations, from the built-in test signal. More screenshots: <a href="docs/FEATURES.md">Features</a>.</sub></p>
+<p align="center"><a href="docs/img/main.jpg"><img src="docs/img/main.jpg" width="640" alt="OnAir SDR 5.7 receiving an FM station: spectrum, waterfall, stereo and RDS"></a><br><sub>An FM station with stereo and RDS in OnAir SDR 5.7, from the built-in test signal. More screenshots: <a href="docs/FEATURES.md">Features</a>.</sub></p>
 
 ## What it is
 
