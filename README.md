@@ -40,7 +40,7 @@ OnAir turns a low-cost software-defined radio (a HackRF, an RTL-SDR, an Airspy a
 - <!-- modecount -->412<!-- /modecount --> modes in 36 groups, from TV and DAB to aircraft, ships, satellites, two-way radio, pagers and sensors.
 - Works with HackRF, RTL-SDR, Airspy, SDRplay, BladeRF, LimeSDR, USRP, Pluto and more, plus network radios, sound cards and Hamlib rigs.
 - Runs on macOS, Windows, Linux and Android. Free and open source (GPL-3.0-or-later).
-- A receiver first. It can also send test signals through a transmit-capable radio into a dummy load (off by default, behind a licence notice; see [Transmit](docs/TRANSMIT.md)).
+- It transmits too: with a transmit-capable radio it sends your own text, voice, pictures, video and data in about 100 modes. You need a licence or permission to transmit; see [Transmit](docs/TRANSMIT.md).
 
 > [!TIP]
 > New here? Press **Tour** in the app: a built-in demo signal walks you through OnAir, so you can look around before you buy a radio.
@@ -73,7 +73,7 @@ No radio? Open an IQ recording through the *IQ recording file* source (cs8, cu8,
 | Kind | Radios |
 |---|---|
 | **USB radios** | HackRF One / Pro (the reference radio), RTL-SDR, Airspy R2 / Mini / HF+, HydraSDR, SDRplay RSP, BladeRF, LimeSDR, USRP, PlutoSDR, Fobos, RX888, RFNM, DXpatrol (as an RTL-SDR), Icom IC-R8600 and more |
-| **Network radios** | rtl_tcp, SpyServer, SDR++ server, SoapyRemote, KiwiSDR, TCI, IQ stream (TCP / UDP), Hermes Lite 2, Red Pitaya |
+| **Network radios** | OnAir server (another computer running OnAir), rtl_tcp, SpyServer, SDR++ server, SoapyRemote, KiwiSDR, TCI, IQ stream (TCP / UDP), Hermes Lite 2, Red Pitaya |
 | **Other** | Sound cards and Hamlib rigs |
 
 Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md](docs/RADIOS.md) and [DEVICES.md](DEVICES.md). Network radios: [docs/NETWORK_RADIOS.md](docs/NETWORK_RADIOS.md).
@@ -681,13 +681,35 @@ Every receiver is built from published specifications. The same list as one page
 
 ## Highlights
 
+**Receive**
+
 - Live TV player with subtitles, teletext, programme guide, recording and pause.
-- Spectrum and waterfall, constellations, quality score and echo detector.
-- One-click automatic setup, auto gain and a channel scanner; manual controls under Advanced.
-- Maps for aircraft, ships, APRS and mesh nodes; radiosonde, satellite and pass tools.
+- Analog TV in every colour system, from the rasters before 1950 to PALplus and D2-MAC, plus narrow band TV with sound.
+- Automatic setup, automatic gain and a channel scanner, with manual controls when you want them.
+- Maps for aircraft, ships, radiosondes, APRS and mesh nodes, with a landing prediction for radiosondes and a pass planner for satellites.
+- Encrypted DMR (RC4) with a key you type in yourself. OnAir never searches for keys.
+
+**See the signal**
+
+- Spectrum and waterfall with band plan bars, constellations, a quality score and an echo detector.
+- Mode bookmarks on the spectrum: one click opens the mode with its settings.
 - Signal workbench, Signal Lab and protocol lab for taking signals apart.
-- Remote-control API, headless server and OnAir Web for use from a browser.
-- Plugins, translations, light, dark and touch interfaces.
+
+**Transmit**
+
+- Analog and digital TV, FM with RDS and RDS2, DAB, DRM, HD Radio, digital voice, amateur modes and more, with your own content.
+- A live preview of the signal before it goes on the air.
+
+**Connect**
+
+- Headless server, OnAir Web in a browser, and the desktop app with a server as its radio.
+- Remote-control API and plugins.
+- [SimTX](https://simtx.net), the radio game: listen to its stations without a radio. Transmitting there needs the SimTX app.
+
+**Comfort**
+
+- Undo and redo for frequency, mode and settings.
+- Light, dark, high contrast and touch interfaces, in 15 languages.
 
 The full list: [docs/FEATURES.md](docs/FEATURES.md) and [docs/TOOLS-AND-NOTES.md](docs/TOOLS-AND-NOTES.md).
 
@@ -700,7 +722,7 @@ The full list: [docs/FEATURES.md](docs/FEATURES.md) and [docs/TOOLS-AND-NOTES.md
 - [Codecs](docs/CODECS.md) (voice and audio codecs you install yourself) and [optional libraries](docs/OPTIONAL-LIBRARIES.md)
 - [Plugins](docs/plugins.md) and the [plugin SDK](docs/PLUGIN-SDK.md)
 - [Updates and Discord status](docs/UPDATES.md)
-- Changelogs: one file per release in [docs/](docs/) (for example [4.8](docs/CHANGELOG-4.8.md)), and the [releases page](https://github.com/adswill/OnAir-SDR/releases)
+- Changelogs: one file per release in [docs/](docs/) (the latest: [5.7](docs/CHANGELOG-5.7.md)), and the [releases page](https://github.com/adswill/OnAir-SDR/releases)
 - The wiki, a page per mode: [on-air.dev/docs](https://on-air.dev/docs/)
 
 > [!NOTE]
@@ -737,7 +759,7 @@ OnAir name and logo © 2026 Kristijonas Adomaitis. All rights reserved; the logo
 
 OnAir stands on the work of many people. Authors, licences and what each licence asks: **[THIRD_PARTY.md](THIRD_PARTY.md)** (also in the program: Help, Credits and licences). The main projects are listed in [docs/CREDITS.md](docs/CREDITS.md). If your work is used and not credited correctly, please open an issue.
 
-Thanks to everyone who sent fixes, reported bugs, shared recordings, translated or suggested ideas: **[CONTRIBUTORS.md](CONTRIBUTORS.md)**. Code contributors: [@0xVANISHED](https://github.com/0xVANISHED), [@A2ureIm4la](https://github.com/A2ureIm4la), [@andriux26](https://github.com/andriux26), [@bellx2](https://github.com/bellx2), [@BI8SYN](https://github.com/BI8SYN), [@DME-3](https://github.com/DME-3), [@drelectro](https://github.com/drelectro), [@drfruct](https://github.com/drfruct), [@F5OEO](https://github.com/F5OEO), [@ffishman](https://github.com/ffishman), [@frank-1225](https://github.com/frank-1225), [@modemuser](https://github.com/modemuser), [@MUSTARDTIGERFPV](https://github.com/MUSTARDTIGERFPV), [@peterdewitte](https://github.com/peterdewitte), [@PU2SWX](https://github.com/PU2SWX), [@sbuchweitz](https://github.com/sbuchweitz), [@WispAyr](https://github.com/WispAyr) and [@YZYMC](https://github.com/YZYMC). Want your name changed or removed? Tell us on Discord or open an issue.
+Thanks to everyone who sent fixes, reported bugs, shared recordings, translated or suggested ideas: **[CONTRIBUTORS.md](CONTRIBUTORS.md)**. Code contributors: [@0xVANISHED](https://github.com/0xVANISHED), [@A2ureIm4la](https://github.com/A2ureIm4la), [@aeburriel](https://github.com/aeburriel), [@andriux26](https://github.com/andriux26), [@bellx2](https://github.com/bellx2), [@berndthedev](https://github.com/berndthedev), [@BG2GGF](https://github.com/BG2GGF), [@BI8SYN](https://github.com/BI8SYN), [@BrunoKlu](https://github.com/BrunoKlu), [@Curium-3391](https://github.com/Curium-3391), [@datosg](https://github.com/datosg), [@daviderud](https://github.com/daviderud), [@DeltaILS154](https://github.com/DeltaILS154), [@DME-3](https://github.com/DME-3), [@drelectro](https://github.com/drelectro), [@drfruct](https://github.com/drfruct), [@drmpeg](https://github.com/drmpeg), [@F5OEO](https://github.com/F5OEO), [@Felbs](https://github.com/Felbs), [@ffishman](https://github.com/ffishman), [@frank-1225](https://github.com/frank-1225), [@gfdfdxc](https://github.com/gfdfdxc), [@Giorgiofox](https://github.com/Giorgiofox), [@HamRVO](https://github.com/HamRVO), [@jackdondy](https://github.com/jackdondy), [@konodoki](https://github.com/konodoki), [@M0Rf30](https://github.com/M0Rf30), [@m6c7l](https://github.com/m6c7l), [@maedula](https://github.com/maedula), [@mariuszkrzaczkowski](https://github.com/mariuszkrzaczkowski), [@modemuser](https://github.com/modemuser), [@MUSTARDTIGERFPV](https://github.com/MUSTARDTIGERFPV), [@omna573](https://github.com/omna573), [@peterdewitte](https://github.com/peterdewitte), [@PU2SWX](https://github.com/PU2SWX), [@PWxDev](https://github.com/PWxDev), [@quantum-x](https://github.com/quantum-x), [@R0Y00](https://github.com/R0Y00), [@ruslanjan](https://github.com/ruslanjan), [@Sasasu](https://github.com/Sasasu), [@sbuchweitz](https://github.com/sbuchweitz), [@Streetblock](https://github.com/Streetblock), [@thalorex](https://github.com/thalorex), [@vaizki](https://github.com/vaizki), [@venglin](https://github.com/venglin), [@viamarit](https://github.com/viamarit), [@vlig-alt](https://github.com/vlig-alt), [@webglobepl](https://github.com/webglobepl), [@WispAyr](https://github.com/WispAyr), [@xeonliu](https://github.com/xeonliu), [@YZYMC](https://github.com/YZYMC) and [@zjveal](https://github.com/zjveal). Want your name changed or removed? Tell us on Discord or open an issue.
 
 ## Contributors
 
