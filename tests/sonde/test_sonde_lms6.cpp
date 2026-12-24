@@ -31,7 +31,43 @@ static void expectFix(const SondeFix& f, const SondeTruth& t, const char* what) 
     CHECK(f.frame == t.frame, "%s: frame %d vs %d", what, f.frame, t.frame);
 }
 
+static void setCrc(std::vector<uint8_t>& f) {
+    const uint16_t c = sondeLms6Crc16(f.data(), f.size() - 2);
+    f[f.size() - 2] = (uint8_t)(c >> 8);
+    f[f.size() - 1] = (uint8_t)c;
+}
+
+// The bytes a real balloon sends, not those of our own builder: a full turn is 2^32, so 45 degrees is 0x20000000 and -90 degrees 0xC0000000.
+static void knownPosition() {
+    auto f = lms6GpsFrameBytes(truth());
+    const uint8_t pos[8] = {0x20, 0, 0, 0, 0xC0, 0, 0, 0};
+    std::copy(pos, pos + 8, f.begin() + 0x12);
+    setCrc(f);
+    SondeFix o;
+    CHECK(lms6ParseFrame(f.data(), f.size(), o), "known position: frame read");
+    CHECK(o.hasPos && std::fabs(o.lat - 45) < 1e-6 && std::fabs(o.lon + 90) < 1e-6, "known position: %d %.6f %.6f", o.hasPos, o.lat, o.lon);
+}
+
+// A CRC that ends in 0xCA looks like the next preamble; the frame must still be read, alone and with a preamble behind it.
+static void crcEndsInCa() {
+    int seen = 0;
+    SondeTruth t = truth();
+    for (t.frame = 0; t.frame < 3000; t.frame++) {
+        auto f = lms6GpsFrameBytes(t);
+        if (f.back() != 0xCA) continue;
+        seen++;
+        for (int tail = 0; tail < 5; tail++) {
+            SondeFix o;
+            CHECK(lms6ParseFrame(f.data(), f.size(), o) && o.frame == t.frame, "CRC ending in CA, frame %d, %d preamble bytes", t.frame, tail);
+            f.push_back(0xCA);
+        }
+    }
+    CHECK(seen > 3, "frames with such a CRC: %d", seen);
+}
+
 int main() {
+    knownPosition();
+    crcEndsInCa();
     const SondeTruth t = truth();
     const auto fr = lms6GpsFrameBytes(t);
     SondeFix direct;

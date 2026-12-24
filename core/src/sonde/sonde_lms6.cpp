@@ -15,7 +15,7 @@ namespace dect2 {
 namespace {
 
 constexpr double kBaud = 9616.0;
-constexpr double kB60 = 11930464.0 / 90.0;   // 2^32 / 360
+constexpr double kB60 = 4294967296.0 / 360.0;   // a turn is 2^32: rs1729's 0xB60B60
 constexpr int kOfs = 2;                       // frame[2] = subframe type (0x54 GPS, 0x4D met/config)
 constexpr int kPosId = kOfs + 2;
 constexpr int kPosFrame = kOfs + 4;
@@ -76,16 +76,18 @@ void uartBits(std::vector<uint8_t>& out, uint8_t b) {
     out.push_back(1);
 }
 
+// The frame ends in its CRC and the 0xCA of the next preamble may follow. The CRC can end in 0xCA itself, so every length from the shortest on is tried.
+bool checkedLength(const uint8_t* f, size_t n, size_t least) {
+    size_t len = n;
+    while (len > 2 && f[len - 1] == 0xCA) len--;
+    for (len = std::max(len, least); len <= n; len++)
+        if (lms6Crc16(f, (int)len - 2) == (uint16_t)((f[len - 2] << 8) | f[len - 1])) return true;
+    return false;
+}
+
 bool parseGpsSubframe(const uint8_t* f, size_t n, SondeFix& o, uint32_t& fullId) {
     if (n < (size_t)kPosVu + 6 || f[0] != 0x24 || f[kOfs] != 0x54) return false;
-    size_t flen = n;
-    while (flen > 2 && f[flen - 1] == 0xCA) flen--;
-    if (flen < 40) return false;
-    int crclen = (int)flen - 2;
-    const uint16_t got = (uint16_t)((f[crclen] << 8) | f[crclen + 1]);
-    if (got != lms6Crc16(f, crclen)) {
-        if (got != lms6Crc16(f, crclen + 1) && got != lms6Crc16(f, (int)flen)) return false;
-    }
+    if (!checkedLength(f, n, 40)) return false;
     o.type = "LMS6";
     o.subtype = "LMS6-1680";
     o.crcOk = true;
@@ -128,12 +130,7 @@ bool parseGpsSubframe(const uint8_t* f, size_t n, SondeFix& o, uint32_t& fullId)
 
 bool parseMetSubframe(const uint8_t* f, size_t n, uint32_t& fullId) {
     if (n < (size_t)kPosFullId + 4 || f[0] != 0x24 || f[kOfs] != 0x4D) return false;
-    size_t flen = n;
-    while (flen > 2 && f[flen - 1] == 0xCA) flen--;
-    if (flen < 12) return false;
-    const int crclen = (int)flen - 2;
-    const uint16_t got = (uint16_t)((f[crclen] << 8) | f[crclen + 1]);
-    if (got != lms6Crc16(f, crclen)) return false;
+    if (!checkedLength(f, n, 12)) return false;
     if (f[kPosId] == f[kPosFullId] && f[kPosId + 1] == f[kPosFullId + 1]) {
         fullId = ((uint32_t)f[kPosFullId + 2] << 24) | ((uint32_t)f[kPosFullId + 3] << 16) | ((uint32_t)f[kPosId] << 8) | f[kPosId + 1];
     }
