@@ -57,6 +57,18 @@ int main() {
         e.key(MhegKeys::Red); e.step(1000);
         CHECK(!e.running(), "stays stopped");
     }
+    {   // Divide and Modulo of the lowest number by -1: a broadcast could stop the program with it on x86
+        MhegNode go = link(2, "s1", integer(0), kIsRunning, 0, false, {setVarInt(4, INT64_MIN), cons(2, 129, {integer(4), integer(-1)}), setVarInt(5, INT64_MIN),
+            cons(2, 168, {integer(5), integer(-1)}), setVarInt(6, 42), cons(2, 129, {integer(6), integer(-1)})});
+        std::vector<MhegNode> items = {go};
+        for (int n = 4; n <= 6; n++) items.push_back(cons(2, 16, {ext("s1", n), cons(2, 67, {integer(7)})}));
+        auto m = files;
+        m["s1"] = mhegEncode(cons(2, 1, {ext("s1", 0), cons(2, 8, items), ctxInt(51, 4)}));
+        MhegEngine e(fetchFrom(m));
+        CHECK(e.start("a", 0) && e.running(), "divide by -1: running");
+        e.step(10);
+        CHECK(e.variableText("s1", 6) == "-42" && e.variableText("s1", 5) == "0", "42 / -1 gives '%s', lowest %% -1 gives '%s'", e.variableText("s1", 6).c_str(), e.variableText("s1", 5).c_str());
+    }
     {   // a missing scene file: the application runs, the scene is empty, the failure is counted
         auto m = files; m.erase("s1");
         MhegEngine e(fetchFrom(m));
