@@ -14,3 +14,5 @@
 - The mouse wheel changes number boxes without a fixed range by a sensible step.
 - **LMS6 weather balloons (1680 MHz)**: their position is shown now. It was read on the wrong scale and thrown away.
 - **TETRA direct mode**: a call is heard from its first set-up message. Speech used to stay silent until the set-up came a second time.
+- Gain warnings under the gain slider wrap onto a line of their own instead of being cut off. Thanks perseus68.
+- TETRA: the SNR of a very weak carrier reads 0, not a negative figure.

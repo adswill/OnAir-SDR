@@ -816,6 +816,7 @@ void meters(const App& a, std::vector<ModeMeter>& out) {
     const dect2::TetraTelemetry& t = a.rx.tetra;
     float snr = t.snrDb;
     for (const auto& c : t.cells) if (t.timeSec - c.lastSec < 30 && std::fabs(c.freqHz - a.freqMhz * 1e6) < 12.5e3) snr = c.snrDb;
+    if (snr > -50) snr = std::max(snr, 0.f);   // a carrier too weak to measure reads 0, not a negative figure
     out.push_back({"SNR  dB", "%.1f", snr, 0, 40, !t.dataValid || snr < -50 ? 0 : snr >= 15 ? 1 : snr >= 8 ? 2 : 3});
     out.push_back({"LEVEL  dBFS", "%.1f", t.levelDb, -100, 0, 0});
 }

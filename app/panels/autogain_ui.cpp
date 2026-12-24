@@ -742,9 +742,13 @@ void autogainMeters(App& a) {
     }
     const auto adv = s.c.advice();
     if (!adv.empty()) {
+        const std::string text = std::string("(!) ") + tr(adv.front().text.c_str());
         ImGui::SameLine(0, 8 * gUi);
+        if (ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize(text.c_str()).x) ImGui::NewLine();   // no room beside the figures: a line of its own, wrapped (#1028)
         const bool bad = adv.front().kind == ag::Advice::Overload || adv.front().kind == ag::Advice::Intermod || adv.front().kind == ag::Advice::Compressed;
-        ImGui::TextColored(bad ? pal::badRed() : pal::warnAmber(), "(!) %s", tr(adv.front().text.c_str()));
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextColored(bad ? pal::badRed() : pal::warnAmber(), "%s", text.c_str());
+        ImGui::PopTextWrapPos();
         if (ImGui::IsItemHovered() && adv.size() > 1) {
             ImGui::BeginTooltip();
             for (const auto& x : adv) ImGui::BulletText("%s", tr(x.text.c_str()));
