@@ -13,3 +13,4 @@
 - Every mode: the sound comes back at the same level after a pause.
 - The mouse wheel changes number boxes without a fixed range by a sensible step.
 - **LMS6 weather balloons (1680 MHz)**: their position is shown now. It was read on the wrong scale and thrown away.
+- **TETRA direct mode**: a call is heard from its first set-up message. Speech used to stay silent until the set-up came a second time.

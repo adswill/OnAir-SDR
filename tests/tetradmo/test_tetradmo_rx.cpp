@@ -54,10 +54,11 @@ static void testPdus() {
 }
 
 struct Res { TetraDmoTelemetry t; std::vector<Bits> frames; };
-static Res run(const TetraDmoGenConfig& c, double offset = 0) {
+static Res run(const TetraDmoGenConfig& c, double offset = 0, double silenceSec = 0) {
     TetraDmoGenConfig cc = c;
     cc.cfoHz += offset;
     TetraDmoGenOut gen = tetraDmoSignal(cc);
+    gen.iq.insert(gen.iq.begin(), (size_t)(cc.rate * silenceSec), cf32(0, 0));
     TetraDmoReceiver rx;
     rx.configure(cc.rate);
     rx.setSignalOffset(offset);
@@ -108,6 +109,17 @@ int main() {
     { auto x = c; x.noise = 0.05; expectClear("noise 0.05", x); }
     { auto x = c; x.commType = 1; expectClear("via repeater", x); }
     { auto x = c; x.groupCall = false; x.dest = 0x000042; expectClear("individual", x); }
+    {   // one set-up is enough (the first message of a new call used to be forgotten at once); an encrypted call stays silent with one as well
+        auto x = c; x.setupRepeats = 1; x.trafficFrames = 12;   // no occupied message in between
+        const Res r = run(x, 0, 0.5);                       // the receiver hunts from 0.12 s on
+        CHECK((int)r.frames.size() >= x.trafficFrames - 1, "one set-up: delivered %zu of %d", r.frames.size(), x.trafficFrames);
+        x.aiEncState = 1;
+        const Res e = run(x, 0, 0.5);
+        CHECK(e.t.dsb >= 1 && e.frames.empty() && e.t.encState == 1, "one set-up, encrypted: frames %zu", e.frames.size());
+        x.aiEncState = 0; x.e2eEncrypted = true;
+        const Res f = run(x, 0, 0.5);
+        CHECK(f.t.dsb >= 1 && f.frames.empty(), "one set-up, end-to-end encrypted");
+    }
     {   // encrypted: reported, and no traffic reaches the sink
         auto x = c; x.aiEncState = 1;
         Res r = run(x);
