@@ -179,6 +179,24 @@ int main() {
         char b[64]; snprintf(b, sizeof b, "FM, dropouts of %d ms", ms);
         check(b, 0, x);
     });
+    // clicks: a power line (regular, 50 or 200 us long) and ignition (irregular, 5 us), this much above the whole station
+    struct Clicks { double perSec, us, db; bool regular; };
+    for (Clicks c : {Clicks{100, 50, 20, true}, Clicks{100, 200, 30, true}, Clicks{1000, 5, 20, false}}) jobs.add([=] {
+        auto x = clean(0, fmSecs);
+        impair::noise(x, 25);
+        std::mt19937 rng(17);
+        dect2::normal_distribution<float> g(0.f, 1.f);
+        double p = 0;
+        for (const cf32& v : x) p += std::norm(v);
+        const float level = (float)std::sqrt(p / (double)x.size() / 2 * std::pow(10.0, c.db / 10));
+        const double len = c.us * 1e-6 * kRate;
+        for (double at = 0.013 * kRate; at + len < (double)x.size();) {
+            for (int i = 0; i < (int)len; i++) x[(size_t)at + (size_t)i] += level * (float)std::exp(-3 * i / len) * cf32(g(rng), g(rng));
+            at += c.regular ? kRate / c.perSec : len + kRate / c.perSec * 2 * (double)(rng() >> 8) / (1 << 24);
+        }
+        char b[64]; snprintf(b, sizeof b, "FM, %.0f clicks a second of %.0f us, +%.0f dB", c.perSec, c.us, c.db);
+        check(b, 0, x);
+    });
     jobs.add([=] {
         auto x = clean(0, fmSecs);
         for (size_t i = 0; i < 4000; i++) x[(size_t)(3 * kRate) + i] = cf32(std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity());

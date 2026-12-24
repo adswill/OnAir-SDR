@@ -3,6 +3,7 @@
 #include "dect2/hdr/hdr_rx.h"
 #include "dect2/dsp/exact_resampler.h"
 #include "dect2/hdr/hdr_adjacent.h"
+#include "dect2/hdr/hdr_clicks.h"
 #include "dect2/hdr/hdr_fec.h"
 #include "dect2/hdr/hdr_hdc.h"
 #include "dect2/hdr/hdr_l2.h"
@@ -54,8 +55,9 @@ struct HdrReceiver::Impl {
     hdr::HdcAudio audio;                   // HDC sound (its own lock): the controls reach it from any thread
     hdr::L2Decoder l2;
     Sink fmSink, amSink;
+    hdr::ClickRemover clicks;              // in front of it, as its filters would make a click longer
     hdr::AdjacentCanceller adjacent;       // in front of the FM receiver only; its 3 ms of delay do not matter to anything here
-    std::vector<cf32> fmIn;
+    std::vector<cf32> fmBb, fmIn;
     hdr::FmRx fm{&fmSink};
     hdr::AmRx am{&amSink};
     int band = 0;                          // 0 both receivers search, 1 FM, 2 AM
@@ -92,7 +94,7 @@ struct HdrReceiver::Impl {
         amSinkM.l2 = &l2m; amSinkM.now = &now;
     }
 
-    void resetFm() { fm.reset(); adjacent.reset(); }
+    void resetFm() { fm.reset(); adjacent.reset(); clicks.reset(); }
 
     void resetState() {
         std::function<void(const std::string&)> cb;
@@ -197,7 +199,9 @@ struct HdrReceiver::Impl {
         // FM or AM: until one of them has block sync, both search
         if (band != 2 && fmOk) {
             fmIn.clear();
-            adjacent.process(bb.data(), bb.size(), fmIn);
+            fmBb = bb;
+            clicks.process(fmBb);
+            adjacent.process(fmBb.data(), fmBb.size(), fmIn);
             if (!fmIn.empty()) fm.feed(fmIn.data(), fmIn.size());
         }
         // FM block sync alone does not prove FM: the far spectrum of a strong, clean AM signal can hold it too. Until a P1 frame is good the

@@ -7,6 +7,7 @@
 #include "dect2/hdr/hdr_fec.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 
@@ -515,6 +516,25 @@ struct FmRx::Impl {
     }
 
     // soft bits of every data subcarrier, scaled by the noise found in its partition
+    // How much each symbol of the block counts: the mean noise over its own
+    void symbolTrust(const std::vector<cf32>& hs, int side, int parts, std::array<float, kBlk>& trust) {
+        std::array<float, kBlk> noise{};
+        float mean = 0;
+        for (int n = 0; n < kBlk; n++) {
+            const cf32* ref = &hs[(size_t)((n * 2 + side) * (kMaxParts + 1))];
+            for (int p = 0; p < parts; p++) {
+                const cf32 lo = ref[side ? p + 1 : p], hi = ref[side ? p : p + 1];
+                for (int c = 0; c < kPartData; c++) {
+                    const cf32 g = lo + (hi - lo) * ((float)(c + 1) / kSpacing);
+                    const cf32 v = at(n, partStart(side, p) + c), z = v * std::conj(g);
+                    noise[(size_t)n] += std::norm(v - g * cf32(z.real() < 0 ? -1.f : 1.f, z.imag() < 0 ? -1.f : 1.f));
+                }
+            }
+            mean += noise[(size_t)n] / kBlk;
+        }
+        for (int n = 0; n < kBlk; n++) trust[(size_t)n] = noise[(size_t)n] > 0 ? std::min(2.f, mean / noise[(size_t)n]) : 0.f;
+    }
+
     void demap(std::vector<cf32>& h, int parts, int ext) {
         std::vector<cf32> hs(h.size());
         for (int n = 0; n < kBlk; n++)
@@ -529,7 +549,10 @@ struct FmRx::Impl {
         st.constel.clear();
         float sig[2] = {0, 0}, noise[2] = {0, 0};
         std::vector<cf32> y((size_t)kBlk * kPartData);
-        for (int side = 0; side < 2; side++)
+        for (int side = 0; side < 2; side++) {
+            // what a click or a fade left in single symbols: their noise against the block's, over the whole sideband
+            std::array<float, kBlk> trust;
+            symbolTrust(hs, side, parts, trust);
             for (int p = 0; p < parts; p++) {
                 const int k0 = partStart(side, p);
                 float n0 = 0, s0 = 0;
@@ -556,11 +579,12 @@ struct FmRx::Impl {
                 float* out = (b.extended ? px.data() : pm.data()) + b.column;
                 for (int n = 0; n < kBlk; n++)
                     for (int c = 0; c < kPartData; c++) {
-                        const cf32 z = y[(size_t)(n * kPartData + c)] * scale;
+                        const cf32 z = y[(size_t)(n * kPartData + c)] * (scale * trust[(size_t)n]);
                         out[(size_t)n * (size_t)b.rowLen + (size_t)(2 * c)] = z.real();
                         out[(size_t)n * (size_t)b.rowLen + (size_t)(2 * c + 1)] = z.imag();
                     }
             }
+        }
         // positive subcarrier numbers are below the carrier on the air
         st.merLower = noise[1] > 0 ? 10 * std::log10(sig[1] / noise[1] + 1e-9f) : 0.f;
         st.merUpper = noise[0] > 0 ? 10 * std::log10(sig[0] / noise[0] + 1e-9f) : 0.f;
