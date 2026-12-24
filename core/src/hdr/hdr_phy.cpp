@@ -620,7 +620,7 @@ struct FmRx::Impl {
         if (good) p1Good |= 1u << bc;
         if (bc < kP1Blocks - 1) return;
         finishP1();
-        p1Taken = 0;
+        p1Taken = p1Good = 0;   // when the whole next frame is lost, this one must not be decoded again in its place
         p1Start = start + length;
     }
 

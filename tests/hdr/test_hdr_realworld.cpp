@@ -18,6 +18,8 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
+#include "dect2/hdr/hdr_phy.h"
+#include "dect2/hdr/hdr_fec.h"
 using namespace dect2;
 using testjobs::jprintf;
 static std::atomic<int> fails{0};
@@ -64,6 +66,35 @@ static std::vector<cf32> band(const std::vector<cf32>& x, double lo, double hi) 
         y[n] = a;
     }
     return y;
+}
+
+// The station gone for longer than a whole P1 frame: the frame that was lost must not be delivered as a repeat of the one before it
+struct FrameSink : hdr::L1Sink {
+    std::vector<std::vector<uint8_t>> frames;
+    int syncs = 0;
+    void pids(const uint8_t*) override {}
+    bool transfer(const uint8_t* b, int n, int channel) override { if (!channel) frames.emplace_back(b, b + n); return true; }
+    void blockSync() override { syncs++; }
+};
+static void longDropouts() {
+    SynthConfig sc;
+    sc.mode = 23; sc.snrDb = 30;
+    auto syn = makeHdrSynth(sc, hdr::kRateFm);
+    std::vector<cf32> x((size_t)(9 * hdr::kRateFm));
+    syn->generate(x.data(), x.size());
+    int delivered = 0, repeated = 0;
+    for (int k = 0; k < 16; k++) {   // the start moves by a block each time, through a whole frame: the sync can give up exactly between two frames
+        const double at = 3 + k * 0.0929;
+        auto y = x;
+        std::fill_n(y.begin() + (std::ptrdiff_t)(at * hdr::kRateFm), (size_t)(2.4 * hdr::kRateFm), cf32());
+        FrameSink sink;
+        hdr::FmRx rx(&sink);
+        for (size_t i = 0; i < y.size(); i += 20000) rx.feed(y.data() + i, std::min<size_t>(20000, y.size() - i));
+        delivered += (int)sink.frames.size();
+        for (size_t i = 1; i < sink.frames.size(); i++) repeated += sink.frames[i] == sink.frames[i - 1];
+    }
+    jprintf("dropouts of 2.4 s: %d frames, %d repeated\n", delivered, repeated);
+    CHECK(delivered >= 48 && repeated == 0, "a frame repeated in place of a lost one");
 }
 
 int main() {
@@ -134,6 +165,7 @@ int main() {
         char b[64]; snprintf(b, sizeof b, "FM, a station on both sides, +%.0f dB", jamDb);
         check(b, 0, x);
     });
+    jobs.add(longDropouts);
     for (int ms : {120, 500}) jobs.add([=] {   // the station gone for a moment (a bridge, a building) in every P1 frame of 1.5 s, only noise there
         auto x = clean(0, fmSecs);
         std::mt19937 rng(13);
