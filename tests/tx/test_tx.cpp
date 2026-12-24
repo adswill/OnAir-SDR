@@ -724,6 +724,53 @@ static void hdrPayloadRoundTrips() {
         CHECK(title == "My Own Song" && artist == "The Testers", "hdr %s: title '%s' artist '%s'", w.name, title.c_str(), artist.c_str());
         CHECK(img == logo, "hdr %s: logo %zu bytes, %zu sent", w.name, img.size(), logo.size());
     }
+    {   // MP11 with own words and an own picture on all four programmes, and the station's logo: each arrives on its own programme
+        std::vector<std::vector<uint8_t>> pics;
+        std::vector<std::string> paths;
+        TxRequest r;
+        r.modeId = "hdr"; r.synth.modeOpt[0] = 4;
+        for (int i = 0; i < 5; i++) {
+            std::vector<uint8_t> b = hdrTestLogoPng();
+            if (i == 2) b = {0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3};      // a JPEG among them
+            b.insert(b.end(), (size_t)(40 + 300 * i), (uint8_t)('A' + i));
+            const std::string path = tmpPath(("hdr_pic" + std::to_string(i)).c_str());
+            std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(b.data()), (std::streamsize)b.size());
+            pics.push_back(b); paths.push_back(path);
+        }
+        r.logo = paths[0];
+        r.texts["hdr.stationLogo"] = paths[4];
+        for (int n = 2; n <= 4; n++) {
+            const std::string k = "hdr.hd" + std::to_string(n), d = std::to_string(n);
+            r.texts[k + "name"] = "\xC3\x89t\xC3\xA9 HD" + d; r.texts[k + "title"] = "Song " + d; r.texts[k + "artist"] = "Band " + d; r.texts[k + "pic"] = paths[(size_t)n - 1];
+        }
+        std::string err;
+        auto gen = makeTxGenerator(*txModeById("hdr"), r, rate, err);
+        CHECK(gen != nullptr, "hdr generator with pictures: %s", err.c_str());
+        HdrReceiver rx;
+        rx.configure(rate);
+        HdrTelemetry t;
+        uint64_t seq = 0;
+        std::vector<cf32> buf(20000);
+        bool got[5] = {}, words[4] = {true, false, false, false};
+        for (double sec = 0; gen && sec < 90; sec += (double)buf.size() / rate) {
+            gen->generate(buf.data(), buf.size());
+            rx.feed(buf.data(), buf.size());
+            if (!rx.telemetry(t, seq)) continue;
+            seq = t.seq;
+            for (const auto& p : t.programs) {
+                if (p.number < 0 || p.number > 3) continue;
+                const std::string d = std::to_string(p.number + 1);
+                std::vector<uint8_t> img;
+                if (p.number > 0 && p.name == "\xC3\x89t\xC3\xA9 HD" + d && p.title == "Song " + d && p.artist == "Band " + d) words[p.number] = true;
+                if (p.artPort >= 0 && p.xhdrLot >= 0 && rx.lotBytes(p.artPort, p.xhdrLot, img)) got[p.number] = img == pics[(size_t)p.number];
+                if (p.logoPort >= 0) for (const auto& l : t.lots) if (l.port == p.logoPort && l.complete && rx.lotBytes(l.port, l.lot, img)) got[4] = img == pics[4];
+            }
+            if (got[0] && got[1] && got[2] && got[3] && got[4] && words[1] && words[2] && words[3]) break;
+        }
+        for (int i = 0; i < 4; i++) CHECK(got[i] && words[i], "hdr MP11: programme %d: picture %d, words %d", i + 1, got[i], words[i]);
+        CHECK(got[4], "hdr MP11: the station logo did not arrive");
+        for (const auto& p : paths) std::remove(p.c_str());
+    }
     std::remove(logoPath.c_str());
 }
 

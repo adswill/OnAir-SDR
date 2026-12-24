@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstring>
 #include <deque>
+#include <map>
 #include <memory>
 #include "dect2/common/crc.h"
 #include "dect2/common/endian.h"
@@ -97,9 +98,12 @@ struct Content {
     uint16_t psdSeq[4] = {0, 0, 0, 0};
     std::vector<uint8_t> fixedHdlc, fixedSub;
     FixedWriter fixedWriter;
-    uint16_t sigSeq = 0, lotSeq = 0;
+    uint16_t sigSeq = 0;
+    std::map<uint16_t, uint16_t> lotSeq;   // each port counts its own packets
     std::vector<uint8_t> sig;
-    std::vector<std::vector<uint8_t>> frags;
+    struct Object { uint16_t port; std::vector<std::vector<uint8_t>> frags; };
+    std::vector<Object> objects;        // the pictures, sent one after the other
+    size_t nextObject = 0;
     int pduSeq = 0, pktSeq[4] = {0, 0, 0, 0}, p3Seq = 0;
 
     const HdrTestContent::Prog& progInfo(int n) const { return n < 2 ? info.programs[(size_t)n] : n == 2 ? info.extended : info.extended2; }
@@ -115,30 +119,44 @@ struct Content {
         SigService b;
         b.audio = true; b.number = 2; b.name = c.programs[1].sigName;
         b.comps.push_back({true, 0, 1, 0, kMimeHdc, -1});
+        addPicture(b, 1);
         sv.push_back(b);
         if (mp3) {
             SigService x;
             x.audio = true; x.number = 3; x.name = c.extended.sigName;
             x.comps.push_back({true, 0, 2, 0, kMimeHdc, -1});
+            addPicture(x, 2);
             sv.push_back(x);
         }
         if (mp11) {
             SigService y;
             y.audio = true; y.number = 4; y.name = c.extended2.sigName;
             y.comps.push_back({true, 0, 3, 0, kMimeHdc, -1});
+            addPicture(y, 3);
             sv.push_back(y);
         }
         SigService t;
         t.audio = false; t.number = 0x4001; t.name = c.trafficName;
         t.comps.push_back({false, 0, c.trafficPort, 3, kMimeTtnTraffic, 65});
         sv.push_back(t);
+        if (!c.stationLogo.bytes.empty())
+            for (auto& s : sv) if (s.audio) s.comps.push_back({false, (int)s.comps.size(), c.artPort + c.kLogoOffset, 3, kMimeStationLogo, 0});
         sig = sigTable(sv);
-        LotFile f;
-        f.lot = c.artLot; f.name = c.artName; f.bytes = c.logo.empty() ? hdrTestLogoPng() : c.logo;
-        f.mime = f.bytes[0] == 0xFF ? kMimeJpeg : kMimePng;
-        frags = lotFragments(f, 0);
+        addObject(0, c.artName, c.logo.empty() ? hdrTestLogoPng() : c.logo);
+        for (int n = 1; n < (mp11 ? 4 : mp3 ? 3 : 2); n++) if (hasPicture(n)) addObject(n, c.pictures[n - 1].name, c.pictures[n - 1].bytes);
+        if (!c.stationLogo.bytes.empty()) addObject(c.kLogoOffset, c.stationLogo.name, c.stationLogo.bytes);
         for (auto& p : psd) p.push_back(0x7E);
         fixedHdlc.push_back(0x7E);
+    }
+    bool hasPicture(int prog) const { return prog == 0 || !info.pictures[prog - 1].bytes.empty(); }
+    void addPicture(SigService& s, int prog) const {
+        if (hasPicture(prog)) s.comps.push_back({false, 1, info.artPort + prog, 3, kMimePrimaryImage, 0});
+    }
+    void addObject(int offset, const std::string& name, const std::vector<uint8_t>& bytes) {
+        LotFile f;
+        f.lot = info.artLot + offset; f.name = name; f.bytes = bytes;
+        f.mime = f.bytes[0] == 0xFF ? kMimeJpeg : kMimePng;
+        objects.push_back({(uint16_t)(info.artPort + offset), lotFragments(f, 0)});
     }
     // Codes sound from now on (when the user's encoder is there)
     void startSound(bool am, bool ma3) {
@@ -176,14 +194,15 @@ struct Content {
         if (psd[prog].size() > 300) return;
         const HdrTestContent::Prog& p = progInfo(prog);
         const std::vector<uint8_t> tag = id3Tag(p.title, p.artist, p.album, p.genre,
-                                                     prog == 0 ? info.artLot : -1, kMimePrimaryImage);
+                                                     hasPicture(prog) ? info.artLot + prog : -1, kMimePrimaryImage);
         hdlcAppend(psd[prog], aasFrame(prog == 0 ? 0x5100 : (uint16_t)(0x5200 + prog), psdSeq[prog]++, tag));
     }
     void topFixed(size_t need) {
         while (fixedSub.size() < need) {
-            if (fixedHdlc.size() < (size_t)kFixedBlocksPerMarker * kCodewordBytes) {   // the carousel: the guide, then the logo
+            if (fixedHdlc.size() < (size_t)kFixedBlocksPerMarker * kCodewordBytes) {   // the carousel: the guide before every picture
                 hdlcAppend(fixedHdlc, aasFrame(0x20, sigSeq++, sig));
-                for (const auto& fr : frags) hdlcAppend(fixedHdlc, aasFrame((uint16_t)info.artPort, lotSeq++, fr));
+                const Object& ob = objects[nextObject++ % objects.size()];
+                for (const auto& fr : ob.frags) hdlcAppend(fixedHdlc, aasFrame(ob.port, lotSeq[ob.port]++, fr));
             }
             fixedBlock(fixedHdlc, fixedSub);
         }

@@ -896,22 +896,50 @@ std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& m, const TxReque
             return o;
         };
         HdrTestContent c = hdrTestContent();
-        if (!r.name.empty()) c.name = c.longName = c.programs[0].sigName = latin1(r.name, 12);
+        // the station guide takes UTF-8 and makes its own ISO-8859-1
+        auto clip = [](const std::string& u, size_t max) {
+            size_t i = 0;
+            for (size_t n = 0; i < u.size(); i++) if (((unsigned char)u[i] & 0xC0) != 0x80 && n++ == max) break;
+            return u.substr(0, i);
+        };
+        if (!r.name.empty()) { c.name = c.longName = latin1(r.name, 12); c.programs[0].sigName = clip(r.name, 12); }
         if (!r.text.empty()) c.programs[0].title = latin1(r.text, 120);
         if (!r.dest.empty()) c.programs[0].artist = latin1(r.dest, 120);
         if (r.callsign.size() >= 4) c.callSign = upper(r.callsign).substr(0, 4);
         if (!r.network.empty()) { c.slogan = latin1(r.network, 95); c.message = c.slogan; }
         std::string note;
-        if (!r.logo.empty()) {
-            std::ifstream in(std::filesystem::u8path(r.logo), std::ios::binary);
+        auto picture = [](const std::string& path, const char* name, HdrTestContent::Picture& out) {
+            std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
             std::vector<uint8_t> b(kLogoMax + 1);
             in.read(reinterpret_cast<char*>(b.data()), (std::streamsize)b.size());
             b.resize((size_t)in.gcount());
             const bool png = b.size() > 8 && b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
             const bool jpeg = b.size() > 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF;
-            const bool ok = (png || jpeg) && b.size() <= kLogoMax;
-            if (ok) { c.logo = std::move(b); c.artName = png ? "logo.png" : "logo.jpg"; }
-            if (!ok) note = "The logo must be a PNG or JPEG file of at most 64 KB: the built-in logo is sent.";
+            if ((!png && !jpeg) || b.size() > kLogoMax) return false;
+            out.bytes = std::move(b);
+            out.name = std::string(name) + (png ? ".png" : ".jpg");
+            return true;
+        };
+        if (!r.logo.empty()) {
+            HdrTestContent::Picture p;
+            if (picture(r.logo, "logo", p)) { c.logo = std::move(p.bytes); c.artName = p.name; }
+            else note = "The logo must be a PNG or JPEG file of at most 64 KB: the built-in logo is sent.";
+        }
+        auto own = [&](const std::string& key) { const auto it = r.texts.find(key); return it == r.texts.end() ? std::string() : it->second; };
+        const int programmes = s.modeOpt[0] == 4 ? 4 : s.modeOpt[0] == 2 ? 3 : 2;
+        bool refused = false;
+        if (!own("hdr.stationLogo").empty() && !picture(own("hdr.stationLogo"), "station_logo", c.stationLogo)) refused = true;
+        for (int n = 2; n <= programmes; n++) {
+            HdrTestContent::Prog& p = n == 2 ? c.programs[1] : n == 3 ? c.extended : c.extended2;
+            const std::string k = "hdr.hd" + std::to_string(n), nm = own(k + "name"), ti = own(k + "title"), ar = own(k + "artist"), pic = own(k + "pic");
+            if (!nm.empty()) p.sigName = clip(nm, 12);
+            if (!ti.empty()) p.title = latin1(ti, 120);
+            if (!ar.empty()) p.artist = latin1(ar, 120);
+            if (!pic.empty() && !picture(pic, ("hd" + std::to_string(n)).c_str(), c.pictures[n - 2])) refused = true;
+        }
+        if (refused) {
+            if (!note.empty()) note += " ";
+            note += "Every picture must be a PNG or JPEG file of at most 64 KB: the others are not sent.";
         }
         const bool coder = hdr::hdcEncoderAvailable(), live = r.pullAudio && (r.audioSrc == 0 || r.audioSrc == 1);
         c.soundSplit = (int)r.o("hdr.split", 0);

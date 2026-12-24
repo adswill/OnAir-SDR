@@ -733,6 +733,22 @@ std::vector<D> build(const TxModeSpec& m, const TxParamCtx& c) {
             META(logoFile("hdr.logo", "Logo image", "A PNG or JPEG of at most 64 KB, sent as the first programme's picture. Empty: the built-in logo."), "a file of the test machine; tests/tx/test_tx.cpp sends one"),
         });
         if (id == "hdr") {
+            add(v, {
+                A(META(FLD(file("hdr.stationLogo", "Station logo", "A PNG or JPEG of at most 64 KB that stands for the station itself: receivers show it when a song has no picture. All pictures share about 1 KB/s. Empty: no logo."), TxPField::KeyedText),
+                       "read back in tests/tx/test_tx.cpp"), TxPGroup::Payload),
+                A(META(text("hdr.hd2name", "HD2 name", "The name of programme 2 in the station guide (up to 12 characters).", TxPField::KeyedText), "read back in tests/tx/test_tx.cpp"), TxPGroup::Payload),
+                A(META(text("hdr.hd2title", "HD2 song title", "The title in the song data of programme 2.", TxPField::KeyedText), "read back in tests/tx/test_tx.cpp"), TxPGroup::Payload),
+                A(META(text("hdr.hd2artist", "HD2 artist", "The artist in the song data of programme 2.", TxPField::KeyedText), "read back in tests/tx/test_tx.cpp"), TxPGroup::Payload),
+                A(META(FLD(file("hdr.hd2pic", "HD2 picture", "A PNG or JPEG of at most 64 KB, shown with programme 2. Empty: no picture."), TxPField::KeyedText), "read back in tests/tx/test_tx.cpp"), TxPGroup::Payload),
+                A(W(META(text("hdr.hd3name", "HD3 name", "The name of programme 3 in the station guide (up to 12 characters).", TxPField::KeyedText), "read back in tests/tx/test_tx.cpp"), "hdr.waveform=1|4"), TxPGroup::Payload),
+                A(W(META(text("hdr.hd3title", "HD3 song title", "The title in the song data of programme 3.", TxPField::KeyedText), "read back in tests/tx/test_tx.cpp"), "hdr.waveform=1|4"), TxPGroup::Payload),
+                A(W(META(text("hdr.hd3artist", "HD3 artist", "The artist in the song data of programme 3.", TxPField::KeyedText), "read back in tests/tx/test_tx.cpp"), "hdr.waveform=1|4"), TxPGroup::Payload),
+                A(W(META(FLD(file("hdr.hd3pic", "HD3 picture", "A PNG or JPEG of at most 64 KB, shown with programme 3. Empty: no picture."), TxPField::KeyedText), "read back in tests/tx/test_tx.cpp"), "hdr.waveform=1|4"), TxPGroup::Payload),
+                A(W(META(text("hdr.hd4name", "HD4 name", "The name of programme 4 in the station guide (up to 12 characters).", TxPField::KeyedText), "read back in tests/tx/test_tx.cpp"), "hdr.waveform=4"), TxPGroup::Payload),
+                A(W(META(text("hdr.hd4title", "HD4 song title", "The title in the song data of programme 4.", TxPField::KeyedText), "read back in tests/tx/test_tx.cpp"), "hdr.waveform=4"), TxPGroup::Payload),
+                A(W(META(text("hdr.hd4artist", "HD4 artist", "The artist in the song data of programme 4.", TxPField::KeyedText), "read back in tests/tx/test_tx.cpp"), "hdr.waveform=4"), TxPGroup::Payload),
+                A(W(META(FLD(file("hdr.hd4pic", "HD4 picture", "A PNG or JPEG of at most 64 KB, shown with programme 4. Empty: no picture."), TxPField::KeyedText), "read back in tests/tx/test_tx.cpp"), "hdr.waveform=4"), TxPGroup::Payload),
+            });
             audioSource(v);
             add(v, {
                 custom("hdr.enc", "HDC encoder", "Whether the encoder for the digital sound was found, and how to add it."),

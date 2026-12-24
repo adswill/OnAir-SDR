@@ -18,3 +18,4 @@
 - TETRA: the SNR of a very weak carrier reads 0, not a negative figure.
 - **JT4 D, E, F and G** use the tone spacing of WSJT-X now. They were a little too narrow, so contacts with WSJT-X stations in these sub-modes did not work. A, B and C were right.
 - **Red Button TV:** a broken or hostile broadcast could stop the program with one special division. It is caught now.
+- **HD Radio transmit:** every programme (HD2 to HD4) can have its own name, song and picture now, and the station its own logo. Before, only HD1 had a picture.
