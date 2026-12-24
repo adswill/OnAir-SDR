@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The rules of the level bar (app/ui/kit/level_logic.h): quick up and slower down at any frame rate, the held peak, the clip lamp, whole-pixel
-// segments that never leave the bar, zones that are never lost on a narrow one.
+// The rules of the level bar (app/ui/kit/level_logic.h): quick up and slower down at any frame rate, the held peak, the clip lamp, a
+// filled part that never leaves the bar, zones that are never lost on a narrow one.
 #include "../../app/ui/kit/level_logic.h"
 #include <cstdio>
 
@@ -43,22 +43,19 @@ int main() {
     CHECK(std::isfinite(r.v) && std::isfinite(r.peak), "a lost value is an empty bar");
     r.step(7.f, -1.f, false, 0.016f, false);
     CHECK(r.v == 1.f, "full scale is the end");
-    // segments
-    for (float sc : {1.f, 1.25f, 1.5f, 2.f, 3.f})
-        for (float w = 6; w < 700; w += 1) {
-            const level::Cells k = level::cells(w, sc);
-            CHECK(k.n >= 1 && (k.n == 1 || k.width() <= w), "segments stay inside: %g px at %g", w, sc);
-            CHECK(k.pitch == std::floor(k.pitch) && k.gap == std::floor(k.gap) && k.gap < k.pitch, "whole pixels");
-            CHECK(w < 2 * k.pitch || k.width() > w - k.pitch, "no room for one more: %g px at %g", w, sc);
+    // the filled part: whole pixels and the covered part of the next one, never past the end
+    for (float w = 4; w < 700; w += 1)
+        for (float v : {0.f, 0.001f, 0.43f, 0.999f, 1.f, 3.f}) {
+            const level::Fill l = level::fill(w, v);
+            CHECK(l.whole == std::floor(l.whole) && l.part >= 0.f && l.part < 1.f, "whole pixels and a part: %g px at %g", w, v);
+            CHECK(l.whole + l.part <= w && std::fabs(l.whole + l.part - w * level::clamp01(v)) < 1e-3f, "the filled part is the value: %g px at %g", w, v);
         }
-    float sum = 0;
-    for (int i = 0; i < 20; i++) sum += level::lit(i, 20, 0.43f);
-    CHECK(std::fabs(sum - 8.6f) < 1e-4f, "the lit part is the value: %f", sum);
-    CHECK(level::at(20, 1.f) == 19 && level::at(20, 0.f) == 0, "the ends have a segment");
-    // zones
-    CHECK(level::zone(0, 20, 0.8f, 0.95f) == 0 && level::zone(17, 20, 0.8f, 0.95f) == 1 && level::zone(19, 20, 0.8f, 0.95f) == 2, "ok, warn, error");
-    CHECK(level::zone(4, 5, 0.8f, 0.99f) == 2, "a narrow bar keeps its error segment");
-    CHECK(level::zone(4, 5, 1.f, 1.f) == 0, "no zones asked for");
+    CHECK(level::fill(100.f, NAN).whole == 0.f, "a lost value is an empty bar");
+    // zones: the whole bar takes the colour of the zone its value is in
+    CHECK(level::zone(0.5f, 0.8f, 0.95f) == 0 && level::zone(0.8f, 0.8f, 0.95f) == 1 && level::zone(0.95f, 0.8f, 0.95f) == 2, "ok, warn, error");
+    CHECK(level::zone(1.f, 1.f, 1.f) == 0, "no zones asked for");
+    CHECK(level::edge(200.f, 0.8f, 3.f) == 160.f && level::edge(10.f, 0.99f, 3.f) == 7.f, "a narrow bar keeps its error zone");
+    CHECK(level::edge(200.f, 1.f, 3.f) == 200.f, "no zone: past the end");
     std::printf(failures ? "level logic: %d failure(s)\n" : "level logic: ok\n", failures);
     return failures ? 1 : 0;
 }

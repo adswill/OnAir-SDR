@@ -153,10 +153,13 @@ static void modeKeepChecks(bool row) {
 }
 
 // The mode button: the name of the current mode and a down arrow; a click opens the list under it.
-void modePickerButton(App& a, const char* id) {
+void modePickerButtonSized(App& a, const char* id, float w);   // also in ui2_internal.h
+void modePickerButton(App& a, const char* id) { modePickerButtonSized(a, id, std::floor(170 * gUi)); }
+
+void modePickerButtonSized(App& a, const char* id, float w) {
     const ModeDef* cur = &kModes[0];
     for (int i = 0; i < kNumModes; i++) if (modeSelected(a, kModes[i])) cur = &kModes[i];
-    const float h = ImGui::GetFrameHeight(), w = std::floor(170 * gUi), pad = std::floor(9 * gUi), tri = std::floor(4 * gUi);
+    const float h = ImGui::GetFrameHeight(), pad = std::floor(9 * gUi), tri = std::floor(4 * gUi);
     const ImVec2 p = ImGui::GetCursorScreenPos(), p1(p.x + w, p.y + h);
     if (ImGui::InvisibleButton((std::string(cur->name) + "###modebtn" + id).c_str(), ImVec2(w, h))) modePickerOpen(a);
     const bool hov = ImGui::IsItemHovered();

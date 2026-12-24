@@ -126,6 +126,7 @@ struct VideoTex {
     bool deint = true;
     int fit = 0;             // how the picture fills its box: 0 fit (keep aspect), 1 stretch 4:3 to 16:9, 2 zoom (fill the box, crop the edges), 3 stretch to the box
     bool has() const { return tex != nullptr; }
+    float aspect() const { return dar > 0.05 ? (float)dar : h > 0 ? (float)w / (float)h : 16.f / 9.f; }
     void update(Player& pl) {
         auto f = pl.videoFrame(seq);
         if (!f || f->w <= 0) return;
@@ -317,6 +318,7 @@ struct App {
     float touchScale = 1.35f; // the touch interface's own text scale, on top of uiTextScale: 1.0 .. 2.0
     int touchSize = 2;        // the touch interface's control size (#139): 0 Small .. 4 Extra large, 2 = the size it always had (ui/touch_logic.h)
     float uiTextScale = 1.f;  // View > Text size: 0.8 .. 2.0, on top of the display scale (Ctrl +, Ctrl -, Ctrl 0)
+    bool stageOn = true; float splitStage = 0;   // the received picture above the spectrum (ui2.cpp), and the height its divider was dragged to
     float splitSide = 0, splitRight = 0, splitBottom = 0;   // dragged panel sizes in unscaled points (0 = automatic): the settings, the data column, its list
     int devViewMenu = 0;          // dev: --viewmenu (1) or --viewmenu2 (2, with its first submenu): a hidden shot with the View menu open
     bool kitGallery = false;      // dev: --kitgallery
@@ -774,6 +776,11 @@ extern void* gMainTabBar;   // that bar (an ImGuiTabBar*)
 void toggleFullscreen();
 bool analogFullPicture(App& a, ImVec2 disp);   // analog TV and FPV video: the picture over the whole window (video-only view); false when there is none yet (#326)
 bool analogHasPicture(const App& a);
+bool analogStage(App& a, ImVec2 box);          // the picture with its messages in a box, for the stage; false in the modes without one
+float analogAspect(const App& a);
+bool stageActive();                            // ui2.cpp: the picture is above the spectrum in this frame, so the tab need not show it
+void stageSwitch(App& a);                      // the check box "Picture above the spectrum"
+void tvPictureKeys(App& a);                    // tv.cpp: Space and R while the mouse is on the picture
 void handleFullscreenHotkeys();          // F11 and Alt+Enter; ignored while a text field has the keyboard
 std::string adsbJamBody(const std::string& station);   // adsb_ui.cpp: the POST /jam body of the GPS interference cells ("" when there is nothing to share)
 bool adsbFullMap(App& a, ImVec2 disp);           // adsb_ui.cpp: the ADS-B map or radar over the whole window when it is popped out

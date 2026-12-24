@@ -34,16 +34,19 @@ static ImU32 C(const ImVec4& c) { return u32(c); }
 
 // ---------------------------------------------------------------- tabs
 bool beginTabs(const char* id) {
-    const Tokens& k = tokens();
-    ImGui::PushStyleColor(ImGuiCol_Tab, k.bg1); ImGui::PushStyleColor(ImGuiCol_TabSelected, k.head); ImGui::PushStyleColor(ImGuiCol_TabHovered, k.hover);
-    ImGui::PushStyleColor(ImGuiCol_TabDimmed, k.bg1); ImGui::PushStyleColor(ImGuiCol_TabDimmedSelected, k.head);
-    ImGui::PushStyleColor(ImGuiCol_TabSelectedOverline, k.accent);
+    // the names stand on one thin rule, the selected one bright with the accent line on it (typo::beginTabItem, ui2_theme.cpp). Dear ImGui draws the
+    // rule while the bar begins, in the colour of the selected tab
+    const ImVec4 rule = ImGui::GetStyleColorVec4(ImGuiCol_Separator);
+    ImGui::PushStyleColor(ImGuiCol_TabSelected, rule); ImGui::PushStyleColor(ImGuiCol_TabDimmedSelected, rule);
+    ImGui::PushStyleVar(ImGuiStyleVar_TabBarBorderSize, std::max(ImGui::GetStyle().TabBarBorderSize, std::max(1.f, std::floor(px(1)))));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, typo::tabPadY()));
     const bool open = ImGui::BeginTabBar(id, ImGuiTabBarFlags_DrawSelectedOverline);
-    ImGui::PopStyleColor(6);
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(2);
     return open;
 }
 void endTabs() { ImGui::EndTabBar(); }
-bool tab(const char* label, bool forceSelect) { return ImGui::BeginTabItem(label, nullptr, forceSelect ? ImGuiTabItemFlags_SetSelected : 0); }
+bool tab(const char* label, bool forceSelect) { return typo::beginTabItem(label, nullptr, forceSelect ? ImGuiTabItemFlags_SetSelected : 0); }
 void endTab() { ImGui::EndTabItem(); }
 
 // ---------------------------------------------------------------- buttons

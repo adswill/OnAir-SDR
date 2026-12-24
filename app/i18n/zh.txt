@@ -16740,3 +16740,9 @@ The PortaPack's screen says HackRF mode. To get its own menu back, press its res
 OnAir SDR may not use the PortaPack's USB port (%s). Close other programs that use it, or tap HackRF on its own screen.	OnAir SDR 无法使用 PortaPack 的 USB 端口（%s）。请关闭正在使用它的其他程序，或在它自己的屏幕上点按 HackRF。
 The PortaPack did not switch. Tap HackRF on its own screen, then press the refresh button next to the radio list.	PortaPack 没有切换。请在它自己的屏幕上点按 HackRF，然后按无线电列表旁边的刷新按钮。
 Narrow deviation	窄频偏
+Picture above the spectrum##stage	画面显示在频谱上方##stage
+Show the received picture large in the middle, with the spectrum and waterfall under it. Off: the picture is in this tab.	在中间以大尺寸显示接收到的画面，频谱和瀑布图在其下方。关闭：画面显示在此标签页中。
+Full screen (Esc to leave)	全屏（按 Esc 退出）
+Move the picture into the tab on the right	将画面移到右侧的标签页
+Live buffer	直播缓冲
+Subtitles	字幕

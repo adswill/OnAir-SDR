@@ -466,12 +466,13 @@ void tab(App& a) {
     }
     S.enh.e.setSource("Analog TV frame");
     S.enh.controls("atvenh");
+    stageSwitch(a);
     const float rest = ImGui::GetContentRegionAvail().y;
-    const bool side = W - rest * 4.f / 3.f > 300 * gUi;   // wide window: the scope goes beside the picture
+    const bool above = stageActive();                     // the picture is above the spectrum: the whole tab is for the scope and the values
+    const bool side = above || W - rest * 4.f / 3.f > 300 * gUi;   // wide window: the scope goes beside the picture
     if (side) {
-        const float sw = std::min(W * 0.4f, std::max(300.f * gUi, W - rest * 4.f / 3.f - 8 * gUi));
-        picture(a, ImVec2(W - sw - 8 * gUi, rest));
-        ImGui::SameLine(0, 8 * gUi);
+        const float sw = above ? W : std::min(W * 0.4f, std::max(300.f * gUi, W - rest * 4.f / 3.f - 8 * gUi));
+        if (!above) { picture(a, ImVec2(W - sw - 8 * gUi, rest)); ImGui::SameLine(0, 8 * gUi); }
         ImGui::BeginGroup();
         ImGui::TextDisabled(tr("Line (composite)"));
         lineScope(a, ImVec2(sw, std::min(190.f * gUi, rest * 0.4f)), on);
@@ -1095,6 +1096,8 @@ bool atvFullPicture(App& a, ImVec2 disp) {
     return true;
 }
 bool atvHasPicture() { return S.img && S.frame; }
+void atvStage(App& a, ImVec2 box) { loadState(); uploadFrame(a); picture(a, box); }   // above the spectrum: it takes the new frames itself, whatever tab is open
+float atvAspect(const App& a) { return pictureAspect(a); }
 
 extern const ModeUi kAtvUi;
 const ModeUi kAtvUi = {

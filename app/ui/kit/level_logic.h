@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Pure rules of the level bar (kit::levelBar): how the bar follows its value, the held peak, the clip lamp, and how a width is cut into
-// segments. No ImGui, so tests/app/test_level_logic.cpp covers them.
+// Pure rules of the level bar (kit::levelBar): how the bar follows its value, the held peak, the clip lamp, the zones and the pixels the bar
+// fills. No ImGui, so tests/app/test_level_logic.cpp covers them.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -12,7 +12,7 @@ namespace level {
 inline float clamp01(float v) { return std::isfinite(v) ? std::min(1.f, std::max(0.f, v)) : 0.f; }
 
 // The bar jumps up quickly and comes down slower, as a programme meter does, so a short burst is seen; the peak marker stays where the
-// value was highest for kHold seconds, then sinks. A clip lights the last segment for kClipHold seconds.
+// value was highest for kHold seconds, then sinks. A clip lights the end of the bar for kClipHold seconds.
 struct Follow {
     static constexpr float kAttack = 0.03f, kRelease = 0.16f;     // time constants, seconds
     static constexpr float kHold = 1.2f, kFall = 0.5f;            // the peak marker: hold, then parts of the scale per second
@@ -39,24 +39,18 @@ struct Follow {
     }
 };
 
-// a width in pixels as segments of `pitch` with `gap` between them; whole pixels, so every segment is as sharp and as wide as the next
-struct Cells { int n = 1; float pitch = 4, gap = 1; float width() const { return (float)n * pitch - gap; } };
-inline Cells cells(float width, float scale) {
-    Cells c;
-    c.gap = std::max(1.f, std::floor(scale));
-    c.pitch = std::max(3.f, std::floor(4.f * scale));
-    c.n = std::max(1, (int)std::floor((width + c.gap) / c.pitch));
-    return c;
+// the filled part of a bar `width` pixels wide: whole pixels, and how much of the next one is covered (0 .. 1), so that a slow level glides
+struct Fill { float whole = 0, part = 0; };
+inline Fill fill(float width, float frac) {
+    const float x = std::max(0.f, width) * clamp01(frac);
+    Fill f; f.whole = std::floor(x); f.part = x - f.whole;
+    return f;
 }
-inline float lit(int i, int n, float frac) { return std::min(1.f, std::max(0.f, clamp01(frac) * (float)n - (float)i)); }   // how far segment i is lit
-inline int at(int n, float frac) { return std::min(n - 1, (int)std::floor(clamp01(frac) * (float)n)); }                     // the segment a position falls in
 
-// 0 normal, 1 warn, 2 error: by the segment's middle; a zone that starts below full scale owns at least the last segment
-inline int zone(int i, int n, float warnAt, float errorAt) {
-    const float m = ((float)i + 0.5f) / (float)n;
-    if (errorAt < 1.f && (m >= errorAt || i == n - 1)) return 2;
-    if (warnAt < 1.f && (m >= warnAt || i == n - 1)) return 1;
-    return 0;
-}
+// 0 normal, 1 warn, 2 error: the zone a value is in; an edge at full scale (1) is no zone
+inline int zone(float v, float warnAt, float errorAt) { return errorAt < 1.f && v >= errorAt ? 2 : warnAt < 1.f && v >= warnAt ? 1 : 0; }
+
+// where a zone starts on a bar `width` pixels wide: a whole pixel, and a zone that exists keeps at least `least` pixels
+inline float edge(float width, float at, float least) { return at < 1.f ? std::max(0.f, std::min(std::floor(width * clamp01(at)), width - least)) : width; }
 
 }   // namespace level

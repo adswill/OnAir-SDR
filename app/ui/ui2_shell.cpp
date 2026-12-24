@@ -188,7 +188,7 @@ static void sideModesBody(App& a) {
         ImGui::PopID();
     }
     if (!shown) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("The modes you star or pick appear here.")); ImGui::PopTextWrapPos(); }
-    if (ImGui::SmallButton(tr("All modes..."))) modePickerOpen(a);
+    if (ImGui::Button(tr("All modes..."), ImVec2(ImGui::GetContentRegionAvail().x, 0))) modePickerOpen(a);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The whole mode list, with search and favourites (M)"));
 }
 
@@ -564,7 +564,7 @@ static void viewMenu(App& a) {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Back to the default interface: no workspace, no docking, no touch mode"));
             if (ImGui::MenuItem(tr("Reset layout"))) { if (!a.touchUi) layoutReset();   // forgets the saved window positions of every mode
                 ownWindowsReset();   // windows on another screen come back into the main window
-                a.splitSide = a.splitRight = a.splitBottom = 0;
+                a.splitSide = a.splitRight = a.splitBottom = a.splitStage = 0; a.stageOn = true;
                 specWaterfallSplit() = 0.5f; generalLayoutReset(); uniLayoutReset(a); savePrefs(a); }   // also the spectrum / waterfall bar, so a waterfall squeezed away comes back
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Forgets the saved window positions of every mode and the sizes of the panels"));
             if (ImGui::MenuItem(tr("Reset spectrum"))) resetSpectrum(a);
@@ -609,7 +609,9 @@ static void menuBarRight(App& a, float rightEdge) {
     const float minX = ImGui::GetCursorPosX() + 20 * gUi;
     const float xRest = gBarRestW > 0 ? W - margin - gBarRestW : W - margin - 400 * gUi;
     const bool showBy = gBarRestW > 0 && xRest - 2 * g - 1 - cw > minX;   // the 'by' text goes first when the menu bar is narrow
-    if (gBarRestW > 0 && xRest < minX) return;
+    static float leastW = 0;   // the version and Clear all alone
+    const bool least = gBarRestW > 0 && xRest < minX;   // no room for all: an update must still be in sight
+    if (least && W - margin - leastW < minX) return;
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(1, 1, 1, 0));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1, 1, 1, 0.09f));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(1, 1, 1, 0.14f));
@@ -634,15 +636,17 @@ static void menuBarRight(App& a, float rightEdge) {
         ImGui::PopStyleColor();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Thank you to everyone who reported bugs, sent recordings and opened pull requests."));
         next();
-    } else { ImGui::SameLine(); ImGui::SetCursorPosX(xRest); ImGui::SetCursorPosY(y); noBaseShift(); }
+    } else { ImGui::SameLine(); ImGui::SetCursorPosX(least ? W - margin - leastW : xRest); ImGui::SetCursorPosY(y); noBaseShift(); }
     const float x0 = ImGui::GetCursorScreenPos().x;
-    if (ext::hasTopBar()) { ext::topBar(); next(); }
-    ImGui::PushStyleColor(ImGuiCol_Text, dimText);
-    supportButton();
-    ImGui::PopStyleColor();
-    next();
-    if (discordButton()) dect2::openUrl(appcodec::discordInviteUrl());
-    next();
+    if (!least) {
+        if (ext::hasTopBar()) { ext::topBar(); next(); }
+        ImGui::PushStyleColor(ImGuiCol_Text, dimText);
+        supportButton();
+        ImGui::PopStyleColor();
+        next();
+        if (discordButton()) dect2::openUrl(appcodec::discordInviteUrl());
+        next();
+    }
     updateButton(a);
     next();
     // Clear all, back in sight (5.4): 5.3 had left it only in the File menu. The question before it clears is clearAllDialog()
@@ -650,7 +654,7 @@ static void menuBarRight(App& a, float rightEdge) {
     if (ImGui::SmallButton(tr("Clear all##clearall"))) clearAllAsk();
     ImGui::PopStyleColor();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Clears all previous data: the decoded lists of every mode, on every open receiver (asks first)"));
-    gBarRestW = ImGui::GetItemRectMax().x - x0;
+    (least ? leastW : gBarRestW) = ImGui::GetItemRectMax().x - x0;
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(4);
 }
@@ -724,6 +728,32 @@ static void fullMenus(App& a) {
     }
 }
 
+// one line of the window: the menus, undo and redo, the links, Real | SimTX and Receive | Transmit | Ham | Scan at the right edge
+static float gViewSwitchW = 0;   // as wide as it was last frame (SimTX and a running transmitter add to it)
+static void menuRow(App& a) {
+    fullMenus(a);
+    undoBarButtons(a);   // #1000: the two arrows after the menus
+    const float right = ImGui::GetWindowWidth() - gViewSwitchW;
+    menuBarRight(a, right);
+    ImGui::SameLine(); ImGui::SetCursorPos(ImVec2(right, 0));
+    gViewSwitchW = txViewSwitch(a, ImGui::GetWindowHeight());
+}
+static float menuPadY() { return std::floor(std::max(2.f, (26 * gUi - ImGui::GetFontSize()) * 0.5f)); }   // 26 px: the menu titles and the buttons at the right end get room above and below their text
+
+// 5.8: on the Receive view the frequency is large, over the height of both rows, and the menus and the controls share the space beside it.
+// A window too narrow for that keeps the menus in a row of their own.
+constexpr float kBigDigits = 38.f;
+static float gBigFreqW = 0;   // Start / Stop and the large frequency, measured
+static bool topJoined(App& a) {
+    if (currentView() != View::Rx || canvas::active(a) || a.touchUi) return false;
+    const ImGuiStyle& st = ImGui::GetStyle();
+    float menus = 0;
+    for (const char* t : {"File", "View", "Tools", "Settings", "Help"}) menus += ImGui::CalcTextSize(tr(t)).x + 2 * st.ItemSpacing.x;
+    menus += 5 * ImGui::GetFontSize() + gViewSwitchW;
+    const float controls = 440 * gUi + (isGeneralFamily(a.family) ? 160 * gUi : 0.f);   // the star, the mode, Memory and the smallest volume
+    return ImGui::GetIO().DisplaySize.x >= (gBigFreqW > 0 ? gBigFreqW : 500 * gUi) + std::max(menus, controls) + 24 * gUi;
+}
+
 float menuBar(App& a) {
     float menuH = 0;
     // #596: Alt+letter opens the menu (ImGui has no mnemonics); not while typing, not with Ctrl/Shift/Super, not on macOS where Option types characters
@@ -734,17 +764,11 @@ float menuBar(App& a) {
             for (int k = ImGuiKey_A; k <= ImGuiKey_Z; k++)
                 if (ImGui::IsKeyPressed((ImGuiKey)k, false)) { gAltMenu = menugroups::menuForAccelerator((char)('a' + (k - ImGuiKey_A))); break; }
     }
-    // 26 px: the menu titles and the buttons at the right end get room above and below their text
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, std::floor(std::max(2.f, (26 * gUi - ImGui::GetFontSize()) * 0.5f))));
-    if (ImGui::BeginMainMenuBar()) {
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, menuPadY()));
+    if (topJoined(a)) {   // the menus are in the control row: topBar() draws them
+    } else if (ImGui::BeginMainMenuBar()) {
         menuH = ImGui::GetWindowHeight();
-        fullMenus(a);
-        undoBarButtons(a);   // #1000: the two arrows after the menus
-        static float switchW = 0;   // as wide as it was last frame (SimTX and a running transmitter add to it)
-        const float right = ImGui::GetWindowWidth() - switchW;
-        menuBarRight(a, right);
-        ImGui::SameLine(); ImGui::SetCursorPos(ImVec2(right, 0));
-        switchW = txViewSwitch(a, menuH);   // Receive | Transmit | Ham | Scan
+        menuRow(a);
         ImGui::EndMainMenuBar();
     }
     ImGui::PopStyleVar();
@@ -768,54 +792,72 @@ float menuBar(App& a) {
 // The control row: Start / Stop, the frequency, the bookmark star, the mode, the signal and converter levels; at the right end the sound (mute,
 // volume, sound settings) and Record. A narrow window takes width from the volume slider, then from the levels, then hides the levels and the memories.
 void topBar(App& a, ImVec2 disp) {
-    (void)disp;
-    const float rowH = std::floor(46 * gUi), bh = std::floor(30 * gUi);
+    const bool joined = topJoined(a);
+    const float bh = std::floor(30 * gUi), padX = std::floor(8 * gUi), gap = std::floor(12 * gUi);
+    const float menuH = joined ? ImGui::GetFontSize() + 2 * menuPadY() : 0.f, rowY = joined ? menuH + std::floor(4 * gUi) : std::floor(8 * gUi);
+    const float rowH = rowY + bh + std::floor((joined ? 7 : 8) * gUi);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, kRail);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8 * gUi, std::floor((rowH - bh) * 0.5f)));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::BeginChild("##top", ImVec2(0, rowH), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
     tgRect(a, TgToolbar);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, std::floor((bh - ImGui::GetFontSize()) * 0.5f)));   // every control of the row is 30 px high
     {
         const bool running = a.engine.running();
-        const ImVec2 o = ImGui::GetCursorScreenPos();
-        const float right = o.x + ImGui::GetContentRegionAvail().x, gap = std::floor(12 * gUi);
-        // on the Transmit view the button says Receive: "Start" there read as starting the transmitter, which has its own ARM button
-        const bool txView = currentView() == View::Tx;
-        if (runButton(running, bh, txView ? tr(running ? "Stop the receiver" : "Start the receiver") : nullptr, txView) || (!running && a.wizStart)) { if (running) a.engine.stop(); else startReceiver(a); a.wizStart = false; }
-        const float digitsH = 27 * gUi;
-        ImGui::SetCursorScreenPos(ImVec2(ImGui::GetItemRectMax().x + gap, o.y + std::floor((bh - digitsH * 1.2f) * 0.5f)));
-        float x = freqDigits(a, 27.f) + 6 * gUi;
+        const ImVec2 w = ImGui::GetWindowPos(), o(w.x + padX, w.y + rowY);
+        const float right = w.x + disp.x - padX;
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const auto at = [](float x, float y) { ImGui::SetCursorScreenPos(ImVec2(std::floor(x), std::floor(y))); };
+        const auto rule = [&](float x, float y0, float y1) { dl->AddLine(ImVec2(std::floor(x) + 0.5f, y0), ImVec2(std::floor(x) + 0.5f, y1), ImGui::GetColorU32(ImGuiCol_Separator), 1.f); };
+        const float runH = joined ? std::floor(40 * gUi) : bh, size = joined ? kBigDigits : 27.f, midY = joined ? w.y + rowH * 0.5f : o.y + bh * 0.5f;
+        at(o.x, midY - runH * 0.5f);
+        if (runButton(running, runH) || (!running && a.wizStart)) { if (running) a.engine.stop(); else startReceiver(a); a.wizStart = false; }
+        at(ImGui::GetItemRectMax().x + gap, midY - size * gUi * 0.6f);
+        float x = freqDigits(a, size);
+        if (joined) {   // the menus above, the controls below, beside the frequency
+            x += gap;
+            gBigFreqW = x + gap - w.x;
+            rule(x, w.y + 6 * gUi, w.y + rowH - 7 * gUi);
+            x += gap;
+            at(x - 6 * gUi, w.y);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, menuPadY()));
+            ImGui::PushStyleColor(ImGuiCol_MenuBarBg, kRail);
+            ImGui::BeginChild("##menurow", ImVec2(w.x + disp.x - ImGui::GetCursorScreenPos().x, menuH), 0, ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            if (ImGui::BeginMenuBar()) { menuRow(a); ImGui::EndMenuBar(); }
+            ImGui::EndChild();
+            ImGui::PopStyleColor();
+            ImGui::PopStyleVar(2);
+        } else x += 6 * gUi;
         {   // the star: one press keeps this frequency, mode and filter as a bookmark, the next removes it
             const bool on = memoryQuickStarred(a);
-            ImGui::SetCursorScreenPos(ImVec2(x, o.y));
+            at(x, o.y);
             if (iconFlat(Ic::Star, tr(on ? "Bookmarked (Memory, group Bookmarks). Click to remove" : "Bookmark this frequency, mode and filter (Memory, group Bookmarks). A favourite mode is the star beside it in the mode list."), on)) memoryStoreQuick(a);
-            // the frequency and its star are one group, the mode another: a gap and a faint line between them (#977)
-            const float lx = std::floor(ImGui::GetItemRectMax().x + gap) + 0.5f;
-            ImGui::GetWindowDrawList()->AddLine(ImVec2(lx, o.y + bh * 0.2f), ImVec2(lx, o.y + bh * 0.8f), ImGui::GetColorU32(ImGuiCol_Separator), 1.f);
-            x = ImGui::GetItemRectMax().x + 2 * gap;
+            x = ImGui::GetItemRectMax().x + (joined ? 4 * gUi : 2 * gap);
+            if (!joined) rule(x - gap, o.y + bh * 0.2f, o.y + bh * 0.8f);   // the frequency and its star are one group, the mode another (#977)
         }
-        ImGui::SetCursorScreenPos(ImVec2(x, o.y));
-        modePickerButton(a, "##modes_top");
+        at(x, o.y);
+        // the least the sound needs: the speaker, a short slider, its two buttons and Record
+        const float volMin = std::ceil(3 * ImGui::GetFrameHeight() + 18 * gUi + recordButtonWidth(a) + 36 * gUi);
+        modePickerButtonSized(a, "##modes_top", std::clamp(right - volMin - gap - x, 90 * gUi, 170 * gUi));
         x = ImGui::GetItemRectMax().x + gap;
         if (isGeneralFamily(a.family)) {   // the General receiver's demodulator and filter (a click: the choices)
-            ImGui::SetCursorScreenPos(ImVec2(x - gap * 0.5f, o.y));
+            at(x - gap * 0.5f, o.y);
             x = generalDemodChip(a) + gap;
         }
-        // a narrow window shrinks before it hides: the volume slider first (330 down to 150 px), then the meters (248 down to 130 px); the
-        // Memory button goes only when even that does not fit, the meters before it
-        const float memW = ImGui::CalcTextSize(tr("Memory")).x + 2 * ImGui::GetStyle().FramePadding.x;
-        const float meterFull = std::floor(248 * gUi), meterMin = std::floor(130 * gUi);
-        const float volW = std::floor(std::clamp(right - x - (memW + gap) - (meterFull + gap), 150.f * gUi, 330.f * gUi));
+        // a narrow window shrinks before it hides: the volume slider first, then the meters (down to 130 px); the
+        // Memory button goes only when even that does not fit, the meters before it. A wide one gives both what is left: no empty strip.
+        const float memW = ImGui::CalcTextSize(tr("Memory")).x + 2 * ImGui::GetStyle().FramePadding.x, meterMin = std::floor(130 * gUi);
+        const float volW = std::floor(std::clamp((right - x - memW - 2 * gap) * 0.42f, volMin, std::max(volMin, 420.f * gUi)));
         const float room = right - volW - x;
-        const bool memFits = room >= memW + gap;
-        const float meterRoom = room - (memFits ? memW + gap : 0.f) - gap;
-        if (meterRoom >= meterMin) { const float mw = std::floor(std::min(meterFull, meterRoom)); signalMeters(a, x, o.y, mw, bh); x += mw + gap; }
-        if (memFits) {   // the quick list: favourites and the most recent, Store current..., the Memory panel
-            ImGui::SetCursorScreenPos(ImVec2(x, o.y));
+        if (room >= memW + gap) {   // the quick list: favourites and the most recent, Store current..., the Memory panel
+            at(x - gap * 0.5f, o.y);
             memoryToolbarButton(a);
+            x = ImGui::GetItemRectMax().x + gap;
         }
-        ImGui::SetCursorScreenPos(ImVec2(right - volW, o.y));
+        const float mw = std::floor(right - volW - gap - x);
+        if (mw >= meterMin) signalMeters(a, x, o.y, mw, bh);
+        at(right - volW, o.y);
         volumeControl(a, volW);   // mute, volume, the sound settings, record
     }
     ImGui::PopStyleVar();

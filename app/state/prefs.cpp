@@ -165,7 +165,7 @@ const std::vector<PrefKey>& keyTable() {
         shared(flagB("dockOn", AT(a.dockOn), false, true)),
         shared(flagB("videoGenOpen", AT(a.videoGenOpen), false)),   // Advanced > Signal generators > Digital video generator
         shared(scaled("splitSide", AT(a.splitSide), 1, 0, 1, 0, false)), shared(scaled("splitRight", AT(a.splitRight), 1, 0, 1, 0, false)),
-        shared(scaled("splitBottom", AT(a.splitBottom), 1, 0, 1, 0, false)),
+        shared(scaled("splitBottom", AT(a.splitBottom), 1, 0, 1, 0, false)), shared(scaled("splitStage", AT(a.splitStage), 1, 0, 1, 0, false)), shared(flagB("stageOn", AT(a.stageOn), true)),
         shared(text("modeHidden", AT(a.modeHidden))), shared(text("modeHiddenGroups", AT(a.modeHiddenGroups))), shared(text("modeFavs", AT(a.modeFavs))),
         shared(text("modeRecent", AT(a.modeRecent))),
         shared(flagB("modeFavsOnly", AT(a.modeFavsOnly), false)),

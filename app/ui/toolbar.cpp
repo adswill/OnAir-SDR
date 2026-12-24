@@ -255,26 +255,27 @@ static void toolbarGain(App& a, bool vertical, bool running, bool& retune) {
         // in the side panel the slider gets its own row (on the header's row it pushed AGC and Auto-tune past the panel edge)
         if (vertical) { const float w = panel::rowLabel(tr("Gain"), tr("The radio's overall gain")); ImGui::SetNextItemWidth(touch::on() ? -FLT_MIN : w); }
         else { ImGui::SameLine(); ImGui::SetNextItemWidth(touch::on() ? -FLT_MIN : 150 * gUi); }   // touch: the sheet's full width
-        float gdb = (float)a.tune.gainDb;
+        const double gWas = a.tune.gainDb;
+        float gdb = (float)gWas;
         // a range not known yet (max not above min) leaves the slider open rather than capping it at 1 dB
         ImGui::SliderFloat("##gain", &gdb, (float)curDev.gainMinDb, (float)(curDev.gainMaxDb > curDev.gainMinDb ? curDev.gainMaxDb : 200.0), "%.0f dB");
         a.tune.gainDb = std::round(gdb);
         if (!curDev.gainNote.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", curDev.gainNote.c_str());
-        if (ImGui::IsItemDeactivatedAfterEdit()) retune = true, a.agcOn = false;
+        if (a.tune.gainDb != gWas && ImGui::IsItemEdited()) retune = true, a.agcOn = false;   // live, while the slider moves: the tuning thread takes the newest value
         if (!vertical) flowNext();
         if (manualStageControls(a, vertical)) retune = true, a.agcOn = false;   // the stages of the chain (Airspy, USRP, E4000), where the driver has them
     } else {
     gainLabel(tr("LNA"), tr("The RF amplifier's gain (the radio sets it in 8 dB steps)"), 78);
     int lna = a.tune.lnaDb;
     ImGui::SliderInt("##lna", &lna, 0, 40, "%d dB");
-    a.tune.lnaDb = (lna + 4) / 8 * 8; // hardware steps are 8 dB
-    if (ImGui::IsItemDeactivatedAfterEdit()) retune = true, a.agcOn = false;
+    lna = (lna + 4) / 8 * 8; // hardware steps are 8 dB
+    if (lna != a.tune.lnaDb) { if (ImGui::IsItemEdited()) retune = true, a.agcOn = false; a.tune.lnaDb = lna; }   // live, at every step the slider passes
     if (!vertical) flowNext();
     gainLabel(tr("VGA"), tr("The baseband gain after the mixer (2 dB steps)"), 78);
     int vga = a.tune.vgaDb;
     ImGui::SliderInt("##vga", &vga, 0, 62, "%d dB");
-    a.tune.vgaDb = (vga + 1) / 2 * 2; // 2 dB steps
-    if (ImGui::IsItemDeactivatedAfterEdit()) retune = true, a.agcOn = false;
+    vga = (vga + 1) / 2 * 2; // 2 dB steps
+    if (vga != a.tune.vgaDb) { if (ImGui::IsItemEdited()) retune = true, a.agcOn = false; a.tune.vgaDb = vga; }
     if (!vertical) flowNext();
     if (ImGui::Checkbox(tr("Amp"), &a.tune.ampOn)) retune = true, a.agcOn = false;
     if (a.tune.ampOn) { if (!vertical) flowNext(6 * gUi); agcAmpWarning(a); }   // the side panel: on its own row, wrapped   // beside a manual Amp switch that is on: the amp can be damaged by strong signals

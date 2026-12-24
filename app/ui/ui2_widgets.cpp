@@ -370,7 +370,7 @@ bool section(const char* title, bool openByDefault) {
 void signalMeters(App& a, float x, float y, float w, float h) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImFont* mono = typo::fonts().mono ? typo::fonts().mono : a.mono;
-    const float fs = ImGui::GetFontSize(), row = std::floor(h * 0.5f), labW = std::floor(34 * gUi), barH = std::floor(8 * gUi);
+    const float fs = ImGui::GetFontSize(), row = std::floor(h * 0.5f), labW = std::floor(32 * gUi), barH = std::floor(4 * gUi);
     const float valW = std::ceil(mono->CalcTextSizeA(fs, FLT_MAX, 0.f, "-100.0 dBFS").x + 6 * gUi), barW = std::max(w - labW - valW, barH);   // the longest number, and a gap between it and the bar
     float snr = 0;
     const bool run = a.engine.running(), haveSnr = run && signalSnr(a, snr);
@@ -380,10 +380,10 @@ void signalMeters(App& a, float x, float y, float w, float h) {
     if (haveSnr) snprintf(v[0], sizeof v[0], "%.1f dB", snr); else snprintf(v[0], sizeof v[0], "-");
     if (run) snprintf(v[1], sizeof v[1], "%.1f dBFS", st.rmsDbfs); else snprintf(v[1], sizeof v[1], "-");
     const char* const lab[2] = {"SNR", "ADC"};
-    kit::LevelSpec sp[2];   // SNR 0 .. 60 dB, ADC -80 .. 0 dBFS, a step of the scale every 10 dB
+    kit::LevelSpec sp[2];   // SNR 0 .. 60 dB, ADC -80 .. 0 dBFS
     auto adcAt = [](float db) { return std::clamp((db + 80.f) / 80.f, 0.f, 1.f); };
-    sp[0].dim = !haveSnr; sp[0].ticks = 6;
-    sp[1].dim = !run; sp[1].ticks = 8;
+    sp[0].dim = !haveSnr; sp[0].colour = T.accent;   // blue: a quality; the converter below it has the traffic light
+    sp[1].dim = !run;
     sp[1].warnAt = adcAt(-11); sp[1].errorAt = adcAt(-3);
     sp[1].lowAt = adc == AdcStatus::Low || adc == AdcStatus::NoSignal ? 1.f : 0.f;
     sp[1].peak = st.peak > 0 ? adcAt(20.f * std::log10(st.peak)) : 0.f;
@@ -391,7 +391,7 @@ void signalMeters(App& a, float x, float y, float w, float h) {
     const float part[2] = {snr / 60.f, adcAt(st.rmsDbfs)};
     const ImGuiID id[2] = {ImGui::GetID("##snrbar"), ImGui::GetID("##adcbar")};
     for (int i = 0; i < 2; i++) {
-        const float ry = y + i * row, ty = ry + std::floor((row - fs) * 0.5f), by = ry + std::floor((row - barH - 3 * gUi) * 0.5f);   // 3: the scale under the bar
+        const float ry = y + i * row, ty = ry + std::floor((row - fs) * 0.5f), by = ry + std::floor((row - barH) * 0.5f);
         dl->AddText(ImVec2(x, ty), u32(T.dim), lab[i]);
         kit::levelBar(dl, id[i], ImVec2(x + labW, by), ImVec2(barW, barH), part[i], sp[i]);
         dl->AddText(mono, fs, ImVec2(x + w - mono->CalcTextSizeA(fs, FLT_MAX, 0.f, v[i]).x, ty), u32(sp[i].clip ? pal::badRed() : sp[i].dim ? T.dim : T.text), v[i]);

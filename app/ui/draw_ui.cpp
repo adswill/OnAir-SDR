@@ -88,9 +88,12 @@ static void tickReceiver(App& a) {
 }
 
 // analog TV (standard 9) and FPV (102): their pictures in the video-only view (#326)
-bool atvFullPicture(App& a, ImVec2 disp); bool atvHasPicture();
+bool atvFullPicture(App& a, ImVec2 disp); bool atvHasPicture(); void atvStage(App& a, ImVec2 box); float atvAspect(const App& a);
+void fpvStage(App& a, ImVec2 box); float fpvAspect(const App& a);
 bool fpvFullPicture(App& a, ImVec2 disp); bool fpvHasPicture();
 bool analogFullPicture(App& a, ImVec2 disp) { return a.rx.standard == 9 ? atvFullPicture(a, disp) : a.rx.standard == 102 ? fpvFullPicture(a, disp) : false; }
+bool analogStage(App& a, ImVec2 box) { if (a.rx.standard == 9) atvStage(a, box); else if (a.rx.standard == 102) fpvStage(a, box); else return false; return true; }
+float analogAspect(const App& a) { return a.rx.standard == 9 ? atvAspect(a) : fpvAspect(a); }
 bool analogHasPicture(const App& a) { return a.rx.standard == 9 ? atvHasPicture() : a.rx.standard == 102 ? fpvHasPicture() : false; }
 
 // F toggles the video-only view; Escape leaves it

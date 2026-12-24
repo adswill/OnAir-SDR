@@ -292,8 +292,11 @@ void flowEnd() {
 void flowBreak() {
     ImGuiStorage* st = ImGui::GetStateStorage();
     const FlowKeys k = flowKeys();
-    if (!flowFresh(st, k)) { flowEnd(); ImGui::NewLine(); }
-    else if (st->GetBool(k.same, false)) ImGui::NewLine();
+    if (!flowFresh(st, k)) {
+        flowEnd();
+        // the last group ended its line already; a NewLine() then is an empty line (the gaps between the rows of the TV tab and many others)
+        if (ImGui::GetCurrentWindow()->DC.IsSameLine) ImGui::NewLine();
+    } else if (st->GetBool(k.same, false)) ImGui::NewLine();
 }
 
 bool sameLineIf(float w, float spacing) {

@@ -1475,11 +1475,12 @@ void captionsWindow(App& a) {
     if (!open) { C.capModes.erase(std_); save(); }
 }
 
+bool captionsOffered(App& a) { return dect2::captionStandardEligible(a.rx.standard); }
+
 void captionsControls(App& a) {
     load();
     const int std_ = a.rx.standard;
     if (!dect2::captionStandardEligible(std_)) return;
-    flowNext();
     bool on = C.cap && C.capModes.count(std_);
     if (ImGui::Checkbox(tr("auto captions"), &on)) {
         if (on) { C.capModes.insert(std_); C.cap = true; } else C.capModes.erase(std_);
@@ -1488,7 +1489,7 @@ void captionsControls(App& a) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Captions made on your computer from the speech you hear, with the offline speech model (Decode > Transcripts > Settings). Nothing is sent anywhere."));
     if (isTvStandard(std_) && on) {
         flowNext();
-        ImGui::SetNextItemWidth(230 * gUi);
+        ImGui::SetNextItemWidth(std::min(230 * gUi, std::max(90 * gUi, ImGui::GetContentRegionAvail().x)));
         const char* names[] = {tr("Station's own subtitles"), tr("Generated from speech"), tr("Both"), tr("Generated where the station has none")};
         if (ImGui::BeginCombo("##capsrc", names[C.capSource])) {
             for (int i = 0; i < 4; i++) if (ImGui::Selectable(names[i], i == C.capSource)) { C.capSource = i; save(); }

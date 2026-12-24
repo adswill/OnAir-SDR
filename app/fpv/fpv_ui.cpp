@@ -294,12 +294,16 @@ void videoView(App& a) {
     ImGui::SameLine(0, 4 * gUi);
     if (pillButton(S.rec ? tr("Stop") : tr("Record"), S.rec)) toggleRecord(a);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Records up to 5 pictures a second as numbered PNG files into a new folder in <data folder>/fpv/."));
+    stageSwitch(a);
     const float rest = ImGui::GetContentRegionAvail().y - (S.note.empty() ? 0 : ImGui::GetTextLineHeightWithSpacing());
-    const bool side = W - rest * 4.f / 3.f > 260 * gUi;
+    const bool above = stageActive();   // the picture is above the spectrum: this tab has the values
+    const bool side = above || W - rest * 4.f / 3.f > 260 * gUi;
     if (side) {
         const float sw = std::min(W * 0.35f, std::max(240.f * gUi, W - rest * 4.f / 3.f - 8 * gUi));
-        picture(a, ImVec2(W - sw - 8 * gUi, rest));
-        ImGui::SameLine(0, 8 * gUi);
+        if (!above) {
+            picture(a, ImVec2(W - sw - 8 * gUi, rest));
+            ImGui::SameLine(0, 8 * gUi);
+        }
         ImGui::BeginGroup();
         kvRow(a, tr("channel"), "%s", on && !t.tunedName.empty() ? (t.tunedName + "  " + std::to_string((int)std::lround(t.tunedHz / 1e6)) + " MHz").c_str() : "-");
         kvRow(a, tr("level"), "%s", on ? (std::to_string((int)std::lround(t.overDb)) + " dB").c_str() : "-");
@@ -649,6 +653,8 @@ bool fpvFullPicture(App& a, ImVec2 disp) {   // full screen draws instead of the
     return true;
 }
 bool fpvHasPicture() { return S.img && S.frame; }
+void fpvStage(App& a, ImVec2 box) { loadState(); pullFrame(a); upload(); picture(a, box); }   // above the spectrum: it takes the new frames itself, whatever tab is open
+float fpvAspect(const App& a) { return pictureAspect(a); }
 
 extern const ModeUi kFpvUi;
 const ModeUi kFpvUi = {

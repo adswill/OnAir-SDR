@@ -442,7 +442,7 @@ void memoryMenu(App& a) {
 }
 
 void memoryToolbarButton(App& a) {
-    if (ImGui::SmallButton((std::string(tr("Memory")) + "##memtb").c_str())) ImGui::OpenPopup("##memquick");
+    if (ImGui::Button((std::string(tr("Memory")) + "##memtb").c_str()))   // as high as the other buttons of the row ImGui::OpenPopup("##memquick");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", inputmap::tip(tr("Memories: the frequencies you keep, with mode and settings (Ctrl+M)"), inputmap::Action::MemoryWin).c_str());
     if (ImGui::BeginPopup("##memquick")) {
         if (ImGui::MenuItem(tr("Memory panel..."), inputmap::shortcut(inputmap::Action::MemoryWin).c_str(), a.memoryOpen)) a.memoryOpen = !a.memoryOpen;

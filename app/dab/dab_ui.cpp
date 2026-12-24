@@ -736,7 +736,7 @@ void dabStations(App& a) {
             for (const auto& t : tags) { ImGui::SetCursorPosX(8); ImGui::PushTextWrapPos(bw - 8); ImGui::TextDisabled("%s", t.first.c_str()); ImGui::SameLine(); ImGui::Text("%s", t.second.c_str()); ImGui::PopTextWrapPos(); }
             if (!guideNow.empty()) { ImGui::SetCursorPosX(8); ImGui::PushTextWrapPos(bw - 8); ImGui::TextDisabled("%s", tr(guideNow.c_str())); ImGui::PopTextWrapPos(); }
         };
-        if (video && a.video.has()) { a.video.draw(ImGui::GetContentRegionAvail()); ImGui::EndChild(); return; }   // the DMB picture, drawn as the TV modes draw theirs
+        if (video && a.video.has() && !stageActive()) { a.video.draw(ImGui::GetContentRegionAvail()); ImGui::EndChild(); return; }   // the DMB picture, drawn as the TV modes draw theirs
         dabSlideUpdate(a);
         if (cur >= 0 && gDabSlide.img) {   // the station's picture under its name, as large as the box allows
             const float bw = ImGui::GetContentRegionAvail().x;

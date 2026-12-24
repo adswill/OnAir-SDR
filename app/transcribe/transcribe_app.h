@@ -49,6 +49,7 @@ void captionsOverlay(App& a, ImDrawList* dl, ImVec2 p0, ImVec2 size, bool broadc
 // captions (subs_ui.cpp). Lines separated by '\n'.
 void captionText(ImDrawList* dl, ImVec2 p0, ImVec2 size, const std::string& text);
 bool captionsShowBroadcast();                // false when the user chose generated captions only
+bool captionsOffered(App& a);               // this mode can have captions made from the speech
 void captionsControls(App& a);              // the small row in the TV panel: on for this mode, broadcast / generated / both
 void captionsSettings(App& a);               // the section in the Transcripts window
 void captionsRecordStart();                  // an audio recording started: its time 0 is now

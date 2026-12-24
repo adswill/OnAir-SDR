@@ -968,7 +968,7 @@ bool ImGui::SmallButton(const char* label)
 {
     ImGuiContext& g = *GImGui;
     float backup_padding_y = g.Style.FramePadding.y;
-    g.Style.FramePadding.y = ImGuiTouchRowMin > 0.0f ? ImMax(0.0f, (ImGuiTouchRowMin - g.FontSize) * 0.5f) : 0.0f;   // touch interface: a small button is still a full-size target
+    g.Style.FramePadding.y = ImGuiTouchRowMin > 0.0f ? ImMax(0.0f, (ImGuiTouchRowMin - g.FontSize) * 0.5f) : ImFloor(g.FontSize * 0.14f);   // OnAir: touch interface: a small button is still a full-size target; else a little room above and below the text (upstream: none, the letters touch the edge)
     bool pressed = ButtonEx(label, ImVec2(0, 0), ImGuiButtonFlags_AlignTextBaseLine);
     g.Style.FramePadding.y = backup_padding_y;
     return pressed;
@@ -10637,21 +10637,15 @@ bool    ImGui::TabItemEx(ImGuiTabBar* tab_bar, const char* label, bool* p_open, 
         if (tab_contents_visible && (tab_bar->Flags & ImGuiTabBarFlags_DrawSelectedOverline) && style.TabBarOverlineSize > 0.0f)
         {
             // Might be moved to TabItemBackground() ?
-            ImVec2 tl = bb.GetTL() + ImVec2(0, 1.0f * g.CurrentDpiScale);
-            ImVec2 tr = bb.GetTR() + ImVec2(0, 1.0f * g.CurrentDpiScale);
+            const float line_y = bb.Max.y - style.TabBarOverlineSize * 0.5f;   // OnAir: the line stands under the tab's name, on the bar's rule
+            ImVec2 tl = ImVec2(bb.Min.x, line_y);
+            ImVec2 tr = ImVec2(bb.Max.x, line_y);
             ImU32 overline_col = GetColorU32(tab_bar_focused ? ImGuiCol_TabSelectedOverline : ImGuiCol_TabDimmedSelectedOverline);
             float line_x0 = tl.x - tab_bar->BarRect.Min.x, line_x1 = tr.x - tab_bar->BarRect.Min.x;
             if (ImGuiTabLineHook && ImGuiTabLineHook(tab_bar->ID, &line_x0, &line_x1))   // OnAir: the line slides to the tab that was picked
             {
                 OnAirTabLine line = { tab_bar->ID, ImVec2(tab_bar->BarRect.Min.x + line_x0, tl.y), ImVec2(tab_bar->BarRect.Min.x + line_x1, tr.y), overline_col, style.TabBarOverlineSize };
                 gOnAirTabLines.push_back(line);
-            }
-            else if (style.TabRounding > 0.0f)
-            {
-                float rounding = style.TabRounding;
-                display_draw_list->PathArcToFast(tl + ImVec2(+rounding, +rounding), rounding, 7, 9);
-                display_draw_list->PathArcToFast(tr + ImVec2(-rounding, +rounding), rounding, 9, 11);
-                display_draw_list->PathStroke(overline_col, 0, style.TabBarOverlineSize);
             }
             else
             {

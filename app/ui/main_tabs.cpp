@@ -144,7 +144,7 @@ static void mainTabsInner(App& a) {
     // their whole names instead of being cut short or scrolled out of view
     modeActionBar(a);   // the Undo of "Reset this mode" and the first start's note, while there is one
     gTightTabs = ImGui::GetContentRegionAvail().x < 760 * gUi;
-    if (gTightTabs) ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3 * gUi, ImGui::GetStyle().FramePadding.y));
+    if (gTightTabs) ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4 * gUi, ImGui::GetStyle().FramePadding.y));
     const bool bar = kit::beginTabs("tabs");
     if (gTightTabs) ImGui::PopStyleVar();
     if (bar) {

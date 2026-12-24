@@ -117,8 +117,8 @@ void meter(float frac, float width, float warnAt = 0.8f, float errorAt = 0.95f);
 // Meters: Bars (the default) or Analogue dials (Settings > Appearance > Meters, pref "meterStyle"; settingsFrame copies it here). Every level / gain / S-meter bar
 // asks dialsOn() first and, when it is true, draws dial() in the room the bar had, so one setting switches them all.
 bool& dialsOn();
-// The level bar (kit/level.cpp, rules in level_logic.h): a dark track of fine segments. It rises at once and falls slower, one bright segment
-// holds the highest value for a second, and the warning and error zones show faintly before they are reached. Every level, SNR and S-meter
+// The level bar (kit/level.cpp, rules in level_logic.h): one solid bar on a quiet track, in the colour of the zone its value is in. It rises at once
+// and falls slower, a thin line holds the highest value for a second, and the warning and error zones show faintly before they are reached. Every level, SNR and S-meter
 // bar draws this one; the number stands beside it, exact.
 struct LevelSpec {
     float warnAt = 1, errorAt = 1;          // zone edges as fractions of the scale; 1: no such zone
@@ -132,7 +132,7 @@ struct LevelSpec {
     int ticks = 0;                          // steps of the scale drawn under the bar (3 px below it); 0 none
     float rowH = 0;                         // levelItem: the row the bar is centred in
     bool dim = false;                       // not live: empty
-    bool clip = false;                      // clipping now: the last segment stays red for two seconds
+    bool clip = false;                      // clipping now: the end of the bar stays red for two seconds
 };
 void levelBar(ImDrawList* dl, ImGuiID id, ImVec2 p, ImVec2 size, float frac, const LevelSpec& spec = {});   // drawn at a place, takes no room
 void levelItem(const char* id, float frac, ImVec2 size, const LevelSpec& spec = {});                       // as an item. size.x <= 0: the width left less that much; size.y <= 0: 9 px

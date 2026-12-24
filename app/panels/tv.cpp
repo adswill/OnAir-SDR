@@ -113,9 +113,9 @@ void tvPlaybackRow(App& a) {
     static float drag = 0; static bool dragging = false;
     const float maxS = (float)std::max(1.0, ss.bufferedSec);
     float v = dragging ? drag : (float)std::max(0.0, ss.bufferedSec - ss.behindSec);
-    {   // the seek bar takes what the buttons after it (Jump to live, the buffer box and its label) leave; on a narrow panel those wrap to the next line
+    {   // the seek bar takes what the button after it leaves; on a narrow panel that wraps to the next line
         const ImGuiStyle& st = ImGui::GetStyle();
-        const float after = ImGui::CalcTextSize("Jump to live").x + 2 * st.FramePadding.x + 84 * gUi + st.ItemInnerSpacing.x + ImGui::CalcTextSize("buffer").x + 2 * 6 * gUi + 2 * st.ItemSpacing.x;
+        const float after = ImGui::CalcTextSize(tr("Jump to live")).x + 2 * st.FramePadding.x + 6 * gUi + st.ItemSpacing.x;
         const float avail = ImGui::GetContentRegionAvail().x;
         ImGui::SetNextItemWidth(std::min(avail, std::max(120.f * gUi, avail - after)));
     }
@@ -127,17 +127,27 @@ void tvPlaybackRow(App& a) {
     ImGui::BeginDisabled(!ss.behind);
     if (ImGui::Button(tr("Jump to live##tvlive"))) pl.goLive();
     ImGui::EndDisabled();
-    flowNext(6 * gUi);
-    ImGui::SetNextItemWidth(84 * gUi);
+    ImGui::EndDisabled();
+}
+
+// a row of the player's settings: its name, and its controls from one column on
+void tvRow(const char* name) {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("%s", name);
+    ImGui::SameLine(std::max(84.f * gUi, ImGui::CalcTextSize(name).x + 10 * gUi));
+}
+
+// the size of the live buffer
+void tvBufferCombo(App& a) {
+    Player& pl = a.engine.player();
+    const Player::ShiftStats ss = pl.shift();
+    ImGui::SetNextItemWidth(100 * gUi);
     char cur[24]; snprintf(cur, sizeof cur, "%d MB", pl.bufferMB());
-    if (ImGui::BeginCombo(tr("buffer##tvbuf"), cur)) {
+    if (ImGui::BeginCombo("##tvbuf", cur)) {
         for (int mb : {64, 128, 256, 512, 1024, 2048}) { char l[24]; snprintf(l, sizeof l, "%d MB", mb); if (ImGui::Selectable(l, mb == pl.bufferMB())) { pl.setBufferMB(mb); a.tvBufMb = mb; plat::prefs().setI("tvBufMb", mb); } }
         ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip(tr("Memory for the live buffer (filled %.0f MB). When it is full the oldest part is dropped."), ss.bufferBytes / 1e6);
-    flowNext(6 * gUi);
-    castButton(a);
-    ImGui::EndDisabled();
 }
 
 void tvRecordRow(App& a) {
@@ -329,6 +339,15 @@ static void externalPlayerBox(App& a) {
     ImGui::PopTextWrapPos();
 }
 
+void tvPictureKeys(App& a) {
+    Player& pl = a.engine.player();
+    if (pl.selected() < 0) return;
+    gSpaceClaimFrame = ImGui::GetFrameCount();
+    inputmap::scopeActive(inputmap::Scope::Tv);   // Space and R by default (Settings > Keyboard and mouse)
+    if (inputmap::pressed(inputmap::Action::TvPause)) { if (pl.shift().paused) pl.play(); else pl.pause(); }
+    if (inputmap::pressed(inputmap::Action::TvRecord)) { if (pl.recording().active) pl.stopRecording(); else tvRecordStart(a); }
+}
+
 void playerTab(App& a) {
     Player& pl = a.engine.player();
     PlayerStats ps = pl.stats();
@@ -435,6 +454,7 @@ void playerTab(App& a) {
     ImGuiStorage* stor = ImGui::GetStateStorage();
     const ImGuiID ctlKey = ImGui::GetID("##tvctlh");
     const float h = std::max(60.f * gUi, ImGui::GetContentRegionAvail().y - stor->GetFloat(ctlKey, 44.f * gUi));
+    if (!stageActive()) {   // else the picture is above the spectrum, and this tab has its controls
     ImGui::BeginChild("vbox", ImVec2(-1, h), ImGuiChildFlags_Borders);
     if (pl.selected() < 0) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("Pick a service in the list on the right to start playback.")); ImGui::PopTextWrapPos(); }
     else if (!ps.videoNote.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", ps.videoNote.c_str()); ImGui::PopTextWrapPos(); }
@@ -442,31 +462,21 @@ void playerTab(App& a) {
     else a.video.draw(ImGui::GetContentRegionAvail());
     const bool vboxKeys = (ImGui::IsWindowFocused() || ImGui::IsWindowHovered()) && !ImGui::GetIO().WantTextInput;   // Space and R act on the video panel
     ImGui::EndChild();
-    if (vboxKeys && pl.selected() >= 0) {
-        gSpaceClaimFrame = ImGui::GetFrameCount();
-        inputmap::scopeActive(inputmap::Scope::Tv);   // Space and R by default (Settings > Keyboard and mouse)
-        if (inputmap::pressed(inputmap::Action::TvPause)) { if (pl.shift().paused) pl.play(); else pl.pause(); }
-        if (inputmap::pressed(inputmap::Action::TvRecord)) { if (pl.recording().active) pl.stopRecording(); else tvRecordStart(a); }
+    if (vboxKeys) tvPictureKeys(a);
     }
     const float ctlY = ImGui::GetCursorPosY();
     if (ImGui::Button(pl.selected() >= 0 ? tr("Stop##tvplay") : tr("Play##tvplay"))) { if (pl.selected() >= 0) pl.select(-1); else if (a.playReq < 0 && !a.ts.services.empty()) { int sid = a.ts.services[0].id; pl.select(sid); pl.setVolume(a.volume); } }
     flowNext();
     tvPlaybackRow(a);   // transport: Pause, the live bar, Jump to live, the buffer size
     flowBreak();
-    ImGui::Checkbox(tr("Pop out##tvpop"), &a.popOut);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Show the video in a window of its own (double-click it for full screen, Esc to leave)"));
-    flowNext();
-    ImGui::BeginDisabled(!a.popOut);   // only means something for the pop-out window
-    if (ImGui::Checkbox(tr("On top##tvtop"), &a.popTop)) savePrefs(a);
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Keep the pop-out video window above other windows"));
     flowNext();
     if (ImGui::Button(tr("Full screen##tvfull"))) { a.videoOnly = true; if (!glfwGetWindowMonitor(gWindow)) toggleFullscreen(); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Video fills the screen (press F or Esc to leave)"));
-    flowNext();
-    ImGui::Checkbox(tr("Deinterlace##tvdeint"), &a.video.deint);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Removes the comb lines of an interlaced picture (576i, 1080i); a progressive picture is shown as it is"));
-    flowNext();
+    flowBreak();
+    // the settings as rows: a name on the left, its controls beside it, all of them starting at the same place
+    tvRow(tr("Record"));
+    tvRecordRow(a);
+    tvRow(tr("Picture"));
     {   // how the picture fills the window: an old 4:3 programme on a wide screen can be stretched or zoomed (#318)
         static const char* const kFit[] = {"Fit", "Stretch 4:3 to 16:9", "Zoom (crop)", "Fill (stretch)"};
         ImGui::SetNextItemWidth(150.f * gUi);
@@ -477,23 +487,9 @@ void playerTab(App& a) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Picture shape: Fit keeps the shape, Stretch widens a 4:3 picture to 16:9, Zoom fills the window and crops the edges, Fill stretches to the window"));
     }
     flowNext();
-    {   // the preferred language of the guide, the audio and the subtitles (#268)
-        static const struct { const char* code; const char* name; } kLangs[] = {
-            {"", "Broadcaster's order"}, {"fin", "Finnish"}, {"swe", "Swedish"}, {"eng", "English"}, {"deu", "German"}, {"fra", "French"}, {"spa", "Spanish"}, {"ita", "Italian"},
-            {"nld", "Dutch"}, {"por", "Portuguese"}, {"nor", "Norwegian"}, {"dan", "Danish"}, {"isl", "Icelandic"}, {"est", "Estonian"}, {"lav", "Latvian"}, {"lit", "Lithuanian"},
-            {"pol", "Polish"}, {"ces", "Czech"}, {"slk", "Slovak"}, {"hun", "Hungarian"}, {"ron", "Romanian"}, {"bul", "Bulgarian"}, {"ell", "Greek"}, {"tur", "Turkish"},
-            {"hrv", "Croatian"}, {"srp", "Serbian"}, {"slv", "Slovenian"}, {"rus", "Russian"}, {"ukr", "Ukrainian"}, {"ara", "Arabic"}, {"zho", "Chinese"}};
-        const char* cur = "Broadcaster's order";
-        for (auto& l : kLangs) if (epgLanguageKey(l.code) == epgLanguageKey(a.tvLang)) cur = l.name;
-        ImGui::SetNextItemWidth(std::min(150.f * gUi, std::max(70.f * gUi, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("language").x - 12 * gUi)));
-        if (ImGui::BeginCombo(tr("language"), cur)) {
-            for (auto& l : kLangs) if (ImGui::Selectable(l.name, epgLanguageKey(l.code) == epgLanguageKey(a.tvLang))) { a.tvLang = l.code; savePrefs(a); }
-            ImGui::EndCombo();
-        }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("The language to use where a channel offers several:\nprogramme names and descriptions in the guide, the audio track and the subtitles.\nWhere a channel does not have it, what it sends first is used."));
-        flowNext();
-        if (epgPreferredLanguage() != epgLanguageKey(a.tvLang)) epgSetPreferredLanguage(a.tvLang);
-    }
+    ImGui::Checkbox(tr("Deinterlace##tvdeint"), &a.video.deint);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Removes the comb lines of an interlaced picture (576i, 1080i); a progressive picture is shown as it is"));
+    flowBreak();
     auto tracks = pl.audioTracks();
     if (!tracks.empty()) {
         int& cur = a.tvAudioIdx;
@@ -507,10 +503,11 @@ void playerTab(App& a) {
                         if (epgLanguageKey(tracks[i].lang) == epgLanguageKey(a.tvLang)) { if (i != cur) { cur = i; pl.setAudioTrack(i); } break; }
             }
         }
+        tvRow(tr("Audio"));
         std::string lab = tracks[cur].codec + " " + tracks[cur].lang;
         if (tracks[cur].atmos) lab += " Atmos";
-        ImGui::SetNextItemWidth(std::min(170.f * gUi, std::max(70.f * gUi, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("Audio").x - 12 * gUi)));
-        if (ImGui::BeginCombo(tr("Audio##tvaudio"), lab.c_str())) {
+        ImGui::SetNextItemWidth(std::min(240.f * gUi, std::max(70.f * gUi, ImGui::GetContentRegionAvail().x)));
+        if (ImGui::BeginCombo("##tvaudio", lab.c_str())) {
             for (int i = 0; i < (int)tracks.size(); i++) {
                 const std::string fmt = dolbytext::trackFormat(tracks[i]);   // Dolby: "Dolby Atmos (E-AC-3 JOC), 5.1 bed" from the stream's own headers
                 std::string l = (fmt.empty() ? tracks[i].codec : fmt) + " " + tracks[i].lang + (fmt.empty() ? " (" + std::to_string(tracks[i].channels) + " ch)" : std::string());
@@ -518,13 +515,42 @@ void playerTab(App& a) {
             }
             ImGui::EndCombo();
         }
-        flowNext();
     }
-    subsControls(a);
-    tx::captionsControls(a);
+    tvRow(tr("Language"));
+    {   // the preferred language of the guide, the audio and the subtitles (#268)
+        static const struct { const char* code; const char* name; } kLangs[] = {
+            {"", "Broadcaster's order"}, {"fin", "Finnish"}, {"swe", "Swedish"}, {"eng", "English"}, {"deu", "German"}, {"fra", "French"}, {"spa", "Spanish"}, {"ita", "Italian"},
+            {"nld", "Dutch"}, {"por", "Portuguese"}, {"nor", "Norwegian"}, {"dan", "Danish"}, {"isl", "Icelandic"}, {"est", "Estonian"}, {"lav", "Latvian"}, {"lit", "Lithuanian"},
+            {"pol", "Polish"}, {"ces", "Czech"}, {"slk", "Slovak"}, {"hun", "Hungarian"}, {"ron", "Romanian"}, {"bul", "Bulgarian"}, {"ell", "Greek"}, {"tur", "Turkish"},
+            {"hrv", "Croatian"}, {"srp", "Serbian"}, {"slv", "Slovenian"}, {"rus", "Russian"}, {"ukr", "Ukrainian"}, {"ara", "Arabic"}, {"zho", "Chinese"}};
+        const char* cur = "Broadcaster's order";
+        for (auto& l : kLangs) if (epgLanguageKey(l.code) == epgLanguageKey(a.tvLang)) cur = l.name;
+        ImGui::SetNextItemWidth(std::min(240.f * gUi, std::max(70.f * gUi, ImGui::GetContentRegionAvail().x)));
+        if (ImGui::BeginCombo("##tvlang", cur)) {
+            for (auto& l : kLangs) if (ImGui::Selectable(l.name, epgLanguageKey(l.code) == epgLanguageKey(a.tvLang))) { a.tvLang = l.code; savePrefs(a); }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("The language to use where a channel offers several:\nprogramme names and descriptions in the guide, the audio track and the subtitles.\nWhere a channel does not have it, what it sends first is used."));
+        if (epgPreferredLanguage() != epgLanguageKey(a.tvLang)) epgSetPreferredLanguage(a.tvLang);
+    }
+    if (!a.subOpts.empty()) { tvRow(tr("Subtitles")); subsControls(a); flowBreak(); }
+    if (tx::captionsOffered(a)) { tvRow(tr("Captions")); tx::captionsControls(a); flowBreak(); }
+    tvRow(tr("Window"));
+    if (!iptvScreen) { stageSwitch(a); flowNext(); }
+    ImGui::Checkbox(tr("Pop out##tvpop"), &a.popOut);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Show the video in a window of its own (double-click it for full screen, Esc to leave)"));
+    flowNext();
+    ImGui::BeginDisabled(!a.popOut);   // only means something for the pop-out window
+    if (ImGui::Checkbox(tr("On top##tvtop"), &a.popTop)) savePrefs(a);
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Keep the pop-out video window above other windows"));
+    flowNext();
+    ImGui::BeginDisabled(pl.selected() < 0);
+    castButton(a);
+    ImGui::EndDisabled();
     flowBreak();
-    tvRecordRow(a);
-    flowBreak();
+    tvRow(tr("Live buffer"));
+    tvBufferCombo(a);
     tvPlaybackBar(a);
     flowBreak();
     if (pl.selected() >= 0 && !iptvScreen) {   // what is on now, and what comes next
@@ -813,7 +839,7 @@ void rightPanel(App& a) {
     }
     ImGui::Spacing();
     // ---- video preview and outputs
-    {
+    if (!stageActive()) {   // the large picture is in view already
         const float vw = ImGui::GetContentRegionAvail().x;
         const float vh = std::min(vw * 9.f / 16.f, std::max(60.f, ImGui::GetContentRegionAvail().y - 52.f - 2 * ImGui::GetTextLineHeightWithSpacing()));
         ImGui::BeginChild("video", ImVec2(0, vh), ImGuiChildFlags_Borders);
@@ -849,7 +875,7 @@ void rightPanel(App& a) {
 
 void tvTab(App& a) {
     subNav("tv", a.subTv, {"Player", "Guide", "Recordings", "Teletext"});
-    if (a.subTv == 0) { tabsWantRoom(); playerTab(a); }
+    if (a.subTv == 0) { if (!stageActive()) tabsWantRoom(); playerTab(a); }
     else if (a.subTv == 1) guideTab(a);
     else if (a.subTv == 2) tvRecordingsTab(a);
     else teletextTab(a);

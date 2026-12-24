@@ -11,6 +11,8 @@
 #include "typography.h"
 #include "imgui_internal.h"   // RenderArrow for the folding mode groups
 
+void modePickerButtonSized(App& a, const char* id, float w);   // ui/mode_picker.cpp: the mode button, narrower in a small window
+
 namespace ui2 {
 
 struct UiTheme { ImVec4 bg, rail, head, edge, ctlEdge, text, dim, bright, accent, select, frame, button, plotBg, series[8]; };   // palette_data.h

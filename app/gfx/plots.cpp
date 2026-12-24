@@ -958,10 +958,16 @@ static bool dbRangeKeys(App& a) {
 }
 } // namespace
 
-// The vertical Zoom / Max / Min sliders beside the combined spectrum and waterfall.
+// The vertical Zoom / Max / Min sliders beside the combined spectrum and waterfall. Their column is as wide as the widest name, and the
+// sliders fill it: the rest of the width is the plots'.
+static float dbSliderColumn() {
+    float w = 28.f * gUi;
+    for (const char* t : {"Zoom", "Max", "Min"}) w = std::max(w, ImGui::CalcTextSize(tr(t)).x + 2 * gUi);
+    return std::ceil(std::min(w, 52.f * gUi));
+}
 static void dbRangeSliders(App& a, ImVec2 colMin, float colW, float h) {
     if (colW < 28 * gUi || h < 120 * gUi) return;
-    const float sw = std::min(26.f * gUi, colW - 4 * gUi);
+    const float sw = colW - 2 * gUi;   // a hairline between the sliders and the plots
     // a thick grab (12 px at 1x) is easy to see and hit; the hover and drag states step up in brightness
     ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 12.f * gUi);
     ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImGui::GetStyleColorVec4(ImGuiCol_Text));
@@ -974,9 +980,9 @@ static void dbRangeSliders(App& a, ImVec2 colMin, float colW, float h) {
     const ImVec2 keep = ImGui::GetCursorScreenPos();
     auto centerX = [&](const char* t) {
         const float tw = ImGui::CalcTextSize(t).x;
-        return colMin.x + std::max(2 * gUi, (colW - tw) * 0.5f);
+        return colMin.x + std::max(gUi, (colW - tw) * 0.5f + 0.5f * gUi);
     };
-    auto sliderX = [&] { return colMin.x + (colW - sw) * 0.5f; };
+    auto sliderX = [&] { return colMin.x + colW - sw; };
     float y = colMin.y;
     bool save = false;
 
@@ -2516,7 +2522,7 @@ void spectrumWaterfall(App& a, float& frac, bool drag) {
     panoramaStrip(a);   // #658: only when the panorama is on
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float sliderCol = std::min(52.f * gUi, std::max(0.f, avail.x - 60.f));   // Zoom / Max / Min beside the plots
+    const float sliderCol = std::min(dbSliderColumn(), std::max(0.f, avail.x - 60.f));   // Zoom / Max / Min beside the plots
     const float w = std::max(60.f, avail.x - sliderCol), h = avail.y;
     const float stripH = bandPlanStripHeight();
     const float hs = plotsplit::spectrumHeight(h, frac, stripH);   // gfx/plot_split.h: the waterfall stays inside a short panel

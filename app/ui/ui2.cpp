@@ -6,6 +6,8 @@
 // body; the rows are in ui2_shell.cpp, the small widgets in ui2_widgets.cpp, the colours in palette_data.h and ui2_theme.cpp.
 #include "ui2_internal.h"
 #include "input_map.h"
+#include "stage_logic.h"
+#include "kit/kit.h"
 #include "../general/general_panels.h"
 #include "../canvas/canvas.h"
 #include "../state/receivers.h"
@@ -16,15 +18,67 @@ float gContentOverflow = 0;   // how far the receiver body could scroll in the l
 static int gRoomAsked = -10;   // the frame in which a tab last asked for height
 void tabsWantRoom() { gRoomAsked = ImGui::GetFrameCount(); }
 bool tabsWantedRoom() { return ImGui::GetFrameCount() - gRoomAsked <= 1; }
+static int gStageFrame = -10;  // the frame in which the picture was last above the spectrum
+bool stageActive() { return ImGui::GetFrameCount() == gStageFrame; }
+void stageSwitch(App& a) {
+    if (ImGui::Checkbox(tr("Picture above the spectrum##stage"), &a.stageOn)) savePrefs(a);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Show the received picture large in the middle, with the spectrum and waterfall under it. Off: the picture is in this tab."));
+}
 
 namespace ui2 {
 
-// The spectrum and waterfall at full height in the middle; on the right one column with the mode's data, its tabs and its list (stations,
+// ---- the stage: the received picture above the spectrum and waterfall, large and with both in view (stage_logic.h)
+enum class StageKind { None, Video, Analog };
+static StageKind stageKind(App& a) {
+    if (!a.stageOn || a.popOut || a.videoOnly) return StageKind::None;
+    if (a.rx.standard == 9 || a.rx.standard == 102) return a.engine.running() && analogHasPicture(a) ? StageKind::Analog : StageKind::None;
+    const ModeUi* mu = modeUi(a.family);
+    if (a.family == 209 || a.fmMode || (mu && !mu->stream) || !a.video.has()) return StageKind::None;   // Internet TV has a screen of its own
+    const Player& pl = a.engine.player();
+    if (pl.selected() < 0 && !(a.dabMode && a.engine.running())) return StageKind::None;                // the texture outlives the programme it came from
+    return pl.stats().hasVideo ? StageKind::Video : StageKind::None;
+}
+
+static void stagePicture(App& a, StageKind kind, float h) {
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 1));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::BeginChild("##stage", ImVec2(0, h), 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+    const ImVec2 at = ImGui::GetCursorPos(), box = ImGui::GetContentRegionAvail();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    static ImDrawListSplitter layers;   // the two buttons take the mouse before the picture under them, and are drawn over it
+    layers.Split(dl, 2);
+    bool overButtons = false;
+    if (ImGui::IsWindowHovered()) {
+        layers.SetCurrentChannel(dl, 1);
+        const float b = std::floor(kit::px(kit::tokens().controlH)), m = std::floor(6 * gUi);
+        const ImVec2 p(at.x + box.x - 2 * b - m, at.y + m), o = ImGui::GetWindowPos();
+        dl->AddRectFilled(ImVec2(o.x + p.x - 2 * gUi, o.y + p.y - 2 * gUi), ImVec2(o.x + p.x + 2 * b + 2 * gUi, o.y + p.y + b + 2 * gUi), IM_COL32(18, 19, 21, 215));
+        ImGui::SetCursorPos(p);
+        if (kit::iconButton("##stagefull", Ic::Fullscreen, tr("Full screen (Esc to leave)"), false)) { a.videoOnly = true; if (!glfwGetWindowMonitor(gWindow)) toggleFullscreen(); }
+        overButtons |= ImGui::IsItemHovered();
+        ImGui::SetCursorPos(ImVec2(p.x + b, p.y));
+        if (kit::iconButton("##stageoff", Ic::Right, tr("Move the picture into the tab on the right"), false)) { a.stageOn = false; savePrefs(a); }
+        overButtons |= ImGui::IsItemHovered();
+        ImGui::SetCursorPos(at);
+    }
+    layers.SetCurrentChannel(dl, 0);
+    if (kind == StageKind::Video) {
+        a.video.draw(box);
+        if (ImGui::IsWindowHovered() && !overButtons && ImGui::IsMouseDoubleClicked(0)) { a.videoOnly = true; if (!glfwGetWindowMonitor(gWindow)) toggleFullscreen(); }
+        if (!a.dabMode && ImGui::IsWindowHovered() && !ImGui::GetIO().WantTextInput) tvPictureKeys(a);
+    } else analogStage(a, box);   // it has its own double click
+    layers.Merge(dl);
+    ImGui::EndChild();
+}
+
+// The spectrum and waterfall at full height in the middle, under the received picture when there is one; on the right one column with the mode's data, its tabs and its list (stations,
 // aircraft, messages). Both dividers can be dragged, a double click puts them back.
 static void receiverBody(App& a, float availH) {
     const float gap = std::max(1.f, std::floor(4 * gUi));
     const float W = ImGui::GetContentRegionAvail().x;
-    float colW = std::floor(std::min(W * 0.46f, std::max(372.f * gUi, W * 0.34f)));
+    float colW = std::floor(std::min(W * 0.46f, std::max(430.f * gUi, W * 0.36f)));   // 430: the tabs of the TV and DAB modes and their tables, without cut names
     if (a.splitRight > 0) colW = std::floor(clampPx(a.splitRight * gUi, 300 * gUi, W - gap - 420 * gUi));
     if (inputmap::pressed(inputmap::Action::UnifiedColumn)) uniSpecFold(a, !uniSpecFolded(a));   // F6 by default
     const float foldBtn = std::floor(kit::px(kit::tokens().controlH + 2));
@@ -37,6 +91,13 @@ static void receiverBody(App& a, float availH) {
         ImGui::BeginChild("##main2", ImVec2(W - colW - gap, availH), 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         tgRect(a, TgMain);
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+        if (const StageKind kind = stageKind(a); kind != StageKind::None && stage::fits(availH, gap, gUi)) {
+            gStageFrame = ImGui::GetFrameCount();
+            const float sw = ImGui::GetContentRegionAvail().x;
+            const float sh = stage::height(sw, availH, gap, kind == StageKind::Video ? a.video.aspect() : analogAspect(a), a.splitStage, gUi);
+            stagePicture(a, kind, sh);
+            splitter("##splitStage", false, gap, sw, a.splitStage, sh, stage::kMinPicture * gUi, availH - gap - stage::kMinPlots * gUi, 1, a);
+        }
         const ImVec2 at = ImGui::GetCursorPos();
         plotInfoLine(a, foldBtn);
         const ImVec2 under = ImGui::GetCursorPos();
