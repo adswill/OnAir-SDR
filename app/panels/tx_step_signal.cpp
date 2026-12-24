@@ -144,6 +144,30 @@ void stepSignal(App& a, TxUi& s, bool running, float listH) {
                 shown++;
                 break;
             }
+            // RF painting: a signal of its own, looked at with the General receiver; listed with the amateur pictures, where SSTV is
+            bool paintHere = false;
+            for (const auto& m : allModes())
+                if (m.group == g && txModeForList(m.family, m.subId, s.dvbVariant) == txModeById("sstv")) { paintHere = true; break; }
+            for (const auto& m : allModes()) {
+                const TxModeSpec* t = txModeById("paint");
+                if (!t || !paintHere || (m.subId && *m.subId) || txModeForList(m.family, m.subId, s.dvbVariant) != txModeById("general")) continue;
+                ModeDef paint = m;
+                paint.name = N_("RF painting"); paint.subId = "paint";
+                paint.blurb = N_("A picture or a text on the receiver's waterfall, through an SSB transmitter or a radio that takes samples");
+                paint.tip = paint.blurb; paint.sub = "waterfall picture, spectrum painting, greeting, text, image"; paint.keys = nullptr;
+                if (!matches(paint, *t, s.search)) break;
+                if (!head) {
+                    head = true;
+                    ImGui::Spacing();
+                    const ImVec2 hp = ImGui::GetCursorScreenPos();
+                    ImGui::GetWindowDrawList()->AddRectFilled(hp, ImVec2(hp.x + 3 * gUi, hp.y + ImGui::GetTextLineHeight()), kGroupCols[g]);
+                    ImGui::SetCursorScreenPos(ImVec2(hp.x + 8 * gUi, hp.y));
+                    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kGroupCols[g]), "%s", groupLabel(g));
+                }
+                if (signalRow(paint, *t, cur == t, kGroupCols[g])) txSelectMode(a, paint.family, paint.subId);
+                shown++;
+                break;
+            }
         }
         if (!shown) ImGui::TextDisabled("%s", tr("Nothing matches this search."));
     }

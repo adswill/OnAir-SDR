@@ -141,6 +141,11 @@ void paramsEnter(TxUi& s, const TxModeSpec& m) {
     s.pvMode = s.modeId;
 }
 
+void paramsSet(TxUi& s, const std::vector<std::pair<const char*, double>>& values) {
+    for (const auto& kv : values) s.pv[kv.first] = kv.second;
+    plat::basePrefs().setS(lastKey(s).c_str(), pack(s));
+}
+
 // the values into the request: every number row of the table (by its field, its setter or opt[key]); then every request field no row of this mode
 // writes is cleared, so nothing typed for another mode reaches this one's generator
 void paramsApply(const TxUi& s, TxRequest& r) {

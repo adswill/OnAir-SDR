@@ -16734,3 +16734,107 @@ Leave blank to match any. A call that carries a key ID uses only the keys with t
 AMBE+2 plug-in. Encrypted calls are shown as ENC and decoded only with your own key.	AMBE+2 插件。加密通话显示为 ENC，只有使用您自己的密钥才能解码。
 AMBE+2 through the mbelib you installed. Encrypted calls are decoded only with your own key.	使用您安装的 mbelib 解码 AMBE+2。加密通话只有使用您自己的密钥才能解码。
 The sound carrier is outside the capture: choose a higher sample rate.	声音载波在采集范围之外：请选择更高的采样率。
+RF painting	射频绘图
+A picture or a text on the receiver's waterfall, through an SSB transmitter or a radio that takes samples	通过 SSB 发射机或接受采样的电台，在接收机的瀑布图上显示图片或文字
+Made for	适用于
+The transmitter the picture is for. It need not be connected: the picture can be saved as a file and sent from another computer.	图片所针对的发射机。它不必已连接：图片可以保存为文件，从另一台电脑发送。
+Rows of the picture	图片行数
+Each row is sent for the row time: the rows times that time is how long the picture takes.	每一行按行时间发送：行数乘以该时间就是图片所需的时长。
+Audio for the transmitter's microphone input, upper sideband: %s to %s.	用于发射机话筒输入的音频，上边带：%s 至 %s。
+Samples for the radio, up to %s beside the tuned frequency (at %s samples a second).	供电台使用的采样，位于调谐频率旁最多 %s（每秒 %s 个采样）。
+The picture's edges are outside what this transmitter takes.	图片的边缘超出了该发射机可接受的范围。
+The left edge is at the tuned frequency: the radio's own carrier will draw a line there.	左边缘位于调谐频率上：电台自身的载波会在那里画出一条线。
+%d x %d points, %.1f s, %s wide, %s a row	%d x %d 点，%.1f 秒，宽 %s，每行 %s
+Mean power %.1f dB under the peaks: a transmitter set to 10 W sends about %.1f W of it.	平均功率比峰值低 %.1f dB：设为 10 W 的发射机约发出其中的 %.1f W。
+Save the signal as a file...	将信号保存为文件...
+One picture as a sound file for an SSB transmitter, or as samples for a radio, to be sent from another program or computer. No radio is needed for this.	一幅图片保存为供 SSB 发射机使用的声音文件，或供电台使用的采样，可由另一个程序或电脑发送。此操作不需要电台。
+Saved: %s	已保存：%s
+Rectangle	矩形
+Ellipse	椭圆
+Triangle	三角形
+Star	星形
+Heart	心形
+Snowflake	雪花
+Fir tree	冷杉树
+Fireworks	烟花
+Shape	形状
+Filled	填充
+Line width	线宽
+Add shape	添加形状
+Happy New Year	新年快乐
+Merry Christmas	圣诞快乐
+CQ card	CQ 卡片
+73	73
+Empty	空白
+Open project...	打开项目...
+Save project...	保存项目...
+Could not open the project: 	无法打开项目：
+Project opened.	项目已打开。
+Could not write the project file.	无法写入项目文件。
+The transmitter chosen is %s: the picture is made for another kind.	所选发射机是 %s：图片是为另一种类型制作的。
+Use the chosen transmitter	使用所选发射机
+Sets the picture's edges, the row time and the level to what the chosen transmitter takes.	将图片的边缘、行时间和电平设置为所选发射机可接受的值。
+the sound card	声卡
+At this level the transmitter's ALC will most likely work and draw a haze three times as wide as the picture. Lower the level until the ALC meter stays still.	在此电平下，发射机的 ALC 很可能会动作，并画出三倍于图片宽度的雾状杂散。请降低电平，直到 ALC 表不再摆动。
+While it is sent, mute any receiver whose sound this computer plays: its audio must not come back into the transmitter.	发送期间，请将本电脑播放其声音的接收机静音：它的音频不得回到发射机。
+Click an item to change it. Drag moves it, a corner resizes it, the arrow keys nudge it.	点击一个项目即可修改。拖动可移动，拖角可缩放，方向键可微调。
+Opacity	不透明度
+Outline brightness	轮廓亮度
+Outline width	轮廓宽度
+Vertical	竖排
+Other file...	其他文件...
+Turn	旋转
+Negative	负片
+Placing	放置方式
+Border brightness	边框亮度
+Centre across	水平居中
+Centre down	垂直居中
+Fit the width	适应宽度
+Whole canvas	整个画布
+Locked: the mouse does not pick it	已锁定：鼠标无法选中
+A ready-made picture replaces this one (Undo brings it back).	现成图片将替换当前图片（撤销可恢复）。
+The picture's edges, from the tuned frequency.	图片的边缘，相对于调谐频率。
+%d rows, %.1f s	%d 行，%.1f 秒
+The signal's strength below full scale.	信号强度，低于满刻度的量。
+%d times	%d 次
+How many times the picture is sent, and the silence between two pictures.	图片发送的次数，以及两幅图片之间的静默。
+Settings that are seldom changed.	很少更改的设置。
+Project...	项目...
+The picture with the kind of transmitter and the settings, as one file to open again or to give to someone.	图片连同发射机类型和设置保存为一个文件，可再次打开或交给他人。
+Left edge (kHz)	左边缘 (kHz)
+Where the picture starts, above the tuned frequency. Through an SSB transmitter this is the audio frequency.	图片的起始位置，高于调谐频率。通过 SSB 发射机时即为音频频率。
+Right edge (kHz)	右边缘 (kHz)
+Where the picture ends, above the tuned frequency.	图片的结束位置，高于调谐频率。
+Ctrl and a click on a slider: type the value.	按住 Ctrl 点击滑块：直接输入数值。
+Row time (ms)	行时间 (ms)
+How long each row of the picture is sent. The width times this time is how many columns a receiver can tell apart.	图片每一行发送的时长。宽度乘以该时间即为接收机能分辨的列数。
+Level (dB)	电平 (dB)
+Through an SSB transmitter: lower it until the ALC meter does not move at all, or the picture gets a haze three times its width.	通过 SSB 发射机时：降低到 ALC 表完全不动，否则图片会出现三倍宽的雾影。
+Pause (s)	暂停 (秒)
+Silence between two pictures.	两幅图片之间的静默。
+First row	首行
+Bottom row first	先发底行
+Top row first	先发顶行
+A waterfall with its newest line at the top shows the picture upright when the bottom row is sent first.	最新行在顶部的瀑布图，在先发送底行时图片显示为正向。
+Black and white	黑白
+Black and white sends every point at full strength or not at all, which reads on a waterfall of any scale.	黑白模式下每个点要么全强度发送要么不发送，在任何刻度的瀑布图上都能看清。
+Carrier phases	载波相位
+Random	随机
+How the carriers of a row are set against one another. Random is the usual choice.	一行中各载波之间的相位关系。通常选择随机。
+Mirrored	镜像
+Left and right swapped: for a receiver on the lower sideband.	左右对调：用于下边带接收机。
+The strength of a point is its brightness to this power: above 1 the dark shades get darker.	点的强度为其亮度的该次幂：大于 1 时暗部更暗。
+Puts in a word that is filled in when the picture is drawn: your callsign, the date, the time...	插入一个在绘制图片时自动填入的词：你的呼号、日期、时间……
+The other station	对方电台
+Time, UTC	时间，UTC
+The other station's callsign: {call} in a text.	对方电台的呼号：文本中的 {call}。
+New empty picture	新建空白图片
+Save the picture as PNG...	将图片另存为 PNG...
+Kept pictures	已保存的图片
+Keeps this picture under the name, to take it again later. The same name replaces the picture kept before.	按此名称保存当前图片，以便日后再次取用。同名将替换之前保存的图片。
+Back to this transmitter's usual settings	恢复此发射机的常用设置
+Project file (picture and settings)	项目文件（图片和设置）
+Fit all to the canvas	全部适应画布
+Makes everything larger or smaller together until it fills the canvas, and puts it in the middle.	将所有内容一起放大或缩小直至填满画布，并居中放置。
+Signal report	信号报告
+To station	致

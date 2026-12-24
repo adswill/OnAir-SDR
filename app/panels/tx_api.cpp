@@ -127,6 +127,7 @@ void drawWhatToSend(App& a) {
     if (!c.mode) { ImGui::TextDisabled("%s", tr("Choose a signal first.")); return; }
     TxUi& s = ui();
     ImGui::BeginDisabled(s.session.running());
+    paintSetRadio(c.radio);
     payloadPanel(s, *c.mode, s.session.running());
     ImGui::EndDisabled();
 }

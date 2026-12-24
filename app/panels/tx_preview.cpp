@@ -53,6 +53,16 @@ PreviewData make(TxRequest r, const TxModeSpec* mode, double rate) {
         const size_t n = (size_t)std::max(8192.0, std::min(262144.0, rate * 0.25));
         d.iq.resize(n);
         g->generate(d.iq.data(), n);
+        if (r.modeId == "paint") {   // a picture's first rows may well be black: the strongest stretch of the first minute is shown instead
+            auto power = [](const std::vector<cf32>& v) { double p = 0; for (const cf32& x : v) p += std::norm(x); return p; };
+            std::vector<cf32> b(n);
+            double best = power(d.iq);
+            for (double t = n / rate; t < 60 && !g->finished(); t += n / rate) {
+                g->generate(b.data(), n);
+                const double p = power(b);
+                if (p > best) { best = p; d.iq.swap(b); }
+            }
+        }
         txOutputStage(r, d.iq.data(), n, 1u << 30, rate);   // the preview shows the trim and the mirrored spectrum (not the fade-in)
         size_t lim = 0;
         txSoftLimit(d.iq.data(), n, &lim);   // the preview shows what the radio would get: after the limiter
