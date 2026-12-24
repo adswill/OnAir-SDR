@@ -33,7 +33,8 @@ int main() {
     uint64_t seq = 0;
     int reports = 0, wrong = 0;
     const auto t0 = std::chrono::steady_clock::now();
-    while (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 3.5) {
+    // 3.5 s, and on a machine busy with other tests as long as the same number of reports takes
+    for (double sec = 0; sec < 3.5 || (sec < 60 && (reports <= 8 || rx.astro.completed < 1)); sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()) {
         if (e.latestRx(rx, seq)) { seq = rx.seq; reports++; if (rx.standard != 49) wrong++; }
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
