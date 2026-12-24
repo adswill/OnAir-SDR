@@ -12,3 +12,4 @@
 - TETRAPOL: the sound no longer breaks up when a call carries signalling between the speech, and no longer jumps to full loudness after a pause.
 - Every mode: the sound comes back at the same level after a pause.
 - The mouse wheel changes number boxes without a fixed range by a sensible step.
+- **LMS6 weather balloons (1680 MHz)**: their position is shown now. It was read on the wrong scale and thrown away.
