@@ -16,3 +16,4 @@
 - **TETRA direct mode**: a call is heard from its first set-up message. Speech used to stay silent until the set-up came a second time.
 - Gain warnings under the gain slider wrap onto a line of their own instead of being cut off. Thanks perseus68.
 - TETRA: the SNR of a very weak carrier reads 0, not a negative figure.
+- **JT4 D, E, F and G** use the tone spacing of WSJT-X now. They were a little too narrow, so contacts with WSJT-X stations in these sub-modes did not work. A, B and C were right.

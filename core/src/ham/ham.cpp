@@ -269,7 +269,7 @@ double hamModeBwHz(int mode, int sub) {
     case 3: return 6;
     case 4: return sub == 1 ? 360 : sub == 2 ? 720 : 180;   // JT65 A 177.6 Hz, B 355, C 710 (tone spacing 2.7 Hz x 1/2/4, 65 tones + sync)
     case 5: return 16;
-    case 10: { static const double a[] = {18, 36, 72, 144, 288, 576, 1152}; return a[sub < 0 ? 0 : sub > 6 ? 6 : sub]; }   // 4 tones, spacing 4.375 Hz x 1 .. 64
+    case 10: { static const double a[] = {17.5, 30.6, 56.9, 122.5, 240.6, 476.9, 949.4}; return a[sub < 0 ? 0 : sub > 6 ? 6 : sub]; }   // the widths of the WSJT-X User Guide
     case 6: return 110.0 * (1 << (sub < 0 ? 0 : sub > 4 ? 4 : sub));   // Q65-60: 65 tones of 1.67 Hz x 1 .. 16 (A .. E)
     case 7: return 50;     // FST4-60: 4-GFSK, about 13 Hz; 50 Hz leaves room for the shorter periods
     case 8: return 2400;   // MSK144: 2000 Bd MSK

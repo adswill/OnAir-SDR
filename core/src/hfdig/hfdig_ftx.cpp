@@ -62,7 +62,7 @@ Spec specCfg(int mode, int sub, double period) {
     Spec s = spec(mode);
     switch (mode) {
     case kJt65: s.spacing *= (double)(1 << std::max(0, std::min(2, sub))); break;
-    case kJt4: s.spacing *= (double)(1 << std::max(0, std::min(6, sub))); break;
+    case kJt4: s.spacing *= wsjt::jt4Multiple(sub); break;
     case kQ65: {
         static const double per[5] = {15, 30, 60, 120, 300};
         static const int nsps[5] = {1800, 3600, 7200, 16000, 41472};

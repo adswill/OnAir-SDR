@@ -1,5 +1,5 @@
 // JT4 (sub-modes A .. G) of the HF digital receiver: the EME / weak-signal mode of K1JT. 206 symbols of 2520 / 11025 s (4.375 baud, 47.1 s), 4-FSK:
-// tone = sync bit + 2 * data bit, the tones spaced by 4.375 Hz * 2^k (A: 4.375 Hz .. G: 280 Hz). The message is the 72 bits of JT65 / JT9
+// tone = sync bit + 2 * data bit, the tones spaced by 4.375 Hz x 1, 2, 4, 9, 18, 36, 72 (A: 4.375 Hz .. G: 315 Hz). The message is the 72 bits of JT65 / JT9
 // (hfdig_wsjt.cpp) + 31 tail bits, the K = 32 rate 1/2 convolutional code of JT9 (206 bits), bit-reversal interleaving, decoded by Fano sequential
 // decoding of soft bits. Decoder: a spectrogram with one symbol per FFT (the tone spacing is a whole number of bins), a search over frequency and time
 // for the parity pattern of the sync vector, a fine fit, soft bits from the two tones of the sync bit, Fano. Clean-room from the public description
@@ -51,7 +51,6 @@ const std::vector<int>& interleaveTable() {   // j0[i]: the position of coded bi
     return j0;
 }
 
-inline int mult(int sub) { return 1 << std::max(0, std::min(6, sub)); }
 
 } // namespace
 
@@ -71,7 +70,7 @@ std::vector<int> jt4Tones(const std::string& msg) {
 
 void addJt4(const std::vector<int>& tones, int sub, double f0, double amp, double rate, double start, std::vector<float>& out) {
     std::vector<double> fr(tones.size());
-    for (size_t i = 0; i < tones.size(); i++) fr[i] = f0 + tones[i] * kBaud * mult(sub);
+    for (size_t i = 0; i < tones.size(); i++) fr[i] = f0 + tones[i] * kBaud * jt4Multiple(sub);
     addFsk(fr, kSym, amp, rate, start, out);
 }
 
@@ -79,7 +78,7 @@ namespace {
 
 class Jt4 {
 public:
-    explicit Jt4(const Slot& s) : s_(s), m_(mult(s.sub)) {}
+    explicit Jt4(const Slot& s) : s_(s), m_(jt4Multiple(s.sub)) {}
 
     std::vector<FtxDecode> run() {
         std::vector<FtxDecode> res;

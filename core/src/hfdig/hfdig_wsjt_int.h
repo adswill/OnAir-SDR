@@ -112,6 +112,8 @@ void convEncode32(const uint8_t* data, int nbits, uint8_t* coded);             /
 bool fano32(const float* llr, int nbits, uint8_t* data, long maxCycles);      // llr > 0 means 1, 2 * (nbits + 31) values
 
 // ---------------------------------------------------------------- JT4 (hfdig_jt4.cpp)
+// The tone spacing of JT4 A .. G in units of 4.375 Hz (WSJT-X User Guide, table of the slow sub-modes): from D on it is not a power of two
+inline int jt4Multiple(int sub) { constexpr int m[7] = {1, 2, 4, 9, 18, 36, 72}; return m[sub < 0 ? 0 : sub > 6 ? 6 : sub]; }
 std::vector<int> jt4Tones(const std::string& msg);                             // 206 tones 0 .. 3 (tone = sync bit + 2 data bit); empty when unsendable
 std::vector<FtxDecode> decodeJt4(const Slot& s);                               // s.sub: 0 A .. 6 G
 void addJt4(const std::vector<int>& tones, int sub, double f0, double amp, double rate, double start, std::vector<float>& out);

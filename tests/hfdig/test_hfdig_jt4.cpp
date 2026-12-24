@@ -34,6 +34,27 @@ int main() {
         const auto d = decode(audio(M, {{"K1ABC W9XYZ -12", 900.0 + 13.3 * sub, -16, -0.8 + 0.3 * sub}}, 1, f, 40 + sub), M, f);
         CHECK(find(d, "K1ABC W9XYZ -12"), "JT4%c at -16 dB: not decoded", 'A' + sub);
     }
+    {   // the spacing of the sub-modes against the table of the WSJT-X User Guide, not against our own: what we send, and a station made here
+        const double guide[7] = {4.375, 8.75, 17.5, 39.375, 78.75, 157.5, 315.0};
+        for (int sub = 0; sub < 7; sub++) {
+            for (int tone : {0, 3}) {
+                std::vector<float> a((size_t)(60 * 8000), 0.f);
+                addJt4(std::vector<int>(206, tone), sub, 800, 0.5, 8000.0, 1.0, a);
+                int up = 0;
+                for (size_t i = 5 * 8000; i < 45 * 8000; i++) up += a[i - 1] < 0 && a[i] >= 0;
+                CHECK(std::fabs(up / 40.0 - 800 - tone * guide[sub]) < 0.1, "JT4%c sends tone %d at %.2f Hz, the guide says %.2f", 'A' + sub, tone, up / 40.0, 800 + tone * guide[sub]);
+            }
+            const auto tones = jt4Tones("CQ DL7ACA JO40");
+            std::vector<float> a((size_t)(60 * 8000), 0.f);
+            double ph = 0;
+            for (size_t i = 0; i < (size_t)(47.0 * 8000); i++) {
+                ph += 2 * M_PI * (900 + guide[sub] * tones[std::min<size_t>(205, (size_t)((double)i / 8000 * 11025 / 2520))]) / 8000;
+                a[8000 + i] = (float)(0.1 * std::sin(ph));
+            }
+            Imp f; f.sub = sub;
+            CHECK(find(decode(a, M, f), "CQ DL7ACA JO40"), "JT4%c with the guide's spacing: not decoded", 'A' + sub);
+        }
+    }
     {   // a weak one
         Imp f;
         int ok = 0;
