@@ -9,6 +9,7 @@
 #include "../app.h"
 #include "../i18n/i18n.h"
 #include "../platform/platform.h"
+#include "dect2/common/incognito.h"
 #include "../platform/clipimg.h"
 #include "tx_state.h"
 #include "dect2/tx/tx_paint_editor.h"
@@ -84,7 +85,7 @@ std::string readAll(const std::string& p) {
     return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
 }
 bool writeAll(const std::string& p, const std::string& d) {
-    std::ofstream f(p, std::ios::binary);
+    dect2::SaveStream f(p, std::ios::binary);   // (in incognito the data folder is the throwaway one)
     f.write(d.data(), (std::streamsize)d.size());
     return (bool)f;
 }
@@ -454,6 +455,7 @@ void itemSettings(PaintEd& e, int W, int H) {
         if (c) e.dirty = true;
         return;
     }
+    ImGui::PushID(it->kind);   // the same labels (Rotation, Opacity ...) under each kind of item are different widgets
     if (it->kind == pe::Item::Text) {
         char buf[512];
         snprintf(buf, sizeof buf, "%s", it->text.c_str());
@@ -554,6 +556,7 @@ void itemSettings(PaintEd& e, int W, int H) {
         ImGui::SetNextItemWidth(w1);
         c |= ImGui::SliderInt(tr("Height"), &it->h, 2, 2 * H);
     }
+    ImGui::PopID();
     if (ImGui::SmallButton(tr("Centre across"))) { int w = 0, h = 0; e.painter.measure(*it, w, h); it->x = (W - w) / 2; c = true; }
     nextField(ImGui::GetStyle().ItemSpacing.x, ImGui::CalcTextSize(tr("Centre down")).x + ImGui::GetStyle().FramePadding.x * 2, nullptr);
     if (ImGui::SmallButton(tr("Centre down"))) { int w = 0, h = 0; e.painter.measure(*it, w, h); it->y = (H - h) / 2; c = true; }
@@ -874,7 +877,7 @@ void paintEditorPictures() {
     }
     if (drop >= 0) {
         std::error_code ec;
-        std::filesystem::remove(std::filesystem::u8path(keptDir() + "/" + e.names[(size_t)drop] + ".json"), ec);
+        dect2::saveRemove(std::filesystem::u8path(keptDir() + "/" + e.names[(size_t)drop] + ".json"), ec);
         readNames(e);
     }
     if (e.names.empty()) ImGui::TextDisabled("%s", tr("(empty)"));

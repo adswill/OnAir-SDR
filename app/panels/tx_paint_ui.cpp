@@ -11,6 +11,7 @@
 #include "../i18n/i18n.h"
 #include "../platform/platform.h"
 #include "tx_state.h"
+#include "dect2/common/incognito.h"
 #include "dect2/tx/tx_paint.h"
 #include "dect2/automation/json_mini.h"
 #include <fstream>
@@ -85,7 +86,7 @@ bool saveProject(const TxUi& s, const PaintUi& u, const std::string& path) {
     for (size_t i = 0; i < sizeof kProjKeys / sizeof *kProjKeys; i++) o.set(kProjKeys[i], J::Value::number(pv(s, kProjKeys[i], kProjDefs[i])));
     r.set("settings", o);
     r.set("picture", J::Value::string(paintEditorJson()));
-    std::ofstream f(path, std::ios::binary);
+    dect2::SaveStream f(path, std::ios::binary);
     f << J::dump(r, true);
     return (bool)f;
 }
