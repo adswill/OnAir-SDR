@@ -133,9 +133,15 @@ void buildPreview(const std::vector<dect2::DsmccFile>& all, const dect2::DsmccFi
 ImU32 col(uint32_t rgba) { return IM_COL32(rgba >> 24, (rgba >> 16) & 255, (rgba >> 8) & 255, rgba & 255); }
 
 // returns true and the scene coordinates when the user clicked inside the drawing
-bool drawScene(const dect2::MhegRender& r, const std::vector<std::unique_ptr<gfx::Image>>& opImg, int* cx = nullptr, int* cy = nullptr) {
-    const float avail = ImGui::GetContentRegionAvail().x;
-    const float sc = std::max(0.2f, std::min(1.5f, avail / (float)r.width));
+bool drawScene(const dect2::MhegRender& r, const std::vector<std::unique_ptr<gfx::Image>>& opImg,
+               const std::vector<std::pair<int, int>>* opSize = nullptr, int* cx = nullptr, int* cy = nullptr, bool fitHeight = false) {
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    float sc = std::min(fitHeight ? 1.0f : 1.5f, avail.x / (float)r.width);
+    if (fitHeight) {
+        const float availY = avail.y - 44.f * gUi;
+        if (availY > 120.f) sc = std::min(sc, availY / (float)r.height);
+    }
+    sc = std::max(0.2f, sc);
     const ImVec2 o = ImGui::GetCursorScreenPos();
     ImGui::Dummy(ImVec2(r.width * sc, r.height * sc));
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -144,18 +150,27 @@ bool drawScene(const dect2::MhegRender& r, const std::vector<std::unique_ptr<gfx
     ImFont* font = ImGui::GetFont();
     for (size_t i = 0; i < r.ops.size(); i++) {
         const auto& op = r.ops[i];
+        if (op.w <= 0 || op.h <= 0) continue;   // 0x0 objects are hidden data buffers (e.g. stock tables read by GetTextData)
         const ImVec2 a(o.x + op.x * sc, o.y + op.y * sc), b(o.x + (op.x + op.w) * sc, o.y + (op.y + op.h) * sc);
         if (op.kind == dect2::MhegDrawOp::Rectangle) {
             if ((op.fill & 255) && op.fill) dl->AddRectFilled(a, b, col(op.fill));
             if ((op.line & 255) && op.lineWidth > 0) dl->AddRect(a, b, col(op.line), 0, 0, std::max(1.f, op.lineWidth * sc));
         } else if (op.kind == dect2::MhegDrawOp::Bitmap) {
-            if (i < opImg.size() && opImg[i]) dl->AddImage(opImg[i]->texture(), a, b);
-            else { dl->AddRect(a, b, IM_COL32(200, 120, 60, 255)); dl->AddText(ImVec2(a.x + 3, a.y + 2), IM_COL32(200, 120, 60, 255), op.missing ? "bitmap not received" : "bitmap"); }
+            if (i < opImg.size() && opImg[i]) {
+                // ISO/IEC 13522-5: unscaled bitmaps render at intrinsic pixel dimensions anchored at Position, clipped to BoxSize
+                ImVec2 db = b;
+                if (opSize && i < opSize->size() && (*opSize)[i].first > 0 && (*opSize)[i].second > 0)
+                    db = ImVec2(a.x + (*opSize)[i].first * sc, a.y + (*opSize)[i].second * sc);
+                dl->PushClipRect(a, b, true);
+                dl->AddImage(opImg[i]->texture(), a, db);
+                dl->PopClipRect();
+            } else { dl->AddRect(a, b, IM_COL32(200, 120, 60, 255)); dl->AddText(ImVec2(a.x + 3, a.y + 2), IM_COL32(200, 120, 60, 255), op.missing ? "bitmap not received" : "bitmap"); }
         } else {
+            dl->PushClipRect(a, b, true);
             if (op.background & 255) dl->AddRectFilled(a, b, col(op.background));
             const float fs = std::max(8.f, (op.fontSize > 0 ? (float)op.fontSize : 24.f) * sc);
             const float wrapW = op.wrap ? (b.x - a.x) : 0.f;
-            if (op.missing) { dl->AddText(font, fs, a, IM_COL32(200, 120, 60, 255), "text not received"); continue; }
+            if (op.missing) { dl->AddText(font, fs, a, IM_COL32(200, 120, 60, 255), "text not received"); dl->PopClipRect(); continue; }
             // lines: the text is split at line breaks; with wrapping a line is wrapped to the box
             std::vector<std::string> lines;
             size_t s = 0;
@@ -171,6 +186,7 @@ bool drawScene(const dect2::MhegRender& r, const std::vector<std::unique_ptr<gfx
                 dl->AddText(font, fs, ImVec2(x, y), col(op.textColour), lines[k].c_str(), lines[k].c_str() + lines[k].size(), wrapW);
                 y += sz[k].y;
             }
+            dl->PopClipRect();
         }
     }
     if (r.focus >= 0 && r.focusW > 0) dl->AddRect(ImVec2(o.x + r.focusX * sc, o.y + r.focusY * sc), ImVec2(o.x + (r.focusX + r.focusW) * sc, o.y + (r.focusY + r.focusH) * sc), IM_COL32(255, 220, 60, 255), 0, 0, 2.f);
@@ -184,13 +200,37 @@ bool drawScene(const dect2::MhegRender& r, const std::vector<std::unique_ptr<gfx
     return false;
 }
 // Red Button: the MHEG-5 interpreter runs the application of the first object carousel that has a start-up file ("a" or "startup"), with on-screen remote keys.
+struct CachedImg {
+    std::unique_ptr<gfx::Image> tex;
+    size_t bytes = 0;
+    uint64_t hash = 0;
+    int w = 0, h = 0;
+};
+uint64_t imgHash(const std::vector<uint8_t>& d) {
+    uint64_t h = 14695981039346656037ull;
+    for (uint8_t b : d) { h ^= b; h *= 1099511628211ull; }
+    return h;
+}
 struct Live {
     std::unique_ptr<dect2::MhegEngine> eng;
     std::map<std::string, dect2::DsmccFile> files;   // snapshot used by the fetch callback
-    std::map<std::string, std::unique_ptr<gfx::Image>> img;
+    std::map<std::string, CachedImg> img;
     std::string msg;
+    int sid = -1;
+    int onid = 0, tsid = 0;
+    uint64_t lastPackets = 0;
+    bool hasPidFilter = false;
+    std::vector<int> pids;
+    std::vector<int> serviceSids;
+    std::vector<dect2::MhegServiceInfo> services;
 };
 Live L;
+int gInspectorSid = -1;
+bool isDifferentMux(const TsSnapshot& ts) {
+    return (L.onid != 0 && ts.onid != 0 && L.onid != ts.onid) ||
+           (L.tsid != 0 && ts.tsid != 0 && L.tsid != ts.tsid) ||
+           (ts.totalPackets < L.lastPackets);
+}
 bool liveFetch(const std::string& path, std::vector<uint8_t>& out) {
     for (const std::string& pre : {std::string(), std::string("/"), std::string("~/")}) {
         auto it = L.files.find(pre + path);
@@ -199,17 +239,65 @@ bool liveFetch(const std::string& path, std::vector<uint8_t>& out) {
     for (auto& kv : L.files) { const std::string& k = kv.first; if (k.size() >= path.size() && k.compare(k.size() - path.size(), path.size(), path) == 0 && (k.size() == path.size() || k[k.size() - path.size() - 1] == '/')) { out = kv.second.data; return true; } }
     return false;
 }
-void redButton(App& a) {
+std::map<int, std::vector<dect2::DsmccFile>> carouselFilesOf(App& a) {
+    std::map<int, std::vector<dect2::DsmccFile>> out;
+    if (tvRecCarouselFiles(out)) return out;
+    return a.engine.carouselFiles();
+}
+size_t saveCarouselFilesOf(App& a, const std::string& dir) {
+    bool active = false;
+    const size_t n = tvRecSaveCarouselFiles(dir, active);
+    return active ? n : a.engine.saveCarouselFiles(dir);
+}
+void syncLiveServices(const TsSnapshot& ts, int activeSid) {
+    if (L.onid == 0 && ts.onid != 0) L.onid = ts.onid;
+    if (L.tsid == 0 && ts.tsid != 0) L.tsid = ts.tsid;
+    L.lastPackets = ts.totalPackets;
+    int nid = ts.onid;
+    if (ts.si) {
+        for (const auto& net : ts.si->networks) if (net.actual) { nid = net.id; break; }
+    }
+    for (const auto& sv : ts.services) {
+        auto it = std::find(L.serviceSids.begin(), L.serviceSids.end(), sv.id);
+        const dect2::MhegServiceInfo info{ts.onid, ts.tsid, sv.id, nid, sv.lcn};
+        if (it != L.serviceSids.end()) L.services[(size_t)(it - L.serviceSids.begin())] = info;
+        else { L.serviceSids.push_back(sv.id); L.services.push_back(info); }
+    }
+    int curIdx = -1;
+    if (activeSid >= 0) {
+        auto it = std::find(L.serviceSids.begin(), L.serviceSids.end(), activeSid);
+        if (it != L.serviceSids.end()) curIdx = (int)(it - L.serviceSids.begin());
+    }
+    if (L.eng) L.eng->setServices(L.services, curIdx);
+}
+void redButton(App& a, int activeSid, const std::vector<int>* pids) {
     ImGui::TextColored(pal::accent(), "%s", tr("Red Button (MHEG-5 interactive TV)"));
     ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled("%s", tr("Runs the application from the carousel with a subset of MHEG-5. Tested with synthetic carousels only, not with a real UK broadcast."));
     ImGui::TextDisabled("%s", tr("Keys: R G Y B, arrows, Enter, Backspace, T. Buttons in the page can be clicked."));
     ImGui::PopTextWrapPos();
+    if (L.eng && isDifferentMux(a.ts)) {
+        L.eng.reset(); L.files.clear(); L.img.clear();
+        L.serviceSids.clear(); L.services.clear(); L.msg.clear();
+        L.onid = 0; L.tsid = 0; L.lastPackets = 0;
+    }
+    const bool sameContext = L.eng && L.eng->running() && L.sid == activeSid &&
+                             L.hasPidFilter == (pids != nullptr) && (!pids || L.pids == *pids);
+    auto allowedForLive = [&](int pid) { return !L.hasPidFilter || std::find(L.pids.begin(), L.pids.end(), pid) != L.pids.end(); };
     if (!L.eng || !L.eng->running()) {
         if (ImGui::Button(tr("Start Red Button"))) {
             L.files.clear(); L.img.clear();
-            for (const auto& kv : a.engine.carouselFiles()) for (const auto& f : kv.second) L.files[f.path] = f;
+            L.sid = activeSid;
+            L.onid = a.ts.onid; L.tsid = a.ts.tsid; L.lastPackets = a.ts.totalPackets;
+            L.hasPidFilter = (pids != nullptr);
+            L.pids = pids ? *pids : std::vector<int>();
+            L.serviceSids.clear(); L.services.clear();
+            for (const auto& kv : carouselFilesOf(a)) {
+                if (!allowedForLive(kv.first)) continue;
+                for (const auto& f : kv.second) L.files[f.path] = f;
+            }
             L.eng.reset(new dect2::MhegEngine(liveFetch));
+            syncLiveServices(a.ts, activeSid);
             bool ok = false;
             for (const char* e : {"a", "startup", "//startup", "~//a"}) if (L.eng->start(e, (uint64_t)(nowS() * 1000))) { ok = true; break; }
             L.msg = ok ? "" : tr("No start-up application in the carousel yet.");
@@ -218,18 +306,32 @@ void redButton(App& a) {
         if (!L.msg.empty()) ImGui::TextDisabled("%s", L.msg.c_str());
         return;
     }
+    if (!sameContext) {
+        ImGui::PushID("rb_other");
+        if (ImGui::Button(tr("Stop"))) L.eng.reset();
+        ImGui::PopID();
+        return;
+    }
     {   // the carousel keeps downloading: refresh the snapshot about once a second so pages that were missing at start-up load as their files arrive
         static double last = 0;
         const double t = nowS();
         if (t - last > 1.0) {
             last = t;
-            size_t have = 0, bytes = 0;
-            for (const auto& kv : a.engine.carouselFiles()) for (const auto& f : kv.second) { have++; bytes += f.data.size(); }
-            size_t was = 0, wasBytes = 0;
-            for (const auto& kv : L.files) { was++; wasBytes += kv.second.data.size(); }
-            if (have != was || bytes != wasBytes) {
-                L.files.clear();
-                for (const auto& kv : a.engine.carouselFiles()) for (const auto& f : kv.second) L.files[f.path] = f;
+            syncLiveServices(a.ts, L.sid);
+            std::map<std::string, dect2::DsmccFile> next;
+            for (const auto& kv : carouselFilesOf(a)) {
+                if (!allowedForLive(kv.first)) continue;
+                for (const auto& f : kv.second) next[f.path] = f;
+            }
+            bool changed = next.size() != L.files.size();
+            if (!changed) {
+                auto aIt = next.begin(), bIt = L.files.begin();
+                for (; aIt != next.end(); ++aIt, ++bIt) {
+                    if (aIt->first != bIt->first || aIt->second.data != bIt->second.data) { changed = true; break; }
+                }
+            }
+            if (changed) {
+                L.files = std::move(next);
                 L.eng->invalidateFiles();
                 L.img.clear();
             }
@@ -260,20 +362,33 @@ void redButton(App& a) {
     ImGui::SameLine(); if (ImGui::Button(tr("Stop"))) { L.eng.reset(); return; }
     if (k) { L.eng->key(k); L.eng->step((uint64_t)(nowS() * 1000)); }
     dect2::MhegRender r = L.eng->render();
-    std::vector<std::unique_ptr<gfx::Image>> imgs;   // textures are cached by file reference, the draw list takes raw pointers through a view vector
+    std::vector<std::unique_ptr<gfx::Image>> imgs;   // textures are cached by file reference and content signature
+    std::vector<std::pair<int, int>> imgSizes;
     for (const auto& op : r.ops) {
-        if (op.kind == dect2::MhegDrawOp::Bitmap && !op.image.empty() && !L.img.count(op.ref)) { int w = 0, h = 0; L.img[op.ref] = makeImage(op.image, w, h); }
+        if (op.kind == dect2::MhegDrawOp::Bitmap && !op.image.empty()) {
+            const uint64_t h = imgHash(op.image);
+            auto it = L.img.find(op.ref);
+            if (it == L.img.end() || it->second.bytes != op.image.size() || it->second.hash != h) {
+                int w = 0, hgt = 0;
+                L.img[op.ref] = CachedImg{makeImage(op.image, w, hgt), op.image.size(), h, w, hgt};
+            }
+        }
         imgs.push_back(nullptr);
+        imgSizes.push_back({0, 0});
     }
     // draw with cached textures: temporarily move them into the per-op vector, then back
-    for (size_t i = 0; i < r.ops.size(); i++) if (r.ops[i].kind == dect2::MhegDrawOp::Bitmap && L.img.count(r.ops[i].ref)) imgs[i] = std::move(L.img[r.ops[i].ref]);
+    for (size_t i = 0; i < r.ops.size(); i++)
+        if (r.ops[i].kind == dect2::MhegDrawOp::Bitmap && !r.ops[i].missing && !r.ops[i].image.empty()) {
+            auto it = L.img.find(r.ops[i].ref);
+            if (it != L.img.end()) { imgs[i] = std::move(it->second.tex); imgSizes[i] = {it->second.w, it->second.h}; }
+        }
     int clickX = 0, clickY = 0;
-    const bool clicked = r.width > 0 && drawScene(r, imgs, &clickX, &clickY);
+    const bool clicked = r.width > 0 && drawScene(r, imgs, &imgSizes, &clickX, &clickY, true);
     if (clicked) { L.eng->click(clickX, clickY); L.eng->step((uint64_t)(nowS() * 1000)); }
-    for (size_t i = 0; i < r.ops.size(); i++) if (imgs[i]) L.img[r.ops[i].ref] = std::move(imgs[i]);
+    for (size_t i = 0; i < r.ops.size(); i++) if (imgs[i]) L.img[r.ops[i].ref].tex = std::move(imgs[i]);
     if (ImGui::TreeNode(trw("Page text"))) {   // the text of the page as a list, top to bottom
         std::vector<const dect2::MhegDrawOp*> tl;
-        for (const auto& op : r.ops) if (op.kind == dect2::MhegDrawOp::Text && !op.text.empty()) tl.push_back(&op);
+        for (const auto& op : r.ops) if (op.kind == dect2::MhegDrawOp::Text && op.w > 0 && op.h > 0 && !op.text.empty()) tl.push_back(&op);
         std::stable_sort(tl.begin(), tl.end(), [](const dect2::MhegDrawOp* x, const dect2::MhegDrawOp* y) { return x->y != y->y ? x->y < y->y : x->x < y->x; });
         for (const auto* op : tl) { ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(op->text.c_str()); ImGui::PopTextWrapPos(); }
         if (tl.empty()) ImGui::TextDisabled("%s", tr("no text on this page"));
@@ -340,10 +455,10 @@ void carouselView(App& a, const std::vector<int>* pids) {
     ImGui::PushTextWrapPos(0);
     ImGui::TextColored(pal::accent(), "%s", tr("Data services: the files of the data carousels are shown (name, size, save to disk, text, pictures, MHEG-5 object tree and scene drawing); interactive pages are not run, except by the limited Red Button subset below. EXPERIMENTAL: untested on a real broadcast stream, and the Hong Kong DTMB MHEG-5 profile (weather and stock pages) is not verified."));
     ImGui::PopTextWrapPos();
-    redButton(a);
+    redButton(a, pids ? gInspectorSid : -1, pids);
     if (ImGui::Button(tr("Save all files"))) {
         const std::string dir = plat::dataDir() + "/carousels";
-        S.saved = std::to_string(a.engine.saveCarouselFiles(dir)) + tr(" files saved to ") + dir + tr("  (open index.html there for a gallery)");
+        S.saved = std::to_string(saveCarouselFilesOf(a, dir)) + tr(" files saved to ") + dir + tr("  (open index.html there for a gallery)");
     }
     if (!S.saved.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", S.saved.c_str()); }
     // the signature of what is complete, to refetch the file bodies when something new arrived (a copy of the files is taken under the engine's lock)
@@ -351,7 +466,7 @@ void carouselView(App& a, const std::vector<int>* pids) {
     for (const auto& c : *ts.carousels) { size_t done = 0; for (const auto& f : c.files) done += f.complete; sig += std::to_string(c.pid) + ":" + std::to_string(done) + ":" + std::to_string(c.files.size()) + ";"; }
     ImGui::SameLine();
     const bool manual = ImGui::SmallButton(tr("Refresh preview"));
-    if (manual || (sig != S.sig && nowS() - S.lastFetch > 2.0)) { S.files = a.engine.carouselFiles(); S.sig = sig; S.lastFetch = nowS(); S.pv.key.clear(); }
+    if (manual || (sig != S.sig && nowS() - S.lastFetch > 2.0)) { S.files = carouselFilesOf(a); S.sig = sig; S.lastFetch = nowS(); S.pv.key.clear(); }
     for (const auto& c : *ts.carousels) {
         if (!shown(c.pid)) continue;
         const float frac = c.bytesTotal ? (float)((double)c.bytesDone / (double)c.bytesTotal) : 0.f;
@@ -432,7 +547,7 @@ void carouselView(App& a, const std::vector<int>* pids) {
             const std::string dir = plat::dataDir() + "/carousels";
             char sub[16];
             snprintf(sub, sizeof sub, "pid_%04X", S.pid);
-            a.engine.saveCarouselFiles(dir);
+            saveCarouselFilesOf(a, dir);
             dect2::openUrl(dir + "/" + sub + "/" + safe);
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Saves the carousel files and opens this page in your web browser. The page comes from the broadcast: it is not checked."));
@@ -446,7 +561,7 @@ void carouselView(App& a, const std::vector<int>* pids) {
         ImGui::TextDisabled("%s", tr("MHEG-5 file (ISO/IEC 13522-5). Interactive links not followed."));
         if (p.haveRender) {
             ImGui::Text(tr("Scene %dx%d: %zu drawn items, %d links and %d programs (not run)"), p.render.width, p.render.height, p.render.ops.size(), p.render.links, p.render.programs);
-            drawScene(p.render, p.opImg);
+            drawScene(p.render, p.opImg, &p.opImgSize);
             for (const auto& n : p.render.notes) ImGui::TextDisabled("%s", tr(n.c_str()));
         }
         ImGui::Checkbox(tr("Show the object tree"), &S.showTree);
@@ -462,7 +577,6 @@ void carouselViewShutdown() { S.pv = Pv(); L = Live(); }
 // ---- the "Data / Interactive" window of one service: a data service (service_type 0x0C, e.g. the UK Freeview MHEG-5 channels) or the red button of a TV service
 namespace {
 bool gInspectorOpen = false;
-int gInspectorSid = -1;
 }
 void tvDataInspectorOpen(int serviceId) { gInspectorOpen = true; gInspectorSid = serviceId; }
 // dev (screenshots): "service id[:carousel file[:view]]", the view as the buttons of the preview (0 auto, 1 text strings, 2 hex)

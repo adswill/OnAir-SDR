@@ -1599,6 +1599,8 @@ void timeMachineTick(App& a);       // every frame: the squelch trigger, the end
 bool timeMachineSaveNow(App& a, double postSeconds, std::string& note);   // an automation rule's "Save the rewind"
 void tvRecTick(App& a);             // every frame: the recorder's clock, the schedule, the guide cache
 void tvRecOverrideTs(App& a);       // while a recording plays, a.ts is that stream's service list
+bool tvRecCarouselFiles(std::map<int, std::vector<dect2::DsmccFile>>& out);
+size_t tvRecSaveCarouselFiles(const std::string& dir, bool& active);
 void tvRecShutdown(App& a);         // before the engine goes: finishes the recordings that run
 void playerTab(App& a);
 void rightPanel(App& a);

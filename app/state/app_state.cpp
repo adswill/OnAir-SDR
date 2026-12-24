@@ -792,10 +792,14 @@ void ingestRx(App& a) {
         if (a.liveMuxValid && isDifferentMux(a.liveMux, cur)) { a.engine.clearServices(); a.ts = TsSnapshot(); a.mtvSvc.clear(); }
         a.liveMux = cur; a.liveMuxValid = true;
     }
-    if (a.engine.running() && now - a.tsT > 0.25) {
-        a.ts = a.engine.tsSnapshot(); tvRecOverrideTs(a); a.bb = a.engine.bbStats(); a.tsT = now;
-        tvHdIngest(a);
-        if (a.engine.multiChannelActive()) a.mtvSvc = a.engine.multiServices(); else a.mtvSvc.clear();
+    if (now - a.tsT > 0.25) {
+        if (a.engine.running()) {
+            a.ts = a.engine.tsSnapshot(); tvRecOverrideTs(a); a.bb = a.engine.bbStats(); a.tsT = now;
+            tvHdIngest(a);
+            if (a.engine.multiChannelActive()) a.mtvSvc = a.engine.multiServices(); else a.mtvSvc.clear();
+        } else {
+            tvRecOverrideTs(a); a.tsT = now;
+        }
     }
     RxTelemetry t;
     if (const auto rc = a.engine.remote()) {   // an OnAir server: its results, read back into this app's own report, so the mode's screens work

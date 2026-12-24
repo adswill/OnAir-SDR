@@ -51,7 +51,7 @@ private fun Context.findActivity(): Activity? {
  * for four seconds. [content] draws the picture; the caller keeps only one copy of it on screen (one SurfaceView per player).
  */
 @Composable
-fun TvFullscreen(landscape: Boolean, onExit: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+fun TvFullscreen(landscape: Boolean, onExit: () -> Unit, revealTrigger: Int = 0, content: @Composable BoxScope.() -> Unit) {
     val activity = LocalContext.current.findActivity()
     DisposableEffect(activity, landscape) {
         val before = activity?.requestedOrientation
@@ -71,7 +71,7 @@ fun TvFullscreen(landscape: Boolean, onExit: () -> Unit, content: @Composable Bo
         }
         var chips by remember { mutableStateOf(true) }
         var tapCount by remember { mutableStateOf(0) }
-        LaunchedEffect(tapCount) { chips = true; delay(4000); chips = false }
+        LaunchedEffect(tapCount, revealTrigger) { chips = true; delay(4000); chips = false }
         Box(
             Modifier.fillMaxSize().background(Color.Black)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { tapCount++ },

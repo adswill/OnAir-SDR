@@ -353,6 +353,7 @@ void stopPlayback(App& a, bool backToLive) {
     s.file.close();
     s.playCues.clear();
     resetPlayerLocked();
+    if (!a.engine.running()) a.ts = TsSnapshot();
     a.engine.teletext().setPid(-1);
     if (backToLive && prev >= 0 && was != PmNone) a.playReq = prev;
     s.shiftSid = -2;
@@ -717,6 +718,22 @@ void tvRecOverrideTs(App& a) {
     if (s.mode == PmNone) return;
     std::lock_guard<std::mutex> lk(s.pmu);
     if (!s.psnap.services.empty()) a.ts = s.psnap;
+}
+
+bool tvRecCarouselFiles(std::map<int, std::vector<dect2::DsmccFile>>& out) {
+    TvRec& s = S();
+    if (s.mode == PmNone) return false;
+    std::lock_guard<std::mutex> lk(s.pmu);
+    out = s.pdemux.carouselFiles(32u << 20);
+    return true;
+}
+
+size_t tvRecSaveCarouselFiles(const std::string& dir, bool& active) {
+    TvRec& s = S();
+    if (s.mode == PmNone) { active = false; return 0; }
+    active = true;
+    std::lock_guard<std::mutex> lk(s.pmu);
+    return s.pdemux.saveCarouselFiles(dir);
 }
 
 void tvRecShutdown(App& a) {

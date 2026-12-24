@@ -57,7 +57,9 @@ data class TvFileInfo(val name: String, val t2mi: Boolean, val t2miPid: Int, val
     }
 }
 
-class TvMux(val packets: Long, val network: String, val tsid: Int, val services: List<TvService>, val onid: Int = 0) {
+data class TvCarouselInfo(val pid: Int, val files: Int, val done: Int, val isObject: Boolean)
+
+class TvMux(val packets: Long, val network: String, val tsid: Int, val services: List<TvService>, val onid: Int = 0, val carousels: List<TvCarouselInfo> = emptyList()) {
     companion object {
         val empty = TvMux(0, "", 0, emptyList())
 
@@ -67,6 +69,10 @@ class TvMux(val packets: Long, val network: String, val tsid: Int, val services:
             fun Map<*, *>.i(k: String) = (this[k] as? Double)?.toInt() ?: 0
             fun Map<*, *>.s(k: String) = this[k] as? String ?: ""
             fun Map<*, *>.b(k: String) = this[k] as? Boolean ?: false
+            val carousels = (root["carousels"] as? List<*>)?.mapNotNull { item ->
+                val c = item as? Map<*, *> ?: return@mapNotNull null
+                TvCarouselInfo(c.i("pid"), c.i("files"), c.i("done"), c.b("object"))
+            } ?: emptyList()
             val list = (root["services"] as? List<*>)?.mapNotNull { sv ->
                 val m = sv as? Map<*, *> ?: return@mapNotNull null
                 val streams = (m["streams"] as? List<*>)?.mapNotNull { st ->
@@ -80,7 +86,7 @@ class TvMux(val packets: Long, val network: String, val tsid: Int, val services:
                 TvService(m.i("id"), m.s("name"), m.s("provider"), m.i("type"), m.i("pmt"), m.i("pcr"), m.b("ca"), m.b("scrambled"),
                     m.i("lcn"), m.b("havePmt"), m.s("now"), m.s("next"), streams)
             } ?: emptyList()
-            return TvMux(((root["packets"] as? Double) ?: 0.0).toLong(), root.s("network"), root.i("tsid"), list, root.i("onid"))
+            return TvMux(((root["packets"] as? Double) ?: 0.0).toLong(), root.s("network"), root.i("tsid"), list, root.i("onid"), carousels)
         }
     }
 }
@@ -427,4 +433,4 @@ fun pickSubtitle(tracks: List<SubtitleTrack>, preferred: List<String>, chosenKey
 }
 
 /** The line for interactive data (MHEG-5 / DSM-CC carousel) the service carries. */
-fun interactiveLabel(s: TvStream): String = "MHEG-5 / data carousel, PID ${s.pid} (not supported on this phone)"
+fun interactiveLabel(s: TvStream): String = "MHEG-5 / data carousel, PID ${s.pid}"

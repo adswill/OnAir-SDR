@@ -4,9 +4,12 @@
 package io.github.adswill.onair.tv
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.view.Surface
 import io.github.adswill.onair.diag.AppLog
 import java.nio.ByteBuffer
+import java.util.LinkedHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,6 +21,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Locale
 
 /** What the TV panel draws. */
@@ -38,6 +43,11 @@ data class TvUiState(
     val file: TvFileInfo? = null,
     val fileError: Boolean = false,
     val fileLoading: Boolean = false,
+    val mhegOpen: Boolean = false,
+    val mhegActivePid: Int? = null,
+    val mhegFrame: MhegFrame = MhegFrame.empty,
+    val mhegBitmaps: Map<String, Bitmap> = emptyMap(),
+    val mhegUnavailable: Boolean = false,
 ) {
     val selected: TvService? get() = services.firstOrNull { it.id == selectedId }
 }
@@ -57,6 +67,16 @@ class TvController(val catalog: DecoderCatalog = AndroidDecoderCatalog(), privat
     private val player = TvPlayer(catalog) { st -> _state.update { it.copy(playback = st) } }
     private var poll: Job? = null
     private var subPoll: Job? = null
+    private var mhegPoll: Job? = null
+    private val mhegSession = AtomicLong(0L)
+    private val mhegOpLock = Mutex()
+    @Volatile private var mhegActiveSid: Int? = null
+    @Volatile private var mhegActivePid: Int? = null
+    @Volatile private var mhegActiveFromService: Boolean = false
+    @Volatile private var mhegForeground: Boolean = true
+    private val mhegBitmapCache = LinkedHashMap<String, Bitmap>(32, 0.75f, true)
+    private var mhegCacheBytes = 0L
+    private val mhegMu = Any()
     private var surface: Surface? = null
     private var userPickedId: Int? = null
     private var userAudioPid: Int? = null
@@ -88,6 +108,7 @@ class TvController(val catalog: DecoderCatalog = AndroidDecoderCatalog(), privat
         } else {
             poll?.cancel(); poll = null
             subPoll?.cancel(); subPoll = null
+            stopMheg()
             selectSubStream(null)
             stopPlayback()
             closeFile()   // a file does not keep playing behind the other panels
@@ -102,6 +123,7 @@ class TvController(val catalog: DecoderCatalog = AndroidDecoderCatalog(), privat
         if (!TvNative.loaded) { _state.update { it.copy(libraryLoaded = false, fileError = true) }; onDone(false); return }
         _state.update { it.copy(fileLoading = true, fileError = false) }
         scope.launch {
+            stopMheg()
             stopPlayback()
             userPickedId = null; userAudioPid = null; userSubKey = null
             val info = try { TvFileInfo.parse(name, TvNative.nativeTvFileOpen(path, scratchDir)) } catch (e: Throwable) { AppLog.e("tv", "file open failed", e); null }
@@ -115,10 +137,11 @@ class TvController(val catalog: DecoderCatalog = AndroidDecoderCatalog(), privat
     fun closeFile() {
         if (_state.value.file == null) return
         scope.launch {
+            stopMheg()
             stopPlayback()
             userPickedId = null; userAudioPid = null; userSubKey = null
             try { TvNative.nativeTvFileClose() } catch (e: Throwable) { AppLog.e("tv", "file close failed", e) }
-            _state.update { it.copy(file = null, services = emptyList(), mux = TvMux.empty, selectedId = null) }
+            _state.update { it.copy(file = null, services = emptyList(), mux = TvMux.empty, selectedId = null, mhegUnavailable = false) }
         }
     }
 
@@ -126,6 +149,7 @@ class TvController(val catalog: DecoderCatalog = AndroidDecoderCatalog(), privat
     fun selectFilePlp(plp: Int) {
         val f = _state.value.file ?: return
         scope.launch {
+            stopMheg()
             stopPlayback()
             userPickedId = null; userAudioPid = null; userSubKey = null
             val ok = try { TvNative.nativeTvFilePlp(plp) } catch (e: Throwable) { false }
@@ -135,18 +159,222 @@ class TvController(val catalog: DecoderCatalog = AndroidDecoderCatalog(), privat
     }
 
     fun selectService(id: Int) {
+        if (userPickedId != id) stopMheg()
         userPickedId = id; userAudioPid = null; userSubKey = null
         scope.launch { refresh() }
     }
 
     /** Switch to an ATSC 3.0 SLT service so its ROUTE/MMTP streams replace the current transport output. */
     fun selectAtsc3Service(id: Int) {
+        stopMheg()
         if (TvNative.loaded) {
             try { TvNative.nativeAtsc3Select(id) } catch (e: UnsatisfiedLinkError) { AppLog.e("tv", "atsc3 select failed", e) }
         }
         userPickedId = null; userAudioPid = null; userSubKey = null; missingSince = 0
         stopPlayback()
         scope.launch { refresh() }
+    }
+
+    /** Pauses or resumes the MHEG-5 polling loop with the TV panel's STARTED lifecycle. */
+    fun setMhegForeground(on: Boolean) {
+        mhegForeground = on
+        if (!on) {
+            mhegPoll?.cancel(); mhegPoll = null
+        } else if (_state.value.mhegOpen && mhegPoll?.isActive != true) {
+            startMhegPoll(mhegSession.get(), immediate = true)
+        }
+    }
+
+    private fun startMhegPoll(sess: Long, immediate: Boolean) {
+        mhegPoll?.cancel()
+        mhegPoll = scope.launch {
+            var first = true
+            while (isActive && mhegForeground && mhegSession.get() == sess) {
+                if (!first || !immediate) delay(150)
+                first = false
+                if (!mhegForeground || mhegSession.get() != sess) break
+                val ok = mhegOpLock.withLock {
+                    if (mhegSession.get() != sess) return@withLock false
+                    stepMhegLocked(sess)
+                }
+                if (!ok) break
+            }
+        }
+    }
+
+    private fun clearMhegBitmapCache() {
+        synchronized(mhegMu) {
+            mhegBitmapCache.clear()
+            mhegCacheBytes = 0L
+        }
+    }
+
+    private fun putMhegBitmapCache(key: String, bmp: Bitmap, bytes: Long) {
+        if (bytes > MHEG_MAX_CACHE_BYTES) return
+        synchronized(mhegMu) {
+            mhegBitmapCache.put(key, bmp)?.let { prev ->
+                mhegCacheBytes = (mhegCacheBytes - prev.allocationByteCount.toLong()).coerceAtLeast(0L)
+            }
+            mhegCacheBytes += bytes
+            val it = mhegBitmapCache.entries.iterator()
+            while ((mhegCacheBytes > MHEG_MAX_CACHE_BYTES || mhegBitmapCache.size > MHEG_MAX_CACHE_ENTRIES) && it.hasNext()) {
+                val entry = it.next()
+                mhegCacheBytes = (mhegCacheBytes - entry.value.allocationByteCount.toLong()).coerceAtLeast(0L)
+                it.remove()
+            }
+        }
+    }
+
+    private fun decodeMhegBitmap(bytes: ByteArray, remainingFrameBytes: Long): Pair<Bitmap, Long>? {
+        if (bytes.isEmpty() || remainingFrameBytes <= 0L) return null
+        val probe = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        try { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, probe) } catch (_: IllegalArgumentException) { return null } catch (_: OutOfMemoryError) { return null }
+        val est = mhegBitmapDecodeBytes(probe.outWidth, probe.outHeight) ?: return null
+        if (est > remainingFrameBytes) return null
+        val opts = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inScaled = false
+        }
+        val bmp = try { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) } catch (_: IllegalArgumentException) { return null } catch (_: OutOfMemoryError) { return null } ?: return null
+        val actual = bmp.allocationByteCount.toLong().coerceAtLeast(est)
+        if (actual > remainingFrameBytes) {
+            bmp.recycle()
+            return null
+        }
+        return bmp to actual
+    }
+
+    /** Starts the MHEG-5 Red Button app for [carouselPid] (or the service's first carousel PID when null). */
+    fun startMheg(carouselPid: Int? = null) {
+        if (!TvNative.loaded) { _state.update { it.copy(libraryLoaded = false, mhegUnavailable = true) }; return }
+        val st = _state.value
+        val sid = st.selectedId
+        val chosenPid = carouselPid ?: st.selected?.interactive?.firstOrNull()?.pid
+        if (chosenPid == null) {
+            _state.update { it.copy(mhegOpen = false, mhegActivePid = null, mhegUnavailable = true) }
+            return
+        }
+        val fromService = st.selected?.interactive?.any { it.pid == chosenPid } == true
+        val pids = chosenPid.toString()
+        val sess = mhegSession.incrementAndGet()
+        mhegActiveSid = sid
+        mhegActivePid = chosenPid
+        mhegActiveFromService = fromService
+        mhegPoll?.cancel(); mhegPoll = null
+        clearMhegBitmapCache()
+        _state.update { it.copy(mhegUnavailable = false) }
+        scope.launch {
+            val started = mhegOpLock.withLock {
+                if (mhegSession.get() != sess) return@withLock false
+                val ok = try { TvNative.nativeMhegStart(sid ?: -1, pids) } catch (e: UnsatisfiedLinkError) { AppLog.e("tv", "mheg start failed", e); false }
+                if (mhegSession.get() != sess) return@withLock false
+                if (!ok) {
+                    mhegActiveSid = null; mhegActivePid = null; mhegActiveFromService = false
+                    _state.update { it.copy(mhegOpen = false, mhegActivePid = null, mhegFrame = MhegFrame.empty, mhegBitmaps = emptyMap(), mhegUnavailable = true) }
+                    return@withLock false
+                }
+                _state.update { it.copy(mhegOpen = true, mhegActivePid = chosenPid, mhegUnavailable = false) }
+                stepMhegLocked(sess)
+            }
+            if (started && mhegSession.get() == sess && mhegForeground) {
+                startMhegPoll(sess, immediate = false)
+            }
+        }
+    }
+
+    /** Stops any active MHEG-5 Red Button app and clears decoded overlay bitmaps. */
+    fun stopMheg() {
+        val stopSess = mhegSession.incrementAndGet()
+        mhegActiveSid = null
+        mhegActivePid = null
+        mhegActiveFromService = false
+        mhegPoll?.cancel(); mhegPoll = null
+        clearMhegBitmapCache()
+        _state.update {
+            if (!it.mhegOpen && it.mhegActivePid == null && it.mhegFrame.ops.isEmpty() && it.mhegBitmaps.isEmpty() && !it.mhegUnavailable) it
+            else it.copy(mhegOpen = false, mhegActivePid = null, mhegFrame = MhegFrame.empty, mhegBitmaps = emptyMap(), mhegUnavailable = false)
+        }
+        if (TvNative.loaded) {
+            scope.launch {
+                mhegOpLock.withLock {
+                    if (mhegSession.get() == stopSess) {
+                        try { TvNative.nativeMhegStop() } catch (e: UnsatisfiedLinkError) { AppLog.e("tv", "mheg stop failed", e) }
+                    }
+                }
+            }
+        }
+    }
+
+    fun mhegKey(code: Int) {
+        val sess = mhegSession.get()
+        if (!_state.value.mhegOpen || !TvNative.loaded) return
+        scope.launch {
+            mhegOpLock.withLock {
+                if (mhegSession.get() != sess) return@withLock
+                try { TvNative.nativeMhegKey(code) } catch (e: UnsatisfiedLinkError) { AppLog.e("tv", "mheg key failed", e); return@withLock }
+                stepMhegLocked(sess)
+            }
+        }
+    }
+
+    fun mhegClick(x: Int, y: Int) {
+        val sess = mhegSession.get()
+        if (!_state.value.mhegOpen || !TvNative.loaded) return
+        scope.launch {
+            mhegOpLock.withLock {
+                if (mhegSession.get() != sess) return@withLock
+                try { TvNative.nativeMhegClick(x, y) } catch (e: UnsatisfiedLinkError) { AppLog.e("tv", "mheg click failed", e); return@withLock }
+                stepMhegLocked(sess)
+            }
+        }
+    }
+
+    /** Caller must hold [mhegOpLock] for the full step -> bitmap fetch -> state publish transaction. */
+    private fun stepMhegLocked(sess: Long): Boolean {
+        if (mhegSession.get() != sess || !TvNative.loaded) return false
+        val json = try { TvNative.nativeMhegStep() } catch (e: UnsatisfiedLinkError) { AppLog.e("tv", "mheg step failed", e); "" }
+        if (mhegSession.get() != sess) return false
+        val frame = MhegFrame.parse(json)
+        if (!frame.running) {
+            if (mhegSession.get() == sess) {
+                mhegActiveSid = null; mhegActivePid = null; mhegActiveFromService = false
+                mhegPoll?.cancel(); mhegPoll = null
+                clearMhegBitmapCache()
+                _state.update { it.copy(mhegOpen = false, mhegActivePid = null, mhegFrame = MhegFrame.empty, mhegBitmaps = emptyMap()) }
+            }
+            return false
+        }
+        val neededKeys = frame.ops.asSequence().filter { it.kind == MhegOpKind.BITMAP && it.bitmapKey.isNotEmpty() }.map { it.bitmapKey }.distinct().toList()
+        val prevBitmaps = _state.value.mhegBitmaps
+        val frameBitmaps = HashMap<String, Bitmap>(neededKeys.size)
+        var frameBytes = 0L
+        for (key in neededKeys) {
+            val reused = synchronized(mhegMu) { mhegBitmapCache[key] } ?: prevBitmaps[key]
+            if (reused != null) {
+                val b = reused.allocationByteCount.toLong()
+                if (frameBytes + b <= MHEG_MAX_FRAME_BYTES) {
+                    frameBitmaps[key] = reused
+                    frameBytes += b
+                }
+            } else {
+                val remaining = MHEG_MAX_FRAME_BYTES - frameBytes
+                if (remaining > 0L) {
+                    if (mhegSession.get() != sess) return false
+                    val bytes = try { TvNative.nativeMhegBitmap(key) } catch (e: UnsatisfiedLinkError) { AppLog.e("tv", "mheg bitmap failed", e); ByteArray(0) }
+                    val decoded = decodeMhegBitmap(bytes, remaining)
+                    if (decoded != null) {
+                        val (bmp, decodedBytes) = decoded
+                        putMhegBitmapCache(key, bmp, decodedBytes)
+                        frameBitmaps[key] = bmp
+                        frameBytes += decodedBytes
+                    }
+                }
+            }
+        }
+        if (mhegSession.get() != sess) return false
+        val activePid = mhegActivePid
+        _state.update { it.copy(mhegOpen = true, mhegActivePid = activePid, mhegFrame = frame, mhegBitmaps = frameBitmaps) }
+        return true
     }
 
     fun selectAudio(pid: Int) {
@@ -253,6 +481,12 @@ class TvController(val catalog: DecoderCatalog = AndroidDecoderCatalog(), privat
         val atsc3 = try { Atsc3Mux.parse(TvNative.nativeAtsc3Services()) } catch (e: UnsatisfiedLinkError) { AppLog.e("tv", "atsc3 service list failed", e); Atsc3Mux.empty }
         val list = listedServices(mux)
         val chosen = pickService(list, userPickedId ?: playing?.service?.id, catalog)
+        if (_state.value.mhegOpen || mhegActiveSid != null || mhegActivePid != null) {
+            val curPids = chosen?.interactive?.map { it.pid }?.toSet() ?: emptySet()
+            val unassocPids = mux.carousels.map { it.pid }.filter { pid -> list.none { s -> s.interactive.any { it.pid == pid } } }.toSet()
+            val pidOk = mhegActivePid != null && if (mhegActiveFromService) mhegActivePid in curPids else mhegActivePid in unassocPids
+            if (chosen?.id != mhegActiveSid || !pidOk) stopMheg()
+        }
         val audio = chosen?.let { pickAudio(it, catalog, languages, userAudioPid) }
         val notes = chosen?.let { playabilityNotes(it, audio, catalog) } ?: emptyList()
         val subPref = subPrefs.preferred

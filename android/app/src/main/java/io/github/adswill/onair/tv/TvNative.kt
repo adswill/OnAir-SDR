@@ -65,4 +65,12 @@ object TvNative {
     external fun nativeAudFeed(data: ByteArray, size: Int, ptsUs: Long): Boolean
     /** The next block of sound, interleaved stereo S16, into [out]; meta (2) = {sample rate, pts}. Samples copied, 0 none yet, -(needed) when too small. */
     external fun nativeAudRead(out: ShortArray, meta: LongArray): Int
+
+    // ---- MHEG-5 Red Button interactive TV (core/src/tv/mheg_engine.cpp). Called from TvController's background scope.
+    external fun nativeMhegStart(serviceId: Int, pids: String): Boolean
+    external fun nativeMhegStop()
+    external fun nativeMhegKey(code: Int)
+    external fun nativeMhegClick(x: Int, y: Int)
+    external fun nativeMhegStep(): String
+    external fun nativeMhegBitmap(key: String): ByteArray
 }

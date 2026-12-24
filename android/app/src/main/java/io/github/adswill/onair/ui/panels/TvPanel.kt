@@ -27,6 +27,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,6 +39,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.adswill.onair.AppGraph
 import io.github.adswill.onair.Chip
@@ -133,9 +137,23 @@ object TvPanel : ModePanel {
             tv.setVisible(true)
             onDispose { tv.setVisible(false) }
         }
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner) {
+            tv.setMhegForeground(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+            val obs = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_START) tv.setMhegForeground(true)
+                else if (event == Lifecycle.Event.ON_STOP) tv.setMhegForeground(false)
+            }
+            lifecycleOwner.lifecycle.addObserver(obs)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(obs)
+                tv.setMhegForeground(false)
+            }
+        }
         LaunchedEffect(settings.volume, settings.muted) { tv.setVolume(settings.volume, settings.muted) }
 
         var full by rememberSaveable { mutableStateOf(false) }
+        var fullTap by remember { mutableStateOf(0) }
         Column(modifier.verticalScroll(rememberScrollState()).padding(10.dp)) {
             val pb = st.playback
             val ratio = (if (pb.width > 0 && pb.height > 0) pb.width.toFloat() / pb.height else 16f / 9f).coerceIn(1f, 2.4f)
@@ -156,13 +174,22 @@ object TvPanel : ModePanel {
                 st.subtitleBitmap?.let { bmp ->
                     Image(bmp.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                 }
-                if (pb.shown == 0L) Text(pb.state.ifBlank { " " }, color = Color(0xFFBBBBBB), fontSize = 13.sp, modifier = Modifier.padding(12.dp))
+                if (st.mhegOpen && st.mhegFrame.running) {
+                    MhegOverlay(
+                        frame = st.mhegFrame,
+                        bitmaps = st.mhegBitmaps,
+                        onTap = { x, y -> tv.mhegClick(x, y) },
+                        modifier = Modifier.fillMaxSize(),
+                        onAnyTap = { if (full) fullTap++ },
+                    )
+                }
+                if (pb.shown == 0L && !(st.mhegOpen && st.mhegFrame.running)) Text(pb.state.ifBlank { " " }, color = Color(0xFFBBBBBB), fontSize = 13.sp, modifier = Modifier.padding(12.dp))
             }
             if (full) {
                 Box(Modifier.fillMaxWidth().aspectRatio(ratio).background(Color.Black), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.tv_fullscreen_on), color = Color(0xFFBBBBBB), fontSize = 13.sp)
                 }
-                TvFullscreen(landscape = ratio >= 1.2f, onExit = { full = false }) { picture(Modifier.aspectRatio(ratio)) }
+                TvFullscreen(landscape = ratio >= 1.2f, onExit = { full = false }, revealTrigger = fullTap) { picture(Modifier.aspectRatio(ratio)) }
             } else picture(Modifier.fillMaxWidth().aspectRatio(ratio))
             Spacer(Modifier.height(6.dp))
             val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -170,11 +197,32 @@ object TvPanel : ModePanel {
             val pickTs = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) { openTsDocument(ctx, uri, tv) }
             }
+            val sel = st.selected
+            val servicePids = sel?.interactive?.map { it.pid }?.toSet().orEmpty()
+            val serviceActive = st.mhegOpen && st.mhegActivePid in servicePids
+            val carouselDone = st.mux.carousels.filter { it.pid in servicePids }.sumOf { it.done }
+            val unassocCarousels = st.mux.carousels.filter { c -> st.services.none { s -> s.interactive.any { it.pid == c.pid } } }
+            val redActive = Color(0xFFE05252)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (st.selected != null) Chip(stringResource(R.string.tv_fullscreen), onClick = { full = true })
+                if (sel != null) Chip(stringResource(R.string.tv_fullscreen), onClick = { full = true })
+                if (servicePids.isNotEmpty() || serviceActive) {
+                    val rbLabel = stringResource(R.string.tv_mheg_red_button) + if (carouselDone > 0) " ($carouselDone)" else ""
+                    Chip(rbLabel, color = if (serviceActive) redActive else p.accent, selected = serviceActive) {
+                        if (serviceActive) tv.stopMheg() else tv.startMheg(sel!!.interactive.first().pid)
+                    }
+                }
+                for (c in unassocCarousels) {
+                    val active = st.mhegOpen && st.mhegActivePid == c.pid
+                    val label = "${stringResource(R.string.tv_mheg_red_button)} PID ${c.pid}" + if (c.done > 0) " (${c.done})" else ""
+                    Chip(label, color = if (active) redActive else p.accent, selected = active) {
+                        if (active) tv.stopMheg() else tv.startMheg(c.pid)
+                    }
+                }
                 Chip(stringResource(R.string.tv_open_ts), onClick = { pickTs.launch(arrayOf("*/*")) })
                 if (st.file != null) Chip(stringResource(R.string.tv_live), onClick = { tv.closeFile() })
             }
+            if (st.mhegUnavailable) Text(stringResource(R.string.tv_mheg_no_app), color = p.muted, fontSize = 12.sp)
+            if (st.mhegOpen && st.mhegFrame.running) MhegRemoteControls(st.mhegFrame, onKey = { tv.mhegKey(it) }, onClose = { tv.stopMheg() })
             if (st.fileLoading) Text(stringResource(R.string.tv_file_loading), color = p.muted, fontSize = 12.sp)
             if (st.fileError) Text(stringResource(R.string.tv_file_failed), color = p.warn, fontSize = 13.sp)
             st.file?.let { f ->
@@ -187,7 +235,6 @@ object TvPanel : ModePanel {
                 }
             }
             Spacer(Modifier.height(6.dp))
-            val sel = st.selected
             if (sel != null) {
                 Text(sel.title + (if (sel.now.isNotBlank()) "  -  ${sel.now}" else ""), color = p.text, fontSize = 15.sp)
                 providerNote(sel, muxLabel(st.mux)).takeIf { it.isNotEmpty() }?.let { Text(it, color = p.muted, fontSize = 12.sp) }
@@ -260,7 +307,12 @@ object TvPanel : ModePanel {
                             val hearing = stringResource(R.string.tv_subtitle_hearing_impaired)
                             val notYet = stringResource(R.string.tv_subtitle_not_yet)
                             for (t in tracks) Chip(subtitleTrackText(t, unknown, hearing, notYet), color = if (t.supported) p.accent else p.muted, selected = st.subtitleKey == t.key) { tv.selectSubtitle(t.key, t.entry.lang) }
-                            for (x in inter) Chip(interactiveLabel(x))
+                            for (x in inter) {
+                                val active = st.mhegOpen && st.mhegActivePid == x.pid
+                                Chip(interactiveLabel(x), color = p.accent, selected = active) {
+                                    if (active) tv.stopMheg() else tv.startMheg(x.pid)
+                                }
+                            }
                         }
                     }
                 }
