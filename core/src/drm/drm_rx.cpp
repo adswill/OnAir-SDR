@@ -1474,7 +1474,7 @@ struct DrmReceiver::Impl {
 
     // The playout hands over the sound for the signal time that has passed (a steady stream: one super frame of it waits in the playout's queue,
     // the sound device holds 200 ms); the playout's resampler follows the device's queue (the sound card's clock).
-    void playAudio() {
+    void playAudio(bool updateClock = true) {
         if (!playout.started()) return;
         const bool dev = !silent.load();
         if (dev && !audioOut) {
@@ -1484,7 +1484,8 @@ struct DrmReceiver::Impl {
             audioOut->setVolume(volume.load()); audioOut->setMuted(muted.load());
         }
         outPcm.clear();
-        playout.advance((double)inCount / inRate, dev && audioOut ? audioOut->bufferedFrames() : -1, outPcm);
+        const int devQ = (dev && audioOut) ? (updateClock ? audioOut->bufferedFrames() : -2) : -1;
+        playout.advance((double)inCount / inRate, devQ, outPcm);
         const size_t n = outPcm.size() / 2;
         if (n == 0) return;
         if (tap) {
@@ -1558,7 +1559,7 @@ struct DrmReceiver::Impl {
         tot += tmp2.size();
     }
 
-    void feed(const cf32* x, size_t n) {
+    void feed(const cf32* x, size_t n, bool updateClock = true) {
         if (!ready || n == 0) return;
         if (const int want = chanPassHz.load(); want != chanPassApplied) {
             chanPassApplied = want;
@@ -1579,7 +1580,7 @@ struct DrmReceiver::Impl {
         }
         inSamples += n; sincePub += n; inCount += n;
         run();
-        playAudio();
+        playAudio(updateClock);
         // keep the stream bounded
         const double sc = fs / kFs;
         const uint64_t keepSearch = (uint64_t)(120000 * sc);
@@ -1817,7 +1818,19 @@ DrmReceiver::~DrmReceiver() = default;
 void DrmReceiver::configure(double inputRateHz) { p_->configure(inputRateHz); }
 bool DrmReceiver::ready() const { return p_->ready; }
 void DrmReceiver::reset() { if (p_->ready) { p_->cc.reset(); p_->resetAll(true); } }
-void DrmReceiver::feed(const cf32* x, size_t n) { p_->feed(x, n); }
+void DrmReceiver::feed(const cf32* x, size_t n) {
+    if (!p_->ready || n == 0 || !x) return;
+    // Slice large blocks so playAudio() runs before multiple DRM super frames pile up and trigger playout trimming/dropouts.
+    // Only the final sub-chunk updates the sound-device clock feedback so back-to-back slices do not misread a rising queue.
+    const double r = p_->inRate;
+    const size_t maxChunk = (std::isfinite(r) && r > 0 && r <= 1e8)
+        ? std::max<size_t>(1, (size_t)(r * 0.2))
+        : n;
+    for (size_t off = 0; off < n; off += maxChunk) {
+        const size_t take = std::min(maxChunk, n - off);
+        p_->feed(x + off, take, off + take >= n);
+    }
+}
 bool DrmReceiver::telemetry(DrmTelemetry& out, uint64_t lastSeq) {
     std::lock_guard<std::mutex> lk(p_->mu);
     if (p_->tel.seq == lastSeq) return false;

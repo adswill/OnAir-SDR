@@ -325,7 +325,11 @@ protected:
     virtual double pace() { return 1.0; }               // speed relative to the nominal sample rate
 
     void loop() {
-        std::vector<cf32> buf(1 << 15);
+        // Keep paced file/synthetic deliveries near <= 40 ms so narrowband modes (e.g. 48 kHz DRM) do not get 683 ms bursts.
+        const size_t maxBuf = (std::isfinite(rate_) && rate_ > 0)
+            ? std::clamp<size_t>((size_t)(rate_ * 0.04), 256, 1u << 15)
+            : (1u << 15);
+        std::vector<cf32> buf(maxBuf);
         auto t0 = Clock::now();
         uint64_t sent = 0;
         while (run_) {

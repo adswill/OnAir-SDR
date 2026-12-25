@@ -255,7 +255,10 @@ struct Playout::Impl {
             lvl = lvl < 0 ? devQ : lvl + (devQ - lvl) * 0.05;
             const double e = (lvl - (kDeviceTargetFrames + extra * kRate)) / (double)kRate;
             ratio = 1.0 - std::max(-0.004, std::min(0.004, 0.05 * e));
-        } else ratio = 1.0;
+        } else if (devQ == -1) {
+            ratio = 1.0;
+        }
+        // devQ < -1 keeps the current ratio (intermediate sub-chunk of a sliced feed() call).
         for (long i = 0; i < nf; i++) {
             if (qr < qf.size()) { stage(q[2 * qr], q[2 * qr + 1], qf[qr]); qr++; }
             else { dry++; stage(0, 0, kLost); }
