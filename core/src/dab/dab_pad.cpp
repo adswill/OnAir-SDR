@@ -14,12 +14,39 @@ extern "C" {
 }
 #include <algorithm>
 #include <cctype>
+#include <climits>
 #include <cstring>
+#include <memory>
+
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_GIF
+#define STBI_NO_STDIO
+#define STBI_NO_LINEAR
+#define STBI_NO_HDR
+#include "../../../third_party/stb/stb_image.h"   // declarations only: the implementation is compiled once, in core/src/ssdv/ssdv_proto.cpp
 
 namespace dect2 {
 
+namespace {
+bool decodeSlideStbJpeg(const uint8_t* data, size_t n, int& w, int& h, std::vector<uint8_t>& rgba) {
+    if (!data || n < 8 || n > (size_t)INT_MAX) return false;
+    if (data[0] != 0xFF || data[1] != 0xD8) return false;   // require JPEG SOI so a mislabelled GIF never enters stb's GIF decoder
+    int iw = 0, ih = 0, comp = 0;
+    if (!stbi_info_from_memory(data, (int)n, &iw, &ih, &comp)) return false;
+    if (iw <= 0 || ih <= 0 || iw > 4096 || ih > 4096) return false;
+    std::unique_ptr<unsigned char, decltype(&stbi_image_free)> px(
+        stbi_load_from_memory(data, (int)n, &iw, &ih, &comp, 4), stbi_image_free);
+    if (!px || iw <= 0 || ih <= 0 || iw > 4096 || ih > 4096) return false;
+    const size_t bytes = (size_t)iw * (size_t)ih * 4;
+    rgba.assign(px.get(), px.get() + bytes);
+    w = iw;
+    h = ih;
+    return true;
+}
+} // namespace
+
 bool decodeSlideImage(const uint8_t* data, size_t n, int subtype, int& w, int& h, std::vector<uint8_t>& rgba) {
-    if (!data || n < 8) return false;
+    if (!data || n < 8 || n > (size_t)INT_MAX) return false;
     if (subtype == 3) {
         if (!decodePng(data, n, w, h, rgba)) return false;
         if (w <= 0 || h <= 0 || w > 4096 || h > 4096) { w = h = 0; rgba.clear(); return false; }
@@ -28,6 +55,9 @@ bool decodeSlideImage(const uint8_t* data, size_t n, int subtype, int& w, int& h
     const AVCodecID id = subtype == 1 ? AV_CODEC_ID_MJPEG : subtype == 0 ? AV_CODEC_ID_GIF : subtype == 2 ? AV_CODEC_ID_BMP : subtype == kStillMpeg2 ? AV_CODEC_ID_MPEG2VIDEO : subtype == kStillH264 ? AV_CODEC_ID_H264 : AV_CODEC_ID_NONE;
     const AVCodec* codec = id == AV_CODEC_ID_NONE ? nullptr : avcodec_find_decoder(id);
     if (!codec) {
+        // Android (and FFmpeg-less builds) stub avcodec_find_decoder; fall back to stb_image for JPEG.
+        // GIF is excluded here because the vendored stb_image swaps R/B for uncovered background areas.
+        if (subtype == 1 && decodeSlideStbJpeg(data, n, w, h, rgba)) return true;
         DIAG_DEBUG(430656, "No picture decoder is available for MOT image subtype %d (%s), so the picture cannot be shown.", subtype, id == AV_CODEC_ID_NONE ? "not a picture type" : "missing in FFmpeg");
         return false;
     }
@@ -66,6 +96,7 @@ bool decodeSlideImage(const uint8_t* data, size_t n, int subtype, int& w, int& h
     if (fr) av_frame_free(&fr);
     if (pkt) av_packet_free(&pkt);
     if (ctx) avcodec_free_context(&ctx);
+    if (!ok && subtype == 1) ok = decodeSlideStbJpeg(data, n, w, h, rgba);
     return ok;
 }
 
