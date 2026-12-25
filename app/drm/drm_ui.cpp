@@ -31,6 +31,7 @@
 #include <cmath>
 #include <ctime>
 #include <deque>
+#include <map>
 #include "drm_filter_logic.h"
 #include "dect2/common/version.h"
 
@@ -39,6 +40,16 @@ bool freqStepArrow(const char* id, ImGuiDir dir);
 namespace {
 
 constexpr int kStd = 11;   // RxTelemetry::standard of DRM (the tuning table says 12, the engine reports 11)
+
+struct WebTex {
+    gfx::Image* img = nullptr;
+    int w = 0, h = 0;
+    std::shared_ptr<const std::vector<uint8_t>> bytes;
+    uint64_t lastUsed = 0;
+    uint64_t lastUsedFrame = 0;
+    size_t rgbaBytes = 0;
+    bool failed = false;
+};
 
 struct State {
     bool wasRunning = false;
@@ -59,6 +70,12 @@ struct State {
     int objSel = -1;                  // the object of a website / EPG service whose text is shown
     std::string objSelName;
     std::string webPage, webShown, webText;
+    std::vector<dect2::DrmWebBlock> webBlocks;
+    std::map<std::string, WebTex> webTex;
+    size_t webTexBytes = 0;
+    uint64_t webTexTick = 0;
+    uint64_t webFrameId = 0;
+    uint64_t webSiteRev = 0;
     std::shared_ptr<const std::vector<uint8_t>> webHeld;
     bool webSource = false;
     uint64_t lastSeq = 0;
@@ -243,47 +260,209 @@ bool endsWithNoCase(const std::string& s, const char* e) {
 
 bool isHtmlPageName(const std::string& name) { return endsWithNoCase(name, ".html") || endsWithNoCase(name, ".htm"); }
 
-// Text-only reader for the desktop. Page choices and full bytes come directly from the received BWS snapshot.
+bool isWebImageName(const std::string& name) {
+    return endsWithNoCase(name, ".png") || endsWithNoCase(name, ".jpg") ||
+           endsWithNoCase(name, ".jpeg") || endsWithNoCase(name, ".gif") ||
+           endsWithNoCase(name, ".bmp");
+}
+
+void clearWebTex() {
+    for (auto& kv : S.webTex) delete kv.second.img;
+    S.webTex.clear();
+    S.webTexBytes = 0;
+}
+
+const dect2::DrmWebFile* findWebFile(const dect2::DrmWebsite& site, const std::string& path) {
+    for (const auto& f : site.files) if (f.name == path) return &f;
+    for (const auto& f : site.files) if (eqNoCase(f.name, path.c_str())) return &f;
+    return nullptr;
+}
+
+const WebTex* getWebTexture(const dect2::DrmWebFile& f) {
+    constexpr size_t kMaxTexCount = 16;
+    constexpr size_t kMaxTexBytes = 16u << 20;
+    if (!gGfx || !f.bytes || f.bytes->empty()) return nullptr;
+    auto it = S.webTex.find(f.name);
+    if (it != S.webTex.end() && it->second.bytes == f.bytes) {
+        it->second.lastUsed = ++S.webTexTick;
+        it->second.lastUsedFrame = S.webFrameId;
+        return (!it->second.failed && it->second.img) ? &it->second : nullptr;
+    }
+    if (it != S.webTex.end()) {
+        if (it->second.lastUsedFrame == S.webFrameId) return nullptr;
+        delete it->second.img;
+        S.webTexBytes -= it->second.rgbaBytes;
+        S.webTex.erase(it);
+    }
+    auto cacheFail = [&]() -> const WebTex* {
+        if (S.webTex.size() >= kMaxTexCount) {
+            auto victim = S.webTex.end();
+            for (auto j = S.webTex.begin(); j != S.webTex.end(); ++j) {
+                if (j->second.lastUsedFrame == S.webFrameId) continue;
+                if (victim == S.webTex.end() || j->second.lastUsed < victim->second.lastUsed) victim = j;
+            }
+            if (victim == S.webTex.end()) return nullptr;
+            delete victim->second.img;
+            S.webTexBytes -= victim->second.rgbaBytes;
+            S.webTex.erase(victim);
+        }
+        WebTex fail;
+        fail.bytes = f.bytes;
+        fail.lastUsed = ++S.webTexTick;
+        fail.lastUsedFrame = S.webFrameId;
+        fail.failed = true;
+        S.webTex.emplace(f.name, std::move(fail));
+        return nullptr;
+    };
+    // Before decoding, ensure we have capacity (count and byte budget) or an evictable entry from an earlier frame.
+    size_t pinnedCount = 0, pinnedBytes = 0;
+    for (const auto& kv : S.webTex) {
+        if (kv.second.lastUsedFrame == S.webFrameId) { ++pinnedCount; pinnedBytes += kv.second.rgbaBytes; }
+    }
+    if (pinnedCount >= kMaxTexCount || pinnedBytes >= kMaxTexBytes) return nullptr;
+    const int subtype = dect2::drmWebImageSubtype(f.name, f.bytes->data(), f.bytes->size());
+    std::vector<uint8_t> rgba;
+    int w = 0, h = 0;
+    if (subtype < 0 || !dect2::decodeSlideImage(f.bytes->data(), f.bytes->size(), subtype, w, h, rgba) || w <= 0 || h <= 0) {
+        return cacheFail();
+    }
+    const size_t pxBytes = (size_t)w * (size_t)h * 4;
+    if (pxBytes > kMaxTexBytes) return cacheFail();
+    while (S.webTex.size() >= kMaxTexCount || S.webTexBytes > kMaxTexBytes - pxBytes) {
+        auto victim = S.webTex.end();
+        for (auto j = S.webTex.begin(); j != S.webTex.end(); ++j) {
+            // Never delete a texture already queued for ImGui rendering in this same frame.
+            if (j->second.lastUsedFrame == S.webFrameId) continue;
+            if (victim == S.webTex.end() || j->second.lastUsed < victim->second.lastUsed) victim = j;
+        }
+        if (victim == S.webTex.end()) return nullptr;
+        delete victim->second.img;
+        S.webTexBytes -= victim->second.rgbaBytes;
+        S.webTex.erase(victim);
+    }
+    gfx::Image* img = gGfx->createImage(w, h, 0x00000000u);
+    if (!img) return cacheFail();
+    img->update(0, 0, w, h, reinterpret_cast<const uint32_t*>(rgba.data()));
+    WebTex t;
+    t.img = img;
+    t.w = w;
+    t.h = h;
+    t.bytes = f.bytes;
+    t.lastUsed = ++S.webTexTick;
+    t.lastUsedFrame = S.webFrameId;
+    t.rgbaBytes = pxBytes;
+    S.webTexBytes += pxBytes;
+    auto [ins, ok] = S.webTex.emplace(f.name, std::move(t));
+    return ok ? &ins->second : nullptr;
+}
+
+void drawWebImage(const dect2::DrmWebFile& f, const std::string& alt, float maxH) {
+    const WebTex* t = getWebTexture(f);
+    if (!t || !t->img) {
+        ImGui::TextDisabled("[%s]", alt.empty() ? f.name.c_str() : alt.c_str());
+        return;
+    }
+    const float availW = std::max(64.f * gUi, ImGui::GetContentRegionAvail().x - 8.f * gUi);
+    const float sc = std::min({availW / (float)t->w, maxH / (float)t->h, 2.f});
+    ImGui::Image(t->img->texture(), ImVec2((float)t->w * sc, (float)t->h * sc));
+    if (!alt.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", alt.c_str());
+}
+
+// Local text + image reader for the desktop. Page choices and full bytes come directly from the received BWS snapshot.
 void websiteReader(App& a, const dect2::DrmDataView& v, float h) {
+    ++S.webFrameId;
     const auto& site = v.website;
+    if (S.webSiteRev != site.revision) {
+        S.webSiteRev = site.revision;
+        // Drop textures whose file disappeared from the latest carousel directory.
+        for (auto it = S.webTex.begin(); it != S.webTex.end();) {
+            if (!findWebFile(site, it->first)) {
+                delete it->second.img;
+                S.webTexBytes -= it->second.rgbaBytes;
+                it = S.webTex.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
     if (site.expected) ImGui::TextDisabled(tr("Files received: %zu of %zu"), site.files.size(), site.expected);
     const dect2::DrmWebFile* home = nullptr;
     const dect2::DrmWebFile* selected = nullptr;
-    std::vector<const dect2::DrmWebFile*> pages;
+    std::vector<const dect2::DrmWebFile*> entries;
     for (const auto& f : site.files) {
-        if (!isHtmlPageName(f.name)) continue;
-        pages.push_back(&f);
-        if (!home || eqNoCase(f.name, "index.html") || (eqNoCase(f.name, "index.htm") && !eqNoCase(home->name, "index.html"))) home = &f;
+        const bool isHtml = isHtmlPageName(f.name);
+        if (!isHtml && !isWebImageName(f.name)) continue;
+        entries.push_back(&f);
+        if (isHtml && (!home || eqNoCase(f.name, "index.html") || (eqNoCase(f.name, "index.htm") && !eqNoCase(home->name, "index.html")))) home = &f;
         if (f.name == S.webPage) selected = &f;
     }
-    if (!home) { ImGui::TextDisabled("%s", tr("Waiting for a web page")); return; }
-    if (!selected) selected = home;
-    if (ImGui::SmallButton(tr("Home"))) { S.webPage.clear(); selected = home; }
-    ImGui::SameLine();
+    if (!selected) selected = home ? home : (entries.empty() ? nullptr : entries.front());
+    if (!selected) { clearWebTex(); ImGui::TextDisabled("%s", tr("Waiting for a web page")); return; }
+    if (home && ImGui::SmallButton(tr("Home"))) { S.webPage.clear(); selected = home; }
+    if (home) ImGui::SameLine();
     ImGui::SetNextItemWidth(-1);
     if (ImGui::BeginCombo("##website_page", selected->name.c_str())) {
-        for (size_t idx = 0; idx < pages.size(); ++idx) {
-            const auto* page = pages[idx];
+        for (size_t idx = 0; idx < entries.size(); ++idx) {
+            const auto* entry = entries[idx];
             ImGui::PushID((int)idx);
-            if (ImGui::Selectable(page->name.c_str(), page == selected)) { S.webPage = page->name; selected = page; }
+            if (ImGui::Selectable(entry->name.c_str(), entry == selected)) { S.webPage = entry->name; selected = entry; }
             ImGui::PopID();
         }
         ImGui::EndCombo();
     }
     const bool pageChanged = S.webShown != selected->name;
     const bool contentChanged = pageChanged || S.webHeld != selected->bytes;
+    const bool showingImage = isWebImageName(selected->name);
     if (contentChanged) {
         S.webShown = selected->name;
         S.webHeld = selected->bytes;
-        S.webText = selected->bytes ? dect2::drmWebPageText(selected->bytes->data(), selected->bytes->size()) : std::string();
+        if (!showingImage && selected->bytes) {
+            S.webBlocks = dect2::drmWebPageBlocks(selected->bytes->data(), selected->bytes->size(), selected->name);
+            S.webText.clear();
+        } else {
+            S.webBlocks.clear();
+            S.webText.clear();
+        }
     }
-    ImGui::BeginChild("##website_body", ImVec2(0, std::max(100.f * gUi, h * 0.45f)), ImGuiChildFlags_Borders);
+    const float bodyH = std::max(100.f * gUi, h * 0.45f);
+    ImGui::BeginChild("##website_body", ImVec2(0, bodyH), ImGuiChildFlags_Borders);
     if (pageChanged) ImGui::SetScrollY(0);
-    ImGui::PushTextWrapPos(0);
-    ImGui::PushFont(a.ui, 16.f);
-    ImGui::TextUnformatted(S.webText.c_str());
-    ImGui::PopFont();
-    ImGui::PopTextWrapPos();
+    if (showingImage) {
+        drawWebImage(*selected, selected->name, std::max(80.f * gUi, bodyH - 16.f * gUi));
+    } else {
+        ImGui::PushTextWrapPos(0);
+        ImGui::PushFont(a.ui, 16.f);
+        bool drewInlineImage = false;
+        for (const auto& blk : S.webBlocks) {
+            if (blk.kind == dect2::DrmWebBlock::Text) {
+                ImGui::TextUnformatted(blk.text.c_str());
+            } else if (const auto* imgFile = findWebFile(site, blk.src)) {
+                drewInlineImage = true;
+                drawWebImage(*imgFile, blk.text, std::max(80.f * gUi, bodyH * 0.85f));
+            } else {
+                ImGui::TextDisabled("[%s]", blk.text.empty() ? blk.src.c_str() : blk.text.c_str());
+            }
+        }
+        // Some broadcasters ship images (e.g. logo-320x240.png) in BWS without referencing them from index.html.
+        if (!drewInlineImage && selected == home) {
+            bool header = false;
+            size_t shownExtra = 0;
+            for (const auto& f : site.files) {
+                if (!isWebImageName(f.name)) continue;
+                if (shownExtra >= 32) break;
+                if (!header) {
+                    ImGui::Spacing();
+                    ImGui::Separator();
+                    ImGui::TextDisabled("%s", tr("Images"));
+                    header = true;
+                }
+                drawWebImage(f, f.name, std::max(80.f * gUi, bodyH * 0.6f));
+                ++shownExtra;
+            }
+        }
+        ImGui::PopFont();
+        ImGui::PopTextWrapPos();
+    }
     ImGui::EndChild();
 }
 
@@ -345,7 +524,7 @@ void dataPanel(App& a, float w, float h, const DrmService& s) {
         websiteReader(a, v, h);
     } else {   // 0x003 broadcast website, 0x007 EPG: the object list
         if (v.userApp == 0x003) ImGui::Checkbox(tr("Show source files"), &S.webSource);
-        ImGui::TextDisabled(v.userApp == 0x003 ? "Web pages are shown as text: nothing is rendered or run, links are not followed." : "Programme information is shown in the Radio tab. XML files can also be read here.");
+        ImGui::TextDisabled(v.userApp == 0x003 ? "Web pages show text and received local images only: scripts are not run and external links are not opened." : "Programme information is shown in the Radio tab. XML files can also be read here.");
         if (v.objects.empty()) ImGui::TextDisabled(tr("no object received yet"));
         else if (ImGui::BeginTable("##drm_obj", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY, ImVec2(0, std::max(70.f * gUi, h * 0.28f)))) {
             ImGui::TableSetupColumn(tr("name"), ImGuiTableColumnFlags_WidthStretch, 3.f);

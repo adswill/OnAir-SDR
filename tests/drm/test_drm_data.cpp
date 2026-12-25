@@ -483,6 +483,57 @@ static void testWebsiteServicePriority() {
     CHECK(ok, "website priority: unready lower-key BWS shadowed ready website");
 }
 
+static void testWebPageBlocks() {
+    const std::string html =
+        "<html><head><img src=\"ignored.png\"></head><body>"
+        "<p>Hello</p>"
+        "<img data-src=\"wrong.png\" src=\"./logo-320x240.png?v=1#top\" alt=\"Station &amp; Logo\"/>"
+        "<img src='../pic.jpg' alt='Relative'>"
+        "<img src=\"https://example.com/x.png\">"
+        "<img src=\"data:image/png;base64,AA==\">"
+        "<img src=\"../../escape.png\">"
+        "<script><img src=\"in-script.png\"></script>"
+        "<p>Footer</p>"
+        "<p>CellA</td><a>Link</a></p>"
+        "</body></html>";
+    const auto blocks = drmWebPageBlocks(reinterpret_cast<const uint8_t*>(html.data()), html.size(), "news/index.html");
+    CHECK(blocks.size() == 4, "web blocks count: expected 4, got %zu", blocks.size());
+    if (blocks.size() == 4) {
+        CHECK(blocks[0].kind == DrmWebBlock::Text && blocks[0].text == "Hello", "block 0 text mismatch: '%s'", blocks[0].text.c_str());
+        CHECK(blocks[1].kind == DrmWebBlock::Image && blocks[1].src == "news/logo-320x240.png" && blocks[1].text == "Station & Logo",
+              "block 1 img mismatch: src='%s' alt='%s'", blocks[1].src.c_str(), blocks[1].text.c_str());
+        CHECK(blocks[2].kind == DrmWebBlock::Image && blocks[2].src == "pic.jpg" && blocks[2].text == "Relative",
+              "block 2 img mismatch: src='%s' alt='%s'", blocks[2].src.c_str(), blocks[2].text.c_str());
+        CHECK(blocks[3].kind == DrmWebBlock::Text && blocks[3].text.find("Footer") != std::string::npos &&
+              blocks[3].text.find("CellA Link") != std::string::npos, "block 3 text mismatch: '%s'", blocks[3].text.c_str());
+    }
+    const std::string wsImg = "<img src=\"" + std::string(10000, ' ') + "x.png\">";
+    const auto wsBlocks = drmWebPageBlocks(reinterpret_cast<const uint8_t*>(wsImg.data()), wsImg.size(), "index.html");
+    CHECK(wsBlocks.size() == 1 && wsBlocks[0].src == "x.png", "leading-whitespace src trimmed in O(n)");
+    const std::string tooLong = "<img src=\"" + std::string(600, 'a') + ".png\">";
+    CHECK(drmWebPageBlocks(reinterpret_cast<const uint8_t*>(tooLong.data()), tooLong.size(), "index.html").empty(),
+          "overlong src rejected");
+    const std::string selfClose = "<html><head><title>T</title></head><body>Hi<br/>There<img src=\"a.png\"/></body></html>";
+    const auto scBlocks = drmWebPageBlocks(reinterpret_cast<const uint8_t*>(selfClose.data()), selfClose.size(), "index.html");
+    CHECK(scBlocks.size() == 2 && scBlocks[0].text == "Hi\nThere" && scBlocks[1].src == "a.png", "closing/self-closing tags");
+    std::string many;
+    for (int i = 0; i < 40; ++i) many += "<img src=\"p" + std::to_string(i) + ".png\">";
+    const auto capped = drmWebPageBlocks(reinterpret_cast<const uint8_t*>(many.data()), many.size(), "index.html");
+    CHECK(capped.size() == 32, "image block cap expected 32, got %zu", capped.size());
+
+    const uint8_t pngMagic[] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+    const uint8_t jpgMagic[] = {0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 'J', 'F'};
+    const uint8_t gifMagic[] = {'G', 'I', 'F', '8', '9', 'a', 1, 0};
+    const uint8_t bmpMagic[] = {'B', 'M', 0, 0, 0, 0, 0, 0};
+    CHECK(drmWebImageSubtype("x.bin", pngMagic, sizeof pngMagic) == 3, "png magic");
+    CHECK(drmWebImageSubtype("x.bin", jpgMagic, sizeof jpgMagic) == 1, "jpg magic");
+    CHECK(drmWebImageSubtype("x.bin", gifMagic, sizeof gifMagic) == 0, "gif magic");
+    CHECK(drmWebImageSubtype("x.bin", bmpMagic, sizeof bmpMagic) == 2, "bmp magic");
+    CHECK(drmWebImageSubtype("logo-320x240.PNG", nullptr, 0) == 3, "png ext fallback");
+    CHECK(drmWebImageSubtype("photo.jpeg", nullptr, 0) == 1, "jpeg ext fallback");
+    CHECK(drmWebImageSubtype("index.html", nullptr, 0) == -1, "html subtype -1");
+}
+
 int main() {
     std::vector<std::future<void>> jobs;
     jobs.push_back(std::async(std::launch::async, testSlideshowLossy));
@@ -491,6 +542,7 @@ int main() {
     jobs.push_back(std::async(std::launch::async, [] { testWebsite(true); }));
     jobs.push_back(std::async(std::launch::async, testWebsiteBudget));
     jobs.push_back(std::async(std::launch::async, testWebPageText));
+    jobs.push_back(std::async(std::launch::async, testWebPageBlocks));
     jobs.push_back(std::async(std::launch::async, testWebsiteServicePriority));
     jobs.push_back(std::async(std::launch::async, testTpeg));
     jobs.push_back(std::async(std::launch::async, testEpg));

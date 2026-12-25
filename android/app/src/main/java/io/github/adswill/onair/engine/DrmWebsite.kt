@@ -24,6 +24,11 @@ class DrmWebsite private constructor(
     val home = files.keys.filter { mime(it) == "text/html" }
         .minWithOrNull(compareBy({ !it.equals("index.html", true) }, { !it.equals("index.htm", true) }, { it }))
 
+    val images: List<String> = files.keys.filter { mime(it)?.startsWith("image/") == true }.sorted()
+
+    fun imageBytes(name: String): ByteArray? =
+        if (mime(name)?.startsWith("image/") == true) files[name] else null
+
     fun resource(url: String): Resource? {
         val uri = try {
             URI(url)

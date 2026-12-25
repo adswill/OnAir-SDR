@@ -222,21 +222,151 @@ bool DrmWebsite::hasHtmlPage() const {
     });
 }
 
-std::string drmWebPageText(const uint8_t* data, size_t len) {
-    if (!data || len == 0) return {};
+namespace {
+std::string decodeHtmlEntities(const std::string& in) {
+    std::string out;
+    out.reserve(in.size());
+    for (size_t i = 0; i < in.size();) {
+        if (in[i] == '&') {
+            if (in.compare(i, 5, "&amp;") == 0) { out.push_back('&'); i += 5; continue; }
+            if (in.compare(i, 6, "&nbsp;") == 0) { out.push_back(' '); i += 6; continue; }
+            if (in.compare(i, 4, "&lt;") == 0) { out.push_back('<'); i += 4; continue; }
+            if (in.compare(i, 4, "&gt;") == 0) { out.push_back('>'); i += 4; continue; }
+            if (in.compare(i, 6, "&quot;") == 0) { out.push_back('"'); i += 6; continue; }
+            if (in.compare(i, 5, "&#39;") == 0 || in.compare(i, 6, "&apos;") == 0) {
+                out.push_back('\'');
+                i += (in[i + 1] == '#') ? 5 : 6;
+                continue;
+            }
+        }
+        out.push_back(in[i++]);
+    }
+    return out;
+}
+
+std::string extractHtmlAttr(const std::string& attrs, const char* wantName) {
+    const size_t wantLen = std::char_traits<char>::length(wantName);
+    size_t i = 0;
+    while (i < attrs.size()) {
+        while (i < attrs.size() && std::isspace((unsigned char)attrs[i])) ++i;
+        if (i >= attrs.size()) break;
+        if (attrs[i] == '/') { ++i; continue; }
+        const size_t nameStart = i;
+        while (i < attrs.size() && !std::isspace((unsigned char)attrs[i]) && attrs[i] != '=' && attrs[i] != '/' && attrs[i] != '>') ++i;
+        const size_t nameLen = i - nameStart;
+        while (i < attrs.size() && std::isspace((unsigned char)attrs[i])) ++i;
+        std::string val;
+        if (i < attrs.size() && attrs[i] == '=') {
+            ++i;
+            while (i < attrs.size() && std::isspace((unsigned char)attrs[i])) ++i;
+            if (i < attrs.size() && (attrs[i] == '"' || attrs[i] == '\'')) {
+                const char q = attrs[i++];
+                const size_t vs = i;
+                while (i < attrs.size() && attrs[i] != q) ++i;
+                val = attrs.substr(vs, i - vs);
+                if (i < attrs.size()) ++i;
+            } else {
+                const size_t vs = i;
+                while (i < attrs.size() && !std::isspace((unsigned char)attrs[i]) && attrs[i] != '>') ++i;
+                val = attrs.substr(vs, i - vs);
+            }
+        }
+        if (nameLen == wantLen) {
+            bool match = true;
+            for (size_t k = 0; k < wantLen; ++k) {
+                if (std::tolower((unsigned char)attrs[nameStart + k]) != wantName[k]) { match = false; break; }
+            }
+            if (match) return decodeHtmlEntities(val);
+        }
+    }
+    return {};
+}
+
+std::string resolveWebImagePath(const std::string& basePage, const std::string& rawSrc) {
+    const size_t first = rawSrc.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return {};
+    const size_t last = rawSrc.find_last_not_of(" \t\r\n");
+    const size_t trimmedLen = last - first + 1;
+    if (trimmedLen > 512) return {};
+    std::string s = rawSrc.substr(first, trimmedLen);
+    // Strip query / fragment
+    const size_t qpos = s.find_first_of("?#");
+    if (qpos != std::string::npos) s.resize(qpos);
+    if (s.empty()) return {};
+    // Reject protocol-relative, schemes, backslashes, or percent-encoding escapes
+    if (s.rfind("//", 0) == 0) return {};
+    if (s.find(':') != std::string::npos || s.find('\\') != std::string::npos || s.find('%') != std::string::npos) return {};
+
+    std::vector<std::string> segs;
+    if (!s.empty() && s[0] == '/') {
+        s.erase(s.begin());
+    } else if (!basePage.empty()) {
+        const size_t slash = basePage.rfind('/');
+        if (slash != std::string::npos) {
+            const std::string dir = basePage.substr(0, slash);
+            size_t pos = 0;
+            while (pos < dir.size()) {
+                const size_t next = dir.find('/', pos);
+                const std::string part = dir.substr(pos, next == std::string::npos ? dir.size() - pos : next - pos);
+                if (!part.empty() && part != ".") segs.push_back(part);
+                if (next == std::string::npos) break;
+                pos = next + 1;
+            }
+        }
+    }
+
+    size_t pos = 0;
+    while (pos < s.size()) {
+        const size_t next = s.find('/', pos);
+        const std::string part = s.substr(pos, next == std::string::npos ? s.size() - pos : next - pos);
+        if (part.empty() || part == ".") {
+            // skip
+        } else if (part == "..") {
+            if (segs.empty()) return {};   // escapes root
+            segs.pop_back();
+        } else {
+            segs.push_back(part);
+        }
+        if (next == std::string::npos) break;
+        pos = next + 1;
+    }
+
+    std::string out;
+    for (size_t i = 0; i < segs.size(); ++i) {
+        if (i) out.push_back('/');
+        out += segs[i];
+    }
+    return isValidWebPath(out) ? out : std::string();
+}
+
+std::vector<DrmWebBlock> parseWebPage(const uint8_t* data, size_t len, const std::string& basePage, bool wantImages) {
+    std::vector<DrmWebBlock> blocks;
+    if (!data || len == 0) return blocks;
     constexpr size_t kMaxOutput = 256u << 10;
+    constexpr size_t kMaxImages = 32;
     const std::string html = normalizeWebHtml(data, len);
     std::string out, hidden;
+    size_t totalText = 0;
+    size_t imageCount = 0;
     bool inHead = false;
     bool space = false;
+    auto flushText = [&]() {
+        // Trim leading/trailing blank lines around an image block
+        size_t a = 0, b = out.size();
+        while (a < b && (out[a] == '\n' || out[a] == ' ')) ++a;
+        while (b > a && (out[b - 1] == '\n' || out[b - 1] == ' ')) --b;
+        if (a < b) blocks.push_back({DrmWebBlock::Text, out.substr(a, b - a), {}});
+        out.clear();
+        space = false;
+    };
     auto appendChar = [&](char c) {
-        if (out.size() < kMaxOutput) out.push_back(c);
+        if (totalText < kMaxOutput) { out.push_back(c); ++totalText; }
     };
     auto emitNewline = [&]() {
         if (!out.empty() && out.back() != '\n') appendChar('\n');
         space = false;
     };
-    for (size_t i = 0; i < html.size() && out.size() < kMaxOutput;) {
+    for (size_t i = 0; i < html.size() && totalText < kMaxOutput;) {
         if (!hidden.empty()) {
             const size_t lt = html.find('<', i);
             if (lt == std::string::npos) break;
@@ -266,10 +396,19 @@ std::string drmWebPageText(const uint8_t* data, size_t len) {
             }
             const size_t end = html.find('>', i + 1);
             if (end == std::string::npos) break;
-            std::string tag = html.substr(i + 1, end - i - 1);
+            const std::string inner = html.substr(i + 1, end - i - 1);
             i = end + 1;
-            const size_t stop = tag.find_first_of(" \t\r\n");
-            if (stop != std::string::npos) tag.resize(stop);
+            const size_t stop = inner.find_first_of(" \t\r\n");
+            std::string tag = stop == std::string::npos ? inner : inner.substr(0, stop);
+            std::string attrs = stop == std::string::npos ? std::string() : inner.substr(stop);
+            // Handle self-closing tags with no space before '/' (e.g. <img/> or <br/>) while preserving closing tags (</head>).
+            if (tag.size() > 1 && tag[0] != '/') {
+                const size_t slash = tag.find('/');
+                if (slash != std::string::npos) {
+                    attrs = tag.substr(slash) + attrs;
+                    tag.resize(slash);
+                }
+            }
             for (char& c : tag) c = (char)std::tolower((unsigned char)c);
             if (tag == "script" || tag == "style") {
                 hidden = "/" + tag;
@@ -277,7 +416,18 @@ std::string drmWebPageText(const uint8_t* data, size_t len) {
                 inHead = true;
             } else if (tag == "/head" || tag == "body" || tag == "/html") {
                 inHead = false;
-            } else if (tag == "br" || tag == "br/" || tag == "li" || tag == "tr" || tag == "div" ||
+            } else if (tag == "img") {
+                if (wantImages && !inHead && imageCount < kMaxImages) {
+                    const std::string src = resolveWebImagePath(basePage, extractHtmlAttr(attrs, "src"));
+                    if (!src.empty()) {
+                        flushText();
+                        std::string alt = extractHtmlAttr(attrs, "alt");
+                        if (alt.size() > 256) alt.resize(256);
+                        blocks.push_back({DrmWebBlock::Image, std::move(alt), std::move(src)});
+                        ++imageCount;
+                    }
+                }
+            } else if (tag == "br" || tag == "li" || tag == "tr" || tag == "div" ||
                        tag == "p" || tag == "nav" || tag == "footer" || tag == "header" ||
                        tag == "main" || tag == "article" || tag == "section" || tag == "table" ||
                        tag == "ul" || tag == "ol" ||
@@ -306,7 +456,37 @@ std::string drmWebPageText(const uint8_t* data, size_t len) {
         }
         appendChar(ch);
     }
-    return out;
+    if (!out.empty()) {
+        if (wantImages) flushText();
+        else blocks.push_back({DrmWebBlock::Text, std::move(out), {}});
+    }
+    return blocks;
+}
+} // namespace
+
+std::string drmWebPageText(const uint8_t* data, size_t len) {
+    auto blocks = parseWebPage(data, len, {}, false);
+    return blocks.empty() ? std::string() : std::move(blocks.front().text);
+}
+
+std::vector<DrmWebBlock> drmWebPageBlocks(const uint8_t* data, size_t len, const std::string& basePage) {
+    return parseWebPage(data, len, basePage, true);
+}
+
+int drmWebImageSubtype(const std::string& name, const uint8_t* data, size_t len) {
+    if (data && len >= 8) {
+        if (data[0] == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G' &&
+            data[4] == 0x0D && data[5] == 0x0A && data[6] == 0x1A && data[7] == 0x0A) return 3;
+        if (data[0] == 0xFF && data[1] == 0xD8) return 1;
+        if (data[0] == 'G' && data[1] == 'I' && data[2] == 'F' && data[3] == '8' &&
+            (data[4] == '7' || data[4] == '9') && data[5] == 'a') return 0;
+        if (data[0] == 'B' && data[1] == 'M') return 2;
+    }
+    if (endsWith(name, ".png")) return 3;
+    if (endsWith(name, ".jpg") || endsWith(name, ".jpeg")) return 1;
+    if (endsWith(name, ".gif")) return 0;
+    if (endsWith(name, ".bmp")) return 2;
+    return -1;
 }
 
 void DrmDataService::webFile(const MotObject& m) {

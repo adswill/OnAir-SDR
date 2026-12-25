@@ -55,8 +55,22 @@ struct DrmWebsite {
     bool hasHtmlPage() const;
 };
 
+struct DrmWebBlock {
+    enum Kind { Text, Image };
+    Kind kind = Text;
+    std::string text;   // Text: plain UTF-8 text; Image: alt text (may be empty)
+    std::string src;    // Image: normalized relative path resolved against basePage
+};
+
 // Decode and strip HTML bytes from a received BWS page into plain UTF-8 text (bounded for display).
 std::string drmWebPageText(const uint8_t* data, size_t len);
+
+// Decode and split HTML bytes from a received BWS page into ordered text and local <img> blocks (bounded for display).
+// External, scheme-bearing, or root-escaping image paths are ignored.
+std::vector<DrmWebBlock> drmWebPageBlocks(const uint8_t* data, size_t len, const std::string& basePage = {});
+
+// Infer MOT image subtype (0=GIF, 1=JPEG, 2=BMP, 3=PNG, -1=unknown) from magic bytes or filename extension.
+int drmWebImageSubtype(const std::string& name, const uint8_t* data, size_t len);
 
 // What the UI shows of one data service
 struct DrmDataView {
