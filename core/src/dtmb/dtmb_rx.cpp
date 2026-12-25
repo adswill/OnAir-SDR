@@ -111,6 +111,7 @@ struct DtmbReceiver::Impl {
     std::atomic<bool> resetReq{false};
     std::atomic<bool> autoW{false};     // Auto (setAutoWidth): the channel width follows the occupied band of the input
     double curBw = 8;
+    std::atomic<bool> sixMhz{false};
     int widthVotes = 0, widthVoted = 0;
     std::vector<cf32> widthBuf;
     std::vector<double> widthPow;
@@ -933,6 +934,7 @@ void DtmbReceiver::configure(double inputRateHz, double bwMhz) {
     Impl& s = *p_;
     s.inRate = inputRateHz;
     s.curBw = bwMhz;
+    s.sixMhz.store(isSixMhzChannel(bwMhz), std::memory_order_relaxed);
     s.symRate = symbolRateFor(bwMhz);
     s.acq.symRate = s.symRate;
     s.rateOk = s.front.configure(inputRateHz, s.symRate);
@@ -991,6 +993,7 @@ void DtmbReceiver::Impl::widthTick(const cf32* x, size_t n) {
 }
 
 void DtmbReceiver::setAutoWidth(bool on) { p_->autoW = on; if (!on) p_->widthRequest = 0; }
+bool DtmbReceiver::sixMhzChannel() const { return p_->sixMhz.load(std::memory_order_relaxed); }
 
 void DtmbReceiver::feed(const cf32* x, size_t n) {
     DECT2_STAGE("dtmb.front+demod+rx");

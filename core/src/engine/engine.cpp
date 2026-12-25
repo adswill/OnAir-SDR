@@ -615,7 +615,8 @@ void Engine::applyReset() {
 void Engine::onTsPackets(const uint8_t* pk, size_t n, double secs) {
     std::lock_guard<std::mutex> lk(tsMu_);
     const int standard = stdMode_.load();
-    demux_.setTextEncoding(standard == 9 ? dvbsi::TextEncoding::Gb2312 :
+    const auto dtmbEncoding = rxDtmb_.sixMhzChannel() ? dvbsi::TextEncoding::Latin1 : dvbsi::TextEncoding::Gb2312;
+    demux_.setTextEncoding(standard == 9 ? dtmbEncoding :
                           standard == 5 || standard == 156 ? dvbsi::TextEncoding::Isdb : dvbsi::TextEncoding::Dvb);
     // T2-MI: a transmitter feed in this stream. The monitor keeps looking at the outer stream; the demuxer and the player can follow a PLP inside it.
     t2miInner_.clear();

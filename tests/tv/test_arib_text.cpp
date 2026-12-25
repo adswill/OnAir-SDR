@@ -76,6 +76,16 @@ int main() {
         CHECK(dvbText((const uint8_t*)tvb.data(), (int)tvb.size(), {e, "HKG"}) == "翡翠台", "unprefixed UTF-8 under a Chinese profile");
     const uint8_t sel14[] = {0x14, 0xA4, 0xA4, 0xA4, 0xE5}, sel13[] = {0x13, 0xD6, 0xD0, 0xCE, 0xC4}, sel15[] = {0x15, 0xE4, 0xB8, 0xAD};
     CHECK(dvbText(sel14, 5) == "中文" && dvbText(sel13, 5) == "中文" && dvbText(sel15, 4) == "中", "explicit selectors 0x14 0x13 0x15");
+    // Cuban 6 MHz DTMB sends unprefixed ISO 8859-1 (accented Spanish bytes must not be paired as GBK).
+    const uint8_t cubaTaino[] = {'R', 'a', 'd', 'i', 'o', ' ', 'T', 'a', 0xED, 'n', 'o'};
+    const uint8_t cubaVision[] = {'C', 'u', 'b', 'a', 'v', 'i', 's', 'i', 0xF3, 'n', ' ', 'H', 'D'};
+    const uint8_t cubaEit[] = {0xA1, 'Y', 'o', ' ', 't', 'a', 'm', 'b', 'i', 0xE9, 'n', '!', ' ', 0xB4};
+    CHECK(dvbText(cubaTaino, (int)sizeof(cubaTaino), {TextEncoding::Gb2312, "CUB"}) == "Radio Taíno", "DTMB CUB country decodes Latin-1 service name");
+    CHECK(dvbText(cubaVision, (int)sizeof(cubaVision), {TextEncoding::Gb2312, "CUB"}) == "Cubavisión HD", "DTMB CUB country decodes Latin-1 ó+n");
+    CHECK(dvbText(cubaEit, (int)sizeof(cubaEit), TextContext{TextEncoding::Gb2312, "CUB"}.withLanguage("eng")) == "¡Yo también! ´", "DTMB CUB EIT with eng tag keeps ISO-8859-1");
+    CHECK(dvbText(cubaVision, (int)sizeof(cubaVision), {TextEncoding::Latin1}) == "Cubavisión HD", "explicit Latin1 profile (6 MHz DTMB before TOT)");
+    CHECK(dvbText(cafe, 5, {TextEncoding::Dvb, "CUB"}) == "Café", "generic DVB stream with CUB country keeps ISO/IEC 6937");
+    CHECK(dvbText(sel15, 4, {TextEncoding::Latin1}) == "中", "explicit UTF-8 selector keeps priority under Latin1");
     printf(fails ? "arib FAILED\n" : "arib passed\n");
     return fails ? 1 : 0;
 }

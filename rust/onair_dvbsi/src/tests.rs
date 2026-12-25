@@ -80,6 +80,21 @@ fn gb_default_preserves_explicit_latin_selector() {
 }
 
 #[test]
+fn latin1_fallback_and_selectors() {
+    let mut out = [0; 128];
+    let n = charset::dvb_text(b"Radio Ta\xEDno", charset::Encoding::Latin1, None, &mut out);
+    assert_eq!(&out[..n], "Radio Taíno".as_bytes());
+    let n = charset::dvb_text(b"Cubavisi\xF3n HD", charset::Encoding::Latin1, None, &mut out);
+    assert_eq!(&out[..n], "Cubavisión HD".as_bytes());
+    // 0xA1 = inverted exclamation, 0xB4 = acute accent in ISO-8859-1 (distinct from ISO-8859-15 U+017D)
+    let n = charset::dvb_text(b"\xA1Hola! \xB4\x85", charset::Encoding::Latin1, None, &mut out);
+    assert_eq!(&out[..n], "¡Hola! ´".as_bytes());
+    // Explicit DVB UTF-8 selector (0x15) retains priority over Latin1 fallback.
+    let n = charset::dvb_text("\x15中文".as_bytes(), charset::Encoding::Latin1, None, &mut out);
+    assert_eq!(&out[..n], "中文".as_bytes());
+}
+
+#[test]
 fn stream_encoding_fallbacks() {
     use charset::Encoding::*;
     for (encoding, name, raw) in [

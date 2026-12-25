@@ -12,7 +12,8 @@ namespace dect2::dtmb {
 
 constexpr double kSymbolRate = 7560000.0;          // symbols per second, 8 MHz channel
 // The same signal scaled to a 6 MHz channel (Cuba, in the IARU region 2 / American 6 MHz raster): 5.67 Msym/s, everything else the same.
-inline double symbolRateFor(double bwMhz) { return bwMhz > 0 && bwMhz < 7.0 ? kSymbolRate * 6.0 / 8.0 : kSymbolRate; }
+inline bool isSixMhzChannel(double bwMhz) { return bwMhz > 0 && bwMhz < 7.0; }
+inline double symbolRateFor(double bwMhz) { return isSixMhzChannel(bwMhz) ? kSymbolRate * 6.0 / 8.0 : kSymbolRate; }
 constexpr double kRollOff = 0.05;                  // square-root raised cosine
 constexpr int kBody = 3780;                        // symbols (C=1) or carriers (C=3780) of a frame body
 constexpr int kSiSymbols = 36;                     // system information symbols in a body

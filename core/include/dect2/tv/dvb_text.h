@@ -20,7 +20,7 @@ std::string convertCharset(const char* charset, const uint8_t* p, int n);
 using ExternalConvert = bool (*)(const char* charset, const uint8_t* p, int n, std::string& out);
 void setExternalConvert(ExternalConvert f);
 // DVB selectors take precedence over an unprefixed-text fallback. ARIB is a separate wire format; Isdb selects its profile from stream context.
-enum class TextEncoding : uint32_t { Dvb = 0, Gb2312 = 1, EucKr = 2, Big5 = 3, Utf8 = 4, Latin15 = 5, Arib = 6, Isdb = 7 };
+enum class TextEncoding : uint32_t { Dvb = 0, Gb2312 = 1, EucKr = 2, Big5 = 3, Utf8 = 4, Latin15 = 5, Arib = 6, Isdb = 7, Latin1 = 8 };
 struct TextContext {
     TextEncoding encoding = TextEncoding::Dvb;
     std::string country;                    // one unambiguous broadcast country, not the interface locale

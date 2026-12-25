@@ -366,6 +366,7 @@ pub enum Encoding {
     Big5 = 3,
     Utf8 = 4,
     Latin15 = 5,
+    Latin1 = 8,
 }
 
 impl Encoding {
@@ -376,6 +377,7 @@ impl Encoding {
             3 => Self::Big5,
             4 => Self::Utf8,
             5 => Self::Latin15,
+            8 => Self::Latin1,
             _ => Self::Dvb,
         }
     }
@@ -406,6 +408,11 @@ pub fn dvb_text(p: &[u8], encoding: Encoding, conv: Option<Convert>, out: &mut [
     if first >= 0x20 {
         match encoding {
             Encoding::Utf8 => o.bytes(p),
+            Encoding::Latin1 => {
+                for &b in p {
+                    append_utf8(&mut o, b as u32);
+                }
+            }
             Encoding::Latin15 => convert(conv, b"ISO-8859-15", p, &mut o),
             Encoding::Gb2312 | Encoding::EucKr | Encoding::Big5 if looks_utf8_cjk(p) => o.bytes(p),
             Encoding::Gb2312 if looks_multibyte(p, encoding) => convert(conv, b"GB2312", p, &mut o),
