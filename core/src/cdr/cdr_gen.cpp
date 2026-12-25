@@ -51,7 +51,11 @@ struct CdrTransmitter::Impl {
 
     explicit Impl(const CdrTxConfig& c) : cfg(c) {
         lay = layoutFor(cfg.tm, cfg.sm);
-        if (!lay || cfg.alloc < 1 || cfg.alloc > 3 || cfg.rate < 0 || cfg.rate > 3) return;
+        if (!lay || cfg.alloc < 1 || cfg.alloc > 3 || cfg.rate < 0 || cfg.rate > 3 || cfg.rateLo < 0 || cfg.rateLo > 3) return;
+        if (!cfg.cwRates.empty()) {
+            if (cfg.uniform || (int)cfg.cwRates.size() != lay->codewordsFor(cfg.msdMod)) return;
+            for (int r : cfg.cwRates) if (r < 0 || r > 3) return;
+        }
         fftS = std::make_unique<Fft>(lay->tp->ns);
         fftB = std::make_unique<Fft>(lay->tp->nb);
         makePlan();
@@ -63,8 +67,16 @@ struct CdrTransmitter::Impl {
         ok = plan.capacityBytes > 0;
     }
 
+    int rateFor(int c) const {
+        if (!cfg.uniform && c >= 0 && c < (int)cfg.cwRates.size()) return cfg.cwRates[(size_t)c];
+        return cfg.rate;
+    }
+
     void makePlan() {
-        plan.capacityBytes = lay->msdBits(cfg.msdMod, cfg.rate) / 8;
+        const int cw = lay->codewordsFor(cfg.msdMod);
+        int totalBits = 0;
+        for (int c = 0; c < cw; c++) totalBits += cdrLdpc(rateFor(c)).k();
+        plan.capacityBytes = totalBits / 8;
         plan.sdiBits = lay->sdiBits(cfg.sdiMod);
         const double avail = std::max(100.0, plan.capacityBytes - 470.0 - (cfg.textService ? cfg.text.size() + 20.0 : 0.0));
         plan.rateA = (int)(avail * 0.55 * 8 / 0.64 / 100) * 100;
@@ -160,10 +172,14 @@ struct CdrTransmitter::Impl {
             std::vector<uint8_t> bits((size_t)nbits);
             for (int i = 0; i < nbits; i++) bits[(size_t)i] = (sf[(size_t)(i / 8)] >> (7 - i % 8)) & 1;
             scrambleBits(bits.data(), nbits);
-            const CdrLdpc& code = cdrLdpc(cfg.rate);
             const int cw = L.codewordsFor(cfg.msdMod);
             std::vector<uint8_t> words((size_t)cw * kLdpcBits);
-            for (int c = 0; c < cw; c++) code.encode(&bits[(size_t)c * (size_t)code.k()], &words[(size_t)c * kLdpcBits]);
+            size_t bitOff = 0;
+            for (int c = 0; c < cw; c++) {
+                const CdrLdpc& code = cdrLdpc(rateFor(c));
+                code.encode(&bits[bitOff], &words[(size_t)c * kLdpcBits]);
+                bitOff += (size_t)code.k();
+            }
             const int mb = cdr::modBits(cfg.msdMod);
             for (size_t m = 0; m < L.msdsPos.size(); m++) v[(size_t)L.msdsPos[m]] = mapBits(&words[m * (size_t)mb], cfg.msdMod);
         }
@@ -182,8 +198,9 @@ struct CdrTransmitter::Impl {
         si.frame = f; si.subframe = s;
         si.alloc = cfg.alloc;
         si.sdiMod = cfg.sdiMod; si.msdMod = cfg.msdMod;
-        si.uniform = true;
+        si.uniform = cfg.uniform;
         si.rateHi = cfg.rate;
+        si.rateLo = cfg.rateLo;
         cf32 siSym[kSiSymbols];
         siSymbols(si, siSym);
         const int sn = L.sn, cols = L.cols;

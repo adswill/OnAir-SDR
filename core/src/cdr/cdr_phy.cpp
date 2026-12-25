@@ -314,7 +314,7 @@ void siToBits(const SysInfo& si, uint8_t* b) {
     putBits(b, 29, 2, si.hier);
     b[31] = si.uniform ? 1 : 0;
     putBits(b, 32, 2, si.rateHi);
-    putBits(b, 34, 2, si.hier ? si.rateLo : 0);
+    putBits(b, 34, 2, (si.hier || !si.uniform) ? si.rateLo : 0);
     putBits(b, 42, 6, crc6(b, 42));
 }
 

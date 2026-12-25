@@ -50,6 +50,9 @@ struct CdrTxConfig {
     // Bytes of service 0x1001, split across its audio units and repeated for as long as the signal runs.
     // Empty: filler bytes. This is not DRA+; a receiver can only play it with a decoder written for these bytes.
     std::vector<uint8_t> audioA;
+    bool uniform = true;           // SI b31: false signals unequal protection
+    int rateLo = 0;                // SI b34..b35 when !uniform or hierarchical
+    std::vector<int> cwRates;      // optional per-codeword LDPC rate indices when !uniform (empty: all `rate`)
 };
 CdrTxConfig cdrTxConfigFrom(const SynthConfig& sc);
 

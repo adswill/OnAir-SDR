@@ -264,6 +264,15 @@ struct CdrReceiver::Impl {
     float snrAvg = 0;
     bool haveSmct = false;
     Smct smct;
+    std::vector<int> uepRates;              // learned per-codeword LDPC rates when !si.uniform
+    int uepMod = -1, uepAlloc = -1, uepRateHi = -1, uepRateLo = -1, uepSmctUpd = -1;
+    int uepBadFrames = 0;
+
+    void clearUepRates() {
+        uepRates.clear();
+        uepMod = uepAlloc = uepRateHi = uepRateLo = uepSmctUpd = -1;
+        uepBadFrames = 0;
+    }
 
     Fft& fft(int n) {
         auto& f = ffts[n];
@@ -293,6 +302,7 @@ struct CdrReceiver::Impl {
         locked = false; lay.reset(); tm = sm = 0;
         for (auto& r : store) for (auto& s2 : r) s2 = SubData();
         svc.clear(); svcOrder.clear(); haveSmct = false; snrAvg = 0;
+        clearUepRates();
         audio.resetAll(); draSaid = false;
         noSiRun = 0; jumpRun = 0; rejected.clear(); goodAt = 0;
     }
@@ -480,6 +490,7 @@ struct CdrReceiver::Impl {
         locked = false; lay.reset();
         tel.state = 0; tel.siValid = false;
         for (auto& r : store) for (auto& s2 : r) s2 = SubData();
+        clearUepRates();
         rejected.clear(); noSiRun = 0; jumpRun = 0; goodAt = curRate > 0 ? (double)nIn / curRate : 0; badBeacons = badRun = badSi = 0;
         buf0 = bufEnd(); buf.clear();
         searchFloor = buf0;
@@ -501,6 +512,7 @@ struct CdrReceiver::Impl {
         tel.state = 0;
         tel.siValid = false;
         for (auto& r : store) for (auto& s2 : r) s2 = SubData();
+        clearUepRates();
         const int64_t from = std::max({buf0, (int64_t)bs - 4096, searchFloor});   // never the same beacon again
         startSearch(from);
         say(std::string("CDR: lost the signal (") + why + "), searching again");
@@ -764,12 +776,11 @@ struct CdrReceiver::Impl {
             } else tel.sdcBad++;
         } else tel.notes.push_back("the service description channel uses a reserved constellation code");
         // service data
-        if (si.hier != 0) { tel.notes.push_back("hierarchical modulation of the service data is not decoded"); publishServices(); return; }
-        if (!si.uniform) { tel.notes.push_back("unequal protection of the service data (code rates in the service description) is not decoded"); publishServices(); return; }
-        if (si.msdMod > 2) { tel.notes.push_back("the service data uses a reserved constellation code"); publishServices(); return; }
+        if (si.hier != 0) { clearUepRates(); tel.notes.push_back("hierarchical modulation of the service data is not decoded"); publishServices(); return; }
+        if (si.msdMod > 2) { clearUepRates(); tel.notes.push_back("the service data uses a reserved constellation code"); publishServices(); return; }
         const int mb = cdr::modBits(si.msdMod);
-        const CdrLdpc& code = cdrLdpc(si.rateHi);
         const int cw = L.codewordsFor(si.msdMod);
+        const int smctUpd = haveSmct ? smct.update : -1;
         std::vector<float> llr(L.msdsPos.size() * (size_t)mb);
         std::vector<cf32> pts;
         for (size_t m = 0; m < L.msdsPos.size(); m++) {
@@ -780,33 +791,126 @@ struct CdrReceiver::Impl {
         }
         for (auto& v : llr) v = std::max(-60.f, std::min(60.f, v));
         tel.mscConst = pts;
-        std::vector<uint8_t> info((size_t)cw * (size_t)code.k());
+        std::vector<uint8_t> info;
+        std::vector<int> detected;
+        bool haveAlignedInfo = false;
         int iters = 0, okWords = 0;
-        for (int c = 0; c < cw; c++) {
-            const CdrLdpc::Result r = code.decode(&llr[(size_t)c * kLdpcBits], &info[(size_t)c * (size_t)code.k()], 40);
-            iters += r.iterations;
-            if (r.ok) { tel.blocksOk++; okWords++; } else tel.blocksBad++;
+        if (si.uniform) {
+            clearUepRates();
+            const CdrLdpc& code = cdrLdpc(si.rateHi);
+            info.resize((size_t)cw * (size_t)code.k());
+            for (int c = 0; c < cw; c++) {
+                const CdrLdpc::Result r = code.decode(&llr[(size_t)c * kLdpcBits], &info[(size_t)c * (size_t)code.k()], 40);
+                iters += r.iterations;
+                if (r.ok) { tel.blocksOk++; okWords++; } else tel.blocksBad++;
+            }
+            haveAlignedInfo = true;
+        } else {
+            if (!uepRates.empty() && ((int)uepRates.size() != cw || uepMod != si.msdMod || uepAlloc != si.alloc ||
+                                      uepRateHi != si.rateHi || uepRateLo != si.rateLo || uepSmctUpd != smctUpd)) {
+                clearUepRates();
+            }
+            if (!uepRates.empty()) {
+                size_t totalBits = 0;
+                for (int r : uepRates) totalBits += (size_t)cdrLdpc(r).k();
+                info.resize(totalBits);
+                size_t off = 0;
+                for (int c = 0; c < cw; c++) {
+                    const CdrLdpc& code = cdrLdpc(uepRates[(size_t)c]);
+                    const CdrLdpc::Result r = code.decode(&llr[(size_t)c * kLdpcBits], &info[off], 40);
+                    off += (size_t)code.k();
+                    iters += r.iterations;
+                    if (r.ok) { tel.blocksOk++; okWords++; } else tel.blocksBad++;
+                }
+                haveAlignedInfo = true;
+            } else {
+                // Probe per-codeword LDPC rates starting with the advertised SI rate(s) so stations that set b31=0 while sending
+                // uniform rateHi (issue #1069) decode on the first try, and mixed-rate UEP streams learn their exact rate map.
+                // Stop probing immediately once a codeword fails all candidates: frame assembly requires every codeword's length,
+                // keeping worst-case noisy UEP CPU bounded well below the 640 ms logical frame period.
+                int cand[4];
+                int nCand = 0;
+                auto addCand = [&](int r) {
+                    if (r < 0 || r > 3) return;
+                    for (int i = 0; i < nCand; i++) if (cand[i] == r) return;
+                    cand[nCand++] = r;
+                };
+                addCand(si.rateHi);
+                addCand(si.rateLo);
+                for (int r = 3; r >= 0; r--) addCand(r);
+                detected.assign((size_t)cw, -1);
+                std::vector<uint8_t> tmp(kLdpcBits);
+                for (int c = 0; c < cw; c++) {
+                    bool solved = false;
+                    for (int k = 0; k < nCand; k++) {
+                        const CdrLdpc& code = cdrLdpc(cand[k]);
+                        const int maxIter = k == 0 ? 40 : 20;
+                        const CdrLdpc::Result r = code.decode(&llr[(size_t)c * kLdpcBits], tmp.data(), maxIter);
+                        iters += r.iterations;
+                        if (r.ok) {
+                            detected[(size_t)c] = cand[k];
+                            info.insert(info.end(), tmp.begin(), tmp.begin() + code.k());
+                            tel.blocksOk++;
+                            okWords++;
+                            solved = true;
+                            break;
+                        }
+                    }
+                    if (!solved) {
+                        tel.blocksBad++;
+                        break;
+                    }
+                }
+                haveAlignedInfo = okWords == cw;
+            }
         }
         if (okWords > 0) badSi = std::max(0, badSi - 1);
         if (okWords > 0) { noDataRun = 0; dataSeen = true; } else noDataRun++;
         tel.codewords = cw;
+        // Average LDPC iterations per codeword (on uncached !uniform discovery frames, includes probe attempts).
         tel.ldpcIterations = cw ? (float)iters / cw : 0;
         tel.logicalFrames++;
-        scrambleBits(info.data(), (int)info.size());
-        std::vector<uint8_t> bytes(info.size() / 8, 0);
-        for (size_t i = 0; i < bytes.size() * 8; i++) if (info[i]) bytes[i / 8] |= (uint8_t)(0x80u >> (i % 8));
-        tel.capacityBytes = (int)bytes.size();
-        ServiceFrame sf;
-        if (parseServiceFrame(bytes.data(), bytes.size(), sf)) {
-            tel.muxOk++;
-            tel.smctUpdate = sf.h.smctUpdate;
-            applyServiceFrame(sf);
-        } else tel.muxBad++;
+        bool muxParsed = false;
+        if (haveAlignedInfo) {
+            scrambleBits(info.data(), (int)info.size());
+            std::vector<uint8_t> bytes(info.size() / 8, 0);
+            for (size_t i = 0; i < bytes.size() * 8; i++) if (info[i]) bytes[i / 8] |= (uint8_t)(0x80u >> (i % 8));
+            tel.capacityBytes = (int)bytes.size();
+            ServiceFrame sf;
+            if (parseServiceFrame(bytes.data(), bytes.size(), sf)) {
+                muxParsed = true;
+                tel.muxOk++;
+                tel.smctUpdate = sf.h.smctUpdate;
+                if (!si.uniform) {
+                    if (uepRates.empty()) {
+                        uepRates = std::move(detected);
+                        uepMod = si.msdMod; uepAlloc = si.alloc; uepRateHi = si.rateHi; uepRateLo = si.rateLo; uepSmctUpd = smctUpd;
+                        uepBadFrames = 0;
+                    } else if (okWords == cw) {
+                        uepBadFrames = 0;
+                    } else if (++uepBadFrames >= 3) {
+                        // A cached rate map where later codewords keep failing even though the header parses is stale.
+                        clearUepRates();
+                    }
+                }
+                applyServiceFrame(sf);
+            } else {
+                tel.muxBad++;
+                if (!si.uniform && !uepRates.empty() && ++uepBadFrames >= 3) clearUepRates();
+            }
+        } else {
+            tel.capacityBytes = 0;
+            tel.muxBad++;
+        }
+        if (!si.uniform && !muxParsed) {
+            tel.notes.push_back("unequal protection of the service data (code rates in the service description) could not be decoded");
+        }
         if (okWords < cw && tel.muxBad > 0 && tel.muxOk == 0) tel.status = "service data: the LDPC code words do not decode";
         publishServices();
     }
 
     void applySmct(const Smct& t) {
+        if (haveSmct && (smct.update != t.update || smct.frames.size() != t.frames.size())) clearUepRates();
         smct = t;
         haveSmct = true;
         for (const auto& f : t.frames)
@@ -965,6 +1069,7 @@ void CdrReceiver::feed(const cf32* x, size_t n) {
         if (m.cc.takeChanged()) {
             m.buf0 = m.bufEnd(); m.buf.clear(); m.searchFloor = m.buf0;
             m.locked = false; m.lay.reset(); m.tel.state = 0;
+            m.clearUepRates();
             m.startSearch(m.buf0);
             m.say("CDR: lost the signal (channel recentring), searching again");
         }
