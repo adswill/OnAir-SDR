@@ -189,8 +189,9 @@ bool writeWavMono16(const std::string& path, const std::vector<int16_t>& pcm, in
     uint8_t h[44];
     auto u32 = [&](int at, uint32_t v) { for (int i = 0; i < 4; i++) h[at + i] = (uint8_t)(v >> (8 * i)); };
     auto u16 = [&](int at, uint32_t v) { h[at] = (uint8_t)v; h[at + 1] = (uint8_t)(v >> 8); };
-    memcpy(h, "RIFF", 4); u32(4, 36 + bytes); memcpy(h + 8, "WAVEfmt ", 8); u32(16, 16); u16(20, 1); u16(22, 1);
-    u32(24, (uint32_t)rate); u32(28, (uint32_t)rate * 2); u16(32, 2); u16(34, 16); memcpy(h + 36, "data", 4); u32(40, bytes);
+    auto tag = [&](int at, const char* s) { for (int i = 0; s[i]; i++) h[at + i] = (uint8_t)s[i]; };
+    tag(0, "RIFF"); u32(4, 36 + bytes); tag(8, "WAVEfmt "); u32(16, 16); u16(20, 1); u16(22, 1);
+    u32(24, (uint32_t)rate); u32(28, (uint32_t)rate * 2); u16(32, 2); u16(34, 16); tag(36, "data"); u32(40, bytes);
     bool ok = fwrite(h, 1, 44, f) == 44;
     std::vector<uint8_t> le(pcm.size() * 2);
     for (size_t i = 0; i < pcm.size(); i++) { le[2 * i] = (uint8_t)(pcm[i] & 0xFF); le[2 * i + 1] = (uint8_t)((uint16_t)pcm[i] >> 8); }

@@ -5,6 +5,7 @@
 // a bright column is one steady carrier, and a picture goes into a file without a radio.
 #include "dect2/dsp/fftutil.h"
 #include "dect2/tx/tx_paint.h"
+#include <iostream>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -15,7 +16,13 @@
 using namespace dect2;
 
 static int fails = 0;
-#define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+template <class... A> static void failed(const char* file, int line, const A&... a) {
+    fails++;
+    std::cout << "FAIL " << file << ":" << line << ":";
+    ((std::cout << " " << a), ...);
+    std::cout << std::endl;
+}
+#define CHECK(c, ...) do { if (!(c)) failed(__FILE__, __LINE__, __VA_ARGS__); } while (0)
 
 // A picture with no symmetry: a bright block top left, a bar bottom right, a grey band in the middle.
 static PaintImage card(int w, int h) {
@@ -342,6 +349,7 @@ int main() {
         CHECK(!makePaintTxGenerator(r, 1e6, err) && !err.empty(), "a missing picture was taken");
     }
 
-    printf(fails ? "test_tx_paint: %d FAILED\n" : "test_tx_paint: all passed\n", fails);
+    if (fails) printf("test_tx_paint: %d FAILED\n", fails);
+    else printf("test_tx_paint: all passed\n");
     return fails ? 1 : 0;
 }

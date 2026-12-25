@@ -16794,9 +16794,7 @@ Whole canvas	整个画布
 Locked: the mouse does not pick it	已锁定：鼠标无法选中
 A ready-made picture replaces this one (Undo brings it back).	现成图片将替换当前图片（撤销可恢复）。
 The picture's edges, from the tuned frequency.	图片的边缘，相对于调谐频率。
-%d rows, %.1f s	%d 行，%.1f 秒
 The signal's strength below full scale.	信号强度，低于满刻度的量。
-%d times	%d 次
 How many times the picture is sent, and the silence between two pictures.	图片发送的次数，以及两幅图片之间的静默。
 Settings that are seldom changed.	很少更改的设置。
 Project...	项目...

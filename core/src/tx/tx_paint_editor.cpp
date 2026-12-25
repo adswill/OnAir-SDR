@@ -230,7 +230,8 @@ std::string itemLabel(const Item& it) {
     if (t.size() > 24) {   // cut between characters, not inside a UTF-8 one
         size_t n = 24;
         while (n > 0 && ((unsigned char)t[n] & 0xC0) == 0x80) n--;
-        t = t.substr(0, n) + "...";
+        t.resize(n);
+        t += "...";
     }
     return t;
 }

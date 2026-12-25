@@ -8139,9 +8139,8 @@ Whole canvas	Tutta la tela
 Locked: the mouse does not pick it	Bloccato: il mouse non lo seleziona
 A ready-made picture replaces this one (Undo brings it back).	Un'immagine pronta sostituisce questa (Annulla la riporta).
 The picture's edges, from the tuned frequency.	I bordi dell'immagine, dalla frequenza sintonizzata.
-%d rows, %.1f s	%d righe, %.1f s
 The signal's strength below full scale.	L'intensità del segnale sotto il fondo scala.
-%d times	%d volte
+times	volte
 How many times the picture is sent, and the silence between two pictures.	Quante volte viene inviata l'immagine e il silenzio tra due immagini.
 Settings that are seldom changed.	Impostazioni che si cambiano di rado.
 Project...	Progetto...

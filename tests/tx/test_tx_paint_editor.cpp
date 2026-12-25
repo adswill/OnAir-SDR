@@ -4,6 +4,7 @@
 // RF painting's picture editor without a screen (tx_paint_editor.h): shapes, texts and picture files in greys, the stacking with an
 // opacity, JSON there and back, another canvas size, clicks, the ready-made pictures and undo.
 #include "dect2/tx/tx_paint_editor.h"
+#include <iostream>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -20,7 +21,13 @@ using namespace dect2;
 using namespace dect2::painted;
 
 static int fails = 0;
-#define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+template <class... A> static void failed(const char* file, int line, const A&... a) {
+    fails++;
+    std::cout << "FAIL " << file << ":" << line << ":";
+    ((std::cout << " " << a), ...);
+    std::cout << std::endl;
+}
+#define CHECK(c, ...) do { if (!(c)) failed(__FILE__, __LINE__, __VA_ARGS__); } while (0)
 
 static std::shared_ptr<const std::vector<uint8_t>> readFont() {
     for (const char* p : {"third_party/fonts/Inter-Regular.ttf", "../third_party/fonts/Inter-Regular.ttf", "../../third_party/fonts/Inter-Regular.ttf",

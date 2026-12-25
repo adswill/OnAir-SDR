@@ -232,13 +232,13 @@ void paintPanel(TxUi& s, bool running) {
     chip((std::string(tr(p.name)) + "##pc_tx").c_str(), "##pp_tx", tr("The transmitter the picture is for. It need not be connected: the picture can be saved as a file and sent from another computer."), conn >= 0 && conn != u.profile);
     snprintf(b, sizeof b, "%s - %s##pc_band", hzText(x.lowHz).c_str(), hzText(x.highHz).c_str());
     chip(b, "##pp_band", tr("The picture's edges, from the tuned frequency."), outside);
-    snprintf(b, sizeof b, tr("%d rows, %.1f s"), u.rows, u.rows * x.rowSec);
+    snprintf(b, sizeof b, "%d %s, %.1f s", u.rows, tr("rows"), u.rows * x.rowSec);
     chip((std::string(b) + "##pc_time").c_str(), "##pp_time", tr("Each row is sent for the row time: the rows times that time is how long the picture takes."));
     snprintf(b, sizeof b, "%.0f dB##pc_level", level);
     chip(b, "##pp_level", tr("The signal's strength below full scale."), rig && level > -10);
     const int reps = (int)std::lround(pv(s, "paint.repeats", 1));
     if (reps == 0) snprintf(b, sizeof b, "%s", tr("until stopped"));
-    else snprintf(b, sizeof b, tr("%d times"), reps);
+    else snprintf(b, sizeof b, "%d %s", reps, tr("times"));
     chip((std::string(b) + "##pc_rep").c_str(), "##pp_rep", tr("How many times the picture is sent, and the silence between two pictures."));
     chip((std::string(tr("More...")) + "##pc_more").c_str(), "##pp_more", tr("Settings that are seldom changed."));
     chip((std::string(tr("Project...")) + "##pc_proj").c_str(), "##pp_proj", tr("The picture with the kind of transmitter and the settings, as one file to open again or to give to someone."));
@@ -388,7 +388,8 @@ void paintPanel(TxUi& s, bool running) {
     if (saveFile && u.planOk) {
         const bool audio = p.kind == PaintKind::Audio;
         char name[96];
-        snprintf(name, sizeof name, audio ? "rf_painting_%s_%.0fHz.wav" : "rf_painting_%s_%.0fsps", p.id, x.rateHz);
+        if (audio) snprintf(name, sizeof name, "rf_painting_%s_%.0fHz.wav", p.id, x.rateHz);
+        else snprintf(name, sizeof name, "rf_painting_%s_%.0fsps", p.id, x.rateHz);
         std::string path = plat::saveFileDialog(name);
         u.saved.clear(); u.saveErr.clear();
         if (!path.empty()) {
