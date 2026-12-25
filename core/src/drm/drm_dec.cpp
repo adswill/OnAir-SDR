@@ -103,6 +103,9 @@ void DrmBackend::decodeFac(const CellGrid& g) {
     for (int i = 0; i < f.nSvc && i < 2; i++) {     // mode E carries two sets of service parameters
         const int shortId = f.svc[i].shortId & 3;
         if (facSeen_[shortId] && facSvc_[shortId].id != f.svc[i].id) {
+            sdc_.audio[shortId] = {};
+            sdc_.label[shortId] = {};
+            sdc_.lang[shortId] = {};
             sdc_.app[shortId] = {};
             for (int stream = 0; stream < 4; ++stream)
                 for (auto& app : sdc_.packetApps[shortId * 4 + stream]) app = {};

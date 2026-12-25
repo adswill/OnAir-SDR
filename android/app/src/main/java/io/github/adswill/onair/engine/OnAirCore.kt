@@ -87,8 +87,8 @@ class OnAirCore internal constructor() {
     fun drmServices(): DrmServices = DrmServices.parse(OnAirNative.nativeDrmServices())
     /** The DRM alarm or announcement line, empty when there is none. */
     fun drmAlert(): String = OnAirNative.nativeDrmAlert()
-    /** #904: the text message of the playing service, empty when none. */
-    fun drmText(): String = OnAirNative.nativeDrmText()
+    /** #904: atomic snapshot of the playing service's current and previous text messages. */
+    fun drmText(): DrmTextState = DrmTextState.parse(OnAirNative.nativeDrmText())
     /** Which DRM audio service plays (short id 0..3). */
     fun drmSelect(shortId: Int) = OnAirNative.nativeDrmSelect(shortId)
     /** DRM (#645): one Journaline page ([objectId] < 0: the root); null when it has not arrived. */
@@ -116,6 +116,74 @@ data class RecStats(val active: Boolean, val seconds: Double, val bytes: Long, v
             val p = s.split('\t')
             if (p.size < 7) return idle
             return RecStats(p[0] == "1", p[1].toDoubleOrNull() ?: 0.0, p[2].toLongOrNull() ?: 0L, p[3].toLongOrNull() ?: 0L, p[4] == "1", p[5], p[6])
+        }
+    }
+}
+
+/** One previously received DRM text message ([timestamp] is Unix epoch seconds). */
+data class DrmTextEntry(val timestamp: Long, val text: String)
+
+/** Atomic snapshot of the playing DRM service's current and previous text messages. */
+data class DrmTextState(
+    val shortId: Int = -1,
+    val serviceId: Int = 0,
+    val current: String = "",
+    val previous: List<DrmTextEntry> = emptyList(),
+) {
+    val isEmpty: Boolean get() = current.isEmpty() && previous.isEmpty()
+
+    companion object {
+        val empty = DrmTextState()
+        private const val MIN_VALID_EPOCH_SECONDS = 1L
+        private const val MAX_VALID_EPOCH_SECONDS = 4102444800L   // 2100-01-01T00:00:00Z
+
+        private fun unescape(s: String): String {
+            if (!s.contains('\\')) return s
+            val out = StringBuilder(s.length)
+            var i = 0
+            while (i < s.length) {
+                val c = s[i]
+                if (c == '\\' && i + 1 < s.length) {
+                    when (s[i + 1]) {
+                        '\\' -> out.append('\\')
+                        'n' -> out.append('\n')
+                        'r' -> out.append('\r')
+                        't' -> out.append('\t')
+                        else -> out.append(s[i + 1])
+                    }
+                    i += 2
+                } else {
+                    out.append(c)
+                    i++
+                }
+            }
+            return out.toString()
+        }
+
+        /** Parses the line-based wire format of native/src/jni_onair.cpp nativeDrmText. */
+        fun parse(raw: String): DrmTextState {
+            if (raw.isEmpty()) return empty
+            val lines = raw.split('\n')
+            val head = lines.first().split('\t')
+            if (head.size >= 4 && head[0] == "v1") {
+                val shortId = head[1].toIntOrNull() ?: -1
+                val serviceId = head[2].toIntOrNull() ?: 0
+                val current = unescape(head[3]).trim()
+                val prev = ArrayList<DrmTextEntry>(lines.size - 1)
+                for (idx in 1 until lines.size) {
+                    val line = lines[idx]
+                    if (line.isEmpty()) continue
+                    val tab = line.indexOf('\t')
+                    if (tab <= 0) continue
+                    val parsedTs = line.substring(0, tab).toLongOrNull() ?: continue
+                    val ts = if (parsedTs in MIN_VALID_EPOCH_SECONDS..MAX_VALID_EPOCH_SECONDS) parsedTs else 0L
+                    val text = unescape(line.substring(tab + 1)).trim()
+                    if (text.isNotEmpty()) prev.add(DrmTextEntry(ts, text))
+                }
+                return if (current.isEmpty() && prev.isEmpty()) empty else DrmTextState(shortId, serviceId, current, prev)
+            }
+            val plain = raw.trim()
+            return if (plain.isEmpty()) empty else DrmTextState(current = plain)
         }
     }
 }

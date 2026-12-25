@@ -276,6 +276,7 @@
     <string name="iq_privacy">Saved on this phone only. Nothing is uploaded; you choose where to share it.</string>
     <string name="panel_drm_data">Data</string>
     <string name="drm_text">Text message</string>
+    <string name="drm_text_history">Previous messages (%1$d)</string>
     <string name="drm_epg">Programme guide</string>
     <string name="drm_epg_progress">MOT objects %1$d/%2$d</string>
     <string name="drm_epg_waiting">Waiting for the programme schedule</string>

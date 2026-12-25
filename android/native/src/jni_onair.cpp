@@ -732,13 +732,29 @@ FN(jstring, nativeDrmAlert)(JNIEnv* e, jobject) {
     }
     return mk(e, s);
 }
-// #904: the text message of the service that plays ("" when none yet), as the desktop shows it
+// #904: atomic snapshot of the playing service's current and previous text messages ("" when stopped or none yet)
 FN(jstring, nativeDrmText)(JNIEnv* e, jobject) {
-    if (!gB) return mk(e, "");
-    dect2::DrmTelemetry t;
-    std::string s;
-    if (gB->eng.drm().telemetry(t, 0)) s = t.textMessage;
-    return mk(e, s);
+    if (!gB || !gB->eng.running()) return mk(e, "");
+    dect2::DrmTextHistoryView h;
+    if (!gB->eng.drm().textHistory(-1, 0, h)) return mk(e, "");
+    if (h.current.empty() && h.previous.empty()) return mk(e, "");
+    auto esc = [](const std::string& s) {
+        std::string o;
+        o.reserve(s.size());
+        for (char c : s) {
+            if (c == '\\') o += "\\\\";
+            else if (c == '\n') o += "\\n";
+            else if (c == '\r') o += "\\r";
+            else if (c == '\t') o += "\\t";
+            else o += c;
+        }
+        return o;
+    };
+    std::string out = "v1\t" + std::to_string(h.shortId) + "\t" + std::to_string(h.serviceId) + "\t" + esc(h.current);
+    for (const auto& m : h.previous) {
+        out += "\n" + std::to_string(m.timestamp) + "\t" + esc(m.text);
+    }
+    return mk(e, out);
 }
 FN(void, nativeDrmSelect)(JNIEnv*, jobject, jint shortId) { if (!gB) return; gB->eng.drm().selectService(shortId); }
 // The app's codecs folder (files/codecs: the add-ons the user imported, docs/CODECS.md) and a new look for the DRA+ add-on.

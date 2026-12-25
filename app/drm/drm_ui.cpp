@@ -72,6 +72,19 @@ bool live(const App& a) { return a.rx.standard == kStd; }
 
 void push(std::deque<float>& d, float v) { d.push_back(v); if (d.size() > 600) d.pop_front(); }
 
+std::string textHistoryTime(int64_t timestamp) {
+    if (timestamp <= 0) return "";
+    const std::time_t time = static_cast<std::time_t>(timestamp);
+    std::tm local{};
+#ifdef _WIN32
+    if (localtime_s(&local, &time) != 0) return "";
+#else
+    if (!localtime_r(&time, &local)) return "";
+#endif
+    char text[16];
+    return std::strftime(text, sizeof text, "%H:%M:%S", &local) ? text : "";
+}
+
 const ImVec4 kGood(0.40f, 0.85f, 0.50f, 1), kWarn(0.95f, 0.60f, 0.25f, 1), kBad(0.95f, 0.40f, 0.35f, 1);
 
 // ---- text helpers
@@ -543,9 +556,33 @@ void nowPlaying(App& a, float w, float h) {
     programmeGuide(a, *s);
     sectionHeader(Ic::Radio, "Text message");
     ImGui::PushTextWrapPos(0);
+    dect2::DrmTextHistoryView hist;
+    const bool haveLocal = a.engine.running() && !a.engine.remote() &&
+        a.engine.withDrmReceiver(drmCarrier(a), [&](dect2::DrmReceiver& rx) {
+            return rx.textHistory(s->shortId, s->id & 0xFFFFFFu, hist);
+        });
+    const std::string curText = haveLocal
+        ? hist.current
+        : (a.engine.running() && a.engine.remote() ? dect2::trimDrmTextMessage(s->text) : std::string());
     if (!s->textMessage) ImGui::TextDisabled(tr("this service sends none"));
-    else if (t.textMessage.empty()) ImGui::TextDisabled(tr("waiting for the first segment"));
-    else ImGui::TextUnformatted(t.textMessage.c_str());
+    else if (curText.empty()) ImGui::TextDisabled(tr("waiting for the first segment"));
+    else ImGui::TextUnformatted(curText.c_str());
+    if (s->textMessage && haveLocal && !hist.previous.empty()) {
+        ImGui::Spacing();
+        if (ImGui::TreeNode("##drm_text_hist", "%s (%zu)", tr("Previous messages"), hist.previous.size())) {
+            for (const auto& entry : hist.previous) {
+                const std::string stamp = textHistoryTime(entry.timestamp);
+                if (!stamp.empty()) {
+                    ImGui::PushFont(a.mono, 0);
+                    ImGui::TextDisabled("%s", stamp.c_str());
+                    ImGui::PopFont();
+                    ImGui::SameLine(0, 8 * gUi);
+                }
+                ImGui::TextUnformatted(entry.text.c_str());
+            }
+            ImGui::TreePop();
+        }
+    }
     ImGui::PopTextWrapPos();
     ImGui::EndChild();
 }

@@ -9,6 +9,7 @@
 #include "dect2/dab/dab_journaline.h"
 #include "drm_data.h"
 #include "drm_tel.h"
+#include "drm_text_history.h"
 #include "dect2/engine/mode_tuning.h"
 #include "dect2/common/ring.h"
 #include <cstdint>
@@ -50,6 +51,8 @@ public:
     bool dataView(int shortId, DrmDataView& out) const;
     bool website(DrmWebsite& out) const;
     bool epgView(int shortId, uint32_t serviceId, DrmEpgView& out) const;
+    // Current and previous text messages for shortId (0..3), or the active playing service when shortId < 0. Safe to call while feed() runs.
+    bool textHistory(int shortId, uint32_t serviceId, DrmTextHistoryView& out) const;
     // Slide show pictures that came since the last call (any service), oldest first; the app saves them to the gallery
     bool takeSlide(int& shortId, DrmSlide& out);
 

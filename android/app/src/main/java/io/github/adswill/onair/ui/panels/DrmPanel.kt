@@ -4,6 +4,8 @@
 package io.github.adswill.onair.ui.panels
 
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -31,7 +33,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.adswill.onair.Label
 import io.github.adswill.onair.LocalPalette
 import io.github.adswill.onair.Mono
@@ -41,12 +46,14 @@ import io.github.adswill.onair.SectionLabel
 import io.github.adswill.onair.engine.DrmEpg
 import io.github.adswill.onair.engine.DrmSlide
 import io.github.adswill.onair.engine.DrmServices
+import io.github.adswill.onair.engine.DrmTextState
 import io.github.adswill.onair.engine.JlPage
 import io.github.adswill.onair.ui.ReceiverViewModel
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -65,10 +72,12 @@ object DrmPanel : ModePanel {
 
     @Composable
     override fun Content(vm: ReceiverViewModel, ctx: PanelContext, modifier: Modifier) {
+        val state by vm.state.collectAsStateWithLifecycle()
+        var chosenService by remember(state.running, state.freqMhz) { mutableStateOf(-1) }
         Column(modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
             AlertLine(vm)
-            ServiceList(vm)
-            TextMessage(vm)
+            ServiceList(vm, chosenService) { chosenService = it }
+            TextMessage(vm, chosenService)
             BroadcastWebsite(vm)
             ProgrammeGuide(vm)
             Spacer(Modifier.height(12.dp))
@@ -153,38 +162,124 @@ private fun AlertLine(vm: ReceiverViewModel) {
     Text(line, Modifier.fillMaxWidth().padding(bottom = 10.dp), color = LocalPalette.current.bad, fontFamily = Mono, fontSize = 15.sp)
 }
 
-/** #904: the text message of the service that plays, as on the desktop; nothing until the station sends one. */
+internal fun reconcileChosenService(chosenService: Int, availableAudioIds: List<Int>?): Int =
+    if (chosenService >= 0 && availableAudioIds != null && chosenService !in availableAudioIds) -1 else chosenService
+
+internal fun acceptDrmTextSnapshot(
+    snapshot: DrmTextState,
+    chosenService: Int,
+    availableAudioIds: List<Int>? = null,
+): DrmTextState {
+    if (snapshot.isEmpty) return DrmTextState.empty
+    val effectiveChosen = reconcileChosenService(chosenService, availableAudioIds)
+    if (effectiveChosen >= 0 && snapshot.shortId >= 0 && snapshot.shortId != effectiveChosen) return DrmTextState.empty
+    return snapshot
+}
+
+internal fun formatDrmTextTimestamp(timestamp: Long, formatter: DateTimeFormatter): String {
+    if (timestamp <= 0L) return ""
+    return runCatching { formatter.format(Instant.ofEpochSecond(timestamp)) }.getOrDefault("")
+}
+
+/** #904: the text message and previous messages of the service that plays, as on the desktop; nothing until the station sends one. */
 @Composable
-private fun TextMessage(vm: ReceiverViewModel) {
-    var text by remember { mutableStateOf("") }
-    LaunchedEffect(vm) { while (true) { text = runCatching { vm.drmText() }.getOrNull().orEmpty(); delay(1000) } }
-    if (text.isBlank()) return
+private fun TextMessage(vm: ReceiverViewModel, chosenService: Int) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var textState by remember(state.running, state.freqMhz, chosenService) { mutableStateOf(DrmTextState.empty) }
+    var expanded by remember(state.running, state.freqMhz, textState.shortId, textState.serviceId) { mutableStateOf(false) }
+    val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault()) }
+    LaunchedEffect(vm, lifecycleOwner, state.running, state.freqMhz, chosenService) {
+        if (!state.running) {
+            textState = DrmTextState.empty
+            return@LaunchedEffect
+        }
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                try {
+                    textState = acceptDrmTextSnapshot(vm.drmText(), chosenService)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    textState = DrmTextState.empty
+                }
+                delay(1000)
+            }
+        }
+    }
+    if (textState.isEmpty) return
     val p = LocalPalette.current
     Spacer(Modifier.height(12.dp))
     SectionLabel(stringResource(R.string.drm_text))
-    Text(text.trim(), Modifier.fillMaxWidth().padding(vertical = 4.dp), color = p.text, fontFamily = Mono, fontSize = 15.sp)
+    if (textState.current.isNotEmpty()) {
+        Text(textState.current, Modifier.fillMaxWidth().padding(vertical = 4.dp), color = p.text, fontFamily = Mono, fontSize = 15.sp)
+    }
+    if (textState.previous.isNotEmpty()) {
+        val expandedDesc = stringResource(R.string.cd_expanded)
+        val collapsedDesc = stringResource(R.string.cd_collapsed)
+        PanelButton(
+            stringResource(R.string.drm_text_history, textState.previous.size),
+            on = expanded,
+            modifier = Modifier.padding(top = 4.dp).semantics {
+                stateDescription = if (expanded) expandedDesc else collapsedDesc
+            },
+        ) { expanded = !expanded }
+        if (expanded) {
+            Column(Modifier.fillMaxWidth().padding(top = 6.dp).background(p.panel).padding(10.dp)) {
+                for (entry in textState.previous) {
+                    val stamp = formatDrmTextTimestamp(entry.timestamp, timeFormatter)
+                    val line = if (stamp.isNotEmpty()) "$stamp  ${entry.text}" else entry.text
+                    Text(
+                        line,
+                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        color = p.text,
+                        fontFamily = Mono,
+                        fontSize = 13.sp,
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** SDC applications belong to the multiplex, even when there is no audio service to choose. */
 @Composable
-private fun ServiceList(vm: ReceiverViewModel) {
+private fun ServiceList(vm: ReceiverViewModel, chosen: Int, onChoose: (Int) -> Unit) {
     val p = LocalPalette.current
     val state by vm.state.collectAsStateWithLifecycle()
     if (!state.running) return
-    var services by remember(state.freqMhz) { mutableStateOf(DrmServices()) }
-    var chosen by remember(state.freqMhz) { mutableStateOf(-1) }
+    var services by remember(state.freqMhz) { mutableStateOf<DrmServices?>(null) }
     LaunchedEffect(vm, state.freqMhz) {
         while (true) {
-            services = runCatching { vm.drmServices() }.getOrNull() ?: DrmServices()
+            try {
+                services = vm.drmServices()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
             delay(2000)
         }
     }
-    if (services.apps.isNotEmpty()) {
+    val current = services ?: return
+    val list = current.audio
+    val audioIds = list.map { it.id }
+    LaunchedEffect(vm, chosen, audioIds) {
+        val next = reconcileChosenService(chosen, audioIds)
+        if (next != chosen) {
+            onChoose(next)
+            try {
+                vm.drmSelect(next)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+    }
+    if (current.apps.isNotEmpty()) {
         val slides = stringResource(R.string.drm_slideshow)
-        val names = services.apps.joinToString("   ● ") { if (it == "SLS") slides else it }
+        val names = current.apps.joinToString("   ● ") { if (it == "SLS") slides else it }
         Text(stringResource(R.string.drm_signalled, names), color = p.accent, modifier = Modifier.padding(bottom = 6.dp))
     }
-    val list = services.audio
     if (list.size < 2) return
     SectionLabel(stringResource(R.string.drm_services))
     Column(Modifier.fillMaxWidth().background(p.panel).padding(10.dp)) {
@@ -193,7 +288,10 @@ private fun ServiceList(vm: ReceiverViewModel) {
             val on = s.id == chosen || (chosen < 0 && s.id == list.first().id)
             Text(
                 (if (on) "> " else "  ") + s.label.ifEmpty { "#" + s.id } + (if (s.codec.isEmpty()) "" else "  " + s.codec),
-                Modifier.fillMaxWidth().clickable(role = Role.Button) { chosen = s.id; scope.launch { vm.drmSelect(s.id) } }.heightIn(min = 44.dp).padding(vertical = 10.dp),
+                Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                    onChoose(s.id)
+                    scope.launch { vm.drmSelect(s.id) }
+                }.heightIn(min = 44.dp).padding(vertical = 10.dp),
                 color = if (on) p.accent else p.text, fontFamily = Mono, fontSize = 14.sp,
             )
         }
