@@ -11,6 +11,7 @@
 #include "dect2/tx/tx_netsink.h"
 #include "dect2/tx/tx_control.h"
 #include "dect2/tx/tx_params.h"
+#include "dect2/tx/tx_paint.h"
 #include <memory>
 #include <atomic>
 #include <future>
@@ -204,6 +205,7 @@ TxRequest makeReq(const TxUi& s, const TxModeSpec& mode, bool carrier);
 // the advanced parameters (tx_params.cpp)
 const std::vector<PDef>& paramsFor(TxUi& s, const TxModeSpec& m);
 void paramsEnter(TxUi& s, const TxModeSpec& m);        // the mode was chosen: defaults, then the values it had last time
+void paramsSet(TxUi& s, const std::vector<std::pair<const char*, double>>& values);   // these rows get these values (a choice in a mode's own panel); saved as the last ones
 void paramsApply(const TxUi& s, TxRequest& r);         // the values into the request
 void advancedPanel(TxUi& s, const TxModeSpec& mode, bool running);
 void audioSourceRow(TxUi& s, bool running);            // the audio input: microphone, WAV / MP3 file, tone, silence (tx_payload_ui.cpp)
@@ -233,6 +235,18 @@ void kappPanel(TxUi& s, bool running);                // KAPP: callsign, message
 void kaftPanel(TxUi& s, bool running);                // KAFT: callsign, file, width, profile, passes (kaft_ui.cpp)
 void kaalPanel(TxUi& s, bool running);                // KAAL: callsign, grid, position, power, bio text, beacon (kaal_tx_ui.cpp)
 void sstvEditorPanel(TxUi& s, bool running);          // SSTV picture editor under "Picture editor" (sstv_editor_ui.cpp)
+void paintSetRadio(const DeviceInfo* radio);          // the transmit radio chosen now (nullptr: none), told to RF painting before the rows are drawn
+// the waterfall a receiver draws of the picture RF painting last showed in its panel: brightness 0 .. 1, row 0 the first line received,
+// from lowHz to highHz off the tuned frequency, a line every rowSec and pauseSec of silence after a picture; nullptr when there is none
+const PaintImage* paintShown(double& lowHz, double& highHz, double& rowSec, double& pauseSec);
+// RF painting's picture editor (tx_paint_editor_ui.cpp): tools, canvas, the chosen item's settings and the stack of items, for a canvas of
+// w x h points; it writes the picture file that is sent
+void paintEditor(TxUi& s, bool running, int w, int h);
+const PaintImage* paintEditorImage(int& rev);         // that picture as last drawn and a count of its drawings; nullptr before the first
+void paintEditorPictures();                           // inside a popup: a new picture, the picture as PNG, the pictures kept by name
+std::string paintEditorJson();                        // the picture's items, for a project file
+bool paintEditorLoadJson(const std::string& json, std::string& err);   // and back; false and a reason when it is not one
+void paintPanel(TxUi& s, bool running);               // RF painting: the kind of transmitter, the picture editor, the waterfall a receiver shows, and the file (tx_paint_ui.cpp)
 void kaitPanel(TxUi& s, bool running);                // KAIT: callsign, picture file, profile (app/kait/kait_ui.cpp)
 std::string kaitPictureFile(const std::string& path); // the file the KAIT generator reads: PNG / PPM as they are, other pictures converted to a PPM
 void txNoticePopup(TxUi& s);                           // the one-time notice before the first transmission

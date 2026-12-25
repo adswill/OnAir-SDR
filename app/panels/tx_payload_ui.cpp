@@ -731,9 +731,21 @@ void payloadPanel(TxUi& s, const TxModeSpec& mode, bool running) {
     loadPayloadPrefs(s);
     const std::string id = mode.id ? mode.id : "";
     typo::separatorText(tr("What to send"));
-    simpleRows(s, mode, running);
+    if (id != "paint") simpleRows(s, mode, running);
+    else {   // RF painting draws its own rows, as a strip above its editor (tx_paint_ui.cpp): only their values are made ready here
+        if (s.pvMode != s.modeId) paramsEnter(s, mode);
+        paramsFor(s, mode);
+    }
     const TxPayloadKind k = txPayloadKind(id);
     if (id == "sstv") sstvEditorPanel(s, running);
+    if (id == "paint") {
+        // Its lines wrap by the width, so its height follows the width; and the width changes by a scrollbar when the height makes this
+        // pane scroll: at some window sizes the two chased each other and the pane shook. So the panel is always as wide as with the
+        // scrollbar there.
+        const float w = ImGui::GetContentRegionAvail().x - (ImGui::GetScrollMaxY() > 0 ? 0.f : ImGui::GetStyle().ScrollbarSize);
+        if (ImGui::BeginChild("##paintall", ImVec2(std::max(100.f * gUi, w), 0), ImGuiChildFlags_AutoResizeY)) paintPanel(s, running);
+        ImGui::EndChild();
+    }
     if (id == "hell") hellFontRow();
     if (id == "cp16") cp16FontRow();
     if (id == "atsc3") ImGui::TextDisabled("%s", tr("ATSC 3.0 encodes your picture or video file with its sound into the programme (up to 64 s of it go round)."));

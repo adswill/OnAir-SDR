@@ -7,6 +7,7 @@
 #include "dect2/general/general_rx.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/tx/tx.h"
+#include "dect2/tx/tx_paint.h"
 #include "dect2/tx/tx_shape.h"
 #include "dect2/tx/tx_netsink.h"
 #include "dect2/source/offset_tune.h"
@@ -209,6 +210,9 @@ std::vector<TxModeSpec> makeTxTable() {
         mk("iono", "Ionospheric sounders", 54, "makeIonoSynth", kOpt, kUnv),
         mk("wifi", "Wi-Fi", 56, "makeWifiSynth", kOpt, kUnv),
         mk("general", "General receiver", 57, "makeGeneralSynth", kOpt, kUnv),
+        // RF painting: a picture on the receiver's waterfall; a signal of its own in the list, looked at with the General receiver
+        mk("paint", "RF painting", 57, "makePaintTxGenerator: the rows of a picture, each sent as carriers as bright as the picture",
+           "paint.* (the picture's edges, the time of a row, order, tone, repeats); the picture is the file", "tests/tx/test_tx_paint.cpp", 0, 48e3, false, 48e3),
         mk("rid", "Drone Remote ID", 58, "makeRidSynth", kOpt, kUnv),
         mk("nr", "5G NR", 59, "makeNrSynth", kOpt, kUnv),
         mk("timesig", "Time signals", 60, "makeTimeSynth", kOpt, kUnv),
@@ -835,6 +839,7 @@ static SynthConfig cleanSynth(const SynthConfig& c, int stdMode) {
 }
 
 double txModeTuneOffsetHz(const TxModeSpec& m) {
+    if (m.id && !strcmp(m.id, "paint")) return 0;   // RF painting: the picture's edges are from the frequency the radio is tuned to
     switch (m.stdMode) {   // their own generators: the frequency plan is theirs (KAAL, KAVB, KAPP, KAFT, KAWS, KAIT, NFC, Flipper Sub-GHz)
     case 124: case 125: case 126: case 127: case 135: case 133: case 150: case 206: case 882: return 0;
     default: break;
@@ -930,6 +935,7 @@ std::unique_ptr<TxGenerator> makeTxGenerator(const TxModeSpec& m, const TxReques
     if (m.stdMode == 135) return makeKawsTxGenerator(r, rateHz > 0 ? rateHz : m.nominalRateHz, err);   // KAWS: HF chat / beacon bursts as upper-sideband IQ at the radio's rate
     if (m.id && (std::string(m.id) == "winlinkpkt" || std::string(m.id) == "winlinkardop")) return winlink::makeWinlinkTxGenerator(r, rateHz > 0 ? rateHz : m.nominalRateHz, err);   // Winlink: one burst of link frames, then it ends
     if (m.id && std::string(m.id) == "meshcore") return makeMeshCoreTxGenerator(r, rateHz > 0 ? rateHz : m.nominalRateHz, err);   // MeshCore: the node's frames once, then it ends
+    if (m.id && std::string(m.id) == "paint") return makePaintTxGenerator(r, rateHz > 0 ? rateHz : m.nominalRateHz, err);   // RF painting: a picture's rows at the radio's rate
     if (m.stdMode == 882) return makeCp16TxGenerator(r, rateHz > 0 ? rateHz : m.nominalRateHz, err);   // CP16: the text once, as sideband IQ
     if (m.stdMode == 206) return makeEsubghzTxGenerator(r, rateHz > 0 ? rateHz : m.nominalRateHz, err);   // Flipper Zero Sub-GHz chat: one message, then it ends
     if (m.stdMode == 133) return makeKaitTxGenerator(r, rateHz > 0 ? rateHz : m.nominalRateHz, err);   // KAIT: a picture burst at the radio's rate
@@ -1178,6 +1184,7 @@ double txRequestRate(const TxModeSpec& m, const TxRequest& r, const TxRateLimits
     double rate = m.stdMode == 0 ? nativeRateHz(r.bandwidthMhz > 0 ? r.bandwidthMhz : 8) : m.nominalRateHz;
     if (m.stdMode == 6) rate = std::max(rate, (r.synth.isdbtBwMhz >= 7 ? r.synth.isdbtBwMhz : 6) * 1e6 * 1.34);
     if (m.id && !strcmp(m.id, "hamtv")) { const double s = r.o("hamtv.signal", 0); rate = s >= 2 ? std::max(2e6, std::ceil(2.5e-6 * txNarrowTvWidthHz(r)) * 1e6) : s >= 1 ? 10e6 : 20e6; }
+    if (m.id && !strcmp(m.id, "paint")) { const double n = txPaintNeedRateHz(r); rate = n <= 48e3 ? 48e3 : n <= 192e3 ? 192e3 : std::ceil(n / 0.5e6) * 0.5e6; }   // RF painting: wide enough for the picture
     if (lim.minHz > 0 && rate < lim.minHz) rate = lim.minHz;
     if (lim.maxHz > 0 && rate > lim.maxHz) rate = lim.maxHz;
     return rate;
@@ -1339,6 +1346,7 @@ std::string mhzText(double hz) { char b[48]; snprintf(b, sizeof b, "%.6f MHz", h
 }
 double txMinRateHz(const TxModeSpec& m, const TxRequest& r, bool baseband) {
     double minimum = m.minRateHz;
+    if (m.id && !strcmp(m.id, "paint")) return txPaintNeedRateHz(r);   // RF painting: what the picture's right edge needs
     if (m.id && !strcmp(m.id, "hamtv")) { const double s = r.o("hamtv.signal", 0), nb = 1.1 * txNarrowTvWidthHz(r); return s >= 2 ? (baseband ? nb : std::max(200e3, nb)) : s >= 1 ? 8e6 : 10e6; }   // narrow band TV, AM, FM
     // Generators that refuse a rate below their own (checked at 48 kHz, tests/source/test_tx_rate.cpp): the narrow rule does not apply to them
     const bool ownMinimum = m.stdMode == 11 || m.stdMode == 17 || m.stdMode == 26 || m.stdMode == 63 || m.stdMode == 81;   // DMR 1 Msps, marine, APRS / packet / Winlink packet, CubeSat, TETRAPOL

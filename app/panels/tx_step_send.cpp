@@ -60,17 +60,30 @@ void scatter(const std::vector<cf32>& iq, float size) {
 }
 
 // spectrum line and waterfall of `iq` centred on fc MHz; the waterfall keeps its rows only while a signal is shown
-void spectrumPlots(TxUi& s, const std::vector<cf32>& iq, double rate, double fc, float height) {
+void spectrumPlots(TxUi& s, const std::vector<cf32>& iq, double rate, double fc, float height, bool running = false) {
     if (!s.wfInit && gGfx) {
         s.wf.init(gGfx); s.wfInit = true;
         // a fixed range like the spectrum above: a clean generated signal has no noise floor (digital zero, about -300 dB), so the receiver's
         // floor-following range painted everything red
         s.wf.autoTrack = false; s.wf.minDb = -100; s.wf.maxDb = 0;
     }
-    constexpr int kFft = 2048;
+    int kFft = 2048;
+    if (s.modeId == "paint") {   // RF painting is looked at close up: the longest FFT that stays inside one row of the picture
+        const auto it = s.pv.find("paint.rowMs");
+        const double want = rate * (it == s.pv.end() ? 100.0 : it->second) * 1e-3;
+        while (kFft < 8192 && kFft * 2 <= want) kFft *= 2;
+    }
     std::vector<float> db;
     if (iq.size() >= 64) txSpectrumDb(iq.data() + (iq.size() > (size_t)kFft ? iq.size() - kFft : 0), std::min(iq.size(), (size_t)kFft), kFft, db);
     const double bw = rate > 0 ? rate / 1e6 : 2;
+    // what the plots show: the whole sample rate, but for a signal that says where it lies inside it (RF painting: the picture and half
+    // its width on either side), which would otherwise be a few pixels of a wide, empty span
+    double x0v = fc - bw / 2, x1v = fc + bw / 2;
+    if (s.modeId == "paint") {
+        const auto get = [&](const char* k, double def) { const auto it = s.pv.find(k); return it == s.pv.end() ? def : it->second; };
+        const double lo = get("paint.lowKhz", 0.5) / 1e3, hi = get("paint.highKhz", 2.7) / 1e3;
+        if (hi > lo) { x0v = std::max(x0v, fc + lo - (hi - lo) / 2); x1v = std::min(x1v, fc + hi + (hi - lo) / 2); }
+    }
     s.specX.resize(db.empty() ? 2 : db.size());
     s.specY.resize(s.specX.size());
     if (db.empty()) {
@@ -89,19 +102,93 @@ void spectrumPlots(TxUi& s, const std::vector<cf32>& iq, double rate, double fc,
             s.wf.offer(row, ImGui::GetTime());
         }
     }
-    const float hs = std::max(90.f * gUi, height * 0.55f);
+    // (RF painting: a lower trace, the room goes to the picture)
+    const float hs = s.modeId == "paint" ? 110.f * gUi : std::max(90.f * gUi, height * 0.55f);
     if (plt::BeginPlot("##txspec", ImVec2(-1, hs), plt::Flags_NoLegend | plt::Flags_NoTitle | plt::Flags_OpenBottom)) {
         plt::SetupAxes("MHz", "dB");
-        plt::SetupAxisLimits(plt::X1, fc - bw / 2, fc + bw / 2, plt::Cond_Always);
+        plt::SetupAxisLimits(plt::X1, x0v, x1v, plt::Cond_Always);
         plt::SetupAxisLimits(plt::Y1, -100, 5, plt::Cond_Once);
         plt::Spec ln; ln.LineColor = pal::accent(0.95f);
         if (!db.empty()) plt::PlotLine("tx", s.specX.data(), s.specY.data(), (int)s.specX.size(), ln);
         plt::EndPlot();
     }
     const float hf = std::max(60.f * gUi, height - hs - 4 * gUi);
+    // RF painting: the generic waterfall (a row a frame, of the last block read) cannot show a picture. In its place a waterfall as a
+    // receiver draws it, in the waterfall's own colours: the newest line at the top and the older ones moving down, a line for each row of
+    // the picture, made from the receiver's view calculated in the panel. Before the start: the picture as it stands when just received.
+    double plo = 0, phi = 0, prow = 0, ppause = 0;
+    const PaintImage* pim = s.modeId == "paint" && s.wfInit && gGfx ? txui::paintShown(plo, phi, prow, ppause) : nullptr;
+    if (pim) {
+        static gfx::Image* tex = nullptr;
+        static int tw = 0, th = 0;
+        static long long shownAt = -1;
+        static const PaintImage* shownOf = nullptr;
+        // the colours are the user's to set, as on a receiver: the map, and where it starts and ends under the picture's strongest point
+        static int cmapSel = -1;
+        static float cLo = -40, cHi = 0;
+        static uint32_t lut[256];
+        static int lutMap = -2;
+        if (cmapSel < 0) cmapSel = (int)cmap::Grey;   // the picture is made in shades of grey
+        const int lines = pim->h + std::max(8, pim->h / 3);   // the picture and some of what came before it
+        // as tall as the picture's own shape asks, a point as wide as it is high as in the editor (whose canvas is band x row time wide). It takes
+        // (phi - plo) of the span shown, the plot's inside is about 20 px narrower than the room and 45 px lower than the plot.
+        // The height follows the width, and the width changes by a scrollbar when the height makes the pane scroll: at some window sizes
+        // the two chased each other and the pane shook. So the width is always taken as with the scrollbar there.
+        const float roomW = ImGui::GetContentRegionAvail().x - (ImGui::GetScrollMaxY() > 0 ? 0.f : ImGui::GetStyle().ScrollbarSize);
+        const float picW = (roomW - 20 * gUi) * (float)((phi - plo) / 1e6 / (x1v - x0v));
+        const float hPlot = std::max(60.f * gUi, picW * (float)lines / (float)std::max(8.0, (phi - plo) * prow) + 45 * gUi);
+        (void)hf;
+        if (!tex || tw != pim->w || th != lines) { delete tex; tex = gGfx->createImage(pim->w, lines, 0xFF000000u); tw = pim->w; th = lines; shownAt = -1; }
+        const int period = pim->h + (int)std::lround(ppause / prow);
+        // the row sent now, counted from the start; standing still, the last row of a picture
+        const long long now = running ? (long long)std::floor(std::max(0.0, ImGui::GetTime() - s.startedAt) / prow) : -2;
+        static float shLo = 1, shHi = 1;
+        if (lutMap != cmapSel) { lutMap = cmapSel; for (int i = 0; i < 256; i++) lut[i] = Waterfall::color(cmapSel, i / 255.f); shownAt = -1; }
+        if (now != shownAt || shownOf != pim || shLo != cLo || shHi != cHi) {
+            shownAt = now; shownOf = pim; shLo = cLo; shHi = cHi;
+            // the picture's brightness is 0 .. 1 over 40 dB under its strongest point
+            const float b0 = 1 + cLo / 40, b1 = std::max(b0 + 0.01f, 1 + cHi / 40);
+            std::vector<uint32_t> px((size_t)tw * th);
+            for (int y = 0; y < th; y++) {
+                const long long r = running ? now - y : (long long)pim->h - 1 - y;   // the row of the signal on this line
+                const int in = r < 0 ? -1 : (int)(r % period);
+                for (int c = 0; c < tw; c++) {
+                    const float v = in >= 0 && in < pim->h ? pim->at(c, in) : 0.f;
+                    px[(size_t)y * tw + c] = lut[std::clamp((int)std::lround(255 * (v - b0) / (b1 - b0)), 0, 255)];
+                }
+            }
+            tex->update(0, 0, tw, th, px.data());
+        }
+        if (plt::BeginPlot("##txpaint", ImVec2(-1, hPlot), plt::Flags_NoLegend | plt::Flags_NoTitle | plt::Flags_OpenTop)) {
+            plt::SetupAxes("MHz", nullptr, 0, plt::AxisFlags_NoTickLabels);
+            plt::SetupAxisLimits(plt::X1, x0v, x1v, plt::Cond_Always);
+            plt::SetupAxisLimits(plt::Y1, 0, 1, plt::Cond_Always);
+            // the empty band beside the picture in the waterfall's lowest colour, as a receiver shows it
+            const ImVec2 pp = plt::GetPlotPos(), ps = plt::GetPlotSize();
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddRectFilled(pp, ImVec2(pp.x + ps.x, pp.y + ps.y), lut[0]);
+            plt::PlotImage("p", tex->texture(), plt::Point(fc + plo / 1e6, 0), plt::Point(fc + phi / 1e6, 1));
+            // the colour scale at the right edge, the strongest at the top
+            const float bw2 = 8 * gUi;
+            for (int i = 0; i < 64; i++)
+                dl->AddRectFilled(ImVec2(pp.x + ps.x - bw2, pp.y + ps.y * i / 64.f), ImVec2(pp.x + ps.x, pp.y + ps.y * (i + 1) / 64.f), lut[255 - i * 4]);
+            plt::EndPlot();
+        }
+        ImGui::SetNextItemWidth(150 * gUi);
+        if (ImGui::BeginCombo(tr("Colour map"), Waterfall::mapName(cmapSel))) {
+            for (int m = 0; m < (int)cmap::NumMaps; m++)
+                if (m != (int)cmap::Custom && ImGui::Selectable(Waterfall::mapName(m), m == cmapSel)) cmapSel = m;
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine(0, 14 * gUi);
+        ImGui::SetNextItemWidth(190 * gUi);
+        ImGui::DragFloatRange2(tr("Range"), &cLo, &cHi, 0.25f, -40, 0, "%.0f dB", "%.0f dB", ImGuiSliderFlags_AlwaysClamp);
+        if (cHi < cLo + 3) cHi = std::min(0.f, cLo + 3), cLo = cHi - 3;
+        return;
+    }
     if (s.wfInit && s.wf.img && plt::BeginPlot("##txwf", ImVec2(-1, hf), plt::Flags_NoLegend | plt::Flags_NoTitle | plt::Flags_OpenTop)) {
         plt::SetupAxes("MHz", nullptr, 0, plt::AxisFlags_NoTickLabels);   // the rows are time, not dB: no 0 to -500 scale
-        plt::SetupAxisLimits(plt::X1, fc - bw / 2, fc + bw / 2, plt::Cond_Always);
+        plt::SetupAxisLimits(plt::X1, x0v, x1v, plt::Cond_Always);
         plt::SetupAxisLimits(plt::Y1, -(double)Waterfall::H, 0, plt::Cond_Always);
         if (!db.empty() && s.wf.filled > 0) {
             const double x0 = fc - bw / 2, x1 = fc + bw / 2;
@@ -137,7 +224,7 @@ void stepSend(App& a, TxUi& s, const DeviceInfo* radio, int conflict, const TxMo
     if (pv.busy && !running) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr("making the preview...")); }
     if (!pv.error.empty() && !running) banner(Note::Warn, pv.error.c_str());
     const float plotH = std::max(180.f * gUi, std::min(avail - 230 * gUi, 420.f * gUi));
-    spectrumPlots(s, pv.iq, pv.rateHz, fc, plotH);
+    spectrumPlots(s, pv.iq, pv.rateHz, fc, plotH, running);
 
     // levels: from the running session (its limiter counters) or measured on the preview
     TxLevel lv;

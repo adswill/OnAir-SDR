@@ -539,7 +539,7 @@ bool openInDecoder(App& a, Studio& s, const std::string& dataPath, const std::st
     }
     a.devIdx = fileIdx;
     for (const auto& m : allModes())
-        if (txModeForList(m.family, m.subId, 1) == (s.mode == dect2::txModeById("hamtv") ? dect2::txModeById("atv") : s.mode)) { selectMode(a, m.family, m.subId); break; }
+        if (txModeForList(m.family, m.subId, 1) == (s.mode == dect2::txModeById("hamtv") ? dect2::txModeById("atv") : s.mode == dect2::txModeById("paint") ? dect2::txModeById("general") : s.mode)) { selectMode(a, m.family, m.subId); break; }
     a.engine.log("TX studio: " + dataPath);
     s.saveMsg = tr("Opened as the IQ file source and the mode is selected. Press Start in the receiver.");
     return true;

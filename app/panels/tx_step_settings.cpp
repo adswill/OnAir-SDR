@@ -368,6 +368,7 @@ void stepSettings(App& a, TxUi& s, const DeviceInfo* radio, int conflict, const 
     if (!mode) { ImGui::TextDisabled("%s", tr("Choose a signal in the list.")); return; }
     // 1. what to send (the Simple rows of the mode's table), 2. where it goes and how strong, 3. ARM and TRANSMIT in the header above
     ImGui::BeginDisabled(running);
+    paintSetRadio(radio);
     payloadPanel(s, *mode, running);
     ImGui::EndDisabled();
     ImGui::Spacing();

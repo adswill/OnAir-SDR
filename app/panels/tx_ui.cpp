@@ -594,8 +594,12 @@ void txui::txSelectById(App& a, const char* modeId) {
     const TxModeSpec* t = txModeById(modeId ? modeId : "");
     if (!t) return;
     const bool ham = !strcmp(t->id, "hamtv");   // amateur TV has no row of its own in the receiver's list: the row of Analog TV
-    const TxModeSpec* row = ham ? txModeById("atv") : t;
-    for (const auto& m : allModes()) if (txModeForList(m.family, m.subId, ui().dvbVariant) == row) { txSelectMode(a, m.family, ham ? "hamtv" : m.subId); break; }
+    const bool paint = !strcmp(t->id, "paint");   // nor has RF painting: the row of the General receiver
+    const TxModeSpec* row = ham ? txModeById("atv") : paint ? txModeById("general") : t;
+    for (const auto& m : allModes()) {
+        if (paint && m.subId && *m.subId) continue;
+        if (txModeForList(m.family, m.subId, ui().dvbVariant) == row) { txSelectMode(a, m.family, ham ? "hamtv" : paint ? "paint" : m.subId); break; }
+    }
 }
 
 bool txModeHighlighted(const ModeDef& m) {

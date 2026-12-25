@@ -4,6 +4,7 @@
 // The per-mode transmit parameter table (tx_params.h). One builder per kind of signal; every row names where its value goes, and the rows that do not change
 // the samples say so (meta). docs/TX-4.0.md has the audit that this table came from.
 #include "dect2/tx/tx_params.h"
+#include "dect2/tx/tx_paint.h"
 #include "dect2/audio/audio_control.h"
 #include "dect2/engine/mode_tuning.h"
 #include "dect2/hfdig/hfdig_kbd.h"
@@ -1241,6 +1242,24 @@ std::vector<D> build(const TxModeSpec& m, const TxParamCtx& c) {
                        {9, 8, 15, 10, 21, 29, 7, 30, 40, 39, 26, 24, 12, 32, 6, 27, 33, 41, 0}), TxPGroup::Modulation),
             });
             v.push_back(A(custom("video.rate", "Sample rate", "MAC over FM is about 27 MHz wide: run the radio at 20 Msps or more (8 Msps is the least the generator accepts, and the picture is then cut)."), TxPGroup::Output));
+            break;
+        }
+        if (id == "paint") {   // RF painting: its own rows, no test scene and no analog voice switch
+            const TxPGroup P = TxPGroup::Payload, M = TxPGroup::Modulation;
+            add(v, {
+                META(file("paint.file", "Picture", "A JPEG, PNG, GIF, BMP or PPM file: its brightness is what is sent. With none, a test card. The editor below writes this file."), "a file of the test machine"),
+                S(G(TV(num("paint.lowKhz", "Left edge", "Where the picture starts, above the tuned frequency. Through an SSB transmitter this is the audio frequency: 0.5 kHz is a good start. With a radio that takes samples, keep it off zero: a radio leaks its own carrier there, which would draw a line through the picture.", "kHz", 0.5, 0, 100000, "%.3f"), 0.8), M)),
+                S(G(TV(num("paint.highKhz", "Right edge", "Where the picture ends, above the tuned frequency. An SSB transmitter passes up to about 2.7 kHz; a radio that takes samples as much as its sample rate carries.", "kHz", 2.7, 0.05, 100000, "%.3f"), 2.2), M)),
+                S(G(TV(num("paint.rowMs", "Row time", "How long each row of the picture is sent. The width times this time is how many columns a receiver can tell apart: 2.2 kHz and 100 ms are 220.", "ms", 100, 1, 10000, "%.0f"), 60), M)),
+                S(G(PROBE(pick("paint.order", "First row", "A waterfall with its newest line at the top shows the picture upright when the bottom row is sent first.", 0, {"Bottom row first", "Top row first"}), 1.5), M)),
+                S(G(PROBE(pick("paint.tone", "Tones", "Grey keeps the picture's shades. Black and white sends every point at full strength or not at all, which reads on a waterfall of any scale.", 0, {"Grey", "Black and white"}), 1.5), M)),
+                S(G(TV(num("paint.levelDb", "Level", "The signal's strength below full scale. Through an SSB transmitter: lower it until the ALC meter does not move at all, or the picture gets a haze three times its width; when that takes less than -30 dB, turn down the transmitter's own audio input level instead.", "dB", -50, -60, 0, "%.0f"), -10), M)),
+                A(PROBE(pick("paint.phases", "Carrier phases", "Random: the carriers of a row add up like noise. Sweep: they follow one another in time, so the signal is no taller than its brightest point and the transmitter sees nearly one frequency at a time; a receiver with a fast, coarse waterfall then shows slanted stripes instead of the picture.", 0, {"Random", "Sweep"}), 1.5), M),
+                A(PROBE(flag("paint.mirror", "Mirrored", "Left and right swapped: for a receiver on the lower sideband.", false), 1.5), M),
+                A(PROBE(TV(num("paint.gamma", "Gamma", "The strength of a point is its brightness to this power: above 1 the dark shades get darker.", "", 1, 0.2, 5, "%.2f"), 2.5), 1.5), M),
+                META(S(G(intr("paint.repeats", "Repeats", "How many times the picture is sent. 0: until stopped.", "", 1, 0, 1000), P)), "changes what follows the first picture; tests/tx/test_tx_paint.cpp checks it"),
+                META(S(G(num("paint.pauseSec", "Pause", "Silence between two pictures.", "s", 1, 0, 600, "%.1f"), P)), "changes what follows the first picture; tests/tx/test_tx_paint.cpp checks it"),
+            });
             break;
         }
         if (id == "general")   // issue #660: the modulation is a row of its own (it was only in the test scene settings, and an NFM default)
