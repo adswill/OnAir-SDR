@@ -179,24 +179,35 @@ public:
     // they are kept for 5 minutes of stream time; a new sonde on the channel replaces them with its own C and D frames
     void reset() override { sync_ = 0; bits_.clear(); run_ = false; last_ = -1; }
     void push(const uint8_t* sym, size_t n, double t, std::vector<SondeFix>& out) override {
-        if (cfgC_ >= 0 && (t < cfgT_ || t - cfgT_ > 300.0)) cfgC_ = cfgD_ = -1;
-        tPush_ = t;
+        expireConfig(t);
+        tPush_ = t; hasPush_ = true;
         for (size_t i = 0; i < n; i++) step(sym[i], 0.f, false, out);
     }
     // 4.1: soft symbols: a bit is decided from both halves of its Manchester pair (soft first - soft second), not from the first half alone (about 3 dB)
     bool wantsSoft() const override { return true; }
     void pushSoft(const uint8_t* sym, const float* soft, size_t n, double t, std::vector<SondeFix>& out) override {
-        if (cfgC_ >= 0 && (t < cfgT_ || t - cfgT_ > 300.0)) cfgC_ = cfgD_ = -1;
-        tPush_ = t;
+        expireConfig(t);
+        tPush_ = t; hasPush_ = true;
         for (size_t i = 0; i < n; i++) step(sym[i], soft[i], true, out);
     }
 private:
+    void expireConfig(double t) {
+        if (hasPush_ && (t < tPush_ || t - tPush_ > 300.0)) reset();
+        if (hasPush_ && t < tPush_) { cfgC_ = cfgD_ = -1; calSeen_ = 0; }
+        // A repeated serial half cannot extend the lifetime of its missing partner.
+        if (cfgC_ >= 0 && t - cfgCT_ > 300.0) { cfgC_ = -1; calSeen_ = 0; }
+        if (cfgD_ >= 0 && t - cfgDT_ > 300.0) { cfgD_ = -1; calSeen_ = 0; }
+        for (int i = 0; i < 9; i++) {
+            if ((calSeen_ & (1 << i)) && (t < calSubT_[i] || t - calSubT_[i] > 300.0)) calSeen_ &= ~(1 << i);
+        }
+    }
     uint64_t sync_ = 0; std::vector<uint8_t> bits_; bool run_ = false; int inv_ = 0, phase_ = 0, cfgC_ = -1, cfgD_ = -1, last_ = -1;
-    // 5.0 (#733): NTC and ADC calibration words from config sub-frames 0 to 5 (floats), bit i set once sub-frame i has been seen
-    float cal_[6] = {0, 0, 0, 0, 0, 0}; int calSeen_ = 0;
+    bool hasPush_ = false;
+    // 5.0 (#733): NTC, temperature ADC, and humidity ADC calibration words from config sub-frames 0 to 8 (floats), bit i set once sub-frame i has been seen
+    float cal_[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0}; int calSeen_ = 0;
     // 5.2 (#379): the date comes in config sub-frame 0xF (ddmmyy as decimal digits, get_cfg() in mp3h1mod.c); without it the time of day is put on today's date
     int dateY_ = 0, dateM_ = 0, dateD_ = 0;
-    double cfgT_ = 0, tPush_ = 0;
+    double cfgCT_ = 0, cfgDT_ = 0, calSubT_[9] = {}, tPush_ = 0;
     // on air: the preamble 1001... and then AA BF 35 Manchester coded, MSB first (Manchester: 1 -> 10, 0 -> 01 or the inverse)
     void step(int s, float v, bool soft, std::vector<SondeFix>& out) {
         if (!run_) {
@@ -233,11 +244,20 @@ private:
         for (size_t i = 0; i < bits_.size(); i++) { const size_t b = i + 14; f[b / 8] |= (uint8_t)(bits_[i] << (7 - b % 8)); }
         SondeFix o;
         if (!mrzParseFrame(f, sizeof f, o)) return;
-        if ((f[3] & 15) == 0xC) cfgC_ = (int)rd32le(f + (rd16le(f + 30) == 0xFFFF ? 41 : 44));
-        if ((f[3] & 15) == 0xD) cfgD_ = (int)rd32le(f + (rd16le(f + 30) == 0xFFFF ? 41 : 44));
-        if ((f[3] & 15) == 0xC || (f[3] & 15) == 0xD) cfgT_ = tPush_;
-        if ((f[3] & 15) == 0xF) {
-            uint32_t c = rd32le(f + (rd16le(f + 30) == 0xFFFF ? 41 : 44));
+        const int ofs = rd16le(f + 30) == 0xFFFF ? -3 : 0;
+        const int sub = f[3] & 15;
+        if (sub == 0xC) {
+            const int v = (int)rd32le(f + 44 + ofs);
+            if (cfgC_ >= 0 && v != cfgC_) { cfgD_ = -1; calSeen_ = 0; }
+            cfgC_ = v; cfgCT_ = tPush_;
+        }
+        if (sub == 0xD) {
+            const int v = (int)rd32le(f + 44 + ofs);
+            if (cfgD_ >= 0 && v != cfgD_) { cfgC_ = -1; calSeen_ = 0; }
+            cfgD_ = v; cfgDT_ = tPush_;
+        }
+        if (sub == 0xF) {
+            uint32_t c = rd32le(f + 44 + ofs);
             const int y = (int)(c % 100) + 2000; c /= 100; const int mo = (int)(c % 100); c /= 100; const int dd = (int)c;
             if (mo >= 1 && mo <= 12 && dd >= 1 && dd <= 31) { dateY_ = y; dateM_ = mo; dateD_ = dd; }
         }
@@ -250,22 +270,40 @@ private:
             o.unixTime = (double)timegm(&tmv);
 #endif
         }
-        // 5.0 (#733): the T and RH words some sondes send are empty or out of range; the calibrated temperature comes from the raw ADC reading and the
-        // NTC and ADC polynomials sent in config sub-frames 0 to 5 (get_ptu() in mp3h1mod.c, radiosonde_auto_rx, GPL-3.0, from zilog80's RS)
-        const int ofs = rd16le(f + 30) == 0xFFFF ? -3 : 0;
-        if ((f[3] & 15) < 6) { cal_[f[3] & 15] = f32(rd32le(f + 44 + ofs)); calSeen_ |= 1 << (f[3] & 15); }
-        if (!o.hasTemp && calSeen_ == 0x3F) {
+        // 5.0 (#733): the T and RH words some sondes send are empty or out of range; the calibrated temperature and humidity come from the raw ADC readings and the
+        // NTC and ADC polynomials sent in config sub-frames 0 to 8 (get_ptu() in mp3h1mod.c, radiosonde_auto_rx, GPL-3.0, from zilog80's RS;
+        // note: poly2 uses sub-frame 8 C_adcH as the quadratic constant term, paralleling poly1's C_adcT, rather than mp3h1mod.c's A_adcH typo)
+        if (sub < 9) {
+            const float v = f32(rd32le(f + 44 + ofs));
+            if (std::isfinite(v)) { cal_[sub] = v; calSeen_ |= 1 << sub; calSubT_[sub] = tPush_; }
+            else calSeen_ &= ~(1 << sub);
+        }
+        if (!o.hasTemp && (calSeen_ & 0x3F) == 0x3F) {
             const double adc = rd32le(f + 35 + ofs) / 100.0;
             const double poly = adc * adc * cal_[3] + adc * cal_[4] + cal_[5];
             const double rt = 100000.0 * poly / (32767.0 - poly);
-            if (rt > 0 && cal_[0] > 0) {
+            if (std::isfinite(rt) && rt > 0 && cal_[0] > 0) {
                 const double t = cal_[1] / std::log(rt / cal_[0]) - cal_[2] - 273.15;
-                if (t > -120 && t < 80) { o.tempC = t; o.hasTemp = true; }
+                if (std::isfinite(t) && t > -120 && t < 80) { o.tempC = t; o.hasTemp = true; }
+            }
+        }
+        if (!o.hasHumidity && o.hasTemp && (calSeen_ & 0x1C0) == 0x1C0) {
+            const double adcH = rd32le(f + 39 + ofs) / 100.0;
+            const double poly2 = adcH * adcH * cal_[6] + adcH * cal_[7] + cal_[8];
+            const double k = poly2 / 32767.0;
+            const double denom = 0.00636 * (1.05460 - 0.00216 * o.tempC);
+            if (std::isfinite(k) && std::isfinite(denom) && denom > 0) {
+                const double rh = (k - 0.1515) / denom;
+                if (std::isfinite(rh) && rh >= -10.0 && rh <= 120.0) {
+                    o.humidity = std::clamp(rh, 0.0, 100.0);
+                    o.hasHumidity = true;
+                }
             }
         }
         o.serial = "MRZ-" + (cfgC_ >= 0 ? std::to_string(cfgC_) : std::string("?")) + "-" + (cfgD_ >= 0 ? std::to_string(cfgD_) : std::string("?"));
         if (cfgC_ < 0 || cfgD_ < 0) o.serial.clear();
-        // a frame goes out 6 times: report one
+        // a frame goes out 6 times: report one (empty serial during partial switch still emits so SondeReceiver keeps the channel alive,
+        // while handleFix() never attaches empty-serial MRZ frames to the previous sondeKey)
         if (o.frame == last_) return;
         last_ = o.frame;
         out.push_back(o);

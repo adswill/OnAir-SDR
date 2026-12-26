@@ -594,7 +594,7 @@ struct SondeReceiver::Impl {
         if (f.crcOk) { okFrames++; lastDecodeT = tNow; } else badFrames++;
         std::string key;
         if (!f.serial.empty()) key = f.type + ":" + f.serial;
-        else if (!ch.sondeKey.empty()) key = ch.sondeKey;
+        else if (!ch.sondeKey.empty() && f.type != "MRZ") key = ch.sondeKey;   // MRZ caches its own serial and clears it on expiry/switch (#733)
         if (key.empty()) return;
         if (!f.crcOk) {
             for (auto& s : sondes) if (s.key == key) { s.info.framesBad++; break; }

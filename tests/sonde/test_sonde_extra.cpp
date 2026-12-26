@@ -4,6 +4,7 @@
 // iMet-1/4, iMet-54, MRZ and iMS-100: frame layouts, FEC, CRC and sync on symbol streams in both polarities, with bit errors, and the iMet AFSK through the channel's tone
 // detector with noise. Simulated signals only.
 #include "dect2/sonde/sonde_bits.h"
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -83,6 +84,253 @@ static void mrzLatLonPtu() {
     const uint16_t c2 = crc16(f + 3, 42); f[45] = (uint8_t)(c2 & 255); f[46] = (uint8_t)(c2 >> 8);
     SondeFix o2;
     CHECK(mrzParseFrame(f, sizeof f, o2) && !o2.hasTemp);
+}
+
+// #733: MRZ-N1 raw ADC temperature and humidity calibration fallback from config sub-frames 0..8
+static std::vector<uint8_t> mrzSymbolsFromFrame(const uint8_t f[51]) {
+    std::vector<uint8_t> s;
+    auto put = [&s](uint8_t v) { for (int i = 7; i >= 0; i--) { const int b = (v >> i) & 1; s.push_back((uint8_t)b); s.push_back((uint8_t)!b); } };
+    for (int r = 0; r < 2; r++) {
+        for (int i = 0; i < (r == 0 ? 3 : 1); i++) put(0xAA);
+        for (size_t b = 1; b < 51; b++) put(f[b]);
+    }
+    return s;
+}
+static void mrzAdcPtuFallback() {
+    auto put32 = [](uint8_t* p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); };
+    const auto word = [](float value) { return std::bit_cast<uint32_t>(value); };
+    // Realistic calibration words: NTC + ADC_T (0..5) and HIH-4000 ADC_H (6..8); C_adcH=1200 contributes ~5% RH to distinguish it from A_adcH
+    const float cal[9] = {
+        0.02f, 3450.0f, 0.0f,       // calA, calB, calC
+        0.0f, 1.0f, 0.0f,           // A_adcT, B_adcT, C_adcT
+        -2.04775e-8f, 0.996185f, 1200.0f  // A_adcH, B_adcH, C_adcH
+    };
+    // Target T = -20 C -> Rt = calA * exp(calB / (T + 273.15 + calC)), poly = 32767 * Rt / (100000 + Rt)
+    const double targetT = -20.0;
+    const double rt = cal[0] * std::exp(cal[1] / (targetT + 273.15 + cal[2]));
+    const double adcT = 32767.0 * rt / (100000.0 + rt);
+    const uint32_t rawAdcT = (uint32_t)std::llround(adcT * 100.0);
+    // Target RH = 45 % at -20 C -> K = 0.1515 + 0.00636 * (1.05460 - 0.00216 * T) * RH
+    const double targetRh = 45.0;
+    const double kWant = 0.1515 + 0.00636 * (1.05460 - 0.00216 * targetT) * targetRh;
+    const double poly2Want = kWant * 32767.0;
+    // Solve A*x^2 + B*x + (C - poly2Want) = 0 (positive root near poly2Want/B)
+    const double disc = cal[7] * cal[7] - 4.0 * cal[6] * (cal[8] - poly2Want);
+    const double adcH = (-cal[7] + std::sqrt(disc)) / (2.0 * cal[6]);
+    const uint32_t rawAdcH = (uint32_t)std::llround(adcH * 100.0);
+
+    for (bool ll : {false, true}) {
+        auto d = makeMrzDecoder();
+        std::vector<SondeFix> out;
+        SondeTruth t = truth();
+        const int ofs = ll ? -3 : 0;
+        const int crcLen = ll ? 42 : 45;
+        auto sendSub = [&](int sub, uint32_t cfgWord, bool clearT, bool clearH, uint32_t adct, uint32_t adch, double tm) {
+            auto fb = mrzFrameBytes(t, sub, ll);
+            uint8_t f[51];
+            std::copy(fb.begin(), fb.end(), f);
+            if (clearT) { f[29 + ofs] = 0x00; f[30 + ofs] = 0x80; }   // -327.68 C (invalid)
+            if (clearH) { f[31 + ofs] = 0x00; f[32 + ofs] = 0x80; }   // -327.68 % (invalid)
+            put32(f + 35 + ofs, adct);
+            put32(f + 39 + ofs, adch);
+            put32(f + 44 + ofs, cfgWord);
+            const uint16_t c = crc16(f + 3, (size_t)crcLen);
+            f[3 + crcLen] = (uint8_t)(c & 255); f[4 + crcLen] = (uint8_t)(c >> 8);
+            const auto sym = mrzSymbolsFromFrame(f);
+            d->push(sym.data(), sym.size(), tm, out);
+        };
+        // Send sub-frames 0..8 with both T16 and H16 invalid
+        double tm = 1.0;
+        for (int sub = 0; sub < 9; sub++) {
+            sendSub(sub, word(cal[sub]), true, true, rawAdcT, rawAdcH, tm);
+            tm += 1.0;
+        }
+        CHECK(out.size() == 9);
+        if (out.size() == 9) {
+            // Sub-frame 5 completes T calibration; sub-frame 8 completes RH calibration and T still works after bits 6..8 are set
+            CHECK(!out[4].hasTemp && !out[4].hasHumidity);
+            CHECK(out[5].hasTemp && near(out[5].tempC, targetT, 0.05) && !out[5].hasHumidity);
+            CHECK(out[8].hasTemp && near(out[8].tempC, targetT, 0.05));
+            CHECK(out[8].hasHumidity && near(out[8].humidity, targetRh, 0.1));
+        }
+        // Out-of-range humidity (< -10% or > 120%) is rejected; slight overshoot (105% -> 100%, -5% -> 0%) clamps
+        const double denomT = 0.00636 * (1.05460 - 0.00216 * targetT);
+        auto rawForRh = [&](double rh) -> uint32_t {
+            const double p2 = (0.1515 + denomT * rh) * 32767.0;
+            const double dd = cal[7] * cal[7] - 4.0 * cal[6] * (cal[8] - p2);
+            return (uint32_t)std::llround(((-cal[7] + std::sqrt(dd)) / (2.0 * cal[6])) * 100.0);
+        };
+        sendSub(0xA, 0, true, true, rawAdcT, rawForRh(105.0), tm + 1.0);
+        CHECK(out.size() == 10 && out.back().hasHumidity && near(out.back().humidity, 100.0, 1e-6));
+        sendSub(0xB, 0, true, true, rawAdcT, rawForRh(-5.0), tm + 2.0);
+        CHECK(out.size() == 11 && out.back().hasHumidity && near(out.back().humidity, 0.0, 1e-6));
+        sendSub(0xA, 0, true, true, rawAdcT, rawForRh(125.0), tm + 3.0);
+        CHECK(out.size() == 12 && !out.back().hasHumidity);
+        sendSub(0xB, 0, true, true, rawAdcT, 0u, tm + 4.0);   // K ~ 0.036 -> rh < -15 -> rejected
+        CHECK(out.size() == 13 && !out.back().hasHumidity);
+
+        // Valid H16 takes precedence over ADC_H fallback
+        sendSub(0xA, 0, true, false, rawAdcT, rawAdcH, tm + 5.0);
+        CHECK(out.size() == 14 && out.back().hasHumidity && near(out.back().humidity, t.humidity, 0.01));
+
+        // Non-finite calibration word (+INFINITY on calA or NAN on B_adcH) is rejected and clears the valid bit
+        sendSub(0, word(INFINITY), true, true, rawAdcT, rawAdcH, tm + 6.0);
+        CHECK(out.size() == 15 && !out.back().hasTemp && !out.back().hasHumidity);
+        sendSub(0xA, 0, true, true, rawAdcT, rawAdcH, tm + 6.5);   // different frame number (MRZ deduplicates identical consecutive frame#)
+        sendSub(0, word(cal[0]), true, true, rawAdcT, rawAdcH, tm + 7.0);   // restore valid calA
+        CHECK(out.size() == 17 && out.back().hasTemp && out.back().hasHumidity);
+        sendSub(7, word(NAN), true, true, rawAdcT, rawAdcH, tm + 8.0);
+        CHECK(out.size() == 18 && out.back().hasTemp && !out.back().hasHumidity);
+        sendSub(0xA, 0, true, true, rawAdcT, rawAdcH, tm + 8.5);
+        sendSub(7, word(cal[7]), true, true, rawAdcT, rawAdcH, tm + 9.0);   // restore valid B_adcH
+        CHECK(out.size() == 20 && out.back().hasHumidity && near(out.back().humidity, targetRh, 0.1));
+
+        // Calibration-only 5-minute timeout clears cached calibration even without serial C/D
+        sendSub(0xA, 0, true, true, rawAdcT, rawAdcH, tm + 400.0);
+        CHECK(out.size() == 21 && !out.back().hasTemp && !out.back().hasHumidity);
+
+        // Partial serial (D only) expires after 5 minutes and does not merge with a later C
+        auto dPartial = makeMrzDecoder();
+        std::vector<SondeFix> outP;
+        auto sendP = [&](int sub, uint32_t cfgWord, double tNow) {
+            auto fb = mrzFrameBytes(t, sub, ll);
+            uint8_t f[51]; std::copy(fb.begin(), fb.end(), f);
+            f[31 + ofs] = 0x00; f[32 + ofs] = 0x80;
+            put32(f + 39 + ofs, rawAdcH);
+            put32(f + 44 + ofs, cfgWord);
+            const uint16_t c = crc16(f + 3, (size_t)crcLen);
+            f[3 + crcLen] = (uint8_t)(c & 255); f[4 + crcLen] = (uint8_t)(c >> 8);
+            const auto sym = mrzSymbolsFromFrame(f);
+            dPartial->push(sym.data(), sym.size(), tNow, outP);
+        };
+        sendP(0xD, 222u, 1.0);
+        for (int sub = 6; sub < 9; sub++) sendP(sub, word(cal[sub]), 2.0 + sub);
+        CHECK(!outP.empty() && outP.back().hasHumidity);
+        sendP(0xC, 333u, 400.0);   // >300 s later: old D=222 and cal 6..8 expired
+        CHECK(outP.back().serial.empty() && !outP.back().hasHumidity);
+
+        // Serial change (C or D) clears cached calibration and emits frames without an ID until both halves are known
+        sendP(0xD, 444u, 401.0);
+        for (int sub = 6; sub < 9; sub++) sendP(sub, word(cal[sub]), 402.0 + sub);
+        CHECK(outP.back().serial == "MRZ-333-444" && outP.back().hasHumidity);
+        const size_t nBeforeSwitch = outP.size();
+        sendP(0xC, 555u, 412.0);   // C changed -> clears D & cal, emits empty-serial CRC-ok frame to keep receiver channel alive
+        CHECK(outP.size() == nBeforeSwitch + 1 && outP.back().serial.empty() && !outP.back().hasHumidity);
+        // Even if waiting >30 s for new D, valid frames keep emitting with empty serial so SondeReceiver does not release the channel
+        sendP(0x9, 0u, 422.0);
+        sendP(0xA, 0u, 432.0);
+        sendP(0x9, 0u, 445.0);
+        CHECK(outP.size() == nBeforeSwitch + 4 && outP.back().serial.empty() && !outP.back().hasHumidity);
+        sendP(0xD, 666u, 447.0);   // new D arrives -> confirmed new serial, old calibration cleared
+        CHECK(outP.size() == nBeforeSwitch + 5 && outP.back().serial == "MRZ-555-666" && !outP.back().hasHumidity);
+
+        // Refresh just one serial half. The other expires independently, invalidating even recent calibration.
+        for (int fresh : {0xC, 0xD}) {
+            dPartial = makeMrzDecoder();
+            outP.clear();
+            sendP(0xC, 111u, 0.0);
+            sendP(0xD, 222u, 0.0);
+            for (int tm = 10; tm <= 280; tm += 10) {
+                sendP(fresh, fresh == 0xC ? 111u : 222u, tm);
+                sendP(0xA, 0, tm + 1);
+            }
+            for (int sub = 6; sub < 9; sub++) sendP(sub, word(cal[sub]), 285.0 + sub);
+            sendP(0x9, 0, 300.0);
+            CHECK(outP.back().serial == "MRZ-111-222" && outP.back().hasHumidity);
+            sendP(0xA, 0, 301.0);
+            CHECK(outP.back().serial.empty() && !outP.back().hasHumidity);
+            sendP(fresh == 0xC ? 0xD : 0xC, 333u, 302.0);
+            CHECK(outP.back().serial == (fresh == 0xC ? "MRZ-111-333" : "MRZ-333-222"));
+        }
+
+        // Time rewind after an ordinary frame clears serial and calibration even if t > old calT_
+        auto dRewind = makeMrzDecoder();
+        std::vector<SondeFix> outR;
+        auto sendR = [&](int sub, uint32_t cfgWord, double tNow) {
+            auto fb = mrzFrameBytes(t, sub, ll);
+            uint8_t f[51]; std::copy(fb.begin(), fb.end(), f);
+            f[31 + ofs] = 0x00; f[32 + ofs] = 0x80;
+            put32(f + 39 + ofs, rawAdcH);
+            put32(f + 44 + ofs, cfgWord);
+            const uint16_t c = crc16(f + 3, (size_t)crcLen);
+            f[3 + crcLen] = (uint8_t)(c & 255); f[4 + crcLen] = (uint8_t)(c >> 8);
+            const auto sym = mrzSymbolsFromFrame(f);
+            dRewind->push(sym.data(), sym.size(), tNow, outR);
+        };
+        sendR(0xD, 444u, 0.0);
+        for (int sub = 6; sub < 9; sub++) sendR(sub, word(cal[sub]), 1.0 + sub);
+        sendR(0xA, 0u, 100.0);     // ordinary frame advances tPush_ to 100
+        sendR(0xC, 777u, 50.0);    // rewind 100 -> 50 clears D=444 and cal 6..8
+        CHECK(!outR.empty() && outR.back().serial.empty() && !outR.back().hasHumidity);
+
+        // Incomplete frame held across a time rewind must be discarded so it cannot inject stale calibration after rewind
+        auto dCut = makeMrzDecoder();
+        std::vector<SondeFix> outCut;
+        auto makeSym = [&](int sub, uint32_t cfgWord) {
+            auto fb = mrzFrameBytes(t, sub, ll);
+            uint8_t f[51]; std::copy(fb.begin(), fb.end(), f);
+            f[31 + ofs] = 0x00; f[32 + ofs] = 0x80;
+            put32(f + 39 + ofs, rawAdcH);
+            put32(f + 44 + ofs, cfgWord);
+            const uint16_t c = crc16(f + 3, (size_t)crcLen);
+            f[3 + crcLen] = (uint8_t)(c & 255); f[4 + crcLen] = (uint8_t)(c >> 8);
+            return mrzSymbolsFromFrame(f);
+        };
+        const auto s6 = makeSym(6, word(cal[6]));
+        dCut->push(s6.data(), 53 * 16 - 1, 100.0, outCut);   // 1 symbol short of completing sub-frame 6
+        CHECK(outCut.empty());
+        const auto s7 = makeSym(7, word(cal[7]));
+        dCut->push(s7.data(), s7.size(), 10.0, outCut);      // rewind discards incomplete sub-frame 6
+        const auto s8 = makeSym(8, word(cal[8]));
+        dCut->push(s8.data(), s8.size(), 11.0, outCut);
+        CHECK(!outCut.empty() && !outCut.back().hasHumidity);
+
+        // Incomplete frame held across a > 300 s forward time jump must also be discarded
+        auto dFwd = makeMrzDecoder();
+        std::vector<SondeFix> outFwd;
+        dFwd->push(s6.data(), 53 * 16 - 1, 100.0, outFwd);
+        CHECK(outFwd.empty());
+        dFwd->push(s7.data(), s7.size(), 401.0, outFwd);
+        dFwd->push(s8.data(), s8.size(), 402.0, outFwd);
+        CHECK(!outFwd.empty() && !outFwd.back().hasHumidity);
+
+        // Unrelated temperature sub-frame 0 arriving repeatedly must NOT extend humidity sub-frames 6..8 past 300 s
+        auto dExp = makeMrzDecoder();
+        std::vector<SondeFix> outExp;
+        const auto s0 = makeSym(0, word(cal[0])), sC = makeSym(0xC, 111u), sD = makeSym(0xD, 222u), sA = makeSym(0xA, 0u);
+        dExp->push(sC.data(), sC.size(), 1.0, outExp);
+        dExp->push(sD.data(), sD.size(), 2.0, outExp);
+        dExp->push(s6.data(), s6.size(), 3.0, outExp);
+        dExp->push(s7.data(), s7.size(), 4.0, outExp);
+        dExp->push(s8.data(), s8.size(), 5.0, outExp);
+        CHECK(!outExp.empty() && outExp.back().hasHumidity);
+        for (int tm = 20; tm < 305; tm += 20) {
+            dExp->push(sC.data(), sC.size(), (double)tm, outExp);
+            dExp->push(sD.data(), sD.size(), (double)(tm + 1), outExp);
+            dExp->push(s0.data(), s0.size(), (double)(tm + 2), outExp);
+        }
+        outExp.clear();
+        dExp->push(sA.data(), sA.size(), 310.0, outExp);
+        CHECK(!outExp.empty() && outExp.back().serial == "MRZ-111-222" && !outExp.back().hasHumidity);
+
+        // Valid T16 + missing H16 with only sub-frames 6..8 (no 0..5 needed) still computes RH using T16
+        auto d2 = makeMrzDecoder();
+        std::vector<SondeFix> out2;
+        SondeTruth t2 = truth(); t2.tempC = targetT;
+        auto sendSub2 = [&](int sub, uint32_t cfgWord) {
+            auto fb = mrzFrameBytes(t2, sub, ll);
+            uint8_t f[51]; std::copy(fb.begin(), fb.end(), f);
+            f[31 + ofs] = 0x00; f[32 + ofs] = 0x80;
+            put32(f + 39 + ofs, rawAdcH);
+            put32(f + 44 + ofs, cfgWord);
+            const uint16_t c = crc16(f + 3, (size_t)crcLen);
+            f[3 + crcLen] = (uint8_t)(c & 255); f[4 + crcLen] = (uint8_t)(c >> 8);
+            const auto sym = mrzSymbolsFromFrame(f);
+            d2->push(sym.data(), sym.size(), 1.0 + sub, out2);
+        };
+        for (int sub = 6; sub < 9; sub++) sendSub2(sub, word(cal[sub]));
+        CHECK(out2.size() == 3 && out2.back().hasTemp && out2.back().hasHumidity && near(out2.back().humidity, targetRh, 0.1));
+    }
 }
 
 // 5.2 (#379): config sub-frame 0xF carries the date (ddmmyy); a fix after it is dated from the frame, not put on today's date
@@ -256,6 +504,7 @@ int main() {
     imetBitsTest();
     mrzTest();
     mrzLatLonPtu();
+    mrzAdcPtuFallback();
     mrzSyncTolerance();
     mrzConfigKept();
     mrzDate();
