@@ -177,6 +177,15 @@ int main() {
         CHECK(filesIn(scratch) == 0, "scratch files after close: %zu", filesIn(scratch));
         CHECK(!s.t2mi(), "t2mi after close");
     }
+    {   // The outer capture can start mid-packet. The extracted PLP starts at byte zero.
+        auto partial = outerTs(f0, f3, -1);
+        partial.insert(partial.begin(), 64, 0xA5);
+        const std::string path = (dir / "partial.ts").string();
+        CHECK(writeFile(path, partial), "write partial feed");
+        TsFileSource s; s.setScratchDir(scratch.string());
+        CHECK(s.open(path) && s.t2mi() && readAll(s) == in0, "partial outer feed");
+        CHECK(s.selectT2miPlp(3) && s.selectT2miPlp(0) && readAll(s) == in0, "switch on partial outer feed");
+    }
     {   // a damaged T2-MI packet: one BB frame is lost, everything else comes out in order
         TsFileSource s; s.setScratchDir(scratch.string());
         CHECK(s.open(damagedPath) && s.t2mi() && s.t2miPlp() == 0, "open damaged feed");

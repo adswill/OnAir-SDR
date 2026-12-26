@@ -7,6 +7,10 @@
 #include "dect2/tv/ts_record.h"
 #include "dect2/common/u8file.h"
 #include "dect2/t2/t2mi_in.h"
+#ifndef _WIN32
+#include "../source/fd_path.h"
+#include <unistd.h>
+#endif
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -20,10 +24,47 @@ using Clock = std::chrono::steady_clock;
 static double wallNow() { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); }
 
 // ---- TsFileSource ------------------------------------------------------------------------------------------------------------------------------
+// The Android document picker grants access to an open descriptor. Reopening
+// its /proc path can fail (#1082). Leave ownership with the picker, and reject
+// non-seekable providers before reading so Android can use its cache fallback.
+static FILE* openTsInput(const std::string& path) {
+#ifndef _WIN32
+    const int fd = parseFdPath(path);
+    if (fd >= 0) {
+        const int copy = dup(fd);
+        if (copy < 0) return nullptr;
+        FILE* f = fdopen(copy, "rb");
+        if (!f) { ::close(copy); return nullptr; }
+        if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); return nullptr; }
+        return f;
+    }
+#endif
+    return u8fopen(path, "rb");
+}
+
+// A capture can begin partway through a packet. Require five plausible headers
+// at the same offset, allowing an occasional damaged packet. Prefer zero on ties.
+static int tsStartByte(FILE* f) {
+    uint8_t buf[9 * 188];
+    const size_t n = fread(buf, 1, sizeof buf, f);
+    int best = 0, most = 0;
+    for (int off = 0; off < 188; ++off) {
+        int hits = 0;
+        for (size_t i = off; i + 188 <= n && i < 8 * 188; i += 188) {
+            if (buf[i] == 0x47 && (buf[i + 3] & 0x30)) ++hits;
+        }
+        if (hits > most) { best = off; most = hits; }
+        if (hits == 8) break;
+    }
+    return most >= 5 ? best : 0;
+}
+
 bool TsFileSource::open(const std::string& path) {
     close();
-    FILE* f = u8fopen(path, "rb");
+    FILE* f = openTsInput(path);
     if (!f) { DIAG_ERROR(153077, "The transport stream file %s could not be opened for playback, so nothing is played.", path.c_str()); return false; }
+    const int start = tsStartByte(f);
+    if (fseek(f, start, SEEK_SET) != 0) { fclose(f); return false; }
     {   // T2-MI: a modulator feed in the first 64k packets (12 MB) is played as the transport stream of one of its PLPs
         T2miIngest probe;
         std::vector<uint8_t> pb(188 * 4096);
@@ -47,7 +88,6 @@ bool TsFileSource::open(const std::string& path) {
             close();
             return false;
         }
-        fseek(f, 0, SEEK_SET);
     }
     fseek(f, 0, SEEK_END);
 #ifdef _WIN32
@@ -55,9 +95,9 @@ bool TsFileSource::open(const std::string& path) {
 #else
     const long long sz = ftello(f);
 #endif
-    fseek(f, 0, SEEK_SET);
+    if (fseek(f, start, SEEK_SET) != 0) { fclose(f); return false; }
     PcrTimeline tl;
-    uint64_t n = sz > 0 ? (uint64_t)sz / 188 : 0;
+    uint64_t n = sz > start ? (uint64_t)(sz - start) / 188 : 0;
     std::vector<uint8_t> buf(188 * 4096);
     uint64_t idx = 0;
     int pcrPid = -1;
@@ -72,13 +112,13 @@ bool TsFileSource::open(const std::string& path) {
         }
     }
     std::lock_guard<std::mutex> lk(mu_);
-    f_ = f; n_ = n; tl_ = std::move(tl);
+    f_ = f; startByte_ = start; n_ = n; tl_ = std::move(tl);
     return true;
 }
 void TsFileSource::close() {
     std::lock_guard<std::mutex> lk(mu_);
     if (f_) { fclose(f_); f_ = nullptr; }
-    n_ = 0; tl_.clear();
+    n_ = 0; startByte_ = 0; tl_.clear();
     if (!inner_.empty()) { std::error_code ec; dect2::saveRemove(u8file(inner_), ec); inner_.clear(); }
     path_.clear(); t2miPid_ = t2miPlp_ = -1; plps_.clear();
 }
@@ -100,8 +140,10 @@ bool TsFileSource::buildInner(int plp) {
         std::lock_guard<std::mutex> lk(mu_);
         src = path_; dir = scratch_;
     }
-    FILE* in = u8fopen(src, "rb");
+    FILE* in = openTsInput(src);
     if (!in) { DIAG_DEBUG(863626, "The T2-MI file %s could not be reopened to extract PLP %d, so the PLP is not played.", src.c_str(), plp); return false; }
+    const int start = tsStartByte(in);
+    if (fseek(in, start, SEEK_SET) != 0) { fclose(in); return false; }
     std::error_code ec;
     const std::filesystem::path d = dir.empty() ? std::filesystem::temp_directory_path(ec) : u8file(dir);
     static std::atomic<unsigned> seq{0};
@@ -142,9 +184,9 @@ size_t TsFileSource::read(uint64_t idx, uint8_t* out, size_t n) const {
     if (!f_ || idx >= n_) return 0;
     n = (size_t)std::min<uint64_t>(n, n_ - idx);
 #ifdef _WIN32
-    if (_fseeki64(f_, (long long)idx * 188, SEEK_SET) != 0) return 0;
+    if (_fseeki64(f_, (long long)idx * 188 + startByte_, SEEK_SET) != 0) return 0;
 #else
-    if (fseeko(f_, (off_t)idx * 188, SEEK_SET) != 0) return 0;
+    if (fseeko(f_, (off_t)idx * 188 + startByte_, SEEK_SET) != 0) return 0;
 #endif
     return fread(out, 188, n, f_);
 }

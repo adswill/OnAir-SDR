@@ -43,6 +43,7 @@ private:
     mutable std::mutex mu_;
     FILE* f_ = nullptr;
     uint64_t n_ = 0;
+    int startByte_ = 0;   // offset of packet zero in f_ (always zero for an extracted PLP)
     PcrTimeline tl_;
     std::string path_, inner_, scratch_;
     int t2miPid_ = -1, t2miPlp_ = -1;

@@ -5,6 +5,9 @@
 // a recorded file as a source, the pacer and the feeder thread (real time pacing, pause, skip, go live).
 #include "dect2/tv/playback.h"
 #include "dect2/tv/timeshift.h"
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #include <chrono>
 #include <atomic>
 #include <cmath>
@@ -156,6 +159,54 @@ int main() {
         CHECK(fd.positionSeconds() > 102.0 && fd.positionSeconds() < 104.2, "skipped forward to %.2f", fd.positionSeconds());
         fd.stop();
     }
+    {   // A leading partial packet can itself start with a stray sync byte.
+        const std::string path = (dir / "partial.ts").string();
+        TsFileSource src;
+        for (int skip : {64, 187, 1, 0}) {
+            FILE* f = fopen(path.c_str(), "wb");
+            CHECK(f != nullptr, "open partial file");
+            if (!f) continue;
+            uint8_t p[188] = {0x47, 0, 0, 0x10};
+            fwrite(p, 1, skip, f);
+            for (int i = 0; i < 501; ++i) {
+                mk(p, i, 100.0);
+                if (skip == 187 && i == 2) p[0] = 0;   // one damaged header in the probe
+                fwrite(p, 1, 188, f);
+            }
+            fwrite(p, 1, 116, f);
+            fclose(f);
+            CHECK(src.open(path) && src.end() == 501 && std::abs(src.duration() - 0.5) < 0.01, "partial TS offset %d", skip);
+            CHECK(src.read(0, p, 1) == 1 && p[0] == 0x47 && idOf(p) == 0, "first packet offset %d", skip);
+            uint64_t idx = 0;
+            CHECK(src.indexAt(100.2, idx) && idx == 200 && src.read(idx, p, 1) == 1 && idOf(p) == 200, "seek offset %d", skip);
+            CHECK(src.read(500, p, 1) == 1 && idOf(p) == 500 && src.read(501, p, 1) == 0, "EOF offset %d", skip);
+            src.close();
+        }
+    }
+#ifndef _WIN32
+    {   // Android supplies an already open descriptor. Its position may not be zero.
+        FILE* picked = fopen((dir / "rec.ts").string().c_str(), "rb");
+        CHECK(picked != nullptr, "picked file");
+        if (picked) {
+            fseek(picked, 59, SEEK_SET);
+            TsFileSource src;
+            const std::string fd = std::to_string(fileno(picked));
+            uint8_t p[188];
+            CHECK(src.open("fd:" + fd) && src.end() == 5000 && src.read(201, p, 1) == 1 && idOf(p) == 201, "picked descriptor");
+            CHECK(src.open("/proc/self/fd/" + fd) && src.read(0, p, 1) == 1 && idOf(p) == 0, "picker path");
+            src.close();
+            CHECK(pread(fileno(picked), p, sizeof p, 0) == sizeof p && p[0] == 0x47 && idOf(p) == 0,
+                  "picker still owns descriptor");
+            fclose(picked);
+        }
+        int ends[2];
+        if (pipe(ends) == 0) {
+            close(ends[1]);
+            CHECK(!TsFileSource().open("fd:" + std::to_string(ends[0])), "non-seekable provider needs cache fallback");
+            close(ends[0]);
+        }
+    }
+#endif
     {   // ---- feeder on a growing buffer: behind-live and go live
         DiskTimeshift ts; TimeshiftConfig c; c.dir = dir.string(); c.segmentPackets = 500;
         ts.open(c);

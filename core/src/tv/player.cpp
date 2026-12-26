@@ -519,6 +519,16 @@ void Player::threadMain() {
             else if (io) { av_freep(&io->buffer); avio_context_free(&io); }   // a failed open frees the format, not our I/O context; its buffer is not iobuf any more once the probe has grown it (a channel change aborts the open): freeing iobuf was a double free
         };
         if (rc < 0 || stop_ || restart_) { if (rc < 0 && !stop_ && !restart_) DIAG_DEBUG_EVERY(142335, 10.0, "FFmpeg could not open the transport stream input (error %d), so opening is retried every 200 ms.", rc); cleanup(fmt); if (rc < 0 && !stop_ && !restart_) std::this_thread::sleep_for(std::chrono::milliseconds(200)); continue; }
+        // Some DVB services space LATM audio PES starts far enough apart that 600 kB
+        // of video can exhaust the probe before FFmpeg identifies the audio tracks.
+        // Keep the usual probe for other streams and the same time limit for all.
+        for (unsigned i = 0; i < fmt->nb_streams; ++i) {
+            const AVCodecParameters* cp = fmt->streams[i]->codecpar;
+            if (cp->codec_tag == 0x11 && cp->codec_id == AV_CODEC_ID_NONE) {
+                fmt->probesize = 2000000;
+                break;
+            }
+        }
         { const int sr = avformat_find_stream_info(fmt, nullptr); if (sr < 0 && !restart_) DIAG_DEBUG_EVERY(498634, 10.0, "FFmpeg could not find the streams in the input (error %d), so the input is opened again.", sr); if (sr < 0 || restart_) { cleanup(fmt); continue; } }
 
         if (getenv("DECT2_PLAYDEBUG")) fprintf(stderr, "[play] streams found: %u\n", fmt->nb_streams);
