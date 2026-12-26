@@ -652,13 +652,22 @@ private:
             }
             pos = 5 + al;
         }
-        if (!(p[1] & 0x40) || !(afc & 1) || pos + 19 > 188 || p[pos] != 0 || p[pos + 1] != 0 || p[pos + 2] != 1) return;
+        if (!(p[1] & 0x40) || !(afc & 1) || pos + 9 > 188 || p[pos] != 0 || p[pos + 1] != 0 || p[pos + 2] != 1) return;
         const int sid = p[pos + 3];
         if (sid == 0xBC || sid == 0xBE || sid == 0xBF || sid == 0xF0 || sid == 0xF1 || sid == 0xFF || sid == 0xF2 || sid == 0xF8) return;
         if ((p[pos + 6] & 0xC0) != 0x80) return;
         const int fl = p[pos + 7] >> 6;
-        if (fl >= 2) restampTime(p + pos + 9, off / 300);
-        if (fl == 3) restampTime(p + pos + 14, off / 300);
+        const int hlen = p[pos + 8];
+        // PTS-only PES packets (typical for audio) need 14 bytes (PES_header_data_length >= 5);
+        // PTS+DTS packets need 19 bytes (>= 10) so PTS is never restamped without DTS (#722).
+        if (fl == 2) {
+            if (pos + 14 <= 188 && hlen >= 5) restampTime(p + pos + 9, off / 300);
+        } else if (fl == 3) {
+            if (pos + 19 <= 188 && hlen >= 10) {
+                restampTime(p + pos + 9, off / 300);
+                restampTime(p + pos + 14, off / 300);
+            }
+        }
     }
     static void restampTime(uint8_t* q, int64_t add) {
         const int64_t v = (((int64_t)(q[0] >> 1) & 7) << 30) | ((int64_t)q[1] << 22) | (((int64_t)q[2] >> 1) << 15) | ((int64_t)q[3] << 7) | (q[4] >> 1);

@@ -15,6 +15,7 @@ extern "C" {
 #include <libavformat/avformat.h>
 #include <libavutil/channel_layout.h>
 }
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -248,5 +249,105 @@ int main() {
         }
     }
     std::remove(wav); std::remove(inPath); std::remove(outPath);
+
+    // #722: PES restamping boundary checks across loop passes:
+    // - PTS-only (fl=2) at pos=172 and pos=174 (pos+14<=188) restamps cleanly by exact +67500 per 0.75 s loop (incl. 33-bit wrap) without touching payload
+    // - PTS+DTS (fl=3) at pos=169 (pos+19==188) restamps both PTS and DTS consistently
+    // - PTS+DTS (fl=3) at pos=172 (DTS splits across TS packets) does NOT partially restamp PTS alone
+    // - Malformed PES_header_data_length < 5 (fl=2) is left untouched
+    {
+        auto putPcr = [](uint8_t* p, int64_t pcr27) {
+            const int64_t base = pcr27 / 300, ext = pcr27 % 300;
+            p[0] = (uint8_t)(base >> 25); p[1] = (uint8_t)(base >> 17); p[2] = (uint8_t)(base >> 9); p[3] = (uint8_t)(base >> 1);
+            p[4] = (uint8_t)(((base & 1) << 7) | 0x7E | (ext >> 8)); p[5] = (uint8_t)(ext & 0xFF);
+        };
+        auto putStamp = [](uint8_t* q, int64_t v90, uint8_t prefix) {
+            q[0] = (uint8_t)(prefix | 1 | (((v90 >> 30) & 7) << 1));
+            q[1] = (uint8_t)(v90 >> 22); q[2] = (uint8_t)((((v90 >> 15) & 0x7F) << 1) | 1);
+            q[3] = (uint8_t)(v90 >> 7); q[4] = (uint8_t)(((v90 & 0x7F) << 1) | 1);
+        };
+        auto readStamp = [](const uint8_t* q) -> int64_t {
+            return (((int64_t)(q[0] >> 1) & 7) << 30) | ((int64_t)q[1] << 22) | (((int64_t)q[2] >> 1) << 15) | ((int64_t)q[3] << 7) | (q[4] >> 1);
+        };
+        struct Case { int pos; int fl; int hlen; int64_t pts0; int64_t dts0; bool expectPts; bool expectDts; const char* name; };
+        const int64_t kWrapPts = (1LL << 33) - 1000LL;
+        const Case cases[] = {
+            {172, 2, 5,  90000LL, 0,             true,  false, "PTS-only pos=172"},
+            {174, 2, 5,  kWrapPts, 0,            true,  false, "PTS-only pos=174 wrap"},
+            {175, 2, 5,  90000LL, 0,             false, false, "PTS-only pos=175 truncated"},
+            {172, 2, 4,  90000LL, 0,             false, false, "PTS-only bad hlen=4"},
+            {169, 3, 10, 90000LL, 87000LL,       true,  true,  "PTS+DTS pos=169"},
+            {172, 3, 10, 90000LL, 87000LL,       false, false, "PTS+DTS pos=172 split (no partial restamp)"},
+        };
+        const int64_t kMask33 = (1LL << 33) - 1;
+        const int64_t kStep90 = 67500LL;   // 3 packets with PCRs at pkt 0 (t=0) and pkt 2 (t=0.5s) -> D = 0.75s = 67500 ticks
+        for (const Case& c : cases) {
+            uint8_t pa[188] = {}, pes[24] = {};
+            if (c.pos < 6 || c.pos >= (int)sizeof(pa) || sizeof(pa) - c.pos > sizeof(pes)) {
+                CHECK(false, "%s: invalid PES offset %d", c.name, c.pos);
+                continue;
+            }
+            const size_t pesBytes = sizeof(pa) - c.pos;
+            const TmpPath shortTs = tmpPath("onair_tx_dvbt_pts14_722.ts");
+            FILE* sf = fopen(shortTs, "wb");
+            CHECK(sf != nullptr, "open %s", c.name);
+            if (!sf) continue;
+            uint8_t p0[188] = {}; p0[0] = 0x47; p0[1] = 0x01; p0[2] = 0x00; p0[3] = 0x20; p0[4] = 183; p0[5] = 0x10; putPcr(p0 + 6, 27000000LL);
+            pa[0] = 0x47; pa[1] = 0x41; pa[2] = 0x01; pa[3] = 0x30; pa[4] = (uint8_t)(c.pos - 5); pa[5] = 0x00;
+            std::fill(pa + 6, pa + c.pos, 0xFF);
+            pes[0] = 0x00; pes[1] = 0x00; pes[2] = 0x01; pes[3] = 0xC0; pes[4] = 0x00; pes[5] = 0x12;
+            pes[6] = 0x80; pes[7] = (uint8_t)(c.fl << 6); pes[8] = (uint8_t)c.hlen;
+            putStamp(pes + 9, c.pts0, c.fl == 3 ? 0x30 : 0x20);
+            if (c.fl == 3) putStamp(pes + 14, c.dts0, 0x10);
+            pes[14] = (c.fl == 3) ? pes[14] : 0xAA;
+            pes[15] = (c.fl == 3) ? pes[15] : 0x55;
+            std::copy_n(pes, pesBytes, pa + c.pos);
+            uint8_t p1[188] = {}; p1[0] = 0x47; p1[1] = 0x01; p1[2] = 0x00; p1[3] = 0x20; p1[4] = 183; p1[5] = 0x10; putPcr(p1 + 6, 27000000LL + 13500000LL);
+            fwrite(p0, 1, 188, sf); fwrite(pa, 1, 188, sf); fwrite(p1, 1, 188, sf);
+            fclose(sf);
+
+            std::function<void(uint8_t*)> ts;
+            std::string note;
+            TsFilePace pace;
+            CHECK(txOpenMpegTs(shortTs, ts, note, &pace) && pace.atRate, "open %s", c.name);
+            if (pace.atRate) {
+                auto paced = pace.atRate(1e6);
+                std::vector<int64_t> seenPts, seenDts;
+                bool payloadOk = true;
+                uint8_t outPk[188];
+                for (int i = 0; i < 4000 && seenPts.size() < 3; i++) {
+                    paced(outPk);
+                    const int pid = ((outPk[1] & 0x1F) << 8) | outPk[2];
+                    if (pid == 0x101 && (outPk[1] & 0x40)) {
+                        const int pos = 5 + outPk[4];
+                        if (!c.expectPts) {
+                            if (std::memcmp(outPk + c.pos, pa + c.pos, pesBytes) != 0) payloadOk = false;
+                            seenPts.push_back(c.pts0);
+                        } else {
+                            seenPts.push_back(readStamp(outPk + pos + 9));
+                        }
+                        if (c.fl == 3 && pos + 19 <= 188) seenDts.push_back(readStamp(outPk + pos + 14));
+                        if (c.pos == 172 && c.fl == 2 && (outPk[186] != 0xAA || outPk[187] != 0x55)) payloadOk = false;
+                    }
+                }
+                CHECK(seenPts.size() == 3 && payloadOk, "%s: got %zu passes, payloadOk=%d", c.name, seenPts.size(), (int)payloadOk);
+                if (seenPts.size() == 3) {
+                    const int64_t want1 = c.expectPts ? ((c.pts0 + kStep90) & kMask33) : c.pts0;
+                    const int64_t want2 = c.expectPts ? ((c.pts0 + 2 * kStep90) & kMask33) : c.pts0;
+                    CHECK(seenPts[0] == c.pts0 && seenPts[1] == want1 && seenPts[2] == want2,
+                          "%s PTS: got %lld,%lld,%lld want %lld,%lld,%lld", c.name,
+                          (long long)seenPts[0], (long long)seenPts[1], (long long)seenPts[2],
+                          (long long)c.pts0, (long long)want1, (long long)want2);
+                }
+                if (c.expectDts && seenDts.size() == 3) {
+                    const int64_t wantD1 = (c.dts0 + kStep90) & kMask33;
+                    const int64_t wantD2 = (c.dts0 + 2 * kStep90) & kMask33;
+                    CHECK(seenDts[0] == c.dts0 && seenDts[1] == wantD1 && seenDts[2] == wantD2,
+                          "%s DTS: got %lld,%lld,%lld", c.name, (long long)seenDts[0], (long long)seenDts[1], (long long)seenDts[2]);
+                }
+            }
+            std::remove(shortTs);
+        }
+    }
     return testSummary("tx_dvbt_file_audio");
 }
