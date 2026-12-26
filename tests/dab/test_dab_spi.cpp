@@ -200,6 +200,12 @@ static void testXml() {
     CHECK(s.services.size() == 2 && s.services.count(0xC225), "dab bearer only, fm skipped");
     CHECK(s.events.size() == 2, "events %zu", s.events.size());
     const int64_t t0 = spiMjdToUtc(61330, 16, 0, 0);   // 18:00 +02:00
+    const auto guide = st.serviceGuide(0xC224, t0 + 1800, 1);
+    CHECK(guide.services.size() == 1 && guide.services.count(0xC224) && guide.events.size() == 1 &&
+          guide.programmes.size() == 1 && guide.programmes.count("s101"), "single-service guide includes current programme");
+    CHECK(st.serviceGuide(0xC224, t0 + 3600, 8).events.size() == 1, "boundary excludes finished programme");
+    CHECK(st.serviceGuide(0xC224, t0 + 7200, 8).events.empty(), "guide after schedule");
+    CHECK(st.serviceGuide(0xC225, t0, 8).events.empty(), "no other service's events");
     const SpiNowNext nn = st.nowNext(0xC224, t0 + 1800);
     CHECK(nn.haveNow && nn.haveNext && s.programmes.at(nn.now.progKey).title() == "First" && s.programmes.at(nn.next.progKey).title() == "Second", "now / next");
     CHECK(s.programmes.at("s101").longDesc == "Long <b> & text" && s.programmes.at("s101").shortDesc == "Short.", "descriptions with CDATA");

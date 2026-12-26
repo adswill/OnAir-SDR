@@ -151,6 +151,11 @@ data class GeneralInfo(val squelchOpen: Boolean, val levelDb: Double, val audioD
 /** Receiver state flags of the telemetry (the engine's lock state: 0 searching, 1 converging, 2+ locked). */
 enum class LockState { SEARCHING, CONVERGING, LOCKED }
 
+data class DabInfo(val ensemble: Int, val utc: Long, val playingSubchannel: Int) {
+    // Use the ensemble clock for recordings, which can be months older than the phone clock.
+    fun guideTime(deviceUtc: Long): Long = if (utc > 0) utc else deviceUtc
+}
+
 /** One telemetry snapshot of the active mode (nativeTelemetry). */
 data class Telemetry(
     val running: Boolean, val available: Boolean, val standard: Int, val state: Int, val locked: Boolean, val snrDb: Double?,
@@ -161,6 +166,7 @@ data class Telemetry(
     val linkNote: String = "",
     /** HD Radio only: the station, the programs with their song data and pictures, the HDC codec state. */
     val hdr: HdrInfo? = null,
+    val dab: DabInfo? = null,
 ) {
     val lock: LockState get() = when { locked -> LockState.LOCKED; state == 1 -> LockState.CONVERGING; else -> LockState.SEARCHING }
 
@@ -187,6 +193,7 @@ data class Telemetry(
                 if (!raw.has("snrDb") || raw.isNull("snrDb")) null else raw.optDouble("snrDb"),
                 raw.optString("summary"), cards, tables, fm, gen, raw.optJSONObject("cdr")?.let { CdrInfo.parse(it) }, raw.optString("linkNote"),
                 raw.optJSONObject("hdr")?.let { HdrInfo.parse(it) },
+                raw.optJSONObject("dab")?.let { DabInfo(it.optInt("eid"), it.optLong("utc"), it.optInt("sub", -1)) },
             )
         }
     }

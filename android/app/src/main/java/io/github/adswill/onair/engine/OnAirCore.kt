@@ -73,8 +73,13 @@ class OnAirCore internal constructor() {
     fun recStop() = OnAirNative.nativeRecStop()
     fun version(): String = OnAirNative.nativeVersion()
 
-    /** CDR (#463): the service whose sound plays; -1 the first audio service, 0 none. */
     fun dabListen(serviceId: Int) = OnAirNative.nativeDabListen(serviceId)
+    fun dabMedia(id: Int, hash: Long, logoSeq: Long, slideSeq: Long) = DabMedia(
+        DrmEpg.parse(OnAirNative.nativeDabEpg(id, hash)),
+        OnAirNative.nativeDabPicture(id, true, logoSeq),
+        OnAirNative.nativeDabPicture(id, false, slideSeq),
+    )
+    /** CDR (#463): the service whose sound plays; -1 the first audio service, 0 none. */
     fun cdrListen(serviceId: Int) = OnAirNative.nativeCdrListen(serviceId)
     fun hdrProgram(program: Int) = OnAirNative.nativeHdrProgram(program)
     fun hdrImage(port: Int, lot: Int): ByteArray = OnAirNative.nativeHdrImage(port, lot)

@@ -49,6 +49,25 @@ fun ResultTable.col(name: String): Int = cols.indexOf(name)
 fun ResultTable.cell(row: List<String>, name: String): String = row.getOrNull(col(name)) ?: ""
 fun List<ResultTable>.named(name: String): ResultTable? = firstOrNull { it.name.equals(name, ignoreCase = true) }
 
+/** Only clear DAB+ audio can be selected on Android. Labels need not be unique. */
+data class DabStation(val id: Int, val name: String, val type: String, val bitrate: String,
+                      val text: String, val playable: Boolean, val selected: Boolean)
+
+fun dabStations(tables: List<ResultTable>, playingSubchannel: Int): List<DabStation> {
+    val table = tables.named("Services") ?: return emptyList()
+    return table.rows.mapNotNull { row ->
+        val type = table.cell(row, "Type")
+        if (type != "DAB+" && type != "DAB" && type != "Scrambled") return@mapNotNull null
+        val hex = table.cell(row, "Id")
+        val id = hex.toUIntOrNull(16)?.toInt() ?: return@mapNotNull null
+        val sub = table.cell(row, "Subch").toIntOrNull()
+        val bitrate = table.cell(row, "kbit/s")
+        val playable = type == "DAB+" && sub != null && sub in 0..63 && (bitrate.toIntOrNull() ?: 0) > 0
+        DabStation(id, table.cell(row, "Service").ifBlank { hex }, type, bitrate,
+            table.cell(row, "Now playing"), playable, playable && sub == playingSubchannel)
+    }.distinctBy { it.id }
+}
+
 /** The name of a table's hidden column (#999): its text is shown under a row when the row is tapped, not as a column of its own. */
 const val DETAILS_COL = "Details"
 

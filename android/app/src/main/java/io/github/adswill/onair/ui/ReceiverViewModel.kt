@@ -21,6 +21,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -40,6 +41,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
+
+internal data class DabArtKey(val frequency: Double, val ensemble: Int, val service: Int)
+internal data class DabThumbnail<T>(val image: T, val isLogo: Boolean)
+
+/** Keep small pictures across tab and station changes. A slide must never displace an identified logo. */
+internal class DabArtwork<T>(private val capacity: Int = 64) {
+    private var entries by mutableStateOf<Map<DabArtKey, DabThumbnail<T>>>(emptyMap())
+
+    operator fun get(key: DabArtKey) = entries[key]
+
+    fun clear() { entries = emptyMap() }
+
+    fun put(key: DabArtKey, image: T, isLogo: Boolean) {
+        if (!isLogo && entries[key]?.isLogo == true) return
+        val next = LinkedHashMap(entries)
+        next.remove(key)
+        next[key] = DabThumbnail(image, isLogo)
+        if (next.size > capacity) next.remove(next.keys.first())
+        entries = next
+    }
+}
 
 /** The level readings under the spectrum, refreshed a few times a second (not per frame: no recomposition storm). */
 data class Meters(
@@ -94,7 +116,12 @@ class ReceiverViewModel(app: Application) : AndroidViewModel(app) {
         override fun onReceive(c: Context?, i: Intent?) = updatePowerSaving()
     }
 
+    internal val dabArtwork = DabArtwork<Bitmap>()
+
     init {
+        viewModelScope.launch {
+            state.distinctUntilChangedBy { it.running }.collect { if (!it.running) dabArtwork.clear() }
+        }
         viewModelScope.launch { settings.distinctUntilChangedBy { it.colormap }.collect { lut = Colormaps.lut(it.colormap) } }
         viewModelScope.launch {
             var last = -1L
@@ -223,6 +250,8 @@ class ReceiverViewModel(app: Application) : AndroidViewModel(app) {
     fun cancelCodecImport() = repo.cancelCodecImport()
     fun removeCodecFile(file: String) = repo.removeCodecFile(file)
     fun dabListen(serviceId: Int) = repo.dabListen(serviceId)
+    suspend fun dabMedia(id: Int, hash: Long, logoSeq: Long, slideSeq: Long) =
+        repo.dabMedia(id, hash, logoSeq, slideSeq)
     fun cdrListen(serviceId: Int) = repo.cdrListen(serviceId)
     fun hdrProgram(program: Int) = repo.hdrProgram(program)
     suspend fun hdrImage(port: Int, lot: Int) = repo.hdrImage(port, lot)

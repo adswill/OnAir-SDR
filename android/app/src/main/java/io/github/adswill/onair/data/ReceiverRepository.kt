@@ -303,6 +303,7 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
         val running = err.isEmpty() && try { engine.call("running") { it.running() } } catch (_: Throwable) { false }
         if (running) {
             if (s.source == SourceKind.SPYSERVER) refreshCaps(s)
+            if (telemetry.value?.dab != null) engine.clearTelemetry()
             engine.agc = s.agc
             engine.polling = true
             applySound(s)
@@ -406,6 +407,8 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
     fun tune(mhz: Double) {
         val st = _state.value
         val v = Converter.limit(mhz, if (st.active) engine.shiftHz else shiftHz()) { st.tuning?.clamp(it) ?: it }
+        // Do not attach the previous station's pictures or schedule to the new frequency.
+        if (v != st.freqMhz && telemetry.value?.dab != null) engine.clearTelemetry()
         _state.update { it.copy(freqMhz = v) }
         val idx = st.modeIndex
         updateSettings { it.copy(freqMhz = it.freqMhz + (idx to v)) }
@@ -591,8 +594,11 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
         }
     }
 
-    /** CDR: the service whose sound plays; -1 the first audio service. */
+    /** Select a DAB+ station by service ID. The receiver reports the playing sub-channel. */
     fun dabListen(serviceId: Int) { if (engine.ready) engine.post("dabListen") { it.dabListen(serviceId) } }
+    suspend fun dabMedia(id: Int, hash: Long, logoSeq: Long, slideSeq: Long) =
+        if (engine.ready) engine.call("dabMedia") { it.dabMedia(id, hash, logoSeq, slideSeq) } else null
+    /** CDR: the service whose sound plays; -1 the first audio service. */
     fun cdrListen(serviceId: Int) { if (engine.ready) engine.post("cdrListen") { it.cdrListen(serviceId) } }
     fun hdrProgram(program: Int) { if (engine.ready) engine.post("hdrProgram") { it.hdrProgram(program) } }
     suspend fun hdrImage(port: Int, lot: Int): ByteArray? = if (engine.ready) engine.call("hdrImage") { it.hdrImage(port, lot) } else null

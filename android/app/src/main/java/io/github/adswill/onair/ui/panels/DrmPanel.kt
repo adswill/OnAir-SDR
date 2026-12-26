@@ -81,7 +81,7 @@ object DrmPanel : ModePanel {
     }
 }
 
-private fun decodeStationLogo(data: ByteArray): Bitmap? {
+internal fun decodeStationLogo(data: ByteArray): Bitmap? {
     if (data.isEmpty()) return null
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(data, 0, data.size, options)
@@ -96,7 +96,6 @@ private fun decodeStationLogo(data: ByteArray): Bitmap? {
 private fun ProgrammeGuide(vm: ReceiverViewModel) {
     var guide by remember { mutableStateOf<DrmEpg?>(null) }
     var logo by remember { mutableStateOf<Bitmap?>(null) }
-    var expanded by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
     LaunchedEffect(vm) {
         while (true) {
@@ -111,10 +110,6 @@ private fun ProgrammeGuide(vm: ReceiverViewModel) {
         }
     }
     val epg = guide ?: return
-    val (current, next) = epg.nowNext(now)
-    val formatter = remember {
-        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
-    }
     val palette = LocalPalette.current
     Spacer(Modifier.height(12.dp))
     SectionLabel(stringResource(R.string.drm_epg))
@@ -123,22 +118,33 @@ private fun ProgrammeGuide(vm: ReceiverViewModel) {
             Image(it.asImageBitmap(), null, Modifier.fillMaxWidth().heightIn(max = 88.dp), contentScale = ContentScale.Fit)
         }
         if (epg.serviceName.isNotEmpty()) Text(epg.serviceName, color = palette.accent)
-        if (epg.expected > 0) Label(stringResource(R.string.drm_epg_progress, epg.received, epg.expected))
-        if (epg.programmes.isEmpty()) {
-            Label(stringResource(R.string.drm_epg_waiting))
-        } else {
-            current?.let { Label(stringResource(R.string.drm_epg_now, it.title)) }
-            next?.let { Label(stringResource(R.string.drm_epg_next, it.title)) }
-            PanelButton(stringResource(if (expanded) R.string.drm_epg_hide else R.string.drm_epg_show)) {
-                expanded = !expanded
-            }
-            if (expanded) {
-                for (programme in epg.programmes) {
-                    val start = formatter.format(Instant.ofEpochSecond(programme.start))
-                    Text("$start  ${programme.title}", Modifier.padding(top = 6.dp),
-                        color = if (programme == current) palette.accent else palette.text)
-                    if (programme.description.isNotEmpty()) Label(programme.description)
-                }
+        RadioSchedule(epg, now)
+    }
+}
+
+@Composable
+internal fun RadioSchedule(epg: DrmEpg, now: Long) {
+    var expanded by remember { mutableStateOf(false) }
+    val palette = LocalPalette.current
+    val (current, next) = epg.nowNext(now)
+    val formatter = remember {
+        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
+    }
+    if (epg.expected > 0) Label(stringResource(R.string.drm_epg_progress, epg.received, epg.expected))
+    if (epg.programmes.isEmpty()) {
+        Label(stringResource(R.string.drm_epg_waiting))
+    } else {
+        current?.let { Label(stringResource(R.string.drm_epg_now, it.title)) }
+        next?.let { Label(stringResource(R.string.drm_epg_next, it.title)) }
+        PanelButton(stringResource(if (expanded) R.string.drm_epg_hide else R.string.drm_epg_show)) {
+            expanded = !expanded
+        }
+        if (expanded) {
+            for (programme in epg.programmes) {
+                val start = formatter.format(Instant.ofEpochSecond(programme.start))
+                Text("$start  ${programme.title}", Modifier.padding(top = 6.dp),
+                    color = if (programme == current) palette.accent else palette.text)
+                if (programme.description.isNotEmpty()) Label(programme.description)
             }
         }
     }

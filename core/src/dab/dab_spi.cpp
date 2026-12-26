@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 namespace dect2 {
 
@@ -796,6 +797,33 @@ SpiSnapshot SpiStore::snapshot() const {
     SpiSnapshot s = s_;
     s.seq = seq_;
     return s;
+}
+
+SpiSnapshot SpiStore::serviceGuide(uint32_t sid, int64_t now, size_t limit) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    SpiSnapshot out;
+    out.seq = seq_;
+    const auto station = s_.services.find(sid);
+    if (station != s_.services.end()) out.services.insert(*station);
+    SpiEvent key;
+    key.sid = sid;
+    key.start = now;
+    auto it = ev_.lower_bound(key);
+    // Include an event already under way. With no duration the next event ends it.
+    if (it != ev_.begin()) {
+        auto prev = std::prev(it);
+        const bool current = prev->duration > 0
+            ? (uint64_t)now - (uint64_t)prev->start < (uint64_t)prev->duration
+            : it != ev_.end() && it->sid == sid && it->start > now;
+        if (prev->sid == sid && current) it = prev;
+    }
+    for (; it != ev_.end() && it->sid == sid && out.events.size() < limit; ++it) {
+        const auto programme = s_.programmes.find(it->progKey);
+        if (programme == s_.programmes.end()) continue;
+        out.events.push_back(*it);
+        out.programmes.insert(*programme);
+    }
+    return out;
 }
 
 void SpiStore::prune(int64_t utcNow, int keepSec) {

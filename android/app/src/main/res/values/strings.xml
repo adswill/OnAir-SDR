@@ -419,4 +419,16 @@
     <string name="drm_bws_home">Home</string>
     <string name="drm_bws_close">Close</string>
     <string name="drm_bws_files">Received %1$d files</string>
+    <string name="panel_dab_now_playing">Now Playing</string>
+    <string name="dab_start">Start reception to see DAB stations.</string>
+    <string name="dab_wait_stations">Waiting for DAB stations.</string>
+    <string name="dab_unavailable">No playable DAB+ stations are available.</string>
+    <string name="dab_choose_station">Choose a DAB+ station on the Audio tab.</string>
+    <string name="dab_decoder">Audio decoder</string>
+    <string name="dab_logo">Station logo</string>
+    <string name="dab_no_guide">No schedule received yet.</string>
+    <string name="dab_waiting">No station artwork received yet.</string>
+    <string name="dab_scrambled">Scrambled</string>
+    <string name="dab_unsupported">MP2 unavailable</string>
+    <string name="dab_pending">Waiting for service information</string>
 </resources>

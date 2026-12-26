@@ -121,6 +121,8 @@ public:
     void clear();
     uint64_t seq() const;
     SpiSnapshot snapshot() const;
+    // A phone panel only needs one station, its current programme and a few more.
+    SpiSnapshot serviceGuide(uint32_t sid, int64_t now, size_t limit) const;
     SpiStats stats() const;
     SpiNowNext nowNext(uint32_t sid, int64_t utcNow) const;
     // Drops the events that ended more than keepSec before `utcNow` and caps the store (events 60000, programmes 20000)

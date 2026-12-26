@@ -382,4 +382,23 @@
     <string name="drm_bws_home">首页</string>
     <string name="drm_bws_close">关闭</string>
     <string name="drm_bws_files">已接收 %1$d 个文件</string>
+    <string name="panel_dab_now_playing">正在播放</string>
+    <string name="dab_start">开始接收后即可查看 DAB 电台。</string>
+    <string name="dab_wait_stations">正在等待可收听的 DAB 电台。</string>
+    <string name="dab_unavailable">暂无可收听的 DAB+ 电台。</string>
+    <string name="dab_choose_station">请在“音频”页选择可收听的 DAB+ 电台。</string>
+    <string name="dab_decoder">音频解码器</string>
+    <string name="dab_logo">电台标志</string>
+    <string name="dab_no_guide">暂未收到节目表。</string>
+    <string name="dab_waiting">暂未收到台标或幻灯片。</string>
+    <string name="dab_scrambled">已加扰</string>
+    <string name="dab_unsupported">暂不支持 MP2</string>
+    <string name="dab_pending">等待服务信息</string>
+    <string name="drm_epg">节目指南</string>
+    <string name="drm_epg_progress">MOT 对象 %1$d/%2$d</string>
+    <string name="drm_epg_waiting">等待节目单</string>
+    <string name="drm_epg_now">正在播出：%1$s</string>
+    <string name="drm_epg_next">接下来：%1$s</string>
+    <string name="drm_epg_show">展开节目单</string>
+    <string name="drm_epg_hide">收起节目单</string>
 </resources>

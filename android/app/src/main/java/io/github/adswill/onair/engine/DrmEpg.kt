@@ -6,6 +6,9 @@ package io.github.adswill.onair.engine
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+/** DAB uses the same SPI programme records and RGBA slide format as DRM. */
+class DabMedia(val guide: DrmEpg?, val logo: ByteArray, val slide: ByteArray)
+
 data class DrmProgramme(val start: Long, val duration: Int, val title: String, val description: String)
 
 data class DrmEpg(

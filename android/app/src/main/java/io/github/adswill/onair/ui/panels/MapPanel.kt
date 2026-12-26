@@ -35,5 +35,5 @@ object MapPanel : ModePanel {
 
 /** Registers the built-in dedicated panels (found by ServiceLoader, see META-INF/services). */
 class BuiltinPanelProvider : ModePanelProvider {
-    override fun panels(): List<ModePanel> = listOf(TvPanel, CdrPanel, HdrPanel, DrmPanel, RdsPanel, AircraftPanel, VesselPanel, MapPanel, MessagesPanel, TablesPanel)
+    override fun panels(): List<ModePanel> = listOf(TvPanel, DabStationsPanel, DabNowPlayingPanel, CdrPanel, HdrPanel, DrmPanel, RdsPanel, AircraftPanel, VesselPanel, MapPanel, MessagesPanel, TablesPanel)
 }

@@ -1052,7 +1052,13 @@ std::string resultsJson(const RxTelemetry& rx, bool running, const dect2::DabEns
     case 4: atsc3Cards(o, rx, atsc3); break;
     case 23: cdrResults(o, rx.cdr, cdrListen, extra); break;
     case 22: hdrResults(o, rx.hdr, extra); break;
-    case 3: dab(o, rx.dab, dabEns); break;
+    case 3:
+        dab(o, rx.dab, dabEns);
+        if (dabEns && dabEns->valid) {
+            extra = ",\"dab\":{\"eid\":" + std::to_string(dabEns->eid) + ",\"utc\":" + std::to_string(dabEns->utc) +
+                    ",\"sub\":" + std::to_string(rx.dab.audio.sub) + "}";
+        }
+        break;
     case 10: dmr(o, rx.dmr); break;
     case 51: p25(o, rx.p25); break;
     case 39: nxdn(o, rx.nxdn); break;

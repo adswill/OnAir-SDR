@@ -481,6 +481,30 @@ FN(jboolean, nativeSpectrum)(JNIEnv* e, jobject, jfloatArray out, jdoubleArray m
 
 FN(jdouble, nativeGainNow)(JNIEnv*, jobject) { if (!gB) return 0; return gB->tune.gainDb; }
 
+// Listen for the programme guide on a packet component, or in the PAD of
+// the station actually playing (including automatic DAB+ selection).
+static void collectDabGuide(Engine& eng, const DabEnsemble& ens, int playing) {
+    bool pad = false;
+    for (const auto& entry : ens.services) {
+        const auto& station = entry.second;
+        if (!station.spi) continue;
+        // SCIdS zero denotes the primary component. Never guess between several secondary components.
+        const bool primary = station.spiScIdS == 0;
+        if (std::count_if(station.comps.begin(), station.comps.end(),
+                          [primary](const DabComponent& c) { return c.primary == primary; }) != 1) continue;
+        for (const auto& c : station.comps) {
+            if (c.ca || c.primary != primary) continue;
+            if (c.tmid == 0 && c.subId == playing && playing >= 0) pad = true;
+            if (c.tmid != 3) continue;
+            const auto it = ens.packet.find(c.scid);
+            if (it == ens.packet.end() || it->second.address < 0 || !ens.subs.count(it->second.subId)) continue;
+            eng.dabSelectSpi(it->second.subId, it->second.address);
+            return;
+        }
+    }
+    eng.dabSelectSpi(pad ? playing : -1, pad ? -2 : -1);
+}
+
 // the telemetry JSON of the active mode (rx_json header + the mode's cards and tables); empty when nothing new since the last call and !force
 FN(jstring, nativeTelemetry)(JNIEnv* e, jobject, jboolean force) {
     if (!gB) return mk(e, "");
@@ -492,7 +516,11 @@ FN(jstring, nativeTelemetry)(JNIEnv* e, jobject, jboolean force) {
     }
     b.rxSeq = rx.seq;
     const dect2::SampleLoss loss = b.eng.sampleLoss();
-    if (rx.standard == 3) { dect2::DabEnsemble ens = b.eng.dabEnsemble(); return mk(e, onair::resultsJson(rx, b.eng.running(), &ens, &loss, b.cdrListen)); }
+    if (rx.standard == 3) {
+        const DabEnsemble ens = b.eng.dabEnsemble();
+        if (ens.valid && b.eng.running()) collectDabGuide(b.eng, ens, rx.dab.audio.sub);
+        return mk(e, onair::resultsJson(rx, b.eng.running(), &ens, &loss, b.cdrListen));
+    }
     if (rx.standard == 4) { dect2::Atsc3Telemetry a3; const bool hasA3 = b.eng.atsc3Telemetry(a3); return mk(e, onair::resultsJson(rx, b.eng.running(), nullptr, &loss, b.cdrListen, hasA3 ? &a3 : nullptr)); }
     return mk(e, onair::resultsJson(rx, b.eng.running(), nullptr, &loss, b.cdrListen));
 }
@@ -584,10 +612,23 @@ FN(jbyteArray, nativeHdrImage)(JNIEnv* e, jobject, jint port, jint lot) {
     if (a && !b.empty()) e->SetByteArrayRegion(a, 0, (jsize)b.size(), reinterpret_cast<const jbyte*>(b.data()));
     return a;
 }
+static jbyteArray radioPicture(JNIEnv* e, uint64_t seq, int w, int h, const std::vector<uint8_t>& rgba,
+                               const std::string& type, const std::string& caption) {
+    if (w <= 0 || h <= 0 || w > 4096 || h > 4096 || rgba.size() != (size_t)w * h * 4) return e->NewByteArray(0);
+    std::vector<uint8_t> o;
+    auto u = [&](uint64_t v, int n) { for (int i = 0; i < n; i++) o.push_back((uint8_t)(v >> (8 * i))); };
+    auto str = [&](const std::string& t) { const size_t n = t.size() > 600 ? 600 : t.size(); u(n, 2); o.insert(o.end(), t.begin(), t.begin() + n); };
+    u(seq, 8); u((uint32_t)w, 4); u((uint32_t)h, 4);
+    str(type); str(caption);
+    o.insert(o.end(), rgba.begin(), rgba.end());
+    jbyteArray a = e->NewByteArray((jsize)o.size());
+    if (a) e->SetByteArrayRegion(a, 0, (jsize)o.size(), reinterpret_cast<const jbyte*>(o.data()));
+    return a;
+}
 // DRM data services (#645). The latest MOT slide show picture of any data service, only when newer than lastSeq: empty array when nothing new.
 // Bytes: u64 seq, u32 w, u32 h (little endian), u16 length + type ("image/JPEG" ...), u16 length + caption (UTF-8), then w * h pixels R G B A.
 FN(jbyteArray, nativeDrmSlide)(JNIEnv* e, jobject, jlong lastSeq) {
-    if (!gB) return nullptr;
+    if (!gB) return e->NewByteArray(0);
     dect2::DrmReceiver& rx = gB->eng.drm();
     const dect2::DrmSlide* best = nullptr;
     dect2::DrmDataView views[4];
@@ -596,17 +637,36 @@ FN(jbyteArray, nativeDrmSlide)(JNIEnv* e, jobject, jlong lastSeq) {
         const dect2::DrmSlide& sl = views[i].slide;
         if (sl.seq != 0 && !sl.rgba.empty() && (!best || sl.seq > best->seq)) best = &sl;
     }
-    std::vector<uint8_t> o;
     if (!best || (jlong)best->seq <= lastSeq) return e->NewByteArray(0);
-    auto u = [&](uint64_t v, int n) { for (int i = 0; i < n; i++) o.push_back((uint8_t)(v >> (8 * i))); };
-    auto str = [&](const std::string& t) { const size_t n = t.size() > 600 ? 600 : t.size(); u(n, 2); o.insert(o.end(), t.begin(), t.begin() + n); };
-    u(best->seq, 8); u((uint32_t)best->w, 4); u((uint32_t)best->h, 4);
-    str(best->type); str(best->caption.empty() ? best->name : best->caption);
-    o.insert(o.end(), best->rgba.begin(), best->rgba.end());
-    jbyteArray a = e->NewByteArray((jsize)o.size());
-    if (a) e->SetByteArrayRegion(a, 0, (jsize)o.size(), reinterpret_cast<const jbyte*>(o.data()));
-    return a;
+    return radioPicture(e, best->seq, best->w, best->h, best->rgba, best->type, best->caption.empty() ? best->name : best->caption);
 }
+
+static bool playingDab(const DabEnsemble& ens, uint32_t sid) {
+    auto it = ens.services.find(sid);
+    const auto* a = it != ens.services.end() ? it->second.audio() : nullptr;
+    return ens.valid && a && !a->ca && a->subId >= 0 && a->subId == gB->eng.dabAudio().stats().sub;
+}
+
+FN(jbyteArray, nativeDabPicture)(JNIEnv* e, jobject, jint serviceId, jboolean logo, jlong lastSeq) {
+    if (!gB || gB->std != 4 || !gB->eng.running() || !playingDab(gB->eng.dabEnsemble(), serviceId)) return e->NewByteArray(0);
+    auto& audio = gB->eng.dabAudio();
+    if (logo) {
+        std::vector<DabLogo> logos;
+        const uint64_t seq = audio.logoSeq();
+        if (audio.logos(logos, (uint64_t)lastSeq)) {
+            for (const auto& l : logos) {
+                if ((l.sid == 0 || l.sid == (uint32_t)serviceId) && l.rgba.size() <= (4u << 20))
+                    return radioPicture(e, seq, l.w, l.h, l.rgba, "logo", l.name);
+            }
+        }
+    } else {
+        DabSlide slide;
+        if (audio.slide(slide, (uint64_t)lastSeq) && slide.rgba.size() <= (8u << 20))
+            return radioPicture(e, slide.seq, slide.w, slide.h, slide.rgba, "slide", slide.name);
+    }
+    return e->NewByteArray(0);
+}
+
 // Empty means no BWS service. An unchanged snapshot sends just its revision.
 FN(jbyteArray, nativeDrmWebsite)(JNIEnv* e, jobject, jlong previous) {
     dect2::DrmWebsite site;
@@ -630,20 +690,8 @@ FN(jbyteArray, nativeDrmWebsite)(JNIEnv* e, jobject, jlong previous) {
     if (a) e->SetByteArrayRegion(a, 0, (jsize)out.size(), reinterpret_cast<const jbyte*>(out.data()));
     return a;
 }
-// The playing service's DRM SPI snapshot, with the encoded MOT logo only when it changes.
-FN(jbyteArray, nativeDrmEpg)(JNIEnv* e, jobject, jlong lastLogoHash) {
-    if (!gB) return e->NewByteArray(0);
-    auto& rx = gB->eng.drm();
-    DrmTelemetry t;
-    if (!rx.telemetry(t, 0)) return e->NewByteArray(0);
-    const DrmService* service = nullptr;
-    for (const auto& candidate : t.services) {
-        if (!candidate.audio) continue;
-        if (!service || candidate.shortId == t.serviceAudioSelected) service = &candidate;
-    }
-    DrmEpgView guide;
-    if (!service || !rx.epgView(service->shortId, service->id, guide)) return e->NewByteArray(0);
-
+// DAB and DRM share the SPI snapshot format. Only send the encoded MOT logo when it changes.
+static jbyteArray radioGuide(JNIEnv* e, const DrmEpgView& guide, jlong lastLogoHash) {
     // Little endian: u64 logo hash, u32 logo size, u16 received/expected/count,
     // length-prefixed station name, programme records (i64 start, u32 duration, two strings), then logo bytes.
     std::vector<uint8_t> bytes;
@@ -679,6 +727,49 @@ FN(jbyteArray, nativeDrmEpg)(JNIEnv* e, jobject, jlong lastLogoHash) {
     jbyteArray out = e->NewByteArray((jsize)bytes.size());
     if (out) e->SetByteArrayRegion(out, 0, (jsize)bytes.size(), reinterpret_cast<const jbyte*>(bytes.data()));
     return out;
+}
+FN(jbyteArray, nativeDrmEpg)(JNIEnv* e, jobject, jlong lastLogoHash) {
+    if (!gB) return e->NewByteArray(0);
+    auto& rx = gB->eng.drm();
+    DrmTelemetry t;
+    if (!rx.telemetry(t, 0)) return e->NewByteArray(0);
+    const DrmService* service = nullptr;
+    for (const auto& candidate : t.services) {
+        if (!candidate.audio) continue;
+        if (!service || candidate.shortId == t.serviceAudioSelected) service = &candidate;
+    }
+    DrmEpgView guide;
+    if (!service || !rx.epgView(service->shortId, service->id, guide)) return e->NewByteArray(0);
+
+    return radioGuide(e, guide, lastLogoHash);
+}
+
+FN(jbyteArray, nativeDabEpg)(JNIEnv* e, jobject, jint serviceId, jlong lastLogoHash) {
+    if (!gB || gB->std != 4 || !gB->eng.running()) return e->NewByteArray(0);
+    const auto ens = gB->eng.dabEnsemble();
+    if (!playingDab(ens, serviceId)) return e->NewByteArray(0);
+    auto& spi = gB->eng.dabSpi();
+    const auto snap = spi.store().serviceGuide(serviceId, ens.utc ? ens.utc : std::time(nullptr), 32);
+    DrmEpgView guide;
+    const auto progress = spi.progress();
+    guide.expectedObjects = std::clamp(progress.expected, 0, 65535);
+    guide.receivedObjects = std::clamp(progress.have, 0, guide.expectedObjects);
+    for (const auto& event : snap.events) {
+        const auto& p = snap.programmes.at(event.progKey);
+        guide.programmes.push_back({event.start, event.duration, p.title(), p.description()});
+    }
+    const auto station = snap.services.find(serviceId);
+    if (station != snap.services.end()) {
+        guide.serviceName = station->second.display();
+        for (const auto& media : station->second.media) {
+            if (media.type.find("logo") != 0 || !spi.image(media.url, guide.logoSubtype, guide.logo)) continue;
+            if (guide.logo.empty() || guide.logo.size() >= (2u << 20)) { guide.logo.clear(); continue; }
+            guide.logoHash = 14695981039346656037ULL;
+            for (uint8_t byte : guide.logo) guide.logoHash = (guide.logoHash ^ byte) * 1099511628211ULL;
+            break;
+        }
+    }
+    return radioGuide(e, guide, lastLogoHash);
 }
 // One Journaline page: "" when the multiplex has no Journaline or the page has not arrived (yet); else "type\ttitle" then lines:
 // "L\ttarget\ttext" a menu link, "T\ttext" one line of a message or list item. type 1 menu, 2 text, 3 title only, 4 list. objectId < 0: the root.
