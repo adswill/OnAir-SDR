@@ -16734,3 +16734,69 @@ Leave blank to match any. A call that carries a key ID uses only the keys with t
 AMBE+2 plug-in. Encrypted calls are shown as ENC and decoded only with your own key.	AMBE+2 插件。加密通话显示为 ENC，只有使用您自己的密钥才能解码。
 AMBE+2 through the mbelib you installed. Encrypted calls are decoded only with your own key.	使用您安装的 mbelib 解码 AMBE+2。加密通话只有使用您自己的密钥才能解码。
 The sound carrier is outside the capture: choose a higher sample rate.	声音载波在采集范围之外：请选择更高的采样率。
+  %.1f dB without DPD (%.1f without the linear response), %+.1f dB	无 DPD 时 %.1f dB（不计线性响应为 %.1f），%+.1f dB
+  (the measurement without DPD comes from the first training; Bypass makes a new one)	  （无 DPD 的测量来自第一次训练；使用“旁路”可重新测量）
+ (the transmitter)	 （发射机）
+(%.0f s ago)	（%.0f 秒前）
+(%.1f dB without the linear response)	（不计线性响应为 %.1f dB）
+(choose a radio)	（选择电台）
+- measured before the first coefficients	- 在首组系数之前测得
+2.048 to 2.4 Msps on an RTL-SDR. Third-order products are three times as wide as the signal and fifth-order five times: the observation sees what it covers.	RTL-SDR 为 2.048 至 2.4 Msps。三阶产物的宽度是信号的三倍，五阶是五倍：观测只能看到它覆盖的部分。
+A radio of its own, used for nothing else while the transmission runs: an RTL-SDR, an Airspy, a second HackRF.	一台专用电台，发射期间不作他用：RTL-SDR、Airspy 或第二台 HackRF。
+ACPR low / high	ACPR 低侧 / 高侧
+ACPR: the adjacent channel, as wide as the signal, 1.25 widths away, in dB below the signal.	ACPR：与信号同宽、相距 1.25 倍带宽的邻道功率，以低于信号的 dB 表示。
+Adaptation	自适应
+After DPD	DPD 之后
+After DPD (to the amplifier)	DPD 之后（送往功放）
+Alignment and training	对齐与训练
+Amplifier output	功放输出
+Auto: 3 taps for a narrow signal up to 8 for one that fills a large part of the sample rate (DAB, DVB). A wide signal sees more of the linear memory of the amplifier and the cables.	自动：窄带信号用 3 个抽头，占采样率大部分的信号（DAB、DVB）最多用 8 个。宽带信号能看到更多功放和线缆的线性记忆效应。
+Back to no predistortion; the next training starts from the beginning.	恢复为不做预失真；下次训练从头开始。
+Before DPD	DPD 之前
+Both radios share one reference clock (10 MHz)	两台电台共用一个参考时钟（10 MHz）
+Burst every (s)	突发间隔（秒）
+Bypass	旁路
+Chain gain %.1f dB, alignment %.3f, observation SNR %.1f dB	链路增益 %.1f dB，对齐度 %.3f，观测信噪比 %.1f dB
+Continuous	连续
+Corrects the nonlinearity of the power amplifier before the radio: a second receiver listens to the attenuated amplifier output and the predistorter is trained from it. Connect the observation receiver through an attenuator, never straight to the amplifier.	在电台之前校正功率放大器的非线性：第二台接收机监听经衰减的功放输出，并据此训练预失真器。观测接收机必须经衰减器连接，切勿直接接到功放上。
+DPD in a test (no RF) needs the simulated amplifier: choose it under Advanced > Predistortion, or turn DPD off.	在测试（无射频）中使用 DPD 需要模拟功放：请在“高级 > 预失真”中选择，或关闭 DPD。
+DPD is on: it starts with the transmission.	DPD 已开启：随发射一起启动。
+DPD: choose the observation radio (Advanced > Predistortion).	DPD：请选择观测电台（高级 > 预失真）。
+DPD: the observation radio is in use by 	DPD：观测电台正被占用：
+DPD: the observation radio must be a different radio than the transmitter.	DPD：观测电台必须与发射机不是同一台电台。
+Error %.1f dB (best %.1f), fit %.1f dB against %.1f dB without DPD	误差 %.1f dB（最佳 %.1f），拟合 %.1f dB，无 DPD 时为 %.1f dB
+Freeze coefficients	冻结系数
+Highest order	最高阶数
+Known offset of the observation (Hz)	观测的已知频偏（Hz）
+Latency %.1f ms, clock drift %.2f ppm, carrier offset %.0f Hz	延迟 %.1f ms，时钟漂移 %.2f ppm，载波频偏 %.0f Hz
+MER	MER
+Memory taps	记忆抽头
+Observation	观测
+Observation %.3f Msps (%.1f x the signal), transmit %.3f Msps, %llu observation samples lost	观测 %.3f Msps（信号的 %.1f 倍），发射 %.3f Msps，丢失观测样本 %llu 个
+Observation centre (MHz, 0 = the transmit frequency)	观测中心频率（MHz，0 = 发射频率）
+Observation gain (dB)	观测增益（dB）
+Observation radio	观测电台
+Observation rate (Msps)	观测采样率（Msps）
+Occupied bw	占用带宽
+Output without DPD	无 DPD 的输出
+PAPR	PAPR
+PAPR 99.9 %	PAPR 99.9 %
+Passes %llu: %llu accepted, %llu rejected, %llu rolled back, %llu with gaps	训练轮次 %llu：接受 %llu，拒绝 %llu，回退 %llu，有缺口 %llu
+Power per bin, 0 dB = full scale. The amplifier output is the observation normalised to the signal's own gain: it is where the products of the amplifier show.	每个频点的功率，0 dB = 满量程。功放输出是按信号自身增益归一化后的观测值：功放产生的杂散产物显示在这里。
+Predistort the signal (DPD)	对信号做预失真（DPD）
+Predistortion (DPD)	预失真（DPD）
+Saturation amplitude	饱和幅度
+Sends the signal without predistortion (a short cross-fade), to hear and see what the amplifier does on its own. The coefficients are kept.	发送不经预失真的信号（带短暂的交叉淡化），用于听和看功放自身的表现。系数会保留。
+Set it so the observation does not clip, and the noise floor stays far below the products to be corrected.	请调整到观测不削波，且本底噪声远低于要校正的产物。
+Signal bandwidth (kHz, 0 = by the signal)	信号带宽（kHz，0 = 按信号）
+Spectral shoulder %.1f dB (%.1f dB for the clean signal)	频谱肩部 %.1f dB（干净信号为 %.1f dB）
+The envelope of this signal is almost constant (PAPR below 3 dB): an amplifier distorts it very little and a predistorter gains little. DPD is for OFDM, QAM and similar signals.	该信号的包络几乎恒定（PAPR 低于 3 dB）：功放对它的失真很小，预失真器带来的改善有限。DPD 适用于 OFDM、QAM 及类似信号。
+The lower, the harder the simulated amplifier compresses the signal. It also has a little memory, AM/PM, a delay and a carrier offset, so every part of the alignment is exercised. Works with Test (dry run, no RF).	数值越低，模拟功放对信号的压缩越强。它还带有少量记忆效应、AM/PM、延迟和载波频偏，因此对齐的各个部分都能得到检验。可配合测试（空跑，无射频）使用。
+The receive channel of the transmit radio is used for the observation. Its normal receiver cannot be used while the transmission runs.	观测使用发射电台的接收通道。发射期间不能使用其常规接收机。
+The same measurement after a 17-tap linear filter between the wanted signal and the output. The roll-off of the amplifier, cables and observation receiver is not distortion: what is left is the nonlinear error and the noise.	在期望信号与输出之间经 17 抽头线性滤波后的同一测量。功放、线缆和观测接收机的滚降不属于失真：剩下的是非线性误差和噪声。
+The simulated amplifier is for the test (no RF): a real radio needs a real observation receiver.	模拟功放用于测试（无射频）：实际电台需要真实的观测接收机。
+This radio cannot receive while it transmits.	该电台无法在发射时接收。
+Train now	立即训练
+Training bursts	突发训练
+Waiting for the first measurement...	正在等待第一次测量……
+With a common 10 MHz reference (the HackRF Pro clock output into the second receiver) the sample clocks and carriers do not drift apart: the alignment holds the drift at zero.	使用公共 10 MHz 参考（将 HackRF Pro 的时钟输出接到第二台接收机）时，采样时钟和载波不会相互漂移：对齐过程将漂移保持为零。

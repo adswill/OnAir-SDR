@@ -410,6 +410,11 @@ bool startTx(App& a, TxUi& s, const DeviceInfo* radio, const TxModeSpec* mode, b
         lim = TxRateLimits{radio->txMinRateHz, radio->txMaxRateHz};
         mapPauseForTransmit(a);   // before the radio is keyed, so this frame cannot post what the receiver hears from it
     }
+    if (!dpdPrepare(a, s, radio, *mode, err)) {   // DPD asked for but not possible: the transmission does not start (nothing goes out without it)
+        s.error = err;
+        if (!toFile && !toNet && !toSound && !s.dryRun) { release(s); }
+        return false;
+    }
     txIqStreamSetConfig(txIqStreamFromPrefs());
     txExternalPtt(a, s, true);   // the amplifier / sequencer first, then the radio's RF
     if (s.session.start(std::move(sink), req, lim, err)) {

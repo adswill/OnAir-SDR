@@ -15,6 +15,7 @@ bool claimDevice(const DeviceInfo& d, int owner, int* holder = nullptr);
 void releaseDevice(int owner);                          // everything the receiver holds
 int deviceHolder(const DeviceInfo& d);                  // 0 = free, else the receiver number
 constexpr int kTxClaimOwner = 1000;                     // the transmitter (tx.h) holds its radio under this number; receivers are 1 to 99
+constexpr int kDpdClaimOwner = 1001;                    // the DPD observation receiver (tx_dpd_obs.h) of a transmission
 std::string deviceHolderText(int holder);               // "RX 2" or "the transmitter", for messages
 
 }

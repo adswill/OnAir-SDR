@@ -758,6 +758,58 @@ public:
         try { return tuneAndGain(t, err); } catch (const std::exception& e) { err = std::string("SoapySDR: ") + e.what(); return false; }
     }
 
+    // DPD feedback on the same open radio (LimeSDR, bladeRF, USRP ...: one device handle, one transmit stream, one receive stream). The receive side is
+    // tuned to the transmit LO (plus offsetHz so that the signal stays off the receiver's DC spike) and read by a thread into `ring`.
+    bool openObservation(const TxTune& tx, double rateHz, double gainDb, double offsetHz, IqRing& ring, double& actualRate, std::string& err) override {
+        closeObservation();
+        if (!dev_ || !stream_) { err = "the radio is not open for transmitting"; return false; }
+        try {
+            if ((int)dev_->getNumChannels(SOAPY_SDR_RX) <= (int)ch_) { err = "this radio has no receive channel to use for the feedback"; return false; }
+            const double want = rateHz > 0 ? rateHz : rate_;
+            const auto ranges = dev_->getSampleRateRange(SOAPY_SDR_RX, (size_t)ch_);
+            dev_->setSampleRate(SOAPY_SDR_RX, (size_t)ch_, ranges.empty() ? want : rateAtLeast(ranges, want));
+            obsRate_ = dev_->getSampleRate(SOAPY_SDR_RX, (size_t)ch_);
+            dev_->setFrequency(SOAPY_SDR_RX, (size_t)ch_, txRadioHz(tx) + offsetHz);
+            try { dev_->setGainMode(SOAPY_SDR_RX, (size_t)ch_, false); } catch (...) {}
+            try { dev_->setGain(SOAPY_SDR_RX, (size_t)ch_, gainDb); } catch (...) {}
+            obsStream_ = dev_->setupStream(SOAPY_SDR_RX, SOAPY_SDR_CF32, {(size_t)ch_});
+            if (!obsStream_) { err = "setupStream (receive) failed"; return false; }
+            if (dev_->activateStream(obsStream_) != 0) { dev_->closeStream(obsStream_); obsStream_ = nullptr; err = "activateStream (receive) failed"; return false; }
+        } catch (const std::exception& e) {
+            err = std::string("SoapySDR: ") + e.what();
+            if (obsStream_) { try { dev_->closeStream(obsStream_); } catch (...) {} obsStream_ = nullptr; }
+            return false;
+        }
+        actualRate = obsRate_;
+        obsStop_ = false;
+        obsOverflow_ = 0;
+        obsThread_ = std::thread([this, &ring] {
+            std::vector<cf32> buf(16384);
+            while (!obsStop_) {
+                void* b[1] = {buf.data()};
+                int flags = 0;
+                long long ts = 0;
+                int ret = 0;
+                try { ret = dev_->readStream(obsStream_, b, buf.size(), flags, ts, 100000); } catch (...) { break; }
+                if (ret > 0) ring.write(buf.data(), (size_t)ret);
+                else if (ret == SOAPY_SDR_OVERFLOW) obsOverflow_++;
+                else if (ret == SOAPY_SDR_TIMEOUT) continue;
+                else if (ret < 0) break;
+            }
+        });
+        return true;
+    }
+    void closeObservation() override {
+        obsStop_ = true;
+        if (obsThread_.joinable()) obsThread_.join();
+        if (dev_ && obsStream_) {
+            try { dev_->deactivateStream(obsStream_); } catch (...) {}
+            try { dev_->closeStream(obsStream_); } catch (...) {}
+        }
+        obsStream_ = nullptr;
+    }
+    uint64_t observationOverflows() const override { return obsOverflow_.load(); }
+
     void close() override { shut(); }
     double sampleRate() const override { return rate_; }
     std::string name() const override { return "SoapySDR radio"; }
@@ -799,6 +851,7 @@ private:
         return true;
     }
     void shut() {
+        closeObservation();
         if (dev_ && stream_) {
             try { dev_->deactivateStream(stream_); } catch (...) {}
             try { dev_->closeStream(stream_); } catch (...) {}
@@ -815,6 +868,11 @@ private:
     SoapySDR::Stream* stream_ = nullptr;
     double rate_ = 0;
     std::atomic<uint64_t> underflows_{0};
+    SoapySDR::Stream* obsStream_ = nullptr;   // DPD feedback (openObservation)
+    std::thread obsThread_;
+    std::atomic<bool> obsStop_{false};
+    std::atomic<uint64_t> obsOverflow_{0};
+    double obsRate_ = 0;
 };
 
 // What the list says about transmitting/receiving: a radio that has been opened says so exactly; before that, the list goes by what the driver is.

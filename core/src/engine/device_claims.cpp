@@ -45,7 +45,7 @@ void releaseDevice(int owner) {
     for (auto it = gHeld.begin(); it != gHeld.end();) it = it->second == owner ? gHeld.erase(it) : std::next(it);
 }
 
-std::string deviceHolderText(int holder) { return holder >= kTxClaimOwner ? "the transmitter" : "RX " + std::to_string(holder); }
+std::string deviceHolderText(int holder) { return holder == kDpdClaimOwner ? "the DPD observation receiver" : holder >= kTxClaimOwner ? "the transmitter" : "RX " + std::to_string(holder); }
 
 int deviceHolder(const DeviceInfo& d) {
     const std::string k = deviceClaimKey(d);

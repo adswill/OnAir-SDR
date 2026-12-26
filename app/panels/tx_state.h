@@ -11,6 +11,8 @@
 #include "dect2/tx/tx_netsink.h"
 #include "dect2/tx/tx_control.h"
 #include "dect2/tx/tx_params.h"
+#include "dect2/tx/tx_dpd.h"
+#include "dect2/tx/tx_dpd_obs.h"
 #include <memory>
 #include <atomic>
 #include <future>
@@ -28,8 +30,33 @@ using namespace dect2;
 // the Advanced rows in their groups. A text row edits the TxUi buffer of its field (callsign, text, ...), a number row s.pv[key].
 using PDef = TxParamDef;
 
+// The DPD block of the transmit panel (tx_dpd_ui.cpp, docs/TX-DPD.md): the settings, saved as tx.dpd.*, and what the monitor keeps between frames.
+struct DpdUi {
+    bool loaded = false, enabled = false;
+    int source = 0;                          // the observation: 0 a second radio, 1 the transmit radio's own receiver (full duplex), 2 simulated amplifier (no hardware)
+    std::string obsKey;                      // the second radio (deviceClaimKey)
+    double obsRateMsps = 2.4, obsGainDb = 20, obsCenterMhz = 0, obsOffsetHz = 0;   // centre 0: the transmit frequency
+    int lna = 16, vga = 20;
+    bool amp = false, bias = false, sharedClock = false;
+    int algo = 0, adapt = 0, maxOrder = 5, memory = 3;   // Algo, Adapt (0 burst, 1 continuous), highest order (3, 5, 7), taps
+    double burstSec = 20, bwKhz = 0;         // 0: the signal's own width
+    double simSat = 0.6;                     // simulated amplifier: saturation amplitude
+    bool showX = true, showV = true, showY = true, showBase = true;   // traces
+    // the monitor
+    std::vector<float> dbX, dbV, dbY, dbB;   // smoothed spectra (dB per bin, DC in the middle)
+    double rateHz = 0;
+    uint64_t shownPass = 0;
+    dpd::Monitor mon;
+    bool haveMon = false;
+    dpd::TraceStats tsX, tsV, tsY, tsB;
+    double acprYLo = 0, acprYHi = 0, acprBLo = 0, acprBHi = 0, acprXLo = 0, acprXHi = 0;
+    bool acprValid = false;
+    double lastUpdate = 0;
+};
+
 struct TxUi {
     TxSession session;
+    DpdUi dpd;
     std::string modeId, radioKey;            // the transmitter's own mode and radio
     int family = -1;                         // mode-list family (same numbers as RX); -1: follow the receiver once
     char subId[32] = {};
@@ -235,6 +262,11 @@ void kaalPanel(TxUi& s, bool running);                // KAAL: callsign, grid, p
 void sstvEditorPanel(TxUi& s, bool running);          // SSTV picture editor under "Picture editor" (sstv_editor_ui.cpp)
 void kaitPanel(TxUi& s, bool running);                // KAIT: callsign, picture file, profile (app/kait/kait_ui.cpp)
 std::string kaitPictureFile(const std::string& path); // the file the KAIT generator reads: PNG / PPM as they are, other pictures converted to a PPM
+// the DPD block (tx_dpd_ui.cpp)
+void dpdLoadPrefs(TxUi& s);
+void dpdSettingsPanel(App& a, TxUi& s, const DeviceInfo* radio, const TxModeSpec* mode, bool running);   // Advanced > Predistortion
+bool dpdPrepare(App& a, TxUi& s, const DeviceInfo* radio, const TxModeSpec& mode, std::string& err);       // before the session starts: hands the setup to it
+void dpdMonitorPanel(App& a, TxUi& s, bool running);   // the preview block: spectra, MER, levels, PAPR, alignment, controls
 void txNoticePopup(TxUi& s);                           // the one-time notice before the first transmission
 
 // the panel (tx_panel.cpp): the top bar is txTopBar (app.h); the body has the signal list, the Basic block with Advanced folded, and the preview
