@@ -222,6 +222,8 @@ void stepSend(App& a, TxUi& s, const DeviceInfo* radio, int conflict, const TxMo
     ImGui::PopStyleColor(3);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Stops the transmission or test, the carrier and any pending start, and gives the radio back."));
 
+    dpdMonitorPanel(a, s, running);
+
     typo::separatorText(tr("Log"));
     const std::vector<std::string> log = s.session.log();
     if (ImGui::BeginChild("##txlog", ImVec2(0, 100 * gUi), ImGuiChildFlags_Borders)) {

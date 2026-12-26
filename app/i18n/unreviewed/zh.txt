@@ -4324,3 +4324,69 @@ Leave blank to match any. A call that carries a key ID uses only the keys with t
 AMBE+2 plug-in. Encrypted calls are shown as ENC and decoded only with your own key.
 AMBE+2 through the mbelib you installed. Encrypted calls are decoded only with your own key.
 The sound carrier is outside the capture: choose a higher sample rate.
+  %.1f dB without DPD (%.1f without the linear response), %+.1f dB
+  (the measurement without DPD comes from the first training; Bypass makes a new one)
+ (the transmitter)
+(%.0f s ago)
+(%.1f dB without the linear response)
+(choose a radio)
+- measured before the first coefficients
+2.048 to 2.4 Msps on an RTL-SDR. Third-order products are three times as wide as the signal and fifth-order five times: the observation sees what it covers.
+A radio of its own, used for nothing else while the transmission runs: an RTL-SDR, an Airspy, a second HackRF.
+ACPR low / high
+ACPR: the adjacent channel, as wide as the signal, 1.25 widths away, in dB below the signal.
+Adaptation
+After DPD
+After DPD (to the amplifier)
+Alignment and training
+Amplifier output
+Auto: 3 taps for a narrow signal up to 8 for one that fills a large part of the sample rate (DAB, DVB). A wide signal sees more of the linear memory of the amplifier and the cables.
+Back to no predistortion; the next training starts from the beginning.
+Before DPD
+Both radios share one reference clock (10 MHz)
+Burst every (s)
+Bypass
+Chain gain %.1f dB, alignment %.3f, observation SNR %.1f dB
+Continuous
+Corrects the nonlinearity of the power amplifier before the radio: a second receiver listens to the attenuated amplifier output and the predistorter is trained from it. Connect the observation receiver through an attenuator, never straight to the amplifier.
+DPD in a test (no RF) needs the simulated amplifier: choose it under Advanced > Predistortion, or turn DPD off.
+DPD is on: it starts with the transmission.
+DPD: choose the observation radio (Advanced > Predistortion).
+DPD: the observation radio is in use by 
+DPD: the observation radio must be a different radio than the transmitter.
+Error %.1f dB (best %.1f), fit %.1f dB against %.1f dB without DPD
+Freeze coefficients
+Highest order
+Known offset of the observation (Hz)
+Latency %.1f ms, clock drift %.2f ppm, carrier offset %.0f Hz
+MER
+Memory taps
+Observation
+Observation %.3f Msps (%.1f x the signal), transmit %.3f Msps, %llu observation samples lost
+Observation centre (MHz, 0 = the transmit frequency)
+Observation gain (dB)
+Observation radio
+Observation rate (Msps)
+Occupied bw
+Output without DPD
+PAPR
+PAPR 99.9 %
+Passes %llu: %llu accepted, %llu rejected, %llu rolled back, %llu with gaps
+Power per bin, 0 dB = full scale. The amplifier output is the observation normalised to the signal's own gain: it is where the products of the amplifier show.
+Predistort the signal (DPD)
+Predistortion (DPD)
+Saturation amplitude
+Sends the signal without predistortion (a short cross-fade), to hear and see what the amplifier does on its own. The coefficients are kept.
+Set it so the observation does not clip, and the noise floor stays far below the products to be corrected.
+Signal bandwidth (kHz, 0 = by the signal)
+Spectral shoulder %.1f dB (%.1f dB for the clean signal)
+The envelope of this signal is almost constant (PAPR below 3 dB): an amplifier distorts it very little and a predistorter gains little. DPD is for OFDM, QAM and similar signals.
+The lower, the harder the simulated amplifier compresses the signal. It also has a little memory, AM/PM, a delay and a carrier offset, so every part of the alignment is exercised. Works with Test (dry run, no RF).
+The receive channel of the transmit radio is used for the observation. Its normal receiver cannot be used while the transmission runs.
+The same measurement after a 17-tap linear filter between the wanted signal and the output. The roll-off of the amplifier, cables and observation receiver is not distortion: what is left is the nonlinear error and the noise.
+The simulated amplifier is for the test (no RF): a real radio needs a real observation receiver.
+This radio cannot receive while it transmits.
+Train now
+Training bursts
+Waiting for the first measurement...
+With a common 10 MHz reference (the HackRF Pro clock output into the second receiver) the sample clocks and carriers do not drift apart: the alignment holds the drift at zero.

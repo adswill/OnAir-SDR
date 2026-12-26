@@ -444,6 +444,7 @@ void stepSettings(App& a, TxUi& s, const DeviceInfo* radio, int conflict, const 
     }
     auto section = [](const char* name) { ImGui::Spacing(); ImGui::TextDisabled("%s", tr(name)); ImGui::Separator(); };
     if (s.destKind == 0) { section(tr("Radio")); radioControlPanel(s, radio, running); externalPttPanel(a, s, running); }
+    if (s.destKind == 0 || s.dryRun) { section(tr("Predistortion (DPD)")); dpdSettingsPanel(a, s, radio, mode, running); }
     section(tr("Schedule"));
     schedulePanel(s, running);
     section(tr("Other programs"));

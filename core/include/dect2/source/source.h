@@ -272,6 +272,13 @@ public:
     virtual double sampleRate() const = 0;     // the rate the radio runs at after open()
     virtual bool realtime() const { return true; }   // true: write() is paced by the hardware, so an empty queue is an underrun (zeros are sent); false: recording sinks (the queue waits)
     virtual bool fullDuplex() const { return false; }
+    // DPD feedback through the transmitting radio's own receive channel (tx_dpd.h, docs/TX-DPD.md): opens the receive side of the SAME open radio at
+    // rateHz (0: the transmit rate), centred on the transmit LO plus offsetHz, and streams it into `ring` until closeObservation(). The receive side is then
+    // used for nothing else. False with err: this sink has no such path (a half-duplex radio, a file, a network sink).
+    virtual bool openObservation(const TxTune& /*tx*/, double /*rateHz*/, double /*gainDb*/, double /*offsetHz*/, IqRing& /*ring*/, double& /*actualRate*/, std::string& err)
+        { err = "this radio cannot receive through the transmitter's own open"; return false; }
+    virtual void closeObservation() {}
+    virtual uint64_t observationOverflows() const { return 0; }
     virtual std::string name() const { return "radio"; }
     virtual bool basebandOnly() const { return false; }   // true: a sound card, an IQ file or the network takes the signal as made, so the mode needs only its own bandwidth as a sample rate, not a radio's minimum
     virtual bool anyRate() const { return false; }   // true: the other end runs at whatever rate its user set (SimTX), so no mode minimum applies: below its working rate the signal is made there and resampled down

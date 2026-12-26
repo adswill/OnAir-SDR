@@ -35,6 +35,7 @@
 #include "dect2/mesh/mesh_tx.h"
 #include "dect2/engine/mode_synth.h"
 #include "dect2/source/source.h"
+#include "dect2/tx/tx_dpd.h"
 #include "dect2/audio/audioin.h"
 #include "dect2/audio/videoin.h"
 #include "dect2/tv/demo_ts.h"
@@ -245,6 +246,10 @@ double txModeDefaultMhz(const TxModeSpec& m);
 // The output stage of every mode (keys out.trimDb, out.rampMs, out.swapIq of r.opt) on n samples that start at sample number firstSample of the transmission
 constexpr double kTxDefaultRampMs = 2;   // the key-up / key-down fade when out.rampMs is not set
 void txOutputStage(const TxRequest& r, cf32* x, size_t n, uint64_t firstSample, double rateHz);
+// The same without the last step (the radio's IQ correction): trim, fade-in, I / Q swap. With DPD the predistorter goes between the two, so that it sees the
+// signal as the radio's amplifier will, and the IQ correction stays the last thing before the radio. txOutputStage = txOutputShape + txOutputIqCorrect.
+void txOutputShape(const TxRequest& r, cf32* x, size_t n, uint64_t firstSample, double rateHz);
+void txOutputIqCorrect(const TxRequest& r, cf32* x, size_t n);
 
 // The radio's rate limits for the choice of a rate (0 = unknown / no limit)
 struct TxRateLimits { double minHz = 0, maxHz = 0; };
@@ -274,6 +279,15 @@ double txNarrowTvSoundWidthHz(const TxRequest& r);
 bool txClaimRadio(const DeviceInfo& d, std::string& err);
 void txReleaseRadio();
 
+// Digital predistortion of one transmission (tx_dpd.h). cfg.enabled turns it on; makeObserver builds the observation receiver once the radio is open
+// (tune: what the transmit radio was opened with, so that the observation can be centred on txRadioHz(tune); txRateHz: the rate it runs at):
+// tx_dpd_obs.h has the two ready-made ones (a second radio, or the transmitting radio's own receive channel). Without an observer the transmission
+// does not start: DPD was asked for, and silently going on without it would hide that.
+struct TxDpdSetup {
+    dpd::Config cfg;
+    std::function<std::unique_ptr<dpd::Observer>(const TxTune& tune, double txRateHz, TxSink* sink, std::string& err)> makeObserver;
+};
+
 // One transmission: opens the sink, runs a generator thread and a sender thread, and stops. Nothing here starts by itself or restarts.
 class TxSession {
 public:
@@ -289,6 +303,17 @@ public:
     // Unmodulated carrier at DC, independent of the payload. While on, generate() is CW of amplitude 1.0. Not persisted. Stop still applies.
     void setCarrierTune(bool on);
     bool carrierTune() const { return carrierTune_.load(); }
+    // DPD: set before start() (a session without it is unchanged). The controls act on the running predistorter and are no-ops without one.
+    void setDpd(TxDpdSetup s) { std::lock_guard<std::mutex> lk(dpdMu_); dpdSetup_ = std::move(s); }
+    bool dpdRunning() const;
+    dpd::Stats dpdStats() const;                       // the running predistorter's, else the last one's (state "stopped")
+    void dpdSetAdapt(dpd::Adapt a);
+    void dpdFreeze(bool on);
+    void dpdSetBypass(bool on);
+    void dpdTrainNow();
+    void dpdReset();
+    bool dpdMonitor(dpd::Monitor& out) const;                          // the last measured window (tx_dpd.h), false when there is none
+    bool dpdRecent(std::vector<cf32>& x, std::vector<cf32>& v, size_t n) const;   // the newest n samples before and after the predistorter
     struct Stats { uint64_t samples = 0; uint64_t underruns = 0; double seconds = 0; double rateHz = 0; bool failed = false; bool finished = false; bool carrierTune = false; float audioPeak = 0;
                    float peak = 0, rms = 0; double limitedPct = 0; size_t queued = 0, queueMax = 0; std::string error; std::string fileNote; };
     // Change frequency / gain / bandwidth while sending (a radio that cannot says so in err and goes on as it was). Applied between two writes by the sender thread.
@@ -312,6 +337,10 @@ private:
     std::unique_ptr<TxSink> sink_;
     std::unique_ptr<TxIqStream> iq_;   // the IQ on a TCP socket (tx_iqstream.h), when the setting is on
     std::unique_ptr<TxGenerator> gen_;
+    TxDpdSetup dpdSetup_;
+    std::unique_ptr<dpd::Engine> dpd_;
+    dpd::Stats dpdLast_;
+    mutable std::mutex dpdMu_;
     std::unique_ptr<AudioIn> audio_;
     std::unique_ptr<VideoIn> video_;
     TxRequest req_;
