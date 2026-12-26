@@ -149,6 +149,125 @@ int main() {
         CHECK(s->type == "GTH" && s->kind == SondeGth, "type %s", s->type.c_str());
         CHECK(s->hasPos && std::fabs(s->lat - 25.28) < 1.5, "position");
     }
+    // regression (#214): real GTH6 transmissions have long zero-filled unused fields and unmodulated idle-carrier gaps between 1 Hz frames.
+    // The 12-symbol extreme-midpoint slicer collapses toward the 0-bit rail during long zero runs, failing every frame; discriminator-mean slicing decodes all frames.
+    {
+        auto gthCrcRef = [](const uint8_t* d, int n) {
+            uint32_t rem = 0;
+            for (int i = 0; i < n; i++) {
+                rem ^= d[i];
+                for (int j = 0; j < 8; j++) rem = (rem & 1) ? (rem >> 1) ^ 0x8408u : (rem >> 1);
+            }
+            return (uint16_t)(rem & 0xFFFFu);
+        };
+        const double fs = 256000.0, baud = 2400.0, devHz = 2500.0, offHz = -1200.0;
+        SondeReceiver rx;
+        rx.setSynchronous(true);
+        rx.setCenterMhz(403.0);
+        rx.configure(fs);
+        std::vector<cf32> iq;
+        double ph = 0;
+        unsigned rng = 0x12345678u;
+        auto noise = [&](float amp) {
+            rng = rng * 1664525u + 1013904223u;
+            const float a = ((rng >> 8) & 0xFFFF) / 65536.f - 0.5f;
+            rng = rng * 1664525u + 1013904223u;
+            const float b = ((rng >> 8) & 0xFFFF) / 65536.f - 0.5f;
+            return cf32(a * amp, b * amp);
+        };
+        auto emit = [&](double freqHz, size_t n, float sigAmp, float noiseAmp) {
+            const double w = 2.0 * M_PI * freqHz / fs;
+            for (size_t i = 0; i < n; i++) {
+                iq.push_back(cf32((float)std::cos(ph) * sigAmp, (float)std::sin(ph) * sigAmp) + noise(noiseAmp));
+                ph += w;
+                if (ph > M_PI) ph -= 2.0 * M_PI;
+                else if (ph < -M_PI) ph += 2.0 * M_PI;
+            }
+        };
+        // Fixed deterministic timestamp so payload/CRC are identical on every run
+        SondeTruth tr = t;
+        tr.unixTime = 1766491383.0;
+        // 4 bursts at 1 Hz: real GTH6 frames contain long same-bit runs (7F FF FF EE = 22 ones right after sync, and 00 00 00 00 = 33+ zeros) plus ~0.63 s unmodulated idle carrier at +550 Hz
+        for (int fr = 4509; fr <= 4512; fr++) {
+            std::vector<uint8_t> frame = gthFrameBytes(tr, fr, 0x26645783u);
+            // Match the real GTH6 zero runs (bytes 50..54 and 90..94 zeroed, ~40 consecutive zero bits) at realistic ~11 dB SNR
+            for (int i : {50, 51, 52, 53, 54, 66, 67, 70, 71, 90, 91, 92, 93, 94}) frame[(size_t)(5 + i)] = 0x00;
+            const uint16_t c = gthCrcRef(frame.data() + 8, 97);
+            frame[105] = (uint8_t)(c & 0xFF);
+            frame[106] = (uint8_t)(c >> 8);
+            std::vector<uint8_t> sy;
+            for (uint8_t b : frame) for (int k = 0; k < 8; k++) sy.push_back((b >> k) & 1);
+            for (int k = 0; k < 8; k++) sy.push_back((uint8_t)(k & 1));
+            double acc = 0;
+            for (uint8_t bit : sy) {
+                const double next = acc + fs / baud;
+                const size_t cnt = (size_t)std::llround(next) - (size_t)std::llround(acc);
+                acc = next;
+                emit(offHz + (bit ? devHz : -devHz), cnt, 1.0f, 0.70f);
+            }
+            emit(offHz + 550.0, (size_t)(0.63 * fs), 1.0f, 0.70f);
+        }
+        for (size_t i = 0; i < iq.size(); i += 32768)
+            rx.feed(iq.data() + i, std::min<size_t>(32768, iq.size() - i));
+        SondeTelemetry tel;
+        rx.telemetry(tel, 0);
+        const SondeInfo* s = find(tel, "GTH-26645783");
+        CHECK(s != nullptr && s->framesOk >= 3 && s->frame == 4512,
+              "real-layout GTH6: found=%d ok=%llu lastFrame=%d",
+              s != nullptr ? 1 : 0, s ? (unsigned long long)s->framesOk : 0ull, s ? s->frame : -1);
+    }
+    // end-to-end CF-06-AH IQ through SondeReceiver with carrier-off gaps and CFO (verifies DC-reset acquisition, #214)
+    {
+        const double fs = 256000.0, baud = 2400.0, devHz = 2400.0, offHz = 1500.0;
+        SondeReceiver rx;
+        rx.setSynchronous(true);
+        rx.setCenterMhz(403.0);
+        rx.configure(fs);
+        std::vector<cf32> iq;
+        double ph = 0;
+        unsigned rng = 0xCAFE1234u;
+        auto noise = [&]() {
+            rng = rng * 1664525u + 1013904223u;
+            const float a = ((rng >> 8) & 0xFFFF) / 65536.f - 0.5f;
+            rng = rng * 1664525u + 1013904223u;
+            const float b = ((rng >> 8) & 0xFFFF) / 65536.f - 0.5f;
+            return cf32(a * 0.10f, b * 0.10f);
+        };
+        auto emit = [&](double freqHz, size_t n, float sigAmp) {
+            const double w = 2.0 * M_PI * freqHz / fs;
+            for (size_t i = 0; i < n; i++) {
+                iq.push_back(cf32((float)std::cos(ph) * sigAmp, (float)std::sin(ph) * sigAmp) + noise());
+                ph += w;
+                if (ph > M_PI) ph -= 2.0 * M_PI;
+                else if (ph < -M_PI) ph += 2.0 * M_PI;
+            }
+        };
+        SondeTruth tr = t;
+        tr.unixTime = 1766491400.0;
+        for (int fr = 70; fr <= 73; fr++) {
+            const std::vector<uint8_t> frame = cf06Frame(tr, fr, 12345678u);
+            std::vector<uint8_t> sy;
+            for (uint8_t b : frame) for (int k = 0; k < 8; k++) sy.push_back((b >> k) & 1);
+            for (int k = 0; k < 8; k++) sy.push_back((uint8_t)(k & 1));
+            double acc = 0;
+            for (uint8_t bit : sy) {
+                const double next = acc + fs / baud;
+                const size_t cnt = (size_t)std::llround(next) - (size_t)std::llround(acc);
+                acc = next;
+                emit(offHz + (bit ? devHz : -devHz), cnt, 1.0f);
+            }
+            // carrier-off gap (0.25 s > 0.15 s longGap threshold so DC & decoder reset between bursts)
+            emit(0.0, (size_t)(0.25 * fs), 0.0f);
+        }
+        for (size_t i = 0; i < iq.size(); i += 32768)
+            rx.feed(iq.data() + i, std::min<size_t>(32768, iq.size() - i));
+        SondeTelemetry tel;
+        rx.telemetry(tel, 0);
+        const SondeInfo* s = find(tel, "CF06-12345678");
+        CHECK(s != nullptr && s->framesOk >= 3 && s->frame == 73 && std::fabs(s->lat - tr.lat) < 1e-4,
+              "CF-06-AH carrier-off IQ: found=%d ok=%llu lastFrame=%d",
+              s != nullptr ? 1 : 0, s ? (unsigned long long)s->framesOk : 0ull, s ? s->frame : -1);
+    }
     printf(fails ? "FAILED %d\n" : "ok\n", fails);
     return fails ? 1 : 0;
 }

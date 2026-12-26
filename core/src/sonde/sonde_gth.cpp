@@ -107,7 +107,7 @@ class GthDecoder : public SondeBitDecoder {
 public:
     const char* type() const override { return "GTH"; }
     double symbolRate() const override { return 2400; }
-    bool midpointSlicer() const override { return true; }   // the short preamble does not settle the mean: slice between the extremes
+    bool midpointSlicer() const override { return false; }   // real GTH6 frames have long zero-byte runs and unmodulated idle-carrier gaps that collapse the 12-symbol extreme-midpoint slicer (#214)
     void reset() override { hdr_ = 0; run_ = false; bits_.clear(); }
     void push(const uint8_t* sym, size_t n, double, std::vector<SondeFix>& out) override {
         for (size_t i = 0; i < n; i++) {
