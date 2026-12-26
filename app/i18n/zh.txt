@@ -16734,3 +16734,7 @@ Leave blank to match any. A call that carries a key ID uses only the keys with t
 AMBE+2 plug-in. Encrypted calls are shown as ENC and decoded only with your own key.	AMBE+2 插件。加密通话显示为 ENC，只有使用您自己的密钥才能解码。
 AMBE+2 through the mbelib you installed. Encrypted calls are decoded only with your own key.	使用您安装的 mbelib 解码 AMBE+2。加密通话只有使用您自己的密钥才能解码。
 The sound carrier is outside the capture: choose a higher sample rate.	声音载波在采集范围之外：请选择更高的采样率。
+Record MDI (.af)	录制 MDI (.af)
+Open MDI (.af / .mdi)...	打开 MDI (.af / .mdi)...
+Stop the receiver before playing an MDI file.	播放 MDI 文件前请先停止接收机。
+Play a recorded DRM MDI file (ETSI TS 102 820/821 .af or .mdi) without a radio.	无需接收机即可播放录制的 DRM MDI 文件（ETSI TS 102 820/821 .af 或 .mdi）。

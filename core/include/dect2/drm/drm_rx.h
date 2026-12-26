@@ -8,6 +8,7 @@
 #pragma once
 #include "dect2/dab/dab_journaline.h"
 #include "drm_data.h"
+#include "drm_mdi.h"
 #include "drm_tel.h"
 #include "dect2/engine/mode_tuning.h"
 #include "dect2/common/ring.h"
@@ -41,6 +42,12 @@ public:
     void selectService(int shortId);
     // Tests and tools: every logical frame of every stream as it comes out of the channel decoder (part A then part B), called from feed()
     void setStreamCallback(std::function<void(int stream, const uint8_t* bytes, int len, int lenA, const DrmTelemetry& state)> cb);
+    // MDI (ETSI TS 102 820): receive decoded multiplex frames for recording/forwarding, or inject one frame for offline playback
+    void setMdiCallback(std::function<void(const drm::MdiFrame& frame)> cb);
+    bool feedMdi(const drm::MdiFrame& frame, bool advanceAudio = true);
+    void advanceMdiAudio(double seconds);
+    void releaseAudio();
+    uint64_t mdiSourceId() const;
 
     // The Journaline data service of the multiplex (SDC application information, packet mode, DAB domain user application 0x44a)
     JournalineDecoder& journaline();

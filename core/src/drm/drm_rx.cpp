@@ -76,6 +76,9 @@ struct DrmReceiver::Impl {
     DrmBackend be;
     std::function<void(const std::string&)> logCb;
     std::function<void(int, const uint8_t*, int, int, const DrmTelemetry&)> streamCb;
+    std::mutex mdiCbMu;
+    std::atomic<bool> hasMdiCb{false};
+    std::function<void(const MdiFrame&)> mdiCb;
     // Journaline data service (TS 102 979 clause 8.2): packet mode stream, DAB domain, user application 0x44a
     JournalineDecoder jl;
     DrmPacketDemux jlDemux;
@@ -1811,7 +1814,15 @@ struct DrmReceiver::Impl {
     }
 };
 
-DrmReceiver::DrmReceiver() : p_(std::make_unique<Impl>()) {}
+DrmReceiver::DrmReceiver() : p_(std::make_unique<Impl>()) {
+    // Install a single stable backend callback so setMdiCallback() never races with decodeMux().
+    p_->be.onMdiEnabled = &p_->hasMdiCb;
+    p_->be.onMdi = [this](const MdiFrame& mf) {
+        std::function<void(const MdiFrame&)> fn;
+        { std::lock_guard<std::mutex> lk(p_->mdiCbMu); fn = p_->mdiCb; }
+        if (fn) fn(mf);
+    };
+}
 DrmReceiver::~DrmReceiver() = default;
 
 void DrmReceiver::configure(double inputRateHz) { p_->configure(inputRateHz); }
@@ -1886,5 +1897,43 @@ bool DrmReceiver::takeSlide(int& shortId, DrmSlide& out) {
 }
 bool DrmReceiver::hasJournaline() const { return p_->jlStream.load() >= 0; }
 void DrmReceiver::setStreamCallback(std::function<void(int, const uint8_t*, int, int, const DrmTelemetry&)> cb) { p_->streamCb = std::move(cb); }
+void DrmReceiver::setMdiCallback(std::function<void(const drm::MdiFrame&)> cb) {
+    std::lock_guard<std::mutex> lk(p_->mdiCbMu);
+    p_->mdiCb = std::move(cb);
+    p_->hasMdiCb.store(p_->mdiCb != nullptr, std::memory_order_release);
+}
+bool DrmReceiver::feedMdi(const drm::MdiFrame& frame, bool advanceAudio) {
+    if (!p_->ready) p_->configure(48000.0);
+    const bool ok = p_->be.feedMdi(frame);
+    if (!ok) return false;
+    p_->phase = Impl::kTrack;
+    p_->frameSync = true;
+    p_->mode = p_->be.mode();
+    p_->sigma2 = 0;
+    p_->cpRho = 1.0;
+    const uint64_t step = (uint64_t)(p_->mode == kModeE ? p_->inRate * 0.1 : p_->inRate * 0.4);
+    p_->total += step;
+    p_->lastOkSamples = p_->total;
+    if (advanceAudio) {
+        p_->inCount += step;
+        p_->playAudio();
+    }
+    p_->publish();
+    return true;
+}
+void DrmReceiver::advanceMdiAudio(double seconds) {
+    if (!p_->ready || seconds <= 0) return;
+    const uint64_t step = (uint64_t)(p_->inRate * seconds);
+    p_->inCount += step;
+    p_->playAudio();
+    p_->publish();
+}
+void DrmReceiver::releaseAudio() {
+    if (p_->audioOut) {
+        p_->audioOut->flush();
+        p_->audioOut.reset();
+    }
+}
+uint64_t DrmReceiver::mdiSourceId() const { return p_->be.sourceId(); }
 
 } // namespace dect2

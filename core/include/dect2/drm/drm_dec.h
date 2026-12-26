@@ -8,6 +8,7 @@
 #include "drm_afs.h"
 #include "drm_defs.h"
 #include "drm_fec.h"
+#include "drm_mdi.h"
 #include "drm_msg.h"
 #include <deque>
 #include <functional>
@@ -49,11 +50,15 @@ public:
 
     void frame(const CellGrid& g);       // the next transmission frame, in order; its carriers must be those of layout() when that is not null, else any grid that holds the FAC cells
     void frameLost();                    // frames were missed: the sequence of frames is broken
+    bool feedMdi(const MdiFrame& f);     // inject one decoded MDI multiplex frame (FAC / SDC / SDCI / MSC streams)
+    uint64_t sourceId() const { return sourceId_; }
     int framePosition() const { return pos_; }       // position of the next frame in its super frame (0 first), -1 unknown
 
     std::function<void(const LogicalFrame&)> onLogical;
     std::function<void(const std::string&)> log;
     std::function<void(const FacInfo&)> onFac;
+    std::function<void(const MdiFrame&)> onMdi;
+    const std::atomic<bool>* onMdiEnabled = nullptr;
 
     // state
     bool facValid() const { return facValid_; }
@@ -64,7 +69,7 @@ public:
     const FacService* facService(int shortId) const { return facSeen_[shortId & 3] ? &facSvc_[shortId & 3] : nullptr; }
     int mscQamBits() const;              // 4 / 16 / 64 cell constellation as bits per cell, 0 unknown
     bool hierarchical() const { return hierarchical_; }
-    bool mscReady() const { return mscCode_ != nullptr; }
+    bool mscReady() const { return mscCode_ != nullptr || mdiActive_; }
     uint64_t facOk = 0, facBad = 0, sdcOk = 0, sdcBad = 0, mscOk = 0, mscBad = 0, sdcCombined = 0;
     uint64_t mscSkipped = 0;             // multiplex frames not decoded because their cells carry no signal (a fade): counted in mscBad too
     uint64_t facRejected = 0;            // FAC blocks that passed their CRC but disagreed with the frame sequence or the configuration once (not taken)
@@ -76,7 +81,19 @@ public:
     static constexpr double kFadeRel = 0.03, kFadeMaxWeight = 2.0;
 
 private:
-    struct MuxFrame { std::vector<cf32> z; std::vector<float> w; };
+    struct MuxFrame {
+        std::vector<cf32> z;
+        std::vector<float> w;
+        int mode = -1;
+        bool hasFac = false;
+        std::vector<uint8_t> fac;
+        bool hasSdc = false;
+        int sdcAfs = 0;
+        std::vector<uint8_t> sdc;
+        bool hasSdci = false;
+        int protA = 0, protB = 0, nStreams = 0;
+        int lenA[4] = {}, lenB[4] = {};
+    };
     void decodeFac(const CellGrid& g);
     void decodeSdc();
     void buildMscCode();
@@ -114,6 +131,23 @@ private:
     int depth_ = 1;
     std::vector<uint8_t> lf_;
     bool gap_ = true;
+    std::vector<uint8_t> facRaw_;
+    std::vector<uint8_t> sfFacRaw_[4];
+    std::vector<uint8_t> sdcRaw_;
+    int sdcRawAfs_ = 0;
+    bool sdcRawPending_ = false;
+    bool mdiActive_ = false;
+    bool dlfcValid_ = false;
+    uint32_t lastDlfc_ = 0;
+    uint64_t sourceId_ = 0;
+    struct RsciMeta {
+        bool hasFac = false;
+        std::vector<uint8_t> fac;
+        bool hasSdc = false;
+        int sdcAfs = 0;
+        std::vector<uint8_t> sdc;
+    };
+    std::deque<RsciMeta> rsciMetaQ_;
 };
 
 }} // namespace dect2::drm

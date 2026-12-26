@@ -11,7 +11,9 @@
 
 namespace dect2 { namespace drm {
 
-DrmBackend::DrmBackend() {}
+static std::atomic<uint64_t> gNextBackendId{1};
+
+DrmBackend::DrmBackend() : sourceId_(gNextBackendId.fetch_add(1, std::memory_order_relaxed)) {}
 
 void DrmBackend::dropData() {
     sfValid_ = false; mscFilled_ = 0; framesInSf_ = 0;
@@ -30,6 +32,10 @@ void DrmBackend::reset() {
     sdcCodeMode_ = -1; mscKey_ = -1;
     dropData();
     facConst.clear(); sdcConst.clear(); mscConst.clear();
+    facRaw_.clear(); sdcRaw_.clear(); sdcRawAfs_ = 0; sdcRawPending_ = false; mdiActive_ = false;
+    for (int i = 0; i < 4; i++) sfFacRaw_[i].clear();
+    rsciMetaQ_.clear();
+    dlfcValid_ = false; lastDlfc_ = 0;
 }
 
 void DrmBackend::setMode(int mode) {
@@ -95,6 +101,12 @@ void DrmBackend::decodeFac(const CellGrid& g) {
     }
     pendFacValid_ = false;
     facOk++;
+    {
+        const int nBits = facInfoBits(E);
+        facRaw_.assign((size_t)(nBits + 7) / 8, 0);
+        for (int i = 0; i < nBits; i++)
+            if (u[(size_t)i]) facRaw_[(size_t)i / 8] |= (uint8_t)(0x80 >> (i & 7));
+    }
     if (f.reconfig != 0) announced_ = 12;   // the FAC announces a reconfiguration (its reconfiguration index): the changed FAC that follows is taken at once
     // what the change touches: the multiplex (occupancy, interleaver, constellation) or only the SDC and the service list
     const bool mscChanged = changed && (f.occupancy != fac_.occupancy || f.interleaver != fac_.interleaver || f.mscMode != fac_.mscMode);
@@ -268,6 +280,9 @@ void DrmBackend::decodeSdc() {
         sdcParse(field.data(), F, sdc_);
     }
     afs_.feed(field.data(), F);
+    sdcRaw_ = field;
+    sdcRawAfs_ = afs;
+    sdcRawPending_ = true;
     if (first && log) {
         char b[200];
         snprintf(b, sizeof b, "DRM: SDC read: %d data entities", sdc_.entities);
@@ -311,10 +326,37 @@ void DrmBackend::decodeMux(int txPos) {
     int offA = 0, offB = 0;
     for (int i = 0; i < nStreams_; i++) offB += streamA_[i];
     mscOk++;
+    const bool cbActive = onMdi && (!onMdiEnabled || onMdiEnabled->load(std::memory_order_acquire));
+    const bool needMdi = cbActive || MdiRecorder::instance().active();
+    MdiFrame mf;
+    if (needMdi) {
+        // Use the metadata queued with the oldest frame in the interleaver window so FAC/SDC/SDCI align with the decoded MSC payload.
+        const MuxFrame& meta = hist_.front();
+        mf.mode = meta.mode >= 0 ? meta.mode : mode_;
+        mf.hasDlfc = true;
+        mf.dlfc = (uint32_t)muxIndex_;
+        if (meta.hasFac && !meta.fac.empty()) { mf.hasFac = true; mf.fac = meta.fac; }
+        if (meta.hasSdci && meta.nStreams > 0) {
+            mf.hasSdci = true;
+            mf.protA = meta.protA;
+            mf.protB = meta.protB;
+            mf.nStreams = std::min(4, meta.nStreams);
+            for (int k = 0; k < mf.nStreams; k++) { mf.lenA[k] = meta.lenA[k]; mf.lenB[k] = meta.lenB[k]; }
+        }
+        if (meta.hasSdc && !meta.sdc.empty()) {
+            mf.hasSdc = true;
+            mf.sdcAfsIndex = meta.sdcAfs;
+            mf.sdcData = meta.sdc;
+        }
+    }
     for (int i = 0; i < nStreams_; i++) {
         lf_.assign(by.begin() + offA, by.begin() + offA + streamA_[i]);
         lf_.insert(lf_.end(), by.begin() + offB, by.begin() + offB + streamB_[i]);
         offA += streamA_[i]; offB += streamB_[i];
+        if (needMdi && i < 4) {
+            mf.hasStream[i] = true;
+            mf.streams[i] = lf_;
+        }
         if (onLogical) {
             LogicalFrame f;
             f.stream = i; f.lenA = streamA_[i]; f.lenB = streamB_[i]; f.data = lf_.data(); f.index = muxIndex_; f.afterGap = gap_;
@@ -322,8 +364,220 @@ void DrmBackend::decodeMux(int txPos) {
             onLogical(f);
         }
     }
+    if (needMdi) {
+        // Only emit spec-compliant DMDI packets with all mandatory metadata (missing FAC/SDCI after a fade is left as a dlfc gap).
+        if (mf.mode >= 0 && mf.hasDlfc && mf.hasFac && mf.hasSdci) {
+            if (cbActive) onMdi(mf);
+            MdiRecorder::instance().offer(mf, sourceId_);
+        }
+    }
     muxIndex_++;
     gap_ = false;
+}
+
+bool DrmBackend::feedMdi(const MdiFrame& f) {
+    bool any = false;
+    bool hasStreamData = false;
+    for (int i = 0; i < 4; i++)
+        if (f.hasStream[i] && !f.streams[i].empty()) { hasStreamData = true; break; }
+
+    if (f.mode >= 0 && f.mode <= kModeE && f.mode != mode_) setMode(f.mode);
+
+    // Enforce dlfc continuity on stream-carrying frames (ignore duplicates / out-of-order; mark gaps).
+    uint32_t dlfcDelta = 1;
+    if (f.hasDlfc && hasStreamData) {
+        if (dlfcValid_) {
+            if (f.dlfc == lastDlfc_) return false;  // duplicate frame
+            dlfcDelta = f.dlfc - lastDlfc_;
+            if (dlfcDelta >= 0x80000000u) return false;  // out-of-order older frame
+            if (dlfcDelta > 1) gap_ = true;
+        }
+        lastDlfc_ = f.dlfc;
+        dlfcValid_ = true;
+    }
+
+    const bool E = mode_ == kModeE;
+    int position = -1;
+
+    // For RSCI packets (TS 102 349 §5.4), delay FAC/SDC metadata to align with the interleaver-delayed MSC payload.
+    bool useFac = f.hasFac;
+    const std::vector<uint8_t>* facBytes = &f.fac;
+    bool useSdc = f.hasSdc;
+    int useSdcAfs = f.sdcAfsIndex;
+    const std::vector<uint8_t>* sdcBytes = &f.sdcData;
+    RsciMeta rsciDelayed;
+    if (f.isRsci && hasStreamData) {
+        const size_t delay = (mode_ == kModeE) ? 5u : (facValid_ && fac_.interleaver == 0 ? 4u : 0u);
+        if (delay > 0) {
+            // Keep delay line aligned across dropped dlfc frames by inserting empty slots (or clearing on large jumps).
+            if (dlfcDelta > 16) {
+                rsciMetaQ_.clear();
+            } else if (dlfcDelta > 1) {
+                for (uint32_t k = 1; k < dlfcDelta; ++k) rsciMetaQ_.push_back(RsciMeta{});
+            }
+            RsciMeta cur;
+            cur.hasFac = f.hasFac; cur.fac = f.fac;
+            cur.hasSdc = f.hasSdc; cur.sdcAfs = f.sdcAfsIndex; cur.sdc = f.sdcData;
+            rsciMetaQ_.push_back(std::move(cur));
+            if (rsciMetaQ_.size() > delay) {
+                while (rsciMetaQ_.size() > delay) {
+                    rsciDelayed = std::move(rsciMetaQ_.front());
+                    rsciMetaQ_.pop_front();
+                }
+                useFac = rsciDelayed.hasFac; facBytes = &rsciDelayed.fac;
+                useSdc = rsciDelayed.hasSdc; useSdcAfs = rsciDelayed.sdcAfs; sdcBytes = &rsciDelayed.sdc;
+            } else {
+                // Keep initial FAC/SDC available for config while the delay line fills.
+                useFac = f.hasFac && !facValid_;
+                useSdc = f.hasSdc && !sdcSeen_;
+            }
+        } else {
+            rsciMetaQ_.clear();
+        }
+    }
+
+    if (useFac && mode_ >= 0) {
+        const int nBits = facInfoBits(E);
+        if ((int)facBytes->size() * 8 >= nBits) {
+            std::vector<uint8_t> bits((size_t)nBits);
+            for (int i = 0; i < nBits; i++)
+                bits[(size_t)i] = (uint8_t)(((*facBytes)[(size_t)i / 8] >> (7 - (i & 7))) & 1);
+            FacInfo fi;
+            if (facParse(bits.data(), E, fi) && occupancyValid(mode_, fi.occupancy)) {
+                facOk++;
+                fac_ = fi;
+                facValid_ = true;
+                facRaw_ = *facBytes;
+                occ_ = fi.occupancy;
+                for (int i = 0; i < fi.nSvc && i < 2; i++) {
+                    const int shortId = fi.svc[i].shortId & 3;
+                    if (facSeen_[shortId] && facSvc_[shortId].id != fi.svc[i].id) {
+                        sdc_.app[shortId] = {};
+                        for (int stream = 0; stream < 4; ++stream)
+                            for (auto& app : sdc_.packetApps[shortId * 4 + stream]) app = {};
+                    }
+                    facSvc_[shortId] = fi.svc[i];
+                    facSeen_[shortId] = true;
+                }
+                const int idn = fi.identity;
+                position = idn == 1 ? (E && !fi.toggle ? 2 : 1) : idn == 2 ? (E ? 3 : 2) : 0;
+                if (onFac) onFac(fi);
+                any = true;
+            }
+        }
+    }
+
+    if (f.hasSdci && f.nStreams > 0) {
+        const int ns = std::min(4, f.nStreams);
+        bool changedStreams[4]{};
+        bool reconfigured = false;
+        if (sdc_.mux.present) {
+            for (int stream = 0; stream < 4; ++stream) {
+                const bool wasOn = stream < sdc_.mux.nStreams;
+                const bool nowOn = stream < ns;
+                changedStreams[stream] = (wasOn != nowOn) ||
+                                         (nowOn && (sdc_.mux.stream[stream].lenA != f.lenA[stream] ||
+                                                    sdc_.mux.stream[stream].lenB != f.lenB[stream]));
+                reconfigured |= changedStreams[stream];
+            }
+            if (sdc_.mux.protA != f.protA || sdc_.mux.protB != f.protB) reconfigured = true;
+        }
+        if (!sdc_.mux.present || reconfigured) {
+            if (reconfigured) {
+                for (int shortId = 0; shortId < 4; ++shortId) {
+                    if (changedStreams[sdc_.app[shortId].streamId]) sdc_.app[shortId] = {};
+                    for (int stream = 0; stream < 4; ++stream)
+                        if (changedStreams[stream])
+                            for (auto& app : sdc_.packetApps[shortId * 4 + stream]) app = {};
+                }
+            }
+            sdc_.mux.present = true;
+            sdc_.mux.protA = f.protA;
+            sdc_.mux.protB = f.protB;
+            sdc_.mux.nStreams = ns;
+            for (int i = 0; i < 4; i++) {
+                sdc_.mux.stream[i].lenA = i < ns ? f.lenA[i] : 0;
+                sdc_.mux.stream[i].lenB = i < ns ? f.lenB[i] : 0;
+            }
+        }
+        nStreams_ = ns;
+        for (int i = 0; i < 4; i++) {
+            streamA_[i] = i < ns ? f.lenA[i] : 0;
+            streamB_[i] = i < ns ? f.lenB[i] : 0;
+        }
+        any = true;
+    }
+
+    if (useSdc && !sdcBytes->empty()) {
+        sdcOk++;
+        sdcSeen_ = true;
+        sdc_.afsIndex = useSdcAfs & 0x0F;
+        const SdcMux previousMux = sdc_.mux;
+        sdcParse(sdcBytes->data(), (int)sdcBytes->size(), sdc_);
+        bool changedStreams[4]{};
+        bool reconfigured = false;
+        if (previousMux.present && sdc_.mux.present) {
+            for (int stream = 0; stream < 4; ++stream) {
+                const auto& before = previousMux.stream[stream];
+                const auto& after = sdc_.mux.stream[stream];
+                changedStreams[stream] = (stream < previousMux.nStreams) != (stream < sdc_.mux.nStreams) ||
+                                         before.lenA != after.lenA || before.lenB != after.lenB;
+                reconfigured |= changedStreams[stream];
+            }
+        }
+        if (reconfigured) {
+            for (int shortId = 0; shortId < 4; ++shortId) {
+                if (changedStreams[sdc_.app[shortId].streamId]) sdc_.app[shortId] = {};
+                for (int stream = 0; stream < 4; ++stream)
+                    if (changedStreams[stream])
+                        for (auto& app : sdc_.packetApps[shortId * 4 + stream]) app = {};
+            }
+            sdcParse(sdcBytes->data(), (int)sdcBytes->size(), sdc_);
+        }
+        afs_.feed(sdcBytes->data(), (int)sdcBytes->size());
+        sdcRaw_ = *sdcBytes;
+        sdcRawAfs_ = useSdcAfs & 0x0F;
+        if (sdc_.mux.present) {
+            nStreams_ = std::min(4, sdc_.mux.nStreams);
+            for (int i = 0; i < 4; i++) {
+                streamA_[i] = sdc_.mux.stream[i].lenA;
+                streamB_[i] = sdc_.mux.stream[i].lenB;
+            }
+        }
+        any = true;
+    }
+
+    if (hasStreamData) {
+        mdiActive_ = true;
+        if (mode_ < 0) mode_ = kModeB;
+        const int nFrames = modeParams(mode_).frames;
+        if (position < 0) position = (int)(muxIndex_ % (uint64_t)nFrames);
+        mscOk++;
+        for (int i = 0; i < 4; i++) {
+            if (!f.hasStream[i] || f.streams[i].empty()) continue;
+            int lenA = 0;
+            if (sdc_.mux.present && i < sdc_.mux.nStreams) lenA = sdc_.mux.stream[i].lenA;
+            else if (f.hasSdci && i < f.nStreams) lenA = f.lenA[i];
+            const int totalLen = (int)f.streams[i].size();
+            if (lenA < 0 || lenA > totalLen) lenA = 0;
+            const int lenB = totalLen - lenA;
+            if (onLogical) {
+                LogicalFrame lf;
+                lf.stream = i;
+                lf.lenA = lenA;
+                lf.lenB = lenB;
+                lf.data = f.streams[i].data();
+                lf.index = muxIndex_;
+                lf.afterGap = gap_;
+                lf.position = position;
+                onLogical(lf);
+            }
+        }
+        muxIndex_++;
+        gap_ = false;
+        any = true;
+    }
+    return any;
 }
 
 void DrmBackend::frame(const CellGrid& g) {
@@ -356,6 +610,7 @@ void DrmBackend::frame(const CellGrid& g) {
     const Layout& L = *layout_;
     const int q = position;
     if (q == 0) {
+        for (int i = 0; i < 4; i++) sfFacRaw_[i].clear();
         sfZ_.assign((size_t)L.nSfa, cf32(0, 0)); sfW_.assign((size_t)L.nSfa, 0.f);
         sdcZ_.assign((size_t)L.nSdc, cf32(0, 0)); sdcW_.assign((size_t)L.nSdc, 0.f);
         mscFilled_ = 0; framesInSf_ = 0; muxDone_ = 0; sfValid_ = true;
@@ -366,6 +621,9 @@ void DrmBackend::frame(const CellGrid& g) {
         }
         // the SDC is all in the first frame: read it now, so that the multiplex frames can be decoded as their cells come in
         decodeSdc();
+    }
+    if (q < 4 && facOk != okBefore && !facRaw_.empty()) {
+        sfFacRaw_[q] = facRaw_;
     }
     if (!sfValid_ || q != framesInSf_) { sfValid_ = false; return; }
     // MSC cells of this frame: those in symbols q * ns .. (q + 1) * ns - 1
@@ -388,6 +646,21 @@ void DrmBackend::frame(const CellGrid& g) {
             MuxFrame m;
             m.z.assign(sfZ_.begin() + (ptrdiff_t)f * L.nMux, sfZ_.begin() + (ptrdiff_t)(f + 1) * L.nMux);
             m.w.assign(sfW_.begin() + (ptrdiff_t)f * L.nMux, sfW_.begin() + (ptrdiff_t)(f + 1) * L.nMux);
+            m.mode = mode_;
+            if (f >= 0 && f < 4 && !sfFacRaw_[f].empty()) { m.hasFac = true; m.fac = sfFacRaw_[f]; }
+            if (sdc_.mux.present) {
+                m.hasSdci = true;
+                m.protA = sdc_.mux.protA;
+                m.protB = sdc_.mux.protB;
+                m.nStreams = std::min(4, sdc_.mux.nStreams);
+                for (int k = 0; k < m.nStreams; k++) { m.lenA[k] = streamA_[k]; m.lenB[k] = streamB_[k]; }
+            }
+            if (f == 0 && sdcRawPending_ && !sdcRaw_.empty()) {
+                m.hasSdc = true;
+                m.sdcAfs = sdcRawAfs_;
+                m.sdc = sdcRaw_;
+                sdcRawPending_ = false;
+            }
             hist_.push_back(std::move(m));
             while ((int)hist_.size() > depth_) hist_.pop_front();
             decodeMux(f);

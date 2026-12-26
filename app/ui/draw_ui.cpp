@@ -28,6 +28,7 @@
 #endif
 #include "../main_internal.h"
 #include "dect2/codec/codec_guard.h"
+#include "dect2/drm/drm_mdi.h"
 #include "input_map.h"
 #include "../ext/extension.h"
 #include "../memory/mode_bookmark.h"
@@ -46,6 +47,7 @@ static void tickReceiver(App& a) {
     modeSettingsFrame(a);
     sondePredict40FeedFollow();   // in every mode: the radiosonde network feed drops at once when Offline or its switch goes off
     horusListenLeave(a);
+    if (a.engine.running() && dect2::drm::MdiPlayer::instance().active()) dect2::drm::MdiPlayer::instance().stop();
     syncAdsbReference(a);
     wideSync(a);
     a.engine.monitor().setMasterVolume(a.volume);
