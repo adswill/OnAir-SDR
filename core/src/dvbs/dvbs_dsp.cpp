@@ -558,10 +558,10 @@ DECT2_SIMD_MEMBER_BODY void SymbolTimer::processBody(SplitBuf& in, std::vector<c
 
 #if defined(DVBS_AVX2_DOT)
 // Keep the timing filter and feedback rounding: fusing these operations can prevent VL-SNR acquisition.
-__attribute__((target("avx2,no-fma"))) void SymbolTimer::processAvx2(SplitBuf& in, std::vector<cf32>& out) {
+DVBS_AVX2_NOFMA_ATTR void SymbolTimer::processAvx2(SplitBuf& in, std::vector<cf32>& out) {
     processBody(in, out, dot4Avx2, dot2NoFmaAvx2);
 }
-__attribute__((target(DVBS_AVX512_NOFMA))) void SymbolTimer::processAvx512(SplitBuf& in, std::vector<cf32>& out) {
+DVBS_AVX512_NOFMA_ATTR void SymbolTimer::processAvx512(SplitBuf& in, std::vector<cf32>& out) {
     processBody(in, out, dot4Avx512, dot2NoFmaAvx512);
 }
 __attribute__((target("avx512f,avx512vl,fma"))) void SymbolTimer::processAvx512Fma(SplitBuf& in, std::vector<cf32>& out) {

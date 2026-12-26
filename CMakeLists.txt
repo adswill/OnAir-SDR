@@ -472,6 +472,8 @@ if(NOT MSVC)
 endif()
 set_source_files_properties(core/src/fygeo/fygeo_proto.cpp PROPERTIES COMPILE_DEFINITIONS "OPJ_STATIC")   # openjpeg.h without dllimport on Windows
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  # Keep the DVB-S/S2 timing filter and feedback rounding unfused for VL-SNR acquisition even under global -mfma / -ffp-contract=fast (#1060)
+  set_source_files_properties(core/src/dvbs/dvbs_dsp.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   # RxTelemetry's copy, move and destroy only (about 200 result structs): at -O3 this one file took 134 s, the slowest of the build; the copies
   # are member by member at any level, and they run a few times a second
   set_source_files_properties(core/src/t2/rx_telemetry.cpp PROPERTIES COMPILE_OPTIONS "-O1" SKIP_PRECOMPILE_HEADERS ON)
