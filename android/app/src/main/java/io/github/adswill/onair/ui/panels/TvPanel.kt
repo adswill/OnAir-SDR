@@ -154,7 +154,8 @@ object TvPanel : ModePanel {
                     modifier = Modifier.fillMaxSize(),
                 )
                 st.subtitleBitmap?.let { bmp ->
-                    Image(bmp.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    // The DVB display grid (often 720 x 576 even for HD) spans the entire video surface.
+                    Image(bmp.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
                 }
                 if (pb.shown == 0L) Text(pb.state.ifBlank { " " }, color = Color(0xFFBBBBBB), fontSize = 13.sp, modifier = Modifier.padding(12.dp))
             }

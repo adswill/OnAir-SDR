@@ -2,11 +2,11 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // TV picture and sound on the phone (docs/ANDROID-4.0.md): the transport stream of the TV modes, cut down to the packets of the service
-// the user picked, for the app's own demultiplexer (tv/TsDemux.kt) and the phone's decoders (MediaCodec). Nothing is decoded here and
-// no codec is in this library: the elementary streams go to the decoders Android itself provides.
+// the user picked, for the app's own demultiplexer (tv/TsDemux.kt) and the phone's decoders (MediaCodec). DVB subtitles are decoded here
+// alongside the service list, including for files played without a running receiver.
 //
 // THREADING: unlike the other bridge calls these may run on the app's TV thread. They touch only the packet ring below (its own lock)
-// and the engine's packet tap and service snapshot, which the engine guards itself (tsMu_).
+// and the file demultiplexer (gFile.mu) or the engine's packet tap and service snapshot (tsMu_).
 #include <jni.h>
 #include <algorithm>
 #include <chrono>
@@ -28,6 +28,7 @@
 #include "dect2/tv/dvbsub.h"
 #include "dect2/tv/playback.h"
 #include "dect2/tv/ts.h"
+#include "tv_file_demux.h"
 #include "jni_radio.h"
 
 using namespace dect2;
@@ -108,7 +109,7 @@ struct TvFile {
     std::mutex mu;                       // guards everything below except the feeder's own state
     std::unique_ptr<TsFileSource> src;
     PlaybackFeeder feeder;
-    TsDemux demux;
+    onair::TvFileDemux demux;
     TsSnapshot snap;
     std::chrono::steady_clock::time_point snapAt{};
     bool on = false;
@@ -119,7 +120,7 @@ void fileSink(const uint8_t* p, size_t n) {
     {
         std::lock_guard<std::mutex> lk(gFile.mu);
         if (!gFile.on) return;
-        for (size_t i = 0; i < n; i++) gFile.demux.feed(p + i * kPkt);
+        for (size_t i = 0; i < n; i++) gFile.demux.feedTs(p + i * kPkt);
         bool have = false;
         for (const TsService& sv : gFile.snap.services) if (sv.havePmt) have = true;
         const auto now = std::chrono::steady_clock::now();
@@ -374,6 +375,13 @@ TFN(jint, nativeAnalogFrame)(JNIEnv* e, jobject, jint which, jdoubleArray meta, 
 
 // Select a DVB subtitling stream on the core decoder (pid -1 disables decoding).
 TFN(void, nativeTvSubSelect)(JNIEnv*, jobject, jint pid, jint compPage, jint ancPage) {
+    {
+        std::lock_guard<std::mutex> lk(gFile.mu);
+        if (gFile.on) {
+            gFile.demux.subtitles.setStream(pid, compPage, ancPage);
+            return;
+        }
+    }
     if (Engine* eng = onair::bridgeEngine()) eng->dvbSubtitles().setStream((int)pid, (int)compPage, (int)ancPage);
 }
 
@@ -381,8 +389,7 @@ TFN(void, nativeTvSubSelect)(JNIEnv*, jobject, jint pid, jint compPage, jint anc
 // Returns 0 when nothing should be shown (meta reset), 1 when the currently displayed seq is unchanged, -(bytes needed) when out is too small,
 // or bytes copied (premultiplied RGBA matching Android ARGB_8888) when a new display set was rendered.
 TFN(jint, nativeTvSubFrame)(JNIEnv* e, jobject, jdouble clockSec, jdoubleArray meta, jbyteArray out) {
-    Engine* eng = onair::bridgeEngine();
-    if (!eng || !meta || !out || e->GetArrayLength(meta) < 3) return 0;
+    if (!meta || !out || e->GetArrayLength(meta) < 3) return 0;
     if (clockSec < 0.0) {
         jdouble clr[3] = {0, 0, 0};
         e->SetDoubleArrayRegion(meta, 0, 3, clr);
@@ -391,7 +398,9 @@ TFN(jint, nativeTvSubFrame)(JNIEnv* e, jobject, jdouble clockSec, jdoubleArray m
     jdouble m[3] = {0, 0, 0};
     e->GetDoubleArrayRegion(meta, 0, 1, m);
     const uint64_t lastSeq = m[0] > 0 ? (uint64_t)m[0] : 0;
-    std::shared_ptr<const DvbSubDisplay> d = eng->dvbSubtitles().displayAt((double)clockSec);
+    std::shared_ptr<const DvbSubDisplay> d;
+    if (fileOn()) d = gFile.demux.subtitles.displayAt(clockSec);
+    else if (Engine* eng = onair::bridgeEngine()) d = eng->dvbSubtitles().displayAt(clockSec);
     if (!d || d->regions.empty() || d->dispW <= 0 || d->dispH <= 0) {
         jdouble clr[3] = {0, 0, 0};
         e->SetDoubleArrayRegion(meta, 0, 3, clr);

@@ -28,7 +28,7 @@ class TvService(
 ) {
     val video: TvStream? get() = streams.firstOrNull { it.isVideo }
     val audio: List<TvStream> get() = streams.filter { it.isAudio }
-    /** DVB subtitle and teletext streams of the PMT (listed even though the phone cannot show them yet). */
+    /** DVB subtitle and teletext streams of the PMT (only DVB bitmap subtitles can be displayed). */
     val subtitles: List<TvStream> get() = streams.filter { it.kind == "subtitles" || it.kind == "teletext" }
     /** Every subtitle language the PMT offers, one track each (see [subtitleTracks]). */
     val subtitleTracks: List<SubtitleTrack> get() = subtitleTracksOf(this)

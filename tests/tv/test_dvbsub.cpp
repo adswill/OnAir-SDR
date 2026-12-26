@@ -4,6 +4,7 @@
 // DVB subtitles (EN 300 743): a page / region / CLUT / object set built here with 2-, 4- and 8-bit run-length strings is decoded, and the
 // rendered bitmap pixels, the region positions and the PTS timing are checked. No real broadcast recording is used (none is available).
 #include "dect2/tv/dvbsub.h"
+#include "../../android/native/src/tv_file_demux.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -46,7 +47,8 @@ static Bytes pes(const Bytes& segs, uint64_t pts) {
     p[4] = (uint8_t)(l >> 8); p[5] = (uint8_t)l;
     return p;
 }
-static void feedTsPackets(DvbSubDecoder& d, const Bytes& pes, int pid, int& cc) {
+template<class Sink>
+static void feedTsPackets(Sink& d, const Bytes& pes, int pid, int& cc) {
     size_t pos = 0;
     while (pos < pes.size()) {
         uint8_t pkt[188];
@@ -153,6 +155,25 @@ int main() {
     cat(set1, seg(0x13, 2, objectData(7, top, bot)));
     cat(set1, seg(0x10, 9, pageComp(5, 3, 2, {})));                      // another page's composition: must be ignored
     cat(set1, seg(0x80, 1, {}));
+    // Android TS files (#1083) do not pass through the live engine.
+    {
+        onair::TvFileDemux file;
+        int counter = 0;
+        const Bytes packet = pes(set1, 900000);
+        feedTsPackets(file, packet, 845, counter);
+        CHECK(!file.subtitles.displayAt(10), "file subtitles initially off");
+        file.subtitles.setStream(845, 1, 2);
+        feedTsPackets(file, packet, 845, counter);
+        const auto page = file.subtitles.displayAt(10);
+        CHECK(page && page->regions.size() == 1 && page->dispW == 1280, "file subtitle at video PTS");
+        file.subtitles.setStream(846, 1, 2);
+        feedTsPackets(file, packet, 845, counter);
+        CHECK(!file.subtitles.displayAt(10), "no old page after switching PID");
+        feedTsPackets(file, packet, 846, counter);
+        CHECK(file.subtitles.displayAt(10), "new subtitle PID");
+        file.reset();
+        CHECK(file.subtitles.pid() == -1 && !file.subtitles.displayAt(10), "close or PLP switch clears subtitles");
+    }
     int cc = 0;
     feedTsPackets(d, pes(set1, 900000), 0x200, cc);      // PTS 10.0 s
     CHECK(d.displays() == 1, "one display set decoded (got %llu)", (unsigned long long)d.displays());

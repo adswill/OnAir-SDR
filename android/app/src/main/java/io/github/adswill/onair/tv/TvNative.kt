@@ -7,11 +7,11 @@ import io.github.adswill.onair.OnAirNative
 
 /**
  * The TV part of libonair.so (native/src/jni_tv.cpp; tools/check_jni.py compares the two): the transport stream of the TV modes cut
- * down to the packets of one service, and the service list of the core's demultiplexer. No decoding happens in the library.
+ * down to the packets of one service, and the service list of the core's demultiplexer. The native DVB decoder supplies the subtitle overlay.
  *
  * THREADING: an exception to the "receiver thread only" rule (docs/ARCHITECTURE.md): these touch only the packet ring of jni_tv.cpp,
- * which has its own lock, and the engine's packet tap and service snapshot, which the engine guards itself. [TvPlayer]'s thread calls
- * them; nothing else in the app does.
+ * which has its own lock, the separately locked file demultiplexer and the engine's packet tap and service snapshot.
+ * [TvPlayer] reads the packets and [TvController] polls the service list and subtitles.
  */
 object TvNative {
     val loaded: Boolean get() = OnAirNative.loaded
