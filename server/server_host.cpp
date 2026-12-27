@@ -9,6 +9,7 @@
 #include "dect2/engine/widespan.h"
 #include "dect2/audio/audio_monitor.h"
 #include "dect2/audio/hf_demod.h"
+#include "dect2/dab/dab_remote.h"
 #include "dect2/codec/codec_paths.h"
 #include "dect2/codec/codec_registry.h"
 #include "dect2/tetra/tetra_traffic.h"
@@ -81,6 +82,9 @@ ServerHost::ServerHost(ConfigFile& cfg) : cfg_(cfg) {
     e_.tetradmo().setVoiceSink(&tetraVoice_);
     e_.fm().setAudioTap([this](const float* l, const float* r, size_t n) { if (fmTap_.load(std::memory_order_relaxed)) audioIn(l, r, n, false); });
     e_.monitor().setSink([this](const float* s, int frames) { audioIn(s, nullptr, (size_t)frames, true); });
+    // DAB / DAB+: the station chosen over the API (/api/v1/x/dab) is decoded here and heard by the listeners, not on this machine
+    e_.dabAudio().setSilent(true);
+    e_.dabAudio().setPcmTap([this](const float* s, int frames) { if (dabTap_.load(std::memory_order_relaxed)) audioIn(s, nullptr, (size_t)frames, true); });
     buildModes();
 }
 
@@ -353,6 +357,7 @@ bool ServerHost::startLocked(std::string& err) {
     e_.setBandwidthAuto(false);
     e_.setSpectrumEnabled(true);
     fmTap_ = m.family == 7;
+    dabTap_ = m.family == kDabFamily;
     {
         const ModeTuning* mt = modeTuning(m.family);
         const std::string id = mt && mt->id ? mt->id : "";
@@ -398,7 +403,7 @@ void ServerHost::applyMonitor() {
     bool any;
     { std::lock_guard<std::mutex> lk(aMu_); any = !listeners_.empty(); }
     MonitorConfig c;
-    c.on = any && modes_[(size_t)modeIdx_].family != 7 && !voiceTap_.load();   // FM broadcast and the digital voice modes have their own audio (the taps); every other mode is heard through the monitor
+    c.on = any && modes_[(size_t)modeIdx_].family != 7 && modes_[(size_t)modeIdx_].family != kDabFamily && !voiceTap_.load();   // FM broadcast, DAB and the digital voice modes have their own audio (the taps); every other mode is heard through the monitor
     c.demod = effectiveDemod();
     c.yield = false;
     c.net = false;
@@ -509,6 +514,7 @@ bool ServerHost::setModeImpl(int family, const std::string& sub, std::string& er
 bool ServerHost::setFrequencyHz(double hz, std::string& err) {
     std::lock_guard<std::mutex> lk(mu_);
     if (!(hz > 0)) { err = "the frequency must be above zero"; return false; }
+    if (hz != freqHz_ && modes_[(size_t)modeIdx_].family == kDabFamily) e_.dabSelect(-1);   // another ensemble: its sub-channels are other stations
     freqHz_ = hz;
     applyMonitor();
     saveState();
@@ -848,7 +854,7 @@ std::string ServerHost::optionValuesJson() {
 }
 
 std::string ServerHost::audioSource() const {
-    return fmTap_.load() ? "fm" : voiceTap_.load() ? "voice" : "monitor";
+    return fmTap_.load() ? "fm" : dabTap_.load() ? "dab" : voiceTap_.load() ? "voice" : "monitor";
 }
 
 // ---------------------------------------------------------------- audio for the browser
@@ -1009,6 +1015,19 @@ int ServerHost::handleExtra(const std::string& method, const std::string& path, 
         applyMonitor();
         saveState();
         json = "{\"ok\":true}";
+        return 200;
+    }
+    if (path == "/api/v1/x/dab") {   // DAB / DAB+: GET the stations of the ensemble and the one that plays; POST {"sub":n} plays sub-channel n (-1: none)
+        std::lock_guard<std::mutex> lk(mu_);
+        const bool dab = modes_[(size_t)modeIdx_].family == kDabFamily;
+        if (method == "POST") {
+            auto it = body.find("sub");
+            const double v = it != body.end() && it->second.kind == JsonVal::Num ? it->second.num : -100;
+            if (!(v >= -1 && v <= 63) || v != std::floor(v)) { json = "give sub: a sub-channel from 0 to 63, or -1 for none"; return 400; }
+            if (!dab) { json = "the server is not in the DAB mode"; return 400; }
+            e_.dabSelect((int)v);
+        }
+        json = dab ? dabStationsJson(e_.dabEnsemble(), e_.dabSelected()) : dabStationsJson(DabEnsemble(), -1);
         return 200;
     }
     if (path == "/api/v1/x/autostart" && method == "POST") {

@@ -8,6 +8,7 @@
 #include "ws_client.h"
 #include "dect2/audio/audioout.h"
 #include "dect2/common/thread_name.h"
+#include "dect2/dab/dab_remote.h"
 #include "dect2/net/api_policy.h"
 #include "dect2/net/net_proto.h"
 #include <algorithm>
@@ -126,6 +127,7 @@ bool splitAddress(const std::string& text, std::string& host, int& port) {
 namespace {
 
 constexpr int kConnectMs = 4000, kCmdMs = 4000;
+const char kDabPath[] = "/api/v1/x/dab";
 
 std::mutex gTokMu;
 std::map<std::string, std::string> gTokens;
@@ -244,7 +246,7 @@ std::string OnAirClient::lastError() const { std::lock_guard<std::mutex> lk(stMu
 void OnAirClient::setError(const std::string& e) { std::lock_guard<std::mutex> lk(stMu_); err_ = e; }
 
 void OnAirClient::queue(const std::string& path, const std::string& body) {
-    int order = path == "/api/v1/mode" ? 0 : path == "/api/v1/frequency" ? 1 : path == "/api/v1/samplerate" ? 2 : path == "/api/v1/gain" ? 3 : 4;
+    int order = path == "/api/v1/mode" ? 0 : path == "/api/v1/frequency" ? 1 : path == "/api/v1/samplerate" ? 2 : path == "/api/v1/gain" ? 3 : path == kDabPath ? 6 : 4;
     { std::lock_guard<std::mutex> lk(cmdMu_); pending_[order] = {path, body}; }
     cmdCv_.notify_all();
 }
@@ -297,6 +299,16 @@ void OnAirClient::setRadio(const std::string& key, const std::string& value) {
         radioFresh_ = false;
     }
     cmdCv_.notify_all();
+}
+DabEnsemble OnAirClient::dabEnsemble() const { std::lock_guard<std::mutex> lk(dabMu_); return dab_; }
+int OnAirClient::dabSelected() const { std::lock_guard<std::mutex> lk(dabMu_); return dabSel_; }
+void OnAirClient::setDabStation(int sub) {
+    {
+        std::lock_guard<std::mutex> lk(dabMu_);
+        if (sub == dabSel_) return;   // what the server plays, or what is on its way to it
+        dabSel_ = sub; dabPending_ = true;
+    }
+    queue(kDabPath, "{\"sub\":" + std::to_string(sub) + "}");   // after the mode and the frequency: the station is one of that ensemble
 }
 void OnAirClient::setAudio(bool on, float volume) {
     audioOn_ = on;
@@ -380,6 +392,7 @@ void OnAirClient::cmdLoop() {
     auto nextStatus = std::chrono::steady_clock::now();
     auto nextJobs = nextStatus;
     double haveRadio = -1;   // the radioSeq whose settings are here
+    bool dabKnown = true;    // false: the server has no /api/v1/x/dab (older than 5.8), not asked again
     while (!quit_) {
         std::map<int, std::pair<std::string, std::string>> todo;
         std::map<std::string, std::string> radioTodo;
@@ -408,6 +421,21 @@ void OnAirClient::cmdLoop() {
                 else if (code != 200) jobMsg_ = code == 404 && errorOf(body) == "no such endpoint" ? "this server has no scheduled jobs (it is older than 5.4)" : statusText(code, body);
                 else if (kv.second.first.size() > 7 && kv.second.first.compare(kv.second.first.size() - 7, 7, "/result") == 0) jobResult_ = body;
                 continue;
+            }
+            if (kv.first == 6) {   // the DAB station: the answer is the ensemble with what the server plays now
+                if (ok && code == 200) {
+                    DabEnsemble e;
+                    int sel = -1;
+                    std::lock_guard<std::mutex> lk(cmdMu_);   // a newer choice may be waiting already
+                    std::lock_guard<std::mutex> ld(dabMu_);
+                    if (pending_.count(6) == 0) {
+                        dabPending_ = false;
+                        if (dabStationsParse(body, e, sel)) { dab_ = std::move(e); dabSel_ = sel; }
+                    }
+                } else {
+                    { std::lock_guard<std::mutex> ld(dabMu_); dabPending_ = false; dabSel_ = -1; }
+                    if (ok && code == 404 && errorOf(body) == "no such endpoint") { setError("this server cannot play a DAB station: it is older than 5.8, update it"); continue; }
+                }
             }
             if (!ok) setError(err);
             else if (code != 200) setError(statusText(code, body));
@@ -439,6 +467,23 @@ void OnAirClient::cmdLoop() {
                         haveRadio = st.radioSeq;
                     }
                 }
+            }
+            {   // the stations of a DAB ensemble, while the server is in that mode
+                const bool dabMode = status().valid && status().family == onairc::kDabFamily;
+                DabEnsemble e;
+                int sel = -1;
+                bool have = false;
+                if (dabMode && dabKnown) {
+                    if (http(host_, port_, token_, "GET", kDabPath, "", kCmdMs, code, body, err)) {
+                        if (code == 404) dabKnown = false;
+                        else have = code == 200 && dabStationsParse(body, e, sel);
+                    }
+                }
+                std::lock_guard<std::mutex> lk(cmdMu_);
+                std::lock_guard<std::mutex> ld(dabMu_);
+                if (!dabMode) { dab_ = DabEnsemble(); if (!dabPending_) dabSel_ = -1; }
+                else if (have && !dabPending_ && pending_.count(6) == 0) { dab_ = std::move(e); dabSel_ = sel; }
+                else if (have) dab_ = std::move(e);
             }
             // the level at the server's ADC: the spectrum frames of the stream carry none, the JSON spectrum does (its fewest bins are asked for)
             float rms = 0, peak = 0, clip = 0;

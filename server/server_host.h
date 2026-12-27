@@ -76,7 +76,7 @@ public:
     bool setOption(const std::string& name, double value, std::string& err);
     std::string optionValuesJson();
     int telemetryStandard() const;           // RxTelemetry::standard of the chosen mode (-1: a TV / broadcast family)
-    // What the browser hears: "fm" (the FM receiver's stereo), "voice" (a digital voice mode's decoded speech), "monitor" (the Listen demodulator)
+    // What the browser hears: "fm" (the FM receiver's stereo), "dab" (the chosen DAB / DAB+ station), "voice" (a digital voice mode's decoded speech), "monitor" (the Listen demodulator)
     std::string audioSource() const;
     int audioOpen(int rateHz) override;
     bool audioRead(int id, std::string& pcm) override;
@@ -153,6 +153,8 @@ private:
     int nextListener_ = 1;
     std::atomic<bool> fmTap_{false};
     std::atomic<bool> voiceTap_{false};     // a digital voice mode: its decoded speech goes to the browser instead of the monitor
+    std::atomic<bool> dabTap_{false};       // DAB / DAB+: the chosen station's sound goes to the listeners (/api/v1/x/dab)
+    static constexpr int kDabFamily = 4;    // the engine standard of DAB / DAB+
     // 8 kHz (or any rate) mono speech -> 48 kHz for audioIn, by linear interpolation. One state per caller: the engine thread's voice modes and
     // TETRA's decoder thread (whose last capture can still be decoded while the next mode already speaks).
     struct Upsampler {

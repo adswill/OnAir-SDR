@@ -259,6 +259,20 @@ void Engine::stop() {
 #endif
 }
 
+// DAB / DAB+: with an OnAir server as the radio no samples reach rxD_, so the stations and the playing one are the server's
+DabEnsemble Engine::dabEnsemble() const {
+    if (const auto rc = remote()) return rc->dabEnsemble();
+    return rxD_.ensemble();
+}
+void Engine::dabSelect(int subId) {
+    if (const auto rc = remote()) { rc->setDabStation(subId); return; }
+    rxD_.select(subId);
+}
+int Engine::dabSelected() const {
+    if (const auto rc = remote()) return rc->dabSelected();
+    return rxD_.selected();
+}
+
 bool Engine::syntheticSource() const {
     std::lock_guard<std::mutex> lk(tuneMu_);
     return lastDev_.kind == DeviceInfo::Synthetic;

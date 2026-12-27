@@ -551,10 +551,11 @@ public:
     void setNotches(const std::vector<Notch>& v) { notches_.set(v); }
     std::vector<Notch> notches() const { return notches_.get(); }
     // DAB / DAB+: the ensemble found on the channel, and the station to play (a sub-channel id, -1 = none)
-    DabEnsemble dabEnsemble() const { return rxD_.ensemble(); }
+    // With an OnAir server as the radio the ensemble, the choice of a station and what plays are the server's (onair_client.h, /api/v1/x/dab)
+    DabEnsemble dabEnsemble() const;
     DabFicAnalysis dabFic() const { return rxD_.ficAnalysis(); }
-    void dabSelect(int subId) { rxD_.select(subId); }
-    int dabSelected() const { return rxD_.selected(); }
+    void dabSelect(int subId);
+    int dabSelected() const;
     void dabSelectJournaline(int sub, int packetAddress, int ext) { rxD_.selectJournaline(sub, packetAddress, ext); }
     dect2::JournalineDecoder& dabJournaline() { return rxD_.journaline(); }
     void dabSelectSpi(int sub, int packetAddress) { rxD_.selectSpi(sub, packetAddress); }   // the programme guide (SPI): the sub-channel to collect it from (-1 off, address -2: the PAD)
