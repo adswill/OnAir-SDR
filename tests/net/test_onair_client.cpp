@@ -4,6 +4,7 @@
 // OnAir SDR as a client of onair-server (dect2/net/onair_client.h): the pure parts, then the client against the real remote-control
 // server (RemoteApiServer) with a fake host on a free loopback port: the token, the spectrum, and every command arriving.
 #include "dect2/net/onair_client.h"
+#include "dect2/dab/dab_remote.h"
 #include "dect2/results/web_import.h"
 #include "dect2/results/web_schema.h"
 #include "dect2/t2/t2rx.h"
@@ -33,7 +34,39 @@ static std::string specFrame(uint32_t seq, float centre, float rate, float lo, f
     return f;
 }
 
+// A small ensemble: a DAB+ station on sub-channel 3, a scrambled DAB one on 7, a packet data service
+static DabEnsemble testEnsemble() {
+    DabEnsemble e;
+    e.valid = true; e.eid = 0x4FFF; e.label = "SRG \"D01\""; e.utc = 1798000000;
+    DabSubchannel a; a.id = 3; a.start = 12; a.size = 48; a.level = 2; a.bitrate = 64;
+    DabSubchannel b; b.id = 7; b.start = 60; b.size = 84; b.eep = false; b.uepIndex = 20; b.bitrate = 128;
+    e.subs[3] = a; e.subs[7] = b; e.subFec[3] = 1;
+    DabService s1; s1.sid = 0x4301; s1.label = "Radio \u00dcn"; s1.pty = 10; s1.language = 8; s1.dls = "Now: a song";
+    DabComponent c1; c1.tmid = 0; c1.ascty = 63; c1.subId = 3;
+    s1.comps.push_back(c1); s1.compLabels[1] = "Extra";
+    DabService s2; s2.sid = 0xE1C00098u; s2.label = "Pay"; s2.caId = 1;
+    DabComponent c2; c2.tmid = 0; c2.ascty = 0; c2.subId = 7; c2.ca = true;
+    DabComponent c3; c3.tmid = 3; c3.dscty = 5; c3.scid = 1000; c3.primary = false;
+    s2.comps.push_back(c2); s2.comps.push_back(c3);
+    e.services[s1.sid] = s1; e.services[s2.sid] = s2;
+    return e;
+}
+
 struct FakeHost : RemoteApiHost {
+    bool hasDab = true;                // false: a server older than 5.8, without /api/v1/x/dab
+    int dabSub = -1, dabPosts = 0;
+    int handleExtra(const std::string& method, const std::string& path, const std::map<std::string, JsonVal>& body, std::string& json) override {
+        std::lock_guard<std::mutex> lk(mu);
+        if (path != "/api/v1/x/dab" || !hasDab) return 0;
+        if (method == "POST") {
+            auto it = body.find("sub");
+            if (it == body.end() || it->second.kind != JsonVal::Num) { json = "give sub"; return 400; }
+            if (family != 4) { json = "the server is not in the DAB mode"; return 400; }
+            dabSub = (int)it->second.num; dabPosts++;
+        }
+        json = family == 4 ? dabStationsJson(testEnsemble(), dabSub) : dabStationsJson(DabEnsemble(), -1);
+        return 200;
+    }
     std::mutex mu;
     int family = 7, modeCalls = 0;
     std::string sub;
@@ -187,6 +220,27 @@ int main() {
         CHECK(in.settings[0].label == "The \"notch\"" && in.settings[1].names[1] == "Fast" && in.settings[2].maxV == 200 && in.settings[3].secret && in.values.empty());
         CHECK(!parseRadioInfo("{}", in) && !parseRadioInfo("[1", in) && !in.valid);
     }
+    // ---- the stations of a DAB ensemble: the text there and back
+    {
+        const DabEnsemble e = testEnsemble();
+        DabEnsemble r;
+        int sel = 99;
+        CHECK(dabStationsParse(dabStationsJson(e, 3), r, sel) && sel == 3);
+        CHECK(r.valid && r.eid == 0x4FFF && r.label == e.label && r.utc == e.utc && r.subs.size() == 2 && r.services.size() == 2 && r.subFec.size() == 1 && r.subFec[3] == 1);
+        CHECK(r.subs[3].start == 12 && r.subs[3].size == 48 && r.subs[3].eep && r.subs[3].level == 2 && r.subs[3].bitrate == 64 && !r.subs[7].eep && r.subs[7].uepIndex == 20);
+        const DabService& a = r.services[0x4301];
+        CHECK(a.label == e.services.at(0x4301).label && a.pty == 10 && a.language == 8 && a.dls == "Now: a song" && a.dabPlus() && a.playable() && a.playable()->subId == 3);
+        CHECK(a.compLabels.size() == 1 && a.compLabels.at(1) == "Extra" && a.userApp == -1);
+        const DabService& b = r.services[0xE1C00098u];
+        CHECK(b.caId == 1 && b.comps.size() == 2 && b.comps[0].ca && !b.dabPlus() && b.comps[1].tmid == 3 && b.comps[1].scid == 1000 && !b.comps[1].primary && b.comps[1].subId == -1);
+        CHECK(dabStationsParse(dabStationsJson(DabEnsemble(), -1), r, sel) && !r.valid && r.services.empty() && sel == -1);
+        r = e; sel = 5;                                                      // not such an object: what was there stays
+        CHECK(!dabStationsParse("{}", r, sel) && !dabStationsParse("[1", r, sel) && !dabStationsParse("{\"valid\":true,\"subs\":1,\"services\":[]}", r, sel));
+        CHECK(r.services.size() == 2 && sel == 5);
+        // values out of range and entries of the wrong kind are left out, not trusted
+        CHECK(dabStationsParse("{\"valid\":true,\"selected\":900,\"subs\":[{\"id\":64},7,{\"id\":2,\"bitrate\":-5}],\"services\":[{\"sid\":-1},\"x\",{\"sid\":9,\"comps\":[{\"sub\":200},3]}]}", r, sel));
+        CHECK(sel == -1 && r.subs.size() == 1 && r.subs[2].bitrate == 0 && r.services.size() == 1 && r.services[9].comps.size() == 1 && r.services[9].comps[0].subId == -1);
+    }
     // ---- against the real remote-control server
     {
         FakeHost host;
@@ -267,6 +321,24 @@ int main() {
             cl.setDevice(0);
             CHECK(waitFor([&] { std::lock_guard<std::mutex> lk(host.mu); return host.device == 0; }));
         }
+        {   // DAB / DAB+: the server's stations come over while it is in that mode, and the station chosen here is what it plays
+            CHECK(!cl.dabEnsemble().valid && cl.dabSelected() == -1);             // another mode: no ensemble
+            cl.setMode(onairc::kDabFamily, "");
+            CHECK(waitFor([&] { return cl.dabEnsemble().valid; }));
+            const DabEnsemble e = cl.dabEnsemble();
+            CHECK(e.services.size() == 2 && e.eid == 0x4FFF && e.services.count(0x4301) == 1 && e.services.at(0x4301).playable()->subId == 3 && cl.dabSelected() == -1);
+            cl.setDabStation(7); cl.setDabStation(3);                              // the newest choice is what goes
+            CHECK(cl.dabSelected() == 3);                                          // at once, before the server has answered
+            CHECK(waitFor([&] { std::lock_guard<std::mutex> lk(host.mu); return host.dabSub == 3; }));
+            std::this_thread::sleep_for(std::chrono::milliseconds(1500));          // over a poll: the choice stays
+            CHECK(cl.dabSelected() == 3);
+            { std::lock_guard<std::mutex> lk(host.mu); host.dabSub = -1; }         // the server dropped it (another listener retuned)
+            CHECK(waitFor([&] { return cl.dabSelected() == -1; }));
+            cl.setDabStation(3);
+            CHECK(waitFor([&] { std::lock_guard<std::mutex> lk(host.mu); return host.dabSub == 3; }));
+            cl.setMode(43, "ft8");
+            CHECK(waitFor([&] { return !cl.dabEnsemble().valid && cl.dabSelected() == -1; }));
+        }
         cl.setFrequency(7074000);
         cl.setFrequency(7047500);   // the newest value of each is what goes
         CHECK(waitFor([&] { std::lock_guard<std::mutex> lk(host.mu); return host.freq == 7047500; }));
@@ -274,6 +346,26 @@ int main() {
 
         cl.stop();
         CHECK(!cl.connected());
+        srv.configure(RemoteApiConfig());
+    }
+    // ---- a server older than 5.8 has no DAB endpoint: no stations, and choosing one says why
+    {
+        FakeHost host;
+        host.hasDab = false;
+        host.family = 4;
+        RemoteApiServer srv(host);
+        RemoteApiConfig c;
+        c.on = true; c.port = 0; c.token = "0123456789abcdef-token"; c.requireTokenLocal = true;
+        CHECK(srv.configure(c) && srv.status().listening);
+        std::string err;
+        OnAirClient cl("127.0.0.1", srv.config().port, c.token);
+        cl.setAudio(false, 1.0f);
+        CHECK(cl.start(err));
+        CHECK(waitFor([&] { return cl.status().valid; }));
+        cl.setDabStation(3);
+        CHECK(waitFor([&] { return cl.lastError().find("older than 5.8") != std::string::npos; }));
+        CHECK(cl.dabSelected() == -1 && !cl.dabEnsemble().valid);
+        cl.stop();
         srv.configure(RemoteApiConfig());
     }
     // ---- nothing listening: a clear error, quickly

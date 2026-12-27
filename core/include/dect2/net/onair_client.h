@@ -7,6 +7,7 @@
 // The engine runs it in place of a radio (Engine::start with an "onair-server" device): the app's spectrum, waterfall, tuning and gain
 // work as with a radio of its own.
 #pragma once
+#include "dect2/dab/dab_tel.h"
 #include "dect2/dsp/spectrum.h"
 #include "dect2/source/radio_settings.h"
 #include <atomic>
@@ -29,6 +30,7 @@ constexpr int kDefaultPort = 8765;
 constexpr int kAudioRateHz = 16000;   // asked of the server: 256 kbit/s of 16-bit mono
 constexpr int kSpectrumBins = 2048;   // the most the server sends
 constexpr int kSpectrumFps = 15;
+constexpr int kDabFamily = 4;         // the engine standard of DAB / DAB+ (Status::family)
 
 // The server's spectrum message: [0x01] u32 seq, f32 centre Hz, f32 rate Hz, f32 floor dB, f32 top dB (little-endian), then one byte a bin
 struct SpecFrame { uint32_t seq = 0; double centreHz = 0, rateHz = 0; std::vector<float> dbfs; };
@@ -91,6 +93,12 @@ public:
     void setRadio(const std::string& key, const std::string& value);   // "" = back to the default; a change that the server refuses comes back with radio()
     void setAudio(bool on, float volume);   // the demodulated sound of the server (on by default)
 
+    // DAB / DAB+ (GET and POST /api/v1/x/dab, 5.8): the stations the server's receiver found, asked for once a second while the server is in
+    // the DAB mode, and the sub-channel it plays (-1 none). Empty with an older server, which has no such endpoint.
+    DabEnsemble dabEnsemble() const;
+    int dabSelected() const;            // what was last chosen here until the server has answered it, then what the server plays
+    void setDabStation(int sub);        // the server decodes this sub-channel and sends its sound (-1: none)
+
     // The server's scheduled jobs (GET /api/v1/scheduler, every 3 s while watched): the scheduler's JSON, newer than lastSeq
     void watchJobs(bool on);
     bool jobs(std::string& json, uint64_t lastSeq, uint64_t& seq) const;
@@ -143,6 +151,11 @@ private:
     RadioInfo radio_;
     uint64_t radioCount_ = 0;
     bool radioFresh_ = false;
+
+    mutable std::mutex dabMu_;
+    DabEnsemble dab_;
+    int dabSel_ = -1;
+    bool dabPending_ = false;           // a choice made here is on its way: the server's older answer does not take it back
 
     std::unique_ptr<AudioOut> audio_;   // the WebSocket thread's (playPcm); closed by stop() after that thread ends
     bool audioFailed_ = false;

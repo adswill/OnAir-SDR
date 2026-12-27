@@ -17,6 +17,7 @@
 #include <mutex>
 #include <map>
 #include <cstring>
+#include "dect2/dab/dab_remote.h"
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
@@ -412,6 +413,40 @@ PlayoutCount listenFor(ServerHost& host, int id, int ms, const std::function<voi
 }
 } // namespace
 
+// DAB / DAB+: the stations and the choice of one over /api/v1/x/dab (what the desktop app as a client uses), and its own sound source
+static void testDabStations() {
+    ConfigFile cfg;
+    cfg.set("device", "test");
+    cfg.set("mode", "dab");
+    cfg.set("autostart", "1");
+    ServerHost host(cfg);
+    host.init();
+    host.supervise("");
+    CHECK(host.engine().running() && host.audioSource() == "dab", "DAB runs with the station's sound for the listeners: %s", host.audioSource().c_str());
+    std::string out, err;
+    DabEnsemble e;
+    int sel = 99;
+    CHECK(host.handleExtra("GET", "/api/v1/x/dab", {}, out) == 200 && dabStationsParse(out, e, sel) && sel == -1, "the stations are listed, none plays: %s", out.c_str());
+    std::map<std::string, JsonVal> b;
+    b["sub"].kind = JsonVal::Num; b["sub"].num = 5;
+    CHECK(host.handleExtra("POST", "/api/v1/x/dab", b, out) == 200 && dabStationsParse(out, e, sel) && sel == 5 && host.engine().dabSelected() == 5, "a sub-channel is chosen: %s", out.c_str());
+    b["sub"].num = 64;
+    CHECK(host.handleExtra("POST", "/api/v1/x/dab", b, out) == 400 && host.engine().dabSelected() == 5, "no such sub-channel: %s", out.c_str());
+    b["sub"].num = 1.5;
+    CHECK(host.handleExtra("POST", "/api/v1/x/dab", b, out) == 400, "whole numbers only");
+    CHECK(host.handleExtra("POST", "/api/v1/x/dab", {}, out) == 400, "sub is needed");
+    CHECK(host.setFrequencyHz(227.36e6, err) && host.engine().dabSelected() == -1, "another ensemble: the station of the last one is let go");
+    b["sub"].num = 5;
+    CHECK(host.handleExtra("POST", "/api/v1/x/dab", b, out) == 200 && host.engine().dabSelected() == 5, "chosen again");
+    b["sub"].num = -1;
+    CHECK(host.handleExtra("POST", "/api/v1/x/dab", b, out) == 200 && host.engine().dabSelected() == -1, "and stopped");
+    CHECK(host.setMode(7, "", err) && host.audioSource() == "fm", "FM: %s", err.c_str());
+    b["sub"].num = 5;
+    CHECK(host.handleExtra("POST", "/api/v1/x/dab", b, out) == 400 && out.find("DAB") != std::string::npos, "not in another mode: %s", out.c_str());
+    CHECK(host.handleExtra("GET", "/api/v1/x/dab", {}, out) == 200 && dabStationsParse(out, e, sel) && !e.valid && sel == -1, "and no stations there");
+    host.shutdown();
+}
+
 static void testTetraPlayout() {
     ConfigFile cfg;
     cfg.set("device", "test");
@@ -578,6 +613,7 @@ int main(int argc, char** argv) {
     testRadioSettings();
     testAutostartAndSupervision();
     testJobs();
+    testDabStations();
     testTetraPlayout();
     testCodecs(argc > 1 ? argv[1] : nullptr);   // last: it changes the codec folders of this process
     return testSummary("server_host");
