@@ -623,43 +623,45 @@ object PlutoSdr {
         val executor = Executors.newSingleThreadExecutor { thread -> Thread(thread, "onair-pluto-ctl").apply { isDaemon = true } }
         controlExecutor = executor
         try {
-            syncControl()
-            claimed = claim(connection, device)
-            startPump(connection)
-            onStatus("PlutoSDR · initialising")
-            try {
-                bringUp()
-            } catch (error: IOException) {
-                val message = error.message.orEmpty()
-                if (stop || !(message.contains("unexpected reply") || message.contains("no reply") || message.contains("write not taken"))) throw error
-                log("bring-up out of step ($message), retrying")
-                streamOpen = false
-                Thread.sleep(500)
-                bringUp()
-            }
-            val slips = ArrayDeque<Long>()
-            while (!stop) {
+            runCatching {
                 syncControl()
-                setRate(targetRateHz)
-                applyRx(true, onStatus)
-                val ending = try {
-                    stream(onStatus)
+                claimed = claim(connection, device)
+                startPump(connection)
+                onStatus("PlutoSDR · initialising")
+                try {
+                    bringUp()
                 } catch (error: IOException) {
-                    if (stop || !error.message.orEmpty().contains("unexpected reply")) throw error
-                    val now = System.currentTimeMillis()
-                    slips.addLast(now)
-                    while (slips.isNotEmpty() && now - slips.first() > 60_000) slips.removeFirst()
-                    if (slips.size > 3) throw error
-                    log("stream out of step (${error.message}), resetting pipes")
-                    recoverPipes()
-                    continue
+                    val message = error.message.orEmpty()
+                    if (stop || !(message.contains("unexpected reply") || message.contains("no reply") || message.contains("write not taken"))) throw error
+                    log("bring-up out of step ($message), retrying")
+                    streamOpen = false
+                    Thread.sleep(500)
+                    bringUp()
                 }
-                if (ending == Ending.STOP) break
-            }
-        } catch (error: Throwable) {
-            if (!stop) {
-                log("PlutoSDR stopped: ${error.message ?: error.javaClass.simpleName}")
-                onStatus("PlutoSDR stopped: ${error.message ?: error.javaClass.simpleName}")
+                val slips = ArrayDeque<Long>()
+                while (!stop) {
+                    syncControl()
+                    setRate(targetRateHz)
+                    applyRx(true, onStatus)
+                    val ending = try {
+                        stream(onStatus)
+                    } catch (error: IOException) {
+                        if (stop || !error.message.orEmpty().contains("unexpected reply")) throw error
+                        val now = System.currentTimeMillis()
+                        slips.addLast(now)
+                        while (slips.isNotEmpty() && now - slips.first() > 60_000) slips.removeFirst()
+                        if (slips.size > 3) throw error
+                        log("stream out of step (${error.message}), resetting pipes")
+                        recoverPipes()
+                        continue
+                    }
+                    if (ending == Ending.STOP) break
+                }
+            }.onFailure { error ->
+                if (!stop) {
+                    log("PlutoSDR stopped: ${error.message ?: error.javaClass.simpleName}")
+                    onStatus("PlutoSDR stopped: ${error.message ?: error.javaClass.simpleName}")
+                }
             }
         } finally {
             executor.shutdown()
@@ -724,14 +726,14 @@ object PlutoSdr {
         pumpThread = Thread({
             var failures = 0
             while (pumpOn) {
-                val request = try {
-                    connection.requestWait(100L)
-                } catch (_: TimeoutException) {
-                    continue
-                } catch (error: Exception) {
+                val outcome = runCatching { connection.requestWait(100L) }
+                val error = outcome.exceptionOrNull()
+                if (error is TimeoutException) continue
+                if (error != null) {
                     pipes.forEach { it.fail("USB reads failed: ${error.message}") }
                     break
                 }
+                val request = outcome.getOrNull()
                 if (request == null) {
                     if (++failures >= 100) {
                         pipes.forEach { it.fail("USB reads keep failing; the Pluto may have been unplugged") }

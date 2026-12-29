@@ -195,7 +195,9 @@ class RadioRepository(
 
     /** Whether the radio answers (within the core's 8 s): "" yes, else why not. On the receiver thread; does not block the caller's thread. */
     suspend fun probe(r: NetworkRadio): String =
-        if (!RadioNative.loaded) ctx.getString(R.string.receiver_library_missing) else try { engine.call("netProbe") { RadioNative.nativeNetProbe(r.spec, 8000) } } catch (e: Throwable) { e.message ?: ctx.getString(R.string.net_probe_failed) }
+        if (!RadioNative.loaded) ctx.getString(R.string.receiver_library_missing)
+        else runCatching { engine.call("netProbe") { RadioNative.nativeNetProbe(r.spec, 8000) } }
+            .getOrElse { e -> e.message ?: ctx.getString(R.string.net_probe_failed) }
 
     /** The radio's report (rates, gains) for the device sheet, or why there is none. */
     suspend fun describe(r: NetworkRadio): Result<RadioInfo> =

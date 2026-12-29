@@ -161,7 +161,9 @@ bool radioDevice(int kind, const std::string& key, DeviceInfo& out, std::string&
 
 #define RFN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_io_github_adswill_onair_usb_RadioNative_##name
 
-// what this build of the library can drive: {"rtlsdr":true,"hackrf":bool,"airspy":bool,"airspyhf":bool,"mirics":bool}
+static const char* jsonBool(bool value) { return value ? "true" : "false"; }
+
+// what this build of the library can drive: {"rtlsdr":true,"hackrf":bool,"airspy":bool,"airspyhf":bool,"mirics":bool,"pluto":true}
 RFN(jstring, nativeUsbFeatures)(JNIEnv* e, jobject) {
 #ifdef ONAIR_REAL_LIBUSB
     const bool lu = true;
@@ -171,8 +173,8 @@ RFN(jstring, nativeUsbFeatures)(JNIEnv* e, jobject) {
     // the Airspy libraries are loaded at run time by the core: present when the app ships them (native/CMakeLists.txt AIRSPY_SRC)
     auto has = [](const char* lib) { void* h = dlopen(lib, RTLD_LAZY | RTLD_LOCAL); if (h) dlclose(h); return h != nullptr; };
     const bool as = lu && has("libairspy.so"), ahf = lu && has("libairspyhf.so");
-    std::string s = std::string("{\"rtlsdr\":true,\"hackrf\":") + (lu ? "true" : "false") + ",\"airspy\":" + (as ? "true" : "false") +
-                    ",\"airspyhf\":" + (ahf ? "true" : "false") + ",\"mirics\":" + (lu ? "true" : "false") + ",\"pluto\":true}";
+    std::string s = std::string("{\"rtlsdr\":true,\"hackrf\":") + jsonBool(lu) + ",\"airspy\":" + jsonBool(as) +
+                    ",\"airspyhf\":" + jsonBool(ahf) + ",\"mirics\":" + jsonBool(lu) + ",\"pluto\":true}";
     return mk(e, s);
 }
 

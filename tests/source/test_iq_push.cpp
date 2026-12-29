@@ -2,10 +2,11 @@
 
 #include "dect2/source/iq_push.h"
 
+#include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 
 using namespace dect2;
 
@@ -15,10 +16,10 @@ int main() {
     iqPushConfigure(48000, 1.0);
     iqPushReset();
 
-    const uint8_t wire[] = {0, 128, 1, 127, 129, 255};
-    int8_t samples[sizeof wire];
-    std::memcpy(samples, wire, sizeof wire);
-    assert(iqPushWrite(samples, 3) == 3);
+    const std::array<uint8_t, 6> wire = {0, 128, 1, 127, 129, 255};
+    std::array<int8_t, 6> samples{};
+    std::copy(wire.begin(), wire.end(), samples.begin());
+    assert(iqPushWrite(samples.data(), 3) == 3);
 
     float out[6] = {};
     assert(iqPushRead(out, 3) == 3);

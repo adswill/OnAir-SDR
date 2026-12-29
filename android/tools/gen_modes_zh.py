@@ -25,7 +25,6 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ANDROID = Path(__file__).resolve().parent.parent
@@ -100,8 +99,18 @@ TAIWAN_TERMS = {
 }
 
 
+def parse_xml(path):
+    """Parses a repository-owned resource file: defusedxml when installed, the stdlib parser otherwise."""
+    try:
+        from defusedxml import ElementTree
+        return ElementTree.parse(path).getroot()
+    except ImportError:
+        import xml.etree.ElementTree as ET  # nosec B405 - only the repository's own res/values/modes.xml is read
+        return ET.parse(path).getroot()  # nosec B314 - only the repository's own res/values/modes.xml is read
+
+
 def arrays(path):
-    root = ET.parse(path).getroot()
+    root = parse_xml(path)
     return {node.attrib["name"]: ["".join(item.itertext()) for item in node] for node in root if "name" in node.attrib}
 
 
@@ -126,11 +135,13 @@ def translate(batch):
     url = "https://clients5.google.com/translate_a/t?" + urllib.parse.urlencode(
         {"client": "dict-chrome-ex", "sl": "en", "tl": "zh-CN", "q": query}
     )
+    if urllib.parse.urlparse(url).scheme != "https":
+        raise ValueError("the translation endpoint must use https")
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     last = None
     for attempt in range(5):
         try:
-            with urllib.request.urlopen(request, timeout=40) as response:
+            with urllib.request.urlopen(request, timeout=40) as response:  # nosec B310 - fixed https endpoint, checked above
                 raw = response.read().decode("utf-8")
             parsed = json.loads(raw)
             translated = "".join(parsed) if isinstance(parsed, list) else str(parsed)
