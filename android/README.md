@@ -38,7 +38,8 @@ android/
     gen_modes.py            regenerates Modes.kt and res/values/modes.xml from the desktop mode table (app/ui/mode_table.cpp; stable indices in mode_order.txt)
     gen_modes_zh.py         regenerates the Chinese mode catalogs (values-zh, values-b+zh+Hans, values-b+zh+Hant) from values/modes.xml and tools/modes_zh*.json
     check_jni.py            compares OnAirNative.kt with jni_onair.cpp
-  docs/                     ARCHITECTURE.md, STYLE.md (desktop look -> Compose tokens), the 0.2.x plan and mode audit
+  docs/                     ARCHITECTURE.md, STYLE.md (desktop look -> Compose tokens), USB.md (radio access),
+                            PLUTOSDR.md (PlutoSDR USB OTG guide and USB Ethernet/ECM alternative), the 0.2.x plan and mode audit
 ```
 
 ## Build
@@ -127,6 +128,12 @@ Links `onair://tune?freq=100.5M&mode=FM%20broadcast` open the receiver there.
 
 USB radios (RTL-SDR always; PlutoSDR USB OTG receive-only; HackRF and Airspy when built with `LIBUSB_SRC` etc.), network radios
 (rtl_tcp, SpyServer, KiwiSDR, TCI, SDR++ server) and the phone's sound input: [docs/USB.md](docs/USB.md).
+
+**ADALM-Pluto over USB OTG.** Connect the board to the phone with an OTG adapter, allow the USB permission, pick the Pluto on
+the Radio tab (USB ID `0456:b673`), choose a mode and press Start. The app talks to the board's USB IIO interface directly,
+so no USB Ethernet (ECM) mode, IP address, root or libiio is needed; it is receive only. Connection steps, power notes,
+troubleshooting and the alternative USB Ethernet (ECM) setup used by IP-based apps such as SDR++ for Android:
+[docs/PLUTOSDR.md](docs/PLUTOSDR.md).
 
 Limits today: arm64-v8a only, minimum Android 9 (API 28), patented voice codecs are not included (user-installed, see the desktop
 docs). JVM unit tests: `./gradlew testDebugUnitTest`; JNI declarations: `python3 tools/check_jni.py`.
