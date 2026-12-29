@@ -91,7 +91,7 @@ size_t iqPushRead(float* interleaved, size_t maxFrames) {
     const size_t bytes = n * 2;
     const size_t first = std::min(bytes, s.samples.size() - s.head);
     auto convert = [&](size_t src, size_t count, size_t dst) {
-        for (size_t i = 0; i < count; i++) interleaved[dst + i] = ((float)s.samples[src + i] - 128.0f) / 128.0f;
+        for (size_t i = 0; i < count; i++) interleaved[dst + i] = ((float)(uint8_t)s.samples[src + i] - 128.0f) / 128.0f;
     };
     convert(s.head, first, 0);
     if (first < bytes) convert(0, bytes - first, first);
