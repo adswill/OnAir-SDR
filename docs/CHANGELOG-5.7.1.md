@@ -49,7 +49,8 @@ audio-focus problem found on phones.
 - Radio: ADALM-Pluto Rev.B (Z7010-AD9364), firmware v0.39-dirty, stock IIO over USB.
 - Verified on the phone: IIO start-up, 2.0 and 2.4 Msps continuous streaming, retuning, FM demodulator lock (SNR
   about 24-26 dB), clean FM audio at 99.0 MHz, stop and restart, manual gain and AGC. The UI switches between
-  Simplified and Traditional Chinese with the system or app language.
+  Simplified and Traditional Chinese with the system or app language. The published APK
+  (`5.7.1-debug`, version code 5070199) was installed over the previous build and launched on the phone.
 - Not verified: the USB Ethernet (ECM) path on this phone, other Pluto revisions or firmware, sample rates above the
   tested range, transmit (not supported).
 - `lintDebug` was not completed in the offline build environment (the AndroidTest dependency
@@ -57,6 +58,9 @@ audio-focus problem found on phones.
 
 ## Download
 
-- **Android APK (arm64-v8a):** `OnAir-5.7.1-android.apk` - [Releases](https://github.com/chang2005/SDRPro/releases)
+- **Android APK (arm64-v8a):** [OnAir-5.7.1-android.apk](https://github.com/chang2005/OnAir-SDR/releases/download/v5.7.1/OnAir-5.7.1-android.apk)
+  - Test build, debug-signed: application ID `io.github.adswill.onair.debug`, version name `5.7.1-debug`. It installs
+    alongside the official OnAir app and is the build verified on the Redmi K70E.
+- **All releases:** [chang2005/OnAir-SDR releases](https://github.com/chang2005/OnAir-SDR/releases)
 - **Upstream base release:** [OnAir 5.7](https://github.com/adswill/OnAir-SDR/releases/tag/v5.7) -
   [OnAir-5.7-android.apk](https://github.com/adswill/OnAir-SDR/releases/download/v5.7/OnAir-5.7-android.apk)
