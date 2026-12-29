@@ -132,8 +132,9 @@ USB radios (RTL-SDR always; PlutoSDR USB OTG receive-only; HackRF and Airspy whe
 **ADALM-Pluto over USB OTG.** Connect the board to the phone with an OTG adapter, allow the USB permission, pick the Pluto on
 the Radio tab (USB ID `0456:b673`), choose a mode and press Start. The app talks to the board's USB IIO interface directly,
 so no USB Ethernet (ECM) mode, IP address, root or libiio is needed; it is receive only. Connection steps, power notes,
-troubleshooting and the alternative USB Ethernet (ECM) setup used by IP-based apps such as SDR++ for Android:
-[docs/PLUTOSDR.md](docs/PLUTOSDR.md).
+troubleshooting, the AD9363 -> AD9364 mode for the 70 MHz - 6 GHz range and the alternative USB Ethernet (ECM) setup used by
+IP-based apps such as SDR++ for Android: [docs/PLUTOSDR.md](docs/PLUTOSDR.md). Verified on a Redmi K70E with an ADALM-Pluto
+Rev.B and a PlutoSDR Nano in AD9364 mode.
 
 Limits today: arm64-v8a only, minimum Android 9 (API 28), patented voice codecs are not included (user-installed, see the desktop
 docs). JVM unit tests: `./gradlew testDebugUnitTest`; JNI declarations: `python3 tools/check_jni.py`.

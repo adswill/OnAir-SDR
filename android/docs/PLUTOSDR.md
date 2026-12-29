@@ -4,6 +4,8 @@ OnAir for Android can receive from an ADALM-Pluto (AD936x) directly over USB OTG
 claims the board's USB IIO interface, configures it with the IIO text protocol and reads IQ over the bulk endpoint. No
 root access, no libiio, no USB Ethernet mode and no IP address are needed.
 
+Verified on a Redmi K70E with an ADALM-Pluto Rev.B and with a PlutoSDR Nano in AD9364 mode (70 MHz - 6 GHz).
+
 This page also summarizes the alternative USB Ethernet (ECM) setup from the community tutorial for apps that talk to
 the Pluto over TCP/IP, for example SDR++ for Android or `iio_info` on a computer.
 
@@ -11,7 +13,7 @@ the Pluto over TCP/IP, for example SDR++ for Android or `iio_info` on a computer
 
 | Path | Used by | Pluto configuration | Status |
 | --- | --- | --- | --- |
-| Direct USB OTG (USB IIO) | OnAir for Android | none; stock IIO-over-USB firmware | implemented, receive only, verified on a phone |
+| Direct USB OTG (USB IIO) | OnAir for Android | none; stock IIO-over-USB firmware (AD9364 mode optional, see below) | implemented, receive only, verified on Redmi K70E with ADALM-Pluto Rev.B and PlutoSDR Nano |
 | USB Ethernet (ECM) | IP-based apps (SDR++ for Android, libiio clients) | `usb_ethernet_mode=ecm`, optionally a static `ipaddr` | not used by OnAir; setup summarized below, not verified on the test phone |
 
 ## 1. Direct USB OTG (recommended for OnAir)
@@ -21,8 +23,8 @@ the Pluto over TCP/IP, for example SDR++ for Android or `iio_info` on a computer
 - A USB-C OTG adapter and a USB data cable (charge-only cables do not carry data).
 - The phone is the USB host; connect the cable to the Pluto's USB data port.
 - If the phone has an OTG switch in its settings, turn it on.
-- An ADALM-Pluto running firmware with the stock IIO USB interface (v0.30 or newer; v0.39 was tested). The app reads
-  the tuning range, sample-rate range and gain range from the board.
+- An ADALM-Pluto or PlutoSDR Nano running firmware with the stock IIO USB interface (v0.30 or newer; v0.39 was tested).
+  The app reads the tuning range, sample-rate range and gain range from the board at start-up.
 
 ### Steps
 
@@ -35,11 +37,43 @@ the Pluto over TCP/IP, for example SDR++ for Android or `iio_info` on a computer
 The app drives the USB IIO interface directly and pushes the IQ stream into the core's `pluto-push` source, so the
 same decoders run as with any other source. The path is **receive only**: there is no transmit support.
 
+### AD9363 -> AD9364 mode (70 MHz - 6 GHz)
+
+The tuning range is not hard-coded in the app: at start-up it reads `out_altvoltage0_frequency_available` from the board
+and limits the tuning dial to the range the board reports. A Pluto in its stock AD9363 mode reports the narrower AD9363
+range (325 MHz - 3.8 GHz). A PlutoSDR Nano (AD9363) can be switched to AD9364 mode; the board then reports 70 MHz - 6 GHz
+and the app tunes the full range with no other change.
+
+The switch is made on the Pluto (serial console or SSH), not in OnAir:
+
+```sh
+fw_setenv attr_name compatible
+fw_setenv attr_val ad9364
+reboot
+```
+
+To go back to the stock AD9363 mode:
+
+```sh
+fw_setenv attr_name
+fw_setenv attr_val
+reboot
+```
+
+Notes:
+
+- OnAir never changes the Pluto's firmware or environment; it only uses the range the board reports.
+- Check the result in the start-up log: with the board in AD9364 mode the app logs `tunes 70 MHz to 6.00 GHz, ...`.
+  `iio_info` on a computer shows the same range in its `frequency_available` line.
+- AD9364 mode is an unlocked mode of the AD9363. Analog Devices specifies the AD9363 for 325 MHz - 3.8 GHz, so RF
+  performance over the wider 70 MHz - 6 GHz range is not guaranteed by its datasheet.
+
 ### Limits
 
 - Receive only.
 - Up to 6 Msps continuously; short bursts above that rate are possible but not guaranteed. The board's own limits are
   read at start-up.
+- Tuning range: the range the board reports at start-up. Stock AD9363 firmware is narrower than AD9364 mode (see above).
 - One Pluto at a time (the app runs one receiver session).
 - The board is powered from the phone's USB port. If the Pluto resets or disconnects when a session starts, the OTG
   port cannot supply enough current: use a powered USB hub or an OTG Y-cable with external power.
@@ -51,17 +85,24 @@ same decoders run as with any other source. The path is **receive only**: there 
 - **Permission denied.** Unplug and reconnect, then accept the Android dialog. "Always open" is remembered per device
   and is forgotten when the app is reinstalled.
 - **The board disconnects during start or after a few seconds.** Power: use a powered hub or a Y-cable.
+- **The app only tunes 325 MHz - 3.8 GHz (or less).** The board is reporting its stock AD9363 range. Enable AD9364 mode
+  on the Pluto if the board supports it (see above).
 - **No signal or no audio.** Check the antenna on RX, the selected mode and frequency, and the gain/AGC setting. Start
   with hardware AGC or a moderate manual gain.
 
 ### What was verified
 
-- Phone: Redmi K70E (`2311DRK48C`), Android 17 (API 37), HyperOS `V816`, not rooted.
-- Radio: ADALM-Pluto Rev.B (Z7010-AD9364), firmware `v0.39-dirty`, stock IIO over USB.
-- Verified: USB enumeration and permission, IIO start-up, 2.0 and 2.4 Msps continuous streaming, retuning from
-  162 MHz to 99.002706 MHz, FM demodulator lock (SNR about 24-26 dB), stop and restart, manual gain and AGC.
-- Not verified: the ECM path below on this phone, other Pluto revisions or firmware, sample rates above the tested
-  range, transmit (not supported).
+Phone: Redmi K70E (`2311DRK48C`), Android 17 (API 37), HyperOS `V816`, not rooted.
+
+| Radio | Firmware / mode | Tuning range | Verified |
+| --- | --- | --- | --- |
+| ADALM-Pluto Rev.B (Z7010-AD9364) | `v0.39-dirty`, stock IIO over USB | 70 MHz - 6 GHz (AD9364) | USB enumeration and permission, IIO start-up, 2.0 and 2.4 Msps continuous streaming, retuning from 162 MHz to 99.002706 MHz, FM demodulator lock (SNR about 24-26 dB), clean FM audio at 99.0 MHz, stop and restart, manual gain and AGC |
+| PlutoSDR Nano (AD9363) | AD9364 mode enabled (`attr_name=compatible`, `attr_val=ad9364`) | 70 MHz - 6 GHz (read from the board) | USB OTG start-up, the 70 MHz - 6 GHz range reported by the board and shown by the app, reception |
+
+- The tuning range is read from the board (`out_altvoltage0_frequency_available`) and logged at start-up, so the
+  AD9364 mode needs no app-side range table.
+- Not verified: the ECM path below on this phone, Pluto boards other than the Rev.B and the Nano, sample rates above
+  the tested range, transmit (not supported).
 
 ## 2. USB Ethernet (ECM): for IP-based apps
 

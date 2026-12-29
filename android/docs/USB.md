@@ -8,7 +8,7 @@ input through `AudioRecord`. The UI screens (`android-ui-030`) draw it; this lay
 | Radio | USB id(s) | Driver on the phone | Needs in the build | Notes |
 | --- | --- | --- | --- | --- |
 | RTL-SDR (R820T/R820T2/R828D, E4000, FC0013): generic sticks, RTL-SDR Blog V3, V4, V4L, NooElec NESDR | `0bda:2832`, `0bda:2838` + the DVB-T sticks of librtlsdr's list (Terratec, Compro, GTek, Twintech, Dexatek, Genius, HanfTek) | the core's Rust RTL2832U driver over usbfs ioctls (`rtl_fd_shim.h`, `rust/onair_usb`), no libusb | nothing extra (`DECT2_RUST_USB=ON` is set by `native/CMakeLists.txt`) | up to 2.4 Msps on phones (2.56 max); bias tee on the Blog sticks |
-| ADALM-Pluto / AD936x | `0456:b673` | the app-side USB-IIO receiver (`usb/pluto/PlutoSdr.kt`): IIO text commands and bulk IQ, then the core's `pluto-push` source | nothing extra; no libusb or vendor library | **receive only**; stock IIO interface (firmware v0.30 or newer); tuning, sample-rate and gain limits are read from the board; up to 6 Msps continuously, bursts above it; no USB Ethernet (ECM) mode needed, see [PLUTOSDR.md](PLUTOSDR.md) |
+| ADALM-Pluto / PlutoSDR Nano / AD936x | `0456:b673` | the app-side USB-IIO receiver (`usb/pluto/PlutoSdr.kt`): IIO text commands and bulk IQ, then the core's `pluto-push` source | nothing extra; no libusb or vendor library | **receive only**; stock IIO interface (firmware v0.30 or newer); tuning, sample-rate and gain limits are read from the board (a Nano in AD9364 mode reports 70 MHz - 6 GHz); up to 6 Msps continuously, bursts above it; no USB Ethernet (ECM) mode needed, see [PLUTOSDR.md](PLUTOSDR.md) |
 | HackRF One, HackRF Pro (and Jawbreaker, rad1o) | `1d50:6089`, `1d50:604b`, `1d50:cc15` | OnAir's own HackRF driver (`core/src/source/hackrf_usb.cpp`) on libusb, the descriptor wrapped with `libusb_wrap_sys_device` | `LIBUSB_SRC` (libusb ≥ 1.0.24 source) | the board id tells One from Pro once opened; one gain slider split over LNA/VGA/amp |
 | HydraSDR RFOne | `38af:0001` (firmware 1.0.2 and later; `1d50:60a1` before) | not on Android yet: the desktop driver (`source_hydrasdr.cpp`) would need the descriptor entry point `hydrasdr_open_fd` wired like the Airspy's |
 | Airspy R2 / Mini | `1d50:60a1` | libairspy (`airspy_open_fd`) loaded by `source_airspy.cpp` | `LIBUSB_SRC` + `AIRSPY_SRC` | a libairspy without `airspy_open_fd` is refused on Android |
@@ -72,8 +72,8 @@ Phones with weak USB controllers drop samples above ~10 Msps: the HackRF's mode 
 `UsbCatalog.Model.typicalMa` and the configuration's `maxPower` give a warning line for radios that draw a lot: HackRF ~500 mA,
 Airspy R2 ~400 mA (warning), RTL-SDR / Airspy Mini / HF+ 260–300 mA (a softer note at ≥280 mA). Many phones give 500 mA or less on
 OTG and cut it when the battery is low; the remedy is a powered hub or an OTG Y cable. A radio that disconnects in the middle of a
-session gets the "unplugged (or lost power)" message. An ADALM-Pluto is bus-powered too: if it resets or drops when a session
-starts, use a powered hub or an OTG Y-cable ([PLUTOSDR.md](PLUTOSDR.md)).
+session gets the "unplugged (or lost power)" message. An ADALM-Pluto / PlutoSDR Nano is bus-powered too: if it resets or drops
+when a session starts, use a powered hub or an OTG Y-cable ([PLUTOSDR.md](PLUTOSDR.md)).
 
 ## Network radios
 
@@ -133,9 +133,11 @@ machine's `libusb.h` (pkg-config; Homebrew's is 1.0.27) must be ≥ 1.0.24, or t
 Everything above was written and checked statically: the C++ compiles with the NDK (`-fsyntax-only`), `test_usb_fd_open` passes on
 macOS, the Kotlin JVM tests (`DeviceFilterTest`, `UsbRadioControllerTest`, `NetworkRadioTest`) pass, `tools/check_jni.py` is clean.
 Checked on a phone: a Redmi K70E (2311DRK48C, Android 17 / API 37, HyperOS V816) with an ADALM-Pluto Rev.B (Z7010-AD9364,
-firmware v0.39-dirty) over USB OTG, including IIO start-up, 2.0 and 2.4 Msps streaming, retuning, FM demodulator lock,
-stop/restart, manual gain and AGC. The alternative USB Ethernet (ECM) path was not tested on this phone; the connection guide
-and the ECM summary are in [PLUTOSDR.md](PLUTOSDR.md).
+firmware v0.39-dirty) and with a PlutoSDR Nano (AD9363) in AD9364 mode over USB OTG. On the Rev.B: IIO start-up, 2.0 and
+2.4 Msps streaming, retuning, FM demodulator lock, stop/restart, manual gain and AGC. On the Nano: start-up and the
+70 MHz - 6 GHz tuning range reported by the board and read by the app at start-up. The alternative USB Ethernet (ECM) path
+was not tested on this phone; the connection guide, the AD9364 mode notes and the ECM summary are in
+[PLUTOSDR.md](PLUTOSDR.md).
 Not tested: a real dongle through a real Android descriptor (RTL, HackRF, Airspy), the libusb Android build with `LIBUSB_SRC`, the
 permission dialog and "always open" behaviour on Android 9–15, attach broadcasts delivered to a not-exported receiver on every
 vendor's Android, the `connectedDevice`/`microphone` foreground types on Android 14+, `AudioRecord UNPROCESSED` on real phones,

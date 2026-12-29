@@ -10,7 +10,8 @@ audio-focus problem found on phones.
   tuning, sample-rate and gain ranges from the board, configures it with the IIO text protocol and streams IQ over
   the bulk endpoint into the core's `pluto-push` source. No root, libiio, vendor library or USB Ethernet (ECM) mode
   is needed. The board is listed on the Radio tab under USB ID `0456:b673`. Up to 6 Msps continuously (bursts above
-  it); no transmit path.
+  it); no transmit path. The tuning range is read from the board at start-up; a PlutoSDR Nano in AD9364 mode reports
+  70 MHz - 6 GHz and the app tunes the full range.
 - **Simplified and Traditional Chinese.** The Android interface and the complete mode catalog (groups, names,
   subtitles, descriptions and search keywords) follow the system language. `b+zh+Hans` and `b+zh+Hant` resources are
   selected by Android, with `values-zh` kept as the Simplified fallback. 520 UI strings and 496 modes per script;
@@ -36,23 +37,27 @@ audio-focus problem found on phones.
 - **Mode catalog generation.** `android/tools/gen_modes_zh.py` builds all three Chinese mode catalogs from
   `res/values/modes.xml` and the reviewed translation tables in `android/tools/modes_zh*.json`. Run
   `tools/gen_modes_zh.py --offline --check` after changing the mode table.
-- **Documentation.** New `android/docs/PLUTOSDR.md` with the USB OTG connection guide, verified hardware, power and
-  troubleshooting notes, and a summary of the alternative USB Ethernet (ECM) setup for IP-based apps (SDR++ for
-  Android, libiio clients). `android/docs/USB.md`, `android/README.md` and `docs/INSTALL.md` list the PlutoSDR as a
-  supported Android USB radio.
+- **Documentation.** New `android/docs/PLUTOSDR.md` with the USB OTG connection guide, verified hardware (ADALM-Pluto
+  Rev.B and PlutoSDR Nano), the AD9363 -> AD9364 mode for the 70 MHz - 6 GHz range, power and troubleshooting notes,
+  and a summary of the alternative USB Ethernet (ECM) setup for IP-based apps (SDR++ for Android, libiio clients).
+  `android/docs/USB.md`, `android/README.md` and `docs/INSTALL.md` list the PlutoSDR as a supported Android USB radio.
 
 ## Verification
 
 - `assembleDebug` succeeds; the 222 JVM unit tests pass; the `test_iq_push` regression test was cross-compiled for
   arm64 and run on the phone, exit code 0.
 - Phone: Redmi K70E (2311DRK48C), Android 17 (API 37), HyperOS V816, not rooted.
-- Radio: ADALM-Pluto Rev.B (Z7010-AD9364), firmware v0.39-dirty, stock IIO over USB.
+- Radios verified over USB OTG:
+  - ADALM-Pluto Rev.B (Z7010-AD9364), firmware v0.39-dirty, stock IIO over USB.
+  - PlutoSDR Nano (AD9363) in AD9364 mode (`attr_name=compatible`, `attr_val=ad9364`), 70 MHz - 6 GHz.
 - Verified on the phone: IIO start-up, 2.0 and 2.4 Msps continuous streaming, retuning, FM demodulator lock (SNR
   about 24-26 dB), clean FM audio at 99.0 MHz, stop and restart, manual gain and AGC. The UI switches between
   Simplified and Traditional Chinese with the system or app language. The published APK
   (`5.7.1-debug`, version code 5070199) was installed over the previous build and launched on the phone.
-- Not verified: the USB Ethernet (ECM) path on this phone, other Pluto revisions or firmware, sample rates above the
-  tested range, transmit (not supported).
+- Verified on the PlutoSDR Nano: USB OTG start-up and reception; the board reports 70 MHz - 6 GHz
+  (`out_altvoltage0_frequency_available`), which the app reads at start-up and allows in the tuning dial.
+- Not verified: the USB Ethernet (ECM) path on this phone, Pluto boards other than the Rev.B and the Nano, sample rates
+  above the tested range, transmit (not supported).
 - `lintDebug` was not completed in the offline build environment (the AndroidTest dependency
   `androidx.collection:collection:1.4.0` was not cached). This is a verification limitation, not a code result.
 
