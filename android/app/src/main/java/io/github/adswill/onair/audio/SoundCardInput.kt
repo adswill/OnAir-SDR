@@ -11,6 +11,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import androidx.core.content.ContextCompat
+import io.github.adswill.onair.R
 import io.github.adswill.onair.diag.AppLog
 import io.github.adswill.onair.usb.RadioNative
 
@@ -35,19 +36,19 @@ class SoundCardInput(private val ctx: Context, val rate: Int = 48000) {
     @Synchronized fun start(source: Int = MediaRecorder.AudioSource.UNPROCESSED): String {
         if (run) return ""
         thread?.join()   // a stop() that timed out: the old loop must have released its AudioRecord before a new one opens
-        if (!permitted) return "OnAir SDR needs the microphone permission for the sound-card input. Allow it when asked, or in the phone's app settings."
-        if (!RadioNative.loaded) return "The receiver library is missing"
+        if (!permitted) return ctx.getString(R.string.soundcard_permission)
+        if (!RadioNative.loaded) return ctx.getString(R.string.receiver_library_missing)
         val fmt = AudioFormat.ENCODING_PCM_FLOAT
         val ch = AudioFormat.CHANNEL_IN_STEREO
         val min = AudioRecord.getMinBufferSize(rate, ch, fmt)
-        if (min <= 0) return "This phone cannot record stereo at $rate Hz"
+        if (min <= 0) return ctx.getString(R.string.soundcard_no_stereo, rate)
         // UNPROCESSED (no noise suppression or AGC, which would ruin an IF) where the phone has it, else the plain microphone path
         val rec = listOf(source, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC).firstNotNullOfOrNull { s ->
             try {
                 val r = AudioRecord(s, rate, ch, fmt, maxOf(min * 4, rate / 5 * 8))
                 if (r.state == AudioRecord.STATE_INITIALIZED) r else { r.release(); null }
             } catch (_: Exception) { null }
-        } ?: return "The phone did not open its sound input (another app may be recording)"
+        } ?: return ctx.getString(R.string.soundcard_open_failed)
         RadioNative.nativeAudioConfigure(rate, 1.0)
         run = true
         val mine = ++gen

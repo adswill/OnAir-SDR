@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
@@ -238,10 +239,10 @@ fun PositionMap(
     Column(modifier) {
         if (consent == 0) {
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Show the map with OpenStreetMap tiles? Tiles are downloaded from tile.openstreetmap.org for the area you look at.",
+                Text(stringResource(R.string.map_osm_consent),
                     Modifier.weight(1f), color = p.text, fontSize = TextUnit(11f, TextUnitType.Sp))
-                Text("Yes", Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { onConsent(1) }.padding(8.dp), color = p.accent, fontFamily = Mono)
-                Text("No", Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { onConsent(2) }.padding(8.dp), color = p.muted, fontFamily = Mono)
+                Text(stringResource(R.string.yes), Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { onConsent(1) }.padding(8.dp), color = p.accent, fontFamily = Mono)
+                Text(stringResource(R.string.no), Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { onConsent(2) }.padding(8.dp), color = p.muted, fontFamily = Mono)
             }
         }
         if (layers.size > 1) Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
@@ -252,7 +253,7 @@ fun PositionMap(
             }
         }
         val m = Modifier.fillMaxWidth().weight(1f)
-        if (consent != 1 || failed) OfflinePlot(list, trails, home, selected, onSelect, m, if (consent == 1) "offline - map tiles unavailable" else null)
+        if (consent != 1 || failed) OfflinePlot(list, trails, home, selected, onSelect, m, if (consent == 1) stringResource(R.string.map_offline_unavailable) else null)
         else SlippyMap(list, trails, home, selected, onSelect, m, overlay, startZoom)
     }
 }
@@ -396,6 +397,7 @@ private fun OfflinePlot(list: List<Ac>, trails: Map<String, List<Pair<Double, Do
         return Offset(size.width / 2f + pan.x + x.toFloat(), size.height / 2f + pan.y + y.toFloat())
     }
     val mapDesc = if (list.isEmpty()) androidx.compose.ui.res.stringResource(R.string.a11y_map_empty) else androidx.compose.ui.res.stringResource(R.string.a11y_map_aircraft, list.size)
+    val north = stringResource(R.string.compass_north)
     Box(modifier.background(p.plate).border(1.dp, p.border).semantics { contentDescription = mapDesc }) {
         Canvas(Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTransformGestures { _, d, z, _ -> zoom = (zoom * z).coerceIn(0.3f, 40f); pan += d } }
@@ -422,11 +424,12 @@ private fun OfflinePlot(list: List<Ac>, trails: Map<String, List<Pair<Double, Do
                 drawCircle(p.muted.copy(alpha = 0.35f), r, Offset(cx, cy), style = Stroke(1.5f))
                 drawContext.canvas.nativeCanvas.drawText("${(i * step).toInt()} km", cx + 6f, cy - r + 26f, ringPaint)
             }
-            drawContext.canvas.nativeCanvas.drawText("N", this.size.width - 36f, 36f, ringPaint.apply { color = p.accent.toArgb() })
+            drawContext.canvas.nativeCanvas.drawText(north, this.size.width - 36f, 36f, ringPaint.apply { color = p.accent.toArgb() })
             if (home != null) { drawCircle(p.accent, 8f, Offset(cx, cy), style = Stroke(3f)); drawCircle(p.accent, 3f, Offset(cx, cy)) }
             drawMarks(list, trails, selected, ::toScreen, onMap = false, text = p.text, halo = null)
         }
-        Text((note ?: (if (home == null) "position unknown - centred on markers" else "your position")) + "  ·  ${list.size} with position",
+        val where = note ?: stringResource(if (home == null) R.string.map_position_unknown else R.string.map_your_position)
+        Text(stringResource(R.string.map_with_position, where, list.size),
             Modifier.align(Alignment.BottomStart).padding(6.dp), color = p.muted, fontFamily = Mono, fontSize = TextUnit(10f, TextUnitType.Sp))
     }
 }

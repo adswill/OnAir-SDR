@@ -115,7 +115,7 @@ object TvPanel : ModePanel {
                 Chip(stringResource(R.string.tv_fullscreen), onClick = { full = true })
             }
             Text(analogLine(src, info), color = p.muted, fontFamily = Mono, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-            if (st.pictures > 0) Text("pictures ${st.pictures}", color = p.muted, fontFamily = Mono, fontSize = 11.sp)
+            if (st.pictures > 0) Text(stringResource(R.string.tv_pictures, st.pictures), color = p.muted, fontFamily = Mono, fontSize = 11.sp)
             Spacer(Modifier.height(12.dp))
             Text(stringResource(R.string.atv_honesty), color = p.muted, fontSize = 12.sp)
         }
@@ -197,11 +197,12 @@ object TvPanel : ModePanel {
                     pb.audioCodec.takeIf { it.isNotBlank() }?.let { a -> if (pb.audioRate > 0) "$a ${pb.audioRate / 1000.0} kHz ${pb.audioChannels} ch" else a },
                 ).joinToString("  |  ")
                 if (line.isNotBlank()) Text(line, color = p.muted, fontFamily = Mono, fontSize = 12.sp)
-                if (pb.shown > 0 || pb.audioFrames > 0) Text(
-                    "pictures ${pb.shown}, late/skipped ${pb.dropped}, sound frames ${pb.audioFrames}, sound buffer ${pb.audioBufferMs} ms" +
-                        (if (pb.ringDropped > 0) ", lost before the player ${pb.ringDropped}" else "") + (if (pb.ccErrors > 0) ", stream gaps ${pb.ccErrors}" else ""),
-                    color = p.muted, fontFamily = Mono, fontSize = 11.sp,
-                )
+                if (pb.shown > 0 || pb.audioFrames > 0) {
+                    val status = stringResource(R.string.tv_pictures_status, pb.shown, pb.dropped, pb.audioFrames, pb.audioBufferMs) +
+                        (if (pb.ringDropped > 0) stringResource(R.string.tv_status_lost_before, pb.ringDropped) else "") +
+                        (if (pb.ccErrors > 0) stringResource(R.string.tv_status_stream_gaps, pb.ccErrors) else "")
+                    Text(status, color = p.muted, fontFamily = Mono, fontSize = 11.sp)
+                }
             }
             for (n in (st.notes + pb.notes).distinct()) Text(n, color = p.warn, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
 

@@ -67,6 +67,10 @@ cd android
 
 A release build stops when `libonair.so` is missing; a debug build only warns and starts without the receiver (useful for UI work).
 
+Chinese UI resources follow the system language: `values-b+zh+Hans` is used for Simplified Chinese and
+`values-values-b+zh+Hant` for Traditional Chinese, with `values-zh` kept as the Simplified fallback. Protocol names, hardware models and
+other technical identifiers remain in English.
+
 **Version.** `versionName` comes from `project(OnAir VERSION x.y.z)` in the repository's `CMakeLists.txt`; `versionCode` is
 `(major*10000 + minor*100 + patch)*100 + beta` (99 for a stable release), e.g. 0.2.9 → 20999, 0.3.0-beta.1 → 30001.
 Override with `-PonairVersionName=0.3.0-beta.2` (or env `ONAIR_VERSION`, which the CI sets from the tag) and `-PonairVersionCode=N`.

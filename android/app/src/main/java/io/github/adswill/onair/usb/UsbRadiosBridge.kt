@@ -3,6 +3,7 @@
 
 package io.github.adswill.onair.usb
 
+import android.content.Context
 import io.github.adswill.onair.data.RadioRepository
 import io.github.adswill.onair.model.SourceKind
 import io.github.adswill.onair.ui.UsbRadioInfo
@@ -21,6 +22,7 @@ import io.github.adswill.onair.settings.Settings
  * and no USB radio could be chosen (#435).
  */
 class UsbRadiosBridge(
+    private val ctx: Context,
     private val radios: RadioRepository,
     settings: StateFlow<Settings>,
     private val scope: CoroutineScope,
@@ -32,7 +34,7 @@ class UsbRadiosBridge(
             list.map { r ->
                 UsbRadioInfo(
                     id = r.key, name = r.label,
-                    detail = r.message.ifBlank { if (r.ready) r.model.notes else "" },
+                    detail = UsbText.radioDetail(ctx, r),
                     permitted = r.ready,
                     selected = r.ready && s.source == SourceKind.USB && r.key == using,
                 )

@@ -211,7 +211,7 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
     )
 
     init {
-        io.github.adswill.onair.ui.UiHooks.usb = io.github.adswill.onair.usb.UsbRadiosBridge(radios, settings, scope) { chooseSource(SourceKind.USB) }
+        io.github.adswill.onair.ui.UiHooks.usb = io.github.adswill.onair.usb.UsbRadiosBridge(ctx, radios, settings, scope) { chooseSource(SourceKind.USB) }
         scope.launch { for (u in persist) try { store.update { _settings.value } } catch (e: Exception) { AppLog.e("settings", "write failed", e) } }
         scope.launch { ops.withLock { initialise() } }
     }
@@ -302,7 +302,7 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
         if (pluto != null) {
             val hardware = radios.usbHardware(pluto)
             if (hardware == null) {
-                val why = "Android did not keep the PlutoSDR USB connection"
+                val why = ctx.getString(R.string.pluto_usb_lost)
                 AppLog.w("pluto", why)
                 _state.update { it.copy(phase = Phase.IDLE, error = why) }
                 return
@@ -320,7 +320,7 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
                 PlutoSdr.abort()
                 withContext(Dispatchers.IO) { PlutoSdr.awaitStopped(3000) }
                 if (!PlutoSdr.start(hardware.second, hardware.first, status)) {
-                    val why = "PlutoSDR receiver is still stopping; press Start again shortly"
+                    val why = ctx.getString(R.string.pluto_stopping)
                     AppLog.w("pluto", why)
                     _state.update { it.copy(phase = Phase.IDLE, error = why) }
                     return
@@ -331,7 +331,7 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
             if (!ready) {
                 PlutoSdr.abort()
                 withContext(Dispatchers.IO) { PlutoSdr.awaitStopped(3000) }
-                val why = "PlutoSDR did not start streaming. Check the OTG cable and power, and close other apps using the Pluto"
+                val why = ctx.getString(R.string.pluto_not_streaming)
                 AppLog.w("pluto", why)
                 _state.update { it.copy(phase = Phase.IDLE, error = why) }
                 return
