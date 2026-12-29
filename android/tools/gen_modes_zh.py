@@ -99,19 +99,15 @@ TAIWAN_TERMS = {
 }
 
 
-def parse_xml(path):
-    """Parses a repository-owned resource file: defusedxml when installed, the stdlib parser otherwise."""
-    try:
-        from defusedxml import ElementTree
-        return ElementTree.parse(path).getroot()
-    except ImportError:
-        import xml.etree.ElementTree as ET  # nosec B405 - only the repository's own res/values/modes.xml is read
-        return ET.parse(path).getroot()  # nosec B314 - only the repository's own res/values/modes.xml is read
+ARRAY = re.compile(r'<string-array name="([^"]+)">(.*?)</string-array>', re.DOTALL)
+ITEM = re.compile(r"<item>(.*?)</item>", re.DOTALL)
 
 
 def arrays(path):
-    root = parse_xml(path)
-    return {node.attrib["name"]: ["".join(item.itertext()) for item in node] for node in root if "name" in node.attrib}
+    # res/values/modes.xml is written by tools/gen_modes.py: one <item> per line, its text html.escape()d and no nested
+    # elements. A small scanner reads that generated file without an XML parser (and its XXE surface).
+    text = path.read_text(encoding="utf-8")
+    return {name: [html.unescape(item) for item in ITEM.findall(body)] for name, body in ARRAY.findall(text)}
 
 
 def load_cache():

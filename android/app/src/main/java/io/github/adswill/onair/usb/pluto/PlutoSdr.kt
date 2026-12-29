@@ -16,6 +16,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlin.math.PI
@@ -774,12 +775,12 @@ object PlutoSdr {
         pipeCommand(PIPE_RESET, 0)
         pipeCommand(PIPE_OPEN, 0)
         control.clear()
-        val version = try {
+        val version = runCatching {
             command { pipe ->
                 pipe.write("VERSION\r\n", 2500)
                 pipe.line(2500)
             }
-        } catch (error: Exception) {
+        }.getOrElse { error ->
             throw IOException("the Pluto's USB service is not answering (${error.message})")
         }
         val xml = command { pipe ->
@@ -1047,18 +1048,21 @@ object PlutoSdr {
         try {
             executor.execute {
                 try {
-                    applyRx(false, onStatus)
-                    controlSaid = null
-                } catch (error: IioRefused) {
-                    if (error.message != controlSaid) log("control refused: ${error.message}")
-                    controlSaid = error.message
-                } catch (error: Throwable) {
-                    controlFatal = "control failed: ${error.message}"
+                    runCatching { applyRx(false, onStatus) }
+                        .onSuccess { controlSaid = null }
+                        .onFailure { error ->
+                            if (error is IioRefused) {
+                                if (error.message != controlSaid) log("control refused: ${error.message}")
+                                controlSaid = error.message
+                            } else {
+                                controlFatal = "control failed: ${error.message}"
+                            }
+                        }
                 } finally {
                     controlBusy.set(false)
                 }
             }
-        } catch (_: Throwable) {
+        } catch (_: RejectedExecutionException) {
             controlBusy.set(false)
         }
     }
@@ -1138,7 +1142,7 @@ object PlutoSdr {
                 connection.requestWait(50L)
             } catch (_: TimeoutException) {
                 null
-            } catch (_: Exception) {
+            } catch (_: IllegalStateException) {
                 break
             }
             if (request != null) left.remove(request)
