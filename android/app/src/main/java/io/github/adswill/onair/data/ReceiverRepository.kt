@@ -521,7 +521,19 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
         applySound(_settings.value)
     }
 
-    private fun applySound(s: Settings) { if (engine.ready) engine.post("setVolume") { it.setVolume(s.volume, s.muted) } }
+    @Volatile private var audioFocusMuted = false
+
+    /** Android may take the media focus for a call or a navigation prompt without stopping the receive session. */
+    fun setAudioFocusHeld(held: Boolean) {
+        val muted = !held
+        if (audioFocusMuted == muted) return
+        audioFocusMuted = muted
+        applySound(_settings.value)
+    }
+
+    private fun applySound(s: Settings) {
+        if (engine.ready) engine.post("setVolume") { it.setVolume(s.volume, s.muted || audioFocusMuted) }
+    }
 
     fun setGeneral(demod: Demod, squelch: Boolean, squelchAuto: Boolean, squelchDb: Float) {
         updateSettings { it.copy(genDemod = demod, genSquelch = squelch, genSquelchAuto = squelchAuto, genSquelchDb = squelchDb) }
@@ -530,7 +542,10 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
 
     private fun applyGeneral(s: Settings) {
         if (!engine.ready) return
-        engine.post("general") { it.general(s.genDemod, 0.0, s.genSquelch, s.genSquelchAuto, s.genSquelchDb); it.setVolume(s.volume, s.muted) }
+        engine.post("general") {
+            it.general(s.genDemod, 0.0, s.genSquelch, s.genSquelchAuto, s.genSquelchDb)
+            it.setVolume(s.volume, s.muted || audioFocusMuted)
+        }
     }
 
     /** Verbose logging: the core writes the extra lines, this app logs the switch itself and the frame times of its own UI are in the same log. */

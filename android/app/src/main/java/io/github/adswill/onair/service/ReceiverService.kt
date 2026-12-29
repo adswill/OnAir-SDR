@@ -12,6 +12,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -52,6 +55,19 @@ class ReceiverService : Service() {
     private var watch: Job? = null
     private var wake: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
+    private var audioFocus: AudioFocusRequest? = null
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        AppLog.i("audio", "audio focus changed: $change")
+        when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> AppGraph.repository.setAudioFocusHeld(true)
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> AppGraph.repository.setAudioFocusHeld(false)
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                abandonAudioFocus()
+                AppGraph.repository.setAudioFocusHeld(false)
+                AppGraph.repository.stop()
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -86,6 +102,7 @@ class ReceiverService : Service() {
             return START_NOT_STICKY
         }
         acquireLocks()
+        acquireAudioFocus()
         if (watch == null) watch = scope.launch {
             repo.state.map { Triple(it.phase, it.modeIndex, it.freqMhz) to it }.distinctUntilChanged { a, b -> a.first == b.first }.collect { (_, st) ->
                 if (st.phase == Phase.IDLE) { AppLog.i("service", "receiver idle, service ends"); stopSelf() }
@@ -94,6 +111,35 @@ class ReceiverService : Service() {
         }
         // not sticky: after the system killed the process there is no session to resume (the native receiver is gone with it)
         return START_NOT_STICKY
+    }
+
+    private fun acquireAudioFocus() {
+        if (audioFocus != null) return
+        val audio = getSystemService(AudioManager::class.java) ?: return
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build(),
+            )
+            .setAcceptsDelayedFocusGain(false)
+            .setOnAudioFocusChangeListener(focusListener)
+            .build()
+        val result = audio.requestAudioFocus(request)
+        if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            audioFocus = request
+            AppGraph.repository.setAudioFocusHeld(true)
+        } else {
+            AppGraph.repository.setAudioFocusHeld(false)
+            AppLog.w("audio", "audio focus not granted: $result")
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val request = audioFocus ?: return
+        audioFocus = null
+        getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(request)
     }
 
     private fun build(st: ReceiverState): Notification {
@@ -133,6 +179,8 @@ class ReceiverService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        abandonAudioFocus()
+        AppGraph.repository.setAudioFocusHeld(true)
         try { wake?.release() } catch (_: Exception) {}
         try { wifi?.release() } catch (_: Exception) {}
         wake = null; wifi = null
