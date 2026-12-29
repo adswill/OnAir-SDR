@@ -25,4 +25,8 @@ object RadioNative {
     external fun nativeNetSpec(type: Int, host: String, port: Int, remote: String): String
     external fun nativeAudioConfigure(rate: Int, seconds: Double)
     external fun nativeAudioPush(samples: FloatArray, frames: Int): Int
+    external fun nativePlutoConfigure(rate: Int, centerHz: Double, gainDb: Double, agc: Boolean)
+    external fun nativePlutoAgc(on: Boolean)
+    external fun nativePlutoControl(): String
+    external fun nativePlutoPush(samples: ByteArray, length: Int): Int
 }

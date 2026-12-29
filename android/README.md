@@ -117,8 +117,8 @@ signal as a file on the phone. Receiving goes on with the screen off; the notifi
 the app and core log and shares it (with the crash log, if any).
 Links `onair://tune?freq=100.5M&mode=FM%20broadcast` open the receiver there.
 
-USB radios (RTL-SDR always; HackRF and Airspy when built with `LIBUSB_SRC` etc.), network radios (rtl_tcp, SpyServer, KiwiSDR, TCI,
-SDR++ server) and the phone's sound input: [docs/USB.md](docs/USB.md). SDRplay radios cannot be used on Android.
+USB radios (RTL-SDR always; PlutoSDR USB OTG receive-only; HackRF and Airspy when built with `LIBUSB_SRC` etc.), network radios
+(rtl_tcp, SpyServer, KiwiSDR, TCI, SDR++ server) and the phone's sound input: [docs/USB.md](docs/USB.md).
 
 Limits today: arm64-v8a only, minimum Android 9 (API 28), patented voice codecs are not included (user-installed, see the desktop
 docs). JVM unit tests: `./gradlew testDebugUnitTest`; JNI declarations: `python3 tools/check_jni.py`.

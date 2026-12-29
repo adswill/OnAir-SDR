@@ -27,6 +27,9 @@ interface OpenedUsb {
     val fd: Int
     /** The serial number string, readable once opened. */
     val serial: String?
+    /** The Android device and connection for drivers that run in the app (PlutoSDR's USB-IIO receiver). */
+    val androidDevice: android.hardware.usb.UsbDevice? get() = null
+    val androidConnection: android.hardware.usb.UsbDeviceConnection? get() = null
     fun close()
 }
 

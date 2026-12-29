@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "dect2/source/audio_push.h"
+#include "dect2/source/iq_push.h"
 #include "dect2/source/source.h"
 #include "dect2/source/usb_fd.h"
 #include "dect2/net/netradio.h"
@@ -80,6 +81,24 @@ std::vector<UsbEntry> usbEntries(std::string& err) {
     if (err.empty()) err = e2;
     const auto rtl = usbFdList("rtlsdr");
     for (const UsbFdRadio& r : usbFdList()) {
+        if (r.kind == "pluto") {
+            DeviceInfo d;
+            d.kind = DeviceInfo::Native;
+            d.name = "PlutoSDR (USB OTG)";
+            d.serial = r.serial;
+            d.board = "pluto-push";
+            d.nativeArgs = r.name;
+            d.minFreqHz = 70e6;
+            d.maxFreqHz = 6e9;
+            d.minRateHz = 200e3;
+            d.maxRateHz = 61.44e6;
+            d.steadyRateHz = 6e6;
+            d.gainMinDb = 0;
+            d.gainMaxDb = 73;
+            d.canReceive = true;
+            out.push_back({d, r});
+            continue;
+        }
         for (const DeviceInfo& d : all) {
             bool match = false;
             if (r.kind == "hackrf") match = d.kind == DeviceInfo::HackRF && d.serial == r.serial;
@@ -153,7 +172,7 @@ RFN(jstring, nativeUsbFeatures)(JNIEnv* e, jobject) {
     auto has = [](const char* lib) { void* h = dlopen(lib, RTLD_LAZY | RTLD_LOCAL); if (h) dlclose(h); return h != nullptr; };
     const bool as = lu && has("libairspy.so"), ahf = lu && has("libairspyhf.so");
     std::string s = std::string("{\"rtlsdr\":true,\"hackrf\":") + (lu ? "true" : "false") + ",\"airspy\":" + (as ? "true" : "false") +
-                    ",\"airspyhf\":" + (ahf ? "true" : "false") + ",\"mirics\":" + (lu ? "true" : "false") + "}";
+                    ",\"airspyhf\":" + (ahf ? "true" : "false") + ",\"mirics\":" + (lu ? "true" : "false") + ",\"pluto\":true}";
     return mk(e, s);
 }
 
@@ -211,4 +230,32 @@ RFN(jint, nativeAudioPush)(JNIEnv* e, jobject, jfloatArray samples, jint frames)
     std::vector<float> tmp((size_t)nf * 2);
     e->GetFloatArrayRegion(samples, 0, nf * 2, tmp.data());
     return (jint)audioPushWrite(tmp.data(), (size_t)nf);
+}
+
+// interleaved signed 8-bit I/Q (zero at 128) from the app's PlutoSDR USB-IIO driver. Called on its receive thread.
+RFN(jint, nativePlutoPush)(JNIEnv* e, jobject, jbyteArray samples, jint length) {
+    if (!samples) return 0;
+    const jsize len = std::min<jint>(length, e->GetArrayLength(samples));
+    const jint frames = len / 2;
+    if (frames <= 0) return 0;
+    std::vector<int8_t> tmp((size_t)frames * 2);
+    e->GetByteArrayRegion(samples, 0, frames * 2, reinterpret_cast<jbyte*>(tmp.data()));
+    return (jint)iqPushWrite(tmp.data(), (size_t)frames);
+}
+
+// The Pluto driver polls the receiver's requested centre, rate, gain and AGC. These calls touch only the IQ push state and may run
+// on the receiver thread, the UI thread or the Pluto thread.
+RFN(void, nativePlutoAgc)(JNIEnv*, jobject, jboolean on) { iqPushSetHardwareAgc(on == JNI_TRUE); }
+
+RFN(void, nativePlutoConfigure)(JNIEnv*, jobject, jint rate, jdouble centerHz, jdouble gainDb, jboolean agc) {
+    if (rate > 0) iqPushConfigure(rate);
+    iqPushSetControl(centerHz, rate, gainDb);
+    iqPushSetHardwareAgc(agc == JNI_TRUE);
+}
+
+RFN(jstring, nativePlutoControl)(JNIEnv* e, jobject) {
+    const IqPushControl c = iqPushControl();
+    char b[160];
+    snprintf(b, sizeof b, "%.3f\t%.3f\t%.3f\t%d", c.centerHz, c.sampleRate, c.gainDb, c.hardwareAgc ? 1 : 0);
+    return mk(e, b);
 }

@@ -3,6 +3,7 @@
 
 package io.github.adswill.onair.usb
 
+import io.github.adswill.onair.model.UsbFeatures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -73,6 +74,23 @@ class DeviceFilterTest {
         assertTrue(rsp1.name.contains("RSP1") && rsp1.name.contains("untested"))
         assertEquals(UsbCatalog.Family.MIRICS, UsbCatalog.identify(0x2040, 0xd300, "Hauppauge", "WinTV")?.family)
         assertNull(UsbCatalog.identify(0x046d, 0xc52b, "Logitech", "Receiver"))
+    }
+
+    @Test fun plutoIsListedWithItsUsbIioModel() {
+        val id = UsbCatalog.UsbId(0x0456, 0xb673)
+        val model = UsbCatalog.identify(id.vid, id.pid, "Analog Devices", "ADALM-Pluto")!!
+        assertEquals(UsbCatalog.Family.PLUTO, model.family)
+        assertEquals("PlutoSDR (USB OTG)", model.name)
+        assertEquals(70e6, model.minFreqHz, 0.0)
+        assertEquals(6e9, model.maxFreqHz, 0.0)
+        assertEquals(6e6, model.maxRateHz, 0.0)
+        assertTrue(model.notes.contains("IIO"))
+        assertTrue(id in DeviceFilter.parse(filterXml()).ids)
+    }
+
+    @Test fun plutoFeatureCanBeEnabled() {
+        val features = UsbFeatures(false, false, false, false, pluto = true)
+        assertTrue(features.supports("pluto"))
     }
 
     @Test fun miricsMatchedByIdNotByName() {   // #582: an RSP1 clone with null, blank or odd USB strings is still an RSP1

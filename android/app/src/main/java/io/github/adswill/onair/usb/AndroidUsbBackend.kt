@@ -53,6 +53,8 @@ class AndroidUsbBackend(private val ctx: Context) : UsbBackend {
         return object : OpenedUsb {
             override val fd: Int = fd
             override val serial: String? = serial
+            override val androidDevice: UsbDevice = d
+            override val androidConnection: UsbDeviceConnection = c
             override fun close() = c.close()
         }
     }

@@ -30,6 +30,8 @@ import io.github.adswill.onair.service.ReceiverService
 import io.github.adswill.onair.settings.Converter
 import io.github.adswill.onair.settings.Settings
 import io.github.adswill.onair.settings.SettingsStore
+import io.github.adswill.onair.usb.RadioNative
+import io.github.adswill.onair.usb.pluto.PlutoSdr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,6 +42,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -120,6 +123,7 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
             _state.update { it.copy(error = ctx.getString(R.string.engine_call_failed, where, t.message ?: t.javaClass.simpleName)) }
         },
         onEngineStopped = { note ->
+            PlutoSdr.abort()
             _state.update { if (it.phase == Phase.RUNNING) it.copy(phase = Phase.IDLE, error = note) else it }
         },
     )
@@ -294,6 +298,45 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
         radios.activeUsbKey = if (s.source == SourceKind.USB) host else ""
         val shift = shiftHz(s)
         engine.shiftHz = shift
+        val pluto = if (s.source == SourceKind.USB) radios.plutoFor(s) else null
+        if (pluto != null) {
+            val hardware = radios.usbHardware(pluto)
+            if (hardware == null) {
+                val why = "Android did not keep the PlutoSDR USB connection"
+                AppLog.w("pluto", why)
+                _state.update { it.copy(phase = Phase.IDLE, error = why) }
+                return
+            }
+
+            val center = Converter.radioHz(st.freqMhz * 1e6, shift)
+            val rate = (s.requestedRate.takeIf { it > 0 } ?: 2.4e6)
+                .toInt()
+                .coerceIn(200_000, 61_440_000)
+
+            RadioNative.nativePlutoConfigure(rate, center, s.gainDb, s.agc)
+
+            val status: (String) -> Unit = { message -> AppLog.i("pluto", message) }
+            if (!PlutoSdr.start(hardware.second, hardware.first, status)) {
+                PlutoSdr.abort()
+                withContext(Dispatchers.IO) { PlutoSdr.awaitStopped(3000) }
+                if (!PlutoSdr.start(hardware.second, hardware.first, status)) {
+                    val why = "PlutoSDR receiver is still stopping; press Start again shortly"
+                    AppLog.w("pluto", why)
+                    _state.update { it.copy(phase = Phase.IDLE, error = why) }
+                    return
+                }
+            }
+
+            val ready = withContext(Dispatchers.IO) { PlutoSdr.awaitStreaming(8000) }
+            if (!ready) {
+                PlutoSdr.abort()
+                withContext(Dispatchers.IO) { PlutoSdr.awaitStopped(3000) }
+                val why = "PlutoSDR did not start streaming. Check the OTG cable and power, and close other apps using the Pluto"
+                AppLog.w("pluto", why)
+                _state.update { it.copy(phase = Phase.IDLE, error = why) }
+                return
+            }
+        }
         val cfg = StartConfig(
             s.source, host, port, st.file?.path ?: "", s.fileFormat, s.fileRateHz, Converter.radioHz(st.freqMhz * 1e6, shift), s.requestedRate, s.requestedGain, s.agc, s.biasTee,
             s.radioFor(s.source),
@@ -318,6 +361,10 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
             if (err.isNotEmpty()) CrashLog.recordNative(ctx, "start", err)
             radios.activeUsbKey = ""
             radios.stopSoundCard()
+            if (pluto != null) {
+                PlutoSdr.abort()
+                withContext(Dispatchers.IO) { PlutoSdr.awaitStopped(3000) }
+            }
             _state.update { it.copy(phase = Phase.IDLE, error = why) }
         }
     }
@@ -325,6 +372,8 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
     private suspend fun doStop() {
         if (_rec.value.active) finishRecording("")   // the file is closed and its metadata completed before the radio goes
         engine.polling = false
+        PlutoSdr.abort()
+        withContext(Dispatchers.IO) { PlutoSdr.awaitStopped(3000) }
         try { engine.call("stop") { it.stop() } } catch (_: Throwable) {}
         radios.activeUsbKey = ""
         radios.stopSoundCard()
@@ -438,6 +487,12 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
         updateSettings {
             if (it.source == SourceKind.SPYSERVER) it.copy(spyGainIndex = db.toInt(), agc = agc)
             else it.copy(gainDb = db, agc = agc)
+        }
+        if (_settings.value.source == SourceKind.USB &&
+            radios.plutoFor(_settings.value) != null &&
+            RadioNative.loaded
+        ) {
+            RadioNative.nativePlutoAgc(agc)
         }
         engine.agc = agc
         if (engine.ready) engine.post("setGain") { if (it.running()) it.setGain(db, agc) }

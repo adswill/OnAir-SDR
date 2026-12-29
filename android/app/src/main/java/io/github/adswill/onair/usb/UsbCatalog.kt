@@ -15,7 +15,7 @@ object UsbCatalog {
     /** The driver families; [kind] is the core's driver name (UsbFdRadio::kind). */
     enum class Family(val kind: String, val label: String) {
         RTLSDR("rtlsdr", "RTL-SDR"), HACKRF("hackrf", "HackRF"), AIRSPY("airspy", "Airspy"), AIRSPYHF("airspyhf", "Airspy HF+"),
-        MIRICS("mirics", "SDRplay RSP1 / Mirics");
+        MIRICS("mirics", "SDRplay RSP1 / Mirics"), PLUTO("pluto", "PlutoSDR");
 
         companion object { fun ofKind(k: String): Family? = entries.firstOrNull { it.kind == k } }
     }
@@ -68,6 +68,7 @@ object UsbCatalog {
     val hackrfIds: List<UsbId> = listOf(UsbId(0x1d50, 0x6089), UsbId(0x1d50, 0x604b), UsbId(0x1d50, 0xcc15))
     val airspyIds: List<UsbId> = listOf(UsbId(0x1d50, 0x60a1))
     val airspyHfIds: List<UsbId> = listOf(UsbId(0x03eb, 0x800c))
+    val plutoIds: List<UsbId> = listOf(UsbId(0x0456, 0xb673))
     /** MSi2500 + MSi001: the SDRplay RSP1 (and its clones), then the TV sticks with the same chips (libmirisdr's list, without the RSP1A / RSP2). */
     val miricsIds: List<UsbId> = listOf(UsbId(0x1df7, 0x2500), UsbId(0x2040, 0xd300), UsbId(0x07ca, 0x8591), UsbId(0x04bb, 0x0537), UsbId(0x0511, 0x0037))
 
@@ -77,6 +78,7 @@ object UsbCatalog {
         hackrfIds.forEach { put(it, Family.HACKRF) }
         airspyIds.forEach { put(it, Family.AIRSPY) }
         airspyHfIds.forEach { put(it, Family.AIRSPYHF) }
+        plutoIds.forEach { put(it, Family.PLUTO) }
         miricsIds.forEach { put(it, Family.MIRICS) }
     }
 
@@ -117,6 +119,10 @@ object UsbCatalog {
             }
             Family.AIRSPYHF -> Model(if (pl.contains("discovery")) "Airspy HF+ Discovery" else "Airspy HF+", f, 9e3, 260e6, 768e3, false, 300,
                 "HF 9 kHz - 31 MHz and VHF 60 - 260 MHz")
+            Family.PLUTO -> Model(
+                "PlutoSDR (USB OTG)", f, 70e6, 6e9, 6e6, false, 450,
+                "Uses IIO over USB. Reads the board's AD9363 tuning and gain range once opened",
+            )
             Family.MIRICS -> when (pid) {
                 0x2500 -> Model("SDRplay RSP1 / MSi2500 (untested)", f, 10e3, 2000e6, 8.064e6, false, 200,
                     "OnAir SDR's own driver, untested on hardware: please report whether it works (issue #503)")

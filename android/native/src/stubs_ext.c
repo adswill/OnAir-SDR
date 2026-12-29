@@ -133,6 +133,7 @@ KEEP void* libusb_alloc_transfer(void) { return NULL; }
 KEEP long libusb_cancel_transfer(void) { return -1; }
 KEEP long libusb_claim_interface(void) { return -1; }
 KEEP long libusb_close(void) { return -1; }
+KEEP long libusb_bulk_transfer(void) { return -1; }
 KEEP long libusb_control_transfer(void) { return -1; }
 KEEP long libusb_detach_kernel_driver(void) { return -1; }
 KEEP const char* libusb_error_name(void) { return "unavailable"; }
@@ -146,6 +147,8 @@ KEEP long libusb_get_device_address(void) { return -1; }
 KEEP long libusb_get_device_descriptor(void) { return -1; }
 KEEP long libusb_get_device_list(void) { return -1; }
 KEEP long libusb_get_device_speed(void) { return -1; }
+KEEP long libusb_get_configuration(void) { return -1; }
+KEEP long libusb_get_port_numbers(void) { return -1; }
 KEEP long libusb_get_string_descriptor_ascii(void) { return -1; }
 KEEP long libusb_handle_events_timeout_completed(void) { return -1; }
 KEEP long libusb_init(void) { return -1; }
@@ -153,6 +156,7 @@ KEEP long libusb_interrupt_event_handler(void) { return -1; }
 KEEP long libusb_kernel_driver_active(void) { return -1; }
 KEEP long libusb_open(void) { return -1; }
 KEEP long libusb_release_interface(void) { return -1; }
+KEEP long libusb_set_configuration(void) { return -1; }
 KEEP long libusb_submit_transfer(void) { return -1; }
 #endif
 KEEP long swr_alloc_set_opts2(void) { return -1; }

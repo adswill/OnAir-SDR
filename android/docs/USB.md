@@ -8,6 +8,7 @@ input through `AudioRecord`. The UI screens (`android-ui-030`) draw it; this lay
 | Radio | USB id(s) | Driver on the phone | Needs in the build | Notes |
 | --- | --- | --- | --- | --- |
 | RTL-SDR (R820T/R820T2/R828D, E4000, FC0013): generic sticks, RTL-SDR Blog V3, V4, V4L, NooElec NESDR | `0bda:2832`, `0bda:2838` + the DVB-T sticks of librtlsdr's list (Terratec, Compro, GTek, Twintech, Dexatek, Genius, HanfTek) | the core's Rust RTL2832U driver over usbfs ioctls (`rtl_fd_shim.h`, `rust/onair_usb`), no libusb | nothing extra (`DECT2_RUST_USB=ON` is set by `native/CMakeLists.txt`) | up to 2.4 Msps on phones (2.56 max); bias tee on the Blog sticks |
+| ADALM-Pluto / AD936x | `0456:b673` | the app-side USB-IIO receiver (`usb/pluto/PlutoSdr.kt`): IIO text commands and bulk IQ, then the core's `pluto-push` source | nothing extra; no libusb or vendor library | **receive only**; stock IIO interface (firmware v0.30 or newer); tuning, sample-rate and gain limits are read from the board; up to 6 Msps continuously, bursts above it |
 | HackRF One, HackRF Pro (and Jawbreaker, rad1o) | `1d50:6089`, `1d50:604b`, `1d50:cc15` | OnAir's own HackRF driver (`core/src/source/hackrf_usb.cpp`) on libusb, the descriptor wrapped with `libusb_wrap_sys_device` | `LIBUSB_SRC` (libusb ≥ 1.0.24 source) | the board id tells One from Pro once opened; one gain slider split over LNA/VGA/amp |
 | HydraSDR RFOne | `38af:0001` (firmware 1.0.2 and later; `1d50:60a1` before) | not on Android yet: the desktop driver (`source_hydrasdr.cpp`) would need the descriptor entry point `hydrasdr_open_fd` wired like the Airspy's |
 | Airspy R2 / Mini | `1d50:60a1` | libairspy (`airspy_open_fd`) loaded by `source_airspy.cpp` | `LIBUSB_SRC` + `AIRSPY_SRC` | a libairspy without `airspy_open_fd` is refused on Android |
@@ -118,18 +119,20 @@ machine's `libusb.h` (pkg-config; Homebrew's is 1.0.27) must be ≥ 1.0.24, or t
 
 ## Known limits
 
-- No SDRplay except the RSP1 (closed API; the RSP1 is driven by OnAir's own Mirics driver, untested on hardware). No bladeRF, LimeSDR, PlutoSDR (USB), RX888, FOBOS on USB yet (their libraries are not built for Android;
-  a PlutoSDR works over the network as on the desktop when the core's network source covers it).
+- No SDRplay except the RSP1 (closed API; the RSP1 is driven by OnAir's own Mirics driver, untested on hardware). No bladeRF, LimeSDR, RX888 or FOBOS on USB yet (their libraries are not built for Android).
+- PlutoSDR over USB is receive-only: the app drives the IIO interface directly and pushes IQ into the core; there is no transmit path.
 - Airspy needs a libairspy / libairspyhf source that has `airspy_open_fd` / `airspyhf_open_fd` (check the checkout: older releases
   do not); the core refuses an Airspy library without it on Android rather than letting it scan the bus.
 - Two radios at once: the registry and the drivers handle several, the app runs one session (one engine).
 - One permission dialog per plug-in; "always open" is per device and is forgotten when the app is reinstalled.
 - mDNS finds only servers that announce themselves.
 
-## Not verified without a phone
+## Verification status
 
 Everything above was written and checked statically: the C++ compiles with the NDK (`-fsyntax-only`), `test_usb_fd_open` passes on
 macOS, the Kotlin JVM tests (`DeviceFilterTest`, `UsbRadioControllerTest`, `NetworkRadioTest`) pass, `tools/check_jni.py` is clean.
+Checked on a phone: an ADALM-Pluto Rev.B (Z7010-AD9364, firmware v0.39-dirty) over USB OTG, including IIO start-up, 2.0 and
+2.4 Msps streaming, retuning, FM demodulator lock, and stop/restart.
 Not tested: a real dongle through a real Android descriptor (RTL, HackRF, Airspy), the libusb Android build with `LIBUSB_SRC`, the
 permission dialog and "always open" behaviour on Android 9–15, attach broadcasts delivered to a not-exported receiver on every
 vendor's Android, the `connectedDevice`/`microphone` foreground types on Android 14+, `AudioRecord UNPROCESSED` on real phones,

@@ -143,6 +143,10 @@ class RadioRepository(
         return ready.firstOrNull { prefOf(it) == s.usbDevice } ?: ready.firstOrNull { prefOf(it).substringBeforeLast(':') == s.usbDevice.substringBeforeLast(':') } ?: ready.firstOrNull()
     }
 
+    fun plutoFor(s: Settings): UsbRadio? = usbFor(s)?.takeIf { it.model.family == io.github.adswill.onair.usb.UsbCatalog.Family.PLUTO }
+
+    fun usbHardware(r: UsbRadio): Pair<android.hardware.usb.UsbDevice, android.hardware.usb.UsbDeviceConnection>? = usb.hardware(r.key)
+
     /** Why the USB source cannot start, in plain words ("" = it can). */
     fun usbProblem(s: Settings): String {
         if (!backend.hostSupported) return "This phone has no USB host support (USB OTG): use a network radio instead."

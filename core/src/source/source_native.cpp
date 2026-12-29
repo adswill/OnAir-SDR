@@ -13,6 +13,7 @@ namespace dect2 {
 
 // ---- airspyhf
 namespace native {
+std::unique_ptr<IqSource> makeIqPush(const DeviceInfo& d);
 void listAirspyHf(std::vector<DeviceInfo>& out);
 std::unique_ptr<IqSource> makeAirspyHf(const DeviceInfo& d);
 // ---- fobos
@@ -126,6 +127,7 @@ std::unique_ptr<TxSink> makeNativeTxSink(const DeviceInfo& d) {
 }
 
 std::unique_ptr<IqSource> makeNativeSource(const DeviceInfo& d) {
+    if (d.board == "pluto-push") return native::makeIqPush(d);
     if (d.board == "rtlsdr") return native::makeRtl(d);
     if (d.board == "airspy") return native::makeAirspy(d);
     if (d.board == "hydrasdr") return native::makeHydra(d);
