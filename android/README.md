@@ -36,6 +36,7 @@ android/
   tools/
     build_native.sh         builds and strips libonair.so for arm64-v8a
     gen_modes.py            regenerates Modes.kt and res/values/modes.xml from the desktop mode table (app/ui/mode_table.cpp; stable indices in mode_order.txt)
+    gen_modes_zh.py         regenerates the Chinese mode catalogs (values-zh, values-b+zh+Hans, values-b+zh+Hant) from values/modes.xml and tools/modes_zh*.json
     check_jni.py            compares OnAirNative.kt with jni_onair.cpp
   docs/                     ARCHITECTURE.md, STYLE.md (desktop look -> Compose tokens), the 0.2.x plan and mode audit
 ```
@@ -68,8 +69,11 @@ cd android
 A release build stops when `libonair.so` is missing; a debug build only warns and starts without the receiver (useful for UI work).
 
 Chinese UI resources follow the system language: `values-b+zh+Hans` is used for Simplified Chinese and
-`values-values-b+zh+Hant` for Traditional Chinese, with `values-zh` kept as the Simplified fallback. Protocol names, hardware models and
-other technical identifiers remain in English.
+`values-values-b+zh+Hant` for Traditional Chinese, with `values-zh` kept as the Simplified fallback. The mode catalog
+(groups, names, subtitles and descriptions) is localized the same way; protocol names, hardware models and other
+technical identifiers stay in English. Run `tools/gen_modes_zh.py --offline --check` after changing
+`res/values/modes.xml` to refresh all three Chinese catalogs from `tools/modes_zh.json` and the reviewed
+`tools/modes_zh_overrides.json`.
 
 **Version.** `versionName` comes from `project(OnAir VERSION x.y.z)` in the repository's `CMakeLists.txt`; `versionCode` is
 `(major*10000 + minor*100 + patch)*100 + beta` (99 for a stable release), e.g. 0.2.9 → 20999, 0.3.0-beta.1 → 30001.
